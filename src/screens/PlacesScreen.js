@@ -2,7 +2,7 @@
  * PlacesScreen - Matches web app design
  * 
  * Shows places with:
- * - Filter tabs (Everyone, Family, Friends, Following)
+ * - Filter tabs (Everyone, Family, Friends) -- re-count the loaded places, no new request
  * - Search box
  * - Place cards with years and visitor avatars
  * - Detail view with image carousel and map
@@ -92,7 +92,7 @@ const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
 /**
  * Filter tab bar
  */
-const FilterTabs = memo(({ activeFilter, onFilterChange }) => {
+const FilterTabs = memo(({ button, onButtonChange }) => {
   return (
     <View style={styles.filterContainer}>
       <ScrollView 
@@ -105,19 +105,20 @@ const FilterTabs = memo(({ activeFilter, onFilterChange }) => {
             key={filter.id}
             style={[
               styles.filterTab,
-              activeFilter === filter.id && styles.filterTabActive,
+              button === filter.id && styles.filterTabActive,
             ]}
-            onPress={() => onFilterChange(filter.id)}
+            onPress={() => onButtonChange(filter.id)}
+            testID={`places-filter-${filter.id}`}
           >
             <Ionicons 
               name={filter.icon} 
               size={16} 
-              color={activeFilter === filter.id ? '#FFF' : TEXT_MUTED} 
+              color={button === filter.id ? '#FFF' : TEXT_MUTED} 
             />
             <Text 
               style={[
                 styles.filterTabText,
-                activeFilter === filter.id && styles.filterTabTextActive,
+                button === filter.id && styles.filterTabTextActive,
               ]}
             >
               {filter.label}
@@ -429,7 +430,7 @@ export default function PlacesScreen() {
   const navigation = useNavigation();
   const { user } = useAuth();
   
-  const [activeFilter, setActiveFilter] = useState('everyone');
+  const [button, setButton] = useState('everyone');
   const [searchQuery, setSearchQuery] = useState('');
   // Which country / state / city headings are open. Every heading starts closed (FR-005);
   // kept while the screen stays mounted, so a refetch or refresh does not close them (FR-006).
@@ -524,10 +525,10 @@ export default function PlacesScreen() {
     loadPlaces({ showSpinner: false });
   }, [loadPlaces]);
 
-  // The tree: country > state > city > place (FR-001). The button is wired in T009.
+  // The tree: country > state > city > place (FR-001). The button only re-counts the loaded places (FR-014).
   const tree = useMemo(
-    () => buildPlacesTree(places, { button: 'everyone', search: searchQuery }),
-    [places, searchQuery],
+    () => buildPlacesTree(places, { button, search: searchQuery }),
+    [places, button, searchQuery],
   );
   const searching = searchQuery.trim().length > 0;
   const rows = useMemo(
@@ -647,8 +648,8 @@ export default function PlacesScreen() {
 
       {/* Filter Tabs */}
       <FilterTabs 
-        activeFilter={activeFilter} 
-        onFilterChange={setActiveFilter} 
+        button={button} 
+        onButtonChange={setButton} 
       />
 
       {/* Places List */}

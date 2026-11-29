@@ -74,7 +74,7 @@ jest.mock('@react-navigation/native', () => {
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Modal, RefreshControl, Text } from 'react-native';
+import { ActivityIndicator, Image, Modal, RefreshControl, Text } from 'react-native';
 import { __refocus } from '@react-navigation/native';
 
 import PlacesScreen from '../PlacesScreen';
@@ -226,5 +226,63 @@ describe('PlacesScreen as a tree (025 US1)', () => {
     expect(modal.props.year).toBe(2019);
     // The original adapted place, not the tree node.
     expect(modal.props.place).toBe(prototypePlaces[0]);
+  });
+});
+
+describe('PlacesScreen buttons (025 US2)', () => {
+  const openRome = async (tree) => {
+    await tap(tree, `places-group-${ITALY}`);
+    await tap(tree, `places-group-${LAZIO}`);
+    await tap(tree, `places-group-${ROME}`);
+  };
+  const reachable = (tree) => [...groupKeys(tree), ...cardIds(tree)];
+  /** The pictures and the count shown on one year row. */
+  const yearRow = (tree, id) => {
+    const row = byTestID(tree, id);
+    return {
+      faces: row.findAllByType(Image).map((i) => i.props.source.uri),
+      count: row.findAllByType(Text).map((t) => [].concat(t.props.children).join('')).pop(),
+    };
+  };
+  const face = (name) => `https://example.test/avatars/${name}.jpg`;
+  const buttonLabels = (tree) =>
+    pressables(tree, 'places-filter-').map((id) => byTestID(tree, id).findAllByType(Text).map((t) => t.props.children).pop());
+
+  it('offers exactly Everyone, Family, Friends and no Following (FR-011)', async () => {
+    const tree = await render();
+    expect(buttonLabels(tree)).toEqual(['Everyone', 'Family', 'Friends']);
+  });
+
+  it('Friends shows Colosseum 2019 with the viewer and Omar only, same places and headings (FR-013)', async () => {
+    const tree = await render();
+    await openRome(tree);
+    const before = reachable(tree);
+    expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({
+      faces: [face('me'), face('sami'), face('omar')], count: '14',
+    });
+
+    await tap(tree, 'places-filter-friends');
+    expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({ faces: [face('me'), face('omar')], count: '9' });
+    expect(reachable(tree).sort()).toEqual(before.sort());
+  });
+
+  it('Family shows the viewer and Sami for Colosseum 2019', async () => {
+    const tree = await render();
+    await openRome(tree);
+    const before = reachable(tree);
+    await tap(tree, 'places-filter-family');
+    expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({ faces: [face('me'), face('sami')], count: '10' });
+    expect(reachable(tree).sort()).toEqual(before.sort());
+  });
+
+  it('switching asks the server nothing and shows no loading indicator (FR-014, SC-003)', async () => {
+    const tree = await render();
+    await openRome(tree);
+    const calls = getPlaces.mock.calls.length;
+    for (const b of ['friends', 'family', 'everyone']) {
+      await tap(tree, `places-filter-${b}`);
+      expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    }
+    expect(getPlaces).toHaveBeenCalledTimes(calls);
   });
 });
