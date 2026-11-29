@@ -25,6 +25,12 @@
  * - A calendar that cannot be read: a failure with Try again, never an empty page (FR-023).
  * - Events that cannot be read: the memories stay, with one quiet line and Try again.
  *
+ * ## Always on today (FR-010, FR-011, FR-015)
+ *
+ * The book opens on today every visit, whether or not today holds anything; an empty today shows
+ * its date and *"Nothing here yet today."*. The events' days go to the calendar as `extraDays`,
+ * so ◄ ► stop on event-only days and reach future invitations.
+ *
  * ## Coming back to Home (FR-014)
  *
  * Home is a tab screen that never unmounts, so each focus after the first calls the calendar's
@@ -34,7 +40,7 @@
  * changes while the screen is focused, so a callback keyed on a fresh error object retried on
  * every failure, unbounded -- a retry storm on the app's landing screen.
  *
- * Later tasks extend this screen: T016 (extraDays, the empty today), T017 (the calendar sheet),
+ * Later tasks extend this screen: T017 (the calendar sheet),
  * T019 (the faces row) and T024 (★ Favorites' stars). Their places are marked below.
  *
  * Every line Home says comes from `homeScreenWording.js`.
@@ -74,6 +80,7 @@ import {
   HOME_CONNECTIONS_ERROR_TEXT,
   HOME_EVENTS_ERROR_TEXT,
   HOME_RETRY_BUTTON_TEXT,
+  HOME_TODAY_EMPTY_TEXT,
   homeCappedNoteFor,
   homeComingSoonLine,
   homeEmptyLineFor,
@@ -160,6 +167,7 @@ export default function HomeScreen({ navigation }) {
   const {
     events,
     status: eventsStatus,
+    days: eventDays,
     retry: retryEvents,
   } = useHomeEvents({ people, chip });
 
@@ -197,7 +205,11 @@ export default function HomeScreen({ navigation }) {
     loadDay,
     openOn: 'today',
     peopleLoading: book.status === 'loading',
-    // T016: `extraDays` -- the events' civil days from `useHomeEvents` -- goes here.
+    // The events' civil days (R3, FR-011): the arrows stop on a day holding only an event, and
+    // ► reaches a future invitation. `useHomeEvents` memoises `days` on its events, so the
+    // identity is stable across renders that change nothing; a chip change refilters it in the
+    // same render, so the hook judges the new people's index against the new chip's days.
+    extraDays: eventDays,
   });
 
   // -------------------------------------------------------------------------
@@ -334,7 +346,12 @@ export default function HomeScreen({ navigation }) {
     if (pageStatus === 'failed') {
       return <Failure message={HOME_CALENDAR_ERROR_TEXT} onRetry={refresh} testID="home-calendar-failure" />;
     }
-    // T016: an empty today says *"Nothing here yet today."* here.
+    // An empty today (FR-010): the date bar above names it, this line says so, and no faces.
+    // Only a ready page with nothing on it -- never while loading or after a failure (FR-023).
+    // The only empty page the arrows can land on is today, but say it on today alone anyway.
+    if (pageReady && !picked && selectedDay === today) {
+      return <Note text={HOME_TODAY_EMPTY_TEXT} testID="home-today-empty" />;
+    }
     return null;
   };
 

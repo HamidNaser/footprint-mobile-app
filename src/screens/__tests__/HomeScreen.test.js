@@ -723,3 +723,235 @@ describe('coming back to Home', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 });
+
+// ---------------------------------------------------------------------------
+// 028 T016 -- Home always opens on today (US2; FR-010, FR-011, FR-014, FR-015, SC-001)
+// ---------------------------------------------------------------------------
+
+const noFaces = (tree) => tree.root.findAll((n) => /face/i.test(String(n.props?.testID ?? ''))).length === 0;
+
+describe('T016: what Home hands the calendar, and an empty today', () => {
+  it("passes the events' civil days to the calendar as extraDays (R3, FR-011)", async () => {
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites'
+      ? [event({ id: 'wedding', title: 'Wedding', date: '2026-12-05T15:00:00' })]
+      : [event({ id: 'dinner', date: '2026-11-30T18:00:00' })]));
+    await mount();
+
+    const [options] = usePeopleCalendar.mock.calls[usePeopleCalendar.mock.calls.length - 1];
+    expect([...options.extraDays].sort()).toEqual(['2026-11-30', '2026-12-05']);
+  });
+
+  it('keeps the same extraDays array across renders that change nothing', async () => {
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites' ? [event()] : []));
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
+    const before = usePeopleCalendar.mock.calls[usePeopleCalendar.mock.calls.length - 1][0].extraDays;
+
+    await act(async () => {
+      tree.update(<HomeScreen navigation={navigation} />);
+    });
+    const after = usePeopleCalendar.mock.calls[usePeopleCalendar.mock.calls.length - 1][0].extraDays;
+    expect(after).toEqual([TODAY]);
+    expect(after).toBe(before);
+  });
+
+  it('shows an empty today with its date and "Nothing here yet today.", and no faces (FR-010, US2.1)', async () => {
+    setCalendar({ entries: [] });
+    const tree = await mount();
+
+    expect(tree.root.findByType(JournalDateBar).props.date).toBe(TODAY);
+    expect(texts(tree).filter((t) => t === HOME_TODAY_EMPTY_TEXT)).toHaveLength(1);
+    expect(cardIds(tree)).toEqual([]);
+    expect(noFaces(tree)).toBe(true);
+  });
+
+  it('does not say the empty-today line while the page loads or after it failed (FR-023)', async () => {
+    setCalendar({ entries: [], count: null, pageStatus: 'loading' });
+    let tree = await mount();
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(false);
+
+    setCalendar({ entries: [], count: null, pageStatus: 'failed', pageError: new Error('503') });
+    tree = await mount();
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(false);
+  });
+
+  it('does not say the empty-today line on a today holding only an event', async () => {
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites' ? [event()] : []));
+    setCalendar({ entries: [] });
+    const tree = await mount();
+
+    expect(byTestId(tree, 'home-event-line').length).toBeGreaterThan(0);
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(false);
+  });
+
+  it('does not say the empty-today line on a day other than today', async () => {
+    setCalendar({ entries: [], selectedDay: '2026-11-29' });
+    const tree = await mount();
+
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(false);
+  });
+});
+
+/**
+ * The same screen over the **real** `usePeopleCalendar`, with only the server and the clock
+ * faked (`Date` alone, as the hook's own 028 cases fake it), so the arrows, `extraDays`, focus and
+ * midnight are the hook and the screen together -- the scenarios as Nadia would live them.
+ *
+ * The book: Monday 30 November holds two memories, Tuesday 1 December nothing, today (Wednesday
+ * 2 December) nothing, and Saturday 5 December an invitation.
+ */
+describe('T016: Home always opens on today (the real calendar, a mocked clock)', () => {
+  const { getCalendar, getDay } = require('../../services/JournalCalendarService');
+  const realHook = jest.requireActual('../../hooks/usePeopleCalendar').usePeopleCalendar;
+
+  const FAKE_DATE_ONLY = {
+    doNotFake: [
+      'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame',
+      'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate',
+      'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+    ],
+  };
+  /** Local time on a day of December 2026, from calendar parts, never a date string. */
+  const setClock = (day, hour = 12, minute = 0) => {
+    jest.setSystemTime(new Date(2026, 11, day, hour, minute));
+  };
+
+  const MONDAY = '2026-11-30';
+  const SATURDAY = '2026-12-05';
+  const WEDDING = event({
+    id: 'wedding', title: "Lina's wedding", date: `${SATURDAY}T15:00:00`, host: { id: 'lina' },
+  });
+
+  /** The memories each day holds, as the server would answer; the calendar is derived from it. */
+  let byDay;
+  const calendarRows = () => Object.entries(byDay)
+    .filter(([, list]) => list.length > 0)
+    .map(([date, list]) => ({ date, precision: 'day', count: list.length }));
+
+  const dateShown = (tree) => tree.root.findByType(JournalDateBar).props.date;
+  const tap = async (tree, which) => {
+    await act(async () => {
+      tree.root.findByType(JournalDateBar).props[which]();
+    });
+    await settle();
+  };
+  const refocus = async () => {
+    await act(async () => {
+      __refocus();
+    });
+    await settle();
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers(FAKE_DATE_ONLY);
+    setClock(2); // Wednesday 2 December 2026, midday
+    byDay = {
+      [MONDAY]: [memory('mon-1', 'mum', MONDAY), memory('mon-2', 'me', MONDAY, { createdAt: 200 })],
+    };
+    usePeopleCalendar.mockImplementation(realHook);
+    getCalendar.mockImplementation(async (token, ids) => ({ authorIds: ids, days: calendarRows() }));
+    getDay.mockImplementation(async (token, ids, day) => byDay[day] ?? []);
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites' ? [WEDDING] : []));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('opens on today with nothing in it: the date, "Nothing here yet today.", no faces (US2.1, SC-001)', async () => {
+    const tree = await mount();
+
+    expect(dateShown(tree)).toBe(TODAY);
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(true);
+    expect(cardIds(tree)).toEqual([]);
+    expect(noFaces(tree)).toBe(true);
+  });
+
+  it('◄ from an empty today skips the empty Tuesday to Monday (US2.2)', async () => {
+    const tree = await mount();
+
+    await tap(tree, 'onPrevious');
+    expect(dateShown(tree)).toBe(MONDAY);
+    expect(cardIds(tree).sort()).toEqual(['mon-1', 'mon-2']);
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(false);
+  });
+
+  it("► from today reaches Saturday's invitation line (US2.3, FR-011)", async () => {
+    const tree = await mount();
+    expect(tree.root.findByType(JournalDateBar).props.hasNext).toBe(true);
+
+    await tap(tree, 'onNext');
+    expect(dateShown(tree)).toBe(SATURDAY);
+    expect(byTestId(tree, 'home-event-line').length).toBeGreaterThan(0);
+    expect(shows(tree, "Lina's wedding")).toBe(true);
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(false);
+  });
+
+  it('the arrows stop on the empty today on the way back (FR-011)', async () => {
+    const tree = await mount();
+
+    await tap(tree, 'onPrevious');
+    expect(dateShown(tree)).toBe(MONDAY);
+    await tap(tree, 'onNext');
+    expect(dateShown(tree)).toBe(TODAY);
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(true);
+  });
+
+  it('coming back after mum writes a memory today shows it (US2.4, FR-014)', async () => {
+    const tree = await mount();
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(true);
+
+    byDay[TODAY] = [memory('mum-today', 'mum', TODAY)];
+    await refocus();
+
+    expect(dateShown(tree)).toBe(TODAY);
+    expect(cardIds(tree)).toEqual(['mum-today']);
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(false);
+  });
+
+  it('leaving from an earlier day and coming back opens on today again (US2.5)', async () => {
+    const tree = await mount();
+    await tap(tree, 'onPrevious');
+    expect(dateShown(tree)).toBe(MONDAY);
+
+    await refocus();
+    expect(dateShown(tree)).toBe(TODAY);
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(true);
+  });
+
+  it('keeps today while reading past midnight; a focus after midnight opens the new today (FR-015, SC-001)', async () => {
+    setClock(2, 23, 59);
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
+    expect(dateShown(tree)).toBe(TODAY);
+
+    setClock(3, 0, 1);
+    await act(async () => {
+      tree.update(<HomeScreen navigation={navigation} />);
+    });
+    await settle();
+    expect(dateShown(tree)).toBe(TODAY);
+
+    await refocus();
+    expect(dateShown(tree)).toBe('2026-12-03');
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(true);
+  });
+
+  it('a focus whose load fails is not retried in a loop (FR-014)', async () => {
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
+    getCalendar.mockRejectedValue(new Error('down'));
+
+    await refocus();
+    expect(shows(tree, HOME_CALENDAR_ERROR_TEXT)).toBe(true);
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(false);
+    const calls = getCalendar.mock.calls.length;
+
+    await settle(12);
+    await act(async () => {
+      tree.update(<HomeScreen navigation={navigation} />);
+    });
+    await settle(12);
+    expect(getCalendar.mock.calls.length).toBe(calls);
+  });
+});
