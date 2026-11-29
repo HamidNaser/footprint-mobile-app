@@ -1,7 +1,7 @@
 /**
  * useHomeEvents -- the reader's events for Home (028 R5).
  *
- * Reads `getEvents('my')` and `getEvents('invites')` -- never `'drafts'` -- de-duplicated by id,
+ * Reads `getEvents('my')` and `getEvents('invites')` -- never the drafts tab -- de-duplicated by id,
  * published only. Under Family / Friends / Favorites an event is kept when its host or any guest is
  * in the chip's people; under All every event is kept. A face choice never filters events
  * (FR-017), so it is not an input. Filtering is in memory: a chip change refilters in the same
