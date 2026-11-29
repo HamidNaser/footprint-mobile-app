@@ -10,7 +10,7 @@
  *   Favourites that cannot be read fail ★ Favorites only.
  */
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getConnections, getFavourites, subscribeFavourites } from '../services/HomeService';
 
@@ -22,6 +22,11 @@ function unique(list) {
 
 export function useHomeBook({ chip = 'all' } = {}) {
   const { accessToken } = useAuth();
+  // The token rotates mid-session; reads take the latest from a ref, and only signing in (no
+  // token -> a token) is a reason to read, so a rotation never blanks the book.
+  const tokenRef = useRef(accessToken);
+  tokenRef.current = accessToken;
+  const signedIn = Boolean(accessToken);
   const [connections, setConnections] = useState(null); // null = loading
   const [connectionsFailed, setConnectionsFailed] = useState(false);
   const [favourites, setFavourites] = useState(null); // null = unknown
@@ -31,14 +36,15 @@ export function useHomeBook({ chip = 'all' } = {}) {
   const connected = connections !== null;
 
   useEffect(() => {
+    if (!signedIn) return undefined;
     let live = true;
     setConnections(null);
     setConnectionsFailed(false);
-    getConnections(accessToken)
+    getConnections(tokenRef.current)
       .then((data) => { if (live) setConnections(data); })
       .catch(() => { if (live) setConnectionsFailed(true); });
     return () => { live = false; };
-  }, [accessToken, reloadKey]);
+  }, [signedIn, reloadKey]);
 
   useEffect(() => subscribeFavourites((list) => {
     if (list) {
@@ -48,14 +54,14 @@ export function useHomeBook({ chip = 'all' } = {}) {
   }), []);
 
   useEffect(() => {
-    if (!needsFavourites) return undefined;
+    if (!needsFavourites || !signedIn) return undefined;
     let live = true;
     setFavouritesFailed(false);
-    getFavourites(accessToken)
+    getFavourites(tokenRef.current)
       .then((list) => { if (live) setFavourites(list); })
       .catch(() => { if (live) setFavouritesFailed(true); });
     return () => { live = false; };
-  }, [needsFavourites, accessToken, reloadKey]);
+  }, [needsFavourites, signedIn, reloadKey]);
 
   const retry = useCallback(() => setReloadKey((k) => k + 1), []);
 

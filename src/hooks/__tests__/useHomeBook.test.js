@@ -2,8 +2,9 @@
  * 028 T008 -- `useHomeBook`: who is in each Home chip, capped at 50, failing closed.
  */
 
+let mockToken = 'tok';
 jest.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({ accessToken: 'tok' }),
+  useAuth: () => ({ accessToken: mockToken }),
 }));
 
 jest.mock('../../services/HomeService', () => {
@@ -38,6 +39,7 @@ function mount(chip) {
   return {
     ref,
     setChip: (c) => act(() => root.update(<Probe chip={c} />)),
+    rerender: (c) => act(() => root.update(<Probe chip={c} />)),
     unmount: () => act(() => root.unmount()),
   };
 }
@@ -47,6 +49,7 @@ const ids = (ref) => ref.current.people.map((p) => p.id);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockToken = 'tok';
   listeners = new Set();
   HomeService.subscribeFavourites.mockImplementation((l) => {
     listeners.add(l);
@@ -155,6 +158,17 @@ describe('failing closed', () => {
     expect(ids(h.ref)).toContain('me');
   });
 
+  it('a favourites failure on Favorites recovers on retry', async () => {
+    HomeService.getFavourites.mockRejectedValueOnce(new Error('boom'));
+    const h = mount('favorites');
+    await flush();
+    expect(h.ref.current.failure).toBe('favourites');
+    act(() => h.ref.current.retry());
+    await flush();
+    expect(h.ref.current.status).toBe('ready');
+    expect(ids(h.ref)).toEqual(['fr1']);
+  });
+
   it('retry re-reads and succeeds', async () => {
     HomeService.getConnections.mockRejectedValueOnce(new HomeService.ConnectionsUnavailableError());
     const h = mount('all');
@@ -165,6 +179,57 @@ describe('failing closed', () => {
     expect(h.ref.current.status).toBe('ready');
     expect(h.ref.current.failure).toBeNull();
     expect(ids(h.ref)[0]).toBe('me');
+  });
+});
+
+describe('token rotation', () => {
+  it('a new token alone keeps the book ready and makes no new read', async () => {
+    const h = mount('all');
+    await flush();
+    const before = ids(h.ref);
+    mockToken = 'tok2';
+    h.rerender('all');
+    expect(h.ref.current.status).toBe('ready');
+    await flush();
+    expect(h.ref.current.status).toBe('ready');
+    expect(ids(h.ref)).toEqual(before);
+    expect(HomeService.getConnections).toHaveBeenCalledTimes(1);
+  });
+
+  it('a new token keeps Favorites ready and does not re-read favourites', async () => {
+    const h = mount('favorites');
+    await flush();
+    mockToken = 'tok2';
+    h.rerender('favorites');
+    await flush();
+    expect(h.ref.current.status).toBe('ready');
+    expect(ids(h.ref)).toEqual(['fr1']);
+    expect(HomeService.getFavourites).toHaveBeenCalledTimes(1);
+  });
+
+  it('a read after rotation uses the newest token', async () => {
+    HomeService.getConnections.mockRejectedValueOnce(new HomeService.ConnectionsUnavailableError());
+    const h = mount('all');
+    await flush();
+    mockToken = 'tok2';
+    h.rerender('all');
+    act(() => h.ref.current.retry());
+    await flush();
+    expect(HomeService.getConnections).toHaveBeenLastCalledWith('tok2');
+    expect(h.ref.current.status).toBe('ready');
+  });
+
+  it('signing in from no token triggers the first read', async () => {
+    mockToken = null;
+    const h = mount('all');
+    await flush();
+    expect(HomeService.getConnections).not.toHaveBeenCalled();
+    expect(h.ref.current.status).toBe('loading');
+    mockToken = 'tok';
+    h.rerender('all');
+    await flush();
+    expect(HomeService.getConnections).toHaveBeenCalledWith('tok');
+    expect(h.ref.current.status).toBe('ready');
   });
 });
 
