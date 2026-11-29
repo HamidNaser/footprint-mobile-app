@@ -1095,3 +1095,294 @@ describe("028: openOn 'today', today and reopen()", () => {
     expect(result.current.openFailed).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 028 T006 -- `extraDays` and the chip change (spec FR-011, FR-011a; research R2, R3;
+// data-model *Period and calendar*). Today is Wednesday 2 December 2026; Monday is 30 November,
+// Tuesday 1 December, Saturday 5 December.
+// ---------------------------------------------------------------------------
+
+describe("028: extraDays and the chip change under openOn 'today'", () => {
+  const FAKE_DATE_ONLY = {
+    doNotFake: [
+      'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame',
+      'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate',
+      'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+    ],
+  };
+
+  const FAMILY = [{ id: 'u3', name: 'Sister', avatarUrl: null, position: 0 }];
+
+  beforeEach(() => {
+    jest.useFakeTimers(FAKE_DATE_ONLY);
+    jest.setSystemTime(new Date(2026, 11, 2, 12, 0));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  /** Opens Home's book on today, for the friends (u1, u2), with `extra` options. */
+  async function openHome(byIds, extra = {}) {
+    calendarReturns(byIds);
+    const harness = setup({ people: PEOPLE, chosen: [], openOn: 'today', ...extra });
+    await harness.mount();
+    return harness;
+  }
+
+  describe('stepping', () => {
+    it('steps ◄ from an empty today over an empty Tuesday to Monday (US2.2)', async () => {
+      const { result, run } = await openHome({ 'u1,u2': [row('2026-11-30')] });
+      expect(result.current.selectedDay).toBe('2026-12-02');
+      expect(result.current.hasPrevious).toBe(true);
+
+      await run((hook) => hook.step(-1));
+      expect(result.current.selectedDay).toBe('2026-11-30');
+    });
+
+    it('stops ► from Monday on the empty today, and goes no further', async () => {
+      const { result, run } = await openHome({ 'u1,u2': [row('2026-11-25'), row('2026-11-30')] });
+      await run((hook) => hook.step(-1));
+      expect(result.current.selectedDay).toBe('2026-11-30');
+
+      await run((hook) => hook.step(1));
+      expect(result.current.selectedDay).toBe('2026-12-02');
+      expect(result.current.hasNext).toBe(false);
+    });
+
+    it('reaches ► from today a Saturday that has only an extra day (US2.3)', async () => {
+      const { result, run } = await openHome(
+        { 'u1,u2': [row('2026-11-30')] },
+        { extraDays: ['2026-12-05'] },
+      );
+      expect(result.current.hasNext).toBe(true);
+
+      await run((hook) => hook.step(1));
+      expect(result.current.selectedDay).toBe('2026-12-05');
+      // The extra day is a stop, not a memory.
+      expect(result.current.count).toBe(0);
+      expect(result.current.hasNext).toBe(false);
+    });
+
+    it('steps a month to one with only an extra day, skipping a current month that holds only the empty today, and counts 0 memories there', async () => {
+      const { result, run } = await openHome(
+        { 'u1,u2': [row('2026-11-30')] },
+        { extraDays: ['2027-01-09'] },
+      );
+      await run((hook) => hook.pick({ kind: 'month', year: 2026, month: 11 }));
+      expect(result.current.hasNext).toBe(true);
+
+      await run((hook) => hook.step(1));
+      expect(result.current.picked).toEqual({ kind: 'month', year: 2027, month: 1 });
+      expect(result.current.count).toBe(0);
+      expect(result.current.hasNext).toBe(false);
+    });
+
+    it('on Month, has no ► from last month when the current month holds only the empty today', async () => {
+      const { result, run } = await openHome({ 'u1,u2': [row('2026-11-30')] });
+      await run((hook) => hook.pick({ kind: 'month', year: 2026, month: 11 }));
+      expect(result.current.hasNext).toBe(false);
+      await run((hook) => hook.step(1));
+      expect(result.current.picked).toEqual({ kind: 'month', year: 2026, month: 11 });
+    });
+
+    it('on Year, has no ► from last year when the current year holds only the empty today, and reaches a year of only extra days', async () => {
+      const { result, run, update } = await openHome({ 'u1,u2': [row('2025-06-01')] });
+      await run((hook) => hook.pick({ kind: 'year', year: 2025 }));
+      expect(result.current.hasNext).toBe(false);
+
+      await update({ extraDays: ['2027-03-03'] });
+      expect(result.current.hasNext).toBe(true);
+      await run((hook) => hook.step(1));
+      expect(result.current.picked).toEqual({ kind: 'year', year: 2027 });
+      expect(result.current.count).toBe(0);
+    });
+
+    it('with extraDays, month ◄ still stops on a month that holds only month-dated memories', async () => {
+      const { result, run } = await openHome(
+        { 'u1,u2': [row('2026-09-01', 'month'), row('2026-11-30')] },
+        { extraDays: ['2026-07-07'] },
+      );
+      await run((hook) => hook.pick({ kind: 'month', year: 2026, month: 11 }));
+      await run((hook) => hook.step(-1));
+      expect(result.current.picked).toEqual({ kind: 'month', year: 2026, month: 9 });
+      await run((hook) => hook.step(-1));
+      expect(result.current.picked).toEqual({ kind: 'month', year: 2026, month: 7 });
+      await run((hook) => hook.step(1));
+      expect(result.current.picked).toEqual({ kind: 'month', year: 2026, month: 9 });
+    });
+
+    it('with extraDays, year ◄ still stops on a year that holds only year-dated memories', async () => {
+      const { result, run } = await openHome(
+        { 'u1,u2': [row('2025-01-01', 'year'), row('2026-11-30')] },
+        { extraDays: ['2024-04-04'] },
+      );
+      await run((hook) => hook.pick({ kind: 'year', year: 2026 }));
+      await run((hook) => hook.step(-1));
+      expect(result.current.picked).toEqual({ kind: 'year', year: 2025 });
+      await run((hook) => hook.step(-1));
+      expect(result.current.picked).toEqual({ kind: 'year', year: 2024 });
+      await run((hook) => hook.step(1));
+      expect(result.current.picked).toEqual({ kind: 'year', year: 2025 });
+    });
+
+    it('never passes an extra day through new Date', async () => {
+      const RealDate = global.Date;
+      const seen = [];
+      global.Date = class extends RealDate {
+        constructor(...args) {
+          if (typeof args[0] === 'string') seen.push(args[0]);
+          super(...args);
+        }
+      };
+      try {
+        const { result, run } = await openHome(
+          { 'u1,u2': [row('2026-11-30')] },
+          { extraDays: ['2026-12-05', '2026-11-28'] },
+        );
+        await run((hook) => hook.step(1));
+        expect(result.current.selectedDay).toBe('2026-12-05');
+        await run((hook) => hook.step(-1));
+        await run((hook) => hook.step(-1));
+        await run((hook) => hook.step(-1));
+        expect(result.current.selectedDay).toBe('2026-11-28');
+      } finally {
+        global.Date = RealDate;
+      }
+      expect(seen.filter((s) => s.startsWith('2026-12-05') || s.startsWith('2026-11-28'))).toEqual([]);
+    });
+  });
+
+  describe('a chip change (FR-011a)', () => {
+    /** Home on Monday 30 November, the friends' only memory day before today. */
+    async function onMonday(familyRows, extra = {}) {
+      const harness = await openHome({ 'u1,u2': [row('2026-11-30')], u3: familyRows }, extra);
+      await harness.run((hook) => hook.step(-1));
+      expect(harness.result.current.selectedDay).toBe('2026-11-30');
+      return harness;
+    }
+
+    it('stays on the day on screen when the new people have something there', async () => {
+      const { result, update } = await onMonday([row('2026-11-30'), row('2026-11-20')]);
+      await update({ people: FAMILY });
+      expect(result.current.selectedDay).toBe('2026-11-30');
+    });
+
+    it('moves to the nearest earlier day with something when the day on screen has nothing (US5.6)', async () => {
+      const { result, update } = await onMonday([
+        row('2026-11-20'), row('2026-11-25'), row('2026-12-01'),
+      ]);
+      await update({ people: FAMILY });
+      expect(result.current.selectedDay).toBe('2026-11-25');
+      expect(result.current.periodKind).toBe('day');
+    });
+
+    it('moves to the nearest later day when there is nothing earlier', async () => {
+      const { result, update } = await onMonday([row('2026-12-01'), row('2026-11-30', 'month')]);
+      await update({ people: FAMILY });
+      expect(result.current.selectedDay).toBe('2026-12-01');
+    });
+
+    it('lands on the next day with something after today, not on the empty today', async () => {
+      const { result, update } = await onMonday([row('2026-12-05')]);
+      await update({ people: FAMILY });
+      expect(result.current.selectedDay).toBe('2026-12-05');
+    });
+
+    it('goes to today when the new people have nothing at all', async () => {
+      const { result, update } = await onMonday([]);
+      await update({ people: FAMILY });
+      expect(result.current.selectedDay).toBe('2026-12-02');
+      expect(result.current.periodKind).toBe('day');
+    });
+
+    it('counts an extra day as something when choosing where to land', async () => {
+      const { result, update } = await onMonday([row('2026-11-10')]);
+      await update({ people: FAMILY, extraDays: ['2026-11-28'] });
+      expect(result.current.selectedDay).toBe('2026-11-28');
+    });
+
+    it('stays on today when today is on screen, even with nothing there', async () => {
+      const { result, update } = await openHome({ 'u1,u2': [row('2026-11-30')], u3: [row('2026-11-25')] });
+      await update({ people: FAMILY });
+      expect(result.current.selectedDay).toBe('2026-12-02');
+    });
+
+    it('moves a month on screen to the nearest month with something, keeping Month', async () => {
+      const { result, run, update } = await openHome({
+        'u1,u2': [row('2026-11-30')],
+        u3: [row('2026-09-10'), row('2027-02-01')],
+      });
+      await run((hook) => hook.pick({ kind: 'month', year: 2026, month: 11 }));
+      await update({ people: FAMILY });
+      expect(result.current.picked).toEqual({ kind: 'month', year: 2026, month: 9 });
+    });
+
+    it("moves a month on screen to today's day page when the new people have nothing at all", async () => {
+      const { result, run, update } = await openHome({ 'u1,u2': [row('2026-11-30')], u3: [] });
+      await run((hook) => hook.pick({ kind: 'month', year: 2026, month: 11 }));
+      await update({ people: FAMILY });
+      expect(result.current.picked).toBeNull();
+      expect(result.current.periodKind).toBe('day');
+      expect(result.current.selectedDay).toBe('2026-12-02');
+    });
+
+    it('moves a year on screen to the nearest year with something, keeping Year', async () => {
+      const { result, run, update } = await openHome({
+        'u1,u2': [row('2026-11-30')],
+        u3: [row('2024-05-05')],
+      });
+      await run((hook) => hook.pick({ kind: 'year', year: 2026 }));
+      await update({ people: FAMILY });
+      expect(result.current.picked).toEqual({ kind: 'year', year: 2024 });
+    });
+
+    it("is loading while the new people's index is read (controller ruling, T005 review)", async () => {
+      const { result, update, flush } = await onMonday([]);
+      const pending = deferred();
+      getCalendar.mockImplementation(() => pending.promise);
+
+      await update({ people: FAMILY });
+      expect(result.current.loading).toBe(true);
+      expect(result.current.openFailed).toBe(false);
+
+      await act(async () => {
+        pending.resolve({ days: [row('2026-11-20')] });
+      });
+      await flush();
+      expect(result.current.loading).toBe(false);
+      expect(result.current.selectedDay).toBe('2026-11-20');
+    });
+
+    it("reports openFailed when the new people's index fails (FR-023, controller ruling)", async () => {
+      const { result, update } = await onMonday([]);
+      calendarReturns({ u3: new Error('calendar down') });
+
+      await update({ people: FAMILY });
+      expect(result.current.openFailed).toBe(true);
+      expect(result.current.loading).toBe(false);
+    });
+  });
+});
+
+describe("028: extraDays and a change of people under openOn 'newest'", () => {
+  it('steps exactly as before with no extraDays', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-03-05'), row('2026-03-09')] });
+    const { result, mount, run } = setup({ people: PEOPLE, chosen: [] });
+    await mount();
+    expect(result.current.hasNext).toBe(false);
+    await run((hook) => hook.step(-1));
+    expect(result.current.selectedDay).toBe('2026-03-05');
+    expect(result.current.hasPrevious).toBe(false);
+  });
+
+  it('keeps the period on a change of people, even where the new people have nothing', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-03-09')], u3: [row('2026-01-01')] });
+    const { result, mount, update } = setup({ people: PEOPLE, chosen: [] });
+    await mount();
+    expect(result.current.selectedDay).toBe('2026-03-09');
+
+    await update({ people: [{ id: 'u3', name: 'Sister' }] });
+    expect(result.current.selectedDay).toBe('2026-03-09');
+  });
+});
