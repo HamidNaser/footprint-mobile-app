@@ -8,7 +8,7 @@
  * Matches web app (footprint-web-app) functionality.
  */
 
-import React, { useState, memo, useCallback } from 'react';
+import React, { useState, memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -29,6 +29,9 @@ import {
 } from './familyTapRouting';
 import { useFamilyTree } from '../hooks/useFamilyTree';
 import Avatar from '../components/Avatar';
+import StarButton from '../components/StarButton';
+import { useFavourites } from '../hooks/useFavourites';
+import { getConnections } from '../services/HomeService';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -76,7 +79,7 @@ const ViewToggle = memo(({ activeView, onViewChange }) => {
 /**
  * Family Member Row - Used in spouse/children list
  */
-const FamilyMemberRow = memo(({ member, role, onPress }) => {
+const FamilyMemberRow = memo(({ member, role, onPress, renderStar }) => {
   return (
     <TouchableOpacity style={styles.memberRow} onPress={() => onPress?.(member)}>
       <Image source={{ uri: member.avatar }} style={styles.memberAvatar} />
@@ -84,6 +87,7 @@ const FamilyMemberRow = memo(({ member, role, onPress }) => {
         {member.name}
         {role && <Text style={styles.roleLabel}> ({role})</Text>}
       </Text>
+      {renderStar?.(member)}
       <TouchableOpacity style={styles.memberActionButton}>
         <Ionicons name="person-add" size={14} color="#fff" />
       </TouchableOpacity>
@@ -95,7 +99,7 @@ const FamilyMemberRow = memo(({ member, role, onPress }) => {
  * Family Head Card - Left side card showing head of family unit
  * Tapping this opens the WHOLE FAMILY's journal (group mode)
  */
-const FamilyHeadCard = memo(({ head, isLast, onFamilyPress }) => {
+const FamilyHeadCard = memo(({ head, isLast, onFamilyPress, renderStar }) => {
   const firstName = head.name.split(' ')[0];
   const lastName = head.name.split(' ').slice(1).join(' ');
 
@@ -110,6 +114,9 @@ const FamilyHeadCard = memo(({ head, isLast, onFamilyPress }) => {
         <View style={styles.headBadge}>
           <Ionicons name="person-add" size={12} color="#fff" />
         </View>
+
+        {/* The head person's star (028): the person's, while the card still opens the household */}
+        {renderStar?.(head, styles.headStar)}
 
         <Image source={{ uri: head.avatar }} style={styles.headAvatar} />
         <Text style={styles.headFirstName}>{firstName}</Text>
@@ -126,7 +133,7 @@ const FamilyHeadCard = memo(({ head, isLast, onFamilyPress }) => {
 /**
  * Family Branch Members - Right side showing spouse and children
  */
-const FamilyBranchMembers = memo(({ spouse, children, onMemberPress }) => {
+const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar }) => {
   return (
     <View style={styles.branchMembersContainer}>
       {/* Horizontal connector line */}
@@ -139,6 +146,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress }) => {
             member={spouse}
             role={spouse.role}
             onPress={onMemberPress}
+            renderStar={renderStar}
           />
         )}
 
@@ -151,6 +159,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress }) => {
                 key={child.id}
                 member={child}
                 onPress={onMemberPress}
+                renderStar={renderStar}
               />
             ))}
           </>
@@ -165,14 +174,20 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress }) => {
  * - Tap head card = view family journal (group)
  * - Tap spouse/children = view individual journal
  */
-const FamilyHeadGroup = memo(({ head, isLast, onFamilyPress, onMemberPress }) => {
+const FamilyHeadGroup = memo(({ head, isLast, onFamilyPress, onMemberPress, renderStar }) => {
   return (
     <View style={styles.headGroup}>
-      <FamilyHeadCard head={head} isLast={isLast} onFamilyPress={onFamilyPress} />
+      <FamilyHeadCard
+        head={head}
+        isLast={isLast}
+        onFamilyPress={onFamilyPress}
+        renderStar={renderStar}
+      />
       <FamilyBranchMembers
         spouse={head.spouse}
         children={head.children}
         onMemberPress={onMemberPress}
+        renderStar={renderStar}
       />
     </View>
   );
@@ -181,7 +196,7 @@ const FamilyHeadGroup = memo(({ head, isLast, onFamilyPress, onMemberPress }) =>
 /**
  * Branch View - Hierarchical tree view ("Me" tab)
  */
-const BranchView = memo(({ data, onFamilyPress, onMemberPress }) => {
+const BranchView = memo(({ data, onFamilyPress, onMemberPress, renderStar }) => {
   const branches = data?.branches || [];
 
   return (
@@ -194,6 +209,7 @@ const BranchView = memo(({ data, onFamilyPress, onMemberPress }) => {
             isLast={index === branches.length - 1}
             onFamilyPress={onFamilyPress}
             onMemberPress={onMemberPress}
+            renderStar={renderStar}
           />
         ))}
       </View>
@@ -206,7 +222,7 @@ const BranchView = memo(({ data, onFamilyPress, onMemberPress }) => {
  * - Tap primary (head) = view family journal (group)
  * - Tap spouse/children = view individual journal
  */
-const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress }) => {
+const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar }) => {
   const [expanded, setExpanded] = useState(family.isMe || false);
   const hasChildren = family.children && family.children.length > 0;
 
@@ -222,6 +238,8 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress }) => {
           {family.name}
           {family.role && <Text style={styles.roleLabel}> ({family.role})</Text>}
         </Text>
+        {/* The head person's star (028); the row's tap still opens the household */}
+        {renderStar?.(family)}
         <TouchableOpacity style={styles.memberActionButton}>
           <Ionicons name="person-add" size={14} color="#fff" />
         </TouchableOpacity>
@@ -238,6 +256,7 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress }) => {
             {family.spouse.name}
             <Text style={styles.roleLabel}> ({family.spouse.role})</Text>
           </Text>
+          {renderStar?.(family.spouse)}
           {hasChildren && (
             <TouchableOpacity
               style={styles.chevronButton}
@@ -270,6 +289,7 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress }) => {
               <Text style={styles.listMemberName} numberOfLines={1}>
                 {child.name}
               </Text>
+              {renderStar?.(child)}
               <TouchableOpacity style={styles.memberActionButton}>
                 <Ionicons name="person-add" size={14} color="#fff" />
               </TouchableOpacity>
@@ -294,7 +314,7 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress }) => {
  *
  * Ordered oldest first, so a family reads down the generations.
  */
-const MembersView = memo(({ data, onMemberPress, isLoading }) => {
+const MembersView = memo(({ data, onMemberPress, isLoading, renderStar }) => {
   const people = data?.people || [];
 
   if (people.length === 0) {
@@ -341,6 +361,7 @@ const MembersView = memo(({ data, onMemberPress, isLoading }) => {
                 </Text>
               ) : null}
             </View>
+            {renderStar?.(person)}
             <Ionicons name="chevron-forward" size={18} color="#9aa3ad" />
           </TouchableOpacity>
         ))}
@@ -349,7 +370,7 @@ const MembersView = memo(({ data, onMemberPress, isLoading }) => {
   );
 });
 
-const ListView = memo(({ data, onFamilyPress, onMemberPress }) => {
+const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar }) => {
   const families = data?.families || [];
 
   return (
@@ -361,6 +382,7 @@ const ListView = memo(({ data, onFamilyPress, onMemberPress }) => {
             family={family}
             onFamilyPress={onFamilyPress}
             onMemberPress={onMemberPress}
+            renderStar={renderStar}
           />
         ))}
       </View>
@@ -383,9 +405,50 @@ const LocationFAB = memo(({ onPress }) => {
  * Main FamilyScreen Component
  */
 export default function FamilyScreen({ navigation }) {
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading } = useFamilyTree();
   const [activeView, setActiveView] = useState('me');
+
+  // Stars (028 US5, research R8). Who may be starred is family ∪ friends from the server, read
+  // once on signing in -- the token rotates mid-session, so it is taken from a ref and a rotation
+  // is no reason to re-read. Connections that cannot be read mean no stars at all, never stars
+  // the server would refuse.
+  const tokenRef = useRef(accessToken);
+  tokenRef.current = accessToken;
+  const signedIn = Boolean(accessToken);
+  const [connections, setConnections] = useState(null); // null = unknown or unreadable: no stars
+  const { isStarred, toggle } = useFavourites();
+
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    let live = true;
+    setConnections(null);
+    getConnections(tokenRef.current)
+      .then((data) => { if (live) setConnections(data); })
+      .catch(() => { if (live) setConnections(null); });
+    return () => { live = false; };
+  }, [signedIn]);
+
+  // A person's star, or nothing: never yourself, never someone without an account
+  // (`linkedUserId`), never anyone outside family ∪ friends.
+  const renderStar = useMemo(() => {
+    if (!connections) return undefined;
+    const self = connections.self ?? user?.id;
+    const starrable = new Set([...connections.family, ...connections.friends]);
+    return (person, style) => {
+      const userId = person?.linkedUserId;
+      if (!userId || person.isMe || userId === self || userId === user?.id) return null;
+      if (!starrable.has(userId)) return null;
+      return (
+        <StarButton
+          starred={isStarred(userId)}
+          onPress={() => toggle(userId)}
+          name={person.name}
+          style={style}
+        />
+      );
+    };
+  }, [connections, user?.id, isStarred, toggle]);
 
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
@@ -461,6 +524,7 @@ export default function FamilyScreen({ navigation }) {
           data={branchData} 
           onFamilyPress={handleFamilyPress}
           onMemberPress={handleMemberPress} 
+          renderStar={renderStar}
         />
       )}
       {activeView === 'list' && (
@@ -468,6 +532,7 @@ export default function FamilyScreen({ navigation }) {
           data={listData} 
           onFamilyPress={handleFamilyPress}
           onMemberPress={handleMemberPress} 
+          renderStar={renderStar}
         />
       )}
       {activeView === 'members' && (
@@ -477,6 +542,7 @@ export default function FamilyScreen({ navigation }) {
           data={peopleData}
           onMemberPress={handleMemberPress}
           isLoading={isLoading}
+          renderStar={renderStar}
         />
       )}
 
@@ -598,6 +664,15 @@ const styles = StyleSheet.create({
     backgroundColor: PRIMARY_COLOR,
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 1,
+  },
+  // The head person's star, in the card's free top corner (the badge holds the other).
+  headStar: {
+    position: 'absolute',
+    top: 2,
+    left: 2,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
     zIndex: 1,
   },
   headAvatar: {
