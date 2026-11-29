@@ -1019,6 +1019,13 @@ export function usePeopleCalendar({
 
     // The list: a day's cards, or a month or year list's rows.
     entries,
+    /**
+     * Every shown memory of the period, in the server's order, whatever the period's kind --
+     * empty while the page is loading or after it failed (028 T013). For a screen that builds
+     * its own rows from the page (Home mixes event lines in, R6): `rows` cannot serve, because a
+     * closed month of a year has no rows at all.
+     */
+    pageEntries: shown,
     rows: rowsNow.rows,
     stickyIndices: rowsNow.stickyIndices,
     openMonths: rowsNow.open || NO_OPEN_MONTHS,

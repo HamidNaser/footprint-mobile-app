@@ -1386,3 +1386,35 @@ describe("028: extraDays and a change of people under openOn 'newest'", () => {
     expect(result.current.selectedDay).toBe('2026-03-09');
   });
 });
+
+describe('028 T013: pageEntries, the whole period for a screen that builds its own rows', () => {
+  it('hands back every memory of a picked year, closed months included', async () => {
+    // Home mixes event lines into the rows (R6), so it needs the period's memories, not the
+    // rows this hook built: a closed month's memories are in no row at all.
+    calendarReturns({ 'u1,u2': [row('2026-02-03'), row('2026-07-13')] });
+    periodReturns(({ precision }) => (precision === 'month'
+      ? [
+        entry({ localId: 'feb', date: '2026-02-03' }),
+        entry({ localId: 'jul', date: '2026-07-13' }),
+      ]
+      : []));
+    const { result, mount, run } = setup({ people: PEOPLE, chosen: [] });
+    await mount();
+    await run((hook) => hook.pick({ kind: 'year', year: 2026 }));
+
+    expect(result.current.rows.filter((r) => r.kind === 'entry')).toHaveLength(1);
+    expect(result.current.pageEntries.map((e) => e.localId).sort()).toEqual(['feb', 'jul']);
+  });
+
+  it('is empty while the page is loading and after it failed', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-03-05')] });
+    const loadDay = jest.fn(async () => {
+      throw new Error('offline');
+    });
+    const { result, mount } = setup({ people: PEOPLE, chosen: [], loadDay });
+    await mount();
+
+    expect(result.current.pageStatus).toBe('failed');
+    expect(result.current.pageEntries).toEqual([]);
+  });
+});

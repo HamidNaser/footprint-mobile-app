@@ -41,6 +41,8 @@ export const HOME_TODAY_EMPTY_TEXT = 'Nothing here yet today.';
 /** The failure lines (spec Edge Cases, FR-022, FR-023; research R4, R5). */
 export const HOME_CONNECTIONS_ERROR_TEXT = "Couldn't load your family and friends";
 export const HOME_EVENTS_ERROR_TEXT = "Couldn't load events";
+/** The calendar could not be read (FR-023): a failure, never an empty page. As 019's own wording. */
+export const HOME_CALENDAR_ERROR_TEXT = "Couldn't load the calendar";
 export const HOME_RETRY_BUTTON_TEXT = 'Try again';
 
 /** A star that could not be saved, shown as an alert (FR-021, research R8). */
