@@ -25,6 +25,7 @@ import { toTreeData, ungroupedFriends } from '../utils/friendGroups';
 import Avatar from '../components/Avatar';
 import { useAuth } from '../context/AuthContext';
 import { getFriends } from '../services/SocialService';
+import { useConnectionStars } from '../hooks/useConnectionStars';
 
 // Theme colors
 const PRIMARY_COLOR = '#4361ee';
@@ -80,7 +81,7 @@ const FriendDetailRow = memo(({ iconName, label, value, isLink }) => {
 /**
  * Friend List Card - Detailed card for list view
  */
-const FriendListCard = memo(({ friend, isSelected, onPress }) => {
+const FriendListCard = memo(({ friend, isSelected, onPress, starFor }) => {
   return (
     <TouchableOpacity
       style={[styles.friendListCard, isSelected && styles.friendListCardSelected]}
@@ -91,6 +92,8 @@ const FriendListCard = memo(({ friend, isSelected, onPress }) => {
       <View style={styles.friendListCardHeader}>
         <Image source={{ uri: friend.avatar }} style={styles.friendListAvatar} />
         <Text style={styles.friendListName} numberOfLines={1}>{friend.name}</Text>
+        {/* The friend's star (028), its own touch target; the card's tap still opens the journal */}
+        {starFor?.(friend.id, friend.name)}
         <TouchableOpacity style={styles.addButton}>
           <Ionicons name="person-add" size={14} color="#fff" />
         </TouchableOpacity>
@@ -131,7 +134,9 @@ const FriendListCard = memo(({ friend, isSelected, onPress }) => {
 /**
  * List View - Detailed friend cards
  */
-const ListView = memo(({ data, selectedFriend, onFriendPress, loading, failed, refreshing, onRefresh }) => {
+const ListView = memo(({
+  data, selectedFriend, onFriendPress, loading, failed, refreshing, onRefresh, starFor,
+}) => {
   if (loading && (!data || data.length === 0)) {
     return (
       <View style={styles.centerFill}>
@@ -178,6 +183,7 @@ const ListView = memo(({ data, selectedFriend, onFriendPress, loading, failed, r
             friend={friend}
             isSelected={selectedFriend?.id === friend.id}
             onPress={onFriendPress}
+            starFor={starFor}
           />
         ))}
       </View>
@@ -188,7 +194,7 @@ const ListView = memo(({ data, selectedFriend, onFriendPress, loading, failed, r
 /**
  * Friend Card - Small card for tree view
  */
-const FriendCard = memo(({ friend, onPress }) => {
+const FriendCard = memo(({ friend, onPress, starFor }) => {
   return (
     <TouchableOpacity
       style={styles.friendCard}
@@ -200,6 +206,8 @@ const FriendCard = memo(({ friend, onPress }) => {
         <Text style={styles.friendCardName} numberOfLines={1}>{friend.name}</Text>
         <Text style={styles.friendCardLocation} numberOfLines={1}>{friend.location}</Text>
       </View>
+      {/* The friend's star (028); never on an organisation header, which is a group */}
+      {starFor?.(friend.id, friend.name)}
       <TouchableOpacity style={styles.friendCardAction}>
         <Ionicons name="person-circle-outline" size={20} color={PRIMARY_COLOR} />
       </TouchableOpacity>
@@ -212,7 +220,7 @@ const FriendCard = memo(({ friend, onPress }) => {
  * - Tap org header = view all friends from this org (group)
  * - Tap individual friend = view that friend's journal
  */
-const OrganizationPanel = memo(({ org, onOrgPress, onFriendPress }) => {
+const OrganizationPanel = memo(({ org, onOrgPress, onFriendPress, starFor }) => {
   return (
     <View style={styles.orgPanel}>
       {/* Org Header - Tap for group journal */}
@@ -232,7 +240,7 @@ const OrganizationPanel = memo(({ org, onOrgPress, onFriendPress }) => {
       {/* Friends */}
       <View style={styles.orgFriends}>
         {org.friends.map((friend) => (
-          <FriendCard key={friend.id} friend={friend} onPress={onFriendPress} />
+          <FriendCard key={friend.id} friend={friend} onPress={onFriendPress} starFor={starFor} />
         ))}
       </View>
     </View>
@@ -259,7 +267,7 @@ const CategoryIconCard = memo(({ category, isLast }) => {
 /**
  * Category Organizations - Right side showing organizations (like FamilyBranchMembers)
  */
-const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress }) => {
+const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress, starFor }) => {
   return (
     <View style={styles.categoryOrgsContainer}>
       {/* Horizontal connector line */}
@@ -272,6 +280,7 @@ const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress }
             org={org} 
             onOrgPress={onOrgPress}
             onFriendPress={onFriendPress} 
+            starFor={starFor}
           />
         ))}
       </View>
@@ -283,7 +292,7 @@ const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress }
  * Category Section - Complete category unit (icon + organizations)
  * Mirrors FamilyHeadGroup structure
  */
-const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress }) => {
+const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress, starFor }) => {
   return (
     <View style={styles.categoryGroup}>
       <CategoryIconCard category={category} isLast={isLast} />
@@ -291,6 +300,7 @@ const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress }) =
         organizations={category.organizations}
         onOrgPress={onOrgPress}
         onFriendPress={onFriendPress}
+        starFor={starFor}
       />
     </View>
   );
@@ -301,7 +311,7 @@ const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress }) =
  * Mirrors FamilyScreen BranchView structure
  */
 const TreeView = memo(({
-  data, ungrouped, onOrgPress, onFriendPress, loading, failed, refreshing, onRefresh,
+  data, ungrouped, onOrgPress, onFriendPress, loading, failed, refreshing, onRefresh, starFor,
 }) => {
   const categories = data?.categories ?? [];
 
@@ -384,6 +394,7 @@ const TreeView = memo(({
               isLast={idx === categories.length - 1}
               onOrgPress={onOrgPress}
               onFriendPress={onFriendPress}
+              starFor={starFor}
             />
           ))}
         </View>
@@ -400,7 +411,12 @@ const TreeView = memo(({
             </Text>
             <View style={styles.orgFriends}>
               {ungrouped.map((friend) => (
-                <FriendCard key={friend.id} friend={friend} onPress={onFriendPress} />
+                <FriendCard
+                  key={friend.id}
+                  friend={friend}
+                  onPress={onFriendPress}
+                  starFor={starFor}
+                />
               ))}
             </View>
           </View>
@@ -439,6 +455,11 @@ export default function FriendsScreen({ navigation }) {
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Stars (028 US5, research R8): a friend is keyed by `friend.id`, their account. Who may be
+  // starred, never yourself, and no stars at all when connections cannot be read -- all in
+  // useConnectionStars, shared with the Family screen.
+  const starFor = useConnectionStars();
 
   const loadFriends = useCallback(async () => {
     if (!accessToken) {
@@ -556,6 +577,7 @@ export default function FriendsScreen({ navigation }) {
           failed={failed}
           refreshing={refreshing}
           onRefresh={handleRefresh}
+          starFor={starFor}
         />
       ) : (
         <TreeView
@@ -567,6 +589,7 @@ export default function FriendsScreen({ navigation }) {
           failed={failed}
           refreshing={refreshing}
           onRefresh={handleRefresh}
+          starFor={starFor}
         />
       )}
 

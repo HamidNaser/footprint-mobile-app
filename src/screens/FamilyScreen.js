@@ -8,7 +8,7 @@
  * Matches web app (footprint-web-app) functionality.
  */
 
-import React, { useState, memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useState, memo, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -29,9 +29,7 @@ import {
 } from './familyTapRouting';
 import { useFamilyTree } from '../hooks/useFamilyTree';
 import Avatar from '../components/Avatar';
-import StarButton from '../components/StarButton';
-import { useFavourites } from '../hooks/useFavourites';
-import { getConnections } from '../services/HomeService';
+import { useConnectionStars } from '../hooks/useConnectionStars';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -405,50 +403,20 @@ const LocationFAB = memo(({ onPress }) => {
  * Main FamilyScreen Component
  */
 export default function FamilyScreen({ navigation }) {
-  const { user, accessToken } = useAuth();
+  const { user } = useAuth();
   const { branchData, listData, peopleData, isLoading } = useFamilyTree();
   const [activeView, setActiveView] = useState('me');
 
-  // Stars (028 US5, research R8). Who may be starred is family ∪ friends from the server, read
-  // once on signing in -- the token rotates mid-session, so it is taken from a ref and a rotation
-  // is no reason to re-read. Connections that cannot be read mean no stars at all, never stars
-  // the server would refuse.
-  const tokenRef = useRef(accessToken);
-  tokenRef.current = accessToken;
-  const signedIn = Boolean(accessToken);
-  const [connections, setConnections] = useState(null); // null = unknown or unreadable: no stars
-  const { isStarred, toggle } = useFavourites();
-
-  useEffect(() => {
-    if (!signedIn) return undefined;
-    let live = true;
-    setConnections(null);
-    getConnections(tokenRef.current)
-      .then((data) => { if (live) setConnections(data); })
-      .catch(() => { if (live) setConnections(null); });
-    return () => { live = false; };
-  }, [signedIn]);
-
-  // A person's star, or nothing: never yourself, never someone without an account
-  // (`linkedUserId`), never anyone outside family ∪ friends.
+  // Stars (028 US5, research R8): who may be starred, and the fail-closed rule, live in
+  // useConnectionStars, shared with the Friends screen. Here a person is keyed by their account
+  // (`linkedUserId`) -- a member without one gets no star -- and never on yourself (`isMe`).
+  const starFor = useConnectionStars();
   const renderStar = useMemo(() => {
-    if (!connections) return undefined;
-    const self = connections.self ?? user?.id;
-    const starrable = new Set([...connections.family, ...connections.friends]);
-    return (person, style) => {
-      const userId = person?.linkedUserId;
-      if (!userId || person.isMe || userId === self || userId === user?.id) return null;
-      if (!starrable.has(userId)) return null;
-      return (
-        <StarButton
-          starred={isStarred(userId)}
-          onPress={() => toggle(userId)}
-          name={person.name}
-          style={style}
-        />
-      );
-    };
-  }, [connections, user?.id, isStarred, toggle]);
+    if (!starFor) return undefined;
+    return (person, style) => (
+      person?.isMe ? null : starFor(person?.linkedUserId, person?.name, style)
+    );
+  }, [starFor]);
 
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
