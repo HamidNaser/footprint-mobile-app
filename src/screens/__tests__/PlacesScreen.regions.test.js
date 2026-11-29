@@ -501,6 +501,38 @@ describe('PlacesScreen when connections cannot be determined (025 US5)', () => {
     expect(text).toContain('Try again');
   });
 
+  it('keeps the message, never "No places yet", while a refocus after unavailable is pending (FR-019)', async () => {
+    const tree = await render();
+    getPlaces.mockImplementationOnce(async () => { throw unavailable(); });
+    await refocus();
+    let resolve;
+    getPlaces.mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
+    await refocus();
+    expect(allText(tree)).not.toContain('No places yet');
+    expect(allText(tree)).toContain("Couldn't load your places");
+    await act(async () => { resolve(prototypePlaces); });
+    await flush();
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(allText(tree)).not.toContain("Couldn't load your places");
+  });
+
+  it('an older answer arriving after a newer unavailable one is ignored (overlapping loads)', async () => {
+    const tree = await render();
+    let resolveOld;
+    let rejectNew;
+    getPlaces.mockImplementationOnce(() => new Promise((r) => { resolveOld = r; }));
+    getPlaces.mockImplementationOnce(() => new Promise((_, rj) => { rejectNew = rj; }));
+    await refocus();
+    await act(async () => { tree.root.findByType(RefreshControl).props.onRefresh(); });
+    await act(async () => { rejectNew(unavailable()); });
+    await flush();
+    expect(allText(tree)).toContain("Couldn't load your places");
+    await act(async () => { resolveOld(prototypePlaces); });
+    await flush();
+    expect(groupKeys(tree)).toEqual([]);
+    expect(allText(tree)).toContain("Couldn't load your places");
+  });
+
   it('an empty list shows "No places yet" (FR-021)', async () => {
     getPlaces.mockImplementation(async () => []);
     const tree = await render();

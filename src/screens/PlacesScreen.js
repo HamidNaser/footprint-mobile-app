@@ -462,6 +462,8 @@ export default function PlacesScreen() {
 
   const mountedRef = useRef(true);
   const hasLoadedRef = useRef(false);
+  // Orders overlapping loads (refocus + pull-to-refresh): only the latest request's answer counts.
+  const loadSeqRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -476,11 +478,14 @@ export default function PlacesScreen() {
    *   refreshes keep the existing list on screen so it does not flash empty.
    */
   const loadPlaces = useCallback(async ({ showSpinner = false } = {}) => {
+    const seq = ++loadSeqRef.current;
     if (showSpinner) setIsLoadingPlaces(true);
     try {
-      setLoadError(null);
+      // loadError is not cleared here: after an "unavailable" answer the message must stay
+      // while the next request is pending, never fall through to "No places yet" (FR-019).
       const data = await getPlaces();
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
+      setLoadError(null);
       setPlaces(data);
       // Forget headings that no longer exist, against the full Everyone tree with no
       // search, so a search never makes the viewer lose what they had open (R6).
@@ -488,7 +493,7 @@ export default function PlacesScreen() {
       hasLoadedRef.current = true;
     } catch (err) {
       console.warn('[PlacesScreen] Failed to load places:', err?.status, err?.code, err?.message);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       if (err?.code === 'CONNECTIONS_UNAVAILABLE') {
         // Sharing fails closed (FR-019): when the viewer's family and friends cannot be
         // determined, never keep a list that may be partial or stale -- clear it, on a
@@ -506,7 +511,7 @@ export default function PlacesScreen() {
         code: err?.code,
       });
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && seq === loadSeqRef.current) {
         setIsLoadingPlaces(false);
         setIsRefreshing(false);
       }
