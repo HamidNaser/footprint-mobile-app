@@ -309,6 +309,12 @@ export const CalendarSheetBody = ({
    * the calendar down for no words.
    */
   note = null,
+  /**
+   * 028: `yyyy-MM-dd` days that hold only an event (no memory). On Date view those day tiles are
+   * pickable and not faded, without adding to any count; Month and Year are untouched, so a month
+   * or year holding only extra days stays faded there. Absent or empty: exactly as before.
+   */
+  extraDays = null,
   // The two platform facts, defaulting to a phone's answers -- see this file's header.
   useNativeDriver = true,
   sheetStyle = null,
@@ -419,6 +425,8 @@ export const CalendarSheetBody = ({
 
   const todayCivil = civilDay(todayKey) || {};
 
+  const extraDaySet = new Set(Array.isArray(extraDays) ? extraDays : []);
+
   // ---------------------------------------------------------------------------------------------
   // The tiles.
   //
@@ -440,11 +448,12 @@ export const CalendarSheetBody = ({
   const renderDayTile = (cell) => {
     const count = dayCount(cell.key);
     const isPicked = pickedIn.key === cell.key;
-    const empty = count === 0;
+    const extraOnly = count === 0 && extraDaySet.has(cell.key);
+    const empty = count === 0 && !extraOnly;
     // Always with its count, never dropped the way a drop-down list's tile drops it: a day is
     // never offered inside a list, so there is no "just browsing" reading to match.
     const label = tileAccessibilityLabel(
-      dayTileWords(state.year, state.month, cell.day), empty, count, true,
+      dayTileWords(state.year, state.month, cell.day), empty, count, !extraOnly,
     );
 
     return (

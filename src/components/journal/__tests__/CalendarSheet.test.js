@@ -995,3 +995,72 @@ describe('the two platform entry points', () => {
     expect(WEB_COLOURS).toBe(CALENDAR_SHEET_COLOURS);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 028 T007 -- extraDays: days that hold only an event
+// ---------------------------------------------------------------------------
+
+describe('CalendarSheet extraDays (028)', () => {
+  it('makes a day with only an extra day pickable and marked, with no count', async () => {
+    const onPick = jest.fn();
+    const tree = await mount(Sheet, { extraDays: ['2026-11-20'], onPick });
+
+    const node = control(tree, dayId('2026-11-20'));
+    expect(node.props.disabled).toBe(false);
+    expect(StyleSheet.flatten(textStyleIn(node)).color).not.toBe(COLOURS.faded);
+    expect(node.props.accessibilityLabel).not.toMatch(/memor|unavailable/i);
+    tap(tree, dayId('2026-11-20'));
+    expect(onPick).toHaveBeenCalledWith({ kind: 'day', date: '2026-11-20' });
+    // a day outside extraDays is still faded
+    expect(control(tree, dayId('2026-11-21')).props.disabled).toBe(true);
+  });
+
+  it('keeps a month with only an extra day faded and not pickable on Month', async () => {
+    const tree = await mount(Sheet, {
+      picked: { kind: 'month', year: 2026, month: 11 },
+      extraDays: ['2026-12-24'],
+    });
+
+    const tile = control(tree, monthTileId(2026, 12));
+    expect(tile.props.disabled).toBe(true);
+    expect(textsIn(tile)).not.toContain('1');
+  });
+
+  it('keeps a year with only an extra day faded and not pickable on Year', async () => {
+    const tree = await mount(Sheet, {
+      picked: { kind: 'year', year: 2026 },
+      extraDays: ['2027-01-05'],
+    });
+
+    expect(control(tree, yearTileId(2027)).props.disabled).toBe(true);
+  });
+
+  it('shows the memory count only on a month with memories and an extra day', async () => {
+    const withExtra = await mount(Sheet, {
+      picked: { kind: 'month', year: 2026, month: 11 },
+      extraDays: ['2026-11-20', '2026-11-21'],
+    });
+    const without = await mount(Sheet, { picked: { kind: 'month', year: 2026, month: 11 } });
+
+    expect(textsIn(control(withExtra, monthTileId(2026, 11))))
+      .toEqual(textsIn(control(without, monthTileId(2026, 11))));
+    expect(control(withExtra, monthTileId(2026, 11)).props.accessibilityLabel)
+      .toBe(control(without, monthTileId(2026, 11)).props.accessibilityLabel);
+  });
+
+  it('rings an empty today although it is faded', async () => {
+    const tree = await mount(Sheet, { extraDays: ['2026-11-20'] });
+
+    const node = control(tree, dayId(TODAY));
+    expect(node.props.disabled).toBe(true);
+    expect(styleOf(tree, dayId(TODAY)).borderColor).toBe(COLOURS.today);
+  });
+
+  it('is exactly as before when the prop is absent or empty', async () => {
+    const absent = await mount(Sheet);
+    const empty = await mount(Sheet, { extraDays: [] });
+
+    expect(control(absent, dayId('2026-11-20')).props.disabled).toBe(true);
+    expect(JSON.stringify(empty.toJSON())).toBe(JSON.stringify(absent.toJSON()));
+  });
+});

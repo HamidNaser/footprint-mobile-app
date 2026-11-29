@@ -1164,6 +1164,19 @@ describe('the civil-date guard: no date string parsed as an instant', () => {
     // added `datePrecision` beside the `date` its own comment says must be carried verbatim and
     // never re-parsed. Re-parsing it is precisely the spelling below, so the file belongs here.
     'src/services/SocialService.js',
+    // --- 028: Home on the phone ---
+    // Home words event days, ranges and 'coming up' labels; every file that reads or shows one is scanned.
+    'src/services/HomeService.js',
+    'src/hooks/useHomeBook.js',
+    'src/hooks/useHomeEvents.js',
+    'src/hooks/useFavourites.js',
+    'src/hooks/useConnectionStars.js',
+    'src/components/home/HomeEventLine.js',
+    'src/components/home/HomeFilterBar.js',
+    'src/components/home/HomeChips.js',
+    'src/components/home/homeScreenWording.js',
+    'src/components/StarButton.js',
+    'src/screens/HomeScreen.js',
   ];
 
   const ROOT = path.resolve(__dirname, '../../..');

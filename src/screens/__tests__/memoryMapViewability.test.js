@@ -102,6 +102,35 @@ jest.mock('../../components/journal', () => {
 jest.mock('../../components/journal/CalendarSheet');
 jest.mock('../../components/journal/CalendarListHeading');
 
+// 028 T015: Home on the phone is a third screen that lists memory cards. It reads who the chip
+// covers from `HomeService` and the reader's events from `EventsApi`, and it asks React
+// Navigation for focus; none of that is what this file is about, so each is stood in for.
+// (Neither of the two screens above uses any of the three.)
+jest.mock('../../services/HomeService', () => {
+  class ConnectionsUnavailableError extends Error {}
+  return {
+    ConnectionsUnavailableError,
+    getConnections: jest.fn(async () => ({ self: 'me', family: ['them'], friends: [] })),
+    getFavourites: jest.fn(async () => []),
+    subscribeFavourites: jest.fn(() => () => {}),
+    setFavourite: jest.fn(),
+    clearHomeCaches: jest.fn(),
+  };
+});
+
+jest.mock('../../api', () => ({
+  EventsApi: { getEvents: jest.fn(async () => []) },
+}));
+
+jest.mock('@react-navigation/native', () => {
+  const ReactForMock = require('react');
+  return {
+    useFocusEffect: (effect) => {
+      ReactForMock.useEffect(() => effect(), [effect]);
+    },
+  };
+});
+
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { FlatList } from 'react-native';
@@ -110,6 +139,8 @@ import { getJournalBook } from '../../services/SocialService';
 import { getCalendar, getDay } from '../../services/JournalCalendarService';
 import PersonJournalScreen from '../PersonJournalScreen';
 import FamilySummaryScreen from '../FamilySummaryScreen';
+import HomeScreen from '../HomeScreen';
+import { todayKey } from '../../utils/journalDate';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -285,5 +316,62 @@ describe('FamilySummaryScreen gates each card on viewability', () => {
       });
     });
     expect(visibilityByCard(tree)).toEqual({ a: true, b: true });
+  });
+});
+
+describe('HomeScreen gates each card on viewability', () => {
+  /**
+   * Home opens on today (028 R2), so the three memories are today's: the calendar index is
+   * read for the people the chip covers, then today's day for the page.
+   */
+  const render = async () => {
+    const today = todayKey();
+    const todays = (localId) => ({ ...entry(localId), date: today, createdAt: `${today}T10:00:00.000Z` });
+    getCalendar.mockResolvedValue({
+      authorIds: ['them'],
+      days: [{ date: today, precision: 'day', count: 3 }],
+    });
+    getDay.mockResolvedValue([todays('a'), todays('b'), todays('c')]);
+
+    const tree = await mount(<HomeScreen navigation={{ navigate: jest.fn() }} />);
+    for (let i = 0; i < 6; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await act(async () => {});
+    }
+    expect(Object.keys(visibilityByCard(tree)).sort()).toEqual(['a', 'b', 'c']);
+    return tree;
+  };
+
+  const report = async (tree, ids) => {
+    await act(async () => {
+      tree.root.findByType(FlatList).props.onViewableItemsChanged({
+        viewableItems: ids.map((id, index) => ({ key: id, item: entry(id), index, isViewable: true })),
+        changed: [],
+      });
+    });
+  };
+
+  it('shows every card its map until the list has reported anything', async () => {
+    const tree = await render();
+
+    expect(visibilityByCard(tree)).toEqual({ a: true, b: true, c: true });
+  });
+
+  it('mounts no map on a card that is off screen, card by card', async () => {
+    const tree = await render();
+
+    await report(tree, ['a']);
+
+    expect(visibilityByCard(tree)).toEqual({ a: true, b: false, c: false });
+  });
+
+  it('shows the map when a card is scrolled into view', async () => {
+    const tree = await render();
+
+    await report(tree, ['a']);
+    expect(visibilityByCard(tree)).toEqual({ a: true, b: false, c: false });
+
+    await report(tree, ['b', 'c']);
+    expect(visibilityByCard(tree)).toEqual({ a: false, b: true, c: true });
   });
 });

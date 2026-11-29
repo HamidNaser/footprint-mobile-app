@@ -619,6 +619,9 @@ export const JournalEntryCard = memo(({
   // of this card. Only a list can scroll, so the card reports and `JournalScreen` scrolls
   // (FR-025, T052). A screen that cannot scroll passes nothing, and a press still highlights.
   onRequestScrollTo,
+  // Whose memory this is on Home (028 FR-007): 'Me' | 'Family' | 'Friend', drawn as a small label
+  // beside the author's name. Absent -> nothing is drawn, so every other screen is unchanged.
+  relationLabel,
   style,
 }) => {
   // Determine if this is the current user's entry — the same rule `JournalScreen` applies to
@@ -866,6 +869,11 @@ export const JournalEntryCard = memo(({
         <View style={styles.headerInfo}>
           <View style={styles.nameRow}>
             <Text style={styles.userName}>{user?.name || 'Unknown'}</Text>
+            {!!relationLabel && (
+              <Text style={styles.relationLabel} testID="memory-relation-label">
+                {relationLabel}
+              </Text>
+            )}
             {showSyncStatus && <SyncStatusBadge status={entry.syncStatus} />}
           </View>
           <View style={styles.timestampRow}>
@@ -1079,6 +1087,17 @@ const styles = StyleSheet.create({
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  relationLabel: {
+    marginLeft: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 8,
+    overflow: 'hidden',
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#8E8E93',
+    backgroundColor: '#F2F2F7',
   },
   userName: {
     fontSize: 15,

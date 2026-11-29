@@ -11,7 +11,7 @@
  * this component -- matching how `EventCard` takes `onPress` rather than navigating itself. The
  * screens that render `EventsList` decide what each callback does. Both `EventsScreen` and the
  * Timeline's Events pane pass `onRefresh`/`onRetry` today (the Events pane only since fix round
- * 2, when `useUpcomingEvents` gained a `refresh()`), but `EventsList` itself still treats them as
+ * 2, when its hook gained a `refresh()`), but `EventsList` itself still treats them as
  * independently optional -- the "omits the Try again button"/"passes no RefreshControl" cases
  * below pin that a caller with neither still degrades gracefully (hides the control) rather than
  * wiring a button to nothing.
@@ -167,7 +167,7 @@ describe('EventsList', () => {
       expect(onSelect).toHaveBeenCalledWith(event);
     });
 
-    // Fix round 2: `useUpcomingEvents` gained a `refresh()` once this pane became its second
+    // Fix round 2: the events hook gained a `refresh()` once this pane became its second
     // consumer, so the Events pane now wires `onRefresh`/`onRetry` too -- extending round 1's
     // flat-mode-only pins on the `FlatList`'s `refreshControl` to this path as well.
     it('passes a RefreshControl to the FlatList when onRefresh is given', async () => {

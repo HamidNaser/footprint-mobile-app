@@ -1,11 +1,10 @@
 /**
  * 013 fix T8 -- Events no longer live on the Timeline tab. T065 put a "Timeline | Events"
  * switch here; the owner decided Events do not belong on Timeline, so the switch, the Events
- * pane and the `useUpcomingEvents` call are gone. Home's "Coming up" > "See all" opens the
- * stand-alone `Events` screen instead (`HomeScreen.comingUp.test.js`).
+ * pane and the upcoming-events call are gone. Events are reached from Home's calendar icon, which
+ * opens the stand-alone `Events` screen instead.
  *
  * `LifelineApi` and `AuthContext` are mocked so this file controls what Timeline shows.
- * `useUpcomingEvents` is mocked only to prove it is never called.
  */
 
 jest.mock('../../api/LifelineApi', () => ({
@@ -16,12 +15,10 @@ jest.mock('../../api/LifelineApi', () => ({
 jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { name: 'Sam', avatarUrl: null } }),
 }));
-jest.mock('../../hooks/useUpcomingEvents', () => ({ useUpcomingEvents: jest.fn() }));
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { getLifeline, getLifelineYear } from '../../api/LifelineApi';
-import { useUpcomingEvents } from '../../hooks/useUpcomingEvents';
 import TimelineScreen from '../TimelineScreen';
 
 const OVERVIEW = {
@@ -60,10 +57,6 @@ async function mount(props) {
 beforeEach(() => {
   getLifeline.mockReset();
   getLifelineYear.mockReset();
-  useUpcomingEvents.mockReset();
-  useUpcomingEvents.mockReturnValue({
-    upcoming: [], past: [], draftsCount: 0, isLoading: false, error: null, refresh: jest.fn(),
-  });
 });
 
 describe('TimelineScreen (013 fix T8 -- Events removed)', () => {
@@ -72,7 +65,6 @@ describe('TimelineScreen (013 fix T8 -- Events removed)', () => {
 
     expect(shows(tree, /^Events$/)).toBe(false);
     expect(shows(tree, /^Timeline$/)).toBe(false);
-    expect(useUpcomingEvents).not.toHaveBeenCalled();
   });
 
   it("ignores a stale { view: 'events' } route param: still the Timeline, still no events", async () => {
@@ -81,7 +73,6 @@ describe('TimelineScreen (013 fix T8 -- Events removed)', () => {
     expect(shows(tree, /Photos & Videos/)).toBe(true);
     expect(shows(tree, /^No events yet/)).toBe(false);
     expect(shows(tree, /^Events$/)).toBe(false);
-    expect(useUpcomingEvents).not.toHaveBeenCalled();
   });
 
   it('shows the Lifeline header, the focused year and the media zone', async () => {
@@ -105,6 +96,5 @@ describe('TimelineScreen (013 fix T8 -- Events removed)', () => {
 
     expect(shows(tree, /Your timeline is empty/)).toBe(true);
     expect(shows(tree, /^Events$/)).toBe(false);
-    expect(useUpcomingEvents).not.toHaveBeenCalled();
   });
 });
