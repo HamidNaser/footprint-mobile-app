@@ -74,7 +74,7 @@ jest.mock('@react-navigation/native', () => {
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { ActivityIndicator, Image, Modal, RefreshControl, Text } from 'react-native';
+import { ActivityIndicator, Image, Modal, RefreshControl, Text, TextInput } from 'react-native';
 import { __refocus } from '@react-navigation/native';
 
 import PlacesScreen from '../PlacesScreen';
@@ -353,5 +353,70 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
       await tap(tree, 'places-filter-friends');
       expect(years()).toEqual(expectedEdge.friendOnlyYear.friendsYears);
     });
+  });
+});
+
+describe('PlacesScreen search inside the tree (025 US4)', () => {
+  const type = async (tree, text) => {
+    await act(async () => {
+      tree.root.findByType(TextInput).props.onChangeText(text);
+    });
+  };
+  const headingLabels = (tree) => groupKeys(tree).map((k) => byTestID(tree, `places-group-${k}`).props.accessibilityLabel);
+  const allText = (tree) => tree.root.findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
+
+  it('"col" with all closed shows only Italy > Lazio > Rome > Colosseum, opened (US4.1)', async () => {
+    const tree = await render();
+    await type(tree, 'col');
+    expect(groupKeys(tree)).toEqual([ITALY, LAZIO, ROME]);
+    expect(cardIds(tree)).toEqual(['p-colosseum']);
+    expect(headingLabels(tree)).toEqual(['Italy, 21 memories', 'Lazio, 21 memories', 'Rome, 21 memories']);
+    expect(pressables(tree, 'place-year-p-colosseum-')).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
+  });
+
+  it('matches a subtitle: "overland" shows Oak Park (FR-016)', async () => {
+    const tree = await render();
+    await type(tree, 'overland');
+    expect(cardIds(tree)).toEqual(['p-oak-park']);
+  });
+
+  it('tapping a heading while searching changes nothing, and clearing restores the earlier state', async () => {
+    const tree = await render();
+    await tap(tree, 'places-group-c:JO');
+    const before = groupKeys(tree);
+    await type(tree, 'col');
+    const during = groupKeys(tree);
+    await tap(tree, `places-group-${ITALY}`);
+    await tap(tree, `places-group-${ROME}`);
+    expect(groupKeys(tree)).toEqual(during);
+    expect(cardIds(tree)).toEqual(['p-colosseum']);
+    await type(tree, '');
+    expect(groupKeys(tree)).toEqual(before);
+    expect(byTestID(tree, 'places-group-c:JO').props.accessibilityState.expanded).toBe(true);
+    expect(byTestID(tree, `places-group-${ITALY}`).props.accessibilityState.expanded).toBe(false);
+  });
+
+  it('a whitespace-only search changes nothing', async () => {
+    const tree = await render();
+    await type(tree, '   ');
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(cardIds(tree)).toEqual([]);
+  });
+
+  it('"zzz" shows the no-match message (FR-018)', async () => {
+    const tree = await render();
+    await type(tree, 'zzz');
+    expect(groupKeys(tree)).toEqual([]);
+    expect(allText(tree)).toContain('Try a different search');
+  });
+
+  it('switching button while searching keeps the search and applies the new counts', async () => {
+    const tree = await render();
+    await type(tree, 'col');
+    await tap(tree, 'places-filter-friends');
+    expect(tree.root.findByType(TextInput).props.value).toBe('col');
+    expect(cardIds(tree)).toEqual(['p-colosseum']);
+    // Friends: Colosseum 2019 is 9 (FR-013) plus 2023's 4.
+    expect(headingLabels(tree)[2]).toBe('Rome, 13 memories');
   });
 });

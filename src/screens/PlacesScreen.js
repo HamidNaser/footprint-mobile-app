@@ -537,14 +537,17 @@ export default function PlacesScreen() {
     [tree, openKeys, searching],
   );
 
+  // While search text is present the tree is shown opened to the matches and
+  // heading taps do nothing, so the viewer's own openKeys are never touched (FR-017).
   const toggleGroup = useCallback((key) => {
+    if (searching) return;
     setOpenKeys((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
-  }, []);
+  }, [searching]);
 
   const handleAvatarPress = useCallback(() => {
     navigation.navigate('Profile');
