@@ -1,0 +1,39 @@
+/**
+ * StarButton (028 T021) -- ☆ / ★ beside a person. Its own touch target, so a tap on the star never
+ * reaches the row around it. `onPress()` is called with no arguments.
+ */
+
+import React, { memo, useCallback } from 'react';
+import { Text, StyleSheet, TouchableOpacity } from 'react-native';
+
+const StarButton = memo(({ starred = false, onPress, name, style }) => {
+  const handlePress = useCallback((event) => {
+    event?.stopPropagation?.();
+    onPress?.();
+  }, [onPress]);
+
+  const who = name ? ` ${name}` : '';
+  return (
+    <TouchableOpacity
+      style={[styles.button, style]}
+      onPress={handlePress}
+      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+      accessibilityRole="button"
+      accessibilityLabel={starred ? `Remove${who} from Favorites` : `Add${who} to Favorites`}
+      accessibilityState={{ selected: starred }}
+      testID="star-button"
+    >
+      <Text style={[styles.glyph, starred && styles.glyphStarred]}>{starred ? '★' : '☆'}</Text>
+    </TouchableOpacity>
+  );
+});
+
+StarButton.displayName = 'StarButton';
+
+const styles = StyleSheet.create({
+  button: { paddingHorizontal: 6, paddingVertical: 4, justifyContent: 'center', alignItems: 'center' },
+  glyph: { fontSize: 22, color: '#8E8E93' },
+  glyphStarred: { color: '#FFB800' },
+});
+
+export default StarButton;
