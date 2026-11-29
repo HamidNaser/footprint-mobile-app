@@ -55,8 +55,18 @@
  * `buildRows` counts every row it is handed and the events are handed to it too; a month holding
  * only events keeps its heading, with no memories, and opens and closes like any other.
  *
- * Later tasks extend this screen: T019 (the faces row) and T024 (★ Favorites' stars). Their
- * places are marked below.
+ * ## The faces (US4; FR-016 -- FR-019, R7)
+ *
+ * The calendar is always asked with nobody chosen, so the page holds everyone's memories for the
+ * period; the faces and their counts come from that whole page, and choosing faces narrows **on
+ * screen**: the memories are filtered to the chosen people, **every event stays**, and the rows
+ * are rebuilt with `buildRows`, so a day with neither a chosen memory nor an event drops out.
+ * `FacesRow` draws busiest first, five and "+N", opening in place below the date bar, and says
+ * "Showing Rana and Karim" with Show everyone. The choice and the open row are held against the
+ * period and the chip they were made on, so any move clears both in the same render. No row while
+ * loading, after a failure, or on an empty today.
+ *
+ * A later task extends this screen: T024 (★ Favorites' stars).
  *
  * Every line Home says comes from `homeScreenWording.js`.
  */
@@ -91,6 +101,7 @@ import { buildRows, compareCreated } from '../utils/calendarModel';
 import HomeFilterBar from '../components/home/HomeFilterBar';
 import HomeChips from '../components/home/HomeChips';
 import HomeEventLine from '../components/home/HomeEventLine';
+import { FacesRow } from '../components/journal/FacesRow';
 import {
   HOME_CALENDAR_ERROR_TEXT,
   HOME_CONNECTIONS_ERROR_TEXT,
@@ -108,6 +119,12 @@ const TEXT_MUTED = '#64748b';
 
 /** Nobody chosen, as one array, so the calendar never sees a fresh one (R7: Home never chooses). */
 const NOBODY_CHOSEN = [];
+
+/** A period with no memories read yet, as one array. */
+const EMPTY_LIST = [];
+
+/** Faces shown on the closed row before the "+N" circle (FR-018). */
+const FACES_SHOWN_CLOSED = 5;
 
 /** No month open: a year's headings alone, which is all the memory recount below needs. */
 const NO_MONTHS_OPEN = new Set();
@@ -269,18 +286,113 @@ export default function HomeScreen({ navigation }) {
   // event that came first.
   const pageReady = pageStatus === 'ready';
 
+  /** The name and picture a memory is drawn with -- its card's, and its face's. */
+  const userForEntry = useCallback((entry) => {
+    if (entry?.author?.name) {
+      return { name: entry.author.name, avatarUrl: entry.author.avatarUrl ?? null };
+    }
+    if (user && entry?.userId === user.id) {
+      return { name: user.name, avatarUrl: user.avatarUrl ?? null };
+    }
+    return { name: entry?.author?.name ?? null, avatarUrl: entry?.author?.avatarUrl ?? null };
+  }, [user]);
+
+  // -------------------------------------------------------------------------
+  // The faces (T019; FR-016 -- FR-019, R7, data-model *Faces*)
+  // -------------------------------------------------------------------------
+
+  /** The whole period's memories, before any narrowing: what the faces and counts come from. */
+  const periodMemories = useMemo(() => {
+    if (!pageReady) return EMPTY_LIST;
+    return (picked ? pageEntries : entries) || EMPTY_LIST;
+  }, [pageReady, picked, pageEntries, entries]);
+
+  /**
+   * Who wrote in the period, each once, with how many memories (FR-016). Someone with no account
+   * has no user id and so never becomes a face. Name and picture from their memories' author;
+   * given in book order, so `FacesRow`'s busiest-first sort breaks ties that way.
+   */
+  const { faces, counts } = useMemo(() => {
+    const tally = new Map();
+    const byId = new Map();
+    periodMemories.forEach((entry) => {
+      const id = entry?.userId;
+      if (!id) return;
+      tally.set(id, (tally.get(id) || 0) + 1);
+      const known = byId.get(id);
+      if (!known || (!known.name && entry?.author?.name)) {
+        const { name, avatarUrl } = userForEntry(entry);
+        // A memory whose author has no name still makes a face; `Avatar` needs a string, and
+        // `FacesRow` words a choice it cannot name without one.
+        byId.set(id, { id, name: name || '', avatarUrl });
+      }
+    });
+    const bookOrder = new Map(bookIds.map((id, i) => [id, i]));
+    const rank = (id) => (bookOrder.has(id) ? bookOrder.get(id) : bookIds.length);
+    const list = [...byId.values()].sort((a, b) => rank(a.id) - rank(b.id));
+    return { faces: list, counts: tally };
+  }, [periodMemories, userForEntry, bookIds]);
+
+  /**
+   * The choice and the open "+N" belong to one period on one chip: held with the key they were
+   * made on, they read as nothing chosen and closed the moment the key moves (FR-019) -- in the
+   * same render, so the new period never draws narrowed for a frame. Opening or closing a month
+   * on a year page is not a move.
+   */
+  const facesKey = [
+    chip,
+    picked ? `${picked.kind}:${picked.year}-${picked.month ?? ''}` : `day:${selectedDay}`,
+  ].join('|');
+  const [faceChoice, setFaceChoice] = useState(() => ({ key: facesKey, ids: NOBODY_CHOSEN, expanded: false }));
+  const choiceHere = faceChoice.key === facesKey;
+  const expanded = choiceHere && faceChoice.expanded;
+
+  /** Only people on the page now: a choice whose people have all gone reads as everyone. */
+  const chosenIds = useMemo(() => {
+    if (!choiceHere || faceChoice.ids.length === 0) return NOBODY_CHOSEN;
+    const present = faceChoice.ids.filter((id) => counts.has(id));
+    return present.length ? present : NOBODY_CHOSEN;
+  }, [choiceHere, faceChoice.ids, counts]);
+
+  const updateChoice = useCallback((change) => {
+    setFaceChoice((prev) => {
+      const base = prev.key === facesKey ? prev : { key: facesKey, ids: NOBODY_CHOSEN, expanded: false };
+      return { ...base, ...change(base) };
+    });
+  }, [facesKey]);
+
+  const toggleFace = useCallback((id) => updateChoice((base) => ({
+    ids: base.ids.includes(id) ? base.ids.filter((x) => x !== id) : [...base.ids, id],
+  })), [updateChoice]);
+  const showEveryone = useCallback(() => updateChoice(() => ({ ids: NOBODY_CHOSEN })), [updateChoice]);
+  const toggleExpanded = useCallback(
+    () => updateChoice((base) => ({ expanded: !base.expanded })),
+    [updateChoice],
+  );
+
+  /** Narrowed on screen (R7): the chosen people's memories; every event stays (FR-017). */
+  const narrow = useCallback((memories) => {
+    if (chosenIds.length === 0) return memories;
+    const chosenSet = new Set(chosenIds);
+    return memories.filter((entry) => chosenSet.has(entry?.userId));
+  }, [chosenIds]);
+
+  // Hidden while loading, after a failure, and on an empty today (FR-010): no memories, no faces.
+  const showFaces = !loading && pageReady && faces.length > 0;
+
   const dayRows = useMemo(() => {
     if (picked) return null;
     if (!pageReady) return [];
     const onDay = eventEntries
       .filter((e) => e.date === selectedDay)
       .sort(memoriesThenEvents);
-    return [...(entries || []), ...onDay];
-  }, [picked, pageReady, entries, eventEntries, selectedDay]);
+    return [...narrow(entries || []), ...onDay];
+  }, [picked, pageReady, entries, eventEntries, selectedDay, narrow]);
 
   const built = useMemo(() => {
     if (!picked) return null;
-    const memories = pageReady ? (pageEntries || []) : [];
+    // Days with neither a chosen person's memory nor an event have no rows, so they drop out.
+    const memories = pageReady ? narrow(pageEntries || []) : [];
     const page = pageReady ? [...memories, ...eventEntries] : [];
     const all = buildRows(page, picked, openMonths, memoriesThenEvents);
     if (picked.kind !== 'year' || eventEntries.length === 0) return all;
@@ -300,7 +412,7 @@ export default function HomeScreen({ navigation }) {
         ? { ...row, count: memoryCounts.get(row.key) ?? 0 }
         : row)),
     };
-  }, [picked, pageReady, pageEntries, eventEntries, openMonths]);
+  }, [picked, pageReady, pageEntries, eventEntries, openMonths, narrow]);
 
   const rows = picked ? built.rows : dayRows;
 
@@ -323,16 +435,6 @@ export default function HomeScreen({ navigation }) {
       headingsPinned: picked?.kind === 'year',
       screenName: 'HomeScreen',
     });
-
-  const userForEntry = useCallback((entry) => {
-    if (entry?.author?.name) {
-      return { name: entry.author.name, avatarUrl: entry.author.avatarUrl ?? null };
-    }
-    if (user && entry?.userId === user.id) {
-      return { name: user.name, avatarUrl: user.avatarUrl ?? null };
-    }
-    return { name: entry?.author?.name ?? null, avatarUrl: entry?.author?.avatarUrl ?? null };
-  }, [user]);
 
   const { relationOf } = book;
 
@@ -461,7 +563,23 @@ export default function HomeScreen({ navigation }) {
             onNext={goToNext}
             onDatePress={openCalendar}
           />
-          {/* T019: the faces row goes here, between the date bar and the page. */}
+          {/* Between the date bar and the page, outside the list: "+N" opens it downward in
+              place, so the memories move down and the date bar does not (FR-018). */}
+          {showFaces && (
+            <View testID="home-faces">
+              <FacesRow
+                people={faces}
+                counts={counts}
+                order="busiest"
+                collapseAfter={FACES_SHOWN_CLOSED}
+                expanded={expanded}
+                onToggleExpanded={toggleExpanded}
+                chosenIds={chosenIds}
+                onToggle={toggleFace}
+                onShowEveryone={showEveryone}
+              />
+            </View>
+          )}
           {eventsStatus === 'failed' && (
             <View style={styles.eventsFailure} testID="home-events-failure">
               <Text style={styles.eventsFailureText}>{HOME_EVENTS_ERROR_TEXT}</Text>

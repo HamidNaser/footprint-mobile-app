@@ -189,6 +189,8 @@ import {
   HOME_TODAY_EMPTY_TEXT,
   homeCappedNoteFor,
   homeEmptyLineFor,
+  homeShowingText,
+  HOME_SHOW_EVERYONE_TEXT,
 } from '../../components/home/homeScreenWording';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -728,7 +730,12 @@ describe('coming back to Home', () => {
 // 028 T016 -- Home always opens on today (US2; FR-010, FR-011, FR-014, FR-015, SC-001)
 // ---------------------------------------------------------------------------
 
-const noFaces = (tree) => tree.root.findAll((n) => /face/i.test(String(n.props?.testID ?? ''))).length === 0;
+// Tightened by T019 now that the row exists: no `FacesRow` at all, and none of its faces.
+const noFaces = (tree) => (
+  tree.root.findAllByType(require('../../components/journal/FacesRow').FacesRow).length === 0
+  && byTestId(tree, 'home-faces').length === 0
+  && tree.root.findAll((n) => /^faces-row-/.test(String(n.props?.testID ?? ''))).length === 0
+);
 
 describe('T016: what Home hands the calendar, and an empty today', () => {
   it("passes the events' civil days to the calendar as extraDays (R3, FR-011)", async () => {
@@ -1216,5 +1223,344 @@ describe('T017: the calendar sheet waits for the index (mocked calendar)', () =>
     });
     await settle();
     expect(tree.root.findByType(CalendarSheet).props.visible).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 028 T019 -- the faces row, narrowing on screen, Show everyone (US4; FR-016 -- FR-019, R7)
+// ---------------------------------------------------------------------------
+
+describe('T019: the faces row', () => {
+  const { FacesRow } = require('../../components/journal/FacesRow');
+  const CalendarListHeading = require('../../components/journal/CalendarListHeading').default;
+
+  const NOVEMBER = { kind: 'month', year: 2026, month: 11 };
+
+  const person = (id, name) => ({ id, name, avatarUrl: `https://img/${id}.jpg` });
+  const by = (p, localId, date = TODAY, overrides = {}) => memory(localId, p.id, date, {
+    author: { id: p.id, name: p.name, avatarUrl: p.avatarUrl }, ...overrides,
+  });
+
+  const facesRow = (tree) => tree.root.findAllByType(FacesRow)[0];
+  /** The faces drawn, in order, by user id. */
+  const faceIds = (tree) => tree.root
+    .findAll((n) => n.type === TouchableOpacity && /^faces-row-face-/.test(String(n.props.testID)))
+    .map((n) => n.props.testID.replace('faces-row-face-', ''));
+  const countOf = (tree, id) => textOf(tree.root.find((n) => n.type === Text && n.props.testID === `faces-row-count-${id}`));
+  const tap = (tree, id) => press(tree.root.find((n) => n.type === TouchableOpacity && n.props.testID === id));
+  const tapFace = (tree, id) => tap(tree, `faces-row-face-${id}`);
+  const has = (tree, id) => tree.root.findAll((n) => n.type === TouchableOpacity && n.props.testID === id).length > 0;
+  const pageRows = (tree) => tree.root.findAllByType(FlatList)[0].props.data.map((row) => {
+    if (row.kind === 'dayHeading' || row.kind === 'monthHeading') return `h:${row.key}`;
+    const entry = row.kind === 'entry' ? row.entry : row;
+    return entry.localId;
+  });
+  /** The memories in the list's data -- the list draws only its first window under test. */
+  const pageMemories = (tree) => pageRows(tree).filter((id) => !id.startsWith('h:') && !id.startsWith('event-'));
+  const barFacesPage = (tree) => {
+    const order = [];
+    tree.root.findAll((n) => {
+      if (n.type === JournalDateBar) order.push('bar');
+      else if (n.type === FacesRow) order.push('faces');
+      else if (n.type === FlatList) order.push('page');
+      return false;
+    });
+    return order;
+  };
+  const rerender = async (tree, navigation) => {
+    await act(async () => { tree.update(<HomeScreen navigation={navigation} />); });
+    await settle();
+  };
+
+  // Four people today: me twice, mum, lina, sami once each.
+  const ME = person('me', 'Nadia');
+  const MUM = person('mum', 'Mum');
+  const LINA = person('lina', 'Lina');
+  const SAMI = person('sami', 'Sami');
+  const today4 = () => [by(MUM, 't-mum'), by(ME, 't-me1'), by(LINA, 't-lina'), by(ME, 't-me2'), by(SAMI, 't-sami')];
+
+  /**
+   * November with 23 people: the busiest five are Mum (6), Omar (5), Lina (4), Tarek (3),
+   * Yara (2); the other eighteen, Rana and Karim among them, have one memory each. Rana's is on
+   * the 21st, Karim's on the 28th; the 5th holds only others' memories; the 12th holds others'
+   * memories and an event; the 25th holds only an event. 38 memories in all.
+   */
+  const RANA = person('rana', 'Rana');
+  const KARIM = person('karim', 'Karim');
+  const OMAR = person('omar', 'Omar');
+  const TAREK = person('tarek', 'Tarek');
+  const YARA = person('yara', 'Yara');
+  const ONES = ['adam', 'fadi', 'rafi', 'maya', 'ziad', 'noor', 'hana', 'sara', 'jad', 'leila', 'tala', 'rami', 'dina', 'hadi', 'sami', 'me']
+    .map((id) => person(id, id[0].toUpperCase() + id.slice(1)));
+  const november = (month = '11') => {
+    const page = [];
+    const many = (p, n, day) => {
+      for (let i = 0; i < n; i += 1) page.push(by(p, `${p.id}-${i}`, `2026-${month}-${day}`));
+    };
+    many(MUM, 6, '05');
+    many(OMAR, 5, '05');
+    many(LINA, 4, '12');
+    many(TAREK, 3, '12');
+    many(YARA, 2, '05');
+    ONES.forEach((p) => many(p, 1, '12'));
+    many(RANA, 1, '21');
+    many(KARIM, 1, '28');
+    return page;
+  };
+  const setNovember = (overrides = {}) => setCalendar({
+    picked: NOVEMBER, periodKind: 'month', label: 'November 2026', entries: [], pageEntries: november(), ...overrides,
+  });
+  const novemberEvents = () => {
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites'
+      ? [
+        event({ id: 'dinner', date: '2026-11-12T18:00:00' }),
+        event({ id: 'club', title: 'Book club', date: '2026-11-25T18:00:00' }),
+      ]
+      : []));
+  };
+
+  it('four people today: four faces, each with its count, and no "+N" (US4.1, FR-016)', async () => {
+    setCalendar({ entries: today4() });
+    const tree = await mount();
+
+    expect(faceIds(tree)).toHaveLength(4);
+    expect(faceIds(tree)[0]).toBe('me');
+    expect([...faceIds(tree)].sort()).toEqual(['lina', 'me', 'mum', 'sami']);
+    expect(countOf(tree, 'me')).toBe('2');
+    expect(countOf(tree, 'mum')).toBe('1');
+    expect(has(tree, 'faces-row-more')).toBe(false);
+  });
+
+  it('hands FacesRow the people as { id, name, avatarUrl } from their memories, busiest, five, nothing dimmed (R7)', async () => {
+    setCalendar({ entries: today4() });
+    const tree = await mount();
+
+    const row = facesRow(tree);
+    expect(row.props.order).toBe('busiest');
+    expect(row.props.collapseAfter).toBe(5);
+    expect(row.props.presentIds ?? null).toBeNull();
+    expect(row.props.people).toContainEqual({ id: 'lina', name: 'Lina', avatarUrl: 'https://img/lina.jpg' });
+    expect(row.props.people).toHaveLength(4);
+    expect([...row.props.counts.entries()].sort()).toEqual([['lina', 1], ['me', 2], ['mum', 1], ['sami', 1]]);
+  });
+
+  it('sits between the date bar and the page', async () => {
+    setCalendar({ entries: today4() });
+    const tree = await mount();
+    expect(barFacesPage(tree)).toEqual(['bar', 'faces', 'page']);
+  });
+
+  it('a member without an account never appears as a face', async () => {
+    setCalendar({ entries: [...today4(), memory('orphan', null, TODAY, { author: { id: null, name: 'Grandpa' } })] });
+    const tree = await mount();
+
+    expect([...faceIds(tree)].sort()).toEqual(['lina', 'me', 'mum', 'sami']);
+    expect(facesRow(tree).props.people.every((p) => p.id)).toBe(true);
+    expect(shows(tree, 'Grandpa')).toBe(false);
+  });
+
+  it('draws a face for a memory whose author has no name, without failing', async () => {
+    setCalendar({ entries: [memory('anon', 'ghost', TODAY, { author: null })] });
+    const tree = await mount();
+
+    expect(faceIds(tree)).toEqual(['ghost']);
+    expect(cardIds(tree)).toEqual(['anon']);
+  });
+
+  it('23 in November: the busiest five and "+18" (US4.2)', async () => {
+    setNovember();
+    const tree = await mount();
+
+    expect(faceIds(tree)).toEqual(['mum', 'omar', 'lina', 'tarek', 'yara']);
+    expect(shows(tree, '+18')).toBe(true);
+    expect(countOf(tree, 'mum')).toBe('6');
+  });
+
+  it('"+18" opens all 23 in place with names; the date bar does not move; "⌃ Less" closes (US4.3, FR-018)', async () => {
+    setNovember();
+    const tree = await mount();
+    const barBefore = tree.root.findByType(JournalDateBar);
+
+    await tap(tree, 'faces-row-more');
+    expect(faceIds(tree)).toHaveLength(23);
+    expect(shows(tree, 'Rana')).toBe(true);
+    expect(shows(tree, 'Karim')).toBe(true);
+    expect(tree.root.findByType(JournalDateBar)).toBe(barBefore);
+    expect(barFacesPage(tree)).toEqual(['bar', 'faces', 'page']);
+
+    await tap(tree, 'faces-row-less');
+    expect(faceIds(tree)).toHaveLength(5);
+  });
+
+  it('choosing Rana and Karim shows only their memories at once, every event stays, other days go (US4.4, FR-017)', async () => {
+    novemberEvents();
+    setNovember();
+    const tree = await mount();
+    const callsBefore = usePeopleCalendar.mock.calls.length;
+
+    await tap(tree, 'faces-row-more');
+    await tapFace(tree, 'rana');
+    await tapFace(tree, 'karim');
+
+    expect(pageRows(tree)).toEqual([
+      'h:2026-11-12', 'event-dinner',
+      'h:2026-11-21', 'rana-0',
+      'h:2026-11-25', 'event-club',
+      'h:2026-11-28', 'karim-0',
+    ]);
+    expect([...cardIds(tree)].sort()).toEqual(['karim-0', 'rana-0']);
+    expect(byTestId(tree, 'home-event-line').length).toBeGreaterThanOrEqual(2);
+    expect(tree.root.findAllByType(CalendarListHeading).map((h) => h.props.label).join('|')).not.toMatch(/\b5\b/);
+    // "Showing Rana and Karim · Show everyone", in homeScreenWording's own words.
+    expect(homeShowingText(['Rana', 'Karim'])).toBe('Showing Rana and Karim');
+    expect(shows(tree, homeShowingText(['Rana', 'Karim']))).toBe(true);
+    expect(pressable(tree, HOME_SHOW_EVERYONE_TEXT).props.testID).toBe('faces-row-show-everyone');
+    // The hook is never told: narrowing is on screen (R7).
+    expect(usePeopleCalendar.mock.calls.length).toBeGreaterThan(callsBefore);
+    usePeopleCalendar.mock.calls.forEach(([options]) => expect(options.chosen).toEqual([]));
+  });
+
+  it('the closed row shows the chosen people first, every face still there with its count', async () => {
+    setNovember();
+    const tree = await mount();
+
+    await tap(tree, 'faces-row-more');
+    await tapFace(tree, 'rana');
+    await tapFace(tree, 'karim');
+    expect(faceIds(tree)).toHaveLength(23);
+    await tap(tree, 'faces-row-less');
+
+    expect([...faceIds(tree).slice(0, 2)].sort()).toEqual(['karim', 'rana']);
+    expect(faceIds(tree).slice(2)).toEqual(['mum', 'omar', 'lina']);
+    expect(countOf(tree, 'rana')).toBe('1');
+    expect(shows(tree, '+18')).toBe(true);
+  });
+
+  it("narrows a day page too: only the chosen person's memories, the event stays", async () => {
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites' ? [event()] : []));
+    setCalendar({ entries: today4() });
+    const tree = await mount();
+
+    await tapFace(tree, 'mum');
+    expect(cardIds(tree)).toEqual(['t-mum']);
+    expect(byTestId(tree, 'home-event-line').length).toBeGreaterThan(0);
+    expect(shows(tree, 'Showing Mum')).toBe(true);
+    expect(faceIds(tree)).toHaveLength(4);
+  });
+
+  it('"Show everyone" brings every memory back (US4.5)', async () => {
+    setNovember();
+    const tree = await mount();
+    await tap(tree, 'faces-row-more');
+    await tapFace(tree, 'rana');
+    expect(cardIds(tree)).toEqual(['rana-0']);
+
+    await tap(tree, 'faces-row-show-everyone');
+    expect(pageMemories(tree)).toHaveLength(38);
+    expect(has(tree, 'faces-row-show-everyone')).toBe(false);
+  });
+
+  it('moving to another month clears the choice and closes the row (US4.6, FR-019)', async () => {
+    setNovember();
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
+    await tap(tree, 'faces-row-more');
+    await tapFace(tree, 'rana');
+    expect(cardIds(tree)).toEqual(['rana-0']);
+
+    // ◄ : the hook moves to October, which holds the same people.
+    setCalendar({
+      picked: { kind: 'month', year: 2026, month: 10 }, periodKind: 'month', label: 'October 2026',
+      entries: [], pageEntries: november('10'),
+    });
+    await rerender(tree, navigation);
+
+    expect(pageMemories(tree)).toHaveLength(38);
+    expect(has(tree, 'faces-row-show-everyone')).toBe(false);
+    expect(faceIds(tree)).toHaveLength(5);
+  });
+
+  it('moving to another day clears the choice (US4.6)', async () => {
+    setCalendar({ entries: today4() });
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
+    await tapFace(tree, 'mum');
+    expect(cardIds(tree)).toEqual(['t-mum']);
+
+    setCalendar({ selectedDay: '2026-12-01', entries: today4().map((m) => ({ ...m, date: '2026-12-01' })) });
+    await rerender(tree, navigation);
+
+    expect(cardIds(tree)).toHaveLength(5);
+    expect(has(tree, 'faces-row-show-everyone')).toBe(false);
+  });
+
+  it('moving to another year clears the choice (US4.6)', async () => {
+    const page = november();
+    const openMonths = new Set(['2026-11']);
+    setCalendar({ picked: { kind: 'year', year: 2026 }, periodKind: 'year', label: '2026', entries: [], pageEntries: page, openMonths });
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
+    await tapFace(tree, 'mum');
+    expect(cardIds(tree)).toHaveLength(6);
+
+    setCalendar({
+      picked: { kind: 'year', year: 2025 }, periodKind: 'year', label: '2025', entries: [],
+      pageEntries: page.map((m) => ({ ...m, date: m.date.replace('2026', '2025') })), openMonths: new Set(['2025-11']),
+    });
+    await rerender(tree, navigation);
+    expect(has(tree, 'faces-row-show-everyone')).toBe(false);
+  });
+
+  it('opening and closing a month on a year page keeps the choice', async () => {
+    const page = november();
+    const picked = { kind: 'year', year: 2026 };
+    setCalendar({ picked, periodKind: 'year', label: '2026', entries: [], pageEntries: page, openMonths: new Set(['2026-11']) });
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
+    await tapFace(tree, 'mum');
+    expect(cardIds(tree)).toHaveLength(6);
+
+    setCalendar({ picked, periodKind: 'year', label: '2026', entries: [], pageEntries: page, openMonths: new Set() });
+    await rerender(tree, navigation);
+    expect(has(tree, 'faces-row-show-everyone')).toBe(true);
+  });
+
+  it('a chip change clears the choice and closes the row', async () => {
+    setNovember();
+    const tree = await mount();
+    await tap(tree, 'faces-row-more');
+    await tapFace(tree, 'rana');
+    expect(cardIds(tree)).toEqual(['rana-0']);
+
+    await tap(tree, 'home-chip-family');
+    expect(pageMemories(tree)).toHaveLength(38);
+    expect(has(tree, 'faces-row-show-everyone')).toBe(false);
+    expect(faceIds(tree)).toHaveLength(5);
+  });
+
+  it('no faces while the page loads or after it failed', async () => {
+    setCalendar({ entries: today4(), count: null, pageStatus: 'loading' });
+    let tree = await mount();
+    expect(noFaces(tree)).toBe(true);
+
+    setCalendar({ entries: today4(), loading: true, count: null, pageStatus: 'loading' });
+    tree = await mount();
+    expect(noFaces(tree)).toBe(true);
+
+    setCalendar({ entries: today4(), count: null, pageStatus: 'failed', pageError: new Error('503') });
+    tree = await mount();
+    expect(noFaces(tree)).toBe(true);
+
+    setCalendar({ entries: today4(), openFailed: true });
+    tree = await mount();
+    expect(noFaces(tree)).toBe(true);
+  });
+
+  it('no faces on a today holding only an event', async () => {
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites' ? [event()] : []));
+    setCalendar({ entries: [] });
+    const tree = await mount();
+    expect(byTestId(tree, 'home-event-line').length).toBeGreaterThan(0);
+    expect(noFaces(tree)).toBe(true);
   });
 });
