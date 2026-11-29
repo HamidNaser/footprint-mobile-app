@@ -119,3 +119,45 @@ export const buildPlacesTree = (places, { button = 'everyone', search = '' } = {
   const top = order(groups.filter((g) => !g.isOther));
   return { children: [...top, ...groups.filter((g) => g.isOther)] };
 };
+
+/**
+ * The flat, ordered list of rows the screen draws.
+ *
+ * Each row is `{ key, kind, depth, node }`: `key` and `kind` ('group' | 'place') copied from the
+ * node, `depth` 0 for the top level, and `node` the original tree node, untouched (the screen
+ * memoises the tree, so nodes are never mutated or copied). A group's children are listed when
+ * `searching` (every heading opens) or when its key is in `openKeys`.
+ */
+export const visibleRows = (tree, openKeys, { searching = false } = {}) => {
+  const rows = [];
+  const walk = (nodes, depth) => {
+    for (const node of nodes) {
+      rows.push({ key: node.key, kind: node.kind, depth, node });
+      if (node.kind === 'group' && (searching || openKeys.has(node.key))) {
+        walk(node.children, depth + 1);
+      }
+    }
+  };
+  walk(tree.children, 0);
+  return rows;
+};
+
+/**
+ * The subset of `openKeys` whose heading still exists anywhere in `tree`. Returns the SAME Set
+ * instance when nothing was dropped, so setting it as React state causes no re-render.
+ * Prune against the full (unsearched) tree, or a search would forget what the viewer had open.
+ */
+export const pruneOpenKeys = (openKeys, tree) => {
+  const present = new Set();
+  const collect = (nodes) => {
+    for (const node of nodes) {
+      if (node.kind === 'group') {
+        present.add(node.key);
+        collect(node.children);
+      }
+    }
+  };
+  collect(tree.children);
+  const kept = [...openKeys].filter((k) => present.has(k));
+  return kept.length === openKeys.size ? openKeys : new Set(kept);
+};

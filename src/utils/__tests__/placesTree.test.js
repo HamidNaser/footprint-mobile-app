@@ -1,4 +1,4 @@
-import { yearView, buildPlacesTree } from '../placesTree';
+import { yearView, buildPlacesTree, visibleRows, pruneOpenKeys } from '../placesTree';
 
 const fx = require('./fixtures/placesRegionsFixture');
 
@@ -220,5 +220,73 @@ describe('buildPlacesTree: edge cases', () => {
     });
     const t = tree([mk('a', 'IT'), mk('b', null)]);
     expect(t.children.map((c) => c.key).sort()).toEqual(['c:IT', 'c:Italy']);
+  });
+});
+
+describe('visibleRows', () => {
+  const t = () => tree(fx.prototypePlaces);
+  const keyDepth = (rows) => rows.map((r) => [r.key, r.depth]);
+
+  it('shows only the four top headings when nothing is open', () => {
+    expect(keyDepth(visibleRows(t(), new Set()))).toEqual([
+      ['c:US', 0], ['c:IT', 0], ['c:JO', 0], ['other', 0],
+    ]);
+  });
+  it('opens down a path, leaving siblings closed, with depths', () => {
+    const open = new Set(['c:IT', 'c:IT/r:Lazio', 'c:IT/r:Lazio/t:Rome']);
+    expect(keyDepth(visibleRows(t(), open))).toEqual([
+      ['c:US', 0],
+      ['c:IT', 0],
+      ['c:IT/r:Lazio', 1],
+      ['c:IT/r:Lazio/t:Rome', 2],
+      ['p:p-colosseum', 3],
+      ['p:p-trastevere', 3],
+      ['c:IT/r:Tuscany', 1],
+      ['c:JO', 0],
+      ['other', 0],
+    ]);
+  });
+  it('carries the node and its kind on each row', () => {
+    const rows = visibleRows(t(), new Set(['c:IT', 'c:IT/r:Lazio', 'c:IT/r:Lazio/t:Rome']));
+    const place = rows.find((r) => r.key === 'p:p-colosseum');
+    expect(place.kind).toBe('place');
+    expect(place.node.place.name).toBe('Colosseum');
+    expect(rows[1].kind).toBe('group');
+    expect(rows[1].node.name).toBe('Italy');
+  });
+  it('hides everything beneath a closed heading even if its descendants stay open', () => {
+    const open = new Set(['c:IT/r:Lazio', 'c:IT/r:Lazio/t:Rome']);
+    expect(visibleRows(t(), open).map((r) => r.key)).toEqual(['c:US', 'c:IT', 'c:JO', 'other']);
+  });
+  it('opens every group while searching, without touching openKeys', () => {
+    const tr = tree(fx.prototypePlaces, 'everyone', 'col');
+    const open = new Set();
+    expect(keyDepth(visibleRows(tr, open, { searching: true }))).toEqual([
+      ['c:IT', 0], ['c:IT/r:Lazio', 1], ['c:IT/r:Lazio/t:Rome', 2], ['p:p-colosseum', 3],
+    ]);
+    expect(open.size).toBe(0);
+  });
+  it('does not mutate tree nodes', () => {
+    const tr = t();
+    visibleRows(tr, new Set(['c:IT']));
+    expect(tr.children[1].depth).toBeUndefined();
+  });
+});
+
+describe('pruneOpenKeys', () => {
+  it('drops a key no longer in the tree and keeps the rest', () => {
+    const open = new Set(['c:IT', 'c:IT/r:Lazio', 'c:GONE']);
+    const pruned = pruneOpenKeys(open, tree(fx.prototypePlaces));
+    expect([...pruned].sort()).toEqual(['c:IT', 'c:IT/r:Lazio']);
+    expect(pruned).not.toBe(open);
+  });
+  it('returns the same Set when nothing was dropped', () => {
+    const open = new Set(['c:IT']);
+    expect(pruneOpenKeys(open, tree(fx.prototypePlaces))).toBe(open);
+  });
+  it('drops keys that only exist when the tree was filtered', () => {
+    const open = new Set(['c:US', 'c:IT']);
+    const pruned = pruneOpenKeys(open, tree(fx.prototypePlaces, 'everyone', 'col'));
+    expect([...pruned]).toEqual(['c:IT']);
   });
 });
