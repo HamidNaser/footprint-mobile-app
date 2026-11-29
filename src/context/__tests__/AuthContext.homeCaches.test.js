@@ -1,0 +1,45 @@
+/**
+ * Signing out forgets the Home caches (feature 028, T004), so the next person on this
+ * phone never sees the previous person's favourites.
+ */
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(async () => null),
+  setItem: jest.fn(async () => {}),
+  removeItem: jest.fn(async () => {}),
+}));
+jest.mock('../../api/ApiClient', () => ({
+  ApiClient: {
+    setTokens: jest.fn(async () => {}),
+    clearTokens: jest.fn(async () => {}),
+    onTokensChanged: jest.fn(() => () => {}),
+  },
+}));
+jest.mock('../../sync/SyncBootstrap', () => ({
+  startSync: jest.fn(),
+  teardownLocalData: jest.fn(async () => {}),
+}));
+jest.mock('../../services/HomeService', () => ({
+  clearHomeCaches: jest.fn(),
+}));
+
+import { AuthProvider, useAuth } from '../AuthContext';
+import { clearHomeCaches } from '../../services/HomeService';
+import { teardownLocalData } from '../../sync/SyncBootstrap';
+
+describe('AuthContext logout and the Home caches', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('calls clearHomeCaches once after logout()', async () => {
+    let auth;
+    const Probe = () => { auth = useAuth(); return null; };
+    await act(async () => { create(<AuthProvider><Probe /></AuthProvider>); });
+
+    await act(async () => { await auth.logout(); });
+
+    expect(teardownLocalData).toHaveBeenCalledTimes(1);
+    expect(clearHomeCaches).toHaveBeenCalledTimes(1);
+  });
+});

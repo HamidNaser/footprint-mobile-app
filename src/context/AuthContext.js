@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_CONFIG } from '../config/api.config';
 import { ApiClient } from '../api/ApiClient';
 import { startSync, teardownLocalData } from '../sync/SyncBootstrap';
+import { clearHomeCaches } from '../services/HomeService';
 
 const AuthContext = createContext(null);
 
@@ -401,6 +402,7 @@ export function AuthProvider({ children }) {
       // Stop background sync, clear the Hub API client's tokens, and wipe the
       // local offline store so no journal data bleeds into the next session.
       await teardownLocalData();
+      clearHomeCaches(); // favourites are per person: the next sign-in must not see these
       await ApiClient.clearTokens().catch(() => {});
       // Clear local storage
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
