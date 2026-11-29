@@ -955,3 +955,266 @@ describe('T016: Home always opens on today (the real calendar, a mocked clock)',
     expect(getCalendar.mock.calls.length).toBe(calls);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 028 T017 -- the calendar sheet, month and year pages (US3; FR-012, FR-013, SC-005)
+// ---------------------------------------------------------------------------
+
+/**
+ * The real `usePeopleCalendar` and the real `CalendarSheet`, over a mocked server and a clock on
+ * Wednesday 2 December 2026, midday. The book:
+ *
+ * - October: the 5th (1 memory) and the 12th (1 memory and the reader's own "Harvest supper").
+ * - November: the 3rd (1), the 20th (2, then "Family dinner"), the 25th ("Book club" alone).
+ * - December: today, empty; the 5th, "Lina's wedding" alone -- a month with only an event.
+ *
+ * So the year 2026 holds 5 memories and 4 events; October 2 memories and 1 event.
+ */
+describe('T017: the calendar sheet, month and year pages (the real calendar)', () => {
+  const { getCalendar, getDay, getPeriod } = require('../../services/JournalCalendarService');
+  const realHook = jest.requireActual('../../hooks/usePeopleCalendar').usePeopleCalendar;
+  const { CalendarSheet, CALENDAR_SHEET_COLOURS } = require('../../components/journal/CalendarSheet');
+  const CalendarListHeading = require('../../components/journal/CalendarListHeading').default;
+  const { StyleSheet } = require('react-native');
+
+  const FAKE_DATE_ONLY = {
+    doNotFake: [
+      'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame',
+      'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate',
+      'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+    ],
+  };
+
+  const EVENTS = [
+    event({ id: 'harvest', title: 'Harvest supper', date: '2026-10-12T19:00:00', host: { id: 'me' } }),
+    event({ id: 'dinner', title: 'Family dinner', date: '2026-11-20T18:00:00', host: { id: 'me' } }),
+    event({ id: 'club', title: 'Book club', date: '2026-11-25T20:00:00', host: { id: 'me' } }),
+    event({ id: 'wedding', title: "Lina's wedding", date: '2026-12-05T15:00:00', host: { id: 'lina' } }),
+  ];
+
+  const byDay = {
+    '2026-10-05': [memory('oct-05', 'me', '2026-10-05')],
+    '2026-10-12': [memory('oct-12', 'mum', '2026-10-12')],
+    '2026-11-03': [memory('nov-03', 'me', '2026-11-03')],
+    '2026-11-20': [
+      memory('nov-20a', 'mum', '2026-11-20', { createdAt: 100 }),
+      memory('nov-20b', 'lina', '2026-11-20', { createdAt: 200 }),
+    ],
+  };
+  const calendarRows = () => Object.entries(byDay)
+    .map(([date, list]) => ({ date, precision: 'day', count: list.length }));
+
+  const dateBar = (tree) => tree.root.findByType(JournalDateBar);
+  const sheet = (tree) => tree.root.findByType(CalendarSheet);
+  const sheetControl = (tree, testID) => tree.root.findAllByType(TouchableOpacity)
+    .find((n) => n.props.testID === testID);
+
+  const run = async (fn) => {
+    await act(async () => { fn(); });
+    await settle();
+  };
+  const openSheet = (tree) => run(() => dateBar(tree).props.onDatePress());
+  const tapSheet = (tree, testID) => {
+    const node = sheetControl(tree, testID);
+    if (!node) throw new Error(`no control "${testID}"`);
+    if (node.props.disabled) throw new Error(`"${testID}" is disabled and cannot be tapped`);
+    return run(() => node.props.onPress());
+  };
+  const pickMonth = async (tree, key) => {
+    await openSheet(tree);
+    await tapSheet(tree, 'calendar-view-month');
+    await tapSheet(tree, `calendar-month-tile-${key}`);
+  };
+  const pickYear = async (tree, year) => {
+    await openSheet(tree);
+    await tapSheet(tree, 'calendar-view-year');
+    await tapSheet(tree, `calendar-year-tile-${year}`);
+  };
+
+  /** The page as one list: headings as `h:<key>`, memories and events by their local id. */
+  const pageRows = (tree) => tree.root.findAllByType(FlatList)[0].props.data.map((row) => {
+    if (row.kind === 'dayHeading' || row.kind === 'monthHeading') return `h:${row.key}`;
+    const entry = row.kind === 'entry' ? row.entry : row;
+    return entry.localId;
+  });
+  const monthHeadings = (tree) => tree.root.findAllByType(CalendarListHeading)
+    .filter((h) => h.props.kind === 'monthHeading')
+    .map((h) => ({ label: h.props.label, count: h.props.count, open: h.props.open }));
+  const heading = (tree, label) => tree.root.findAllByType(CalendarListHeading)
+    .find((h) => h.props.label === label);
+
+  beforeEach(() => {
+    jest.useFakeTimers(FAKE_DATE_ONLY);
+    jest.setSystemTime(new Date(2026, 11, 2, 12, 0));
+    usePeopleCalendar.mockImplementation(realHook);
+    getCalendar.mockImplementation(async (token, ids) => ({ authorIds: ids, days: calendarRows() }));
+    getDay.mockImplementation(async (token, ids, day) => byDay[day] ?? []);
+    getPeriod.mockImplementation(async (token, { from, to, precision }) => (precision !== 'month'
+      ? []
+      : Object.entries(byDay)
+        .filter(([date]) => date >= from && date <= to)
+        .flatMap(([, list]) => list)));
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'my'
+      ? EVENTS.filter((e) => e.host.id === 'me')
+      : EVENTS.filter((e) => e.host.id !== 'me')));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('opens the calendar from the date, on Date, with today ringed although empty (FR-012, US3.4)', async () => {
+    const tree = await mount();
+    expect(sheet(tree).props.visible).toBe(false);
+
+    await openSheet(tree);
+    expect(sheet(tree).props.visible).toBe(true);
+    expect(sheet(tree).props.today).toBe(TODAY);
+    expect(sheet(tree).props.extraDays).toEqual(expect.arrayContaining(['2026-12-05']));
+    expect(sheetControl(tree, 'calendar-view-date').props.accessibilityState?.selected).toBe(true);
+
+    const today = sheetControl(tree, `calendar-day-${TODAY}`);
+    expect(today.props.disabled).toBe(true); // faded: nothing on it
+    expect(StyleSheet.flatten(today.props.style).borderColor).toBe(CALENDAR_SHEET_COLOURS.today);
+    // The wedding's day has something, so it can be picked, and picking it shows the event.
+    expect(sheetControl(tree, 'calendar-day-2026-12-05').props.disabled).toBe(false);
+    await tapSheet(tree, 'calendar-day-2026-12-05');
+    expect(sheet(tree).props.visible).toBe(false);
+    expect(dateBar(tree).props.date).toBe('2026-12-05');
+    expect(shows(tree, "Lina's wedding")).toBe(true);
+  });
+
+  it("on Month, shows each month's memory count and fades empty months, which cannot be picked (US3.1)", async () => {
+    const tree = await mount();
+    await openSheet(tree);
+    await tapSheet(tree, 'calendar-view-month');
+
+    const tileText = (key) => sheetControl(tree, `calendar-month-tile-${key}`)
+      .findAllByType(Text).map(textOf);
+    expect(tileText('2026-10')).toContain('2');
+    expect(tileText('2026-11')).toContain('3');
+    expect(sheetControl(tree, 'calendar-month-tile-2026-10').props.disabled).toBe(false);
+    expect(sheetControl(tree, 'calendar-month-tile-2026-01').props.disabled).toBe(true);
+    // December holds only an event and an empty today: faded, not pickable (R3, US3.1).
+    expect(sheetControl(tree, 'calendar-month-tile-2026-12').props.disabled).toBe(true);
+  });
+
+  it('► from November reaches December, which holds only an event (FR-011, R3)', async () => {
+    const tree = await mount();
+    await pickMonth(tree, '2026-11');
+    expect(dateBar(tree).props.hasNext).toBe(true);
+
+    await run(() => dateBar(tree).props.onNext());
+    expect(dateBar(tree).props.periodKind).toBe('month');
+    expect(dateBar(tree).props.label).toMatch(/December/);
+    expect(dateBar(tree).props.count).toBe(0);
+    expect(pageRows(tree)).toEqual(['h:2026-12-05', 'event-wedding']);
+    expect(shows(tree, "Lina's wedding")).toBe(true);
+  });
+
+  it('picking November names it and its memory count, and lists it under day headings, events in place (US3.2)', async () => {
+    const tree = await mount();
+    await pickMonth(tree, '2026-11');
+
+    expect(sheet(tree).props.visible).toBe(false);
+    expect(dateBar(tree).props.periodKind).toBe('month');
+    expect(dateBar(tree).props.label).toMatch(/November/);
+    expect(dateBar(tree).props.label).toMatch(/2026/);
+    // Memories only: three, not the five rows that include the two events (FR-013).
+    expect(dateBar(tree).props.count).toBe(3);
+    expect(pageRows(tree)).toEqual([
+      'h:2026-11-03', 'nov-03',
+      'h:2026-11-20', 'nov-20a', 'nov-20b', 'event-dinner',
+      'h:2026-11-25', 'event-club',
+    ]);
+    const dayHeadings = tree.root.findAllByType(CalendarListHeading)
+      .filter((h) => h.props.kind === 'dayHeading');
+    expect(dayHeadings).toHaveLength(3);
+    expect(dayHeadings.every((h) => h.props.onPress === undefined)).toBe(true);
+  });
+
+  it('gives a day holding only an event its own heading on a month page (R6)', async () => {
+    const tree = await mount();
+    await pickMonth(tree, '2026-11');
+
+    const rows = pageRows(tree);
+    expect(rows.indexOf('h:2026-11-25')).toBe(rows.indexOf('event-club') - 1);
+    expect(byTestId(tree, 'home-event-line').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('◄ from November goes to October, the previous month with something', async () => {
+    const tree = await mount();
+    await pickMonth(tree, '2026-11');
+
+    await run(() => dateBar(tree).props.onPrevious());
+    expect(dateBar(tree).props.label).toMatch(/October/);
+    expect(dateBar(tree).props.count).toBe(2);
+    expect(pageRows(tree)).toEqual([
+      'h:2026-10-05', 'oct-05', 'h:2026-10-12', 'oct-12', 'event-harvest',
+    ]);
+  });
+
+  it('picking 2026 shows month headings counting memories only, the first open (US3.3, R6)', async () => {
+    const tree = await mount();
+    await pickYear(tree, 2026);
+
+    expect(dateBar(tree).props.periodKind).toBe('year');
+    expect(dateBar(tree).props.label).toMatch(/2026/);
+    expect(dateBar(tree).props.count).toBe(5);
+    const headings = monthHeadings(tree);
+    expect(headings.map((h) => h.count)).toEqual([2, 3, 0]);
+    expect(headings.map((h) => h.open)).toEqual([true, false, false]);
+    // October: 2 memories and 1 event -- the heading says 2.
+    expect(heading(tree, headings[0].label).props.count).toBe(2);
+    expect(pageRows(tree)).toEqual([
+      'h:2026-10', 'h:2026-10-05', 'oct-05', 'h:2026-10-12', 'oct-12', 'event-harvest',
+      'h:2026-11', 'h:2026-12',
+    ]);
+  });
+
+  it('tapping a month heading opens it as a month page and tapping again closes it (US3.3)', async () => {
+    const tree = await mount();
+    await pickYear(tree, 2026);
+    const november = monthHeadings(tree)[1].label;
+
+    await run(() => heading(tree, november).props.onPress());
+    expect(heading(tree, november).props.open).toBe(true);
+    expect(pageRows(tree)).toEqual([
+      'h:2026-10', 'h:2026-10-05', 'oct-05', 'h:2026-10-12', 'oct-12', 'event-harvest',
+      'h:2026-11', 'h:2026-11-03', 'nov-03',
+      'h:2026-11-20', 'nov-20a', 'nov-20b', 'event-dinner',
+      'h:2026-11-25', 'event-club',
+      'h:2026-12',
+    ]);
+
+    await run(() => heading(tree, november).props.onPress());
+    expect(heading(tree, november).props.open).toBe(false);
+    expect(pageRows(tree)).not.toContain('nov-03');
+  });
+
+  it('opens a month holding only an event like any other, showing its event (controller ruling)', async () => {
+    const tree = await mount();
+    await pickYear(tree, 2026);
+    const december = monthHeadings(tree)[2].label;
+
+    expect(heading(tree, december).props.onPress).toEqual(expect.any(Function));
+    await run(() => heading(tree, december).props.onPress());
+    expect(heading(tree, december).props.open).toBe(true);
+    expect(pageRows(tree).slice(-2)).toEqual(['h:2026-12-05', 'event-wedding']);
+  });
+});
+
+describe('T017: the calendar sheet waits for the index (mocked calendar)', () => {
+  const { CalendarSheet } = require('../../components/journal/CalendarSheet');
+
+  it('does not open a calendar with no index in hand (019 openCalendar rule)', async () => {
+    setCalendar({ index: null, indexStatus: 'loading' });
+    const tree = await mount();
+
+    await act(async () => {
+      tree.root.findByType(JournalDateBar).props.onDatePress();
+    });
+    await settle();
+    expect(tree.root.findByType(CalendarSheet).props.visible).toBe(false);
+  });
+});

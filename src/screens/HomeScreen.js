@@ -40,8 +40,23 @@
  * changes while the screen is focused, so a callback keyed on a fresh error object retried on
  * every failure, unbounded -- a retry storm on the app's landing screen.
  *
- * Later tasks extend this screen: T017 (the calendar sheet),
- * T019 (the faces row) and T024 (★ Favorites' stars). Their places are marked below.
+ * ## The calendar, months and years (FR-012, FR-013, US3)
+ *
+ * Tapping the date opens 016's `CalendarSheet` -- Date · Month · Year -- exactly as 019's Family
+ * and Friends screens open it: only with an index in hand (a sheet on a null index would draw a
+ * wholly faded calendar), closed by this screen on a pick, given the hook's `today` so today is
+ * ringed even when empty, and given the events' days as `extraDays` so a day holding only an
+ * event can be picked on Date (Month and Year stay as the memory counts say, R3). A month page
+ * is one list under small grey day headings; a year page is month headings that open and close
+ * through the hook's `openMonths` / `toggleMonth`, scrolled by the one `usePinnedHeadingScroll`.
+ *
+ * **Every count is of memories** (FR-013, R6: "the year page counts nothing extra"). The date
+ * bar's is the hook's own. A year's month headings are recounted from the memories alone, since
+ * `buildRows` counts every row it is handed and the events are handed to it too; a month holding
+ * only events keeps its heading, with no memories, and opens and closes like any other.
+ *
+ * Later tasks extend this screen: T019 (the faces row) and T024 (★ Favorites' stars). Their
+ * places are marked below.
  *
  * Every line Home says comes from `homeScreenWording.js`.
  */
@@ -62,6 +77,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { JournalEntryCard } from '../components/journal/JournalEntryCard';
 import { JournalDateBar } from '../components/journal/JournalDateBar';
+import { CalendarSheet } from '../components/journal/CalendarSheet';
 import { DateSwipeContainer } from '../components/journal/DateSwipeContainer';
 import CalendarListHeading from '../components/journal/CalendarListHeading';
 import { ViewportFlatList } from '../components/media/ViewportLists';
@@ -92,6 +108,9 @@ const TEXT_MUTED = '#64748b';
 
 /** Nobody chosen, as one array, so the calendar never sees a fresh one (R7: Home never chooses). */
 const NOBODY_CHOSEN = [];
+
+/** No month open: a year's headings alone, which is all the memory recount below needs. */
+const NO_MONTHS_OPEN = new Set();
 
 const isEventEntry = (item) => item?.kind === 'event';
 
@@ -181,6 +200,7 @@ export default function HomeScreen({ navigation }) {
   );
 
   const {
+    index,
     picked,
     selectedDay,
     periodKind,
@@ -190,6 +210,7 @@ export default function HomeScreen({ navigation }) {
     pageEntries,
     openMonths,
     toggleMonth,
+    pick,
     step,
     hasPrevious,
     hasNext,
@@ -259,8 +280,26 @@ export default function HomeScreen({ navigation }) {
 
   const built = useMemo(() => {
     if (!picked) return null;
-    const page = pageReady ? [...(pageEntries || []), ...eventEntries] : [];
-    return buildRows(page, picked, openMonths, memoriesThenEvents);
+    const memories = pageReady ? (pageEntries || []) : [];
+    const page = pageReady ? [...memories, ...eventEntries] : [];
+    const all = buildRows(page, picked, openMonths, memoriesThenEvents);
+    if (picked.kind !== 'year' || eventEntries.length === 0) return all;
+
+    // A year's month headings count memories only (FR-013, R6): `buildRows` counts every row it
+    // is handed, events too, so the counts are taken from the memories alone -- headings only,
+    // nothing open, so no month's rows are built for it. A month holding only events has no
+    // memory heading at all, and so no memories.
+    const memoryCounts = new Map(
+      buildRows(memories, picked, NO_MONTHS_OPEN).rows
+        .filter((row) => row.kind === 'monthHeading')
+        .map((row) => [row.key, row.count]),
+    );
+    return {
+      ...all,
+      rows: all.rows.map((row) => (row.kind === 'monthHeading'
+        ? { ...row, count: memoryCounts.get(row.key) ?? 0 }
+        : row)),
+    };
   }, [picked, pageReady, pageEntries, eventEntries, openMonths]);
 
   const rows = picked ? built.rows : dayRows;
@@ -332,6 +371,32 @@ export default function HomeScreen({ navigation }) {
   const goToPrevious = useCallback(() => step(-1), [step]);
 
   // -------------------------------------------------------------------------
+  // The calendar sheet (FR-012), as 019's screens open it
+  // -------------------------------------------------------------------------
+
+  const [showCalendarSheet, setShowCalendarSheet] = useState(false);
+
+  /**
+   * Only ever with an index in hand: the sheet's counts are two-valued, so a sheet on a null
+   * index would draw every day, month and year faded -- a dead calendar that reads as "nobody
+   * has recorded anything". An index still being read: the tap does nothing, the spinner under
+   * the date says why. An index that failed is `openFailed`, which shows the calendar failure
+   * and Try again in place of the date bar, so there is no date to tap.
+   */
+  const openCalendar = useCallback(() => {
+    if (index) setShowCalendarSheet(true);
+  }, [index]);
+
+  /** A day, a month or a year chosen: this screen closes the sheet (the sheet never does). */
+  const handleCalendarPick = useCallback((period) => {
+    setShowCalendarSheet(false);
+    pick(period);
+  }, [pick]);
+
+  /** Dismissed with nothing chosen: the page is left exactly as it was. */
+  const closeCalendar = useCallback(() => setShowCalendarSheet(false), []);
+
+  // -------------------------------------------------------------------------
   // What the body shows
   // -------------------------------------------------------------------------
 
@@ -394,7 +459,7 @@ export default function HomeScreen({ navigation }) {
             hasNext={hasNext}
             onPrevious={goToPrevious}
             onNext={goToNext}
-            // T017: `onDatePress` opens the calendar sheet.
+            onDatePress={openCalendar}
           />
           {/* T019: the faces row goes here, between the date bar and the page. */}
           {eventsStatus === 'failed' && (
@@ -425,6 +490,15 @@ export default function HomeScreen({ navigation }) {
               ListEmptyComponent={listEmpty()}
             />
           </DateSwipeContainer>
+          <CalendarSheet
+            visible={showCalendarSheet}
+            picked={picked || { kind: 'day', date: selectedDay ?? today }}
+            index={index}
+            today={today}
+            extraDays={eventDays}
+            onPick={handleCalendarPick}
+            onClose={closeCalendar}
+          />
         </>
       );
     }
