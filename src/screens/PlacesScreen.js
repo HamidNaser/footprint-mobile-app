@@ -33,7 +33,16 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { PLACE_FILTERS, PEOPLE } from '../data/placesData';
 import { getPlaces, getPlace } from '../api/PlacesApi';
-import { YearMemoriesModal, IWasHereIndicator, ShareMemorySheet, ThenNowComparison } from '../components/places';
+import { YearMemoriesModal, IWasHereIndicator, ShareMemorySheet, ThenNowComparison, PlaceGroupHeader } from '../components/places';
+import {
+  PRIMARY_COLOR,
+  SURFACE_COLOR,
+  TEXT_COLOR,
+  TEXT_MUTED,
+  BORDER_COLOR,
+  BACKGROUND_COLOR,
+} from '../components/places/placesTheme';
+import { buildPlacesTree, visibleRows, pruneOpenKeys } from '../utils/placesTree';
 import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
 import MemoryDetailModal from '../components/places/MemoryDetailModal';
 import { pickThenNow } from '../utils/thenNow';
@@ -43,14 +52,6 @@ import DerivativeImage from '../components/media/DerivativeImage';
 import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-// Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const SURFACE_COLOR = '#FFFFFF';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const BORDER_COLOR = '#e0e0e0';
-const BACKGROUND_COLOR = '#F0F4FF';
 
 /**
  * Header with search and avatar
@@ -157,11 +158,12 @@ const AvatarGroup = memo(({ avatars, maxVisible = 4 }) => {
 });
 
 /**
- * Year row showing year and visitors
+ * Year row showing year and visitors. Takes a year view from placesTree's yearView
+ * (`faces`, `count`), never the adapted year's `avatars`/`memoryCount`.
  */
-const YearRow = memo(({ year, avatars, memoryCount, hasUntoldStory, onPress }) => {
+const YearRow = memo(({ year, faces, count, hasUntoldStory, onPress, testID }) => {
   return (
-    <TouchableOpacity style={styles.yearRow} onPress={onPress}>
+    <TouchableOpacity style={styles.yearRow} onPress={onPress} testID={testID}>
       <View style={styles.yearLabelContainer}>
         <Text style={styles.yearLabel}>{year}</Text>
         {hasUntoldStory && (
@@ -170,24 +172,27 @@ const YearRow = memo(({ year, avatars, memoryCount, hasUntoldStory, onPress }) =
           </View>
         )}
       </View>
-      <AvatarGroup avatars={avatars} />
+      <AvatarGroup avatars={faces} />
       <View style={styles.memoryBadge}>
-        <Text style={styles.memoryBadgeText}>{memoryCount}</Text>
+        <Text style={styles.memoryBadgeText}>{count}</Text>
       </View>
     </TouchableOpacity>
   );
 });
 
 /**
- * Place card with image, name, and years panel
+ * Place card with image, name, and years panel.
+ * `place` is the adapted place (what the tap handlers receive); `years` are the tree
+ * node's year views, which are what the years panel shows.
  */
-const PlaceCard = memo(({ place, isSelected, onPress, onYearPress }) => {
+const PlaceCard = memo(({ place, years, isSelected, onPress, onYearPress }) => {
   return (
     <View style={styles.placeCardContainer}>
       {/* Place Info Card */}
       <TouchableOpacity 
         style={[styles.placeCard, isSelected && styles.placeCardSelected]}
         onPress={() => onPress(place)}
+        testID={`place-card-${place.id}`}
       >
         <View style={styles.placeImageWrapper}>
           {place.image ? (
@@ -221,14 +226,15 @@ const PlaceCard = memo(({ place, isSelected, onPress, onYearPress }) => {
 
       {/* Years Panel */}
       <View style={[styles.yearsPanel, isSelected && styles.yearsPanelSelected]}>
-        {place.years.map((yearData) => (
+        {years.map((yearView) => (
           <YearRow
-            key={yearData.year}
-            year={yearData.year}
-            avatars={yearData.avatars}
-            memoryCount={yearData.memoryCount}
-            hasUntoldStory={yearData.hasUntoldStory}
-            onPress={() => onYearPress(place, yearData.year)}
+            key={yearView.year}
+            testID={`place-year-${place.id}-${yearView.year}`}
+            year={yearView.year}
+            faces={yearView.faces}
+            count={yearView.count}
+            hasUntoldStory={yearView.hasUntoldStory}
+            onPress={() => onYearPress(place, yearView.year)}
           />
         ))}
       </View>
@@ -425,6 +431,9 @@ export default function PlacesScreen() {
   
   const [activeFilter, setActiveFilter] = useState('everyone');
   const [searchQuery, setSearchQuery] = useState('');
+  // Which country / state / city headings are open. Every heading starts closed (FR-005);
+  // kept while the screen stays mounted, so a refetch or refresh does not close them (FR-006).
+  const [openKeys, setOpenKeys] = useState(() => new Set());
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [showDetail, setShowDetail] = useState(false);
   
@@ -471,6 +480,9 @@ export default function PlacesScreen() {
       const data = await getPlaces();
       if (!mountedRef.current) return;
       setPlaces(data);
+      // Forget headings that no longer exist, against the full Everyone tree with no
+      // search, so a search never makes the viewer lose what they had open (R6).
+      setOpenKeys((prev) => pruneOpenKeys(prev, buildPlacesTree(data, { button: 'everyone' })));
       hasLoadedRef.current = true;
     } catch (err) {
       console.warn('[PlacesScreen] Failed to load places:', err?.status, err?.code, err?.message);
@@ -512,26 +524,25 @@ export default function PlacesScreen() {
     loadPlaces({ showSpinner: false });
   }, [loadPlaces]);
 
-  // Filter places based on active filter and search
-  const filteredPlaces = useMemo(() => {
-    let result = places;
+  // The tree: country > state > city > place (FR-001). The button is wired in T009.
+  const tree = useMemo(
+    () => buildPlacesTree(places, { button: 'everyone', search: searchQuery }),
+    [places, searchQuery],
+  );
+  const searching = searchQuery.trim().length > 0;
+  const rows = useMemo(
+    () => visibleRows(tree, openKeys, { searching }),
+    [tree, openKeys, searching],
+  );
 
-    // Filter by category
-    if (activeFilter !== 'everyone') {
-      result = result.filter(p => p.category === activeFilter || p.category === 'everyone');
-    }
-
-    // Filter by search
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      result = result.filter(p =>
-        p.name.toLowerCase().includes(query) ||
-        (p.subtitle || '').toLowerCase().includes(query)
-      );
-    }
-
-    return result;
-  }, [places, activeFilter, searchQuery]);
+  const toggleGroup = useCallback((key) => {
+    setOpenKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
 
   const handleAvatarPress = useCallback(() => {
     navigation.navigate('Profile');
@@ -658,17 +669,30 @@ export default function PlacesScreen() {
           <View style={styles.emptyState}>
             <ActivityIndicator size="large" color={PRIMARY_COLOR} />
           </View>
-        ) : filteredPlaces.length > 0 ? (
-          filteredPlaces.map((place, index) => (
-            <ViewportTile key={place.id}>
-              <PlaceCard
-                place={place}
-                isSelected={selectedPlace?.id === place.id}
-                onPress={handlePlacePress}
-                onYearPress={handleYearPress}
+        ) : rows.length > 0 ? (
+          rows.map((row) =>
+            row.kind === 'group' ? (
+              <PlaceGroupHeader
+                key={row.key}
+                testID={`places-group-${row.key}`}
+                name={row.node.name}
+                count={row.node.count}
+                level={row.node.level}
+                expanded={searching || openKeys.has(row.key)}
+                onPress={() => toggleGroup(row.key)}
               />
-            </ViewportTile>
-          ))
+            ) : (
+              <ViewportTile key={row.key}>
+                <PlaceCard
+                  place={row.node.place}
+                  years={row.node.years}
+                  isSelected={selectedPlace?.id === row.node.place.id}
+                  onPress={handlePlacePress}
+                  onYearPress={handleYearPress}
+                />
+              </ViewportTile>
+            ),
+          )
         ) : loadError ? (
           <View style={styles.emptyState}>
             <Ionicons name="cloud-offline-outline" size={48} color="#FF3B30" />

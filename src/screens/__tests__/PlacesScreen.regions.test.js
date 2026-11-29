@@ -1,0 +1,230 @@
+/**
+ * 025 T007 -- the Places tab as a tree: country > state > city > place (US1).
+ *
+ * FR-005 / SC-002: the first view is one closed heading per country plus Other Locations, no cards.
+ * FR-006: what the viewer opened stays open across a refocus refetch and a pull-to-refresh.
+ * FR-008 / R10: tapping a card opens the detail sheet from the list place alone (getPlace pending);
+ * tapping a year opens that year's memories.
+ */
+
+jest.mock('react-native-safe-area-context', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return {
+    SafeAreaView: ({ children, ...rest }) => ReactLib.createElement(View, rest, children),
+    SafeAreaProvider: ({ children }) => children,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  };
+});
+
+jest.mock('@expo/vector-icons', () => {
+  const ReactLib = require('react');
+  const { Text } = require('react-native');
+  const Icon = ({ name }) => ReactLib.createElement(Text, null, name ?? '');
+  return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
+});
+
+jest.mock('../../api/PlacesApi', () => ({
+  getPlaces: jest.fn(),
+  getPlace: jest.fn(),
+}));
+
+jest.mock('../../context/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'me', name: 'Nadia', avatarUrl: null } }),
+}));
+
+jest.mock('../../components/map/PlaceMapPreview', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return { __esModule: true, default: () => ReactLib.createElement(View, { testID: 'map-preview' }) };
+});
+
+jest.mock('../../components/media/DerivativeImage', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return { __esModule: true, default: (props) => ReactLib.createElement(View, { style: props.style }) };
+});
+
+const mockNavigate = jest.fn();
+
+/** As HomeScreen.test.js mocks it, plus useNavigation. `__refocus()` re-runs every focus effect. */
+jest.mock('@react-navigation/native', () => {
+  const ReactForMock = require('react');
+  const focused = new Map();
+  return {
+    useNavigation: () => ({ navigate: mockNavigate }),
+    useFocusEffect: (effect) => {
+      ReactForMock.useEffect(() => {
+        focused.set(effect, effect());
+        return () => {
+          const cleanup = focused.get(effect);
+          focused.delete(effect);
+          if (typeof cleanup === 'function') cleanup();
+        };
+      }, [effect]);
+    },
+    __refocus: () => {
+      focused.forEach((cleanup, effect) => {
+        if (typeof cleanup === 'function') cleanup();
+        focused.set(effect, effect());
+      });
+    },
+  };
+});
+
+import React from 'react';
+import renderer, { act } from 'react-test-renderer';
+import { Modal, RefreshControl, Text } from 'react-native';
+import { __refocus } from '@react-navigation/native';
+
+import PlacesScreen from '../PlacesScreen';
+import { getPlaces, getPlace } from '../../api/PlacesApi';
+import { YearMemoriesModal } from '../../components/places';
+
+const { prototypePlaces, expectedCountryTotals } = require('../../utils/__tests__/fixtures/placesRegionsFixture');
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const flush = async () => {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+};
+
+// Unmounted after each test, so __refocus() reaches only the screen under test.
+let mounted = [];
+const render = async () => {
+  let tree;
+  await act(async () => {
+    tree = renderer.create(<PlacesScreen />);
+  });
+  mounted.push(tree);
+  await flush();
+  return tree;
+};
+
+/** Every pressable carrying a testID with this prefix, once each, in screen order. */
+const pressables = (tree, prefix) => {
+  const seen = [];
+  tree.root
+    .findAll((n) => typeof n.type !== 'string' && typeof n.props.testID === 'string'
+      && n.props.testID.startsWith(prefix) && typeof n.props.onPress === 'function')
+    .forEach((n) => { if (!seen.includes(n.props.testID)) seen.push(n.props.testID); });
+  return seen;
+};
+
+const groupKeys = (tree) => pressables(tree, 'places-group-').map((id) => id.slice('places-group-'.length));
+const cardIds = (tree) => pressables(tree, 'place-card-').map((id) => id.slice('place-card-'.length));
+
+/** The innermost pressable with this testID: the touchable itself, not the component wrapping it. */
+const byTestID = (tree, id) =>
+  tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id && typeof n.props.onPress === 'function').pop();
+
+const tap = async (tree, id) => {
+  await act(async () => {
+    byTestID(tree, id).props.onPress();
+  });
+};
+
+const ITALY = 'c:IT';
+const LAZIO = 'c:IT/r:Lazio';
+const ROME = 'c:IT/r:Lazio/t:Rome';
+
+afterEach(() => {
+  act(() => {
+    mounted.forEach((t) => t.unmount());
+  });
+  mounted = [];
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  getPlaces.mockImplementation(async () => prototypePlaces);
+  getPlace.mockImplementation(() => new Promise(() => {}));
+});
+
+describe('PlacesScreen as a tree (025 US1)', () => {
+  it('first shows four closed headings in order, and no place cards (FR-005, SC-002)', async () => {
+    const tree = await render();
+    expect(groupKeys(tree)).toEqual(['c:US', 'c:IT', 'c:JO', 'other']);
+    expect(cardIds(tree)).toEqual([]);
+
+    const headers = groupKeys(tree).map((k) => byTestID(tree, `places-group-${k}`));
+    expect(headers.map((h) => h.props.accessibilityLabel)).toEqual(
+      Object.entries(expectedCountryTotals.everyone).map(([name, n]) => `${name}, ${n}`),
+    );
+    expect(headers.every((h) => h.props.accessibilityState.expanded === false)).toBe(true);
+  });
+
+  it('opens Italy, Lazio, Rome to show Rome\'s cards; tapping Italy again hides them (US1.2, US1.3)', async () => {
+    const tree = await render();
+    await tap(tree, `places-group-${ITALY}`);
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, LAZIO, 'c:IT/r:Tuscany', 'c:JO', 'other']);
+    await tap(tree, `places-group-${LAZIO}`);
+    await tap(tree, `places-group-${ROME}`);
+    expect(cardIds(tree)).toEqual(['p-colosseum', 'p-trastevere']);
+
+    // Each card keeps its years beside it, from the year view (count = Everyone's sum).
+    expect(pressables(tree, 'place-year-p-colosseum-')).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
+
+    await tap(tree, `places-group-${ITALY}`);
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(cardIds(tree)).toEqual([]);
+  });
+
+  it('keeps Italy and Rome open after a refocus refetch and a pull-to-refresh (FR-006)', async () => {
+    const tree = await render();
+    await tap(tree, `places-group-${ITALY}`);
+    await tap(tree, `places-group-${LAZIO}`);
+    await tap(tree, `places-group-${ROME}`);
+    expect(getPlaces).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      __refocus();
+    });
+    await flush();
+    expect(getPlaces).toHaveBeenCalledTimes(2);
+    expect(cardIds(tree)).toEqual(['p-colosseum', 'p-trastevere']);
+
+    await act(async () => {
+      tree.root.findByType(RefreshControl).props.onRefresh();
+    });
+    await flush();
+    expect(getPlaces).toHaveBeenCalledTimes(3);
+    expect(cardIds(tree)).toEqual(['p-colosseum', 'p-trastevere']);
+    expect(byTestID(tree, `places-group-${ITALY}`).props.accessibilityState.expanded).toBe(true);
+    expect(byTestID(tree, `places-group-${ROME}`).props.accessibilityState.expanded).toBe(true);
+  });
+
+  it('tapping a card opens the detail sheet from the list place while getPlace is pending (FR-008, R10)', async () => {
+    const tree = await render();
+    await tap(tree, `places-group-${ITALY}`);
+    await tap(tree, `places-group-${LAZIO}`);
+    await tap(tree, `places-group-${ROME}`);
+    await tap(tree, 'place-card-p-colosseum');
+
+    expect(getPlace).toHaveBeenCalledWith('p-colosseum');
+    const sheet = tree.root.findAllByType(Modal).find((m) => m.props.presentationStyle === 'pageSheet' && m.props.visible);
+    expect(sheet).toBeTruthy();
+    const texts = sheet.findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
+    expect(texts).toContain('Colosseum');
+    // 2023: 4 + 3, 2019: 5 + 5 + 4, read from the list place's derived years.
+    expect(texts).toContain('21');
+    expect(texts).toContain('7 memories');
+  });
+
+  it('tapping a year row opens that year\'s memories (FR-008)', async () => {
+    const tree = await render();
+    await tap(tree, `places-group-${ITALY}`);
+    await tap(tree, `places-group-${LAZIO}`);
+    await tap(tree, `places-group-${ROME}`);
+    await tap(tree, 'place-year-p-colosseum-2019');
+
+    const modal = tree.root.findByType(YearMemoriesModal);
+    expect(modal.props.visible).toBe(true);
+    expect(modal.props.year).toBe(2019);
+    // The original adapted place, not the tree node.
+    expect(modal.props.place).toBe(prototypePlaces[0]);
+  });
+});
