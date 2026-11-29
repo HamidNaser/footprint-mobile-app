@@ -85,6 +85,15 @@
  *   in an order that is **not** the page's, so the hook sorts either way.
  * @param {boolean} [options.peopleLoading] - the screen has not finished reading who is in the
  *   book yet.
+ * @param {'newest'|'today'} [options.openOn] - where the book opens (028 R2, data-model *Period
+ *   and calendar*). `'newest'`, the default, is 019's behaviour: the newest day, else month, else
+ *   year, decided from the index once it lands. `'today'` (Home) opens on
+ *   `{ kind: 'day', day: today }` at once, whether or not today has anything; `today` is read
+ *   **once per mount** (and again by `reopen()`) and never per render, so midnight does not move
+ *   the page under the reader (FR-015). Under `'today'` the period is set before the index has
+ *   answered, so `loading` and `openFailed` are judged by whether the index has answered **since
+ *   the last open or `reopen()`**, not by `period === null` (analyze pass 1, C4): a failed index
+ *   must read as a failure with Try again, never as an empty today (FR-023).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -101,7 +110,7 @@ import {
   neighbourMonth,
   neighbourYear,
 } from '../utils/calendarModel';
-import { adjacentDateKey } from '../utils/journalDate';
+import { adjacentDateKey, todayKey } from '../utils/journalDate';
 import { formatPeriodDate } from '../utils/periodDate';
 
 /** One shared empty `Set`, so "nothing open" never allocates and never changes identity. */
@@ -270,8 +279,19 @@ export function usePeopleCalendar({
   compareInDay,
   dayOrder = 'newestFirst',
   peopleLoading = false,
+  openOn = 'newest',
 } = {}) {
   const { accessToken } = useAuth();
+
+  const opensOnToday = openOn === 'today';
+
+  /**
+   * Today's civil date, read once per mount and again only by `reopen()` (FR-015) -- held in a
+   * ref so no render ever re-reads the clock. Under `'newest'` it is read and handed back but
+   * decides nothing.
+   */
+  const todayRef = useRef(null);
+  if (todayRef.current === null) todayRef.current = todayKey();
 
   // ---------------------------------------------------------------------
   // Who the book covers, and who of them is chosen
@@ -339,7 +359,18 @@ export function usePeopleCalendar({
    *
    * `null` means no period: the book has not opened yet, is empty, or its index failed.
    */
-  const [period, setPeriod] = useState(null);
+  const [period, setPeriod] = useState(() => (
+    opensOnToday ? { kind: 'day', day: todayRef.current } : null
+  ));
+
+  /**
+   * Under `openOn: 'today'`: whether the book's index has answered (been read, or found to have
+   * nobody to ask about) **since the last open or `reopen()`**. `loading` and `openFailed` are
+   * judged by this rather than by `period === null`, because under `'today'` the period is set
+   * before the index answers. A refresh does not reset it, so a pull to refresh never blanks the
+   * page -- the same promise `'newest'` makes. Unused under `'newest'`.
+   */
+  const [answeredSinceOpen, setAnsweredSinceOpen] = useState(false);
 
   /**
    * Which month headings of a year list are open (016 FR-006), exactly as `JournalScreen` holds
@@ -399,6 +430,7 @@ export function usePeopleCalendar({
     // exactly the truth here, and it is `bookEmpty`.
     if (bookIds.length === 0) {
       setBookIndexState({ status: 'ready', index: buildIndex([]), error: null, key: bookKey });
+      setAnsweredSinceOpen(true);
       return;
     }
 
@@ -410,15 +442,20 @@ export function usePeopleCalendar({
         if (myEpoch !== bookEpochRef.current) return;
         const index = buildIndex(response?.days);
         setBookIndexState({ status: 'ready', index, error: null, key: bookKey });
+        setAnsweredSinceOpen(true);
 
         /**
          * The opening period, decided from the index that has just landed -- and only when
          * there is no period on screen. A functional update rather than a read of the state,
          * so the decision cannot be made against a render older than this response: a refresh
          * and a member joining both keep the period the reader is on (FR-015, R10), while a
-         * retry after `openFailed` has no period and so opens properly.
+         * retry after `openFailed` has no period and so opens properly. Under `openOn: 'today'`
+         * the period is set at mount and by `reopen()`, so this keeps it; the fallback to today
+         * is only a guard.
          */
-        setPeriod((previous) => previous ?? openingPeriod(index));
+        setPeriod((previous) => previous ?? (opensOnToday
+          ? { kind: 'day', day: todayRef.current }
+          : openingPeriod(index)));
       } catch (error) {
         if (myEpoch !== bookEpochRef.current) return;
         // Failed, with no index: never a partial one, and never "empty" (FR-011).
@@ -723,6 +760,27 @@ export function usePeopleCalendar({
    */
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
 
+  /**
+   * Open the book again as a fresh visit does (028 FR-010, US2.5): `today` re-read, the period
+   * back to today's day (under `'newest'`, back to "no period", so it opens on the newest again),
+   * and everything re-read. Home calls it from `useFocusEffect`.
+   *
+   * Its identity is stable (it depends on `openOn` alone, which a screen never changes), so a
+   * focus callback built on it cannot turn into a retry loop (R1). The book epoch is bumped here,
+   * not only in the effect, so an index read still in flight from before cannot land between
+   * this call and the new read and mark the reopened book as answered.
+   */
+  const reopen = useCallback(() => {
+    todayRef.current = todayKey();
+    bookEpochRef.current += 1;
+    setAnsweredSinceOpen(false);
+    // Loading again from this very render, so the one render before the effect re-asks cannot
+    // show the last visit's failure (or its answer) as this visit's.
+    setBookIndexState((previous) => ({ ...LOADING_INDEX, key: previous.key }));
+    goTo(opensOnToday ? { kind: 'day', day: todayRef.current } : null);
+    setReloadKey((k) => k + 1);
+  }, [opensOnToday, goTo]);
+
   // ---------------------------------------------------------------------
   // Empty, failed and loading (FR-011, analyze I2)
   // ---------------------------------------------------------------------
@@ -760,7 +818,9 @@ export function usePeopleCalendar({
    * The index failed when the book opened, so there is no day to open on and emptiness cannot be
    * known: the screen's own failure text with Try again, never the empty message (R10, FR-011).
    */
-  const openFailed = bookIndexNow.status === 'failed' && period === null;
+  const openFailed = opensOnToday
+    ? bookIndexNow.status === 'failed' && !answeredSinceOpen
+    : bookIndexNow.status === 'failed' && period === null;
 
   /**
    * The book has not opened yet: there is nothing to show, so the screen shows a spinner in
@@ -768,7 +828,7 @@ export function usePeopleCalendar({
    * member joining from blanking the list -- see the note on `loading` in the returned shape.
    */
   const loading = (peopleLoading === true || bookIndexNow.status === 'loading')
-    && period === null;
+    && (opensOnToday ? !answeredSinceOpen : period === null);
 
   const chosenNames = useMemo(() => {
     const byId = new Map((Array.isArray(people) ? people : [])
@@ -889,6 +949,9 @@ export function usePeopleCalendar({
      */
     chosenNamesText: chosenNames.length === chosenIds.length ? joinNames(chosenNames) : '',
     refresh,
+    /** The `'YYYY-MM-DD'` fixed at mount or by the last `reopen()` (028, FR-015). */
+    today: todayRef.current,
+    reopen,
   };
 }
 

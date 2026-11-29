@@ -906,3 +906,192 @@ describe('refresh and changes of people', () => {
     expect(result.current.emptyMessage).toBe('Nothing from Mother and Akram on this day');
   });
 });
+
+// ---------------------------------------------------------------------------
+// 028 T005 -- `openOn: 'today'`, `today` and `reopen()` (research R2, data-model *Period and
+// calendar*). Only the clock is faked -- `Date` alone -- so `act` and the promises run as normal.
+// ---------------------------------------------------------------------------
+
+describe("028: openOn 'today', today and reopen()", () => {
+  const FAKE_DATE_ONLY = {
+    doNotFake: [
+      'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame',
+      'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate',
+      'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+    ],
+  };
+
+  /** Local time on a day of December 2026 -- built from calendar parts, never a date string. */
+  const setClock = (day, hour = 12, minute = 0) => {
+    jest.setSystemTime(new Date(2026, 11, day, hour, minute));
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers(FAKE_DATE_ONLY);
+    setClock(2); // Wednesday 2 December 2026, midday
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('opens on today when nothing is dated today', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-03-05'), row('2026-11-30')] });
+    const loadDay = jest.fn(async () => []);
+    const { result, mount } = setup({ people: PEOPLE, chosen: [], loadDay, openOn: 'today' });
+    await mount();
+
+    expect(result.current.today).toBe('2026-12-02');
+    expect(result.current.selectedDay).toBe('2026-12-02');
+    expect(result.current.periodKind).toBe('day');
+    expect(result.current.picked).toBeNull();
+    expect(result.current.entries).toEqual([]);
+    expect(result.current.count).toBe(0);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.openFailed).toBe(false);
+    expect(result.current.bookEmpty).toBe(false);
+    expect(loadDay).toHaveBeenCalledWith('2026-12-02');
+  });
+
+  it('opens on today when today has memories, not on a newer day', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-11-30'), row('2026-12-02'), row('2026-12-05')] });
+    const loadDay = async (day) => (day === '2026-12-02' ? [entry({ date: day })] : []);
+    const { result, mount } = setup({ people: PEOPLE, chosen: [], loadDay, openOn: 'today' });
+    await mount();
+
+    expect(result.current.selectedDay).toBe('2026-12-02');
+    expect(result.current.count).toBe(1);
+  });
+
+  it('is loading, on today, while the index has not answered', async () => {
+    const pending = deferred();
+    getCalendar.mockImplementation(() => pending.promise);
+    const { result, mount, flush } = setup({ people: PEOPLE, chosen: [], openOn: 'today' });
+    await mount();
+
+    expect(result.current.selectedDay).toBe('2026-12-02');
+    expect(result.current.loading).toBe(true);
+    expect(result.current.openFailed).toBe(false);
+
+    await act(async () => {
+      pending.resolve({ days: [row('2026-11-30')] });
+    });
+    await flush();
+    expect(result.current.loading).toBe(false);
+    expect(result.current.openFailed).toBe(false);
+  });
+
+  it('reports openFailed, never an empty today, when the index fails on first open', async () => {
+    calendarReturns({ 'u1,u2': new Error('calendar down') });
+    const { result, mount } = setup({ people: PEOPLE, chosen: [], openOn: 'today' });
+    await mount();
+
+    expect(result.current.openFailed).toBe(true);
+    expect(result.current.loading).toBe(false);
+    expect(result.current.bookEmpty).toBe(false);
+  });
+
+  it('reports openFailed when reopen() is followed by a failing index', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-11-30')] });
+    const { result, mount, run } = setup({ people: PEOPLE, chosen: [], openOn: 'today' });
+    await mount();
+    expect(result.current.openFailed).toBe(false);
+
+    calendarReturns({ 'u1,u2': new Error('calendar down') });
+    await run((hook) => hook.reopen());
+
+    expect(result.current.selectedDay).toBe('2026-12-02');
+    expect(result.current.openFailed).toBe(true);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('is loading after reopen() until the index answers, then neither loading nor failed', async () => {
+    calendarReturns({ 'u1,u2': new Error('calendar down') });
+    const { result, mount, run, flush } = setup({ people: PEOPLE, chosen: [], openOn: 'today' });
+    await mount();
+    expect(result.current.openFailed).toBe(true);
+
+    const pending = deferred();
+    getCalendar.mockImplementation(() => pending.promise);
+    await run((hook) => hook.reopen());
+    expect(result.current.loading).toBe(true);
+    expect(result.current.openFailed).toBe(false);
+
+    await act(async () => {
+      pending.resolve({ days: [row('2026-11-30')] });
+    });
+    await flush();
+    expect(result.current.loading).toBe(false);
+    expect(result.current.openFailed).toBe(false);
+  });
+
+  it('keeps today and the period when the clock passes midnight while mounted', async () => {
+    setClock(2, 23, 59);
+    calendarReturns({ 'u1,u2': [row('2026-11-30')] });
+    const { result, mount, rerender } = setup({ people: PEOPLE, chosen: [], openOn: 'today' });
+    await mount();
+    expect(result.current.today).toBe('2026-12-02');
+
+    setClock(3, 0, 1);
+    await rerender();
+
+    expect(result.current.today).toBe('2026-12-02');
+    expect(result.current.selectedDay).toBe('2026-12-02');
+  });
+
+  it('goes back to today, and reads the day again, on reopen() after picking an old month', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-03-05'), row('2026-11-30')] });
+    const loadDay = jest.fn(async () => []);
+    const { result, mount, run } = setup({ people: PEOPLE, chosen: [], loadDay, openOn: 'today' });
+    await mount();
+
+    await run((hook) => hook.pick({ kind: 'month', year: 2026, month: 3 }));
+    expect(result.current.periodKind).toBe('month');
+    loadDay.mockClear();
+
+    await run((hook) => hook.reopen());
+    expect(result.current.periodKind).toBe('day');
+    expect(result.current.picked).toBeNull();
+    expect(result.current.selectedDay).toBe('2026-12-02');
+    expect(loadDay).toHaveBeenCalledWith('2026-12-02');
+    expect(result.current.count).toBe(0);
+  });
+
+  it('re-reads today on reopen() after midnight', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-11-30')] });
+    const loadDay = jest.fn(async () => []);
+    const { result, mount, run } = setup({ people: PEOPLE, chosen: [], loadDay, openOn: 'today' });
+    await mount();
+
+    setClock(3, 0, 1);
+    await run((hook) => hook.reopen());
+
+    expect(result.current.today).toBe('2026-12-03');
+    expect(result.current.selectedDay).toBe('2026-12-03');
+    expect(loadDay).toHaveBeenCalledWith('2026-12-03');
+  });
+
+  it('keeps one reopen across renders, refreshes and reopens', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-11-30')] });
+    const { result, mount, rerender, run } = setup({ people: PEOPLE, chosen: [], openOn: 'today' });
+    await mount();
+    const first = result.current.reopen;
+    expect(typeof first).toBe('function');
+
+    await rerender();
+    await run((hook) => hook.refresh());
+    await run((hook) => hook.reopen());
+
+    expect(result.current.reopen).toBe(first);
+  });
+
+  it('opens on the newest day, as before, with no openOn', async () => {
+    calendarReturns({ 'u1,u2': [row('2026-03-05'), row('2026-11-30')] });
+    const { result, mount } = setup({ people: PEOPLE, chosen: [] });
+    await mount();
+
+    expect(result.current.selectedDay).toBe('2026-11-30');
+    expect(result.current.loading).toBe(false);
+    expect(result.current.openFailed).toBe(false);
+  });
+});
