@@ -71,6 +71,17 @@ const TEST_TARGETS = [
   'src/hooks/__tests__/usePeopleCalendar.test.js',                    // 019 T007
   'src/screens/__tests__/PersonJournalScreen.calendar.test.js',       // 019 T009-T013
   'src/screens/__tests__/FamilySummaryScreen.calendar.test.js',       // 019 T011-T013
+  // --- 028: Home on the phone (event days, ranges, 'coming up' wording) ---
+  'src/services/__tests__/HomeService.test.js',
+  'src/hooks/__tests__/useHomeBook.test.js',
+  'src/hooks/__tests__/useHomeEvents.test.js',
+  'src/hooks/__tests__/useFavourites.test.js',
+  'src/components/home/__tests__/HomeEventLine.test.js',
+  'src/components/home/__tests__/HomeFilterBar.test.js',
+  'src/components/home/__tests__/HomeChips.test.js',
+  'src/components/home/__tests__/homeScreenWording.test.js',
+  'src/components/__tests__/StarButton.test.js',
+  'src/screens/__tests__/HomeScreen.test.js',
 ];
 
 /**
