@@ -122,18 +122,37 @@ describe('buildPlacesTree: prototype', () => {
     expect(ids[2]).toEqual(ids[0]);
     expect(ids[0]).toHaveLength(fx.prototypePlaces.length);
   });
-  it('orders a place directly under a country together with its sub-headings', () => {
-    const direct = {
-      ...fx.prototypePlaces[0],
-      id: 'p-direct',
-      name: 'Direct',
-      geography: { countryCode: 'IT', country: 'Italy', region: null, city: null },
-      years: [{ year: 2000, people: [{ userId: 'u', avatar: null, relations: ['self'], memoryCount: 30 }] }],
-    };
+  const person = (n) => [{ userId: 'u', avatar: null, relations: ['self'], memoryCount: n }];
+  const placeWith = (id, name, geography, n) => ({
+    ...fx.prototypePlaces[0],
+    id,
+    name,
+    geography,
+    years: [{ year: 2000, people: person(n) }],
+  });
+  it('orders a place directly under a country among its sub-headings by count', () => {
+    const direct = placeWith('p-direct', 'Direct', { countryCode: 'IT', country: 'Italy', region: null, city: null }, 20);
     const italy = find(tree([...fx.prototypePlaces, direct]).children, 'Italy');
-    expect(italy.children[0]).toMatchObject({ kind: 'place' });
-    expect(italy.children[0].place.name).toBe('Direct');
-    expect(italy.children.slice(1).every((c) => c.kind === 'group')).toBe(true);
+    expect(italy.children.map((c) => (c.kind === 'place' ? c.place.name : c.name))).toEqual(['Lazio', 'Direct', 'Tuscany']);
+  });
+  it('orders a no-city place among the cities of its region by count', () => {
+    const geo = (city) => ({ countryCode: 'XX', country: 'Xland', region: 'Reg', city });
+    const t = tree([
+      placeWith('a', 'A', geo('Big'), 30),
+      placeWith('b', 'B', geo('Small'), 10),
+      placeWith('c', 'Nocity', geo(null), 20),
+    ]);
+    const reg = find(t.children, 'Reg');
+    expect(reg.children.map((c) => (c.kind === 'place' ? c.place.name : c.name))).toEqual(['Big', 'Nocity', 'Small']);
+  });
+  it('keeps Other Locations last even when it has the largest count', () => {
+    const t = tree([
+      ...fx.prototypePlaces,
+      placeWith('p-big-other', 'Big other', null, 100),
+    ]);
+    const names = t.children.map((c) => c.name);
+    expect(names[names.length - 1]).toBe('Other Locations');
+    expect(t.children[names.length - 1].count).toBeGreaterThan(t.children[0].count);
   });
   it('search "col" keeps only Colosseum, Rome = 21', () => {
     const t = tree(fx.prototypePlaces, 'everyone', '  COL ');
