@@ -138,12 +138,103 @@ describe('getPlaces', () => {
     expect(place.iWasHere).toBe(false);
   });
 
-  it('filters by name and subtitle client-side', async () => {
-    ApiClient.get.mockResolvedValue(listFixture());
+  it('keeps the geography the server sends', async () => {
+    const geography = { countryCode: 'FR', country: 'France', region: 'Ile-de-France', city: 'Paris' };
+    ApiClient.get.mockResolvedValue(listFixture({ geography }));
+    const [place] = await getPlaces();
+    expect(place.geography).toEqual(geography);
+  });
 
-    expect(await getPlaces({ search: 'par' })).toHaveLength(1);
-    expect(await getPlaces({ search: 'fran' })).toHaveLength(1);
-    expect(await getPlaces({ search: 'tokyo' })).toHaveLength(0);
+  it('fills missing geography fields with null', async () => {
+    ApiClient.get.mockResolvedValue(listFixture({ geography: { country: 'France' } }));
+    const [place] = await getPlaces();
+    expect(place.geography).toEqual({
+      countryCode: null,
+      country: 'France',
+      region: null,
+      city: null,
+    });
+  });
+
+  it('keeps a null geography null', async () => {
+    ApiClient.get.mockResolvedValue(listFixture({ geography: null }));
+    const [place] = await getPlaces();
+    expect(place.geography).toBeNull();
+  });
+
+  it('treats an absent geography as null', async () => {
+    ApiClient.get.mockResolvedValue(listFixture());
+    const [place] = await getPlaces();
+    expect(place.geography).toBeNull();
+  });
+
+  it('keeps each year\'s people, defaulting missing fields', async () => {
+    ApiClient.get.mockResolvedValue(
+      listFixture({
+        years: [
+          {
+            year: 2023,
+            people: [
+              { userId: 'u1', avatar: 'a1', relations: ['self'], memoryCount: 5 },
+              { userId: 'member:9', relations: ['family'] },
+            ],
+          },
+          { year: 2020 },
+        ],
+      })
+    );
+    const [place] = await getPlaces();
+    expect(place.years[0].people).toEqual([
+      { userId: 'u1', avatar: 'a1', relations: ['self'], memoryCount: 5 },
+      { userId: 'member:9', avatar: null, relations: ['family'], memoryCount: 0 },
+    ]);
+    expect(place.years[1].people).toEqual([]);
+  });
+
+  it('has no category', async () => {
+    ApiClient.get.mockResolvedValue(listFixture());
+    const [place] = await getPlaces();
+    expect(place).not.toHaveProperty('category');
+  });
+
+  it('derives avatars from people, skipping null and ignoring the server avatars', async () => {
+    ApiClient.get.mockResolvedValue(
+      listFixture({
+        years: [
+          {
+            year: 2023,
+            avatars: ['https://cdn/old.jpg'],
+            people: [
+              { userId: 'a', avatar: 'a1', relations: ['self'], memoryCount: 1 },
+              { userId: 'b', relations: ['family'], memoryCount: 1 },
+              { userId: 'c', avatar: 'c1', relations: ['friend'], memoryCount: 1 },
+            ],
+          },
+        ],
+      })
+    );
+    const [place] = await getPlaces();
+    expect(place.years[0].avatars).toEqual(['a1', 'c1']);
+  });
+
+  it('derives memoryCount as the sum of people counts', async () => {
+    ApiClient.get.mockResolvedValue(
+      listFixture({
+        years: [
+          {
+            year: 2023,
+            people: [
+              { userId: 'a', relations: ['self'], memoryCount: 5 },
+              { userId: 'b', relations: ['family'], memoryCount: 5 },
+              { userId: 'c', relations: ['friend'], memoryCount: 4 },
+            ],
+          },
+        ],
+      })
+    );
+    const [place] = await getPlaces();
+    expect(place.years[0].memoryCount).toBe(14);
+    expect(place.years[0].hasUntoldStory).toBe(false);
   });
 
   it('leaves the image null when nobody has photographed the place', async () => {

@@ -15,13 +15,36 @@ import { API_CONFIG, buildUrl, buildUrlWithQuery } from '../config/api.config';
  * Fields the backend doesn't provide yet (photos carousel, map coords, memory
  * counts, "untold story") get safe defaults so the UI never crashes.
  */
+const adaptGeography = (g) =>
+  g
+    ? {
+        countryCode: g.countryCode ?? null,
+        country: g.country ?? null,
+        region: g.region ?? null,
+        city: g.city ?? null,
+      }
+    : null;
+
+const adaptPerson = (p) => ({
+  userId: p.userId,
+  avatar: p.avatar ?? null,
+  relations: p.relations || [],
+  memoryCount: p.memoryCount || 0,
+});
+
 const adaptPlace = (place) => {
-  const years = (place.years || []).map((y) => ({
-    year: y.year,
-    avatars: y.avatars || [],
-    memoryCount: (y.avatars || []).length,
-    hasUntoldStory: false,
-  }));
+  const years = (place.years || []).map((y) => {
+    const people = (y.people || []).map(adaptPerson);
+    return {
+      year: y.year,
+      people,
+      // Derived from people, never the server's years[].avatars (FR-023). Kept only because
+      // the detail sheet and year modal render the list place before getPlace merges (R10).
+      avatars: people.map((p) => p.avatar).filter(Boolean),
+      memoryCount: people.reduce((sum, p) => sum + p.memoryCount, 0),
+      hasUntoldStory: false,
+    };
+  });
 
   return {
     id: place.id,
@@ -31,8 +54,7 @@ const adaptPlace = (place) => {
     // be an Unsplash travel shot, so an unphotographed place in Amman showed a
     // stranger's picture of somewhere else beside a real family memory.
     image: place.image || null,
-    // Backend has no category concept; everything is visible under "everyone".
-    category: 'everyone',
+    geography: adaptGeography(place.geography),
     // PlaceResponse (list) carries no IWasHere — only PlaceDetailResponse does.
     iWasHere: false,
     // Detail-view fields with no backend source yet — safe defaults.
@@ -45,28 +67,13 @@ const adaptPlace = (place) => {
 };
 
 /**
- * Get all places with memories
- * @param {Object} options - Filter options
- * @param {string} options.filter - 'everyone' | 'family' | 'friends' | 'following'
- * @param {string} options.search - Search query
+ * Get all places with memories. Takes no arguments: the tree filters and searches locally.
  * @returns {Promise<Place[]>}
  */
-export const getPlaces = async ({ filter = 'everyone', search = '' } = {}) => {
+export const getPlaces = async () => {
   const url = buildUrl(API_CONFIG.HUB_BASE_URL, '/places');
   const data = await ApiClient.get(url);
-  let places = (data?.places || []).map(adaptPlace);
-
-  // Backend returns the full list; apply search client-side to match the UI.
-  if (search.trim()) {
-    const query = search.toLowerCase();
-    places = places.filter(
-      (p) =>
-        p.name.toLowerCase().includes(query) ||
-        (p.subtitle || '').toLowerCase().includes(query)
-    );
-  }
-
-  return places;
+  return (data?.places || []).map(adaptPlace);
 };
 
 /**
