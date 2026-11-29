@@ -1,0 +1,50 @@
+import React from 'react';
+import TestRenderer, { act } from 'react-test-renderer';
+import { Text } from 'react-native';
+import PlaceGroupHeader from '../PlaceGroupHeader';
+
+const render = (props) => {
+  let r;
+  act(() => {
+    r = TestRenderer.create(
+      <PlaceGroupHeader name="Italy" count={37} level={0} expanded={false} onPress={() => {}} testID="hdr" {...props} />
+    );
+  });
+  return r;
+};
+const texts = (r) => r.root.findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
+
+describe('PlaceGroupHeader', () => {
+  it('renders name and count', () => {
+    const t = texts(render());
+    expect(t).toContain('Italy');
+    expect(t).toContain('37');
+  });
+
+  it('marker reflects expanded', () => {
+    expect(texts(render({ expanded: false }))).toContain('▶');
+    expect(texts(render({ expanded: true }))).toContain('▼');
+  });
+
+  it('fires onPress', () => {
+    const onPress = jest.fn();
+    const r = render({ onPress });
+    act(() => r.root.findByProps({ testID: 'hdr' }).props.onPress());
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('sets accessibility role and state', () => {
+    const r = render({ expanded: true });
+    const node = r.root.findAll((n) => n.props.testID === 'hdr' && n.props.accessibilityRole)[0];
+    expect(node.props.accessibilityRole).toBe('button');
+    expect(node.props.accessibilityState).toEqual({ expanded: true });
+  });
+
+  it('level 0 name is larger than level 2', () => {
+    const size = (level) => {
+      const name = render({ level }).root.findAllByType(Text).find((t) => t.props.children === 'Italy');
+      return [].concat(name.props.style).flat().reduce((a, s) => ({ ...a, ...s }), {}).fontSize;
+    };
+    expect(size(0)).toBeGreaterThan(size(2));
+  });
+});

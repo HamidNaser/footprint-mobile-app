@@ -10,3 +10,4 @@ export { default as ThenNowComparison } from './ThenNowComparison';
 export { default as IWasHereIndicator, IWasHereBadge, VisitCountBadge, VisitYearsPills } from './IWasHereIndicator';
 export { default as MemoryRequestCard, RequestStatusCard } from './MemoryRequestCard';
 export { default as ShareMemorySheet } from './ShareMemorySheet';
+export { default as PlaceGroupHeader } from './PlaceGroupHeader';
