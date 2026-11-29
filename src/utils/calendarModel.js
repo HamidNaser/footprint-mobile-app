@@ -180,9 +180,9 @@ export function isDescending(order) {
 /**
  * Created times compared as the SQL compares them: numerically when both are numbers (a
  * local row may hold epoch milliseconds), and otherwise as strings, which is chronological
- * for the ISO timestamps the app writes.
+ * for the ISO timestamps the app writes. Exported for Home's within-a-day order (028).
  */
-function compareCreated(a, b) {
+export function compareCreated(a, b) {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
 
   const sa = a == null ? '' : String(a);

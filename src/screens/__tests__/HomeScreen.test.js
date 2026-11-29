@@ -177,7 +177,7 @@ import { __refocus } from '@react-navigation/native';
 
 import HomeScreen from '../HomeScreen';
 import { JournalDateBar } from '../../components/journal/JournalDateBar';
-import { getConnections, ConnectionsUnavailableError } from '../../services/HomeService';
+import { getConnections, getFavourites, ConnectionsUnavailableError } from '../../services/HomeService';
 import { EventsApi } from '../../api';
 import { usePeopleCalendar } from '../../hooks/usePeopleCalendar';
 import { buildRows } from '../../utils/calendarModel';
@@ -335,6 +335,8 @@ beforeEach(() => {
   usePeopleCalendar.mockImplementation(() => calendarState);
   getConnections.mockReset();
   getConnections.mockResolvedValue(CONNECTIONS);
+  getFavourites.mockReset();
+  getFavourites.mockResolvedValue([]);
   EventsApi.getEvents.mockReset();
   EventsApi.getEvents.mockResolvedValue([]);
 });
@@ -557,6 +559,58 @@ describe('loading and failing closed', () => {
 
     await press(pressable(tree, HOME_RETRY_BUTTON_TEXT));
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the calendar failure, not the event alone, when a day holding an event cannot be read (FR-023)', async () => {
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites' ? [event()] : []));
+    setCalendar({ entries: [], count: null, pageStatus: 'failed', pageError: new Error('503') });
+    const tree = await mount();
+
+    expect(shows(tree, HOME_CALENDAR_ERROR_TEXT)).toBe(true);
+    expect(byTestId(tree, 'home-event-line')).toHaveLength(0);
+    expect(cardIds(tree)).toEqual([]);
+
+    await press(pressable(tree, HOME_RETRY_BUTTON_TEXT));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the loading state, and no event line yet, while a day holding an event is loading', async () => {
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites' ? [event()] : []));
+    setCalendar({ entries: [], count: null, pageStatus: 'loading' });
+    const tree = await mount();
+
+    expect(tree.root.findAllByType(ActivityIndicator).length).toBeGreaterThan(0);
+    expect(byTestId(tree, 'home-event-line')).toHaveLength(0);
+  });
+
+  it('shows the calendar failure, not the event alone, when a month holding an event cannot be read (FR-023)', async () => {
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites' ? [event()] : []));
+    const picked = { kind: 'month', year: 2026, month: 12 };
+    setCalendar({
+      picked, periodKind: 'month', label: 'December 2026', entries: [], pageEntries: [],
+      count: null, pageStatus: 'failed', pageError: new Error('503'),
+    });
+    const tree = await mount();
+
+    expect(shows(tree, HOME_CALENDAR_ERROR_TEXT)).toBe(true);
+    expect(byTestId(tree, 'home-event-line')).toHaveLength(0);
+  });
+
+  it('shows the connections message on Favorites alone when the favourites cannot be read (FR-022)', async () => {
+    getFavourites.mockRejectedValue(new Error('500'));
+    setCalendar({ entries: [memory('m1', 'me'), memory('m2', 'mum')] });
+    const tree = await mount();
+
+    expect(cardIds(tree)).toEqual(['m1', 'm2']);
+
+    await press(byTestId(tree, 'home-chip-favorites')[0]);
+    expect(shows(tree, HOME_CONNECTIONS_ERROR_TEXT)).toBe(true);
+    expect(cardIds(tree)).toEqual([]);
+    expect(tree.root.findAllByType(JournalDateBar)).toHaveLength(0);
+
+    await press(byTestId(tree, 'home-chip-family')[0]);
+    expect(shows(tree, HOME_CONNECTIONS_ERROR_TEXT)).toBe(false);
+    expect(cardIds(tree)).toEqual(['m1', 'm2']);
   });
 
   it('keeps the memories and adds one quiet line when events cannot be read', async () => {

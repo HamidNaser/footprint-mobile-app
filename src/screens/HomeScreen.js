@@ -65,7 +65,7 @@ import { usePeopleCalendar } from '../hooks/usePeopleCalendar';
 import { useHomeBook } from '../hooks/useHomeBook';
 import { useHomeEvents } from '../hooks/useHomeEvents';
 import { getDay } from '../services/JournalCalendarService';
-import { buildRows } from '../utils/calendarModel';
+import { buildRows, compareCreated } from '../utils/calendarModel';
 import HomeFilterBar from '../components/home/HomeFilterBar';
 import HomeChips from '../components/home/HomeChips';
 import HomeEventLine from '../components/home/HomeEventLine';
@@ -101,16 +101,6 @@ const eventEntry = (event) => ({
  * Within one day: memories first, in `buildRows`' own created-time order, then events, in the
  * order of their dates (FR-008 "after that day's memories").
  */
-function compareCreatedAt(a, b) {
-  const x = a?.createdAt;
-  const y = b?.createdAt;
-  if (typeof x === 'number' && typeof y === 'number') return x - y;
-  const sx = x == null ? '' : String(x);
-  const sy = y == null ? '' : String(y);
-  if (sx < sy) return -1;
-  return sx > sy ? 1 : 0;
-}
-
 function memoriesThenEvents(a, b) {
   const aEvent = isEventEntry(a);
   const bEvent = isEventEntry(b);
@@ -121,7 +111,7 @@ function memoriesThenEvents(a, b) {
     if (da < db) return -1;
     return da > db ? 1 : 0;
   }
-  return compareCreatedAt(a, b);
+  return compareCreated(a?.createdAt, b?.createdAt);
 }
 
 /** A failure with Try again: the connections, the favourites or the calendar. */
@@ -240,19 +230,26 @@ export default function HomeScreen({ navigation }) {
     [events],
   );
 
+  // Events join the page only once its memories are read. A page still loading or failed draws
+  // no rows, so the list's spinner or its failure + Try again shows instead of an event alone,
+  // which would pass for a day with no memories (FR-023), and memories never pop in under an
+  // event that came first.
+  const pageReady = pageStatus === 'ready';
+
   const dayRows = useMemo(() => {
     if (picked) return null;
+    if (!pageReady) return [];
     const onDay = eventEntries
       .filter((e) => e.date === selectedDay)
       .sort(memoriesThenEvents);
     return [...(entries || []), ...onDay];
-  }, [picked, entries, eventEntries, selectedDay]);
+  }, [picked, pageReady, entries, eventEntries, selectedDay]);
 
   const built = useMemo(() => {
     if (!picked) return null;
-    const memories = pageStatus === 'ready' ? (pageEntries || []) : [];
-    return buildRows([...memories, ...eventEntries], picked, openMonths, memoriesThenEvents);
-  }, [picked, pageStatus, pageEntries, eventEntries, openMonths]);
+    const page = pageReady ? [...(pageEntries || []), ...eventEntries] : [];
+    return buildRows(page, picked, openMonths, memoriesThenEvents);
+  }, [picked, pageReady, pageEntries, eventEntries, openMonths]);
 
   const rows = picked ? built.rows : dayRows;
 
