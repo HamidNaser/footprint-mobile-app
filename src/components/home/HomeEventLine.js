@@ -1,0 +1,73 @@
+/**
+ * HomeEventLine -- an event on Home as one line: icon, title, civil date, no time (028 FR-008,
+ * research R6). Tapping opens the existing `EventCard` in place below the line; tapping again
+ * closes it. `EventCard` has no Delete, Edit or Share of its own (those live in
+ * `EventDetailScreen`), and it is passed no `onPress`, so opening never navigates there.
+ */
+
+import React, { memo, useState, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import EventCard from '../events/EventCard';
+import { formatPeriodDate } from '../../utils/periodDate';
+
+/**
+ * The event's civil day, read from the first ten characters as a string -- never through
+ * `new Date(...)`, which would move a late-evening event to another day.
+ */
+const civilDayText = (date) =>
+  typeof date === 'string' ? formatPeriodDate(date.slice(0, 10), 'day') : '';
+
+const HomeEventLine = memo(({ event }) => {
+  const [open, setOpen] = useState(false);
+  const toggle = useCallback(() => setOpen((value) => !value), []);
+
+  return (
+    <View>
+      <TouchableOpacity
+        style={styles.line}
+        onPress={toggle}
+        activeOpacity={0.7}
+        testID="home-event-line"
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+      >
+        <Ionicons name="calendar-outline" size={18} color="#64748b" />
+        <Text style={styles.title} numberOfLines={1}>
+          {event?.title || 'Untitled event'}
+        </Text>
+        <Text style={styles.date}>{civilDayText(event?.date)}</Text>
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color="#cbd5e1" />
+      </TouchableOpacity>
+      {open && (
+        <View testID="home-event-card">
+          <EventCard event={event} />
+        </View>
+      )}
+    </View>
+  );
+});
+
+HomeEventLine.displayName = 'HomeEventLine';
+
+const styles = StyleSheet.create({
+  line: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  title: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1e293b',
+  },
+  date: {
+    fontSize: 12,
+    color: '#64748b',
+  },
+});
+
+export default HomeEventLine;

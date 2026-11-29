@@ -85,6 +85,35 @@
  *   in an order that is **not** the page's, so the hook sorts either way.
  * @param {boolean} [options.peopleLoading] - the screen has not finished reading who is in the
  *   book yet.
+ * @param {'newest'|'today'} [options.openOn] - where the book opens (028 R2, data-model *Period
+ *   and calendar*). `'newest'`, the default, is 019's behaviour: the newest day, else month, else
+ *   year, decided from the index once it lands. `'today'` (Home) opens on
+ *   `{ kind: 'day', day: today }` at once, whether or not today has anything; `today` is read
+ *   **once per mount** (and again by `reopen()`) and never per render, so midnight does not move
+ *   the page under the reader (FR-015). Under `'today'` the period is set before the index has
+ *   answered, so `loading` and `openFailed` are judged by whether the index has answered **since
+ *   the last open or `reopen()`**, not by `period === null` (analyze pass 1, C4): a failed index
+ *   must read as a failure with Try again, never as an empty today (FR-023). A change of `people`
+ *   (Home's chip) is a new open too: until the new people's index answers `loading` is true, and
+ *   if it fails `openFailed` is (T005 review ruling).
+ * @param {string[]} [options.extraDays] - civil days (`'YYYY-MM-DD'`) that have something other
+ *   than memories -- Home's events and invitations (028 R3). Default `[]`, which changes nothing.
+ *   ◄ ► treat them as having something: a day step reaches them, and a month or year step reaches
+ *   their month or year (alongside the index's own month and year keys, which hold month-only and
+ *   year-only memories). They never add to `count`, `label` or the index's memory counts -- an
+ *   event is not a memory. Anything that is not a `'YYYY-MM-DD'` string is ignored, and they are
+ *   compared as strings, never through `new Date`.
+ *
+ * ## Under `openOn: 'today'` only (028 FR-011, FR-011a)
+ *
+ * - **Today is a day stop**, so ◄ ► stop on an empty today -- the only empty page that can be
+ *   shown. It is a stop for **days only**: it never makes its month or year a stop, so Month and
+ *   Year ► still skip a current month or year that holds only the empty today.
+ * - **A chip change** (a change of `people`): once the new people's index is ready, the period
+ *   stays if it has a memory or an extra day, or is today; otherwise it moves to the nearest
+ *   earlier period of the same kind with something, else the nearest later one, else today's
+ *   **day** page. "Something" is memory keys ∪ `extraDays`, never today, so a chip change never
+ *   lands on an empty today while a later day has something.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -101,7 +130,7 @@ import {
   neighbourMonth,
   neighbourYear,
 } from '../utils/calendarModel';
-import { adjacentDateKey } from '../utils/journalDate';
+import { adjacentDateKey, todayKey } from '../utils/journalDate';
 import { formatPeriodDate } from '../utils/periodDate';
 
 /** One shared empty `Set`, so "nothing open" never allocates and never changes identity. */
@@ -115,6 +144,53 @@ const EMPTY_ENTRIES = [];
 const EMPTY_ROWS = { rows: [], stickyIndices: [], open: NO_OPEN_MONTHS };
 
 const pad2 = (n) => String(n).padStart(2, '0');
+
+/** A civil day key, checked by shape alone -- never parsed, so never through `new Date`. */
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The index's month and year keys with the months and years of `extraDays` added, for ◄ ► on
+ * Month and Year and for a chip change (028 R3). The added keys carry a count of 0: only the
+ * keys are stepped over, and nothing reads a count from this copy. The index itself when there
+ * are no extra days, so 019's screens step over exactly what they always have.
+ */
+function withExtraPeriods(index, extraDays) {
+  if (!index || extraDays.length === 0) return index;
+  const months = new Map(index.months);
+  const years = new Map(index.years);
+  extraDays.forEach((day) => {
+    if (!months.has(day.slice(0, 7))) months.set(day.slice(0, 7), 0);
+    if (!years.has(day.slice(0, 4))) years.set(day.slice(0, 4), 0);
+  });
+  return { ...index, months, years };
+}
+
+/**
+ * Where a chip change leaves the period (028 FR-011a, R2): kept if it has something or is today;
+ * else the nearest earlier period of the same kind with something, else the nearest later one,
+ * else today's **day** page. "Something" is memory keys ∪ `extraDays` -- never today, which is
+ * why this does not use the stepping keys (analyze pass 6, M2). Returns `previous` itself when
+ * the period stays.
+ */
+function periodAfterChipChange(previous, index, extraDays, today) {
+  const todayPage = { kind: 'day', day: today };
+  if (!previous || !index) return todayPage;
+
+  if (previous.kind === 'day') {
+    const extras = new Set(extraDays);
+    const { day } = previous;
+    if (day === today || index.days.has(day) || extras.has(day)) return previous;
+    const keys = [...index.days.keys(), ...extras];
+    const target = adjacentDateKey(keys, day, -1) ?? adjacentDateKey(keys, day, 1);
+    return target ? { kind: 'day', day: target } : todayPage;
+  }
+
+  const periods = withExtraPeriods(index, extraDays);
+  const neighbour = previous.kind === 'month' ? neighbourMonth : neighbourYear;
+  if (neighbour(periods, previous, 0)) return previous;
+  const target = neighbour(periods, previous, -1) ?? neighbour(periods, previous, 1);
+  return target ? { ...target, day: previous.day ?? null } : todayPage;
+}
 
 /**
  * The ids of the people a book covers: in book order, de-duplicated, anything that is not a
@@ -270,8 +346,55 @@ export function usePeopleCalendar({
   compareInDay,
   dayOrder = 'newestFirst',
   peopleLoading = false,
+  openOn = 'newest',
+  extraDays,
 } = {}) {
   const { accessToken } = useAuth();
+
+  /**
+   * ⚠ **A token renewal is not a reason to read** (028 final review, fix 1). Access tokens last
+   * fifteen minutes and background sync renews them under a reader doing nothing; keyed on the
+   * token itself, every renewal blanked the open page, closed its card and lost its scroll. So the
+   * reads take the latest token from a ref and the effects are keyed on *signed-in-ness*: signing
+   * in (no token -> a token) still opens the book. `useHomeBook` holds it the same way (T008).
+   *
+   * The one useful side of the old behaviour is kept: `authFetch` does not renew on a 401, so a
+   * renewal is what heals a read that failed on an expired token. A renewal therefore re-reads
+   * exactly what failed -- the book index, the chosen index or the page -- through that read's own
+   * heal key, and leaves everything ready alone (see the renewal effect below the page).
+   */
+  const tokenRef = useRef(accessToken);
+  tokenRef.current = accessToken;
+  const signedIn = Boolean(accessToken);
+  const [bookHealKey, setBookHealKey] = useState(0);
+  const [choiceHealKey, setChoiceHealKey] = useState(0);
+  const [pageHealKey, setPageHealKey] = useState(0);
+
+  const opensOnToday = openOn === 'today';
+
+  /**
+   * Today's civil date, read once per mount and again only by `reopen()` (FR-015) -- held in a
+   * ref so no render ever re-reads the clock. Under `'newest'` it is read and handed back but
+   * decides nothing.
+   */
+  const todayRef = useRef(null);
+  if (todayRef.current === null) todayRef.current = todayKey();
+
+  /**
+   * The extra days, valid keys only, de-duplicated and sorted -- keyed on their contents, like
+   * `people` and `chosen`, so a screen handing a fresh array every render rebuilds nothing.
+   */
+  const extraInputKey = (Array.isArray(extraDays) ? extraDays : [])
+    .filter((day) => typeof day === 'string' && DAY_KEY.test(day))
+    .sort()
+    .join(',');
+  const extraDayList = useMemo(
+    () => (extraInputKey ? [...new Set(extraInputKey.split(','))] : []),
+    [extraInputKey],
+  );
+  /** The latest extra days, for a chip change decided when an index lands (see the book effect). */
+  const extraDaysRef = useRef(extraDayList);
+  extraDaysRef.current = extraDayList;
 
   // ---------------------------------------------------------------------
   // Who the book covers, and who of them is chosen
@@ -339,7 +462,28 @@ export function usePeopleCalendar({
    *
    * `null` means no period: the book has not opened yet, is empty, or its index failed.
    */
-  const [period, setPeriod] = useState(null);
+  const [period, setPeriod] = useState(() => (
+    opensOnToday ? { kind: 'day', day: todayRef.current } : null
+  ));
+
+  /**
+   * Under `openOn: 'today'`: the book key whose index has answered (been read, or found to have
+   * nobody to ask about) **since the last open or `reopen()`**, or null. `loading` and
+   * `openFailed` are judged by it rather than by `period === null`, because under `'today'` the
+   * period is set before the index answers. Held as the *key* so that a change of people (a chip
+   * change) is a new open from the very render it happens in (T005 review ruling): the new key is
+   * not the answered one. A refresh does not reset it, so a pull to refresh never blanks the page
+   * -- the same promise `'newest'` makes. Unused under `'newest'`.
+   */
+  const [answeredKey, setAnsweredKey] = useState(null);
+  const answeredSinceOpen = answeredKey === bookKey;
+
+  /**
+   * The book key whose index the period was last settled against, so that an index landing for
+   * **different** people is told apart from a refresh or a `reopen()` of the same ones: only the
+   * first is a chip change (028 FR-011a). Under `'today'` only.
+   */
+  const settledKeyRef = useRef(null);
 
   /**
    * Which month headings of a year list are open (016 FR-006), exactly as `JournalScreen` holds
@@ -387,6 +531,24 @@ export function usePeopleCalendar({
     bookEpochRef.current += 1;
     const myEpoch = bookEpochRef.current;
 
+    /**
+     * Under `openOn: 'today'`, an index that has landed for people other than the ones the period
+     * was last settled against is a chip change (028 FR-011a): the period stays if it has
+     * something or is today, and moves otherwise. A refresh or a `reopen()` of the same people
+     * lands with the same key and keeps the period (FR-015). The extra days are read through a
+     * ref, as they stand when the index lands.
+     */
+    const settleChipChange = (index) => {
+      if (!opensOnToday) return;
+      const changed = settledKeyRef.current !== null && settledKeyRef.current !== bookKey;
+      settledKeyRef.current = bookKey;
+      if (!changed) return;
+      setPeriod((previous) => periodAfterChipChange(
+        previous, index, extraDaysRef.current, todayRef.current,
+      ));
+      setOpenMonths(null);
+    };
+
     // The screen has not read its people yet. Nothing is asked and nothing is concluded: a
     // household that has not arrived must never read as a household with nothing in it.
     if (peopleLoading) {
@@ -398,7 +560,10 @@ export function usePeopleCalendar({
     // omitting `authorIds` would ask about the reader themselves. An index with no rows is
     // exactly the truth here, and it is `bookEmpty`.
     if (bookIds.length === 0) {
-      setBookIndexState({ status: 'ready', index: buildIndex([]), error: null, key: bookKey });
+      const index = buildIndex([]);
+      setBookIndexState({ status: 'ready', index, error: null, key: bookKey });
+      setAnsweredKey(bookKey);
+      settleChipChange(index);
       return;
     }
 
@@ -406,19 +571,25 @@ export function usePeopleCalendar({
 
     (async () => {
       try {
-        const response = await getCalendar(accessToken, bookIds);
+        const response = await getCalendar(tokenRef.current, bookIds);
         if (myEpoch !== bookEpochRef.current) return;
         const index = buildIndex(response?.days);
         setBookIndexState({ status: 'ready', index, error: null, key: bookKey });
+        setAnsweredKey(bookKey);
+        settleChipChange(index);
 
         /**
          * The opening period, decided from the index that has just landed -- and only when
          * there is no period on screen. A functional update rather than a read of the state,
          * so the decision cannot be made against a render older than this response: a refresh
          * and a member joining both keep the period the reader is on (FR-015, R10), while a
-         * retry after `openFailed` has no period and so opens properly.
+         * retry after `openFailed` has no period and so opens properly. Under `openOn: 'today'`
+         * the period is set at mount and by `reopen()`, so this keeps it; the fallback to today
+         * is only a guard.
          */
-        setPeriod((previous) => previous ?? openingPeriod(index));
+        setPeriod((previous) => previous ?? (opensOnToday
+          ? { kind: 'day', day: todayRef.current }
+          : openingPeriod(index)));
       } catch (error) {
         if (myEpoch !== bookEpochRef.current) return;
         // Failed, with no index: never a partial one, and never "empty" (FR-011).
@@ -427,7 +598,7 @@ export function usePeopleCalendar({
     })();
     // `bookIds` is read from the closure rather than depended on: `bookKey` changes with its
     // contents, and an identity that changed with the same contents would re-ask for nothing.
-  }, [bookKey, accessToken, reloadKey, peopleLoading]);
+  }, [bookKey, signedIn, reloadKey, peopleLoading, bookHealKey]);
 
   // ---------------------------------------------------------------------
   // index: the covered ids -- or bookIndex itself, with no second request
@@ -445,7 +616,7 @@ export function usePeopleCalendar({
 
     (async () => {
       try {
-        const response = await getCalendar(accessToken, coveredIds);
+        const response = await getCalendar(tokenRef.current, coveredIds);
         if (myEpoch !== choiceEpochRef.current) return;
         setChoiceIndexState({
           status: 'ready',
@@ -458,7 +629,7 @@ export function usePeopleCalendar({
         setChoiceIndexState({ status: 'failed', index: null, error, key: coveredKey });
       }
     })();
-  }, [coveredKey, hasChoice, accessToken, reloadKey]);
+  }, [coveredKey, hasChoice, signedIn, reloadKey, choiceHealKey]);
 
   /**
    * The states as the current keys see them. A state whose key is not the current one belongs to
@@ -499,7 +670,7 @@ export function usePeopleCalendar({
 
     (async () => {
       try {
-        const entries = await readPeriod(accessToken, period, bookIds, loadDayRef.current);
+        const entries = await readPeriod(tokenRef.current, period, bookIds, loadDayRef.current);
         if (myEpoch !== pageEpochRef.current) return;
         setPageState({ status: 'ready', entries, error: null, key: pageKey });
       } catch (error) {
@@ -509,9 +680,32 @@ export function usePeopleCalendar({
       }
     })();
     // `period` and `bookIds` come from the closure: `pageKey` carries both of them.
-  }, [pageKey, accessToken, reloadKey, peopleLoading]);
+  }, [pageKey, signedIn, reloadKey, peopleLoading, pageHealKey]);
 
   const pageNow = pageState.key === pageKey ? pageState : LOADING_PAGE;
+
+  // ---------------------------------------------------------------------
+  // A token renewal: re-read only what failed (see `tokenRef` above)
+  // ---------------------------------------------------------------------
+
+  /** What has failed as this render sees it, for the renewal effect to read when it runs. */
+  const failedRef = useRef({ book: false, choice: false, page: false });
+  failedRef.current = {
+    book: bookIndexNow.status === 'failed',
+    choice: hasChoice && indexNow.status === 'failed',
+    page: pageNow.status === 'failed',
+  };
+  const lastTokenRef = useRef(accessToken);
+  useEffect(() => {
+    const previous = lastTokenRef.current;
+    lastTokenRef.current = accessToken;
+    // Signing in or out changes `signedIn`, which already re-reads everything.
+    if (!previous || !accessToken || previous === accessToken) return;
+    const failed = failedRef.current;
+    if (failed.book) setBookHealKey((k) => k + 1);
+    if (failed.choice) setChoiceHealKey((k) => k + 1);
+    if (failed.page) setPageHealKey((k) => k + 1);
+  }, [accessToken]);
 
   // ---------------------------------------------------------------------
   // Derived, per render (data-model *Derived on the phone*)
@@ -613,19 +807,37 @@ export function usePeopleCalendar({
     ? indexNow.index
     : (bookIndexNow.status === 'ready' ? bookIndexNow.index : null);
 
-  /** The days a step can stand on, sorted -- day keys sort as they date (data-model *Picked*). */
-  const dayKeys = useMemo(
-    () => (steppingIndex ? [...steppingIndex.days.keys()].sort() : []),
-    [steppingIndex],
+  const todayNow = todayRef.current;
+
+  /**
+   * The days a step can stand on, sorted -- day keys sort as they date (data-model *Picked*):
+   * the memory days, the extra days (028 R3) and, under `openOn: 'today'`, today itself, so the
+   * arrows stop on an empty today (FR-011).
+   */
+  const dayKeys = useMemo(() => {
+    if (!steppingIndex) return [];
+    const keys = new Set(steppingIndex.days.keys());
+    extraDayList.forEach((day) => keys.add(day));
+    if (opensOnToday) keys.add(todayNow);
+    return [...keys].sort();
+  }, [steppingIndex, extraDayList, opensOnToday, todayNow]);
+
+  /**
+   * The index Month and Year step over: the index's own month and year keys and the months and
+   * years of the extra days. Today is never added -- it is a day stop only (research R3).
+   */
+  const periodIndex = useMemo(
+    () => withExtraPeriods(steppingIndex, extraDayList),
+    [steppingIndex, extraDayList],
   );
 
   /** Where a step of `delta` would land, or null at that end of the book (FR-014). */
   const neighbourOf = useCallback((delta) => {
     if (!period || !steppingIndex) return null;
     if (period.kind === 'day') return adjacentDateKey(dayKeys, period.day, delta);
-    if (period.kind === 'month') return neighbourMonth(steppingIndex, period, delta);
-    return neighbourYear(steppingIndex, period, delta);
-  }, [period, steppingIndex, dayKeys]);
+    if (period.kind === 'month') return neighbourMonth(periodIndex, period, delta);
+    return neighbourYear(periodIndex, period, delta);
+  }, [period, steppingIndex, dayKeys, periodIndex]);
 
   /**
    * Both ends, worked out once per period rather than on every render (016's own fix, fix round
@@ -723,6 +935,28 @@ export function usePeopleCalendar({
    */
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
 
+  /**
+   * Open the book again as a fresh visit does (028 FR-010, US2.5): `today` re-read, the period
+   * back to today's day (under `'newest'`, back to "no period", so it opens on the newest again),
+   * and everything re-read. Home calls it from `useFocusEffect`.
+   *
+   * Its identity is stable: its only dependencies are `opensOnToday` (from `openOn`, which a
+   * screen never changes) and `goTo` (a `useCallback` with no dependencies), so a focus callback
+   * built on it cannot turn into a retry loop (R1). The book epoch is bumped here,
+   * not only in the effect, so an index read still in flight from before cannot land between
+   * this call and the new read and mark the reopened book as answered.
+   */
+  const reopen = useCallback(() => {
+    todayRef.current = todayKey();
+    bookEpochRef.current += 1;
+    setAnsweredKey(null);
+    // Loading again from this very render, so the one render before the effect re-asks cannot
+    // show the last visit's failure (or its answer) as this visit's.
+    setBookIndexState((previous) => ({ ...LOADING_INDEX, key: previous.key }));
+    goTo(opensOnToday ? { kind: 'day', day: todayRef.current } : null);
+    setReloadKey((k) => k + 1);
+  }, [opensOnToday, goTo]);
+
   // ---------------------------------------------------------------------
   // Empty, failed and loading (FR-011, analyze I2)
   // ---------------------------------------------------------------------
@@ -760,15 +994,20 @@ export function usePeopleCalendar({
    * The index failed when the book opened, so there is no day to open on and emptiness cannot be
    * known: the screen's own failure text with Try again, never the empty message (R10, FR-011).
    */
-  const openFailed = bookIndexNow.status === 'failed' && period === null;
+  const openFailed = opensOnToday
+    ? bookIndexNow.status === 'failed' && !answeredSinceOpen
+    : bookIndexNow.status === 'failed' && period === null;
 
   /**
    * The book has not opened yet: there is nothing to show, so the screen shows a spinner in
-   * place of the page. Gated on there being no period, which is what keeps a refresh and a
-   * member joining from blanking the list -- see the note on `loading` in the returned shape.
+   * place of the page. Under `'newest'` it is gated on there being no period, which is what keeps
+   * a refresh and a member joining from blanking the list -- see the note on `loading` in the
+   * returned shape. Under `'today'` the period is set at once, so it is gated instead on the
+   * index not having answered since the last open, `reopen()` or change of people
+   * (`answeredSinceOpen`); a refresh still never blanks the page.
    */
   const loading = (peopleLoading === true || bookIndexNow.status === 'loading')
-    && period === null;
+    && (opensOnToday ? !answeredSinceOpen : period === null);
 
   const chosenNames = useMemo(() => {
     const byId = new Map((Array.isArray(people) ? people : [])
@@ -822,6 +1061,13 @@ export function usePeopleCalendar({
 
     // The list: a day's cards, or a month or year list's rows.
     entries,
+    /**
+     * Every shown memory of the period, in the server's order, whatever the period's kind --
+     * empty while the page is loading or after it failed (028 T013). For a screen that builds
+     * its own rows from the page (Home mixes event lines in, R6): `rows` cannot serve, because a
+     * closed month of a year has no rows at all.
+     */
+    pageEntries: shown,
     rows: rowsNow.rows,
     stickyIndices: rowsNow.stickyIndices,
     openMonths: rowsNow.open || NO_OPEN_MONTHS,
@@ -889,6 +1135,9 @@ export function usePeopleCalendar({
      */
     chosenNamesText: chosenNames.length === chosenIds.length ? joinNames(chosenNames) : '',
     refresh,
+    /** The `'YYYY-MM-DD'` fixed at mount or by the last `reopen()` (028, FR-015). */
+    today: todayRef.current,
+    reopen,
   };
 }
 

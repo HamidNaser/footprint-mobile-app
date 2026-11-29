@@ -66,6 +66,12 @@ export const FacesRow = ({
   chosenIds = [],
   onToggle,
   onShowEveryone,
+  // 028 Home (research R7) -- all optional, all off by default, so 019's screens are unchanged.
+  counts,
+  order = 'given',
+  collapseAfter,
+  expanded = false,
+  onToggleExpanded,
 }) => {
   const chosenSet = useMemo(() => new Set(chosenIds), [chosenIds]);
 
@@ -96,7 +102,23 @@ export const FacesRow = ({
     return names.length === chosen.length ? names : [];
   }, [chosen]);
 
+  // `order: 'busiest'` -- chosen first, then most memories first; ties keep the given order
+  // (Array.prototype.sort is stable).
+  const ordered = useMemo(() => {
+    if (!people || order !== 'busiest') return people;
+    const countOf = (p) => (counts && counts.get(p.id)) || 0;
+    return [...people].sort((a, b) => {
+      const byChosen = (chosenSet.has(b.id) ? 1 : 0) - (chosenSet.has(a.id) ? 1 : 0);
+      return byChosen || countOf(b) - countOf(a);
+    });
+  }, [people, order, counts, chosenSet]);
+
   if (!people || people.length === 0) return null;
+
+  const collapsible = collapseAfter > 0 && ordered.length > collapseAfter;
+  const open = collapsible && expanded;
+  const shown = collapsible && !open ? ordered.slice(0, collapseAfter) : ordered;
+  const hiddenCount = ordered.length - collapseAfter;
 
   const label =
     chosen.length === 0
@@ -105,6 +127,63 @@ export const FacesRow = ({
         ? `Showing ${joinNames(chosenNames)}`
         // A choice that cannot be named: true, names nobody, and still says the row is narrowed.
         : 'Showing the faces you chose';
+
+  const renderFace = (person, index) => {
+    const isChosen = chosenSet.has(person.id);
+    // `presentIds === null` means "not known yet" (loading or failed) -- never dimmed.
+    const dimmed = presentIds !== null && !presentIds.has(person.id);
+
+    const count = counts ? counts.get(person.id) || 0 : null;
+    const faceLabel = [
+      person.name,
+      isChosen ? 'chosen' : null,
+      dimmed ? 'nothing in this period' : null,
+      // The label overrides the children, so the count is spoken only if it is in here.
+      count === null ? null : `${count} ${count === 1 ? 'memory' : 'memories'}`,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    return (
+      <TouchableOpacity
+        // De-duplicating a repeated id (two family-tree nodes linked to one account) is a
+        // later task's job (research R8/data-model, T010/T011) -- this component is only
+        // ever handed what it is given, repeats included, so the key cannot assume `id` is
+        // unique. `person.id` alone collided on a repeat (React's own "two children with
+        // the same key" warning, unsupported reconciliation), which the index rules out.
+        key={`${person.id}-${index}`}
+        testID={`faces-row-face-${person.id}`}
+        style={styles.face}
+        onPress={() => onToggle?.(person.id)}
+        accessibilityRole="button"
+        accessibilityState={{ selected: isChosen }}
+        accessibilityLabel={faceLabel}
+      >
+        <View
+          style={[
+            styles.avatarWrap,
+            isChosen && styles.avatarWrapChosen,
+            dimmed && styles.avatarWrapDimmed,
+          ]}
+        >
+          <Avatar src={person.avatarUrl} name={person.name} size={46} />
+          {isChosen ? (
+            <View style={styles.tick}>
+              <Ionicons name="checkmark" size={11} color="#fff" />
+            </View>
+          ) : null}
+        </View>
+        <Text style={[styles.name, isChosen && styles.nameChosen, dimmed && styles.nameDimmed]}>
+          {person.name}
+        </Text>
+        {counts ? (
+          <Text style={styles.count} testID={`faces-row-count-${person.id}`}>
+            {String(count)}
+          </Text>
+        ) : null}
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -122,60 +201,41 @@ export const FacesRow = ({
         ) : null}
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.row}
-      >
-        {people.map((person, index) => {
-          const isChosen = chosenSet.has(person.id);
-          // `presentIds === null` means "not known yet" (loading or failed) -- never dimmed.
-          const dimmed = presentIds !== null && !presentIds.has(person.id);
-
-          const faceLabel = [
-            person.name,
-            isChosen ? 'chosen' : null,
-            dimmed ? 'nothing in this period' : null,
-          ]
-            .filter(Boolean)
-            .join(', ');
-
-          return (
+      {open ? (
+        <View style={styles.grid}>
+          {shown.map(renderFace)}
+          <TouchableOpacity
+            testID="faces-row-less"
+            onPress={onToggleExpanded}
+            accessibilityRole="button"
+            accessibilityLabel="Show fewer people"
+            style={styles.less}
+          >
+            <Text style={styles.lessText}>⌃ Less</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.row}
+        >
+          {shown.map(renderFace)}
+          {collapsible ? (
             <TouchableOpacity
-              // De-duplicating a repeated id (two family-tree nodes linked to one account) is a
-              // later task's job (research R8/data-model, T010/T011) -- this component is only
-              // ever handed what it is given, repeats included, so the key cannot assume `id` is
-              // unique. `person.id` alone collided on a repeat (React's own "two children with
-              // the same key" warning, unsupported reconciliation), which the index rules out.
-              key={`${person.id}-${index}`}
-              testID={`faces-row-face-${person.id}`}
+              testID="faces-row-more"
               style={styles.face}
-              onPress={() => onToggle?.(person.id)}
+              onPress={onToggleExpanded}
               accessibilityRole="button"
-              accessibilityState={{ selected: isChosen }}
-              accessibilityLabel={faceLabel}
+              accessibilityLabel={`Show ${hiddenCount} more people`}
             >
-              <View
-                style={[
-                  styles.avatarWrap,
-                  isChosen && styles.avatarWrapChosen,
-                  dimmed && styles.avatarWrapDimmed,
-                ]}
-              >
-                <Avatar src={person.avatarUrl} name={person.name} size={46} />
-                {isChosen ? (
-                  <View style={styles.tick}>
-                    <Ionicons name="checkmark" size={11} color="#fff" />
-                  </View>
-                ) : null}
+              <View style={styles.moreCircle}>
+                <Text style={styles.moreText}>{`+${hiddenCount}`}</Text>
               </View>
-              <Text style={[styles.name, isChosen && styles.nameChosen, dimmed && styles.nameDimmed]}>
-                {person.name}
-              </Text>
             </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+          ) : null}
+        </ScrollView>
+      )}
     </View>
   );
 };
@@ -212,6 +272,40 @@ const styles = StyleSheet.create({
   face: {
     alignItems: 'center',
     width: 56,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 16,
+    gap: 14,
+  },
+  count: {
+    fontSize: 11,
+    color: '#8a8179',
+  },
+  moreCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: '#ece7e0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreText: {
+    fontSize: 13,
+    color: '#6b635a',
+    fontWeight: '600',
+  },
+  less: {
+    width: '100%',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  lessText: {
+    fontSize: 12,
+    color: PRIMARY_COLOR,
+    fontWeight: '600',
   },
   avatarWrap: {
     borderRadius: 25,

@@ -296,3 +296,125 @@ describe('large text (FR-014) -- what a renderer can actually check', () => {
     });
   });
 });
+
+/**
+ * 028 T018 -- the optional Home props (research R7): `counts`, `order`, `collapseAfter`,
+ * `expanded` / `onToggleExpanded`. All off by default; the cases above are the proof of that.
+ */
+describe('028 Home props: counts, busiest order, collapse', () => {
+  const faceIds = (tree) =>
+    tree.root
+      .findAllByType(TouchableOpacity)
+      .filter((n) => n.props.testID?.startsWith('faces-row-face-'))
+      .map((n) => n.props.testID.replace('faces-row-face-', ''));
+  const more = (tree) =>
+    tree.root.findAllByType(TouchableOpacity).find((n) => n.props.testID === 'faces-row-more');
+  const less = (tree) =>
+    tree.root.findAllByType(TouchableOpacity).find((n) => n.props.testID === 'faces-row-less');
+
+  const MANY = Array.from({ length: 23 }, (_, i) => ({ id: `p${i}`, name: `Person${i}`, avatarUrl: null }));
+  const manyCounts = new Map(MANY.map((p, i) => [p.id, 23 - i]));
+
+  /** A controlled harness: the screen owns `expanded`. */
+  const Harness = (props) => {
+    const [expanded, setExpanded] = React.useState(false);
+    return <FacesRow onToggle={jest.fn()} {...props} expanded={expanded} onToggleExpanded={() => setExpanded((e) => !e)} />;
+  };
+  const renderHarness = (props) => {
+    let tree;
+    act(() => {
+      tree = create(<Harness {...props} />);
+    });
+    return tree;
+  };
+
+  it('draws each person\'s count', () => {
+    const tree = render({ counts: new Map([['huda', 7], ['karim', 2]]) });
+    expect(textsIn(face(tree, 'huda'))).toContain('7');
+    expect(textsIn(face(tree, 'karim'))).toContain('2');
+  });
+
+  it('draws no count when counts is omitted', () => {
+    const tree = render();
+    expect(textsIn(face(tree, 'huda'))).toEqual(['Huda']);
+  });
+
+  it('busiest order puts the most memories first and keeps ties in the given order', () => {
+    const counts = new Map([['huda', 2], ['karim', 5], ['sami', 2], ['lina', 5]]);
+    const tree = render({ counts, order: 'busiest' });
+    expect(faceIds(tree)).toEqual(['karim', 'lina', 'huda', 'sami']);
+  });
+
+  it('busiest order puts chosen people first, then busiest', () => {
+    const counts = new Map([['huda', 2], ['karim', 5], ['sami', 1], ['lina', 4]]);
+    const tree = render({ counts, order: 'busiest', chosenIds: ['sami', 'huda'] });
+    expect(faceIds(tree)).toEqual(['huda', 'sami', 'karim', 'lina']);
+  });
+
+  it('shows 5 faces and "+18" for 23 people with collapseAfter 5', () => {
+    const tree = renderHarness({ people: MANY, counts: manyCounts, order: 'busiest', collapseAfter: 5 });
+    expect(faceIds(tree)).toHaveLength(5);
+    expect(textsIn(more(tree))).toContain('+18');
+  });
+
+  it('opens in place to all 23 faces with names, and "⌃ Less" closes it to 5 again', () => {
+    const tree = renderHarness({ people: MANY, counts: manyCounts, order: 'busiest', collapseAfter: 5 });
+    act(() => {
+      more(tree).props.onPress();
+    });
+    expect(faceIds(tree)).toHaveLength(23);
+    expect(more(tree)).toBeUndefined();
+    expect(textsIn(tree.root)).toContain('Person22');
+    expect(textsIn(less(tree))).toContain('⌃ Less');
+    act(() => {
+      less(tree).props.onPress();
+    });
+    expect(faceIds(tree)).toHaveLength(5);
+    expect(textsIn(more(tree))).toContain('+18');
+  });
+
+  it('reports onToggleExpanded and follows a controlled expanded', () => {
+    const onToggleExpanded = jest.fn();
+    const tree = render({ people: MANY, collapseAfter: 5, expanded: false, onToggleExpanded });
+    act(() => {
+      more(tree).props.onPress();
+    });
+    expect(onToggleExpanded).toHaveBeenCalledTimes(1);
+    expect(faceIds(tree)).toHaveLength(5);
+    const open = render({ people: MANY, collapseAfter: 5, expanded: true, onToggleExpanded });
+    expect(faceIds(open)).toHaveLength(23);
+  });
+
+  it('has no "+N" when people do not exceed collapseAfter', () => {
+    const tree = render({ collapseAfter: 5 });
+    expect(more(tree)).toBeUndefined();
+    expect(faceIds(tree)).toHaveLength(4);
+    expect(less(tree)).toBeUndefined();
+  });
+
+  it('puts chosen people among the first five of a collapsed 23-person row', () => {
+    const tree = renderHarness({
+      people: MANY,
+      counts: manyCounts,
+      order: 'busiest',
+      collapseAfter: 5,
+      chosenIds: ['p20', 'p22'],
+    });
+    const ids = faceIds(tree);
+    expect(ids).toHaveLength(5);
+    expect(ids.slice(0, 2)).toEqual(['p20', 'p22']);
+    expect(textsIn(more(tree))).toContain('+18');
+  });
+
+  it('includes the count in the face accessibilityLabel when counts is given', () => {
+    const tree = render({ counts: new Map([['huda', 7]]), chosenIds: ['huda'] });
+    expect(face(tree, 'huda').props.accessibilityLabel).toBe('Huda, chosen, 7 memories');
+    expect(face(tree, 'karim').props.accessibilityLabel).toBe('Karim, 0 memories');
+  });
+
+  it('says "1 memory" for a count of one, and leaves the label alone without counts', () => {
+    const tree = render({ counts: new Map([['huda', 1]]) });
+    expect(face(tree, 'huda').props.accessibilityLabel).toBe('Huda, 1 memory');
+    expect(face(render(), 'huda').props.accessibilityLabel).toBe('Huda');
+  });
+});

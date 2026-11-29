@@ -195,7 +195,7 @@ export default function EventsList({
       contentContainerStyle={styles.list}
       ListHeaderComponent={header}
       // Hazard (Minor 2): this branch relies on every caller coupling a non-null `error` to an
-      // empty list -- `useUpcomingEvents` and `useEvents` both fail closed (never a partial
+      // empty list -- the events hooks both fail closed (never a partial
       // list alongside an error), so that holds for both callers today, but an `error` passed
       // alongside a non-empty `events`/`upcoming`/`past` would hide the error entirely (`data`
       // non-empty means `FlatList` never shows `ListEmptyComponent` at all). Not changed here:
