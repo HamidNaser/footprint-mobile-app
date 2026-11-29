@@ -351,6 +351,25 @@ export function usePeopleCalendar({
 } = {}) {
   const { accessToken } = useAuth();
 
+  /**
+   * ⚠ **A token renewal is not a reason to read** (028 final review, fix 1). Access tokens last
+   * fifteen minutes and background sync renews them under a reader doing nothing; keyed on the
+   * token itself, every renewal blanked the open page, closed its card and lost its scroll. So the
+   * reads take the latest token from a ref and the effects are keyed on *signed-in-ness*: signing
+   * in (no token -> a token) still opens the book. `useHomeBook` holds it the same way (T008).
+   *
+   * The one useful side of the old behaviour is kept: `authFetch` does not renew on a 401, so a
+   * renewal is what heals a read that failed on an expired token. A renewal therefore re-reads
+   * exactly what failed -- the book index, the chosen index or the page -- through that read's own
+   * heal key, and leaves everything ready alone (see the renewal effect below the page).
+   */
+  const tokenRef = useRef(accessToken);
+  tokenRef.current = accessToken;
+  const signedIn = Boolean(accessToken);
+  const [bookHealKey, setBookHealKey] = useState(0);
+  const [choiceHealKey, setChoiceHealKey] = useState(0);
+  const [pageHealKey, setPageHealKey] = useState(0);
+
   const opensOnToday = openOn === 'today';
 
   /**
@@ -552,7 +571,7 @@ export function usePeopleCalendar({
 
     (async () => {
       try {
-        const response = await getCalendar(accessToken, bookIds);
+        const response = await getCalendar(tokenRef.current, bookIds);
         if (myEpoch !== bookEpochRef.current) return;
         const index = buildIndex(response?.days);
         setBookIndexState({ status: 'ready', index, error: null, key: bookKey });
@@ -579,7 +598,7 @@ export function usePeopleCalendar({
     })();
     // `bookIds` is read from the closure rather than depended on: `bookKey` changes with its
     // contents, and an identity that changed with the same contents would re-ask for nothing.
-  }, [bookKey, accessToken, reloadKey, peopleLoading]);
+  }, [bookKey, signedIn, reloadKey, peopleLoading, bookHealKey]);
 
   // ---------------------------------------------------------------------
   // index: the covered ids -- or bookIndex itself, with no second request
@@ -597,7 +616,7 @@ export function usePeopleCalendar({
 
     (async () => {
       try {
-        const response = await getCalendar(accessToken, coveredIds);
+        const response = await getCalendar(tokenRef.current, coveredIds);
         if (myEpoch !== choiceEpochRef.current) return;
         setChoiceIndexState({
           status: 'ready',
@@ -610,7 +629,7 @@ export function usePeopleCalendar({
         setChoiceIndexState({ status: 'failed', index: null, error, key: coveredKey });
       }
     })();
-  }, [coveredKey, hasChoice, accessToken, reloadKey]);
+  }, [coveredKey, hasChoice, signedIn, reloadKey, choiceHealKey]);
 
   /**
    * The states as the current keys see them. A state whose key is not the current one belongs to
@@ -651,7 +670,7 @@ export function usePeopleCalendar({
 
     (async () => {
       try {
-        const entries = await readPeriod(accessToken, period, bookIds, loadDayRef.current);
+        const entries = await readPeriod(tokenRef.current, period, bookIds, loadDayRef.current);
         if (myEpoch !== pageEpochRef.current) return;
         setPageState({ status: 'ready', entries, error: null, key: pageKey });
       } catch (error) {
@@ -661,9 +680,32 @@ export function usePeopleCalendar({
       }
     })();
     // `period` and `bookIds` come from the closure: `pageKey` carries both of them.
-  }, [pageKey, accessToken, reloadKey, peopleLoading]);
+  }, [pageKey, signedIn, reloadKey, peopleLoading, pageHealKey]);
 
   const pageNow = pageState.key === pageKey ? pageState : LOADING_PAGE;
+
+  // ---------------------------------------------------------------------
+  // A token renewal: re-read only what failed (see `tokenRef` above)
+  // ---------------------------------------------------------------------
+
+  /** What has failed as this render sees it, for the renewal effect to read when it runs. */
+  const failedRef = useRef({ book: false, choice: false, page: false });
+  failedRef.current = {
+    book: bookIndexNow.status === 'failed',
+    choice: hasChoice && indexNow.status === 'failed',
+    page: pageNow.status === 'failed',
+  };
+  const lastTokenRef = useRef(accessToken);
+  useEffect(() => {
+    const previous = lastTokenRef.current;
+    lastTokenRef.current = accessToken;
+    // Signing in or out changes `signedIn`, which already re-reads everything.
+    if (!previous || !accessToken || previous === accessToken) return;
+    const failed = failedRef.current;
+    if (failed.book) setBookHealKey((k) => k + 1);
+    if (failed.choice) setChoiceHealKey((k) => k + 1);
+    if (failed.page) setPageHealKey((k) => k + 1);
+  }, [accessToken]);
 
   // ---------------------------------------------------------------------
   // Derived, per render (data-model *Derived on the phone*)

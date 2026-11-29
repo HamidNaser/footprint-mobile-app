@@ -75,7 +75,9 @@
  * moves the page (FR-011a); `useHomeEvents` refilters the events in the same render, so the new
  * chip's event days are the `extraDays` the move is judged against.
  *
- * Every line Home says comes from `homeScreenWording.js`.
+ * Every line this screen words itself comes from `homeScreenWording.js`. The shared pieces word
+ * their own: `FacesRow` its "Showing ..." label, `HomeEventLine` its 'Untitled event', and the
+ * date bar its own label.
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
