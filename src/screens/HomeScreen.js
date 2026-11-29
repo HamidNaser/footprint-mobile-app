@@ -66,7 +66,14 @@
  * period and the chip they were made on, so any move clears both in the same render. No row while
  * loading, after a failure, or on an empty today.
  *
- * A later task extends this screen: T024 (★ Favorites' stars).
+ * ## ★ Favorites and a chip change (US5; FR-005, FR-011a, FR-022)
+ *
+ * ★ Favorites is the starred people still connected, from `useHomeBook`, which listens to the
+ * favourites cache -- so a star given on Family or Friends is on Home when the person comes back.
+ * Nobody starred: the chip's empty line. Favourites that cannot be read: the connections message
+ * and Try again on ★ alone; the other chips are untouched. On a chip change the calendar keeps or
+ * moves the page (FR-011a); `useHomeEvents` refilters the events in the same render, so the new
+ * chip's event days are the `extraDays` the move is judged against.
  *
  * Every line Home says comes from `homeScreenWording.js`.
  */

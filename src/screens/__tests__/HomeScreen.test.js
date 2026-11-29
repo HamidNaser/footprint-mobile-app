@@ -1564,3 +1564,265 @@ describe('T019: the faces row', () => {
     expect(noFaces(tree)).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 028 T024 -- ★ Favorites, and what each chip covers (US5; FR-005, FR-011a, FR-022)
+// ---------------------------------------------------------------------------
+
+/**
+ * Over the mocked calendar: who each chip hands the calendar, ★ Favorites' empty line and its
+ * failure. The connections overlap on purpose -- `aunt` is both family and a friend -- so
+ * "Friends = friends not also family" and the de-duplication are the screen's real answer.
+ */
+describe('T024: the chips and ★ Favorites (mocked calendar)', () => {
+  const HomeServiceMock = require('../../services/HomeService');
+  const OVERLAP = { self: 'me', family: ['mum', 'aunt'], friends: ['lina', 'aunt', 'omar'] };
+
+  /** The people the calendar was last handed, by id. */
+  const lastPeople = () => {
+    const [options] = usePeopleCalendar.mock.calls[usePeopleCalendar.mock.calls.length - 1];
+    return options.people.map((p) => p.id);
+  };
+  const choose = async (tree, chip) => press(byTestId(tree, `home-chip-${chip}`)[0]);
+
+  it("All, Family and Friends cover exactly research R4's people (US5.5, FR-005)", async () => {
+    getConnections.mockResolvedValue(OVERLAP);
+    const tree = await mount();
+
+    expect(lastPeople()).toEqual(['me', 'mum', 'aunt', 'lina', 'omar']);
+    await choose(tree, 'family');
+    expect(lastPeople()).toEqual(['mum', 'aunt']);
+    await choose(tree, 'friends');
+    expect(lastPeople()).toEqual(['lina', 'omar']);
+    await choose(tree, 'all');
+    expect(lastPeople()).toEqual(['me', 'mum', 'aunt', 'lina', 'omar']);
+  });
+
+  it('★ Favorites covers only the starred people still connected (FR-005)', async () => {
+    getConnections.mockResolvedValue(OVERLAP);
+    getFavourites.mockResolvedValue(['omar', 'gone', 'mum']);
+    const tree = await mount();
+
+    await choose(tree, 'favorites');
+    expect(lastPeople()).toEqual(['mum', 'omar']);
+  });
+
+  it('with nobody starred, ★ Favorites says so as the web does, and draws no book (US5.4)', async () => {
+    getFavourites.mockResolvedValue([]);
+    setCalendar({ entries: [memory('m1', 'me')] });
+    const tree = await mount();
+
+    await choose(tree, 'favorites');
+    expect(homeEmptyLineFor('favorites')).toBe('Star people on Family or Friends to see their memories here.');
+    expect(shows(tree, 'Star people on Family or Friends to see their memories here.')).toBe(true);
+    expect(cardIds(tree)).toEqual([]);
+    expect(tree.root.findAllByType(JournalDateBar)).toHaveLength(0);
+  });
+
+  it('favourites that cannot be read: the message and Try again on ★ only; Try again recovers (FR-022)', async () => {
+    getFavourites.mockRejectedValue(new Error('500'));
+    setCalendar({ entries: [memory('m1', 'me'), memory('m2', 'mum')] });
+    const tree = await mount();
+
+    await choose(tree, 'favorites');
+    expect(shows(tree, HOME_CONNECTIONS_ERROR_TEXT)).toBe(true);
+    expect(shows(tree, homeEmptyLineFor('favorites'))).toBe(false);
+    expect(cardIds(tree)).toEqual([]);
+
+    // The other chips still work.
+    for (const chip of ['all', 'family', 'friends']) {
+      // eslint-disable-next-line no-await-in-loop
+      await choose(tree, chip);
+      expect(shows(tree, HOME_CONNECTIONS_ERROR_TEXT)).toBe(false);
+      expect(cardIds(tree)).toEqual(['m1', 'm2']);
+    }
+
+    await choose(tree, 'favorites');
+    expect(shows(tree, HOME_CONNECTIONS_ERROR_TEXT)).toBe(true);
+    getFavourites.mockResolvedValue(['mum']);
+    await press(pressable(tree, HOME_RETRY_BUTTON_TEXT));
+    expect(shows(tree, HOME_CONNECTIONS_ERROR_TEXT)).toBe(false);
+    expect(lastPeople()).toEqual(['mum']);
+    expect(tree.root.findAllByType(JournalDateBar)).toHaveLength(1);
+  });
+
+  /**
+   * The favourites through the **real** `HomeService` cache, over a mocked `authFetch`: the
+   * Family screen's star is `useFavourites().toggle` -> `setFavourite(id, true)`, called here
+   * directly, with the server answering 204.
+   */
+  describe('starring on Family, then back to Home', () => {
+    const actual = jest.requireActual('../../services/HomeService');
+    const SocialService = require('../../services/SocialService');
+    let authFetchSpy;
+
+    beforeEach(() => {
+      actual.clearHomeCaches();
+      authFetchSpy = jest.spyOn(SocialService, 'authFetch').mockImplementation(async (path) => {
+        if (path === '/favourites') return { favouriteUserIds: [] };
+        return undefined; // 204
+      });
+      HomeServiceMock.getFavourites.mockImplementation(actual.getFavourites);
+      HomeServiceMock.subscribeFavourites.mockImplementation(actual.subscribeFavourites);
+    });
+
+    afterEach(() => {
+      authFetchSpy.mockRestore();
+      actual.clearHomeCaches();
+      HomeServiceMock.subscribeFavourites.mockImplementation(() => () => {});
+    });
+
+    const backToHome = async () => {
+      await act(async () => {
+        __refocus();
+      });
+      await settle();
+    };
+
+    it('left on ★ Favorites with nobody starred: Mum starred on Family shows on return (US5)', async () => {
+      setCalendar({ entries: [memory('m-mum', 'mum')] });
+      const tree = await mount();
+      await choose(tree, 'favorites');
+      expect(shows(tree, homeEmptyLineFor('favorites'))).toBe(true);
+
+      // To Family, star Mum, back to Home.
+      await act(async () => {
+        await actual.setFavourite('mum', true, 'token-1');
+      });
+      await backToHome();
+
+      expect(authFetchSpy).toHaveBeenCalledWith('/favourites/mum', 'token-1', { method: 'PUT' });
+      expect(shows(tree, homeEmptyLineFor('favorites'))).toBe(false);
+      expect(lastPeople()).toEqual(['mum']);
+      expect(cardIds(tree)).toEqual(['m-mum']);
+    });
+
+    it('starred on Family before ★ Favorites was ever chosen: choosing it shows Mum', async () => {
+      setCalendar({ entries: [memory('m-mum', 'mum')] });
+      const tree = await mount();
+
+      await act(async () => {
+        await actual.getFavourites('token-1'); // the Family screen read the list
+        await actual.setFavourite('mum', true, 'token-1');
+      });
+      await backToHome();
+
+      await choose(tree, 'favorites');
+      expect(lastPeople()).toEqual(['mum']);
+      expect(cardIds(tree)).toEqual(['m-mum']);
+    });
+  });
+});
+
+/**
+ * A chip change over the **real** calendar (FR-011a, US5.6), clock on Wednesday 2 December 2026:
+ *
+ * - Monday 30 November: Lina's memory only (a friend).
+ * - Friday 27 November: Mum's "Family lunch" -- an event, no memory.
+ * - Friday 20 November: Mum's memory.
+ *
+ * So from Monday, Family's nearest earlier day with something is the 27th, which only its event
+ * makes so: landing there proves the events' days take part in the move.
+ */
+describe('T024: a chip change keeps or moves the page (the real calendar, FR-011a)', () => {
+  const { getCalendar, getDay } = require('../../services/JournalCalendarService');
+  const realHook = jest.requireActual('../../hooks/usePeopleCalendar').usePeopleCalendar;
+
+  const FAKE_DATE_ONLY = {
+    doNotFake: [
+      'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame',
+      'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate',
+      'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout',
+    ],
+  };
+
+  const MONDAY = '2026-11-30';
+  const LUNCH_DAY = '2026-11-27';
+  const MUM_DAY = '2026-11-20';
+  const LUNCH = event({
+    id: 'lunch', title: 'Family lunch', date: `${LUNCH_DAY}T13:00:00`, host: { id: 'mum' },
+  });
+
+  let byDay;
+  let invites;
+  const authoredBy = (ids, list) => list.filter((m) => ids.includes(m.userId));
+  const dateShown = (tree) => tree.root.findByType(JournalDateBar).props.date;
+  const tap = async (tree, which) => {
+    await act(async () => {
+      tree.root.findByType(JournalDateBar).props[which]();
+    });
+    await settle();
+  };
+  const choose = async (tree, chip) => press(byTestId(tree, `home-chip-${chip}`)[0]);
+
+  beforeEach(() => {
+    jest.useFakeTimers(FAKE_DATE_ONLY);
+    jest.setSystemTime(new Date(2026, 11, 2, 12, 0));
+    byDay = {
+      [MONDAY]: [memory('lina-mon', 'lina', MONDAY)],
+      [MUM_DAY]: [memory('mum-20', 'mum', MUM_DAY)],
+    };
+    invites = [LUNCH];
+    usePeopleCalendar.mockImplementation(realHook);
+    getCalendar.mockImplementation(async (token, ids) => ({
+      authorIds: ids,
+      days: Object.entries(byDay)
+        .map(([date, list]) => [date, authoredBy(ids, list)])
+        .filter(([, list]) => list.length > 0)
+        .map(([date, list]) => ({ date, precision: 'day', count: list.length })),
+    }));
+    getDay.mockImplementation(async (token, ids, day) => authoredBy(ids, byDay[day] ?? []));
+    EventsApi.getEvents.mockImplementation(async (tab) => (tab === 'invites' ? invites : []));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("on a Monday with friends' memories only, Family moves to the nearest earlier day with a family memory or event (US5.6)", async () => {
+    const tree = await mount();
+    await tap(tree, 'onPrevious');
+    expect(dateShown(tree)).toBe(MONDAY);
+    expect(cardIds(tree)).toEqual(['lina-mon']);
+
+    await choose(tree, 'family');
+    expect(dateShown(tree)).toBe(LUNCH_DAY);
+    expect(shows(tree, 'Family lunch')).toBe(true);
+    expect(cardIds(tree)).toEqual([]);
+  });
+
+  it('with nothing earlier for Family, it moves to the nearest later day with something (FR-011a)', async () => {
+    invites = [event({ id: 'later', title: 'Mum visits', date: '2026-12-04T10:00:00', host: { id: 'mum' } })];
+    delete byDay[MUM_DAY];
+    const tree = await mount();
+    await tap(tree, 'onPrevious');
+    expect(dateShown(tree)).toBe(MONDAY);
+
+    await choose(tree, 'family');
+    expect(dateShown(tree)).toBe('2026-12-04');
+    expect(shows(tree, 'Mum visits')).toBe(true);
+  });
+
+  it('keeps the day when the new chip has something there (FR-011a)', async () => {
+    byDay[MONDAY].push(memory('mum-mon', 'mum', MONDAY));
+    const tree = await mount();
+    await tap(tree, 'onPrevious');
+    expect(dateShown(tree)).toBe(MONDAY);
+
+    await choose(tree, 'family');
+    expect(dateShown(tree)).toBe(MONDAY);
+    expect(cardIds(tree)).toEqual(['mum-mon']);
+  });
+
+  it('on today, choosing Family stays on today (US5.6)', async () => {
+    byDay[TODAY] = [memory('lina-today', 'lina', TODAY)];
+    const tree = await mount();
+    expect(dateShown(tree)).toBe(TODAY);
+    expect(cardIds(tree)).toEqual(['lina-today']);
+
+    await choose(tree, 'family');
+    expect(dateShown(tree)).toBe(TODAY);
+    expect(cardIds(tree)).toEqual([]);
+    expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(true);
+  });
+});
