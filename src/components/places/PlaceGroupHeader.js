@@ -21,7 +21,7 @@ export default function PlaceGroupHeader({ name, count, level = 0, expanded = fa
       activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityState={{ expanded }}
-      accessibilityLabel={`${name}, ${count}`}
+      accessibilityLabel={`${name}, ${count} ${count === 1 ? 'memory' : 'memories'}`}
       style={[styles.row, { paddingLeft: lv.inset }]}
     >
       <Text style={styles.marker}>{expanded ? '▼' : '▶'}</Text>

@@ -175,7 +175,7 @@ const YearRow = memo(({ year, faces, count, hasUntoldStory, onPress, testID }) =
       </View>
       <AvatarGroup avatars={faces} />
       <View style={styles.memoryBadge}>
-        <Text style={styles.memoryBadgeText}>{count}</Text>
+        <Text style={styles.memoryBadgeText}>{count} {count === 1 ? 'memory' : 'memories'}</Text>
       </View>
     </TouchableOpacity>
   );
@@ -234,7 +234,8 @@ const PlaceCard = memo(({ place, years, isSelected, onPress, onYearPress }) => {
             year={yearView.year}
             faces={yearView.faces}
             count={yearView.count}
-            hasUntoldStory={yearView.hasUntoldStory}
+            // A year view carries no untold-story flag (the website's year rows have none).
+            hasUntoldStory={false}
             onPress={() => onYearPress(place, yearView.year)}
           />
         ))}

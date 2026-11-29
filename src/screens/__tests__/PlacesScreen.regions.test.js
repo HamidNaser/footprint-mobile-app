@@ -81,7 +81,7 @@ import PlacesScreen from '../PlacesScreen';
 import { getPlaces, getPlace } from '../../api/PlacesApi';
 import { YearMemoriesModal } from '../../components/places';
 
-const { prototypePlaces, expectedCountryTotals } = require('../../utils/__tests__/fixtures/placesRegionsFixture');
+const { prototypePlaces, expectedCountryTotals, edgePlaces, expectedEdge } = require('../../utils/__tests__/fixtures/placesRegionsFixture');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -152,7 +152,7 @@ describe('PlacesScreen as a tree (025 US1)', () => {
 
     const headers = groupKeys(tree).map((k) => byTestID(tree, `places-group-${k}`));
     expect(headers.map((h) => h.props.accessibilityLabel)).toEqual(
-      Object.entries(expectedCountryTotals.everyone).map(([name, n]) => `${name}, ${n}`),
+      Object.entries(expectedCountryTotals.everyone).map(([name, n]) => `${name}, ${n} memories`),
     );
     expect(headers.every((h) => h.props.accessibilityState.expanded === false)).toBe(true);
   });
@@ -258,11 +258,11 @@ describe('PlacesScreen buttons (025 US2)', () => {
     await openRome(tree);
     const before = reachable(tree);
     expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({
-      faces: [face('me'), face('sami'), face('omar')], count: '14',
+      faces: [face('me'), face('sami'), face('omar')], count: '14 memories',
     });
 
     await tap(tree, 'places-filter-friends');
-    expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({ faces: [face('me'), face('omar')], count: '9' });
+    expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({ faces: [face('me'), face('omar')], count: '9 memories' });
     expect(reachable(tree).sort()).toEqual(before.sort());
   });
 
@@ -271,7 +271,7 @@ describe('PlacesScreen buttons (025 US2)', () => {
     await openRome(tree);
     const before = reachable(tree);
     await tap(tree, 'places-filter-family');
-    expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({ faces: [face('me'), face('sami')], count: '10' });
+    expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({ faces: [face('me'), face('sami')], count: '10 memories' });
     expect(reachable(tree).sort()).toEqual(before.sort());
   });
 
@@ -284,5 +284,74 @@ describe('PlacesScreen buttons (025 US2)', () => {
       expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
     }
     expect(getPlaces).toHaveBeenCalledTimes(calls);
+  });
+});
+
+describe('PlacesScreen counts mean memories (025 US3)', () => {
+  const openRome = async (tree) => {
+    await tap(tree, `places-group-${ITALY}`);
+    await tap(tree, `places-group-${LAZIO}`);
+    await tap(tree, `places-group-${ROME}`);
+  };
+  const headingLabels = (tree) => groupKeys(tree).map((k) => byTestID(tree, `places-group-${k}`).props.accessibilityLabel);
+  const badgeText = (tree, id) => byTestID(tree, id).findAllByType(Text).map((t) => [].concat(t.props.children).join('')).pop();
+  const yearIds = (tree, prefix) => pressables(tree, prefix);
+
+  it('year rows read 7 and 14 memories under Everyone, not 2 and 3 (US3.1, FR-009)', async () => {
+    const tree = await render();
+    await openRome(tree);
+    expect(badgeText(tree, 'place-year-p-colosseum-2023')).toBe('7 memories');
+    expect(badgeText(tree, 'place-year-p-colosseum-2019')).toBe('14 memories');
+  });
+
+  it('the Rome and Lazio headings read 26 and Italy 37 (US3.2, FR-003)', async () => {
+    const tree = await render();
+    await openRome(tree);
+    const labels = headingLabels(tree);
+    expect(labels).toContain('Rome, 26 memories');
+    expect(labels).toContain('Lazio, 26 memories');
+    expect(labels).toContain('Italy, 37 memories');
+  });
+
+  it('under Friends the country headings read 34 / 29 / 11 / 4 in the order they then appear (US3.3)', async () => {
+    const tree = await render();
+    await tap(tree, 'places-filter-friends');
+    expect(headingLabels(tree).map((l) => l.split(', ').pop())).toEqual(['34 memories', '29 memories', '11 memories', '4 memories']);
+    expect(groupKeys(tree).pop()).toBe('other');
+  });
+
+  describe('with the edge fixture', () => {
+    const FL = 'c:FL/r:North';
+    beforeEach(() => {
+      getPlaces.mockImplementation(async () => edgePlaces);
+    });
+    const openFlip = async (tree) => {
+      await tap(tree, 'places-group-c:FL');
+      await tap(tree, `places-group-${FL}`);
+    };
+    const cityNames = (tree) => groupKeys(tree).filter((k) => k.startsWith(`${FL}/t:`)).map((k) => k.split('/t:')[1]);
+
+    it('switching to Friends flips the two cities on screen (US3 scenario 3)', async () => {
+      const tree = await render();
+      await openFlip(tree);
+      expect(cityNames(tree)).toEqual(expectedEdge.flipCityOrder.everyone.map(([n]) => n));
+      await tap(tree, 'places-filter-friends');
+      expect(cityNames(tree)).toEqual(expectedEdge.flipCityOrder.friends.map(([n]) => n));
+      await tap(tree, 'places-filter-everyone');
+      expect(cityNames(tree)).toEqual(expectedEdge.flipCityOrder.everyone.map(([n]) => n));
+    });
+
+    it('the friend-only year is absent under Family and present under Everyone and Friends (FR-009a)', async () => {
+      const tree = await render();
+      await tap(tree, 'places-group-c:YL');
+      await tap(tree, 'places-group-c:YL/r:Yregion');
+      await tap(tree, 'places-group-c:YL/r:Yregion/t:Yton');
+      const years = () => yearIds(tree, 'place-year-e-old-mill-').map((i) => Number(i.split('-').pop()));
+      expect(years()).toEqual(expectedEdge.friendOnlyYear.everyoneYears);
+      await tap(tree, 'places-filter-family');
+      expect(years()).toEqual(expectedEdge.friendOnlyYear.familyYears);
+      await tap(tree, 'places-filter-friends');
+      expect(years()).toEqual(expectedEdge.friendOnlyYear.friendsYears);
+    });
   });
 });

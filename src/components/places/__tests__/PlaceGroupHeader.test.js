@@ -21,6 +21,12 @@ describe('PlaceGroupHeader', () => {
     expect(t).toContain('37');
   });
 
+  it('reads aloud as N memories (FR-003)', () => {
+    const label = (props) => render(props).root.findAll((n) => n.props.testID === 'hdr' && n.props.accessibilityRole)[0].props.accessibilityLabel;
+    expect(label({})).toBe('Italy, 37 memories');
+    expect(label({ count: 1 })).toBe('Italy, 1 memory');
+  });
+
   it('marker reflects expanded', () => {
     expect(texts(render({ expanded: false }))).toContain('▶');
     expect(texts(render({ expanded: true }))).toContain('▼');
