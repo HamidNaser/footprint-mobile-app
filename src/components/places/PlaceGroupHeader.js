@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { PRIMARY_COLOR, TEXT_COLOR, BORDER_COLOR, placesStyles } from './placesTheme';
 
 const LEVEL_STYLES = [
@@ -14,6 +15,32 @@ const LEVEL_STYLES = [
 
 export default function PlaceGroupHeader({ name, count, level = 0, expanded = false, onPress, testID }) {
   const lv = LEVEL_STYLES[Math.min(Math.max(level, 0), LEVEL_STYLES.length - 1)];
+  const label = `${name}, ${count} ${count === 1 ? 'memory' : 'memories'}`;
+  const body = (
+    <>
+      <View style={styles.marker}>
+        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={16} color={PRIMARY_COLOR} />
+      </View>
+      <Text style={[styles.name, { fontSize: lv.fontSize, fontWeight: lv.fontWeight }]} numberOfLines={1}>
+        {name}
+      </Text>
+      <View style={placesStyles.memoryBadge}>
+        <Text style={placesStyles.memoryBadgeText}>{count}</Text>
+      </View>
+    </>
+  );
+  const rowStyle = [styles.row, { paddingLeft: lv.inset }];
+
+  // Nothing listens (a search is active): a plain header, as CalendarListHeading's day rows are --
+  // no button role and no expanded state, since there is nothing to open or close.
+  if (!onPress) {
+    return (
+      <View testID={testID} accessibilityRole="header" accessibilityLabel={label} style={rowStyle}>
+        {body}
+      </View>
+    );
+  }
+
   return (
     <TouchableOpacity
       testID={testID}
@@ -21,16 +48,10 @@ export default function PlaceGroupHeader({ name, count, level = 0, expanded = fa
       activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityState={{ expanded }}
-      accessibilityLabel={`${name}, ${count} ${count === 1 ? 'memory' : 'memories'}`}
-      style={[styles.row, { paddingLeft: lv.inset }]}
+      accessibilityLabel={label}
+      style={rowStyle}
     >
-      <Text style={styles.marker}>{expanded ? '▼' : '▶'}</Text>
-      <Text style={[styles.name, { fontSize: lv.fontSize, fontWeight: lv.fontWeight }]} numberOfLines={1}>
-        {name}
-      </Text>
-      <View style={placesStyles.memoryBadge}>
-        <Text style={placesStyles.memoryBadgeText}>{count}</Text>
-      </View>
+      {body}
     </TouchableOpacity>
   );
 }
@@ -44,6 +65,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: BORDER_COLOR,
   },
-  marker: { width: 22, fontSize: 12, color: PRIMARY_COLOR },
+  marker: { width: 22 },
   name: { flex: 1, color: TEXT_COLOR },
 });

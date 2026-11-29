@@ -29,8 +29,9 @@ const adaptPerson = (p) => ({
 
 /**
  * Adapt a backend PlaceResponse to the shape the Places screen renders.
- * Fields the backend doesn't provide yet (photos carousel, map coords, memory
- * counts, "untold story") get safe defaults so the UI never crashes.
+ * Fields the backend doesn't provide yet (photos carousel, map coords,
+ * "untold story") get safe defaults so the UI never crashes. Memory counts are
+ * provided (per person, in `people`) and carried through by adaptPerson.
  */
 const adaptPlace = (place) => {
   const years = (place.years || []).map((y) => {

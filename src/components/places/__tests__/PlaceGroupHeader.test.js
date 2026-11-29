@@ -12,6 +12,8 @@ const render = (props) => {
   });
   return r;
 };
+const iconNames = (r) =>
+  r.root.findAll((n) => typeof n.props?.name === 'string').map((n) => n.props.name);
 const texts = (r) => r.root.findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
 
 describe('PlaceGroupHeader', () => {
@@ -28,8 +30,8 @@ describe('PlaceGroupHeader', () => {
   });
 
   it('marker reflects expanded', () => {
-    expect(texts(render({ expanded: false }))).toContain('▶');
-    expect(texts(render({ expanded: true }))).toContain('▼');
+    expect(iconNames(render({ expanded: false }))).toContain('chevron-forward');
+    expect(iconNames(render({ expanded: true }))).toContain('chevron-down');
   });
 
   it('fires onPress', () => {
@@ -44,6 +46,14 @@ describe('PlaceGroupHeader', () => {
     const node = r.root.findAll((n) => n.props.testID === 'hdr' && n.props.accessibilityRole)[0];
     expect(node.props.accessibilityRole).toBe('button');
     expect(node.props.accessibilityState).toEqual({ expanded: true });
+  });
+
+  it('with nothing listening it is a plain header with no expanded state', () => {
+    const r = render({ onPress: undefined });
+    const node = r.root.findAll((n) => n.props.testID === 'hdr' && n.props.accessibilityRole)[0];
+    expect(node.props.accessibilityRole).toBe('header');
+    expect(node.props.accessibilityState).toBeUndefined();
+    expect(node.props.accessibilityLabel).toBe('Italy, 37 memories');
   });
 
   it('level 0 name is larger than level 2', () => {

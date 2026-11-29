@@ -114,12 +114,24 @@ const pressables = (tree, prefix) => {
   return seen;
 };
 
-const groupKeys = (tree) => pressables(tree, 'places-group-').map((id) => id.slice('places-group-'.length));
+// Headings listen only when no search is active, so match them by role rather than by onPress.
+const groupKeys = (tree) => {
+  const seen = [];
+  tree.root
+    .findAll((n) => typeof n.type !== 'string' && typeof n.props.testID === 'string'
+      && n.props.testID.startsWith('places-group-') && n.props.accessibilityRole)
+    .forEach((n) => { if (!seen.includes(n.props.testID)) seen.push(n.props.testID); });
+  return seen.map((id) => id.slice('places-group-'.length));
+};
 const cardIds = (tree) => pressables(tree, 'place-card-').map((id) => id.slice('place-card-'.length));
 
 /** The innermost pressable with this testID: the touchable itself, not the component wrapping it. */
 const byTestID = (tree, id) =>
   tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id && typeof n.props.onPress === 'function').pop();
+
+// A heading by testID whether or not it listens: while a search is active it carries no onPress.
+const headingNode = (tree, id) =>
+  tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id && n.props.accessibilityRole).pop();
 
 const tap = async (tree, id) => {
   await act(async () => {
@@ -293,7 +305,7 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
     await tap(tree, `places-group-${LAZIO}`);
     await tap(tree, `places-group-${ROME}`);
   };
-  const headingLabels = (tree) => groupKeys(tree).map((k) => byTestID(tree, `places-group-${k}`).props.accessibilityLabel);
+  const headingLabels = (tree) => groupKeys(tree).map((k) => headingNode(tree, `places-group-${k}`).props.accessibilityLabel);
   const badgeText = (tree, id) => byTestID(tree, id).findAllByType(Text).map((t) => [].concat(t.props.children).join('')).pop();
   const yearIds = (tree, prefix) => pressables(tree, prefix);
 
@@ -362,7 +374,7 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
       tree.root.findByType(TextInput).props.onChangeText(text);
     });
   };
-  const headingLabels = (tree) => groupKeys(tree).map((k) => byTestID(tree, `places-group-${k}`).props.accessibilityLabel);
+  const headingLabels = (tree) => groupKeys(tree).map((k) => headingNode(tree, `places-group-${k}`).props.accessibilityLabel);
   const allText = (tree) => tree.root.findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
 
   it('"col" with all closed shows only Italy > Lazio > Rome > Colosseum, opened (US4.1)', async () => {
@@ -386,14 +398,30 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
     const before = groupKeys(tree);
     await type(tree, 'col');
     const during = groupKeys(tree);
-    await tap(tree, `places-group-${ITALY}`);
-    await tap(tree, `places-group-${ROME}`);
+    for (const key of [ITALY, ROME]) {
+      const onPress = headingNode(tree, `places-group-${key}`).props.onPress;
+      if (onPress) await act(async () => { onPress(); });
+    }
     expect(groupKeys(tree)).toEqual(during);
     expect(cardIds(tree)).toEqual(['p-colosseum']);
     await type(tree, '');
     expect(groupKeys(tree)).toEqual(before);
     expect(byTestID(tree, 'places-group-c:JO').props.accessibilityState.expanded).toBe(true);
     expect(byTestID(tree, `places-group-${ITALY}`).props.accessibilityState.expanded).toBe(false);
+  });
+
+  it('while searching, headings are plain headers: no onPress, role header, no expanded state', async () => {
+    const tree = await render();
+    expect(headingNode(tree, `places-group-${ITALY}`).props.accessibilityRole).toBe('button');
+    await type(tree, 'col');
+    for (const key of [ITALY, LAZIO, ROME]) {
+      const h = headingNode(tree, `places-group-${key}`);
+      expect(h.props.accessibilityRole).toBe('header');
+      expect(h.props.onPress).toBeUndefined();
+      expect(h.props.accessibilityState).toBeUndefined();
+    }
+    await type(tree, '');
+    expect(headingNode(tree, `places-group-${ITALY}`).props.accessibilityRole).toBe('button');
   });
 
   it('a whitespace-only search changes nothing', async () => {
@@ -447,6 +475,7 @@ describe('PlacesScreen when connections cannot be determined (025 US5)', () => {
     const text = allText(tree);
     expect(text).toContain("Couldn't load your places");
     expect(text).toContain('Try again');
+    expect(text).toContain("We couldn't check who your family and friends are right now.");
     expect(text).not.toContain('No places yet');
     expect(text).not.toContain('503');
     expect(groupKeys(tree)).toEqual([]);

@@ -41,6 +41,7 @@ import {
   TEXT_MUTED,
   BORDER_COLOR,
   BACKGROUND_COLOR,
+  placesStyles,
 } from '../components/places/placesTheme';
 import { buildPlacesTree, visibleRows, pruneOpenKeys } from '../utils/placesTree';
 import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
@@ -174,8 +175,8 @@ const YearRow = memo(({ year, faces, count, hasUntoldStory, onPress, testID }) =
         )}
       </View>
       <AvatarGroup avatars={faces} />
-      <View style={styles.memoryBadge}>
-        <Text style={styles.memoryBadgeText}>{count} {count === 1 ? 'memory' : 'memories'}</Text>
+      <View style={placesStyles.memoryBadge}>
+        <Text style={placesStyles.memoryBadgeText} numberOfLines={1}>{count} {count === 1 ? 'memory' : 'memories'}</Text>
       </View>
     </TouchableOpacity>
   );
@@ -691,6 +692,7 @@ export default function PlacesScreen() {
           <View style={styles.emptyState}>
             <Ionicons name="cloud-offline-outline" size={48} color="#FF3B30" />
             <Text style={styles.emptyStateText}>Couldn't load your places</Text>
+            <Text style={styles.emptyStateSubtext}>We couldn't check who your family and friends are right now.</Text>
             <TouchableOpacity style={styles.retryButton} onPress={retryLoadPlaces}>
               <Ionicons name="refresh" size={18} color="#FFF" />
               <Text style={styles.retryButtonText}>Try again</Text>
@@ -706,7 +708,7 @@ export default function PlacesScreen() {
                 count={row.node.count}
                 level={row.node.level}
                 expanded={searching || openKeys.has(row.key)}
-                onPress={() => toggleGroup(row.key)}
+                onPress={searching ? undefined : () => toggleGroup(row.key)}
               />
             ) : (
               <ViewportTile key={row.key}>
@@ -1033,19 +1035,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
     color: TEXT_MUTED,
-  },
-
-  // Memory Badge
-  memoryBadge: {
-    backgroundColor: '#E8F0FE',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  memoryBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: PRIMARY_COLOR,
   },
 
   // Empty State
