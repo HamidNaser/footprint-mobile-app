@@ -128,6 +128,63 @@ export const FacesRow = ({
         // A choice that cannot be named: true, names nobody, and still says the row is narrowed.
         : 'Showing the faces you chose';
 
+  const renderFace = (person, index) => {
+    const isChosen = chosenSet.has(person.id);
+    // `presentIds === null` means "not known yet" (loading or failed) -- never dimmed.
+    const dimmed = presentIds !== null && !presentIds.has(person.id);
+
+    const count = counts ? counts.get(person.id) || 0 : null;
+    const faceLabel = [
+      person.name,
+      isChosen ? 'chosen' : null,
+      dimmed ? 'nothing in this period' : null,
+      // The label overrides the children, so the count is spoken only if it is in here.
+      count === null ? null : `${count} ${count === 1 ? 'memory' : 'memories'}`,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    return (
+      <TouchableOpacity
+        // De-duplicating a repeated id (two family-tree nodes linked to one account) is a
+        // later task's job (research R8/data-model, T010/T011) -- this component is only
+        // ever handed what it is given, repeats included, so the key cannot assume `id` is
+        // unique. `person.id` alone collided on a repeat (React's own "two children with
+        // the same key" warning, unsupported reconciliation), which the index rules out.
+        key={`${person.id}-${index}`}
+        testID={`faces-row-face-${person.id}`}
+        style={styles.face}
+        onPress={() => onToggle?.(person.id)}
+        accessibilityRole="button"
+        accessibilityState={{ selected: isChosen }}
+        accessibilityLabel={faceLabel}
+      >
+        <View
+          style={[
+            styles.avatarWrap,
+            isChosen && styles.avatarWrapChosen,
+            dimmed && styles.avatarWrapDimmed,
+          ]}
+        >
+          <Avatar src={person.avatarUrl} name={person.name} size={46} />
+          {isChosen ? (
+            <View style={styles.tick}>
+              <Ionicons name="checkmark" size={11} color="#fff" />
+            </View>
+          ) : null}
+        </View>
+        <Text style={[styles.name, isChosen && styles.nameChosen, dimmed && styles.nameDimmed]}>
+          {person.name}
+        </Text>
+        {counts ? (
+          <Text style={styles.count} testID={`faces-row-count-${person.id}`}>
+            {String(count)}
+          </Text>
+        ) : null}
+      </TouchableOpacity>
+    );
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.labelRow}>
@@ -146,59 +203,7 @@ export const FacesRow = ({
 
       {open ? (
         <View style={styles.grid}>
-          {shown.map((person, index) => {
-            const isChosen = chosenSet.has(person.id);
-            // `presentIds === null` means "not known yet" (loading or failed) -- never dimmed.
-            const dimmed = presentIds !== null && !presentIds.has(person.id);
-
-            const faceLabel = [
-              person.name,
-              isChosen ? 'chosen' : null,
-              dimmed ? 'nothing in this period' : null,
-            ]
-              .filter(Boolean)
-              .join(', ');
-
-            return (
-              <TouchableOpacity
-                // De-duplicating a repeated id (two family-tree nodes linked to one account) is a
-                // later task's job (research R8/data-model, T010/T011) -- this component is only
-                // ever handed what it is given, repeats included, so the key cannot assume `id` is
-                // unique. `person.id` alone collided on a repeat (React's own "two children with
-                // the same key" warning, unsupported reconciliation), which the index rules out.
-                key={`${person.id}-${index}`}
-                testID={`faces-row-face-${person.id}`}
-                style={styles.face}
-                onPress={() => onToggle?.(person.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isChosen }}
-                accessibilityLabel={faceLabel}
-              >
-                <View
-                  style={[
-                    styles.avatarWrap,
-                    isChosen && styles.avatarWrapChosen,
-                    dimmed && styles.avatarWrapDimmed,
-                  ]}
-                >
-                  <Avatar src={person.avatarUrl} name={person.name} size={46} />
-                  {isChosen ? (
-                    <View style={styles.tick}>
-                      <Ionicons name="checkmark" size={11} color="#fff" />
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={[styles.name, isChosen && styles.nameChosen, dimmed && styles.nameDimmed]}>
-                  {person.name}
-                </Text>
-                {counts ? (
-                  <Text style={styles.count} testID={`faces-row-count-${person.id}`}>
-                    {String(counts.get(person.id) || 0)}
-                  </Text>
-                ) : null}
-              </TouchableOpacity>
-            );
-          })}
+          {shown.map(renderFace)}
           <TouchableOpacity
             testID="faces-row-less"
             onPress={onToggleExpanded}
@@ -215,59 +220,7 @@ export const FacesRow = ({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.row}
         >
-          {shown.map((person, index) => {
-            const isChosen = chosenSet.has(person.id);
-            // `presentIds === null` means "not known yet" (loading or failed) -- never dimmed.
-            const dimmed = presentIds !== null && !presentIds.has(person.id);
-
-            const faceLabel = [
-              person.name,
-              isChosen ? 'chosen' : null,
-              dimmed ? 'nothing in this period' : null,
-            ]
-              .filter(Boolean)
-              .join(', ');
-
-            return (
-              <TouchableOpacity
-                // De-duplicating a repeated id (two family-tree nodes linked to one account) is a
-                // later task's job (research R8/data-model, T010/T011) -- this component is only
-                // ever handed what it is given, repeats included, so the key cannot assume `id` is
-                // unique. `person.id` alone collided on a repeat (React's own "two children with
-                // the same key" warning, unsupported reconciliation), which the index rules out.
-                key={`${person.id}-${index}`}
-                testID={`faces-row-face-${person.id}`}
-                style={styles.face}
-                onPress={() => onToggle?.(person.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: isChosen }}
-                accessibilityLabel={faceLabel}
-              >
-                <View
-                  style={[
-                    styles.avatarWrap,
-                    isChosen && styles.avatarWrapChosen,
-                    dimmed && styles.avatarWrapDimmed,
-                  ]}
-                >
-                  <Avatar src={person.avatarUrl} name={person.name} size={46} />
-                  {isChosen ? (
-                    <View style={styles.tick}>
-                      <Ionicons name="checkmark" size={11} color="#fff" />
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={[styles.name, isChosen && styles.nameChosen, dimmed && styles.nameDimmed]}>
-                  {person.name}
-                </Text>
-                {counts ? (
-                  <Text style={styles.count} testID={`faces-row-count-${person.id}`}>
-                    {String(counts.get(person.id) || 0)}
-                  </Text>
-                ) : null}
-              </TouchableOpacity>
-            );
-          })}
+          {shown.map(renderFace)}
           {collapsible ? (
             <TouchableOpacity
               testID="faces-row-more"

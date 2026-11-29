@@ -391,4 +391,30 @@ describe('028 Home props: counts, busiest order, collapse', () => {
     expect(faceIds(tree)).toHaveLength(4);
     expect(less(tree)).toBeUndefined();
   });
+
+  it('puts chosen people among the first five of a collapsed 23-person row', () => {
+    const tree = renderHarness({
+      people: MANY,
+      counts: manyCounts,
+      order: 'busiest',
+      collapseAfter: 5,
+      chosenIds: ['p20', 'p22'],
+    });
+    const ids = faceIds(tree);
+    expect(ids).toHaveLength(5);
+    expect(ids.slice(0, 2)).toEqual(['p20', 'p22']);
+    expect(textsIn(more(tree))).toContain('+18');
+  });
+
+  it('includes the count in the face accessibilityLabel when counts is given', () => {
+    const tree = render({ counts: new Map([['huda', 7]]), chosenIds: ['huda'] });
+    expect(face(tree, 'huda').props.accessibilityLabel).toBe('Huda, chosen, 7 memories');
+    expect(face(tree, 'karim').props.accessibilityLabel).toBe('Karim, 0 memories');
+  });
+
+  it('says "1 memory" for a count of one, and leaves the label alone without counts', () => {
+    const tree = render({ counts: new Map([['huda', 1]]) });
+    expect(face(tree, 'huda').props.accessibilityLabel).toBe('Huda, 1 memory');
+    expect(face(render(), 'huda').props.accessibilityLabel).toBe('Huda');
+  });
 });
