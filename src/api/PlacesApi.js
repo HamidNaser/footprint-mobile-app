@@ -10,11 +10,6 @@
 import { ApiClient } from './ApiClient';
 import { API_CONFIG, buildUrl, buildUrlWithQuery } from '../config/api.config';
 
-/**
- * Adapt a backend PlaceResponse to the shape the Places screen renders.
- * Fields the backend doesn't provide yet (photos carousel, map coords, memory
- * counts, "untold story") get safe defaults so the UI never crashes.
- */
 const adaptGeography = (g) =>
   g
     ? {
@@ -32,6 +27,11 @@ const adaptPerson = (p) => ({
   memoryCount: p.memoryCount || 0,
 });
 
+/**
+ * Adapt a backend PlaceResponse to the shape the Places screen renders.
+ * Fields the backend doesn't provide yet (photos carousel, map coords, memory
+ * counts, "untold story") get safe defaults so the UI never crashes.
+ */
 const adaptPlace = (place) => {
   const years = (place.years || []).map((y) => {
     const people = (y.people || []).map(adaptPerson);
@@ -72,7 +72,18 @@ const adaptPlace = (place) => {
  */
 export const getPlaces = async () => {
   const url = buildUrl(API_CONFIG.HUB_BASE_URL, '/places');
-  const data = await ApiClient.get(url);
+  let data;
+  try {
+    data = await ApiClient.get(url);
+  } catch (err) {
+    // FR-019: the server could not determine the viewer's family and friends. Mark it so the
+    // screen can show "Couldn't load your places" instead of an empty list. The same error
+    // object is rethrown (still an ApiError); every other failure passes through untouched.
+    if (err?.status === 503 && err?.data?.reason === 'connections_unavailable') {
+      err.code = 'CONNECTIONS_UNAVAILABLE';
+    }
+    throw err;
+  }
   return (data?.places || []).map(adaptPlace);
 };
 

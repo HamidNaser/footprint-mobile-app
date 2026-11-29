@@ -250,6 +250,59 @@ describe('getPlaces', () => {
     expect(place.image).toBeNull();
   });
 
+  describe('failure classification (FR-019 / FR-020)', () => {
+    // ApiClient is mocked wholesale, so build an ApiError-shaped error by hand.
+    class FakeApiError extends Error {
+      constructor(message, status, code, data = null) {
+        super(message);
+        this.name = 'ApiError';
+        this.status = status;
+        this.code = code;
+        this.data = data;
+      }
+    }
+
+    it('marks a 503 connections_unavailable with CONNECTIONS_UNAVAILABLE, keeping status and data', async () => {
+      const data = { reason: 'connections_unavailable' };
+      ApiClient.get.mockRejectedValue(new FakeApiError('Service Unavailable', 503, 'HTTP_503', data));
+
+      const err = await getPlaces().catch((e) => e);
+
+      expect(err).toBeInstanceOf(FakeApiError);
+      expect(err.code).toBe('CONNECTIONS_UNAVAILABLE');
+      expect(err.status).toBe(503);
+      expect(err.data).toEqual(data);
+    });
+
+    it('leaves a 503 with another reason unchanged', async () => {
+      const original = new FakeApiError('Service Unavailable', 503, 'HTTP_503', { reason: 'other' });
+      ApiClient.get.mockRejectedValue(original);
+
+      const err = await getPlaces().catch((e) => e);
+
+      expect(err).toBe(original);
+      expect(err.code).toBe('HTTP_503');
+    });
+
+    it('leaves a 503 with no body unchanged', async () => {
+      const original = new FakeApiError('Service Unavailable', 503, 'HTTP_503', null);
+      ApiClient.get.mockRejectedValue(original);
+      const err = await getPlaces().catch((e) => e);
+      expect(err).toBe(original);
+      expect(err.code).toBe('HTTP_503');
+    });
+
+    it('leaves a network error unchanged', async () => {
+      const original = new TypeError('Network request failed');
+      ApiClient.get.mockRejectedValue(original);
+
+      const err = await getPlaces().catch((e) => e);
+
+      expect(err).toBe(original);
+      expect(err.code).toBeUndefined();
+    });
+  });
+
   it('still uses the photograph when there is one', async () => {
     // The other half: removing the invented photo must not lose the real one.
     ApiClient.get.mockResolvedValue({
