@@ -420,3 +420,91 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
     expect(headingLabels(tree)[2]).toBe('Rome, 13 memories');
   });
 });
+
+describe('PlacesScreen when connections cannot be determined (025 US5)', () => {
+  // The error the real API throws for the server's 503 (PlacesApi.getPlaces).
+  const unavailable = () => Object.assign(new Error('Service Unavailable'), {
+    status: 503,
+    code: 'CONNECTIONS_UNAVAILABLE',
+    data: { reason: 'connections_unavailable' },
+  });
+  const allText = (tree) => tree.root.findAllByType(Text).map((t) => [].concat(t.props.children).join('')).join(' | ');
+  let warn;
+  beforeEach(() => {
+    // The screen logs every failed load with console.warn today; keep the output pristine.
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  const refocus = async () => {
+    await act(async () => { __refocus(); });
+    await flush();
+  };
+
+  it('first load shows the message and Try again, no headings, no "No places yet" (US5.2, SC-006)', async () => {
+    getPlaces.mockImplementation(async () => { throw unavailable(); });
+    const tree = await render();
+    const text = allText(tree);
+    expect(text).toContain("Couldn't load your places");
+    expect(text).toContain('Try again');
+    expect(text).not.toContain('No places yet');
+    expect(text).not.toContain('503');
+    expect(groupKeys(tree)).toEqual([]);
+  });
+
+  it('Try again requests the list again and shows the tree on success (US5.3)', async () => {
+    getPlaces.mockImplementationOnce(async () => { throw unavailable(); });
+    const tree = await render();
+    expect(getPlaces).toHaveBeenCalledTimes(1);
+    const retry = tree.root.findAll((n) => typeof n.props.onPress === 'function'
+      && n.findAllByType(Text).some((t) => t.props.children === 'Try again')).pop();
+    await act(async () => { retry.props.onPress(); });
+    await flush();
+    expect(getPlaces).toHaveBeenCalledTimes(2);
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(allText(tree)).not.toContain("Couldn't load your places");
+  });
+
+  it('a refocus refetch answered unavailable clears the list on screen (US5.4, FR-019)', async () => {
+    const tree = await render();
+    expect(groupKeys(tree)).toHaveLength(4);
+    getPlaces.mockImplementationOnce(async () => { throw unavailable(); });
+    await refocus();
+    expect(groupKeys(tree)).toEqual([]);
+    expect(allText(tree)).toContain("Couldn't load your places");
+    expect(allText(tree)).not.toContain('No places yet');
+  });
+
+  it('a pull-to-refresh answered unavailable clears the list the same way', async () => {
+    const tree = await render();
+    getPlaces.mockImplementationOnce(async () => { throw unavailable(); });
+    await act(async () => { tree.root.findByType(RefreshControl).props.onRefresh(); });
+    await flush();
+    expect(groupKeys(tree)).toEqual([]);
+    expect(allText(tree)).toContain("Couldn't load your places");
+  });
+
+  it('a refetch failing with a network error leaves the list (FR-020)', async () => {
+    const tree = await render();
+    getPlaces.mockImplementationOnce(async () => { throw Object.assign(new Error('Network request failed'), { code: 'NETWORK' }); });
+    await refocus();
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(allText(tree)).not.toContain("Couldn't load your places");
+  });
+
+  it('a generic first-load error still shows today\'s message and detail (FR-020)', async () => {
+    getPlaces.mockImplementation(async () => { throw Object.assign(new Error('Boom'), { status: 500, code: 'SERVER' }); });
+    const tree = await render();
+    const text = allText(tree);
+    expect(text).toContain("Couldn't load places");
+    expect(text).toContain('Boom');
+    expect(text).toContain('Try again');
+  });
+
+  it('an empty list shows "No places yet" (FR-021)', async () => {
+    getPlaces.mockImplementation(async () => []);
+    const tree = await render();
+    expect(allText(tree)).toContain('No places yet');
+    expect(allText(tree)).not.toContain("Couldn't load");
+  });
+});

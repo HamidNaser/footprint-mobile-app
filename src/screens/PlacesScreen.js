@@ -489,6 +489,14 @@ export default function PlacesScreen() {
     } catch (err) {
       console.warn('[PlacesScreen] Failed to load places:', err?.status, err?.code, err?.message);
       if (!mountedRef.current) return;
+      if (err?.code === 'CONNECTIONS_UNAVAILABLE') {
+        // Sharing fails closed (FR-019): when the viewer's family and friends cannot be
+        // determined, never keep a list that may be partial or stale -- clear it, on a
+        // refresh as much as on a first load.
+        setPlaces([]);
+        setLoadError({ unavailable: true });
+        return;
+      }
       // Keep whatever was already on screen: a failed refresh should not wipe a
       // list the user was reading.
       if (!hasLoadedRef.current) setPlaces([]);
@@ -673,6 +681,15 @@ export default function PlacesScreen() {
         {isLoadingPlaces ? (
           <View style={styles.emptyState}>
             <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          </View>
+        ) : loadError?.unavailable ? (
+          <View style={styles.emptyState}>
+            <Ionicons name="cloud-offline-outline" size={48} color="#FF3B30" />
+            <Text style={styles.emptyStateText}>Couldn't load your places</Text>
+            <TouchableOpacity style={styles.retryButton} onPress={retryLoadPlaces}>
+              <Ionicons name="refresh" size={18} color="#FFF" />
+              <Text style={styles.retryButtonText}>Try again</Text>
+            </TouchableOpacity>
           </View>
         ) : rows.length > 0 ? (
           rows.map((row) =>
