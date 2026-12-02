@@ -108,8 +108,16 @@ export function toBranchData(members) {
     chain.push(p);
   }
 
+  // Everyone with a card is already shown; each spouse or child kept joins them, so no
+  // person is listed twice across the tab (FR-006).
+  const listed = new Set(chain.map((p) => p.id));
+
   const branches = chain.map((p, i) => {
-    const spouse = spouseOf(p);
+    const rawSpouse = spouseOf(p);
+    const spouse = rawSpouse && !listed.has(rawSpouse.id) ? rawSpouse : null;
+    if (spouse) listed.add(spouse.id);
+    const children = childrenOf(members, [p.id, rawSpouse?.id]).filter((c) => !listed.has(c.id));
+    children.forEach((c) => listed.add(c.id));
     const next = chain[i + 1];
     return {
       id: p.id,
@@ -121,7 +129,7 @@ export function toBranchData(members) {
       spouse: spouse
         ? { id: spouse.id, name: spouse.name, avatar: spouse.avatar, linkedUserId: spouse.linkedUserId ?? null, gender: spouse.gender ?? null }
         : null,
-      children: childrenOf(members, [p.id, spouse?.id]),
+      children,
       linksDown: !!next && (p.parentIds || []).includes(next.id),
     };
   });
