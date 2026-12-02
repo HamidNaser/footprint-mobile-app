@@ -3,12 +3,16 @@
  * selected button (Everyone / Family / Friends).
  *
  * Pure, so the screen only renders it. The rules mirror the website's placeTree.js, so the
- * same account shows the same numbers on both (FR-022). A missing level is skipped; a place
- * with no country sits under "Other Locations", always last.
+ * same account shows the same numbers on both (FR-022). A missing level is skipped. After every
+ * country come two tail headings, each only when it holds a place: "Still being placed" (status
+ * 'pending'), then "No location" (status 'none', or no country and no status, as an older Hub
+ * sends). A place with a country is always grouped by it, whatever its status says.
  */
 
-const OTHER_KEY = 'other';
-const OTHER_LABEL = 'Other Locations';
+const PENDING_KEY = 'pending';
+const PENDING_LABEL = 'Still being placed';
+const NONE_KEY = 'none';
+const NONE_LABEL = 'No location';
 
 // The relation a button lets through, besides 'self' which is always shown.
 const BUTTON_RELATION = { family: 'family', friends: 'friend' };
@@ -60,17 +64,17 @@ const matches = (place, needle) =>
 /**
  * @param {Array} places adapted places (adaptPlace in PlacesApi)
  * @param {{button?: 'everyone'|'family'|'friends', search?: string}} options
- * @returns {{children: Array}} the top level: countries, then Other Locations
+ * @returns {{children: Array}} the top level: countries, then Still being placed, then No location
  */
 export const buildPlacesTree = (places, { button = 'everyone', search = '' } = {}) => {
   const needle = (search || '').trim().toLowerCase();
   const roots = new Map();
 
   // Groups are held in a Map keyed by their full path key; children are attached as made.
-  const groupAt = (siblings, key, name, level, isOther) => {
+  const groupAt = (siblings, key, name, level, isTail) => {
     let node = siblings.get(key);
     if (!node) {
-      node = { kind: 'group', key, name, level, isOther, count: 0, children: [], lookup: new Map() };
+      node = { kind: 'group', key, name, level, isTail, count: 0, children: [], lookup: new Map() };
       siblings.set(key, node);
     }
     return node;
@@ -92,7 +96,9 @@ export const buildPlacesTree = (places, { button = 'everyone', search = '' } = {
     const countryId = geo && (geo.countryCode || geo.country);
     let parent;
     if (!countryId) {
-      parent = groupAt(roots, OTHER_KEY, OTHER_LABEL, 0, true);
+      parent = place.status === 'pending'
+        ? groupAt(roots, PENDING_KEY, PENDING_LABEL, 0, true)
+        : groupAt(roots, NONE_KEY, NONE_LABEL, 0, true);
     } else {
       let key = `c:${countryId}`;
       parent = groupAt(roots, key, geo.country || geo.countryCode, 0, false);
@@ -116,8 +122,9 @@ export const buildPlacesTree = (places, { button = 'everyone', search = '' } = {
     return group;
   };
   const groups = [...roots.values()].map((g) => finish(attach(g)));
-  const top = order(groups.filter((g) => !g.isOther));
-  return { children: [...top, ...groups.filter((g) => g.isOther)] };
+  const top = order(groups.filter((g) => !g.isTail));
+  const tail = [PENDING_KEY, NONE_KEY].map((k) => groups.find((g) => g.key === k)).filter(Boolean);
+  return { children: [...top, ...tail] };
 };
 
 /**
