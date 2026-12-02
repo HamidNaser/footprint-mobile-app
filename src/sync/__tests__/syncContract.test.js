@@ -771,7 +771,10 @@ describe('every field this app reads exists in the record', () => {
     await SyncEngine._pullRemoteChanges();
 
     expect(JournalRepository.createFromServer).toHaveBeenCalled();
-    expect(unknownReads(reads, 'JournalEntryResponse')).toEqual([]);
+    // The recorder is flat: since 030 the pull reads inside `location` (`reported` and the position)
+    // to fold the reported region onto the phone's own fields, and those reads are LocationResponse's.
+    const locationFields = fieldsOf('LocationResponse');
+    expect(unknownReads(reads, 'JournalEntryResponse').filter((k) => !locationFields.has(k))).toEqual([]);
     expect(reads.size).toBeGreaterThan(5);
   });
 

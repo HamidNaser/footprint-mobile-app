@@ -25,7 +25,7 @@
     "takenFromBackendBranch": "030-place-geography",
     "takenOn": "2026-12-02",
     "isCopy": true,
-    "takenFromBackendCommit": "862d70535c7fe80ea08d9059af837cad3e3a1d47"
+    "takenFromBackendCommit": "1de17fad8cbb25dc32a177bf84f34b6bd77fcb50"
   },
   "serializerOptions": {
     "propertyNamingPolicy": "camelCase",
@@ -545,6 +545,12 @@
           "shape": "string",
           "required": false,
           "omittedWhenNull": true
+        },
+        {
+          "name": "reported",
+          "shape": "object:ReportedRegionResponse",
+          "required": false,
+          "omittedWhenNull": true
         }
       ]
     },
@@ -673,6 +679,35 @@
     },
     "ReportedRegionRequest": {
       "clrType": "Footprint.Hub.Contracts.Api.Journals.ReportedRegionRequest",
+      "properties": [
+        {
+          "name": "city",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "country",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "countryCode",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "region",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        }
+      ]
+    },
+    "ReportedRegionResponse": {
+      "clrType": "Footprint.Hub.Contracts.Api.Users.ReportedRegionResponse",
       "properties": [
         {
           "name": "city",
