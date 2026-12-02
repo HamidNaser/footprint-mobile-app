@@ -37,6 +37,9 @@ import { Text } from 'react-native';
 import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
+import { toBranchData } from '../../services/FamilyService';
+import { exampleFamily, adapted } from '../../services/testFixtures/familyFixtures';
+import { StyleSheet } from 'react-native';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -57,6 +60,14 @@ const textByContent = (tree, content) =>
 /** Elements carrying `accessibilityLabel` (host nodes only, so each is found once). */
 const byLabel = (tree, label) =>
   tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === label);
+
+/** The dashed line that opens a card's box (spouse and children) -- one per drawn box. */
+const boxLines = (tree) =>
+  tree.root.findAll((n) => {
+    if (typeof n.type !== 'string') return false;
+    const st = StyleSheet.flatten(n.props.style) || {};
+    return st.borderStyle === 'dashed' && st.height === 0 && st.width === 16;
+  });
 
 const navigation = { navigate: jest.fn() };
 
@@ -93,5 +104,23 @@ describe('FamilyScreen Me tab harness', () => {
     expect(saysSomething(tree, 'Haddad')).toBe(true);
     expect(textByContent(tree, 'Karim')).toHaveLength(1);
     expect(byLabel(tree, 'nothing-has-this-label')).toHaveLength(0);
+  });
+});
+
+describe('Me tab: owner card first, no empty box (FR-001, FR-008)', () => {
+  const branchData = () => toBranchData(adapted(exampleFamily()));
+
+  it('shows the owner card first', async () => {
+    const tree = await mount({ branchData: branchData() });
+    const names = textByContent(tree, 'Sami');
+    expect(names).toHaveLength(1);
+    const firstName = allText(tree).find((t) => t === 'Sami' || t === 'Karim');
+    expect(firstName).toBe('Sami');
+  });
+
+  it('draws no box beside the owner card', async () => {
+    const tree = await mount({ branchData: { branches: [branchData().branches[0]] } });
+    expect(saysSomething(tree, 'Children', true)).toBe(false);
+    expect(boxLines(tree).length).toBe(0);
   });
 });
