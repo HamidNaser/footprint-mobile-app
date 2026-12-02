@@ -285,3 +285,57 @@ describe('Me tab: what each tap opens (FR-013 to FR-015, FR-021, SC-003)', () =>
     expect(navigation.navigate.mock.calls[0][0]).toBe('FamilySummary');
   });
 });
+
+describe('Me tab: short names (FR-012, SC-006)', () => {
+  const card = (name, extra = {}) => ({
+    id: 'c', name, birthYear: null, avatar: null, linkedUserId: null,
+    spouse: null, children: [], linksDown: false, ...extra,
+  });
+
+  it('shows "Adila" and "Z. Murar" as two lines on a card', async () => {
+    const tree = await mount({ branchData: { branches: [card('Adila Zuhdi Murar')] } });
+    expect(textByContent(tree, 'Adila')).toHaveLength(1);
+    expect(textByContent(tree, 'Z. Murar')).toHaveLength(1);
+    expect(textByContent(tree, 'Zuhdi')).toHaveLength(0);
+  });
+
+  it('shows "Mahmoud" and "A. Awad" for a four-part name', async () => {
+    const tree = await mount({ branchData: { branches: [card('Mahmoud Abdelrahman Naser Awad')] } });
+    expect(textByContent(tree, 'Mahmoud')).toHaveLength(1);
+    expect(textByContent(tree, 'A. Awad')).toHaveLength(1);
+  });
+
+  it('shows one line and no empty second line for a one-part name', async () => {
+    const tree = await mount({ branchData: { branches: [card('Reem')] } });
+    expect(textByContent(tree, 'Reem')).toHaveLength(1);
+    expect(textByContent(tree, '')).toHaveLength(0);
+  });
+
+  it('shows a box row on one line, with the role on its own line', async () => {
+    const spouse = { id: 'w', name: 'Lina Yousef Barakat', avatar: null, linkedUserId: null, gender: 'female' };
+    const tree = await mount({ branchData: { branches: [card('Karim Haddad', { spouse })] } });
+    expect(textByContent(tree, 'Lina Y. Barakat')).toHaveLength(1);
+    expect(textByContent(tree, '(wife)')).toHaveLength(1);
+    expect(textByContent(tree, 'Lina Yousef Barakat')).toHaveLength(0);
+  });
+
+  it('gives each card and row the full recorded name as its accessibilityLabel', async () => {
+    const spouse = { id: 'w', name: 'Lina Yousef Barakat', avatar: null, linkedUserId: null, gender: 'female' };
+    const child = { id: 'k', name: 'Omar Faris Haddad', avatar: null, linkedUserId: null };
+    const tree = await mount({
+      branchData: { branches: [card('Adila Zuhdi Murar', { spouse, children: [child] })] },
+    });
+    expect(byLabel(tree, 'Adila Zuhdi Murar').length).toBeGreaterThan(0);
+    expect(byLabel(tree, 'Lina Yousef Barakat').length).toBeGreaterThan(0);
+    expect(byLabel(tree, 'Omar Faris Haddad').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the full name on the List tab', async () => {
+    const listData = { families: [{ id: 'f', name: 'Adila Zuhdi Murar', avatar: null, spouse: null, children: [] }] };
+    const tree = await mount({ branchData: { branches: [] }, listData });
+    let node = tree.root.findAll((n) => n.type === Text && textOf(n) === 'List')[0];
+    while (node && typeof node.props.onPress !== 'function') node = node.parent;
+    act(() => { node.props.onPress(); });
+    expect(saysSomething(tree, 'Adila Zuhdi Murar', true)).toBe(true);
+  });
+});
