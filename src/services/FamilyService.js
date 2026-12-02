@@ -116,7 +116,7 @@ export function toBranchData(members) {
     const rawSpouse = spouseOf(p);
     const spouse = rawSpouse && !listed.has(rawSpouse.id) ? rawSpouse : null;
     if (spouse) listed.add(spouse.id);
-    const children = childrenOf(members, [p.id, rawSpouse?.id]).filter((c) => !listed.has(c.id));
+    const children = childrenOf(members, [p.id, spouse?.id]).filter((c) => !listed.has(c.id));
     children.forEach((c) => listed.add(c.id));
     const next = chain[i + 1];
     return {

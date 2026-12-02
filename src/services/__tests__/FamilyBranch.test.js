@@ -181,6 +181,22 @@ describe('toBranchData: the boxes list nobody twice (FR-006, SC-002)', () => {
     expect(branches.find((b) => b.id === 'grandfather').children).toEqual([]);
   });
 
+  it('does not list a dropped spouse\'s children in the box (the spouse is de-duplicated first)', () => {
+    // The father's recorded spouse is the grandfather, who already has a card, so no spouse is
+    // shown on the father's card -- and the grandfather's other child must stay out of that box.
+    const members = [
+      person('me', 'Sami Haddad', { isOwner: true, parentIds: ['dad'] }),
+      person('dad', 'Karim Haddad', { gender: 'male', spouseId: 'gf', parentIds: ['gf'] }),
+      person('gf', 'Yusuf Haddad', { gender: 'male' }),
+      person('uncle', 'Omar Haddad', { gender: 'male', parentIds: ['gf'] }),
+    ];
+    const { branches } = toBranchData(adapted(members));
+    const dad = branches.find((b) => b.id === 'dad');
+    expect(dad.spouse).toBeNull();
+    expect(dad.children.map((c) => c.id)).not.toContain('uncle');
+    expect(branches.find((b) => b.id === 'gf').children.map((c) => c.id)).toEqual(['uncle']);
+  });
+
   it('finds a spouse recorded only on the spouse side', () => {
     const members = [
       person('me', 'Sami Haddad', { isOwner: true, spouseId: null }),
