@@ -356,6 +356,8 @@ describe('Me tab: never blank (FR-001, FR-017 to FR-020, SC-007, contract C5)', 
   it('says "Loading your family…" while loading with no data', async () => {
     const tree = await mount({ branchData: null, isLoading: true });
     expect(saysSomething(tree, 'Loading your family…')).toBe(true);
+    expect(byLabel(tree, 'Sami Haddad')).toHaveLength(0);
+    expect(saysSomething(tree, 'No family recorded yet.')).toBe(false);
   });
 
   it('says "Couldn\'t load your family" with "Try again", which calls refresh once', async () => {
