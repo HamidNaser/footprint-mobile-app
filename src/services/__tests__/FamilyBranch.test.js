@@ -2,7 +2,7 @@
  * 027 -- toBranchData builds the Me tab's chain of cards (contract C1, data-model *Chain card*).
  */
 import { toBranchData } from '../FamilyService';
-import { exampleFamily, adapted } from '../testFixtures/familyFixtures';
+import { exampleFamily, marriedBrotherFamily, handoverFamily, adapted } from '../testFixtures/familyFixtures';
 
 const person = (id, name, extra = {}) => ({
   id, name, gender: null, birthYear: null, avatarUrl: null, spouseId: null,
@@ -38,5 +38,98 @@ describe('toBranchData: the owner always has the first card (FR-001)', () => {
 
   it('gives no cards when no member is the owner', () => {
     expect(toBranchData(adapted([person('a', 'A B'), person('b', 'C D')]))).toEqual({ branches: [] });
+  });
+});
+
+const idsOf = (members) => toBranchData(adapted(members)).branches.map((b) => b.id);
+const everyone = (branches) =>
+  branches.flatMap((b) => [b.id, b.spouse?.id, ...b.children.map((c) => c.id)]).filter(Boolean);
+
+describe('toBranchData: the walk up the line (FR-002 to FR-005)', () => {
+  it('gives the example family three cards: owner, father, grandfather', () => {
+    expect(idsOf(exampleFamily())).toEqual(['owner', 'father', 'grandfather']);
+  });
+
+  it('gives a married brother no card and shows his wife and son nowhere', () => {
+    const { branches } = toBranchData(adapted(marriedBrotherFamily()));
+    expect(branches.map((b) => b.id)).toEqual(['owner', 'father', 'grandfather']);
+    const shown = everyone(branches);
+    expect(shown).not.toContain('brother-wife');
+    expect(shown).not.toContain('nephew');
+  });
+
+  it('follows the mother, then her father, when no father is recorded', () => {
+    const members = [
+      person('me', 'Sami Haddad', { isOwner: true, parentIds: ['mum'] }),
+      person('mum', 'Lina Haddad', { gender: 'female', parentIds: ['gf'] }),
+      person('gf', 'Yusuf Haddad', { gender: 'male' }),
+    ];
+    expect(idsOf(members)).toEqual(['me', 'mum', 'gf']);
+  });
+
+  it('still picks the father when the mother is listed first', () => {
+    const members = [
+      person('me', 'Sami Haddad', { isOwner: true, parentIds: ['mum', 'dad'] }),
+      person('mum', 'Lina Haddad', { gender: 'female' }),
+      person('dad', 'Karim Haddad', { gender: 'male' }),
+    ];
+    expect(idsOf(members)).toEqual(['me', 'dad']);
+  });
+
+  it('takes the first resolved parent when parents have no gender', () => {
+    const members = [
+      person('me', 'Sami Haddad', { isOwner: true, parentIds: ['p1', 'p2'] }),
+      person('p1', 'Pat One'),
+      person('p2', 'Pat Two'),
+    ];
+    expect(idsOf(members)).toEqual(['me', 'p1']);
+  });
+
+  it('ignores a parent id that points at no member', () => {
+    const members = [
+      person('me', 'Sami Haddad', { isOwner: true, parentIds: ['ghost', 'dad'] }),
+      person('dad', 'Karim Haddad', { gender: 'male' }),
+    ];
+    expect(idsOf(members)).toEqual(['me', 'dad']);
+  });
+
+  it('ends the chain when the only parent id points at no member', () => {
+    const members = [person('me', 'Sami Haddad', { isOwner: true, parentIds: ['ghost'] })];
+    const { branches } = toBranchData(adapted(members));
+    expect(branches.map((b) => b.id)).toEqual(['me']);
+    expect(branches[0].linksDown).toBe(false);
+  });
+
+  it('finishes on a loop and shows each person once', () => {
+    const members = [
+      person('me', 'Sami Haddad', { isOwner: true, parentIds: ['a'] }),
+      person('a', 'Aa Bb', { gender: 'male', parentIds: ['b'] }),
+      person('b', 'Cc Dd', { gender: 'male', parentIds: ['a'] }),
+    ];
+    const ids = idsOf(members);
+    expect(ids).toEqual(['me', 'a', 'b']);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('finishes when the owner is their own parent', () => {
+    expect(idsOf([person('me', 'Sami Haddad', { isOwner: true, parentIds: ['me'] })])).toEqual(['me']);
+  });
+
+  it('sets linksDown true on the owner and the father, false on the grandfather', () => {
+    const { branches } = toBranchData(adapted(exampleFamily()));
+    expect(branches.map((b) => b.linksDown)).toEqual([true, true, false]);
+  });
+
+  it('sets linksDown false on the last card, and true on a card whose next is a recorded parent', () => {
+    const members = [
+      person('me', 'Sami Haddad', { isOwner: true, parentIds: ['a'] }),
+      person('a', 'Aa Bb', { gender: 'male' }),
+    ];
+    const { branches } = toBranchData(adapted(members));
+    expect(branches.map((b) => b.linksDown)).toEqual([true, false]);
+  });
+
+  it('gives Hamid, Mahmoud, Abdelrahman for the handover family', () => {
+    expect(idsOf(handoverFamily())).toEqual(['hamid', 'mahmoud', 'abdelrahman']);
   });
 });
