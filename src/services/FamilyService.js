@@ -77,7 +77,7 @@ function orderUnits(units) {
 
 /**
  * Convert the flat normalized member list into BranchView's shape: the owner's direct line.
- * Owner first, one card per person on the chain, each with its spouse and children.
+ * Owner first, then father (else mother) up, one card per person on the chain, each with its spouse and children.
  */
 export function toBranchData(members) {
   const owner = (members || []).find((m) => m.isMe);
@@ -88,21 +88,44 @@ export function toBranchData(members) {
     members.find((m) => m.spouseId === p.id) ||
     null;
 
-  const spouse = spouseOf(owner);
-  const card = {
-    id: owner.id,
-    name: owner.name,
-    birthYear: owner.birthYear,
-    avatar: owner.avatar,
-    linkedUserId: owner.linkedUserId ?? null,
-    isMe: true,
-    spouse: spouse
-      ? { id: spouse.id, name: spouse.name, avatar: spouse.avatar, linkedUserId: spouse.linkedUserId ?? null, gender: spouse.gender ?? null }
-      : null,
-    children: childrenOf(members, [owner.id, spouse?.id]),
-    linksDown: false,
+  const byId = new Map(members.map((m) => [m.id, m]));
+
+  // Father, else mother, else the first parent that resolves to a member.
+  const nextUp = (p) => {
+    const parents = (p.parentIds || []).map((id) => byId.get(id)).filter(Boolean);
+    return (
+      parents.find((x) => x.gender === 'male') ||
+      parents.find((x) => x.gender === 'female') ||
+      parents[0] ||
+      null
+    );
   };
-  return { branches: [card] };
+
+  const chain = [];
+  const seen = new Set();
+  for (let p = owner; p && !seen.has(p.id); p = nextUp(p)) {
+    seen.add(p.id);
+    chain.push(p);
+  }
+
+  const branches = chain.map((p, i) => {
+    const spouse = spouseOf(p);
+    const next = chain[i + 1];
+    return {
+      id: p.id,
+      name: p.name,
+      birthYear: p.birthYear,
+      avatar: p.avatar,
+      linkedUserId: p.linkedUserId ?? null,
+      ...(i === 0 ? { isMe: true } : {}),
+      spouse: spouse
+        ? { id: spouse.id, name: spouse.name, avatar: spouse.avatar, linkedUserId: spouse.linkedUserId ?? null, gender: spouse.gender ?? null }
+        : null,
+      children: childrenOf(members, [p.id, spouse?.id]),
+      linksDown: !!next && (p.parentIds || []).includes(next.id),
+    };
+  });
+  return { branches };
 }
 
 /**
