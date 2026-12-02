@@ -32,14 +32,14 @@ jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => u
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { Text, Image } from 'react-native';
 
 import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
 import { toBranchData } from '../../services/FamilyService';
 import { exampleFamily, marriedBrotherFamily, adapted } from '../../services/testFixtures/familyFixtures';
-import { StyleSheet } from 'react-native';
+import Avatar from '../../components/Avatar';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -61,13 +61,9 @@ const textByContent = (tree, content) =>
 const byLabel = (tree, label) =>
   tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === label);
 
-/** The dashed line that opens a card's box (spouse and children) -- one per drawn box. */
+/** One per drawn box (spouse and children), found by testID. */
 const boxLines = (tree) =>
-  tree.root.findAll((n) => {
-    if (typeof n.type !== 'string') return false;
-    const st = StyleSheet.flatten(n.props.style) || {};
-    return st.borderStyle === 'dashed' && st.height === 0 && st.width === 16;
-  });
+  tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'branch-box');
 
 const navigation = { navigate: jest.fn() };
 
@@ -154,5 +150,75 @@ describe('Me tab: order and connectors (FR-004, SC-001)', () => {
       branchData: { branches: [card('a', 'Aa Bb', true), card('b', 'Cc Dd', false), card('c', 'Ee Ff', false)] },
     });
     expect(connectors(tree).length).toBe(1);
+  });
+});
+
+describe('Me tab: boxes and cards without the old faults (FR-007 to FR-011, FR-022, SC-006)', () => {
+  const card = (extra = {}) => ({
+    id: 'c', name: 'Karim Haddad', birthYear: 1968, avatar: null, linkedUserId: null,
+    spouse: null, children: [], linksDown: false, ...extra,
+  });
+  const kid = (id, name, avatar = null) => ({ id, name, avatar, linkedUserId: null });
+  const wife = (gender) => ({ id: 'w', name: 'Lina Haddad', avatar: null, linkedUserId: null, gender });
+
+  it('reads "Children" over the children and "Childrens" nowhere', async () => {
+    const tree = await mount({ branchData: { branches: [card({ children: [kid('k', 'Omar Haddad')] })] } });
+    expect(saysSomething(tree, 'Children')).toBe(true);
+    expect(saysSomething(tree, 'Childrens', true)).toBe(false);
+  });
+
+  it('shows no "Children" heading in a box with a spouse and no child', async () => {
+    const tree = await mount({ branchData: { branches: [card({ spouse: wife('female') })] } });
+    expect(boxLines(tree)).toHaveLength(1);
+    expect(saysSomething(tree, 'Children')).toBe(false);
+  });
+
+  it('draws no box for a card with no spouse and no children', async () => {
+    const tree = await mount({ branchData: { branches: [card()] } });
+    expect(boxLines(tree)).toHaveLength(0);
+  });
+
+  it.each([[null], [0]])('shows no "Born" line when birthYear is %p', async (birthYear) => {
+    const tree = await mount({ branchData: { branches: [card({ birthYear })] } });
+    expect(allText(tree).some((t) => t.startsWith('Born'))).toBe(false);
+  });
+
+  it('shows "Born 1968" when the birth year is known', async () => {
+    const tree = await mount({ branchData: { branches: [card()] } });
+    expect(saysSomething(tree, 'Born 1968')).toBe(true);
+  });
+
+  it.each([
+    ['female', '(wife)'],
+    ['male', '(husband)'],
+  ])('labels a %s spouse %s on its own line', async (gender, label) => {
+    const tree = await mount({ branchData: { branches: [card({ spouse: wife(gender) })] } });
+    expect(textByContent(tree, label)).toHaveLength(1);
+    expect(textByContent(tree, 'Lina Haddad').length).toBeGreaterThan(0);
+  });
+
+  it('labels a spouse with no recorded gender with nothing', async () => {
+    const tree = await mount({ branchData: { branches: [card({ spouse: wife(null) })] } });
+    expect(saysSomething(tree, '(', true)).toBe(false);
+  });
+
+  it('shows initials, not a photo, for a person with no avatar', async () => {
+    const tree = await mount({
+      branchData: { branches: [card({ name: 'Adila Zuhdi Murar', spouse: wife('female'), children: [kid('k', 'Omar Haddad')] })] },
+    });
+    expect(textByContent(tree, 'AM').length).toBeGreaterThan(0);
+    expect(textByContent(tree, 'LH').length).toBeGreaterThan(0);
+    expect(textByContent(tree, 'OH').length).toBeGreaterThan(0);
+    expect(tree.root.findAllByType(Avatar).length).toBe(3);
+    // The only Image left is the one in the screen header.
+    expect(tree.root.findAllByType(Image)).toHaveLength(1);
+  });
+
+  it('keeps the "+" badge on every card and the "+" button on every box row', async () => {
+    const tree = await mount({
+      branchData: { branches: [card({ spouse: wife('female'), children: [kid('k', 'Omar Haddad')] })] },
+    });
+    // One badge on the card, one button each on the spouse and the child.
+    expect(textByContent(tree, 'person-add')).toHaveLength(3);
   });
 });
