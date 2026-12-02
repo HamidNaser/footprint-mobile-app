@@ -1,0 +1,97 @@
+/**
+ * 027 T005 -- the Me tab's first screen test (research R9): the harness the later tasks build on.
+ *
+ * `FamilyScreen` is mounted with react-test-renderer and `useFamilyTree` / `useAuth` stood in for.
+ * One smoke test, which passes by design today: with `release/1.0`-shaped `branchData` for one
+ * household, the tab shows that household's head.
+ */
+jest.setTimeout(30000);
+
+jest.mock('react-native-safe-area-context', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return {
+    SafeAreaView: ({ children, ...rest }) => ReactLib.createElement(View, rest, children),
+    SafeAreaProvider: ({ children }) => children,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  };
+});
+
+jest.mock('@expo/vector-icons', () => {
+  const ReactLib = require('react');
+  const { Text } = require('react-native');
+  const Icon = ({ name }) => ReactLib.createElement(Text, null, name ?? '');
+  return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
+});
+
+// Factories rather than automocks: automocking loads the real modules, which reach AsyncStorage.
+jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
+jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
+// Stars reach the network and favourites storage; nothing here is about them.
+jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
+
+import React from 'react';
+import renderer, { act } from 'react-test-renderer';
+import { Text } from 'react-native';
+
+import FamilyScreen from '../FamilyScreen';
+import { useFamilyTree } from '../../hooks/useFamilyTree';
+import { useAuth } from '../../context/AuthContext';
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const textOf = (node) =>
+  [].concat(node.children).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+
+/** Every Text element's content, in tree order. */
+const allText = (tree) => tree.root.findAllByType(Text).map(textOf);
+
+/** True when some Text on the screen says `content` (exact, or contains it when `partial`). */
+const saysSomething = (tree, content, partial = false) =>
+  allText(tree).some((t) => (partial ? t.includes(content) : t === content));
+
+/** Text elements whose content is exactly `content`. */
+const textByContent = (tree, content) =>
+  tree.root.findAll((n) => n.type === Text && textOf(n) === content);
+
+/** Elements carrying `accessibilityLabel` (host nodes only, so each is found once). */
+const byLabel = (tree, label) =>
+  tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityLabel === label);
+
+const navigation = { navigate: jest.fn() };
+
+const household = {
+  id: 'father',
+  name: 'Karim Haddad',
+  birthYear: 1968,
+  avatar: null,
+  linkedUserId: 'u-father',
+  spouse: { id: 'mother', name: 'Lina Haddad', role: 'wife', avatar: null, linkedUserId: null },
+  children: [{ id: 'owner', name: 'Sami Haddad', avatar: null, linkedUserId: 'u-owner' }],
+};
+
+const mount = async (hookValue) => {
+  useFamilyTree.mockReturnValue({
+    branchData: null, listData: null, peopleData: null, isLoading: false, isLive: true, error: null,
+    refresh: jest.fn(), ...hookValue,
+  });
+  let tree;
+  await act(async () => { tree = renderer.create(<FamilyScreen navigation={navigation} />); });
+  return tree;
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  useAuth.mockReturnValue({ user: { id: 'u-owner', firstName: 'Sami', lastName: 'Haddad', avatarUrl: null } });
+});
+
+describe('FamilyScreen Me tab harness', () => {
+  it('renders the household head from release/1.0-shaped branchData', async () => {
+    const tree = await mount({ branchData: { branches: [household] } });
+
+    expect(saysSomething(tree, 'Karim')).toBe(true);
+    expect(saysSomething(tree, 'Haddad')).toBe(true);
+    expect(textByContent(tree, 'Karim')).toHaveLength(1);
+    expect(byLabel(tree, 'nothing-has-this-label')).toHaveLength(0);
+  });
+});
