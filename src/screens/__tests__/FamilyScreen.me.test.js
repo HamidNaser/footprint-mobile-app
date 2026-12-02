@@ -339,3 +339,83 @@ describe('Me tab: short names (FR-012, SC-006)', () => {
     expect(saysSomething(tree, 'Adila Zuhdi Murar', true)).toBe(true);
   });
 });
+
+describe('Me tab: never blank (FR-001, FR-017 to FR-020, SC-007, contract C5)', () => {
+  const pressByText = (tree, content) => {
+    let node = tree.root.findAll((n) => n.type === Text && textOf(n) === content)[0];
+    expect(node).toBeTruthy();
+    while (node && typeof node.props.onPress !== 'function') node = node.parent;
+    expect(node).toBeTruthy();
+    act(() => { node.props.onPress(); });
+  };
+  const lone = (extra = {}) => ({
+    id: 'u-owner', name: 'Sami Haddad', birthYear: null, avatar: null, linkedUserId: 'u-owner',
+    isMe: true, spouse: null, children: [], linksDown: false, ...extra,
+  });
+
+  it('says "Loading your family…" while loading with no data', async () => {
+    const tree = await mount({ branchData: null, isLoading: true });
+    expect(saysSomething(tree, 'Loading your family…')).toBe(true);
+  });
+
+  it('says "Couldn\'t load your family" with "Try again", which calls refresh once', async () => {
+    const refresh = jest.fn();
+    const tree = await mount({ branchData: null, isLoading: false, error: 'x', refresh });
+    expect(saysSomething(tree, "Couldn't load your family")).toBe(true);
+    pressByText(tree, 'Try again');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the failure and the button again when the retry fails too', async () => {
+    const refresh = jest.fn();
+    const tree = await mount({ branchData: null, isLoading: false, error: 'x', refresh });
+    pressByText(tree, 'Try again');
+    useFamilyTree.mockReturnValue({
+      branchData: null, listData: null, peopleData: null, isLoading: false, isLive: true, error: 'x', refresh,
+    });
+    await act(async () => { tree.update(<FamilyScreen navigation={navigation} />); });
+    expect(saysSomething(tree, "Couldn't load your family")).toBe(true);
+    expect(textByContent(tree, 'Try again')).toHaveLength(1);
+  });
+
+  it('keeps the cards, with no failure text, when a refresh fails after data was shown', async () => {
+    const tree = await mount({ branchData: { branches: [household] }, error: 'x' });
+    expect(saysSomething(tree, 'Karim')).toBe(true);
+    expect(saysSomething(tree, "Couldn't load your family")).toBe(false);
+    expect(saysSomething(tree, 'Try again')).toBe(false);
+  });
+
+  it.each([
+    ['empty branches', { branchData: { branches: [] } }],
+    ['no data, no error, not loading', { branchData: null, isLoading: false, error: null }],
+  ])('shows the owner from the account and "No family recorded yet." (%s)', async (_n, hook) => {
+    const tree = await mount(hook);
+    expect(saysSomething(tree, 'Sami')).toBe(true);
+    expect(saysSomething(tree, 'Haddad')).toBe(true);
+    expect(textByContent(tree, 'SH').length).toBeGreaterThan(0);
+    expect(byLabel(tree, 'Sami Haddad').length).toBeGreaterThan(0);
+    expect(saysSomething(tree, 'No family recorded yet.')).toBe(true);
+    const all = allText(tree);
+    expect(all.indexOf('Sami')).toBeLessThan(all.indexOf('No family recorded yet.'));
+  });
+
+  it('shows the owner card alone with "No family recorded yet."', async () => {
+    const tree = await mount({ branchData: { branches: [lone()] } });
+    expect(saysSomething(tree, 'Sami')).toBe(true);
+    expect(saysSomething(tree, 'No family recorded yet.')).toBe(true);
+  });
+
+  it('shows no "No family recorded yet." when there is family', async () => {
+    const tree = await mount({ branchData: { branches: [household] } });
+    expect(saysSomething(tree, 'No family recorded yet.')).toBe(false);
+  });
+
+  it('opens the owner journal when the stand-in card is pressed', async () => {
+    const tree = await mount({ branchData: { branches: [] } });
+    pressByText(tree, 'Sami');
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+    const [screen, params] = navigation.navigate.mock.calls[0];
+    expect(screen).toBe('PersonJournal');
+    expect(params.userId).toBe('u-owner');
+  });
+});
