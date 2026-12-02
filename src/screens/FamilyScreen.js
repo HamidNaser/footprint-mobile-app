@@ -504,6 +504,8 @@ export default function FamilyScreen({ navigation }) {
   // 027 FR-015: the Me tab's card tap. A lone owner's card opens only the owner's own journal;
   // every other card does what it always did. This lives here, NOT in handleFamilyPress, because
   // the List tab shares that handler and must not change (FR-021).
+  // Guard: chain cards' `children` exclude people who already have a card (the owner included), so a chain
+  // card must never take the group-mode household path; today every chain card has an `id` and goes to FamilySummary.
   const handleChainCardPress = useCallback((head) => {
     if (isOwnLoneCard(head)) {
       navigation.navigate('PersonJournal', ownJournalRouteParams(head, user?.id));
