@@ -172,7 +172,7 @@ describe('ownJournalRouteParams (027 C4)', () => {
 
   it("uses the head's linkedUserId as the userId when set", () => {
     expect(ownJournalRouteParams({ ...head, linkedUserId: 'u-linked' }, 'u-owner')).toEqual({
-      person: { id: 'node_o', name: 'Sami Haddad', avatar: 'uri-sami' },
+      person: { id: 'u-linked', name: 'Sami Haddad', avatar: 'uri-sami' },
       isGroup: false,
       userId: 'u-linked',
     });
