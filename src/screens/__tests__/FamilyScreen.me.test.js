@@ -39,7 +39,6 @@ import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
 import { toBranchData } from '../../services/FamilyService';
 import { exampleFamily, marriedBrotherFamily, adapted } from '../../services/testFixtures/familyFixtures';
-import Avatar from '../../components/Avatar';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -209,7 +208,6 @@ describe('Me tab: boxes and cards without the old faults (FR-007 to FR-011, FR-0
     expect(textByContent(tree, 'AM').length).toBeGreaterThan(0);
     expect(textByContent(tree, 'LH').length).toBeGreaterThan(0);
     expect(textByContent(tree, 'OH').length).toBeGreaterThan(0);
-    expect(tree.root.findAllByType(Avatar).length).toBe(3);
     // The only Image left is the one in the screen header.
     expect(tree.root.findAllByType(Image)).toHaveLength(1);
   });

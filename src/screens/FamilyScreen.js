@@ -80,11 +80,11 @@ const ViewToggle = memo(({ activeView, onViewChange }) => {
 const FamilyMemberRow = memo(({ member, role, onPress, renderStar }) => {
   return (
     <TouchableOpacity style={styles.memberRow} onPress={() => onPress?.(member)}>
-      <Image source={{ uri: member.avatar }} style={styles.memberAvatar} />
-      <Text style={styles.memberName} numberOfLines={1}>
-        {member.name}
-        {role && <Text style={styles.roleLabel}> ({role})</Text>}
-      </Text>
+      <Avatar src={member.avatar} name={member.name} size={36} style={styles.memberAvatar} />
+      <View style={styles.memberNameColumn}>
+        <Text style={styles.memberName} numberOfLines={1}>{member.name}</Text>
+        {role ? <Text style={styles.roleLabel}>({role})</Text> : null}
+      </View>
       {renderStar?.(member)}
       <TouchableOpacity style={styles.memberActionButton}>
         <Ionicons name="person-add" size={14} color="#fff" />
@@ -116,10 +116,10 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
         {/* The head person's star (028): the person's, while the card still opens the household */}
         {renderStar?.(head, styles.headStar)}
 
-        <Image source={{ uri: head.avatar }} style={styles.headAvatar} />
+        <Avatar src={head.avatar} name={head.name} size={50} style={styles.headAvatar} />
         <Text style={styles.headFirstName}>{firstName}</Text>
         <Text style={styles.headLastName}>{lastName}</Text>
-        <Text style={styles.headBirthYear}>Born {head.birthYear}</Text>
+        {head.birthYear ? <Text style={styles.headBirthYear}>Born {head.birthYear}</Text> : null}
       </TouchableOpacity>
 
       {/* Vertical connector to the next card up, only where a real parent link exists */}
@@ -133,7 +133,7 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
  */
 const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar }) => {
   return (
-    <View style={styles.branchMembersContainer}>
+    <View testID="branch-box" style={styles.branchMembersContainer}>
       {/* Horizontal connector line */}
       <View style={styles.horizontalConnector} />
 
@@ -142,7 +142,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar 
         {spouse && (
           <FamilyMemberRow
             member={spouse}
-            role={spouse.role}
+            role={spouse.gender === 'female' ? 'wife' : spouse.gender === 'male' ? 'husband' : undefined}
             onPress={onMemberPress}
             renderStar={renderStar}
           />
@@ -151,7 +151,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar 
         {/* Children label */}
         {children && children.length > 0 && (
           <>
-            <Text style={styles.childrenLabel}>Childrens</Text>
+            <Text style={styles.childrenLabel}>Children</Text>
             {children.map((child) => (
               <FamilyMemberRow
                 key={child.id}
@@ -716,8 +716,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: BORDER_COLOR,
   },
-  memberName: {
+  memberNameColumn: {
     flex: 1,
+  },
+  memberName: {
     fontSize: 13,
     fontWeight: '500',
     color: TEXT_COLOR,
