@@ -26,6 +26,8 @@ import {
   summaryMemberId,
   personRouteParams,
   householdRouteParams,
+  isOwnLoneCard,
+  ownJournalRouteParams,
 } from './familyTapRouting';
 import { useFamilyTree } from '../hooks/useFamilyTree';
 import Avatar from '../components/Avatar';
@@ -451,6 +453,17 @@ export default function FamilyScreen({ navigation }) {
     navigation.navigate('PersonJournal', householdRouteParams(head, otherMembers));
   }, [navigation, user?.id]);
 
+  // 027 FR-015: the Me tab's card tap. A lone owner's card opens only the owner's own journal;
+  // every other card does what it always did. This lives here, NOT in handleFamilyPress, because
+  // the List tab shares that handler and must not change (FR-021).
+  const handleChainCardPress = useCallback((head) => {
+    if (isOwnLoneCard(head)) {
+      navigation.navigate('PersonJournal', ownJournalRouteParams(head, user?.id));
+      return;
+    }
+    handleFamilyPress(head);
+  }, [navigation, user?.id, handleFamilyPress]);
+
   // Handle tapping spouse/children - opens individual journal
   const handleMemberPress = useCallback((member) => {
     console.log('Selected member:', member.name);
@@ -490,7 +503,7 @@ export default function FamilyScreen({ navigation }) {
       {activeView === 'me' && (
         <BranchView 
           data={branchData} 
-          onFamilyPress={handleFamilyPress}
+          onFamilyPress={handleChainCardPress}
           onMemberPress={handleMemberPress} 
           renderStar={renderStar}
         />
