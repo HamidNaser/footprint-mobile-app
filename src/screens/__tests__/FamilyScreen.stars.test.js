@@ -213,11 +213,11 @@ describe('FamilyScreen stars -- Me view', () => {
     expect(navigation.navigate).toHaveBeenLastCalledWith('PersonJournal', personRouteParams(adam));
   });
 
-  it('nothing else changes: badges, person-add buttons, Childrens, Born lines', async () => {
+  it('nothing else changes: badges, person-add buttons, Children, Born lines', async () => {
     const root = await mount();
     // 2 head badges + 6 member rows.
     expect(icons(root, 'person-add')).toHaveLength(8);
-    expect(hasText(root, 'Childrens')).toBe(true);
+    expect(hasText(root, 'Children')).toBe(true);
     expect(hasText(root, 'Born 1990')).toBe(true);
     expect(hasText(root, 'Born 1962')).toBe(true);
     expect(hasText(root, 'Karam')).toBe(true);
