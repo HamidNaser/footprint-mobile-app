@@ -908,10 +908,23 @@ describe('a book with nothing in it says so about the whole book', () => {
     serve(BROTHER);
     const tree = await mount({ ...FAMILY_ROUTE, userId: null });
 
-    expect(saysSomething(tree, "Sami hasn't shared any memories with you yet")).toBe(true);
+    expect(saysSomething(tree, "Sami isn't on Footprint yet — no journal to show.")).toBe(true);
+    expect(saysSomething(tree, "Sami hasn't shared any memories with you yet")).toBe(false);
     expect(saysSomething(tree, 'No entries for this day')).toBe(false);
     expect(byTestID(tree, 'date-bar-period')).toHaveLength(0);
     // A relative with no account is never asked about: an id-less look-up is a 400.
+    expect(getCalendar).not.toHaveBeenCalled();
+  });
+
+  it('names only the first word of a multi-word name when they have no account', async () => {
+    serve(BROTHER);
+    const tree = await mount({
+      person: { id: 'node-sami', name: 'Sami Khalil Naser', avatar: null },
+      isGroup: false,
+      userId: null,
+    });
+
+    expect(saysSomething(tree, "Sami isn't on Footprint yet — no journal to show.")).toBe(true);
     expect(getCalendar).not.toHaveBeenCalled();
   });
 
@@ -1006,7 +1019,7 @@ describe('pull to refresh (FR-015)', () => {
   it('stops the control on a book with nobody in it (userId: null)', async () => {
     serve(BROTHER);
     const tree = await mount({ ...FAMILY_ROUTE, userId: null });
-    expect(saysSomething(tree, "hasn't shared any memories with you yet")).toBe(true);
+    expect(saysSomething(tree, "isn't on Footprint yet — no journal to show.")).toBe(true);
 
     await pullToRefresh(tree);
 
