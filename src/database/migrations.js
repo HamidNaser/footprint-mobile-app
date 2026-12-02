@@ -278,6 +278,20 @@ export const migrations = [
       'DROP TABLE IF EXISTS capture_drafts;',
     ],
   },
+  {
+    version: 9,
+    description: 'journal_entries.location_city / region / country / country_code (030 FR-012)',
+    up: [
+      // Nullable with no DEFAULT: a row written before this has no geocoder answer to backfill.
+      'ALTER TABLE journal_entries ADD COLUMN location_city TEXT;',
+      'ALTER TABLE journal_entries ADD COLUMN location_region TEXT;',
+      'ALTER TABLE journal_entries ADD COLUMN location_country TEXT;',
+      'ALTER TABLE journal_entries ADD COLUMN location_country_code TEXT;',
+    ],
+    down: [
+      // Additive columns, harmless to an older build; not dropped, as with v5 through v8.
+    ],
+  },
 ];
 
 /**

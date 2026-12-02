@@ -156,7 +156,7 @@ describe('migration numbering', () => {
     expect(versionAdding('capture_drafts')).toBe(8);
     expect(versionAdding('share_state')).toBe(8);
     expect(versionAdding('server_updated_at')).toBe(8);
-    expect(SCHEMA_VERSION).toBe(8);
+    expect(SCHEMA_VERSION).toBe(9);
   });
 });
 

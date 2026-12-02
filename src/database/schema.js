@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /**
  * SQL statements to create all tables
@@ -35,6 +35,12 @@ export const CREATE_TABLES = {
       location_lat REAL,
       location_lng REAL,
       location_name TEXT,
+      -- What the device's own geocoder said about that position (030, FR-012). Nullable with no
+      -- default: NULL means "the device did not say", and the server derives a name itself.
+      location_city TEXT,
+      location_region TEXT,
+      location_country TEXT,
+      location_country_code TEXT,
       visibility TEXT DEFAULT 'private',
       -- Who may see this memory's EXACT coordinates: private | family | everyone. Distinct from
       -- \`visibility\`, which decides who sees the memory at all; anybody below this level sees a
