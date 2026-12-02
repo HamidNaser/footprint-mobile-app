@@ -203,8 +203,39 @@ const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar }
 /**
  * Branch View - Hierarchical tree view ("Me" tab)
  */
-const BranchView = memo(({ data, onFamilyPress, onMemberPress, renderStar }) => {
-  const branches = data?.branches || [];
+const BranchView = memo(({
+  data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner,
+}) => {
+  // 027 FR-017..FR-020 (research R3): the tab is never blank.
+  if (!data && isLoading) {
+    return (
+      <View style={styles.membersEmpty}>
+        <Ionicons name="hourglass-outline" size={34} color="#9aa3ad" />
+        <Text style={styles.membersEmptyTitle}>Loading your family…</Text>
+      </View>
+    );
+  }
+  if (!data && error) {
+    return (
+      <View style={styles.membersEmpty}>
+        <Ionicons name="cloud-offline-outline" size={34} color="#9aa3ad" />
+        <Text style={styles.membersEmptyTitle}>Couldn't load your family</Text>
+        <TouchableOpacity
+          style={styles.retryButton}
+          onPress={onRetry}
+          accessibilityRole="button"
+          accessibilityLabel="Try again"
+        >
+          <Text style={styles.retryText}>Try again</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const fromTree = data?.branches || [];
+  // The tree has no entry for the owner (or nothing at all): show the owner from the account (R4).
+  const branches = fromTree.length > 0 ? fromTree : [standInOwner];
+  const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]);
 
   return (
     <ScrollView style={styles.branchScrollView} showsVerticalScrollIndicator={false}>
@@ -218,6 +249,7 @@ const BranchView = memo(({ data, onFamilyPress, onMemberPress, renderStar }) => 
             renderStar={renderStar}
           />
         ))}
+        {ownerAlone && <Text style={styles.membersEmptyHint}>No family recorded yet.</Text>}
       </View>
     </ScrollView>
   );
@@ -412,7 +444,20 @@ const LocationFAB = memo(({ onPress }) => {
  */
 export default function FamilyScreen({ navigation }) {
   const { user } = useAuth();
-  const { branchData, listData, peopleData, isLoading } = useFamilyTree();
+  const { branchData, listData, peopleData, isLoading, error, refresh } = useFamilyTree();
+
+  // 027 R4: the card for the owner when the tree has no entry for them, built from the account.
+  const standInOwner = useMemo(() => ({
+    id: user?.id,
+    name: [user?.firstName, user?.lastName].filter(Boolean).join(' '),
+    avatar: user?.avatarUrl ?? null,
+    birthYear: null,
+    linkedUserId: user?.id,
+    isMe: true,
+    spouse: null,
+    children: [],
+    linksDown: false,
+  }), [user?.id, user?.firstName, user?.lastName, user?.avatarUrl]);
   const [activeView, setActiveView] = useState('me');
 
   // Stars (028 US5, research R8): who may be starred, and the fail-closed rule, live in
@@ -512,6 +557,10 @@ export default function FamilyScreen({ navigation }) {
           onFamilyPress={handleChainCardPress}
           onMemberPress={handleMemberPress} 
           renderStar={renderStar}
+          isLoading={isLoading}
+          error={error}
+          onRetry={refresh}
+          standInOwner={standInOwner}
         />
       )}
       {activeView === 'list' && (
@@ -821,6 +870,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#8a8179',
     textAlign: 'center',
+  },
+  // Try again, as PersonJournalScreen's CouldNotLoad draws it
+  retryButton: {
+    marginTop: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: PRIMARY_COLOR,
+  },
+  retryText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: PRIMARY_COLOR,
   },
   listCard: {
     backgroundColor: SURFACE_COLOR,
