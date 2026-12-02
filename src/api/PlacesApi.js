@@ -10,6 +10,10 @@
 import { ApiClient } from './ApiClient';
 import { API_CONFIG, buildUrl, buildUrlWithQuery } from '../config/api.config';
 
+const PLACE_STATUSES = ['named', 'pending', 'none'];
+// Read-time situation of a place; null when an older Hub sends none (or something unknown).
+const adaptStatus = (s) => (PLACE_STATUSES.includes(s) ? s : null);
+
 const adaptGeography = (g) =>
   g
     ? {
@@ -56,6 +60,7 @@ const adaptPlace = (place) => {
     // stranger's picture of somewhere else beside a real family memory.
     image: place.image || null,
     geography: adaptGeography(place.geography),
+    status: adaptStatus(place.status),
     // PlaceResponse (list) carries no IWasHere — only PlaceDetailResponse does.
     iWasHere: false,
     // Detail-view fields with no backend source yet — safe defaults.

@@ -335,6 +335,7 @@ class LocationServiceClass {
           city: result.city,
           region: result.region,
           country: result.country,
+          isoCountryCode: result.isoCountryCode ?? null,
           postalCode: result.postalCode,
           formattedAddress: this.formatAddress(result),
         };

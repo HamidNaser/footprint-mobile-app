@@ -31,6 +31,7 @@ import { CameraCapture } from '../media/CameraCapture';
 import { MediaPicker, pickMedia, MediaPickerType } from '../media/MediaPicker';
 import { VideoThumbnail } from '../media/VideoThumbnail';
 import { LocationPicker, LocationDisplay } from '../map/LocationPicker';
+import { geographyFromAddress } from '../../utils/locationGeography';
 import LocationService from '../../services/LocationService';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { withLocation } from '../../services/CaptureLocation';
@@ -272,16 +273,18 @@ export const JournalComposeModal = ({
         if (cancelled || !fix) return;
 
         let name;
+        let geography = {};
         try {
           const addr = await LocationService.reverseGeocode(fix.latitude, fix.longitude);
           name = addr?.formattedAddress;
+          geography = geographyFromAddress(addr);
         } catch {
           // Name is best-effort; a coordinate alone still drops a pin.
         }
         if (cancelled) return;
 
         // Never override a location the user has already picked manually.
-        setSelectedLocation(prev => prev || { lat: fix.latitude, lng: fix.longitude, name });
+        setSelectedLocation(prev => prev || { lat: fix.latitude, lng: fix.longitude, name, ...geography });
       } catch (error) {
         console.log('[JournalCompose] Auto location capture skipped:', error?.message);
       }
@@ -317,7 +320,17 @@ export const JournalComposeModal = ({
       // and media item, so each text/photo/video/audio block can render its own
       // map pin. Normalized to the backend's { lat, lng, name } shape.
       const blockLocation = selectedLocation
-        ? { lat: selectedLocation.lat, lng: selectedLocation.lng, name: selectedLocation.name }
+        ? {
+            lat: selectedLocation.lat,
+            lng: selectedLocation.lng,
+            name: selectedLocation.name,
+            // The device's own place names, exactly as it gave them (030): the Hub keeps
+            // them as `reported` on each block location too.
+            city: selectedLocation.city,
+            region: selectedLocation.region,
+            country: selectedLocation.country,
+            countryCode: selectedLocation.countryCode,
+          }
         : undefined;
 
       // Prefer a media item's own coordinate: an already-extracted `location`,

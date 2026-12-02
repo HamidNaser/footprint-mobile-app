@@ -1,7 +1,7 @@
 /**
  * 025 T007 -- the Places tab as a tree: country > state > city > place (US1).
  *
- * FR-005 / SC-002: the first view is one closed heading per country plus Other Locations, no cards.
+ * FR-005 / SC-002: the first view is one closed heading per country plus No location, no cards.
  * FR-006: what the viewer opened stays open across a refocus refetch and a pull-to-refresh.
  * FR-008 / R10: tapping a card opens the detail sheet from the list place alone (getPlace pending);
  * tapping a year opens that year's memories.
@@ -159,7 +159,7 @@ beforeEach(() => {
 describe('PlacesScreen as a tree (025 US1)', () => {
   it('first shows four closed headings in order, and no place cards (FR-005, SC-002)', async () => {
     const tree = await render();
-    expect(groupKeys(tree)).toEqual(['c:US', 'c:IT', 'c:JO', 'other']);
+    expect(groupKeys(tree)).toEqual(['c:US', 'c:IT', 'c:JO', 'none']);
     expect(cardIds(tree)).toEqual([]);
 
     const headers = groupKeys(tree).map((k) => byTestID(tree, `places-group-${k}`));
@@ -172,7 +172,7 @@ describe('PlacesScreen as a tree (025 US1)', () => {
   it('opens Italy, Lazio, Rome to show Rome\'s cards; tapping Italy again hides them (US1.2, US1.3)', async () => {
     const tree = await render();
     await tap(tree, `places-group-${ITALY}`);
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, LAZIO, 'c:IT/r:Tuscany', 'c:JO', 'other']);
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, LAZIO, 'c:IT/r:Tuscany', 'c:JO', 'none']);
     await tap(tree, `places-group-${LAZIO}`);
     await tap(tree, `places-group-${ROME}`);
     expect(cardIds(tree)).toEqual(['p-colosseum', 'p-trastevere']);
@@ -181,7 +181,7 @@ describe('PlacesScreen as a tree (025 US1)', () => {
     expect(pressables(tree, 'place-year-p-colosseum-')).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
 
     await tap(tree, `places-group-${ITALY}`);
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
     expect(cardIds(tree)).toEqual([]);
   });
 
@@ -329,7 +329,7 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
     const tree = await render();
     await tap(tree, 'places-filter-friends');
     expect(headingLabels(tree).map((l) => l.split(', ').pop())).toEqual(['34 memories', '29 memories', '11 memories', '4 memories']);
-    expect(groupKeys(tree).pop()).toBe('other');
+    expect(groupKeys(tree).pop()).toBe('none');
   });
 
   describe('with the edge fixture', () => {
@@ -427,7 +427,7 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
   it('a whitespace-only search changes nothing', async () => {
     const tree = await render();
     await type(tree, '   ');
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
     expect(cardIds(tree)).toEqual([]);
   });
 
@@ -490,7 +490,7 @@ describe('PlacesScreen when connections cannot be determined (025 US5)', () => {
     await act(async () => { retry.props.onPress(); });
     await flush();
     expect(getPlaces).toHaveBeenCalledTimes(2);
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
     expect(allText(tree)).not.toContain("Couldn't load your places");
   });
 
@@ -517,7 +517,7 @@ describe('PlacesScreen when connections cannot be determined (025 US5)', () => {
     const tree = await render();
     getPlaces.mockImplementationOnce(async () => { throw Object.assign(new Error('Network request failed'), { code: 'NETWORK' }); });
     await refocus();
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
     expect(allText(tree)).not.toContain("Couldn't load your places");
   });
 
@@ -541,7 +541,7 @@ describe('PlacesScreen when connections cannot be determined (025 US5)', () => {
     expect(allText(tree)).toContain("Couldn't load your places");
     await act(async () => { resolve(prototypePlaces); });
     await flush();
-    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'other']);
+    expect(groupKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
     expect(allText(tree)).not.toContain("Couldn't load your places");
   });
 

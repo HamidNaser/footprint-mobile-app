@@ -371,14 +371,17 @@ function fullyPopulatedLocalEntry() {
     mood: 'happy',
     weather: 'rain',
     tags: ['holiday'],
-    location: { lat: 51.5, lng: -0.12, name: 'London' },
+    location: {
+      lat: 51.5, lng: -0.12, name: 'London',
+      city: 'London', region: 'England', country: 'United Kingdom', countryCode: 'GB',
+    },
     locationSharing: 'private',
     content_blocks: [
       {
         type: 'photos',
         content: 'what we did',
         duration: 12,
-        location: { lat: 51.5, lng: -0.12, name: 'London' },
+        location: { lat: 51.5, lng: -0.12, name: 'London', city: 'London', countryCode: 'GB' },
         media: [
           {
             id: 'media-1',
@@ -580,6 +583,26 @@ describe('every field this app sends exists in the record', () => {
     expect(fieldsOf('UpdateSyncEntry').has('datePrecision')).toBe(true);
   });
 
+  it('sends the reported region on the entry and on a block, as the contract names it (030)', async () => {
+    ApiClient.post.mockResolvedValue({
+      created: [], updated: [], deleted: [], conflicts: [], serverTimestamp: 'x',
+    });
+
+    await JournalApi.batchSync({ creates: [fullyPopulatedLocalEntry()], updates: [], deletes: [] });
+
+    const [, posted] = ApiClient.post.mock.calls[0];
+    const reportedFields = [...fieldsOf('ReportedRegionRequest').keys()].sort();
+
+    expect(fieldsOf('LocationRequest').get('reported').shape).toBe('object:ReportedRegionRequest');
+    expect(posted.creates[0].location.reported).toEqual({
+      city: 'London', region: 'England', country: 'United Kingdom', countryCode: 'GB',
+    });
+    expect(Object.keys(posted.creates[0].location.reported).sort()).toEqual(reportedFields);
+    expect(posted.creates[0].contentBlocks[0].location.reported).toEqual({
+      city: 'London', countryCode: 'GB',
+    });
+  });
+
   it('sends capturedAt on media items and on text blocks (M8, FR-027)', async () => {
     // FR-027: a piece's capture moment travels with the memory, so the order is the same on
     // every device and survives editing. Sent into a contract with no such field it would have
@@ -748,7 +771,10 @@ describe('every field this app reads exists in the record', () => {
     await SyncEngine._pullRemoteChanges();
 
     expect(JournalRepository.createFromServer).toHaveBeenCalled();
-    expect(unknownReads(reads, 'JournalEntryResponse')).toEqual([]);
+    // The recorder is flat: since 030 the pull reads inside `location` (`reported` and the position)
+    // to fold the reported region onto the phone's own fields, and those reads are LocationResponse's.
+    const locationFields = fieldsOf('LocationResponse');
+    expect(unknownReads(reads, 'JournalEntryResponse').filter((k) => !locationFields.has(k))).toEqual([]);
     expect(reads.size).toBeGreaterThan(5);
   });
 

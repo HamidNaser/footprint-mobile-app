@@ -156,6 +156,18 @@ describe('getPlaces', () => {
     });
   });
 
+  it.each(['named', 'pending', 'none'])('keeps status %s', async (status) => {
+    ApiClient.get.mockResolvedValue(listFixture({ status }));
+    const [place] = await getPlaces();
+    expect(place.status).toBe(status);
+  });
+
+  it.each([undefined, null, 'bogus'])('adapts missing or unknown status (%s) to null', async (status) => {
+    ApiClient.get.mockResolvedValue(listFixture({ status }));
+    const [place] = await getPlaces();
+    expect(place.status).toBeNull();
+  });
+
   it('keeps a null geography null', async () => {
     ApiClient.get.mockResolvedValue(listFixture({ geography: null }));
     const [place] = await getPlaces();
