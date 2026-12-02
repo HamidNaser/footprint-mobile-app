@@ -37,7 +37,8 @@ import { Text, Image } from 'react-native';
 import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
-import { toBranchData } from '../../services/FamilyService';
+import { toBranchData, toListData } from '../../services/FamilyService';
+import { personRouteParams } from '../familyTapRouting';
 import { exampleFamily, marriedBrotherFamily, adapted } from '../../services/testFixtures/familyFixtures';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -72,7 +73,7 @@ const household = {
   birthYear: 1968,
   avatar: null,
   linkedUserId: 'u-father',
-  spouse: { id: 'mother', name: 'Lina Haddad', role: 'wife', avatar: null, linkedUserId: null },
+  spouse: { id: 'mother', name: 'Lina Haddad', gender: 'female', avatar: null, linkedUserId: null },
   children: [{ id: 'owner', name: 'Sami Haddad', avatar: null, linkedUserId: 'u-owner' }],
 };
 
@@ -198,6 +199,8 @@ describe('Me tab: boxes and cards without the old faults (FR-007 to FR-011, FR-0
 
   it('labels a spouse with no recorded gender with nothing', async () => {
     const tree = await mount({ branchData: { branches: [card({ spouse: wife(null) })] } });
+    // The spouse's row is really there, so the missing label is not a missing row.
+    expect(textByContent(tree, 'Lina Haddad').length).toBeGreaterThan(0);
     expect(saysSomething(tree, '(', true)).toBe(false);
   });
 
@@ -218,5 +221,67 @@ describe('Me tab: boxes and cards without the old faults (FR-007 to FR-011, FR-0
     });
     // One badge on the card, one button each on the spouse and the child.
     expect(textByContent(tree, 'person-add')).toHaveLength(3);
+  });
+});
+
+describe('Me tab: the example family end to end (MVP checkpoint)', () => {
+  it('shows the father box with the mother, the children and no owner, and no "Born 0"', async () => {
+    const tree = await mount({ branchData: toBranchData(adapted(exampleFamily())) });
+
+    // Owner has no box, the father has one, the grandfather has none.
+    expect(boxLines(tree)).toHaveLength(1);
+    expect(textByContent(tree, 'Lina Haddad').length).toBeGreaterThan(0);
+    expect(textByContent(tree, '(wife)')).toHaveLength(1);
+    expect(textByContent(tree, 'Children')).toHaveLength(1);
+    expect(textByContent(tree, 'Omar Haddad').length).toBeGreaterThan(0);
+    expect(textByContent(tree, 'Dana Haddad').length).toBeGreaterThan(0);
+    // The owner is a card, never a row in the father's box.
+    expect(textByContent(tree, 'Sami Haddad')).toHaveLength(0);
+    expect(allText(tree).some((t) => t.startsWith('Born 0'))).toBe(false);
+  });
+});
+
+describe('Me tab: what each tap opens (FR-013 to FR-015, FR-021, SC-003)', () => {
+  /** Presses the nearest pressable ancestor of the Text whose content satisfies `match`. */
+  const pressText = (tree, match) => {
+    const text = tree.root.findAll((n) => n.type === Text && match(textOf(n)))[0];
+    let node = text;
+    while (node && !(typeof node.props.onPress === 'function')) node = node.parent;
+    expect(node).toBeTruthy();
+    act(() => { node.props.onPress(); });
+  };
+  const family = () => adapted(exampleFamily());
+
+  it('opens only the owner journal from the owner lone card', async () => {
+    const tree = await mount({ branchData: toBranchData(family()) });
+    pressText(tree, (t) => t === 'Sami');
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+    const [screen, params] = navigation.navigate.mock.calls[0];
+    expect(screen).toBe('PersonJournal');
+    expect(params.isGroup).toBe(false);
+    expect(params.userId).toBe('u-owner');
+  });
+
+  it('opens the household summary from the father card, as today', async () => {
+    const tree = await mount({ branchData: toBranchData(family()) });
+    pressText(tree, (t) => t === 'Karim');
+    expect(navigation.navigate).toHaveBeenCalledWith('FamilySummary', expect.objectContaining({ memberId: 'father' }));
+  });
+
+  it('opens one person journal from a name in the box', async () => {
+    const data = toBranchData(family());
+    const tree = await mount({ branchData: data });
+    const brother = data.branches.find((b) => b.id === 'father').children.find((c) => c.id === 'brother');
+    pressText(tree, (t) => t === 'Omar Haddad');
+    expect(navigation.navigate).toHaveBeenCalledWith('PersonJournal', personRouteParams(brother));
+  });
+
+  it('still opens FamilySummary from a lone owner row on the List tab (FR-021)', async () => {
+    const tree = await mount({ branchData: toBranchData(family()), listData: toListData(family()) });
+    pressText(tree, (t) => t === 'List');
+    navigation.navigate.mockClear();
+    pressText(tree, (t) => t === 'Sami Haddad');
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+    expect(navigation.navigate.mock.calls[0][0]).toBe('FamilySummary');
   });
 });
