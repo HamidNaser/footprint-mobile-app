@@ -319,14 +319,14 @@ describe('Me tab: short names (FR-012, SC-006)', () => {
     expect(textByContent(tree, 'Lina Yousef Barakat')).toHaveLength(0);
   });
 
-  it('gives each card and row the full recorded name as its accessibilityLabel', async () => {
+  it('gives each card and row the full recorded name, plus the role or birth year, as its accessibilityLabel', async () => {
     const spouse = { id: 'w', name: 'Lina Yousef Barakat', avatar: null, linkedUserId: null, gender: 'female' };
     const child = { id: 'k', name: 'Omar Faris Haddad', avatar: null, linkedUserId: null };
     const tree = await mount({
-      branchData: { branches: [card('Adila Zuhdi Murar', { spouse, children: [child] })] },
+      branchData: { branches: [card('Adila Zuhdi Murar', { birthYear: 1968, spouse, children: [child] })] },
     });
-    expect(byLabel(tree, 'Adila Zuhdi Murar').length).toBeGreaterThan(0);
-    expect(byLabel(tree, 'Lina Yousef Barakat').length).toBeGreaterThan(0);
+    expect(byLabel(tree, 'Adila Zuhdi Murar, born 1968').length).toBeGreaterThan(0);
+    expect(byLabel(tree, 'Lina Yousef Barakat, wife').length).toBeGreaterThan(0);
     expect(byLabel(tree, 'Omar Faris Haddad').length).toBeGreaterThan(0);
   });
 

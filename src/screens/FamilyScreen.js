@@ -83,7 +83,7 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar }) => {
     <TouchableOpacity
       style={styles.memberRow}
       onPress={() => onPress?.(member)}
-      accessibilityLabel={member.name}
+      accessibilityLabel={role ? `${member.name}, ${role}` : member.name}
     >
       <Avatar src={member.avatar} name={member.name} size={36} style={styles.memberAvatar} />
       <View style={styles.memberNameColumn}>
@@ -111,7 +111,7 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
       <TouchableOpacity
         style={[styles.headCard, head.isMe && styles.headCardMe]}
         onPress={() => onFamilyPress?.(head)}
-        accessibilityLabel={head.name}
+        accessibilityLabel={head.birthYear ? `${head.name}, born ${head.birthYear}` : head.name}
       >
         {/* Badge */}
         <View style={styles.headBadge}>
