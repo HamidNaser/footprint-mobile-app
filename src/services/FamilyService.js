@@ -3,7 +3,7 @@
  *
  * Fetches the current user's family tree from the Footprint Hub API and adapts
  * the flat backend member list into the shapes the Family screen expects:
- *   - branch (BranchView)  { branches: [...] }  (only units that have children)
+ *   - branch (BranchView)  { branches: [...] }  (the owner's line: one card per generation up)
  *   - list   (ListView)    { families: [...] }  (all units)
  *
  * Mirrors the web app's familyService transform so web and mobile show the same tree.
@@ -76,27 +76,33 @@ function orderUnits(units) {
 }
 
 /**
- * Convert the flat normalized member list into BranchView's shape.
- * Only units that have children are meaningful "branches".
+ * Convert the flat normalized member list into BranchView's shape: the owner's direct line.
+ * Owner first, one card per person on the chain, each with its spouse and children.
  */
 export function toBranchData(members) {
-  const units = orderUnits(buildUnits(members));
-  const branches = units
-    .map((u) => ({
-      id: u.head.id,
-      name: u.head.name,
-      birthYear: u.head.birthYear,
-      avatar: u.head.avatar,
-      linkedUserId: u.head.linkedUserId ?? null,
-      ...(u.head.isMe ? { isMe: true } : {}),
-      spouse: u.spouse
-        ? { id: u.spouse.id, name: u.spouse.name, role: 'wife', avatar: u.spouse.avatar, linkedUserId: u.spouse.linkedUserId ?? null }
-        : null,
-      children: childrenOf(members, [u.head.id, u.spouse?.id]),
-    }))
-    .filter((b) => b.children.length > 0);
+  const owner = (members || []).find((m) => m.isMe);
+  if (!owner) return { branches: [] };
 
-  return { branches };
+  const spouseOf = (p) =>
+    (p.spouseId && members.find((m) => m.id === p.spouseId)) ||
+    members.find((m) => m.spouseId === p.id) ||
+    null;
+
+  const spouse = spouseOf(owner);
+  const card = {
+    id: owner.id,
+    name: owner.name,
+    birthYear: owner.birthYear,
+    avatar: owner.avatar,
+    linkedUserId: owner.linkedUserId ?? null,
+    isMe: true,
+    spouse: spouse
+      ? { id: spouse.id, name: spouse.name, avatar: spouse.avatar, linkedUserId: spouse.linkedUserId ?? null, gender: spouse.gender ?? null }
+      : null,
+    children: childrenOf(members, [owner.id, spouse?.id]),
+    linksDown: false,
+  };
+  return { branches: [card] };
 }
 
 /**
