@@ -16,6 +16,20 @@ import {
 } from '../config/api.config';
 
 /**
+ * `{ reported: {...} }` carrying the device's own city / region / country / countryCode for
+ * a position, or `{}` when it gave none. Only the present ones, values exactly as stored --
+ * the Hub keeps them as sent (030 FR-013), so nothing here trims or recases them.
+ */
+function reportedFrom(location) {
+  const reported = {};
+  for (const key of ['city', 'region', 'country', 'countryCode']) {
+    const value = location?.[key];
+    if (value != null && value !== '') reported[key] = value;
+  }
+  return Object.keys(reported).length > 0 ? { reported } : {};
+}
+
+/**
  * Journal API response types
  */
 export const JournalApiResponseType = {
@@ -307,7 +321,12 @@ class JournalApiClass {
     const lng = entry.location?.lng ?? entry.longitude;
     const location =
       lat != null && lng != null
-        ? { lat, lng, name: entry.location?.name || entry.location_name || entry.locationName }
+        ? {
+            lat,
+            lng,
+            name: entry.location?.name || entry.location_name || entry.locationName,
+            ...reportedFrom(entry.location),
+          }
         : undefined;
 
     return {
@@ -334,7 +353,9 @@ class JournalApiClass {
       // The server's durations are int? seconds; a measured 4.37 is refused with a 400.
       // Rounded here, on the wire only -- local storage keeps the precise value.
       contentBlocks: this._roundDurations(
-        this._parseContentBlocks(entry.content_blocks || entry.contentBlocks)
+        this._withReportedLocations(
+          this._parseContentBlocks(entry.content_blocks || entry.contentBlocks)
+        )
       ),
       visibility: entry.visibility,
       mood: entry.mood,
@@ -371,6 +392,19 @@ class JournalApiClass {
       synced_at: new Date().toISOString(),
       sync_status: 'synced',
     };
+  }
+
+  /**
+   * Put each block location's city / region / country / countryCode under `reported`, the
+   * shape the Hub binds (030 contract section 2). Blocks without any of them are untouched.
+   */
+  _withReportedLocations(blocks) {
+    if (!Array.isArray(blocks)) return blocks;
+    return blocks.map((block) => {
+      if (!block?.location) return block;
+      const { city, region, country, countryCode, ...rest } = block.location;
+      return { ...block, location: { ...rest, ...reportedFrom(block.location) } };
+    });
   }
 
   /**

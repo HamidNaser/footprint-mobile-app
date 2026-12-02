@@ -320,7 +320,17 @@ export const JournalComposeModal = ({
       // and media item, so each text/photo/video/audio block can render its own
       // map pin. Normalized to the backend's { lat, lng, name } shape.
       const blockLocation = selectedLocation
-        ? { lat: selectedLocation.lat, lng: selectedLocation.lng, name: selectedLocation.name }
+        ? {
+            lat: selectedLocation.lat,
+            lng: selectedLocation.lng,
+            name: selectedLocation.name,
+            // The device's own place names, exactly as it gave them (030): the Hub keeps
+            // them as `reported` on each block location too.
+            city: selectedLocation.city,
+            region: selectedLocation.region,
+            country: selectedLocation.country,
+            countryCode: selectedLocation.countryCode,
+          }
         : undefined;
 
       // Prefer a media item's own coordinate: an already-extracted `location`,

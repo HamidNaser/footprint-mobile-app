@@ -371,14 +371,17 @@ function fullyPopulatedLocalEntry() {
     mood: 'happy',
     weather: 'rain',
     tags: ['holiday'],
-    location: { lat: 51.5, lng: -0.12, name: 'London' },
+    location: {
+      lat: 51.5, lng: -0.12, name: 'London',
+      city: 'London', region: 'England', country: 'United Kingdom', countryCode: 'GB',
+    },
     locationSharing: 'private',
     content_blocks: [
       {
         type: 'photos',
         content: 'what we did',
         duration: 12,
-        location: { lat: 51.5, lng: -0.12, name: 'London' },
+        location: { lat: 51.5, lng: -0.12, name: 'London', city: 'London', countryCode: 'GB' },
         media: [
           {
             id: 'media-1',
@@ -578,6 +581,26 @@ describe('every field this app sends exists in the record', () => {
     expect(fieldsOf('CreateSyncEntry').has('datePrecision')).toBe(true);
     expect(fieldsOf('UpdateSyncEntry').has('locationSharing')).toBe(true);
     expect(fieldsOf('UpdateSyncEntry').has('datePrecision')).toBe(true);
+  });
+
+  it('sends the reported region on the entry and on a block, as the contract names it (030)', async () => {
+    ApiClient.post.mockResolvedValue({
+      created: [], updated: [], deleted: [], conflicts: [], serverTimestamp: 'x',
+    });
+
+    await JournalApi.batchSync({ creates: [fullyPopulatedLocalEntry()], updates: [], deletes: [] });
+
+    const [, posted] = ApiClient.post.mock.calls[0];
+    const reportedFields = [...fieldsOf('ReportedRegionRequest').keys()].sort();
+
+    expect(fieldsOf('LocationRequest').get('reported').shape).toBe('object:ReportedRegionRequest');
+    expect(posted.creates[0].location.reported).toEqual({
+      city: 'London', region: 'England', country: 'United Kingdom', countryCode: 'GB',
+    });
+    expect(Object.keys(posted.creates[0].location.reported).sort()).toEqual(reportedFields);
+    expect(posted.creates[0].contentBlocks[0].location.reported).toEqual({
+      city: 'London', countryCode: 'GB',
+    });
   });
 
   it('sends capturedAt on media items and on text blocks (M8, FR-027)', async () => {

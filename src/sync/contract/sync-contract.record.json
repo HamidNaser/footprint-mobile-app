@@ -22,10 +22,10 @@
     "sourceRepository": "footprint-backend",
     "sourcePath": "Footprint.Hub/src/Footprint.Hub.Contracts/Api/Journals/sync-contract.record.json",
     "generatedBy": "Footprint.Hub.UnitTests/SyncContract/SyncContractRecordTests.cs",
-    "takenFromBackendBranch": "013-mobile-capture-map",
-    "takenOn": "2026-11-08",
+    "takenFromBackendBranch": "030-place-geography",
+    "takenOn": "2026-12-02",
     "isCopy": true,
-    "takenFromBackendCommit": "2f78933dc670bbc8a153407e0a26c737f0fdfdc9"
+    "takenFromBackendCommit": "862d70535c7fe80ea08d9059af837cad3e3a1d47"
   },
   "serializerOptions": {
     "propertyNamingPolicy": "camelCase",
@@ -510,6 +510,12 @@
           "shape": "string",
           "required": false,
           "omittedWhenNull": true
+        },
+        {
+          "name": "reported",
+          "shape": "object:ReportedRegionRequest",
+          "required": false,
+          "omittedWhenNull": true
         }
       ]
     },
@@ -662,6 +668,35 @@
           "shape": "integer",
           "required": false,
           "omittedWhenNull": false
+        }
+      ]
+    },
+    "ReportedRegionRequest": {
+      "clrType": "Footprint.Hub.Contracts.Api.Journals.ReportedRegionRequest",
+      "properties": [
+        {
+          "name": "city",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "country",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "countryCode",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "region",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
         }
       ]
     },
