@@ -3,6 +3,8 @@ import {
   summaryMemberId,
   personRouteParams,
   householdRouteParams,
+  isOwnLoneCard,
+  ownJournalRouteParams,
 } from '../familyTapRouting';
 
 /**
@@ -135,5 +137,50 @@ describe('householdRouteParams', () => {
     expect(params.persons).toEqual([
       { id: 'node_9', name: 'Grandpa', avatar: 'a9', userId: null },
     ]);
+  });
+});
+
+describe('isOwnLoneCard (027 C4)', () => {
+  it('is true for the owner with no spouse and no children', () => {
+    expect(isOwnLoneCard({ id: 'o', isMe: true, spouse: null, children: [] })).toBe(true);
+  });
+
+  it('is true when children is missing altogether', () => {
+    expect(isOwnLoneCard({ id: 'o', isMe: true, spouse: null })).toBe(true);
+  });
+
+  it('is false for the owner with a spouse', () => {
+    expect(isOwnLoneCard({ id: 'o', isMe: true, spouse: { id: 's' }, children: [] })).toBe(false);
+  });
+
+  it('is false for the owner with a child', () => {
+    expect(isOwnLoneCard({ id: 'o', isMe: true, spouse: null, children: [{ id: 'c' }] })).toBe(false);
+  });
+
+  it("is false for any card that is not the owner's", () => {
+    expect(isOwnLoneCard({ id: 'f', spouse: null, children: [] })).toBe(false);
+    expect(isOwnLoneCard({ id: 'f', isMe: false, spouse: null, children: [] })).toBe(false);
+  });
+
+  it('is false for nothing', () => {
+    expect(isOwnLoneCard(undefined)).toBe(false);
+  });
+});
+
+describe('ownJournalRouteParams (027 C4)', () => {
+  const head = { id: 'node_o', name: 'Sami Haddad', avatar: 'uri-sami', isMe: true };
+
+  it("uses the head's linkedUserId as the userId when set", () => {
+    expect(ownJournalRouteParams({ ...head, linkedUserId: 'u-linked' }, 'u-owner')).toEqual({
+      person: { id: 'node_o', name: 'Sami Haddad', avatar: 'uri-sami' },
+      isGroup: false,
+      userId: 'u-linked',
+    });
+  });
+
+  it('falls back to the account id when linkedUserId is null, never null', () => {
+    const params = ownJournalRouteParams({ ...head, linkedUserId: null }, 'u-owner');
+    expect(params.userId).toBe('u-owner');
+    expect(params.isGroup).toBe(false);
   });
 });
