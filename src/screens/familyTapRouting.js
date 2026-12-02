@@ -99,4 +99,34 @@ export function householdRouteParams(head, members) {
   };
 }
 
+/**
+ * 027 (FR-015): true when the tapped card is the owner's own and there is no spouse and no
+ * child -- a lone card whose "household" is only the owner.
+ *
+ * For the Me tab ONLY (its `handleChainCardPress`). The List tab shares `handleFamilyPress`,
+ * which must not change (FR-021), so a lone owner's List row still opens FamilySummary.
+ *
+ * @param {object} head
+ * @returns {boolean}
+ */
+export function isOwnLoneCard(head) {
+  return Boolean(head?.isMe) && !head.spouse && !(head.children?.length > 0);
+}
+
+/**
+ * 027 (FR-015): one-person route params for the owner's own journal, for the Me tab only
+ * (see `isOwnLoneCard`). `userId` is the card's `linkedUserId`, else the signed-in account id.
+ *
+ * @param {object} head - the owner's lone card
+ * @param {string} accountId - the signed-in account id
+ * @returns {{person: {id: string, name: string, avatar: *}, isGroup: false, userId: (string|undefined)}}
+ */
+export function ownJournalRouteParams(head, accountId) {
+  return {
+    person: { id: head.linkedUserId || head.id, name: head.name, avatar: head.avatar },
+    isGroup: false,
+    userId: head.linkedUserId ?? accountId,
+  };
+}
+
 export default routeForHeadTap;
