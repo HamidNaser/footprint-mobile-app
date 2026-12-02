@@ -16,7 +16,6 @@ import {
   ScrollView,
   TouchableOpacity,
   Image,
-  Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -33,8 +32,6 @@ import { useFamilyTree } from '../hooks/useFamilyTree';
 import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // Theme colors
 const PRIMARY_COLOR = '#4361ee';
