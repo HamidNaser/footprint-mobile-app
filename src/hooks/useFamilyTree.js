@@ -13,7 +13,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../context/AuthContext';
 import { getFamilyTree } from '../services/FamilyService';
 
-const CACHE_KEY = '@footprint/family_tree';
+// v2 (027, research R2): the cache holds the built branch, and an old-shaped one must never be drawn.
+const CACHE_KEY = '@footprint/family_tree_v2';
 
 export function useFamilyTree() {
   const { accessToken } = useAuth();
