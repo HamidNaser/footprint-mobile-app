@@ -181,12 +181,14 @@ const FamilyHeadGroup = memo(({ head, isLast, onFamilyPress, onMemberPress, rend
         onFamilyPress={onFamilyPress}
         renderStar={renderStar}
       />
-      <FamilyBranchMembers
-        spouse={head.spouse}
-        children={head.children}
-        onMemberPress={onMemberPress}
-        renderStar={renderStar}
-      />
+      {(head.spouse || head.children?.length > 0) && (
+        <FamilyBranchMembers
+          spouse={head.spouse}
+          children={head.children}
+          onMemberPress={onMemberPress}
+          renderStar={renderStar}
+        />
+      )}
     </View>
   );
 });
