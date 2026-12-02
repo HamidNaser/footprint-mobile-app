@@ -97,7 +97,7 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar }) => {
  * Family Head Card - Left side card showing head of family unit
  * Tapping this opens the WHOLE FAMILY's journal (group mode)
  */
-const FamilyHeadCard = memo(({ head, isLast, onFamilyPress, renderStar }) => {
+const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
   const firstName = head.name.split(' ')[0];
   const lastName = head.name.split(' ').slice(1).join(' ');
 
@@ -122,8 +122,8 @@ const FamilyHeadCard = memo(({ head, isLast, onFamilyPress, renderStar }) => {
         <Text style={styles.headBirthYear}>Born {head.birthYear}</Text>
       </TouchableOpacity>
 
-      {/* Vertical connector to next head (dashed line) */}
-      {!isLast && <View style={styles.verticalConnector} />}
+      {/* Vertical connector to the next card up, only where a real parent link exists */}
+      {head.linksDown && <View testID="branch-connector" style={styles.verticalConnector} />}
     </View>
   );
 });
@@ -172,12 +172,11 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar 
  * - Tap head card = view family journal (group)
  * - Tap spouse/children = view individual journal
  */
-const FamilyHeadGroup = memo(({ head, isLast, onFamilyPress, onMemberPress, renderStar }) => {
+const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar }) => {
   return (
     <View style={styles.headGroup}>
       <FamilyHeadCard
         head={head}
-        isLast={isLast}
         onFamilyPress={onFamilyPress}
         renderStar={renderStar}
       />
@@ -202,11 +201,10 @@ const BranchView = memo(({ data, onFamilyPress, onMemberPress, renderStar }) => 
   return (
     <ScrollView style={styles.branchScrollView} showsVerticalScrollIndicator={false}>
       <View style={styles.branchTree}>
-        {branches.map((head, index) => (
+        {branches.map((head) => (
           <FamilyHeadGroup
             key={head.id}
             head={head}
-            isLast={index === branches.length - 1}
             onFamilyPress={onFamilyPress}
             onMemberPress={onMemberPress}
             renderStar={renderStar}
