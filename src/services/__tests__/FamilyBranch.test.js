@@ -109,6 +109,8 @@ describe('toBranchData: the walk up the line (FR-002 to FR-005)', () => {
     const ids = idsOf(members);
     expect(ids).toEqual(['me', 'a', 'b']);
     expect(new Set(ids).size).toBe(ids.length);
+    // The last card has a recorded parent (a) but no next card, so nothing links down from it.
+    expect(toBranchData(adapted(members)).branches.map((b) => b.linksDown)).toEqual([true, true, false]);
   });
 
   it('finishes when the owner is their own parent', () => {
@@ -131,5 +133,66 @@ describe('toBranchData: the walk up the line (FR-002 to FR-005)', () => {
 
   it('gives Hamid, Mahmoud, Abdelrahman for the handover family', () => {
     expect(idsOf(handoverFamily())).toEqual(['hamid', 'mahmoud', 'abdelrahman']);
+  });
+});
+
+const repeated = (ids) => ids.filter((id, i) => ids.indexOf(id) !== i);
+
+describe('toBranchData: the boxes list nobody twice (FR-006, SC-002)', () => {
+  it('lists the mother, then the brother and the sister, but not the owner, in the father box', () => {
+    const { branches } = toBranchData(adapted(exampleFamily()));
+    const father = branches.find((b) => b.id === 'father');
+    expect(father.spouse.id).toBe('mother');
+    expect(father.children.map((c) => c.id)).toEqual(['brother', 'sister']);
+  });
+
+  it('gives a wife whose only child is the next card down a spouse and no children', () => {
+    const members = [
+      person('me', 'Sami Haddad', { isOwner: true, parentIds: ['dad', 'mum'] }),
+      person('dad', 'Karim Haddad', { gender: 'male', spouseId: 'mum' }),
+      person('mum', 'Lina Haddad', { gender: 'female', spouseId: 'dad' }),
+    ];
+    const dad = toBranchData(adapted(members)).branches[1];
+    expect(dad.spouse).toMatchObject({ id: 'mum' });
+    expect(dad.children).toEqual([]);
+  });
+
+  it('gives the grandfather no spouse and no children', () => {
+    const grandfather = toBranchData(adapted(exampleFamily())).branches[2];
+    expect(grandfather.spouse).toBeNull();
+    expect(grandfather.children).toEqual([]);
+  });
+
+  it('lists every person at most once for the example family and the married brother', () => {
+    for (const fam of [exampleFamily(), marriedBrotherFamily()]) {
+      const shown = everyone(toBranchData(adapted(fam)).branches);
+      expect(repeated(shown)).toEqual([]);
+    }
+  });
+
+  it('lists a child recorded under two generations once, in the lower box', () => {
+    const members = [
+      ...exampleFamily(),
+      person('cousin', 'Zed Haddad', { gender: 'male', parentIds: ['father', 'grandfather'] }),
+    ];
+    const { branches } = toBranchData(adapted(members));
+    expect(repeated(everyone(branches))).toEqual([]);
+    expect(branches.find((b) => b.id === 'father').children.map((c) => c.id)).toContain('cousin');
+    expect(branches.find((b) => b.id === 'grandfather').children).toEqual([]);
+  });
+
+  it('finds a spouse recorded only on the spouse side', () => {
+    const members = [
+      person('me', 'Sami Haddad', { isOwner: true, spouseId: null }),
+      person('wife', 'Nour Haddad', { gender: 'female', spouseId: 'me' }),
+    ];
+    expect(toBranchData(adapted(members)).branches[0].spouse).toMatchObject({ id: 'wife' });
+  });
+
+  it('gives the spouse a gender and no role', () => {
+    const { branches } = toBranchData(adapted(exampleFamily()));
+    const spouse = branches.find((b) => b.id === 'father').spouse;
+    expect(spouse.gender).toBe('female');
+    expect(spouse).not.toHaveProperty('role');
   });
 });
