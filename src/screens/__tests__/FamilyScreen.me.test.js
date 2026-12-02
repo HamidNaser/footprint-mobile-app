@@ -38,7 +38,7 @@ import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
 import { toBranchData } from '../../services/FamilyService';
-import { exampleFamily, adapted } from '../../services/testFixtures/familyFixtures';
+import { exampleFamily, marriedBrotherFamily, adapted } from '../../services/testFixtures/familyFixtures';
 import { StyleSheet } from 'react-native';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -122,5 +122,37 @@ describe('Me tab: owner card first, no empty box (FR-001, FR-008)', () => {
     const tree = await mount({ branchData: { branches: [branchData().branches[0]] } });
     expect(saysSomething(tree, 'Children', true)).toBe(false);
     expect(boxLines(tree).length).toBe(0);
+  });
+});
+
+describe('Me tab: order and connectors (FR-004, SC-001)', () => {
+  const connectors = (tree) => byLabelOrId(tree, 'branch-connector');
+  const byLabelOrId = (tree, id) =>
+    tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id);
+
+  it('shows owner, father, grandfather in that order for the example family', async () => {
+    const tree = await mount({ branchData: toBranchData(adapted(exampleFamily())) });
+    const order = allText(tree).filter((t) => ['Sami', 'Karim', 'Yusuf'].includes(t));
+    expect(order).toEqual(['Sami', 'Karim', 'Yusuf']);
+  });
+
+  it('draws two connectors for the example family, none under the grandfather', async () => {
+    const tree = await mount({ branchData: toBranchData(adapted(exampleFamily())) });
+    expect(connectors(tree).length).toBe(2);
+  });
+
+  it('draws the same two connectors with a married brother in the family', async () => {
+    const tree = await mount({ branchData: toBranchData(adapted(marriedBrotherFamily())) });
+    expect(connectors(tree).length).toBe(2);
+  });
+
+  it('draws no connector under a middle card whose linksDown is false', async () => {
+    const card = (id, name, linksDown) => ({
+      id, name, birthYear: null, avatar: null, linkedUserId: null, spouse: null, children: [], linksDown,
+    });
+    const tree = await mount({
+      branchData: { branches: [card('a', 'Aa Bb', true), card('b', 'Cc Dd', false), card('c', 'Ee Ff', false)] },
+    });
+    expect(connectors(tree).length).toBe(1);
   });
 });
