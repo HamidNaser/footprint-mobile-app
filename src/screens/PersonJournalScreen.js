@@ -680,9 +680,18 @@ export default function PersonJournalScreen({ route, navigation }) {
    * `displayName` already carries this screen's one fallback and the header says those very
    * words, so there is no second answer to keep in step with it.
    */
+  // 027 FR-016: a one-person book whose route carries `userId: null` is a relative who never
+  // joined FootPrint -- there is no journal to show, which is not the same as "shared nothing".
+  // This reads from every Family tab (Me, List, Members), per the owner, 2026-11-28 (spec FR-016).
+  // Group books, and routes with no `userId` key at all, keep today's wording.
+  const hasNoAccount = !isGroup && Boolean(params) &&
+    Object.prototype.hasOwnProperty.call(params, 'userId') && params.userId == null;
+  const firstWord = String(displayName).trim().split(/\s+/)[0];
   const wholeBookMessage = isGroup
     ? 'Nobody here has shared any memories with you yet'
-    : `${displayName} hasn't shared any memories with you yet`;
+    : hasNoAccount
+      ? `${firstWord} isn't on Footprint yet — no journal to show.`
+      : `${displayName} hasn't shared any memories with you yet`;
 
   /**
    * The one line the open calendar carries about the choice, on a group book (review fix round
