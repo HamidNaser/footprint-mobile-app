@@ -395,15 +395,24 @@ class JournalApiClass {
   }
 
   /**
-   * Put each block location's city / region / country / countryCode under `reported`, the
+   * Put each block (and media item) location's city / region / country / countryCode under `reported`, the
    * shape the Hub binds (030 contract section 2). Blocks without any of them are untouched.
    */
   _withReportedLocations(blocks) {
     if (!Array.isArray(blocks)) return blocks;
+    const reshape = (location) => {
+      if (!location) return location;
+      const { city, region, country, countryCode, ...rest } = location;
+      return { ...rest, ...reportedFrom(location) };
+    };
     return blocks.map((block) => {
-      if (!block?.location) return block;
-      const { city, region, country, countryCode, ...rest } = block.location;
-      return { ...block, location: { ...rest, ...reportedFrom(block.location) } };
+      if (!block) return block;
+      const out = block.location ? { ...block, location: reshape(block.location) } : block;
+      if (!Array.isArray(out.media)) return out;
+      return {
+        ...out,
+        media: out.media.map((item) => (item?.location ? { ...item, location: reshape(item.location) } : item)),
+      };
     });
   }
 

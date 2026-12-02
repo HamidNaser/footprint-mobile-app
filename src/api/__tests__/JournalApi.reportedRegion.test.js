@@ -74,4 +74,29 @@ describe('_formatEntryForApi reported region', () => {
     expect(out.contentBlocks[1].location).toEqual({ lat: 1, lng: 2, name: 'x' });
     expect('location' in out.contentBlocks[2]).toBe(false);
   });
+
+  it('carries media-item locations the same way (FR-013)', () => {
+    const out = JournalApi._formatEntryForApi({
+      ...base,
+      location: { lat: 1, lng: 2, name: 'x' },
+      contentBlocks: [
+        {
+          type: 'photo',
+          location: { lat: 1, lng: 2, name: 'x' },
+          media: [
+            { uri: 'a', location: { lat: 1, lng: 2, name: 'x', city: 'Paris', region: 'IDF', country: 'France', countryCode: 'FR' } },
+            { uri: 'b', location: { lat: 3, lng: 4 } },
+            { uri: 'c' },
+          ],
+        },
+      ],
+    });
+    const media = out.contentBlocks[0].media;
+    expect(media[0].location).toEqual({
+      lat: 1, lng: 2, name: 'x',
+      reported: { city: 'Paris', region: 'IDF', country: 'France', countryCode: 'FR' },
+    });
+    expect(media[1].location).toEqual({ lat: 3, lng: 4 });
+    expect('location' in media[2]).toBe(false);
+  });
 });
