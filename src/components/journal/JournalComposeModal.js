@@ -31,6 +31,7 @@ import { CameraCapture } from '../media/CameraCapture';
 import { MediaPicker, pickMedia, MediaPickerType } from '../media/MediaPicker';
 import { VideoThumbnail } from '../media/VideoThumbnail';
 import { LocationPicker, LocationDisplay } from '../map/LocationPicker';
+import { geographyFromAddress } from '../../utils/locationGeography';
 import LocationService from '../../services/LocationService';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { withLocation } from '../../services/CaptureLocation';
@@ -272,16 +273,18 @@ export const JournalComposeModal = ({
         if (cancelled || !fix) return;
 
         let name;
+        let geography = {};
         try {
           const addr = await LocationService.reverseGeocode(fix.latitude, fix.longitude);
           name = addr?.formattedAddress;
+          geography = geographyFromAddress(addr);
         } catch {
           // Name is best-effort; a coordinate alone still drops a pin.
         }
         if (cancelled) return;
 
         // Never override a location the user has already picked manually.
-        setSelectedLocation(prev => prev || { lat: fix.latitude, lng: fix.longitude, name });
+        setSelectedLocation(prev => prev || { lat: fix.latitude, lng: fix.longitude, name, ...geography });
       } catch (error) {
         console.log('[JournalCompose] Auto location capture skipped:', error?.message);
       }
