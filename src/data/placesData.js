@@ -626,7 +626,6 @@ export const PLACE_FILTERS = [
   { id: 'everyone', label: 'Everyone', icon: 'globe-outline' },
   { id: 'family', label: 'Family', icon: 'heart-outline' },
   { id: 'friends', label: 'Friends', icon: 'people-outline' },
-  { id: 'following', label: 'Following', icon: 'checkmark-circle-outline' },
 ];
 
 // ============================================

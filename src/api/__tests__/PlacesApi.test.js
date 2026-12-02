@@ -138,12 +138,103 @@ describe('getPlaces', () => {
     expect(place.iWasHere).toBe(false);
   });
 
-  it('filters by name and subtitle client-side', async () => {
-    ApiClient.get.mockResolvedValue(listFixture());
+  it('keeps the geography the server sends', async () => {
+    const geography = { countryCode: 'FR', country: 'France', region: 'Ile-de-France', city: 'Paris' };
+    ApiClient.get.mockResolvedValue(listFixture({ geography }));
+    const [place] = await getPlaces();
+    expect(place.geography).toEqual(geography);
+  });
 
-    expect(await getPlaces({ search: 'par' })).toHaveLength(1);
-    expect(await getPlaces({ search: 'fran' })).toHaveLength(1);
-    expect(await getPlaces({ search: 'tokyo' })).toHaveLength(0);
+  it('fills missing geography fields with null', async () => {
+    ApiClient.get.mockResolvedValue(listFixture({ geography: { country: 'France' } }));
+    const [place] = await getPlaces();
+    expect(place.geography).toEqual({
+      countryCode: null,
+      country: 'France',
+      region: null,
+      city: null,
+    });
+  });
+
+  it('keeps a null geography null', async () => {
+    ApiClient.get.mockResolvedValue(listFixture({ geography: null }));
+    const [place] = await getPlaces();
+    expect(place.geography).toBeNull();
+  });
+
+  it('treats an absent geography as null', async () => {
+    ApiClient.get.mockResolvedValue(listFixture());
+    const [place] = await getPlaces();
+    expect(place.geography).toBeNull();
+  });
+
+  it('keeps each year\'s people, defaulting missing fields', async () => {
+    ApiClient.get.mockResolvedValue(
+      listFixture({
+        years: [
+          {
+            year: 2023,
+            people: [
+              { userId: 'u1', avatar: 'a1', relations: ['self'], memoryCount: 5 },
+              { userId: 'member:9', relations: ['family'] },
+            ],
+          },
+          { year: 2020 },
+        ],
+      })
+    );
+    const [place] = await getPlaces();
+    expect(place.years[0].people).toEqual([
+      { userId: 'u1', avatar: 'a1', relations: ['self'], memoryCount: 5 },
+      { userId: 'member:9', avatar: null, relations: ['family'], memoryCount: 0 },
+    ]);
+    expect(place.years[1].people).toEqual([]);
+  });
+
+  it('has no category', async () => {
+    ApiClient.get.mockResolvedValue(listFixture());
+    const [place] = await getPlaces();
+    expect(place).not.toHaveProperty('category');
+  });
+
+  it('derives avatars from people, skipping null and ignoring the server avatars', async () => {
+    ApiClient.get.mockResolvedValue(
+      listFixture({
+        years: [
+          {
+            year: 2023,
+            avatars: ['https://cdn/old.jpg'],
+            people: [
+              { userId: 'a', avatar: 'a1', relations: ['self'], memoryCount: 1 },
+              { userId: 'b', relations: ['family'], memoryCount: 1 },
+              { userId: 'c', avatar: 'c1', relations: ['friend'], memoryCount: 1 },
+            ],
+          },
+        ],
+      })
+    );
+    const [place] = await getPlaces();
+    expect(place.years[0].avatars).toEqual(['a1', 'c1']);
+  });
+
+  it('derives memoryCount as the sum of people counts', async () => {
+    ApiClient.get.mockResolvedValue(
+      listFixture({
+        years: [
+          {
+            year: 2023,
+            people: [
+              { userId: 'a', relations: ['self'], memoryCount: 5 },
+              { userId: 'b', relations: ['family'], memoryCount: 5 },
+              { userId: 'c', relations: ['friend'], memoryCount: 4 },
+            ],
+          },
+        ],
+      })
+    );
+    const [place] = await getPlaces();
+    expect(place.years[0].memoryCount).toBe(14);
+    expect(place.years[0].hasUntoldStory).toBe(false);
   });
 
   it('leaves the image null when nobody has photographed the place', async () => {
@@ -157,6 +248,59 @@ describe('getPlaces', () => {
     const [place] = await getPlaces();
 
     expect(place.image).toBeNull();
+  });
+
+  describe('failure classification (FR-019 / FR-020)', () => {
+    // ApiClient is mocked wholesale, so build an ApiError-shaped error by hand.
+    class FakeApiError extends Error {
+      constructor(message, status, code, data = null) {
+        super(message);
+        this.name = 'ApiError';
+        this.status = status;
+        this.code = code;
+        this.data = data;
+      }
+    }
+
+    it('marks a 503 connections_unavailable with CONNECTIONS_UNAVAILABLE, keeping status and data', async () => {
+      const data = { reason: 'connections_unavailable' };
+      ApiClient.get.mockRejectedValue(new FakeApiError('Service Unavailable', 503, 'HTTP_503', data));
+
+      const err = await getPlaces().catch((e) => e);
+
+      expect(err).toBeInstanceOf(FakeApiError);
+      expect(err.code).toBe('CONNECTIONS_UNAVAILABLE');
+      expect(err.status).toBe(503);
+      expect(err.data).toEqual(data);
+    });
+
+    it('leaves a 503 with another reason unchanged', async () => {
+      const original = new FakeApiError('Service Unavailable', 503, 'HTTP_503', { reason: 'other' });
+      ApiClient.get.mockRejectedValue(original);
+
+      const err = await getPlaces().catch((e) => e);
+
+      expect(err).toBe(original);
+      expect(err.code).toBe('HTTP_503');
+    });
+
+    it('leaves a 503 with no body unchanged', async () => {
+      const original = new FakeApiError('Service Unavailable', 503, 'HTTP_503', null);
+      ApiClient.get.mockRejectedValue(original);
+      const err = await getPlaces().catch((e) => e);
+      expect(err).toBe(original);
+      expect(err.code).toBe('HTTP_503');
+    });
+
+    it('leaves a network error unchanged', async () => {
+      const original = new TypeError('Network request failed');
+      ApiClient.get.mockRejectedValue(original);
+
+      const err = await getPlaces().catch((e) => e);
+
+      expect(err).toBe(original);
+      expect(err.code).toBeUndefined();
+    });
   });
 
   it('still uses the photograph when there is one', async () => {
