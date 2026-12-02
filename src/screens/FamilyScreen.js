@@ -32,6 +32,7 @@ import {
 import { useFamilyTree } from '../hooks/useFamilyTree';
 import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
+import { shortName } from '../utils/shortName';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -80,11 +81,16 @@ const ViewToggle = memo(({ activeView, onViewChange }) => {
  * Family Member Row - Used in spouse/children list
  */
 const FamilyMemberRow = memo(({ member, role, onPress, renderStar }) => {
+  const { first, rest } = shortName(member.name);
   return (
-    <TouchableOpacity style={styles.memberRow} onPress={() => onPress?.(member)}>
+    <TouchableOpacity
+      style={styles.memberRow}
+      onPress={() => onPress?.(member)}
+      accessibilityLabel={member.name}
+    >
       <Avatar src={member.avatar} name={member.name} size={36} style={styles.memberAvatar} />
       <View style={styles.memberNameColumn}>
-        <Text style={styles.memberName} numberOfLines={1}>{member.name}</Text>
+        <Text style={styles.memberName} numberOfLines={1}>{[first, rest].filter(Boolean).join(' ')}</Text>
         {role ? <Text style={styles.roleLabel}>({role})</Text> : null}
       </View>
       {renderStar?.(member)}
@@ -100,8 +106,7 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar }) => {
  * Tapping this opens the WHOLE FAMILY's journal (group mode)
  */
 const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
-  const firstName = head.name.split(' ')[0];
-  const lastName = head.name.split(' ').slice(1).join(' ');
+  const { first: firstName, rest: lastName } = shortName(head.name);
 
   return (
     <View style={styles.headCardWrapper}>
@@ -109,6 +114,7 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
       <TouchableOpacity
         style={[styles.headCard, head.isMe && styles.headCardMe]}
         onPress={() => onFamilyPress?.(head)}
+        accessibilityLabel={head.name}
       >
         {/* Badge */}
         <View style={styles.headBadge}>
@@ -120,7 +126,7 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
 
         <Avatar src={head.avatar} name={head.name} size={50} style={styles.headAvatar} />
         <Text style={styles.headFirstName}>{firstName}</Text>
-        <Text style={styles.headLastName}>{lastName}</Text>
+        {lastName ? <Text style={styles.headLastName}>{lastName}</Text> : null}
         {head.birthYear ? <Text style={styles.headBirthYear}>Born {head.birthYear}</Text> : null}
       </TouchableOpacity>
 

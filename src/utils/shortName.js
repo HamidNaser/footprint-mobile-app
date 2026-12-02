@@ -6,7 +6,7 @@
  *   "Reem"                       -> { first: 'Reem',    rest: '' }
  *   "Mahmoud Naser"              -> { first: 'Mahmoud', rest: 'Naser' }
  *   "Adila Zuhdi Murar"          -> { first: 'Adila',   rest: 'Z. Murar' }
- *   "Mahmoud Abdelrahman N. Awad" -> { first: 'Mahmoud', rest: 'A. Awad' }
+ *   "Mahmoud Abdelrahman Naser Awad" -> { first: 'Mahmoud', rest: 'A. Awad' }
  */
 export function shortName(name) {
   const parts = String(name ?? '').split(/\s+/).filter(Boolean);
