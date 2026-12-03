@@ -69,18 +69,16 @@ describe('buildPlacesTree: prototype', () => {
     const totals = Object.fromEntries(t.children.map((c) => [c.name, c.count]));
     expect(totals).toEqual(fx.expectedCountryTotals[b]);
     const expectedOrder = Object.entries(fx.expectedCountryTotals[b])
-      .filter(([n]) => n !== 'Other Locations')
+      .filter(([n]) => n !== 'No location')
       .sort((a, c) => c[1] - a[1] || a[0].localeCompare(c[0]))
       .map(([n]) => n);
-    expect(t.children.map((c) => c.name)).toEqual([...expectedOrder, 'Other Locations']);
+    expect(t.children.map((c) => c.name)).toEqual([...expectedOrder, 'No location']);
   });
   it('has four top headings, level 0, with keys', () => {
     const t = tree(fx.prototypePlaces);
-    expect(t.children.map((c) => c.name)).toEqual(['United States', 'Italy', 'Jordan', 'Other Locations']);
-    expect(t.children.map((c) => c.key)).toEqual(['c:US', 'c:IT', 'c:JO', 'other']);
+    expect(t.children.map((c) => c.name)).toEqual(['United States', 'Italy', 'Jordan', 'No location']);
+    expect(t.children.map((c) => c.key)).toEqual(['c:US', 'c:IT', 'c:JO', 'none']);
     expect(t.children.every((c) => c.kind === 'group' && c.level === 0)).toBe(true);
-    expect(t.children[3].isOther).toBe(true);
-    expect(t.children[0].isOther).toBe(false);
   });
   it('Colosseum 2019 is 14 / 10 / 9 and year rows are 14 and 7', () => {
     BUTTONS.forEach((b) => {
@@ -107,13 +105,13 @@ describe('buildPlacesTree: prototype', () => {
     expect(jordan.children).toHaveLength(1);
     expect(jordan.children[0]).toMatchObject({ kind: 'group', name: 'Amman', key: 'c:JO/t:Amman', level: 1 });
   });
-  it('puts Lake cabin under Other Locations, last, listed under every button', () => {
+  it('puts Lake cabin (no country, no status) under No location, last, listed under every button', () => {
     BUTTONS.forEach((b) => {
       const t = tree(fx.prototypePlaces, b);
       const other = t.children[t.children.length - 1];
-      expect(other.key).toBe('other');
+      expect(other.key).toBe('none');
       expect(other.children[0].place.name).toBe('Lake cabin');
-      expect(other.children[0].count).toBe(fx.expectedCountryTotals[b]['Other Locations']);
+      expect(other.children[0].count).toBe(fx.expectedCountryTotals[b]['No location']);
     });
   });
   it('keeps the same set of places across buttons (FR-013)', () => {
@@ -145,14 +143,15 @@ describe('buildPlacesTree: prototype', () => {
     const reg = find(t.children, 'Reg');
     expect(reg.children.map((c) => (c.kind === 'place' ? c.place.name : c.name))).toEqual(['Big', 'Nocity', 'Small']);
   });
-  it('keeps Other Locations last even when it has the largest count', () => {
+  it('keeps the two tail headings last even when they have the largest counts', () => {
     const t = tree([
       ...fx.prototypePlaces,
-      placeWith('p-big-other', 'Big other', null, 100),
+      placeWith('p-big-none', 'Big none', null, 100),
+      { ...placeWith('p-big-pending', 'Big pending', null, 200), status: 'pending' },
     ]);
     const names = t.children.map((c) => c.name);
-    expect(names[names.length - 1]).toBe('Other Locations');
-    expect(t.children[names.length - 1].count).toBeGreaterThan(t.children[0].count);
+    expect(names.slice(-2)).toEqual(['Still being placed', 'No location']);
+    expect(t.children[0].count).toBeLessThan(t.children[names.length - 1].count);
   });
   it('search "col" keeps only Colosseum, Rome = 21', () => {
     const t = tree(fx.prototypePlaces, 'everyone', '  COL ');
@@ -223,13 +222,65 @@ describe('buildPlacesTree: edge cases', () => {
   });
 });
 
+describe('buildPlacesTree: still being placed and no location', () => {
+  const mk = (id, status, geography = null, n = 1) => ({
+    ...fx.prototypePlaces[0],
+    id,
+    name: id,
+    status,
+    geography,
+    years: [{ year: 2000, people: [{ userId: 'u', avatar: 'u.jpg', relations: ['self'], memoryCount: n }] }],
+  });
+  const italy = { countryCode: 'IT', country: 'Italy', region: null, city: null };
+  const heads = (t) => t.children.map((c) => [c.key, c.name]);
+
+  it('lists pending under "Still being placed" and none under "No location", after the countries', () => {
+    const t = tree([mk('a', 'named', italy), mk('b', 'none'), mk('c', 'pending')]);
+    expect(heads(t)).toEqual([['c:IT', 'Italy'], ['pending', 'Still being placed'], ['none', 'No location']]);
+    expect(placeIds([find(t.children, 'Still being placed')])).toEqual(['c']);
+    expect(placeIds([find(t.children, 'No location')])).toEqual(['b']);
+    expect(t.children.every((c) => c.level === 0)).toBe(true);
+  });
+  it('shows a heading only when it holds a place', () => {
+    expect(heads(tree([mk('a', 'named', italy)]))).toEqual([['c:IT', 'Italy']]);
+    expect(heads(tree([mk('c', 'pending')]))).toEqual([['pending', 'Still being placed']]);
+    expect(heads(tree([mk('b', 'none')]))).toEqual([['none', 'No location']]);
+  });
+  it('treats a place with no country and no status (older Hub) as No location', () => {
+    expect(heads(tree([mk('a', null), mk('b', undefined)]))).toEqual([['none', 'No location']]);
+  });
+  it('lets the country win when a pending or none place has one', () => {
+    const t = tree([mk('a', 'pending', italy), mk('b', 'none', italy)]);
+    expect(heads(t)).toEqual([['c:IT', 'Italy']]);
+    expect(placeIds(t.children)).toEqual(['a', 'b']);
+  });
+  it('keeps each place card and years panel, and the filter never moves a place between headings', () => {
+    const p = mk('c', 'pending');
+    p.years = [{ year: 2001, people: [
+      { userId: 'me', avatar: 'me.jpg', relations: ['self'], memoryCount: 2 },
+      { userId: 'f', avatar: 'f.jpg', relations: ['family'], memoryCount: 3 },
+    ] }];
+    BUTTONS.forEach((b) => {
+      const t = tree([p, mk('b', 'none')], b);
+      expect(heads(t).map((h) => h[0])).toEqual(['pending', 'none']);
+      expect(t.children[0].children[0].years[0]).toMatchObject({ year: 2001 });
+    });
+    expect(tree([p], 'everyone').children[0].children[0].years[0]).toMatchObject({ count: 5, faces: ['me.jpg', 'f.jpg'] });
+    expect(tree([p], 'family').children[0].children[0].years[0].count).toBe(5);
+    expect(tree([p], 'friends').children[0].children[0].years[0].count).toBe(2);
+  });
+  it('never produces "Other Locations"', () => {
+    expect(JSON.stringify(tree(fx.prototypePlaces))).not.toContain('Other Locations');
+  });
+});
+
 describe('visibleRows', () => {
   const t = () => tree(fx.prototypePlaces);
   const keyDepth = (rows) => rows.map((r) => [r.key, r.depth]);
 
   it('shows only the four top headings when nothing is open', () => {
     expect(keyDepth(visibleRows(t(), new Set()))).toEqual([
-      ['c:US', 0], ['c:IT', 0], ['c:JO', 0], ['other', 0],
+      ['c:US', 0], ['c:IT', 0], ['c:JO', 0], ['none', 0],
     ]);
   });
   it('opens down a path, leaving siblings closed, with depths', () => {
@@ -243,7 +294,7 @@ describe('visibleRows', () => {
       ['p:p-trastevere', 3],
       ['c:IT/r:Tuscany', 1],
       ['c:JO', 0],
-      ['other', 0],
+      ['none', 0],
     ]);
   });
   it('carries the node and its kind on each row', () => {
@@ -256,7 +307,7 @@ describe('visibleRows', () => {
   });
   it('hides everything beneath a closed heading even if its descendants stay open', () => {
     const open = new Set(['c:IT/r:Lazio', 'c:IT/r:Lazio/t:Rome']);
-    expect(visibleRows(t(), open).map((r) => r.key)).toEqual(['c:US', 'c:IT', 'c:JO', 'other']);
+    expect(visibleRows(t(), open).map((r) => r.key)).toEqual(['c:US', 'c:IT', 'c:JO', 'none']);
   });
   it('opens every group while searching, without touching openKeys', () => {
     const tr = tree(fx.prototypePlaces, 'everyone', 'col');

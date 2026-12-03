@@ -404,3 +404,31 @@ describe('reshareEntry, over the real repository', () => {
     expect(storedRow(entry.localId).share_state).toBeNull();
   });
 });
+
+describe('location geography (030, FR-012)', () => {
+  const GEO = { city: 'Lisbon', region: 'Lisboa', country: 'Portugal', countryCode: 'PT' };
+  const place = { lat: 38.7, lng: -9.1, name: 'Alfama' };
+
+  it('round-trips city, region, country and country code through create and edit', async () => {
+    const entry = await JournalRepository.createEntry({
+      journalId: 'journal-1', userId: 'user-1', date: '2026-11-08', contentBlocks: BLOCKS,
+      location: { ...place, ...GEO },
+    });
+    expect((await JournalRepository.getByLocalId(entry.localId)).location).toEqual({ ...place, ...GEO });
+
+    await JournalRepository.update(entry.localId, {
+      location: { ...place, city: 'Porto', region: 'Porto', country: 'Portugal', countryCode: 'PT' },
+    });
+    const after = await JournalRepository.getByLocalId(entry.localId);
+    expect(after.location.city).toBe('Porto');
+    expect(after.location.countryCode).toBe('PT');
+  });
+
+  it('reads an entry without them back exactly as before', async () => {
+    const entry = await JournalRepository.createEntry({
+      journalId: 'journal-1', userId: 'user-1', date: '2026-11-08', contentBlocks: BLOCKS,
+      location: place,
+    });
+    expect((await JournalRepository.getByLocalId(entry.localId)).location).toEqual(place);
+  });
+});

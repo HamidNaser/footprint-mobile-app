@@ -78,11 +78,11 @@ const prototypePlaces = [
   ]),
 ];
 
-// Approved numbers (Everyone order: United States, Italy, Jordan, Other Locations).
+// Approved numbers (Everyone order: United States, Italy, Jordan, No location).
 const expectedCountryTotals = {
-  everyone: { 'United States': 44, Italy: 37, Jordan: 21, 'Other Locations': 4 },
-  family: { 'United States': 37, Italy: 31, Jordan: 21, 'Other Locations': 3 },
-  friends: { 'United States': 34, Italy: 29, Jordan: 11, 'Other Locations': 4 },
+  everyone: { 'United States': 44, Italy: 37, Jordan: 21, 'No location': 4 },
+  family: { 'United States': 37, Italy: 31, Jordan: 21, 'No location': 3 },
+  friends: { 'United States': 34, Italy: 29, Jordan: 11, 'No location': 4 },
 };
 // Colosseum 2019 per button.
 const expectedColosseum2019 = { everyone: 14, family: 10, friends: 9 };

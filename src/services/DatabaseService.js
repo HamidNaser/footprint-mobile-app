@@ -159,10 +159,11 @@ class DatabaseServiceClass {
     const result = await db.runAsync(
       `INSERT INTO journal_entries (
         local_id, server_id, journal_id, user_id, date, date_precision, content_blocks,
-        location_lat, location_lng, location_name, visibility, location_sharing,
+        location_lat, location_lng, location_name, location_city, location_region,
+        location_country, location_country_code, visibility, location_sharing,
         reactions_likes, reactions_liked_by, comments_count,
         sync_status, share_state, server_updated_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         entry.localId,
         entry.serverId || null,
@@ -176,6 +177,10 @@ class DatabaseServiceClass {
         entry.location?.lat || null,
         entry.location?.lng || null,
         entry.location?.name || null,
+        entry.location?.city || null,
+        entry.location?.region || null,
+        entry.location?.country || null,
+        entry.location?.countryCode || null,
         entry.visibility || 'private',
         // Who may see the exact coordinates. Defaulted here as well as in the schema: an entry
         // written by older code, or pulled from a server that does not send the field, has no
@@ -236,8 +241,15 @@ class DatabaseServiceClass {
       values.push(JSON.stringify(updates.contentBlocks));
     }
     if (updates.location !== undefined) {
-      fields.push('location_lat = ?', 'location_lng = ?', 'location_name = ?');
-      values.push(updates.location?.lat, updates.location?.lng, updates.location?.name);
+      fields.push(
+        'location_lat = ?', 'location_lng = ?', 'location_name = ?',
+        'location_city = ?', 'location_region = ?', 'location_country = ?', 'location_country_code = ?'
+      );
+      values.push(
+        updates.location?.lat, updates.location?.lng, updates.location?.name,
+        updates.location?.city ?? null, updates.location?.region ?? null,
+        updates.location?.country ?? null, updates.location?.countryCode ?? null
+      );
     }
     if (updates.visibility !== undefined) {
       fields.push('visibility = ?');
@@ -696,6 +708,11 @@ class DatabaseServiceClass {
         lat: row.location_lat,
         lng: row.location_lng,
         name: row.location_name,
+        // Only when present, so the shape is unchanged for entries without them (030 FR-012).
+        ...(row.location_city && { city: row.location_city }),
+        ...(row.location_region && { region: row.location_region }),
+        ...(row.location_country && { country: row.location_country }),
+        ...(row.location_country_code && { countryCode: row.location_country_code }),
       } : null,
       visibility: row.visibility,
       // The push path reads the row back through here rather than from the queued snapshot

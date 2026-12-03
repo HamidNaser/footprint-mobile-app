@@ -881,6 +881,8 @@ export default function SettingsScreen({ navigation }) {
         <View style={styles.footer}>
           <Text style={styles.footerText}>FootPrint Journal</Text>
           <Text style={styles.footerSubtext}>Made with ❤️ for families</Text>
+          {/* FR-025: the GeoNames town list is CC BY 4.0, and its licence asks for this credit. */}
+          <Text style={styles.footerSubtext}>Place names: GeoNames (geonames.org), CC BY 4.0</Text>
         </View>
       </ScrollView>
 

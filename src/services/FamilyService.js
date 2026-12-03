@@ -3,7 +3,7 @@
  *
  * Fetches the current user's family tree from the Footprint Hub API and adapts
  * the flat backend member list into the shapes the Family screen expects:
- *   - branch (BranchView)  { branches: [...] }  (only units that have children)
+ *   - branch (BranchView)  { branches: [...] }  (the owner's line: one card per generation up)
  *   - list   (ListView)    { families: [...] }  (all units)
  *
  * Mirrors the web app's familyService transform so web and mobile show the same tree.
@@ -76,26 +76,63 @@ function orderUnits(units) {
 }
 
 /**
- * Convert the flat normalized member list into BranchView's shape.
- * Only units that have children are meaningful "branches".
+ * Convert the flat normalized member list into BranchView's shape: the owner's direct line.
+ * Owner first, then father (else mother) up, one card per person on the chain, each with its spouse and children.
  */
 export function toBranchData(members) {
-  const units = orderUnits(buildUnits(members));
-  const branches = units
-    .map((u) => ({
-      id: u.head.id,
-      name: u.head.name,
-      birthYear: u.head.birthYear,
-      avatar: u.head.avatar,
-      linkedUserId: u.head.linkedUserId ?? null,
-      ...(u.head.isMe ? { isMe: true } : {}),
-      spouse: u.spouse
-        ? { id: u.spouse.id, name: u.spouse.name, role: 'wife', avatar: u.spouse.avatar, linkedUserId: u.spouse.linkedUserId ?? null }
-        : null,
-      children: childrenOf(members, [u.head.id, u.spouse?.id]),
-    }))
-    .filter((b) => b.children.length > 0);
+  const owner = (members || []).find((m) => m.isMe);
+  if (!owner) return { branches: [] };
 
+  const spouseOf = (p) =>
+    (p.spouseId && members.find((m) => m.id === p.spouseId)) ||
+    members.find((m) => m.spouseId === p.id) ||
+    null;
+
+  const byId = new Map(members.map((m) => [m.id, m]));
+
+  // Father, else mother, else the first parent that resolves to a member.
+  const nextUp = (p) => {
+    const parents = (p.parentIds || []).map((id) => byId.get(id)).filter(Boolean);
+    return (
+      parents.find((x) => x.gender === 'male') ||
+      parents.find((x) => x.gender === 'female') ||
+      parents[0] ||
+      null
+    );
+  };
+
+  const chain = [];
+  const seen = new Set();
+  for (let p = owner; p && !seen.has(p.id); p = nextUp(p)) {
+    seen.add(p.id);
+    chain.push(p);
+  }
+
+  // Everyone with a card is already shown; each spouse or child kept joins them, so no
+  // person is listed twice across the tab (FR-006).
+  const listed = new Set(chain.map((p) => p.id));
+
+  const branches = chain.map((p, i) => {
+    const rawSpouse = spouseOf(p);
+    const spouse = rawSpouse && !listed.has(rawSpouse.id) ? rawSpouse : null;
+    if (spouse) listed.add(spouse.id);
+    const children = childrenOf(members, [p.id, spouse?.id]).filter((c) => !listed.has(c.id));
+    children.forEach((c) => listed.add(c.id));
+    const next = chain[i + 1];
+    return {
+      id: p.id,
+      name: p.name,
+      birthYear: p.birthYear,
+      avatar: p.avatar,
+      linkedUserId: p.linkedUserId ?? null,
+      ...(i === 0 ? { isMe: true } : {}),
+      spouse: spouse
+        ? { id: spouse.id, name: spouse.name, avatar: spouse.avatar, linkedUserId: spouse.linkedUserId ?? null, gender: spouse.gender ?? null }
+        : null,
+      children,
+      linksDown: !!next && (p.parentIds || []).includes(next.id),
+    };
+  });
   return { branches };
 }
 

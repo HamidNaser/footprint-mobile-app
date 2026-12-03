@@ -1206,6 +1206,27 @@ class SyncEngineClass {
   }
 
   /**
+   * Fold the server's `location.reported` into the local location shape (030 T027 follow-up).
+   * Values are taken exactly as received. Without `reported` (older Hub, coarsened view)
+   * nothing is invented: the local four fields are kept when the position is unchanged and
+   * cleared when it moved -- the same rule the server applies.
+   */
+  _locationFromServer(serverLocation, localLocation) {
+    if (!serverLocation) return serverLocation;
+    const { reported, ...position } = serverLocation;
+    const fields = ['city', 'region', 'country', 'countryCode'];
+    const source = reported
+      || (localLocation && localLocation.lat === position.lat && localLocation.lng === position.lng
+        ? localLocation
+        : null);
+    if (!source) return position;
+    for (const f of fields) {
+      if (source[f] !== undefined && source[f] !== null) position[f] = source[f];
+    }
+    return position;
+  }
+
+  /**
    * Process a server entry during pull
    */
   async _processServerEntry(serverEntry) {
@@ -1225,6 +1246,9 @@ class SyncEngineClass {
 
     // Check if we have this entry locally
     const localEntry = await JournalRepository.getByServerId(serverEntry.id);
+
+    // 030: the server's `location.reported` comes back onto the phone's own four fields.
+    mapped.location = this._locationFromServer(mapped.location, localEntry?.location);
 
     if (!localEntry) {
       // New entry from server - create locally

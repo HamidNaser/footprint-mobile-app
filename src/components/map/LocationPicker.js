@@ -29,6 +29,7 @@ import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
 
 import LocationService, { PermissionStatus } from '../../services/LocationService';
+import { geographyFromAddress } from '../../utils/locationGeography';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const PRIMARY_COLOR = '#4361ee';
@@ -146,6 +147,9 @@ export const LocationPicker = ({
   const [region, setRegion] = useState(null);
   const [selectedLocation, setSelectedLocation] = useState(null);
   const [address, setAddress] = useState('');
+  // city/region/country/countryCode of the selected position (030 FR-012); empty when
+  // the position has no reverse-geocode result.
+  const [geography, setGeography] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
@@ -213,10 +217,13 @@ export const LocationPicker = ({
    */
   const reverseGeocode = useCallback(async (latitude, longitude) => {
     setGeocoding(true);
+    // The position changed, so the previous position's city must not outlive it.
+    setGeography({});
     try {
       const result = await LocationService.reverseGeocode(latitude, longitude);
       if (result) {
         setAddress(result.formattedAddress);
+        setGeography(geographyFromAddress(result));
       }
     } catch (error) {
       console.error('[LocationPicker] Geocoding error:', error);
@@ -287,10 +294,11 @@ export const LocationPicker = ({
         lat: selectedLocation.latitude,
         lng: selectedLocation.longitude,
         name: address,
+        ...geography,
       });
     }
     onClose?.();
-  }, [selectedLocation, address, onSelect, onClose]);
+  }, [selectedLocation, address, geography, onSelect, onClose]);
 
   return (
     <Modal
