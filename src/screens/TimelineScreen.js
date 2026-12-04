@@ -341,7 +341,7 @@
  * </p>
  */
 
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, PanResponder } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -496,6 +496,27 @@ export default function TimelineScreen({ navigation } = {}) {
     path,
   });
 
+  // Fix (033 scroll follow-up, code review): the highlights `ScrollView` is only mounted while
+  // `highlightsYear.status === TimelineLoadStatus.READY` (below), and `useTimelineData.js`'s own
+  // cache (`useTimelineYear`'s file header) means that is NOT the same thing as "the open year
+  // changed": a year visited for the first time this session is a genuine cache miss, so
+  // `status` actually passes back through `LOADING` before `READY` again -- a real unmount and
+  // remount of the `ScrollView` -- while re-opening a year already cached stays `READY`
+  // throughout (no transition at all), so the same `ScrollView` instance simply re-renders.
+  // `openYear` itself cannot tell these two apart (it has no way to know whether the target
+  // year is cached), so the guard is driven from the one signal that actually reflects whether a
+  // remount is about to happen: `status` leaving `READY` means the `ScrollView` is about to
+  // disappear (or already has), so the next time it reappears must restore again. `status`
+  // *staying* `READY` across a year-to-year move (the cache-hit case, and the within-year moves
+  // like opening/closing a memory) never re-runs this effect at all -- React's own dependency
+  // check sees the same string -- which is exactly "no reset on year change" for that case: the
+  // instance never left, so there's nothing to restore.
+  useEffect(() => {
+    if (highlightsYear.status !== TimelineLoadStatus.READY) {
+      yearHighlightsRestoredRef.current = false;
+    }
+  }, [highlightsYear.status]);
+
   // The `all` view -- fetched only once Show all is actually open (see this file's own header
   // for why `year` itself, not a third hook argument, is what gates this).
   const allYear = useTimelineYear(personId, mode === 'all' ? year : null, {
@@ -573,22 +594,13 @@ export default function TimelineScreen({ navigation } = {}) {
   }, [selectPerson]);
 
   const openYear = useCallback((nextYear) => {
-    // 033 scroll follow-up: only a fresh arrival at the year page (from the years list) is a
-    // real mount of the highlights `ScrollView` -- switching to a different year while already
-    // on one (the arrows, "Jump to a year", the sideways swipe, all of which call this same
-    // function) leaves it mounted, and its own already-restored flag must stay `true` so this
-    // does not re-apply the stored offset on top of wherever that move already left it (see
-    // `scrollRef`'s own comment above: no reset on year change, by design).
-    if (view !== 'year') {
-      yearHighlightsRestoredRef.current = false;
-    }
     setYear(nextYear);
     setMode('highlights');
     setFocus(null);
     setOpenEntryId(null);
     setMediaIndex(0);
     setView('year');
-  }, [view]);
+  }, []);
 
   const backToYears = useCallback(() => {
     // 033 scroll follow-up: the years list is about to mount fresh -- let it restore once more.
@@ -680,7 +692,11 @@ export default function TimelineScreen({ navigation } = {}) {
   const handleYearsContentSizeChange = useCallback(() => {
     if (yearsRestoredRef.current) return;
     yearsRestoredRef.current = true;
-    yearsListRef.current?.scrollToOffset({ offset: scrollRef.current.years, animated: false });
+    // A fresh mount with nothing ever scrolled is already at the top -- skip the native call
+    // entirely rather than issuing a harmless-but-pointless scroll-to-zero on every first mount.
+    if (scrollRef.current.years > 0) {
+      yearsListRef.current?.scrollToOffset({ offset: scrollRef.current.years, animated: false });
+    }
   }, []);
 
   // The year page's own highlights `ScrollView` (`year-highlights-scroll`) -- `highlightsScrollRef`
@@ -694,7 +710,10 @@ export default function TimelineScreen({ navigation } = {}) {
   const handleHighlightsContentSizeChange = useCallback(() => {
     if (yearHighlightsRestoredRef.current) return;
     yearHighlightsRestoredRef.current = true;
-    highlightsScrollRef.current?.scrollTo({ y: scrollRef.current.year, animated: false });
+    // Same as the years list above: nothing to restore on a fresh mount with offset still 0.
+    if (scrollRef.current.year > 0) {
+      highlightsScrollRef.current?.scrollTo({ y: scrollRef.current.year, animated: false });
+    }
   }, []);
 
   // 033 T016 (FR-021): "Open in Journal" -- `MemoryPanel`'s own button (gated there, to the

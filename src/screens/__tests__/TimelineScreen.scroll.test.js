@@ -221,21 +221,47 @@ describe("033 scroll follow-up: a year's highlights list", () => {
     scrollTo.mockRestore();
   });
 
-  it('carries the offset across the sideways move between years without forcing a restore (no reset on year change, by design)', async () => {
+  it('restores the remembered offset on a first-ever visit to a different year -- a real cache miss, so the ScrollView genuinely unmounts and remounts for it', async () => {
+    // `useTimelineData.js`'s own `useTimelineYear` reports `LOADING` (not `READY`) for a key
+    // never fetched before, so the highlights `ScrollView` -- gated on `status === READY` --
+    // really does unmount and remount when moving to a year with no cache entry yet, unlike a
+    // year already visited this session (see the next test). The restore must still apply here:
+    // `data-model.md`'s own rule is "reset when person changes", not "reset on year change".
     const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
     const tree = await mount();
 
     await openYear(tree, 2019);
     reportScroll(highlightsScroll(tree), 180);
-    reportContentSize(highlightsScroll(tree)); // this mount's one restore -- offset starts at 0, a no-op
-    scrollTo.mockClear();
 
-    // The header's own "previous" arrow -- the `ScrollView` never unmounts for this (same
-    // `view`, same `mode`; see `TimelineScreen.js`'s own header, "033 scroll follow-up").
+    // The header's own "previous" arrow, to 2018 -- never opened before in this test.
     const prevArrow = tree.root.findByProps({ testID: 'year-header-previous' });
     await act(async () => { prevArrow.props.onPress(); });
     await flush();
-    reportContentSize(highlightsScroll(tree)); // the new year's own content size
+    reportContentSize(highlightsScroll(tree)); // 2018's own ScrollView, mounting fresh
+
+    expect(scrollTo).toHaveBeenCalledWith({ y: 180, animated: false });
+    scrollTo.mockRestore();
+  });
+
+  it('does not force another restore when moving back to an already-visited year, since its ScrollView never unmounts for a cache hit', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const tree = await mount();
+
+    await openYear(tree, 2019);
+    reportScroll(highlightsScroll(tree), 180);
+
+    const prevArrow = tree.root.findByProps({ testID: 'year-header-previous' });
+    await act(async () => { prevArrow.props.onPress(); }); // to 2018, first visit -- remounts and restores
+    await flush();
+    reportContentSize(highlightsScroll(tree));
+    scrollTo.mockClear();
+
+    // Back to 2019 -- already cached from the open above, so `status` stays `ready` throughout
+    // and the same `ScrollView` instance simply re-renders rather than unmounting.
+    const nextArrow = tree.root.findByProps({ testID: 'year-header-next' });
+    await act(async () => { nextArrow.props.onPress(); });
+    await flush();
+    reportContentSize(highlightsScroll(tree));
 
     expect(scrollTo).not.toHaveBeenCalled();
     scrollTo.mockRestore();
@@ -273,13 +299,36 @@ describe('033 scroll follow-up: returning from an opened memory', () => {
 
     await openYear(tree, 2019);
     reportScroll(highlightsScroll(tree), 180);
-    reportContentSize(highlightsScroll(tree)); // consumes the one restore this mount ever gets
+    reportContentSize(highlightsScroll(tree)); // consumes this mount's one restore (status stays 'ready' throughout)
     scrollTo.mockClear();
 
     // Expanding a memory in place re-measures the list (`MemoryPanel` adds height under the
     // row), firing another content-size-change on the very same, still-mounted `ScrollView` --
     // the once-per-mount guard must not treat that as a fresh mount and scroll back to the
     // remembered offset, which would read as the screen fighting the reader's own position.
+    reportContentSize(highlightsScroll(tree));
+
+    expect(scrollTo).not.toHaveBeenCalled();
+    scrollTo.mockRestore();
+  });
+});
+
+describe('033 scroll follow-up: a fresh mount with nothing ever scrolled is a no-op', () => {
+  it('issues no native scroll call for the years list on its very first mount', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+
+    reportContentSize(yearsList(tree));
+
+    expect(scrollToOffset).not.toHaveBeenCalled();
+    scrollToOffset.mockRestore();
+  });
+
+  it('issues no native scroll call for a year\'s highlights list on its very first mount', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const tree = await mount();
+    await openYear(tree, 2019);
+
     reportContentSize(highlightsScroll(tree));
 
     expect(scrollTo).not.toHaveBeenCalled();
