@@ -33,6 +33,7 @@ jest.mock('../../context/AuthContext', () => ({
 }));
 jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),
+  getLifelineChain: jest.fn(() => Promise.resolve(null)),
   getLifelineYear: jest.fn(),
 }));
 jest.mock('../../api/JournalApi', () => ({
@@ -59,7 +60,7 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { Text, TouchableOpacity } from 'react-native';
-import { getLifeline, getLifelineYear } from '../../api/LifelineApi';
+import { getLifeline, getLifelineChain, getLifelineYear } from '../../api/LifelineApi';
 import TimelineScreen from '../TimelineScreen';
 import {
   TIMELINE_YEAR_LOAD_ERROR_TEXT,
@@ -139,6 +140,8 @@ function tapYearRow(tree, year) {
 
 beforeEach(() => {
   getLifeline.mockReset();
+  getLifelineChain.mockReset();
+  getLifelineChain.mockResolvedValue(null); // default: chain-fallback, switching off (see useTimelineData.js)
   getLifelineYear.mockReset();
 });
 
@@ -287,5 +290,105 @@ describe('FR-028: none of the removed items ever render on this screen', () => {
     expect(all.some((t) => t.includes('Photos & Videos'))).toBe(false);
     expect(tree.root.findAllByType('TimelineCandidateCard')).toHaveLength(0);
     expect(all.some((t) => /earth|world event/i.test(t))).toBe(false);
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+// 033 T023 -- PeopleRail, above YearList, actually driving person/path (FR-002).
+// -------------------------------------------------------------------------------------------
+
+/** Depth-first `testID`s in render order, so "above" can be checked by position rather than by
+ * guessing at styling. */
+function orderedTestIds(node, acc = []) {
+  if (node == null) return acc;
+  if (Array.isArray(node)) {
+    node.forEach((n) => orderedTestIds(n, acc));
+    return acc;
+  }
+  if (node.props && node.props.testID) acc.push(node.props.testID);
+  if (node.children) orderedTestIds(node.children, acc);
+  return acc;
+}
+
+const OVERVIEW_WITH_FATHER = {
+  person: { personId: 'p1', isSelf: true, name: 'Maria', birthYear: 1985 },
+  years: [{ year: 2019, momentCount: 7, isBirthYear: false, previewMedia: [] }],
+  lineage: [
+    { personId: 'p1', isSelf: true, name: 'Maria', avatar: null },
+    { personId: 'p2', isSelf: false, name: 'Karim', avatar: null },
+  ],
+};
+
+const OVERVIEW_FOR_FATHER = {
+  person: { personId: 'p2', isSelf: false, name: 'Karim', birthYear: 1960 },
+  years: [{ year: 1995, momentCount: 3, isBirthYear: false, previewMedia: [] }],
+  lineage: [
+    { personId: 'p1', isSelf: true, name: 'Maria', avatar: null },
+    { personId: 'p2', isSelf: false, name: 'Karim', avatar: null },
+  ],
+};
+
+/** A real (non-fallback) chain, two generations deep, so the switch between them has somewhere
+ * to point -- `getLifelineChain` echoes back whichever `path` it was asked for, the same way the
+ * real endpoint reports "the path as the backend actually walked it". */
+function mockRealChain() {
+  getLifelineChain.mockImplementation((personId, path = []) => Promise.resolve({
+    steps: [
+      { person: { personId: 'p1', isSelf: true, name: 'Maria', avatar: null }, father: { name: 'Khaled' }, mother: { name: 'Lina' } },
+      { person: { personId: path[0] === 'mother' ? 'mother-id' : 'father-id', name: path[0] === 'mother' ? 'Lina' : 'Khaled', avatar: null }, father: null, mother: null },
+    ],
+    path,
+  }));
+}
+
+describe('033 T023: PeopleRail, above YearList, driving person/path (FR-002)', () => {
+  it('renders the people rail above the years list, naming the viewer below the row', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+
+    const ids = orderedTestIds(tree.toJSON());
+    expect(ids).toContain('people-rail');
+    expect(ids).toContain('year-list');
+    expect(ids.indexOf('people-rail')).toBeLessThan(ids.indexOf('year-list'));
+    expect(shows(tree, /^You$/)).toBe(true);
+  });
+
+  it('tapping a relative\'s face switches personId: a new overview is fetched and the years list changes', async () => {
+    getLifeline.mockImplementation((personId) => Promise.resolve(personId === 'p2' ? OVERVIEW_FOR_FATHER : OVERVIEW_WITH_FATHER));
+    mockYearCalls();
+
+    const tree = await mount();
+    expect(shows(tree, /^2019$/)).toBe(true);
+    expect(getLifeline).toHaveBeenCalledWith(null);
+
+    const fatherFace = tree.root.findByProps({ testID: 'people-rail-face-p2' });
+    await act(async () => { fatherFace.props.onPress(); });
+    await flush();
+
+    expect(getLifeline).toHaveBeenCalledWith('p2');
+    expect(shows(tree, /^1995$/)).toBe(true);
+    expect(shows(tree, /^2019$/)).toBe(false);
+    expect(shows(tree, /^Karim$/)).toBe(true); // the rail's own caption, not "You"
+  });
+
+  it('choosing the mother\'s line sends that path on the next year fetch', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+    mockRealChain();
+
+    const tree = await mount();
+
+    const motherHalf = tree.root.findByProps({ testID: 'people-rail-mother-0' });
+    expect(motherHalf.props.disabled).toBe(false); // a real chain, both parents recorded
+
+    await act(async () => { motherHalf.props.onPress(); });
+    await flush();
+
+    tapYearRow(tree, 2019);
+    await flush();
+
+    expect(getLifelineYear).toHaveBeenCalledWith(null, 2019, expect.objectContaining({ path: ['mother'] }));
   });
 });

@@ -25,6 +25,7 @@ jest.mock('../../context/AuthContext', () => ({
 }));
 jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),
+  getLifelineChain: jest.fn(() => Promise.resolve(null)),
   getLifelineYear: jest.fn(),
   setTimelineMark: jest.fn(),
   clearTimelineMark: jest.fn(),

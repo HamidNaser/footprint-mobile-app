@@ -171,10 +171,35 @@
  * </p>
  *
  * <p>
- * <b>Not built here, deliberately:</b> `PeopleRail` (Task 23, person switching -- `personId`/
- * `path` are real state with nowhere yet to be set from), the Photos|Map toggle and full-screen
- * tap (Task 22), "Jump to a year" (Task 24), and hidden trips (Task 19). Building any of these
- * now would be building ahead of a brief that says not to.
+ * <b>Not built here, deliberately:</b> the Photos|Map toggle and full-screen tap (Task 22, now
+ * built), "Jump to a year" (Task 24), and hidden trips (Task 19, now built). Building any of
+ * these now would be building ahead of a brief that says not to.
+ * </p>
+ *
+ * <h3>033 T23: `PeopleRail` (FR-002) -- person switching, for real</h3>
+ * <p>
+ * `path` is no longer a local, never-set `useState([])`: it is now `useLifelineChain`'s own
+ * `path` (`chain.path`), the same hook `PeopleRail` itself reads `steps`/`canSwitch` from and
+ * calls `choose` through. `chain` is created from this screen's own `personId` and the
+ * overview's own `lineage` -- exactly the two arguments the hook's own file header says it needs
+ * -- so it degrades the same way for every caller: a chain that cannot be fetched (not deployed,
+ * thrown error, or simply still loading) falls back to the overview's flat lineage with
+ * switching turned off, and `PeopleRail` draws that fallback as every switch dimmed and
+ * unpressable rather than refusing to render the row at all.
+ * </p>
+ * <p>
+ * `selectPerson` is the one new state transition `data-model.md` asks this task to wire: a face
+ * tapped in `PeopleRail` sets `personId` (its own row: "person changes clear the year") and, in
+ * the same call, resets `year`, `mode`, `focus`, `openEntryId`, `mediaIndex` and `scroll` --
+ * the cascade their own rows chain from "person changes" (year resets on person change; mode on
+ * year change; focus on year/mode change; openEntryId on year/mode/focus change; scroll on
+ * person change). `view` itself is untouched: `PeopleRail` only ever renders on the years list
+ * (`view === 'years'`), so there is never a year page open to leave stranded by a person switch.
+ * `onSelectPerson={(p) => selectPerson(p?.isSelf ? null : (p?.personId ?? null))}` is the web's
+ * own `switchPerson` call (`TimelinePage.jsx`), ported verbatim: tapping the viewer's own face
+ * again goes back to `null` ("the signed-in viewer"), never to their own id, so FR-001's "the
+ * viewer's own years" on fresh mount and "the viewer's own years" after switching back read as
+ * the same state.
  * </p>
  *
  * <h3>033 T020: `YearCaption`'s own `year`/`isOwnTimeline`/`onAfterWrite`</h3>
@@ -206,7 +231,8 @@ import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
-import { useTimelineOverview, useTimelineYear, TimelineLoadStatus } from '../components/timeline/useTimelineData';
+import { useTimelineOverview, useTimelineYear, useLifelineChain, TimelineLoadStatus } from '../components/timeline/useTimelineData';
+import PeopleRail from '../components/timeline/PeopleRail';
 import YearList from '../components/timeline/YearList';
 import YearHeader from '../components/timeline/YearHeader';
 import YearCaption from '../components/timeline/YearCaption';
@@ -253,15 +279,16 @@ function YearLoadError({ onRetry }) {
 
 export default function TimelineScreen({ navigation } = {}) {
   // --- data-model.md's own state table -----------------------------------------------------
-  // person, path: whose life, and which generation line -- always the viewer's own self for now
-  // (Task 23's PeopleRail is the first thing that will ever call `setPersonId`/`setPath`).
-  const [personId, setPersonId] = useState(null); // eslint-disable-line no-unused-vars
-  const [path] = useState([]);
+  // person: whose life -- `null` for the viewer's own self, a relative's `personId` once
+  // `PeopleRail` (033 T23) sets it. `path`, the generation line, is no longer held here: it is
+  // `useLifelineChain`'s own state (see this file's own header, "033 T23"), read below as
+  // `chain.path` once `overview` exists to build the hook's `lineage` argument from.
+  const [personId, setPersonId] = useState(null);
 
   // view: 'years' | 'year' (FR-001: starts on 'years').
   const [view, setView] = useState('years');
-  // year: the open year; reset (to null) only when person changes -- there is no `setPersonId`
-  // caller yet, so nothing exercises that reset in practice until Task 23.
+  // year: the open year; reset (to null) only when person changes -- `selectPerson` below (033
+  // T23) is the one caller that exercises that reset.
   const [year, setYear] = useState(null);
   // mode: 'highlights' | 'all'; reset to 'highlights' whenever `year` changes.
   const [mode, setMode] = useState('highlights');
@@ -290,6 +317,13 @@ export default function TimelineScreen({ navigation } = {}) {
   const { status: overviewStatus, overview, error: overviewError, reload: reloadOverview } =
     useTimelineOverview(personId);
 
+  // 033 T23: the generation line -- `chain.path` replaces the old, never-set local `path` state
+  // (see this file's own header). `overview?.lineage` is `undefined` until the overview is
+  // ready, which `useLifelineChain`'s own fallback already treats as "no lineage yet" (an empty
+  // `steps`), not an error.
+  const chain = useLifelineChain(personId, overview?.lineage);
+  const { path } = chain;
+
   // The highlights view of the open year -- fetched whenever a year is open, regardless of
   // `mode` (see this file's own header: the photo area always reads from this one).
   const highlightsYear = useTimelineYear(personId, view === 'year' ? year : null, {
@@ -305,6 +339,12 @@ export default function TimelineScreen({ navigation } = {}) {
   });
 
   const person = overview?.person || null;
+  // Whoever `PeopleRail` should mark as selected: this screen's own `personId` once a relative
+  // has been chosen, else the overview's own resolved self (never a hard-coded guess at the
+  // viewer's id) -- the same `personId ?? person?.personId` the web's own `TimelinePage.jsx`
+  // reads (there `?? readerLineage[0]?.personId ?? person?.personId`; this screen has no second
+  // lineage source to fall further back to).
+  const selectedPersonId = personId ?? person?.personId ?? null;
 
   // The years the prev/next arrows may land on -- FR-003's own "a year with nothing in it is
   // never listed" applies here exactly as it does to `YearList`'s own rows.
@@ -315,6 +355,22 @@ export default function TimelineScreen({ navigation } = {}) {
         .map((row) => row.year),
     [overview],
   );
+
+  // 033 T23 (FR-002, data-model.md): a face tapped in `PeopleRail` -- runs the full "person
+  // changes" reset cascade data-model.md's table chains from that one row (year; then mode,
+  // which resets on year change; then focus/openEntryId, which reset on mode change; then
+  // scroll, whose own row names "person changes" directly). `view` is left alone: `PeopleRail`
+  // only ever renders on the years list, so there is no open year page a person switch could
+  // leave stranded (see this file's own header, "033 T23").
+  const selectPerson = useCallback((nextPersonId) => {
+    setPersonId(nextPersonId);
+    setYear(null);
+    setMode('highlights');
+    setFocus(null);
+    setOpenEntryId(null);
+    setMediaIndex(0);
+    setScroll({ years: 0, year: 0 });
+  }, []);
 
   const openYear = useCallback((nextYear) => {
     setYear(nextYear);
@@ -415,7 +471,14 @@ export default function TimelineScreen({ navigation } = {}) {
     return (
       <SafeAreaView style={styles.root} edges={['top']}>
         <Text style={styles.brand}>Timeline</Text>
-        {/* Task 23 puts `PeopleRail` here, above `YearList` (tasks.md T023). */}
+        <PeopleRail
+          steps={chain.steps}
+          path={chain.path}
+          canSwitch={chain.canSwitch}
+          selectedPersonId={selectedPersonId}
+          onSelectPerson={(p) => selectPerson(p?.isSelf ? null : (p?.personId ?? null))}
+          onChoose={chain.choose}
+        />
         <Text style={styles.travelHeading}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
         <YearList
           status={overviewStatus}
