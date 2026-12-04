@@ -448,7 +448,6 @@ export default function TimelineScreen({ navigation } = {}) {
   const [jumpOpen, setJumpOpen] = useState(false);
   const [mediaTab, setMediaTab] = useState('photos'); // eslint-disable-line no-unused-vars
   const [mediaIndex, setMediaIndex] = useState(0); // eslint-disable-line no-unused-vars
-  const [scroll, setScroll] = useState({ years: 0, year: 0 }); // eslint-disable-line no-unused-vars
 
   // The viewer's own id, for `MemoryPanel`'s FR-021 "Open in Journal" (own memories only) --
   // the same `authUser?.id` every other screen already reads from this context.
@@ -459,6 +458,26 @@ export default function TimelineScreen({ navigation } = {}) {
   // a row reporting its own layout must never itself trigger a re-render.
   const highlightsScrollRef = useRef(null);
   const rowOffsetsRef = useRef({});
+
+  // 033 scroll follow-up (FR-022, data-model.md's `scroll` row): the years list's and the open
+  // year's highlights list's own scroll offsets. A plain ref, never state -- the same
+  // "reporting its own position must never itself trigger a re-render" rule `rowOffsetsRef`
+  // above already follows -- continuously updated on every `onScroll`, and read back only at
+  // the moment a list (re)mounts. Reset to `{ years: 0, year: 0 }` on a person change
+  // (`selectPerson` below), matching data-model.md's own "Reset when: person changes" row --
+  // nothing else resets either slot, so a year swapped for another while the highlights list
+  // stays mounted (the arrows, "Jump to a year", the sideways swipe) keeps whatever offset is
+  // already there, by design, rather than restoring a stored value on top of it.
+  const scrollRef = useRef({ years: 0, year: 0 });
+  // Whether the years list / the highlights `ScrollView` has already had its one restore applied
+  // since its last mount -- `onContentSizeChange` fires every time a list's content resizes
+  // (including while rows are still arriving), and restoring on every one of those would fight a
+  // user already scrolling. `false` means "the next content-size-change should restore from
+  // `scrollRef.current`"; both start `false` so the very first mount's own (0, 0) restore is a
+  // harmless no-op.
+  const yearsRestoredRef = useRef(false);
+  const yearHighlightsRestoredRef = useRef(false);
+  const yearsListRef = useRef(null);
 
   const { status: overviewStatus, overview, error: overviewError, reload: reloadOverview } =
     useTimelineOverview(personId);
@@ -517,7 +536,18 @@ export default function TimelineScreen({ navigation } = {}) {
     setFocus(null);
     setOpenEntryId(null);
     setMediaIndex(0);
-    setScroll({ years: 0, year: 0 });
+    // 033 scroll follow-up (data-model.md: scroll resets "when person changes"). `yearsListRef`
+    // may already be mounted -- PeopleRail only ever renders on the years list, so this call can
+    // arrive while it is already on screen, never unmounting for the switch -- so this scrolls
+    // it to the top directly rather than relying on the mount-restore guards below alone, which
+    // only run again once something actually remounts. Both guards are also cleared so that
+    // whichever of the two next mounts afresh (the years list here, or the highlights list the
+    // next time a year is opened) restores from this reset `scrollRef`, not a stale `true` left
+    // over from this person's own last visit.
+    scrollRef.current = { years: 0, year: 0 };
+    yearsRestoredRef.current = false;
+    yearHighlightsRestoredRef.current = false;
+    yearsListRef.current?.scrollToOffset({ offset: 0, animated: false });
     // 033 T026: also leaves the year page, back to the years list. A no-op for PeopleRail's own
     // caller (it only ever renders on `view === 'years'` already -- see this file's own header,
     // "033 T23"), but load-bearing for Gateway's own caller (`crossIntoParent` below), which runs
@@ -543,15 +573,26 @@ export default function TimelineScreen({ navigation } = {}) {
   }, [selectPerson]);
 
   const openYear = useCallback((nextYear) => {
+    // 033 scroll follow-up: only a fresh arrival at the year page (from the years list) is a
+    // real mount of the highlights `ScrollView` -- switching to a different year while already
+    // on one (the arrows, "Jump to a year", the sideways swipe, all of which call this same
+    // function) leaves it mounted, and its own already-restored flag must stay `true` so this
+    // does not re-apply the stored offset on top of wherever that move already left it (see
+    // `scrollRef`'s own comment above: no reset on year change, by design).
+    if (view !== 'year') {
+      yearHighlightsRestoredRef.current = false;
+    }
     setYear(nextYear);
     setMode('highlights');
     setFocus(null);
     setOpenEntryId(null);
     setMediaIndex(0);
     setView('year');
-  }, []);
+  }, [view]);
 
   const backToYears = useCallback(() => {
+    // 033 scroll follow-up: the years list is about to mount fresh -- let it restore once more.
+    yearsRestoredRef.current = false;
     setView('years');
   }, []);
 
@@ -583,6 +624,9 @@ export default function TimelineScreen({ navigation } = {}) {
   }, []);
 
   const backToHighlights = useCallback(() => {
+    // 033 scroll follow-up: the highlights `ScrollView` is about to mount fresh (Show all's own
+    // `View` takes its place in the tree while `mode === 'all'`) -- let it restore once more.
+    yearHighlightsRestoredRef.current = false;
     setMode('highlights');
     setFocus(null);
     setOpenEntryId(null);
@@ -624,6 +668,33 @@ export default function TimelineScreen({ navigation } = {}) {
   // mutable ref, never state, so a row merely laying out never itself triggers a re-render.
   const handleRowLayout = useCallback((entryId, y) => {
     rowOffsetsRef.current[entryId] = y;
+  }, []);
+
+  // 033 scroll follow-up (FR-022): the years list's own `onScroll`/`onContentSizeChange` -- see
+  // `scrollRef`'s own comment above for why a ref, not state, and why "once per mount" is the
+  // right amount of restoring.
+  const handleYearsScroll = useCallback((e) => {
+    scrollRef.current.years = e.nativeEvent.contentOffset.y;
+  }, []);
+
+  const handleYearsContentSizeChange = useCallback(() => {
+    if (yearsRestoredRef.current) return;
+    yearsRestoredRef.current = true;
+    yearsListRef.current?.scrollToOffset({ offset: scrollRef.current.years, animated: false });
+  }, []);
+
+  // The year page's own highlights `ScrollView` (`year-highlights-scroll`) -- `highlightsScrollRef`
+  // is the same ref `toggleMemory` already scrolls by a measured row offset; this is a second,
+  // independent use of it (restoring the year's own remembered offset once per mount, rather
+  // than scrolling to a specific row).
+  const handleHighlightsScroll = useCallback((e) => {
+    scrollRef.current.year = e.nativeEvent.contentOffset.y;
+  }, []);
+
+  const handleHighlightsContentSizeChange = useCallback(() => {
+    if (yearHighlightsRestoredRef.current) return;
+    yearHighlightsRestoredRef.current = true;
+    highlightsScrollRef.current?.scrollTo({ y: scrollRef.current.year, animated: false });
   }, []);
 
   // 033 T016 (FR-021): "Open in Journal" -- `MemoryPanel`'s own button (gated there, to the
@@ -696,11 +767,14 @@ export default function TimelineScreen({ navigation } = {}) {
         />
         <Text style={styles.travelHeading}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
         <YearList
+          ref={yearsListRef}
           status={overviewStatus}
           years={overview?.years}
           error={overviewError}
           onRetry={reloadOverview}
           onSelectYear={openYear}
+          onScroll={handleYearsScroll}
+          onContentSizeChange={handleYearsContentSizeChange}
         />
       </SafeAreaView>
     );
@@ -784,7 +858,14 @@ export default function TimelineScreen({ navigation } = {}) {
               outside it (see this file's own header, "033 T025"). */}
           <View style={styles.swipeRegion} testID="year-swipe-region" {...panResponderRef.current.panHandlers}>
             {mode === 'highlights' ? (
-              <ScrollView ref={highlightsScrollRef} style={styles.scroll} testID="year-highlights-scroll">
+              <ScrollView
+                ref={highlightsScrollRef}
+                style={styles.scroll}
+                onScroll={handleHighlightsScroll}
+                scrollEventThrottle={16}
+                onContentSizeChange={handleHighlightsContentSizeChange}
+                testID="year-highlights-scroll"
+              >
                 <View style={styles.sectionHeadingRow}>
                   <Text style={styles.sectionHeading}>{TIMELINE_HIGHLIGHTS_HEADING_TEXT}</Text>
                   <Text style={styles.sectionCount}>{(highlights || []).length}</Text>
