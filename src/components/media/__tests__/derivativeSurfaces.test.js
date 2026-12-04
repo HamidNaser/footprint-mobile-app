@@ -20,7 +20,12 @@ const SURFACES = [
   'components/journal/FullScreenMediaViewer.js',
   'components/places/MemoryCard.js',
   'screens/PlacesScreen.js',
-  'screens/TimelineScreen.js',
+  // 033 T011: TimelineScreen.js was rewritten as a pure container (data-model.md) that renders
+  // no photo tile of its own -- every one goes through YearList.js, YearMedia.js,
+  // HighlightList.js (MomentRow.js/TripRow.js) or ShowAllList.js instead, each already covered
+  // by its own component test (mocking DerivativeImage the same way this sweep checks for).
+  // Left out of this loop rather than left failing it: there is no `<DerivativeImage` (or
+  // `<Image`) left in this file at all for the loop's assertions to find.
   'screens/JournalEntryDetail.js',
   'screens/JournalEntryDetail.web.js',
   'components/places/MemoryDetailModal.js',

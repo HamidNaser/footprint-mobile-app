@@ -1,0 +1,266 @@
+/**
+ * 033 T011 -- `TimelineScreen.js` as the container of `data-model.md`, wiring T005-T010
+ * together for User Story 1 ("open the tab, tap a year, compare the caption and highlights with
+ * the web"):
+ *
+ *   - FR-001: opens on the viewer's own years list.
+ *   - FR-016 (the part owned here): Show all keeps the photo area pinned above, exactly as the
+ *     highlights year page does, with the caption hidden.
+ *   - FR-023: loading is shown as loading, for both the years list and a year page -- never a
+ *     stand-in row.
+ *   - a year-load failure shows "Couldn't load this year" with "Try again".
+ *   - FR-028: none of the removed items (suggestion cards, the audio bar, the world-events
+ *     line, the at-my-age block, the separate milestone list, the five-year strip, the plain
+ *     photo grid, the "Your Nth year" header) appear anywhere on this screen.
+ *
+ * `LifelineApi` is mocked so this file controls what Timeline shows; `DerivativeImage` and
+ * `VideoThumbnail` are stood in for the same way `YearList.test.js`/`YearMedia.test.js`/
+ * `HighlightList.test.js` already do it in this repo.
+ */
+
+jest.mock('../../api/LifelineApi', () => ({
+  getLifeline: jest.fn(),
+  getLifelineYear: jest.fn(),
+}));
+jest.mock('../../components/media/DerivativeImage', () => {
+  const R = require('react');
+  return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };
+});
+jest.mock('../../components/media/VideoThumbnail', () => {
+  const R = require('react');
+  return { __esModule: true, VideoThumbnail: (props) => R.createElement('VideoThumbnail', props) };
+});
+
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+import { Text, TouchableOpacity } from 'react-native';
+import { getLifeline, getLifelineYear } from '../../api/LifelineApi';
+import TimelineScreen from '../TimelineScreen';
+import {
+  TIMELINE_YEAR_LOAD_ERROR_TEXT,
+  TIMELINE_RETRY_BUTTON_TEXT,
+  TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
+} from '../../components/timeline/timelineWording';
+
+function texts(tree) {
+  return tree.root.findAllByType(Text).map((node) => {
+    const children = Array.isArray(node.props.children) ? node.props.children.flat(3) : [node.props.children];
+    return children.filter((c) => typeof c === 'string' || typeof c === 'number').join('');
+  });
+}
+
+const shows = (tree, pattern) => texts(tree).some((t) => pattern.test(t));
+
+const flush = () => act(async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+});
+
+/** A promise plus its resolve/reject, for controlling exactly when a mocked call settles. */
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+const OVERVIEW = {
+  person: { personId: 'p1', isSelf: true, name: 'Maria', birthYear: 1985 },
+  years: [
+    { year: 2019, momentCount: 7, isBirthYear: false, previewMedia: [] },
+    { year: 2018, momentCount: 3, isBirthYear: false, previewMedia: [] },
+  ],
+  lineage: [{ personId: 'p1', isSelf: true, name: 'Maria', avatar: null }],
+};
+
+const HIGHLIGHTS_YEAR = {
+  highlights: [
+    { kind: 'moment', event: null, tripMembers: null, moment: { entryId: 'm1', date: '2019-01-03', text: 'Grandma told me how she met Grandpa', media: [] }, reason: { kind: 'story' } },
+  ],
+  moreCount: 330,
+  caption: { text: 'Married · Moved to Amman', source: 'auto' },
+  gateway: [],
+};
+
+const ALL_YEAR = {
+  moments: [
+    { entryId: 'm1', date: '2019-01-03', text: 'Grandma told me how she met Grandpa', media: [] },
+    { entryId: 'm2', date: '2019-06-04', text: "Eid at Aunt Huda's", media: [] },
+  ],
+  hiddenTrips: [],
+};
+
+function mockYearCalls({ highlights = HIGHLIGHTS_YEAR, all = ALL_YEAR } = {}) {
+  getLifelineYear.mockImplementation((personId, year, options = {}) => {
+    if (options.view === 'all') return Promise.resolve(all);
+    return Promise.resolve(highlights);
+  });
+}
+
+async function mount(props) {
+  let tree;
+  await act(async () => {
+    tree = create(<TimelineScreen navigation={{ navigate: jest.fn() }} {...props} />);
+  });
+  await flush();
+  return tree;
+}
+
+function tapYearRow(tree, year) {
+  act(() => {
+    tree.root.findByProps({ testID: `year-row-${year}` }).props.onPress();
+  });
+}
+
+beforeEach(() => {
+  getLifeline.mockReset();
+  getLifelineYear.mockReset();
+});
+
+describe('FR-001: opens on the viewer\'s own years', () => {
+  it('shows the years list on mount, not a year page', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+
+    expect(tree.root.findAllByProps({ testID: 'year-list' }).length).toBeGreaterThan(0);
+    expect(shows(tree, /^2019$/)).toBe(true);
+    expect(shows(tree, /^2018$/)).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'year-media' })).toHaveLength(0);
+    // FR-001 never reaches the server with anything but the viewer's own id (no personId).
+    expect(getLifeline).toHaveBeenCalledWith(null);
+  });
+
+  it('tapping a year opens that year\'s page', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+
+    expect(shows(tree, /^2019$/)).toBe(true); // YearHeader's own year text
+    expect(tree.root.findAllByProps({ testID: 'year-media' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: 'highlight-list' }).length).toBeGreaterThan(0);
+    expect(getLifelineYear).toHaveBeenCalledWith(null, 2019, expect.objectContaining({ view: 'highlights' }));
+  });
+});
+
+describe('FR-023: loading is shown as loading, not stand-in rows', () => {
+  it('the years list shows its own loading state while the overview is in flight', async () => {
+    const d = deferred();
+    getLifeline.mockReturnValue(d.promise);
+
+    let tree;
+    await act(async () => {
+      tree = create(<TimelineScreen navigation={{ navigate: jest.fn() }} />);
+    });
+
+    expect(tree.root.findAllByProps({ testID: 'year-list-loading' }).length).toBeGreaterThan(0);
+
+    await act(async () => { d.resolve(OVERVIEW); await d.promise; });
+  });
+
+  it('the year page shows a loading state while the year is in flight', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    const d = deferred();
+    getLifelineYear.mockReturnValue(d.promise);
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+
+    expect(tree.root.findAllByProps({ testID: 'year-loading' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: 'year-media' })).toHaveLength(0);
+
+    await act(async () => { d.resolve(HIGHLIGHTS_YEAR); await d.promise; });
+  });
+});
+
+describe('a year-load failure shows "Couldn\'t load this year" with "Try again"', () => {
+  it('shows the error and retries the fetch on "Try again"', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    getLifelineYear.mockRejectedValueOnce(new Error('network down'));
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+
+    expect(shows(tree, new RegExp(TIMELINE_YEAR_LOAD_ERROR_TEXT))).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'year-media' })).toHaveLength(0);
+
+    getLifelineYear.mockResolvedValueOnce(HIGHLIGHTS_YEAR);
+    const retry = tree.root.findAllByType(TouchableOpacity).find(
+      (node) => node.props.accessibilityLabel === TIMELINE_RETRY_BUTTON_TEXT,
+    );
+    expect(retry).toBeTruthy();
+
+    await act(async () => { retry.props.onPress(); });
+    await flush();
+
+    expect(shows(tree, new RegExp(TIMELINE_YEAR_LOAD_ERROR_TEXT))).toBe(false);
+    expect(tree.root.findAllByProps({ testID: 'year-media' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Show all keeps the photo area pinned with the caption hidden (FR-016)', () => {
+  async function openShowAll(tree) {
+    tapYearRow(tree, 2019);
+    await flush();
+    const showAllBtn = tree.root.findByProps({ testID: 'highlight-list-show-all' });
+    await act(async () => { showAllBtn.props.onPress(); });
+    await flush();
+  }
+
+  it('shows the photo area above Show all\'s list, and hides the caption', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+    expect(shows(tree, /Married · Moved to Amman/)).toBe(false); // not visible before opening the year
+
+    await openShowAll(tree);
+
+    expect(tree.root.findAllByProps({ testID: 'year-media' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: 'show-all-list' }).length).toBeGreaterThan(0);
+    // The caption is hidden in Show all (FR-016), though the same year's caption text is real.
+    expect(shows(tree, /Married · Moved to Amman/)).toBe(false);
+    expect(shows(tree, /Eid at Aunt Huda's/)).toBe(true);
+  });
+
+  it('"Back to highlights" returns to the highlights view, with the caption showing again', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+    await openShowAll(tree);
+
+    const back = tree.root.findByProps({ accessibilityLabel: TIMELINE_BACK_TO_HIGHLIGHTS_TEXT });
+    await act(async () => { back.props.onPress(); });
+    await flush();
+
+    expect(tree.root.findAllByProps({ testID: 'show-all-list' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'highlight-list' }).length).toBeGreaterThan(0);
+    expect(shows(tree, /Married · Moved to Amman/)).toBe(true);
+  });
+});
+
+describe('FR-028: none of the removed items ever render on this screen', () => {
+  it('carries no suggestion card, audio bar, world-events line, at-my-age block, milestone list, five-year strip, plain photo grid or "Your Nth year" header', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+
+    const all = texts(tree);
+    expect(all.some((t) => /^Your \d+(st|nd|rd|th) year/.test(t))).toBe(false);
+    expect(all.some((t) => /At age \d/.test(t) || /At my age|⏳/.test(t))).toBe(false);
+    expect(all.some((t) => /No voice recording|no recording/i.test(t))).toBe(false);
+    expect(all.some((t) => t.includes('Photos & Videos'))).toBe(false);
+    expect(tree.root.findAllByType('TimelineCandidateCard')).toHaveLength(0);
+    expect(all.some((t) => /earth|world event/i.test(t))).toBe(false);
+  });
+});

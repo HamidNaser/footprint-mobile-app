@@ -19,6 +19,15 @@
  * props through yet.
  * </p>
  *
+ * <p>
+ * <b>033 T011: `onShowAll`, optional, is the way into Show all.</b> Given, it wraps "and N more
+ * memories from &lt;year&gt;" in a `TouchableOpacity` -- the same control the web's own
+ * `LifelineYearPage.jsx` wraps its "and N more" button around (`onShowAll`, there too); omitted,
+ * the line stays plain, inert `Text`, exactly as every test before T011 already exercises. One
+ * line, two states, never a second line added beside it -- there is nothing on the phone to
+ * reach Show all through except this offer, the same way FR-008 gates it on the web.
+ * </p>
+ *
  * <h3>Judgment call: dispatch mirrors the web's own, field for field</h3>
  * <p>
  * `highlight.kind === 'moment'` -&gt; `MomentRow`; failing that, `highlight.event?.type ===
@@ -43,7 +52,7 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import MomentRow from './MomentRow';
 import TripRow from './TripRow';
 import LifeEventRow from './LifeEventRow';
@@ -60,7 +69,7 @@ function highlightKey(highlight, index) {
   return highlight?.moment?.entryId || highlight?.reason?.dismissKey || `h-${index}`;
 }
 
-export default function HighlightList({ highlights, moreCount, year }) {
+export default function HighlightList({ highlights, moreCount, year, onShowAll }) {
   const list = highlights || [];
   const moreText = timelineMoreMemoriesText(moreCount, year);
 
@@ -89,8 +98,23 @@ export default function HighlightList({ highlights, moreCount, year }) {
         </View>
       )}
 
-      {/* FR-015: no offer at all once every memory is already shown (moreCount 0, or absent). */}
-      {!!moreText && <Text style={styles.moreText}>{moreText}</Text>}
+      {/* FR-015: no offer at all once every memory is already shown (moreCount 0, or absent).
+          033 T011: this is the year page's own way into Show all -- `onShowAll`, given,
+          makes it tappable (mirrors the web's own "and N more" button, `onShowAll` there
+          too); omitted, it is plain text, the same "nothing listening -> nothing tappable"
+          rule `YearHeader.js`'s `onTapYear` already follows. */}
+      {!!moreText && (onShowAll ? (
+        <TouchableOpacity
+          onPress={onShowAll}
+          accessibilityRole="button"
+          accessibilityLabel={moreText}
+          testID="highlight-list-show-all"
+        >
+          <Text style={styles.moreText}>{moreText}</Text>
+        </TouchableOpacity>
+      ) : (
+        <Text style={styles.moreText}>{moreText}</Text>
+      ))}
     </View>
   );
 }
