@@ -24,14 +24,21 @@ import { mapPinsFromGallery } from './timelineModel';
  * -- compared with the native file's own constant by a test. */
 export const YEAR_MAP_HEIGHT = 240;
 
+/** The same shrunk height the native file's own `YEAR_MAP_HEIGHT_SMALL` takes -- see that file's
+ * header for why: FR-019's shrink (while a memory is open) applies to the whole photo area,
+ * including Map mode, not only the current photo/video tile. */
+export const YEAR_MAP_HEIGHT_SMALL = 120;
+
 /**
  * The Map side of the year page's photo area (FR-009), web sibling.
  *
  * @param {object} props
  * @param {Array<object>} props.gallery as the native file's.
  * @param {number} [props.currentIndex] as the native file's. Defaults to `0`.
+ * @param {boolean} [props.small] as the native file's -- shrinks the frame to
+ *   {@link YEAR_MAP_HEIGHT_SMALL}.
  */
-export default function YearMap({ gallery, currentIndex = 0 }) {
+export default function YearMap({ gallery, currentIndex = 0, small = false }) {
   const pins = useMemo(() => mapPinsFromGallery(gallery), [gallery]);
 
   // "No places, no map" holds on web too, as it does for `MemoryRouteMap`/`PlaceMapPreview`.
@@ -46,7 +53,7 @@ export default function YearMap({ gallery, currentIndex = 0 }) {
 
   return (
     <View style={styles.container} testID="year-map">
-      <View testID="year-map-frame" style={styles.frame}>
+      <View testID="year-map-frame" style={[styles.frame, small && styles.frameSmall]}>
         <Ionicons name="map-outline" size={40} color="#C7C7CC" />
         <Text testID="year-map-unsupported" style={styles.unsupported}>
           The map is only available on iOS and Android.
@@ -73,6 +80,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+  },
+  frameSmall: {
+    height: YEAR_MAP_HEIGHT_SMALL,
   },
   unsupported: {
     fontSize: 13,

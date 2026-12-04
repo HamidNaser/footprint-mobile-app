@@ -66,6 +66,12 @@ import YearMapPin from './YearMapPin';
  * chosen to roughly match `YearMedia`'s own current-photo height (`CURRENT_HEIGHT`, 240). */
 export const YEAR_MAP_HEIGHT = 240;
 
+/** Half of {@link YEAR_MAP_HEIGHT} -- the fix for the review finding on T022: FR-019's "the photo
+ * area" is FR-007's whole area (current item, strip, and the Photos|Map toggle), not narrowly
+ * "the current photo/video", so Map mode has to shrink while a memory is open exactly as the
+ * photo tile already does (`YearMedia`'s own `CURRENT_HEIGHT_SMALL`, also a half). */
+export const YEAR_MAP_HEIGHT_SMALL = 120;
+
 /** The smallest span the map opens on, in degrees -- about 440 m north to south, the same figure
  * `MemoryRouteMap` opens a single pin on. A single place has no span to fit, and a region of zero
  * degrees is not a view of anywhere. */
@@ -110,9 +116,11 @@ function pinsKeyOf(pins) {
  *   memory's place when the item has none of its own.
  * @param {number} [props.currentIndex] the index, within `gallery`, of whichever photo is
  *   current -- `YearMedia`'s own `currentIndex`/strip position. Defaults to `0`.
+ * @param {boolean} [props.small] shrinks the map to {@link YEAR_MAP_HEIGHT_SMALL} -- `YearMedia`
+ *   sets this while a memory is open (FR-019), the same `focus.small` that shrinks the photo tile.
  * @returns {React.ReactElement|null} `null` when nothing in `gallery` has a place to plot.
  */
-export default function YearMap({ gallery, currentIndex = 0 }) {
+export default function YearMap({ gallery, currentIndex = 0, small = false }) {
   const pins = useMemo(() => mapPinsFromGallery(gallery), [gallery]);
   const pinsKey = pinsKeyOf(pins);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -137,7 +145,7 @@ export default function YearMap({ gallery, currentIndex = 0 }) {
   const region = { ...center, ...delta };
 
   return (
-    <View style={styles.container} testID="year-map">
+    <View style={[styles.container, small && styles.containerSmall]} testID="year-map">
       <MapView
         testID="year-map-view"
         style={StyleSheet.absoluteFill}
@@ -176,5 +184,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: 'hidden',
     backgroundColor: '#E8EEFF',
+  },
+  containerSmall: {
+    height: YEAR_MAP_HEIGHT_SMALL,
   },
 });

@@ -88,10 +88,15 @@
  * follows that arrangement; the row's own styling is this app's, not copied from the prototype.
  * </p>
  * <p>
- * <b>Judgment call: the map keeps its own fixed height in both the normal and `focus.small`
- * states.</b> FR-019's shrink is stated for "the current photo/video", and `YearMap` does not
- * expose a height prop for a caller to shrink it with -- adding one is outside this task's brief,
- * so Map mode always renders at `YearMap`'s own `YEAR_MAP_HEIGHT`.
+ * <b>Fix (post-T022 review): Map mode shrinks too, while a memory is open.</b> FR-019 says "the
+ * photo area" MUST shrink -- FR-007's whole area (current item, strip, and the Photos|Map
+ * toggle), not narrowly "the current photo/video" -- and Map mode occupies that same slot when
+ * toggled on. `YearMap`/`YearMap.web.js` now take an optional `small` prop (mirroring
+ * `focus.small` exactly) and shrink to `YEAR_MAP_HEIGHT_SMALL`, half of `YEAR_MAP_HEIGHT`, the
+ * same ratio `CURRENT_HEIGHT_SMALL` already uses for the photo tile. This component passes
+ * `small={isSmall}` straight through, so toggling to Map while a memory is expanded -- or
+ * expanding a memory while already in Map mode -- shrinks the map exactly as the photo tile
+ * already did.
  * </p>
  *
  * <h3>Other judgment calls</h3>
@@ -233,7 +238,7 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
       {allOfYearControl}
 
       {mode === 'map' ? (
-        <YearMap gallery={gallery} currentIndex={currentIndex} />
+        <YearMap gallery={gallery} currentIndex={currentIndex} small={isSmall} />
       ) : (
         <TouchableOpacity
           activeOpacity={0.9}

@@ -250,6 +250,58 @@ describe('Photos | Map toggle (FR-007)', () => {
     expect(position(tree)).toBe('2 of 2');
     expect(currentTile(tree).findByType('DerivativeImage').props.media.id).toBe('p2');
   });
+
+  // Fix for the T022 review finding: FR-019's "the photo area" MUST shrink while a memory is
+  // open is FR-007's whole area -- current item, strip, AND the Photos|Map toggle -- not
+  // narrowly "the current photo/video". Map mode occupies that same slot when toggled on, so it
+  // has to shrink too, exactly as the photo tile already does via `CURRENT_HEIGHT_SMALL`. Both
+  // orders below are reachable through ordinary interaction, independently of each other.
+  it('shrinks the map, not just the photo tile, when Map mode is toggled while a memory is already open (FR-019)', () => {
+    const moment = { entryId: 'm1', date: '2019-06-01', media: [photo('p1', LISBON), photo('p2', ROME)] };
+
+    const normalTree = render({ highlights: [momentHighlight('m1', moment.media)] });
+    act(() => {
+      normalTree.root.findByProps({ testID: 'year-media-mode-map' }).props.onPress();
+    });
+    const normalStyle = normalTree.root.findByProps({ testID: 'year-map' }).props.style;
+    expect(JSON.stringify(normalStyle)).not.toContain('120');
+
+    const smallTree = render({
+      highlights: [momentHighlight('m1', moment.media)],
+      focus: { moments: [moment], small: true },
+    });
+    act(() => {
+      smallTree.root.findByProps({ testID: 'year-media-mode-map' }).props.onPress();
+    });
+    const smallStyle = smallTree.root.findByProps({ testID: 'year-map' }).props.style;
+    expect(JSON.stringify(smallStyle)).toContain('120');
+    expect(smallStyle).not.toEqual(normalStyle);
+  });
+
+  it('also shrinks the map when a memory is expanded while Map mode is already on (the other order)', () => {
+    const highlights = [momentHighlight('m1', [photo('p1', LISBON), photo('p2', ROME)])];
+    const tree = render({ highlights });
+
+    act(() => {
+      tree.root.findByProps({ testID: 'year-media-mode-map' }).props.onPress();
+    });
+    const beforeStyle = tree.root.findByProps({ testID: 'year-map' }).props.style;
+    expect(JSON.stringify(beforeStyle)).not.toContain('120');
+
+    act(() => {
+      tree.update(
+        <YearMedia
+          highlights={highlights}
+          focus={{
+            moments: [{ entryId: 'm1', date: '2019-06-01', media: [photo('p1', LISBON), photo('p2', ROME)] }],
+            small: true,
+          }}
+        />,
+      );
+    });
+    const afterStyle = tree.root.findByProps({ testID: 'year-map' }).props.style;
+    expect(JSON.stringify(afterStyle)).toContain('120');
+  });
 });
 
 /**

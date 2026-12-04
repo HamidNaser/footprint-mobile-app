@@ -29,8 +29,11 @@ import renderer, { act } from 'react-test-renderer';
 import fs from 'fs';
 import path from 'path';
 
-import YearMap, { YEAR_MAP_HEIGHT } from '../YearMap';
-import YearMapWeb, { YEAR_MAP_HEIGHT as WEB_HEIGHT } from '../YearMap.web';
+import YearMap, { YEAR_MAP_HEIGHT, YEAR_MAP_HEIGHT_SMALL } from '../YearMap';
+import YearMapWeb, {
+  YEAR_MAP_HEIGHT as WEB_HEIGHT,
+  YEAR_MAP_HEIGHT_SMALL as WEB_HEIGHT_SMALL,
+} from '../YearMap.web';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -234,6 +237,36 @@ describe('centring without changing zoom', () => {
     expect(latitudeDelta).toBeGreaterThan(0);
     expect(longitudeDelta).toBeGreaterThan(0);
     expect(latitudeDelta).toBeLessThan(0.05);
+  });
+});
+
+// Fix for the T022 review finding (FR-019): the map has to shrink while a memory is open,
+// exactly as `YearMedia`'s own current photo/video tile already does via `CURRENT_HEIGHT_SMALL`.
+describe('`small` shrinks the map (FR-019 fix)', () => {
+  it('renders at YEAR_MAP_HEIGHT_SMALL when small is true', () => {
+    const tree = render({ gallery: [photoAt('a', LISBON)], currentIndex: 0, small: true });
+
+    expect(JSON.stringify(tree.root.findByProps({ testID: 'year-map' }).props.style)).toContain(
+      String(YEAR_MAP_HEIGHT_SMALL),
+    );
+  });
+
+  it('renders at the full YEAR_MAP_HEIGHT when small is omitted', () => {
+    const tree = render({ gallery: [photoAt('a', LISBON)], currentIndex: 0 });
+
+    expect(
+      JSON.stringify(tree.root.findByProps({ testID: 'year-map' }).props.style),
+    ).not.toContain(String(YEAR_MAP_HEIGHT_SMALL));
+  });
+
+  it('the web sibling shrinks the same way, and the two constants match', async () => {
+    expect(WEB_HEIGHT_SMALL).toBe(YEAR_MAP_HEIGHT_SMALL);
+
+    const tree = await mountWeb({ gallery: [photoAt('a', LISBON)], currentIndex: 0, small: true });
+
+    expect(
+      JSON.stringify(tree.root.findByProps({ testID: 'year-map-frame' }).props.style),
+    ).toContain(String(YEAR_MAP_HEIGHT_SMALL));
   });
 });
 
