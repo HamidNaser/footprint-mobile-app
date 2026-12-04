@@ -142,10 +142,18 @@ export function useLifelineChain(personId, lineage) {
   const epochRef = useRef(0);
 
   // A path chosen while looking at one person means nothing once the subject changes: "his
-  // mother" is a different woman once "he" is somebody else.
-  useEffect(() => {
-    setPath([]);
-  }, [personId]);
+  // mother" is a different woman once "he" is somebody else. This reset happens during render --
+  // not in its own effect -- so the fetch effect below (which depends on `path`) sees the reset
+  // value on its very first run after a `personId` change, rather than firing once with the
+  // stale path and a second time with the reset one. React's own pattern for "adjust state when
+  // a prop changes": comparing against a ref during render and calling `setState` bails out of
+  // this render and re-renders with the new state before any effect for this commit runs, so
+  // only one, already-settled, (personId, path) pair ever reaches the fetch effect.
+  const previousPersonIdRef = useRef(personId);
+  if (previousPersonIdRef.current !== personId) {
+    previousPersonIdRef.current = personId;
+    if (path.length > 0) setPath([]);
+  }
 
   useEffect(() => {
     epochRef.current += 1;
@@ -270,7 +278,13 @@ export function useTimelineYear(personId, year, { view = 'highlights', path = DE
     ['highlights', 'all'].forEach((v) => {
       const k = yearCacheKey(personId, targetYear, v);
       cacheRef.current.delete(k);
-      epochsRef.current.delete(k); // any fetch already in flight for this slot is now stale
+      // Bump (never delete) the epoch for this slot: any fetch already in flight for it carries
+      // the old epoch and will be dropped as superseded once it resolves (see the fetch effect
+      // above). Deleting the entry would restart the counter at 0, so a second
+      // `dropAndRefetchYear` for the same key -- issued before the first refetch has settled --
+      // would compute the same epoch as the first, and the race guard could no longer tell the
+      // two refetches apart: whichever happened to resolve last would win, stale or not.
+      epochsRef.current.set(k, (epochsRef.current.get(k) || 0) + 1);
     });
     bump(); // re-render now (the dropped slot reads as loading), and re-run the fetch effect
   }, [personId, year]);

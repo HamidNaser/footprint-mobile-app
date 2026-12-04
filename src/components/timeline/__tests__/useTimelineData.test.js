@@ -198,6 +198,28 @@ describe('useLifelineChain', () => {
     await flush();
     expect(ref.current.path).toEqual([]);
   });
+
+  it('a personId change fetches exactly once, with the already-reset (empty) path -- never twice, and never with the stale path', async () => {
+    getLifelineChain.mockImplementation((id, path) => Promise.resolve({ steps: [], path }));
+    const { ref, rerender } = mount(
+      ({ personId, lineage }) => useLifelineChain(personId, lineage),
+      { personId: 'alice', lineage: LINEAGE },
+    );
+    await flush();
+    act(() => { ref.current.choose(0, 'father'); }); // path is now ['father'] for alice
+    await flush();
+    expect(ref.current.path).toEqual(['father']);
+
+    getLifelineChain.mockClear();
+    rerender({ personId: 'bob', lineage: LINEAGE });
+    await flush();
+
+    // Exactly one network call for the personId change -- not one with the stale path and a
+    // second with the reset one.
+    expect(getLifelineChain).toHaveBeenCalledTimes(1);
+    // And the one call it does make already carries the reset path, never alice's stale one.
+    expect(getLifelineChain).toHaveBeenCalledWith('bob', []);
+  });
 });
 
 describe('useTimelineYear', () => {
@@ -361,5 +383,39 @@ describe('useTimelineYear', () => {
     await act(async () => { second.resolve({ which: 'second-fresh' }); await second.promise; });
     expect(ref.current.status).toBe(TimelineLoadStatus.READY);
     expect(ref.current.yearData).toEqual({ which: 'second-fresh' });
+  });
+
+  it('two dropAndRefetchYear calls for the same key before the first refetch settles: the freshest result wins regardless of resolve order', async () => {
+    getLifelineYear.mockResolvedValue({ which: 'initial' });
+    const { ref } = mount(
+      ({ personId, year, options }) => useTimelineYear(personId, year, options),
+      { personId: 'me', year: 1995, options: opts('highlights') },
+    );
+    await flush();
+    expect(getLifelineYear).toHaveBeenCalledTimes(1);
+
+    const refetch1 = deferred();
+    const refetch2 = deferred();
+    let call = 0;
+    getLifelineYear.mockImplementation(() => {
+      call += 1;
+      return call === 1 ? refetch1.promise : refetch2.promise;
+    });
+
+    // Two writes land close together: a second dropAndRefetchYear is issued for the same key
+    // before the first refetch has resolved. Previously the epoch slot was deleted rather than
+    // incremented, so both refetches computed the same epoch and the race guard could not tell
+    // them apart -- whichever happened to resolve last won, stale or not.
+    act(() => { ref.current.dropAndRefetchYear(); });
+    act(() => { ref.current.dropAndRefetchYear(); });
+    expect(getLifelineYear).toHaveBeenCalledTimes(3); // initial + refetch #1 + refetch #2
+
+    // Resolve the SECOND (fresher) refetch first, the FIRST (now-stale) one after -- the stale
+    // one landing later must not overwrite the fresher result that already won.
+    await act(async () => { refetch2.resolve({ which: 'fresh-from-refetch-2' }); await refetch2.promise; });
+    expect(ref.current.yearData).toEqual({ which: 'fresh-from-refetch-2' });
+
+    await act(async () => { refetch1.resolve({ which: 'stale-from-refetch-1' }); await refetch1.promise; });
+    expect(ref.current.yearData).toEqual({ which: 'fresh-from-refetch-2' });
   });
 });
