@@ -17,6 +17,13 @@ import { Text, TouchableOpacity } from 'react-native';
 import PeopleRail, { FATHER, MOTHER } from '../PeopleRail';
 import { TIMELINE_WHOSE_STORY_HEADING_TEXT } from '../timelineWording';
 
+/** The rendered `Avatar` instances, in tree order -- found by `displayName` rather than by
+ * identity against the imported component, since react-test-renderer reports a memoized
+ * component's own `type` as a bare `{ displayName }` object, not the module's own export. */
+function avatars(tree) {
+  return tree.root.findAll((node) => node.type && node.type.displayName === 'Avatar');
+}
+
 function texts(tree) {
   return tree.root.findAllByType(Text).map((node) => {
     const children = Array.isArray(node.props.children) ? node.props.children.flat(3) : [node.props.children];
@@ -214,5 +221,17 @@ describe('selecting a person', () => {
 
     const treeOther = await mount({ steps, path: [], canSwitch: true, selectedPersonId: 'p2' });
     expect(shows(treeOther, /^Karim$/)).toBe(true);
+  });
+
+  it('gives the viewer\'s own avatar their real initial, not "Y" from the "You" caption', async () => {
+    const steps = fiveGenerationSteps(); // p1 is isSelf: true, name: 'Maria'
+    const tree = await mount({ steps, path: [], canSwitch: true, selectedPersonId: 'p1' });
+
+    const selfAvatar = avatars(tree)[0];
+    expect(selfAvatar.props.name).toBe('Maria');
+    expect(selfAvatar.props.name).not.toBe('You');
+
+    // The caption below the row still says "You" for the viewer's own step.
+    expect(shows(tree, /^You$/)).toBe(true);
   });
 });

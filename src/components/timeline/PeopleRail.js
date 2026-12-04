@@ -63,12 +63,22 @@ const TEXT = '#E8EEF7';
 const MUTED = '#8AA0BC';
 const DISABLED = '#4A5A72';
 
+/** The person's own real name, stripped of a defensive "Generation · Name" prefix some lineage
+ * sources carry -- never the viewer's "You" label, even when `person.isSelf`. This is what an
+ * avatar's `name` prop must always receive: `Avatar.js`'s `initialsFor` takes its initial from
+ * whatever string it is given, and "You" is not anybody's name -- it produced a "Y" initial on
+ * the viewer's own avatar until this was split out from `shortName`. */
+export function realName(person) {
+  if (!person) return '';
+  return String(person.name || '').replace(/^.*·\s*/, '');
+}
+
 /** "You" for the signed-in viewer's own step, their real name otherwise -- the web's own
- * `shortName`, including its defensive strip of a "Generation · Name" prefix some of its own
- * lineage sources carry, kept here even though nothing this app sends needs it. */
+ * `shortName`. For display text (captions, labels) only -- never for an `Avatar`'s `name` prop;
+ * use `realName` there instead. */
 export function shortName(person) {
   if (!person) return '';
-  return person.isSelf ? 'You' : String(person.name || '').replace(/^.*·\s*/, '');
+  return person.isSelf ? 'You' : realName(person);
 }
 
 function lifespan(person) {
@@ -193,7 +203,7 @@ export default function PeopleRail({
               >
                 <Avatar
                   src={person?.avatar}
-                  name={shortName(person)}
+                  name={realName(person)}
                   size={48}
                   style={isSelected ? styles.faceSelected : null}
                 />
