@@ -103,15 +103,18 @@ const YearRow = React.memo(function YearRow({ row, onSelectYear }) {
                 style={styles.picture}
                 testID={`year-${row.year}-picture-${index}`}
               />
-              {index === 0 && (
-                <View style={styles.countBadge}>
-                  <Ionicons name="images-outline" size={12} color="#fff" />
-                  <Text style={styles.countText}>{row.momentCount}</Text>
-                </View>
-              )}
             </View>
           ))
         )}
+        {/* Unconditional: FR-003 requires every listed year to show its count regardless of
+            whether it has any preview pictures (e.g. a year of text-only entries has
+            momentCount > 0 but an empty previewMedia). Previously this badge was nested inside
+            the `pictures.map` branch and tied to `index === 0`, so it silently disappeared
+            whenever a year had no pictures at all. */}
+        <View style={styles.countBadge} testID={`year-${row.year}-count`}>
+          <Ionicons name="images-outline" size={12} color="#fff" />
+          <Text style={styles.countText}>{row.momentCount}</Text>
+        </View>
       </View>
     </TouchableOpacity>
   );
@@ -202,6 +205,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     gap: 6,
+    position: 'relative',
   },
   pictureSlot: {
     flex: 1,

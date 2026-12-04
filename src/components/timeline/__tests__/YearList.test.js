@@ -174,4 +174,15 @@ describe('YearList', () => {
     expect(texts(tree)).toContain('2021');
     expect(tiles(tree)).toHaveLength(0);
   });
+
+  it('still shows the count for a year with memories but no preview pictures (FR-003)', async () => {
+    // A year whose entries are all text-only (or video/audio-only) has momentCount > 0 but an
+    // empty previewMedia from the real API -- the count must not be photo-contingent.
+    const years = [yearRow({ year: 2022, momentCount: 7, previewMedia: [] })];
+    const tree = await mount({ status: TimelineLoadStatus.READY, years });
+
+    expect(texts(tree)).toContain('2022');
+    expect(tiles(tree)).toHaveLength(0);
+    expect(texts(tree)).toContain('7');
+  });
 });
