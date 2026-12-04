@@ -1,0 +1,286 @@
+/**
+ * 033 T005: the Timeline tab's own data layer -- three focused hooks over `LifelineApi.js`
+ * (T004), each owning exactly one of the three reads `contracts/server-calls.md` lists:
+ *
+ *   - `useTimelineOverview(personId)`           -- `GET /lifeline[/{personId}]`
+ *   - `useLifelineChain(personId, lineage)`     -- `GET /lifeline/{personId|me}/chain?path=`
+ *   - `useTimelineYear(personId, year, opts)`   -- `GET /lifeline/{personId}/year/{y}?...`
+ *
+ * None of them touch the UI-only state `data-model.md` lists (`mode`, `focus`, `openEntryId`,
+ * `mediaTab`/`mediaIndex`, `scroll`) -- that belongs to `TimelineScreen` (T011), which is the one
+ * place that knows what is on screen. What belongs here is the *cache* row of that table ("year
+ * answers by person, year and view"), and the loading/ready/failed shape every read needs.
+ *
+ * <h3>Why three hooks and not one `useTimelineData()`</h3>
+ * A screen does not always need all three at once (a year panel alone needs only the third), and
+ * each has its own reset/race-guard rules that are easier to read kept apart. T011 is free to call
+ * all three side by side.
+ *
+ * <h3>loading / ready / failed (FR-023, FR-026)</h3>
+ * Every read here starts `'loading'`, and FR-023 means a caller must render a loading state for
+ * it, never a stand-in row. A read ends `'ready'` (with real data, or `null` for the API's own
+ * "not there" answer -- see `LifelineApi.js`'s `readOrNullOn404`: a 404 means *the person or year
+ * genuinely does not exist for this caller*, not a failure) or `'failed'` (the promise threw --
+ * network, 500, anything else). FR-026 is this file's whole reason for keeping the two apart: a
+ * `'failed'` read must never be rendered as an empty list, year or memory, so a thrown error is
+ * never folded into `'ready'` with empty data the way the old mock-data fallback used to.
+ *
+ * <h3>The race guard</h3>
+ * Every fetch below is guarded by an epoch counter captured when the fetch starts and compared
+ * again when it resolves, the same pattern `usePeopleCalendar.js` and `useMediaDerivative.js`
+ * already use in this app: if the counter has moved on by the time a response lands, that
+ * response belongs to a request this hook no longer cares about and is dropped silently rather
+ * than overwriting state for whatever is current now. `useTimelineYear` keeps one counter *per
+ * cache key* (person+year+view), because two different keys are two different cache slots and a
+ * late answer for one must not be read as an answer for the other.
+ *
+ * <h3>Judgment calls</h3>
+ * <ul>
+ *   <li><b>`useLifelineChain` never reports `'failed'`.</b> This is a direct port of the web's
+ *   `useLifelineChain` (`foot-print-web` `origin/main` `src/hooks/useLifelineChain.js`), and the
+ *   task brief's own words for it are "falling back to the overview's lineage with switching
+ *   off" -- a deliberate, silent degrade, not a user-facing failure, exactly as the web hook
+ *   behaves (it never surfaces its catch to the caller either). So a chain call that is unusable
+ *   for *any* reason -- a 404 because the endpoint is not deployed, or a thrown network error --
+ *   lands the same way: the overview's own lineage, one path with no alternatives, switching
+ *   turned off. FR-026 is not in tension with this: nothing the chain would have added is being
+ *   hidden, because the overview's lineage is itself real, already-fetched data, not an invented
+ *   stand-in.</li>
+ *   <li><b>The year cache key is `person+year+view`, not `+path`</b>, exactly as `data-model.md`
+ *   lists it. `path` still travels with every fetch (so "At my age" against a parent's lineage
+ *   keeps working), but it is not part of the cache slot: asking for the same person/year/view
+ *   again with a *different* path overwrites that one slot rather than opening a fourth
+ *   dimension of cache the spec does not call for. In this feature `path` only ever changes
+ *   together with `personId` (switching parent means looking at a different person's year), so
+ *   this does not leave a stale answer on screen in practice; it is written down here because it
+ *   is the one place this hook's behaviour is narrower than "cache every input combination".</li>
+ *   <li><b>A write's effect is named `dropAndRefetchYear`, not a general "invalidate".</b> The
+ *   brief is explicit that a successful write "drops and refetches", never patches locally, so
+ *   the function does both in one call: the caller (a future task's mark/trip-hide/caption
+ *   control) calls it once, for the year the write was about, right after its own `LifelineApi`
+ *   call resolves. Both views of that year are dropped, because a mark or a caption can show on
+ *   either.</li>
+ * </ul>
+ */
+
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { getLifeline, getLifelineChain, getLifelineYear } from '../../api/LifelineApi';
+
+/** The three states every read in this file can be in (FR-023, FR-026). */
+export const TimelineLoadStatus = Object.freeze({
+  LOADING: 'loading',
+  READY: 'ready',
+  FAILED: 'failed',
+});
+
+const LOADING_OVERVIEW = { status: TimelineLoadStatus.LOADING, overview: null, error: null };
+
+// ---------------------------------------------------------------------------------------------
+// useTimelineOverview -- GET /lifeline[/{personId}]: years, preview media, lineage.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A person's Lifeline overview: years, preview media and lineage.
+ *
+ * @param {string|null} [personId] a person id, or null/omitted for the signed-in viewer
+ * @returns {{status: string, overview: object|null, error: Error|null, reload: () => void}}
+ *   `overview` is the parsed body once `status` is `'ready'`, or `null` for the API's own
+ *   "not there" answer (a 404) -- which is `'ready'`, not `'failed'` (see file header). `reload`
+ *   re-runs the read with the same `personId`; it is not required by anything in this task, but
+ *   costs nothing to offer and lets T011 refresh without remounting.
+ */
+export function useTimelineOverview(personId) {
+  const [state, setState] = useState(LOADING_OVERVIEW);
+  const epochRef = useRef(0);
+
+  const load = useCallback(() => {
+    epochRef.current += 1;
+    const myEpoch = epochRef.current;
+    setState(LOADING_OVERVIEW);
+    getLifeline(personId)
+      .then((overview) => {
+        if (myEpoch !== epochRef.current) return; // a newer request has started; drop this one
+        setState({ status: TimelineLoadStatus.READY, overview, error: null });
+      })
+      .catch((error) => {
+        if (myEpoch !== epochRef.current) return;
+        setState({ status: TimelineLoadStatus.FAILED, overview: null, error });
+      });
+  }, [personId]);
+
+  useEffect(() => {
+    load();
+    // `load` already depends on `personId`; re-running it when `personId` changes is the point.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [personId]);
+
+  return { ...state, reload: load };
+}
+
+// ---------------------------------------------------------------------------------------------
+// useLifelineChain -- GET /lifeline/{personId|me}/chain?path=: port of the web's useLifelineChain.
+// ---------------------------------------------------------------------------------------------
+
+/** Turns the overview's flat lineage into the chain's shape, with no alternatives to switch to --
+ * the honest translation of a line that was never offered any (see the web hook this ports). */
+function stepsFromLineage(lineage) {
+  return (lineage || []).map((person) => ({ person, father: null, mother: null }));
+}
+
+/**
+ * The line of ancestors above somebody, and the choice at each step -- a port of the web's
+ * `useLifelineChain` (see file header for exactly how it degrades, and why that is by design,
+ * not a gap in FR-026).
+ *
+ * @param {string|null} personId family-node id, or null for the signed-in viewer
+ * @param {Array|null} lineage the overview's own lineage, used verbatim while the chain is
+ *   loading and whenever it cannot be used
+ */
+export function useLifelineChain(personId, lineage) {
+  const [path, setPath] = useState([]);
+  const [chainState, setChainState] = useState({ status: TimelineLoadStatus.LOADING, chain: null });
+  const epochRef = useRef(0);
+
+  // A path chosen while looking at one person means nothing once the subject changes: "his
+  // mother" is a different woman once "he" is somebody else.
+  useEffect(() => {
+    setPath([]);
+  }, [personId]);
+
+  useEffect(() => {
+    epochRef.current += 1;
+    const myEpoch = epochRef.current;
+    setChainState((previous) => ({ ...previous, status: TimelineLoadStatus.LOADING }));
+
+    getLifelineChain(personId, path)
+      .then((chain) => {
+        if (myEpoch !== epochRef.current) return;
+        // `chain` is `null` for the API's own "not there" (chain not deployed / no such person) --
+        // handled identically to a thrown error below: fall back, switching off.
+        setChainState({ status: TimelineLoadStatus.READY, chain });
+      })
+      .catch(() => {
+        if (myEpoch !== epochRef.current) return;
+        // Degrade silently, exactly as the web hook does: this is a feature falling back to data
+        // that is already on screen, not a failure to report (see file header).
+        setChainState({ status: TimelineLoadStatus.READY, chain: null });
+      });
+  }, [personId, path]);
+
+  const steps = chainState.chain?.steps ?? stepsFromLineage(lineage);
+
+  const choose = useCallback((depth, parent) => {
+    setPath((previous) => [...previous.slice(0, depth), parent]);
+  }, []);
+
+  const reset = useCallback(() => setPath([]), []);
+
+  return {
+    /** One entry per generation, each carrying whichever parents are recorded. */
+    steps,
+    /** The path as the backend actually walked it, which is not always what was asked. */
+    path: chainState.chain?.path ?? path,
+    /**
+     * Whether there is genuinely a choice to offer: false while loading, false with no usable
+     * chain (not deployed, no such person, or a thrown error) -- all three mean the same thing to
+     * the screen, exactly as the web hook's own `canSwitch` does.
+     */
+    canSwitch: chainState.status === TimelineLoadStatus.READY && chainState.chain !== null,
+    /** `'loading'` or `'ready'` -- this read never reports `'failed'`; see the file header. */
+    status: chainState.status,
+    choose,
+    reset,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// useTimelineYear -- GET /lifeline/{personId}/year/{y}?view=&path=, cached by person+year+view.
+// ---------------------------------------------------------------------------------------------
+
+const DEFAULT_PATH = [];
+
+function yearCacheKey(personId, year, view) {
+  return `${personId ?? 'me'}::${year}::${view}`;
+}
+
+/**
+ * One year's answer, cached by person, year and view (`data-model.md`'s *cache* row), with the
+ * same loading/ready/failed shape as the other two hooks.
+ *
+ * @param {string} personId
+ * @param {number} year
+ * @param {{view?: 'highlights'|'all', path?: string[]}} [options]
+ * @returns {{
+ *   status: string,
+ *   yearData: object|null,
+ *   error: Error|null,
+ *   dropAndRefetchYear: (targetYear?: number) => void,
+ * }}
+ *   `yearData` is `null` both while loading and for the API's own "not there" `'ready'` answer
+ *   (see file header) -- `status` is what tells the two apart. `dropAndRefetchYear` drops the
+ *   cached entry for both views of a year (default: the year currently requested) and, if that
+ *   is the year on screen, refetches it; call it once a write for that year (`setTimelineMark`,
+ *   `hideTrip`, `setYearCaption`, dismiss/restore -- any of Task 4's throwing mutations) has
+ *   resolved. It never patches the cache locally, per the brief: a write's own response is not
+ *   assumed to be the whole, current truth about the year the way a fresh read is.
+ */
+export function useTimelineYear(personId, year, { view = 'highlights', path = DEFAULT_PATH } = {}) {
+  // key -> { status: 'ready'|'failed', yearData, error }. A ref, not state: this cache must
+  // survive a key no longer being the current one (switching view and back must not re-fetch),
+  // so it cannot be reset the way per-render state would be.
+  const cacheRef = useRef(new Map());
+  // key -> epoch of the latest fetch asked for that key, so a late answer for a key that has
+  // since been asked for again (or dropped) is told apart from the current one.
+  const epochsRef = useRef(new Map());
+  // Forces a re-render after the cache ref is mutated outside of React state, and (via the
+  // dependency array below) re-runs the fetch effect after `dropAndRefetchYear` clears a slot --
+  // a plain `useState` counter would do the same job; a reducer avoids ever reading its own
+  // previous value by mistake.
+  const [cacheVersion, bump] = useReducer((count) => count + 1, 0);
+
+  const key = yearCacheKey(personId, year, view);
+
+  useEffect(() => {
+    if (year === null || year === undefined) return;
+    if (cacheRef.current.has(key)) return; // cache hit: nothing to fetch for this key right now
+
+    const myEpoch = (epochsRef.current.get(key) || 0) + 1;
+    epochsRef.current.set(key, myEpoch);
+
+    getLifelineYear(personId, year, { view, path })
+      .then((yearData) => {
+        if (epochsRef.current.get(key) !== myEpoch) return; // superseded, or dropped meanwhile
+        cacheRef.current.set(key, { status: TimelineLoadStatus.READY, yearData, error: null });
+        bump();
+      })
+      .catch((error) => {
+        if (epochsRef.current.get(key) !== myEpoch) return;
+        cacheRef.current.set(key, { status: TimelineLoadStatus.FAILED, yearData: null, error });
+        bump();
+      });
+    // `path` deliberately is not a dependency here, for the same reason it is not part of the
+    // cache key -- see the file header's judgment-call note. `view` and `personId` are read
+    // through `key`, which already changes with either.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, year, cacheVersion]);
+
+  const entry = cacheRef.current.get(key);
+
+  const dropAndRefetchYear = useCallback((targetYear = year) => {
+    ['highlights', 'all'].forEach((v) => {
+      const k = yearCacheKey(personId, targetYear, v);
+      cacheRef.current.delete(k);
+      epochsRef.current.delete(k); // any fetch already in flight for this slot is now stale
+    });
+    bump(); // re-render now (the dropped slot reads as loading), and re-run the fetch effect
+  }, [personId, year]);
+
+  return {
+    status: entry ? entry.status : TimelineLoadStatus.LOADING,
+    yearData: entry ? entry.yearData : null,
+    error: entry ? entry.error : null,
+    dropAndRefetchYear,
+  };
+}
+
+export default { useTimelineOverview, useLifelineChain, useTimelineYear, TimelineLoadStatus };
