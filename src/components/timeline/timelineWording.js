@@ -213,6 +213,16 @@ export const TIMELINE_COLLAPSE_MEMORY_TEXT = 'Collapse';
 export const TIMELINE_MEMORY_LOADING_TEXT = 'Loading…';
 
 /**
+ * Fix (final whole-branch review, C2/I1): a small, non-blocking indicator for the window a
+ * write-triggered refresh is in flight (`useTimelineData.js`'s `useTimelineYear` ->
+ * `isRefreshing`) -- shown alongside the year's existing content, which stays mounted and on
+ * screen throughout, never a replacement for it. See `TimelineScreen.js`'s own header for why
+ * that matters (FR-014's Undo, the highlights scroll position, and an open memory panel all
+ * depend on nothing unmounting here).
+ */
+export const TIMELINE_REFRESHING_TEXT = 'Updating…';
+
+/**
  * The generations heading over the people rail -- the web's own `<h4>` text
  * (`TimelinePage.jsx`), never collected into the web's `timelineWording.js` but carried over
  * here verbatim because FR-025 binds the words, not where the web keeps them.

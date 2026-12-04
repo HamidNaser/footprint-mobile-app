@@ -30,6 +30,8 @@ jest.mock('../../api/LifelineApi', () => ({
   setTimelineMark: jest.fn(),
   clearTimelineMark: jest.fn(),
   hideTrip: jest.fn(),
+  dismissCandidate: jest.fn(),
+  restoreCandidate: jest.fn(),
 }));
 jest.mock('../../api/JournalApi', () => ({
   JournalApi: { getEntry: jest.fn() },
@@ -55,7 +57,7 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { Text, TouchableOpacity, ScrollView } from 'react-native';
-import { getLifeline, getLifelineYear, setTimelineMark, hideTrip } from '../../api/LifelineApi';
+import { getLifeline, getLifelineYear, setTimelineMark, hideTrip, dismissCandidate, restoreCandidate } from '../../api/LifelineApi';
 import { JournalApi } from '../../api/JournalApi';
 import TimelineScreen from '../TimelineScreen';
 import {
@@ -63,6 +65,8 @@ import {
   TIMELINE_COLLAPSE_MEMORY_TEXT,
   TIMELINE_OPEN_IN_JOURNAL_TEXT,
   TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT,
+  TIMELINE_NOT_FOR_ME_TEXT,
+  TIMELINE_UNDO_TEXT,
 } from '../../components/timeline/timelineWording';
 
 function texts(tree) {
@@ -76,6 +80,16 @@ const flush = () => act(async () => {
   await Promise.resolve();
   await Promise.resolve();
 });
+
+/** A promise plus its resolve/reject, for controlling exactly when a mocked call settles -- the
+ * same shape `TimelineScreen.years.test.js`/`useTimelineData.test.js` already use, needed below
+ * to inspect the screen mid-refetch, before a write-triggered refresh has landed. */
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
 
 async function mount(props) {
   let tree;
@@ -213,6 +227,8 @@ beforeEach(() => {
   JournalApi.getEntry.mockReset();
   setTimelineMark.mockReset();
   hideTrip.mockReset();
+  dismissCandidate.mockReset();
+  restoreCandidate.mockReset();
   getLifeline.mockResolvedValue(OVERVIEW);
   getLifelineYear.mockResolvedValue(HIGHLIGHTS_YEAR);
   JournalApi.getEntry.mockResolvedValue(rawEntry());
@@ -846,5 +862,142 @@ describe('Fix (review finding on T017): a successful write refetches the year in
     // Show all now shows the refetched (hidden) badge for the owner -- the server's own answer
     // after the write, not a stale pre-write read with nothing to show it changed at all.
     expect(texts(tree)).toContain(TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT);
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+// Fix (final whole-branch review, C2/I1): `refreshAfterWrite` -> `dropAndRefetchYear` used to
+// delete the cache slot synchronously, so the very next render read `status === 'loading'` --
+// exactly the condition this screen gates the whole year body on being mounted at all. Tearing
+// that subtree down and remounting it fresh once the refetch landed destroyed anything that
+// lived only inside it: `HighlightList.js`'s own `dismissedByKey` Map (C2 -- "Not for me . Undo"
+// never actually showed after a dismiss on a relative's Timeline), an open `MemoryPanel`, the
+// highlights scroll position and Show all's list position (I1). `useTimelineData.js`'s own
+// `useTimelineYear` now keeps the last-ready `yearData` on screen (`status` stays `'ready'`)
+// while a write-triggered refetch is in flight; these two tests prove that end to end, through
+// the real screen, rather than in `HighlightList.js`/`useTimelineData.js` isolation the way the
+// per-task tests already did (and which never caught this, since neither simulated the actual
+// unmount a real refetch triggers).
+// -------------------------------------------------------------------------------------------
+
+const RELATIVE_OVERVIEW = {
+  person: { personId: 'dad-1', isSelf: false, name: 'Dad', birthYear: 1950 },
+  years: [{ year: 2019, momentCount: 7, isBirthYear: false, previewMedia: [] }],
+  lineage: [{ personId: 'dad-1', isSelf: false, name: 'Dad', avatar: null }],
+};
+
+/** `HIGHLIGHTS_YEAR` with its own trip highlight (`dismissKey: 'trip:2019-09-09'`) dropped
+ * entirely -- what the refetch is expected to bring back once a dismiss has actually landed
+ * server-side (`contracts/lifeline-trips-and-dismissal.md`: a dismissed trip always leaves the
+ * fetched `highlights` outright, never kept under a different reason the way a memory can). */
+const HIGHLIGHTS_YEAR_TRIP_DISMISSED = {
+  ...HIGHLIGHTS_YEAR,
+  highlights: [HIGHLIGHTS_YEAR.highlights[0]],
+};
+
+describe('Fix (final whole-branch review, C2): Undo survives a dismiss\'s own write-triggered refresh', () => {
+  it('a mis-tap on a relative\'s Timeline is not irreversible: "Not for me . Undo" stays on screen through the refetch that drops the trip from `highlights` entirely', async () => {
+    getLifeline.mockReset();
+    getLifeline.mockResolvedValue(RELATIVE_OVERVIEW);
+    dismissCandidate.mockResolvedValueOnce();
+
+    getLifelineYear.mockReset();
+    const refetch = deferred();
+    let call = 0;
+    getLifelineYear.mockImplementation(() => {
+      call += 1;
+      return call === 1 ? Promise.resolve(HIGHLIGHTS_YEAR) : refetch.promise;
+    });
+
+    const tree = await mount();
+    await openYear(tree);
+
+    const notForMe = tree.root.findByProps({ testID: 'trip-row-not-for-me' });
+    await act(async () => { notForMe.props.onPress(); });
+    await flush();
+
+    expect(dismissCandidate).toHaveBeenCalledWith('trip:2019-09-09', 'dad-1');
+    expect(getLifelineYear).toHaveBeenCalledTimes(2); // the refetch was actually triggered
+
+    // Mid-flight: the refetch has not landed yet (`refetch` is still pending), but the subtree
+    // must never have been torn down to the full-screen spinner for it -- that collapse, and
+    // the remount once the refetch lands with the trip gone, is C2's own root cause.
+    expect(tree.root.findAllByProps({ testID: 'year-loading' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'highlight-list' }).length).toBeGreaterThan(0);
+
+    await act(async () => { refetch.resolve(HIGHLIGHTS_YEAR_TRIP_DISMISSED); await refetch.promise; });
+    await flush();
+
+    // The trip has left `highlights` entirely, yet "Not for me . Undo" is still offered --
+    // `HighlightList.js`'s own second-layer `dismissedByKey` Map survived the refetch because
+    // `HighlightList` itself was never unmounted (if it had been, a fresh mount's own
+    // `useState(() => new Map())` would start empty, and this placeholder could not exist at all).
+    expect(tree.root.findAllByProps({ testID: 'year-loading' })).toHaveLength(0);
+    expect(tree.root.findByProps({ testID: 'highlight-list-dismissed-placeholder' })).toBeTruthy();
+    expect(texts(tree)).toContain(TIMELINE_NOT_FOR_ME_TEXT);
+    expect(texts(tree)).toContain(TIMELINE_UNDO_TEXT);
+
+    // And it is a real Undo, not a decorative label: tapping it restores the trip.
+    restoreCandidate.mockResolvedValueOnce();
+    const undo = tree.root.findByProps({ testID: 'highlight-list-dismissed-undo' });
+    await act(async () => { undo.props.onPress(); });
+    await flush();
+
+    expect(restoreCandidate).toHaveBeenCalledWith('trip:2019-09-09');
+  });
+});
+
+describe('Fix (final whole-branch review, I1): a write-triggered refresh never unmounts the highlights subtree', () => {
+  it('a star leaves the open memory panel mounted throughout -- no second fetch of the already-open memory, and no full-screen spinner in between', async () => {
+    getLifelineYear.mockReset();
+    const refetch = deferred();
+    let call = 0;
+    getLifelineYear.mockImplementation(() => {
+      call += 1;
+      return call === 1 ? Promise.resolve(OWN_HIGHLIGHTS_YEAR) : refetch.promise;
+    });
+    setTimelineMark.mockResolvedValueOnce();
+
+    const tree = await mount();
+    await openYear(tree);
+
+    // Open the memory panel under m1's own row first -- the state I1 says a write-triggered
+    // refresh must not lose.
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => {
+      control.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(1);
+    expect(texts(tree).some((t) => t.includes('Zarqa'))).toBe(true);
+
+    // Star the same row -- triggers `setTimelineMark`, then `onAfterWrite` -> `refreshAfterWrite`
+    // -> `dropAndRefetchYear`, the exact path that used to unmount everything below `YearMedia`.
+    const star = tree.root.findByProps({ testID: 'moment-row-star' });
+    await act(async () => { star.props.onPress(); });
+    await flush();
+
+    // Mid-flight (the refetch above is still pending): no full-screen spinner, and the panel
+    // opened a moment ago is still exactly where it was -- the subtree was never torn down.
+    expect(tree.root.findAllByProps({ testID: 'year-loading' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'highlight-list' }).length).toBeGreaterThan(0);
+    expect(texts(tree).some((t) => t.includes('Zarqa'))).toBe(true);
+    const controlMidFlight = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    expect(controlMidFlight.props.accessibilityState).toEqual({ expanded: true });
+
+    await act(async () => { refetch.resolve(OWN_HIGHLIGHTS_YEAR_STARRED); await refetch.promise; });
+    await flush();
+
+    // The refetch landed: the row shows the server's real (refetched) mark...
+    const starAfter = tree.root.findByProps({ testID: 'moment-row-star' });
+    expect(starAfter.findByType(Text).props.children).toBe('★');
+    // ...and the memory panel is still the SAME mounted instance, proven the way this repo's own
+    // `VideoThumbnail.lifecycle.test.js` already proves "no remount" for a different component:
+    // by a side-effecting call that only a fresh mount would repeat. A `MemoryPanel` that had
+    // unmounted and remounted with the same `entryId` would re-run its own fetch effect and call
+    // `JournalApi.getEntry` a second time; it does not.
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(1);
+    expect(tree.root.findAllByProps({ testID: 'year-loading' })).toHaveLength(0);
   });
 });

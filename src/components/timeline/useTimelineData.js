@@ -60,6 +60,27 @@
  *   control) calls it once, for the year the write was about, right after its own `LifelineApi`
  *   call resolves. Both views of that year are dropped, because a mark or a caption can show on
  *   either.</li>
+ *   <li><b>Fix (final whole-branch review, C2/I1): "drops" no longer means "deletes the cache
+ *   slot outright" for a key that already has a ready answer.</b> The original shape deleted the
+ *   slot synchronously, so the very next render read `status === 'loading'` for that key -- and
+ *   every caller in this codebase gates its own "is there a subtree to show" on `status ===
+ *   'ready'`, so that one `delete` tore down and unmounted whatever was mounted for the stale
+ *   answer, mid-write, before the fresh one had even started loading. `HighlightList.js`'s own
+ *   `dismissedByKey` Map (the second layer that keeps "Not for me · Undo" on screen once a
+ *   dismissed trip has left the fetched `highlights` array entirely, FR-014) was exactly the kind
+ *   of state that lived nowhere else, so it died with the unmount -- Undo never showed (C2). The
+ *   same unmount also dropped the highlights scroll position, Show all's list position, any open
+ *   `MemoryPanel`, and closed the caption editor by unmount rather than by its own state (I1).
+ *   `dropAndRefetchYear` now keeps serving the last-ready `yearData` for such a key (status stays
+ *   `'ready'`), flagging it `isRefreshing: true` while the new fetch is in flight, and only swaps
+ *   in the fresh answer once it lands. A key with no ready answer yet (still loading, or failed)
+ *   has nothing worth preserving, so it is still dropped outright and reads as `'loading'`, the
+ *   original behaviour -- this only changes what happens to a key that had something on screen to
+ *   begin with. <b>Judgment call:</b> a refresh that itself fails keeps the stale `yearData` on
+ *   screen rather than surfacing a `'failed'` state over it (silently preferring "slightly stale
+ *   but real" to "a write might not be reflected yet"); this file does not add a user-facing
+ *   toast for that case, since the task this fix answers is the unmount, not refresh-failure UX --
+ *   flagged here as the narrower-than-ideal half of the fix.</li>
  * </ul>
  */
 
@@ -222,6 +243,7 @@ function yearCacheKey(personId, year, view) {
  *   status: string,
  *   yearData: object|null,
  *   error: Error|null,
+ *   isRefreshing: boolean,
  *   dropAndRefetchYear: (targetYear?: number) => void,
  * }}
  *   `yearData` is `null` both while loading and for the API's own "not there" `'ready'` answer
@@ -231,15 +253,31 @@ function yearCacheKey(personId, year, view) {
  *   `hideTrip`, `setYearCaption`, dismiss/restore -- any of Task 4's throwing mutations) has
  *   resolved. It never patches the cache locally, per the brief: a write's own response is not
  *   assumed to be the whole, current truth about the year the way a fresh read is.
+ *
+ *   <p><b>Fix (C2/I1): `isRefreshing`.</b> For a key that already had a ready answer,
+ *   `dropAndRefetchYear` keeps `status` at `'ready'` and `yearData` at the last-known answer
+ *   while the new fetch is in flight, rather than dropping to `'loading'` -- see the file
+ *   header's judgment-call note. `isRefreshing` is `true` for exactly that window, so a caller
+ *   that wants to show a subtle "updating" indicator can, without needing to unmount anything to
+ *   do it; a caller that ignores it sees no visible change at all beyond the data updating once
+ *   the refetch lands. It is `false` on every other read, including the very first load (nothing
+ *   to refresh from yet -- that one is a plain `'loading'`, as before).</p>
  */
 export function useTimelineYear(personId, year, { view = 'highlights', path = DEFAULT_PATH } = {}) {
-  // key -> { status: 'ready'|'failed', yearData, error }. A ref, not state: this cache must
-  // survive a key no longer being the current one (switching view and back must not re-fetch),
-  // so it cannot be reset the way per-render state would be.
+  // key -> { status: 'ready'|'failed', yearData, error, isRefreshing }. A ref, not state: this
+  // cache must survive a key no longer being the current one (switching view and back must not
+  // re-fetch), so it cannot be reset the way per-render state would be.
   const cacheRef = useRef(new Map());
   // key -> epoch of the latest fetch asked for that key, so a late answer for a key that has
   // since been asked for again (or dropped) is told apart from the current one.
   const epochsRef = useRef(new Map());
+  // Fix (C2/I1): keys a write-triggered `dropAndRefetchYear` has marked for refetch but whose
+  // cache slot was deliberately *not* deleted (because it had a ready answer worth keeping on
+  // screen -- see the file header). The fetch effect below only fires for the key it is actually
+  // rendering this pass; a key dropped while some *other* key is the one currently requested
+  // (e.g. the `all` view while `highlights` is on screen) has to wait for its own key to come
+  // back around, and this is how it remembers a fetch is still owed it when it does.
+  const needsFetchRef = useRef(new Set());
   // Forces a re-render after the cache ref is mutated outside of React state, and (via the
   // dependency array below) re-runs the fetch effect after `dropAndRefetchYear` clears a slot --
   // a plain `useState` counter would do the same job; a reducer avoids ever reading its own
@@ -250,20 +288,45 @@ export function useTimelineYear(personId, year, { view = 'highlights', path = DE
 
   useEffect(() => {
     if (year === null || year === undefined) return;
-    if (cacheRef.current.has(key)) return; // cache hit: nothing to fetch for this key right now
+    const hasEntry = cacheRef.current.has(key);
+    const pendingRefresh = needsFetchRef.current.has(key);
+    if (hasEntry && !pendingRefresh) return; // cache hit, nothing owed: nothing to fetch right now
 
-    const myEpoch = (epochsRef.current.get(key) || 0) + 1;
-    epochsRef.current.set(key, myEpoch);
+    let myEpoch;
+    if (pendingRefresh) {
+      // `dropAndRefetchYear` already bumped this key's epoch itself, synchronously, the moment
+      // it was called -- see that function's own comment for why that must happen there and not
+      // here (invalidating whatever was already in flight before this effect even runs). Reusing
+      // that value, rather than bumping again, keeps one bump per refetch.
+      needsFetchRef.current.delete(key);
+      myEpoch = epochsRef.current.get(key) || 1;
+    } else {
+      myEpoch = (epochsRef.current.get(key) || 0) + 1;
+      epochsRef.current.set(key, myEpoch);
+    }
 
     getLifelineYear(personId, year, { view, path })
       .then((yearData) => {
         if (epochsRef.current.get(key) !== myEpoch) return; // superseded, or dropped meanwhile
-        cacheRef.current.set(key, { status: TimelineLoadStatus.READY, yearData, error: null });
+        cacheRef.current.set(key, {
+          status: TimelineLoadStatus.READY, yearData, error: null, isRefreshing: false,
+        });
         bump();
       })
       .catch((error) => {
         if (epochsRef.current.get(key) !== myEpoch) return;
-        cacheRef.current.set(key, { status: TimelineLoadStatus.FAILED, yearData: null, error });
+        // Fix (C2/I1), judgment call: a refresh that fails keeps the last-ready answer on screen
+        // rather than replacing it with a 'failed' state -- see the file header's note on why
+        // this is the narrower half of the fix. A key with nothing ready to fall back on (the
+        // first-ever load, or a previous failure) still reports 'failed' exactly as before.
+        const previous = cacheRef.current.get(key);
+        if (previous && previous.status === TimelineLoadStatus.READY) {
+          cacheRef.current.set(key, { ...previous, isRefreshing: false });
+        } else {
+          cacheRef.current.set(key, {
+            status: TimelineLoadStatus.FAILED, yearData: null, error, isRefreshing: false,
+          });
+        }
         bump();
       });
     // `path` deliberately is not a dependency here, for the same reason it is not part of the
@@ -277,22 +340,39 @@ export function useTimelineYear(personId, year, { view = 'highlights', path = DE
   const dropAndRefetchYear = useCallback((targetYear = year) => {
     ['highlights', 'all'].forEach((v) => {
       const k = yearCacheKey(personId, targetYear, v);
-      cacheRef.current.delete(k);
       // Bump (never delete) the epoch for this slot: any fetch already in flight for it carries
       // the old epoch and will be dropped as superseded once it resolves (see the fetch effect
       // above). Deleting the entry would restart the counter at 0, so a second
       // `dropAndRefetchYear` for the same key -- issued before the first refetch has settled --
       // would compute the same epoch as the first, and the race guard could no longer tell the
-      // two refetches apart: whichever happened to resolve last would win, stale or not.
+      // two refetches apart: whichever happened to resolve last would win, stale or not. Doing
+      // this *before* touching the cache entry itself matters: it must take effect synchronously,
+      // before this function returns, so an already-in-flight fetch for this key can never land
+      // after this point and be mistaken for current.
       epochsRef.current.set(k, (epochsRef.current.get(k) || 0) + 1);
+
+      const existing = cacheRef.current.get(k);
+      if (existing && existing.status === TimelineLoadStatus.READY) {
+        // Fix (C2/I1): keep serving the stale answer, flagged as refreshing, instead of deleting
+        // the slot -- deleting would read as 'loading' on the very next render and unmount
+        // whatever subtree a caller has mounted on `status === 'ready'` (`HighlightList.js`'s own
+        // `dismissedByKey`, an open `MemoryPanel`, scroll position -- see the file header).
+        cacheRef.current.set(k, { ...existing, isRefreshing: true });
+      } else {
+        // Nothing ready was on screen for this key to begin with (still loading, or failed) --
+        // there is nothing worth preserving, so this is exactly the original behaviour.
+        cacheRef.current.delete(k);
+      }
+      needsFetchRef.current.add(k);
     });
-    bump(); // re-render now (the dropped slot reads as loading), and re-run the fetch effect
+    bump(); // re-render now, and re-run the fetch effect for whichever key is current this pass
   }, [personId, year]);
 
   return {
     status: entry ? entry.status : TimelineLoadStatus.LOADING,
     yearData: entry ? entry.yearData : null,
     error: entry ? entry.error : null,
+    isRefreshing: entry ? !!entry.isRefreshing : false,
     dropAndRefetchYear,
   };
 }

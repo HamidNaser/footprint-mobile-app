@@ -9,7 +9,11 @@
  *     web's `useLifelineChain` degrade behaviour;
  *   - a year answer is cached by person+year+view, a cache hit costs no network call, and a
  *     write's `dropAndRefetchYear` drops and re-reads rather than patching locally;
- *   - a stale answer for a request that is no longer current is dropped rather than shown.
+ *   - a stale answer for a request that is no longer current is dropped rather than shown;
+ *   - Fix (final whole-branch review, C2/I1): `dropAndRefetchYear`, for a key that already had
+ *     a ready answer, keeps serving it (`status` stays `'ready'`, `isRefreshing` becomes `true`)
+ *     while the refetch is in flight, rather than dropping to `'loading'` -- the behaviour that
+ *     unmounted the subtree a caller had mounted on `status === 'ready'` mid-write.
  */
 
 jest.mock('../../../api/LifelineApi', () => ({
@@ -285,7 +289,7 @@ describe('useTimelineYear', () => {
     expect(ref.current.yearData).toEqual({ which: 'highlights' });
   });
 
-  it('dropAndRefetchYear drops the cache and reads again, rather than patching locally', async () => {
+  it('dropAndRefetchYear reads again rather than patching locally, without replaying the dismiss/scroll-destroying drop-to-loading', async () => {
     getLifelineYear.mockResolvedValue({ marks: { e1: null } });
     const { ref } = mount(
       ({ personId, year, options }) => useTimelineYear(personId, year, options),
@@ -297,15 +301,63 @@ describe('useTimelineYear', () => {
 
     // The server now reflects a write (a star was set) -- the hook must re-read rather than
     // being told to merge a local patch in. A controlled (not yet settled) promise lets this
-    // test see the dropped state as loading before the re-read lands.
+    // test see the stale answer still being served, flagged as refreshing, before the re-read
+    // lands.
+    //
+    // Fix (final whole-branch review, C2/I1): this used to assert `status` became `'loading'`
+    // immediately -- that was the bug. Every caller in this codebase gates its own "is there a
+    // subtree to show" on `status === 'ready'`, so dropping to `'loading'` here is exactly what
+    // tore down and unmounted the highlights list mid-write (taking `HighlightList.js`'s own
+    // `dismissedByKey` Map, the thing that keeps "Not for me . Undo" on screen, down with it --
+    // FR-014). `status` must now stay `'ready'`, with the previous `yearData` still served, for
+    // the whole of a write-triggered refresh.
     const refetch = deferred();
     getLifelineYear.mockReturnValue(refetch.promise);
     act(() => { ref.current.dropAndRefetchYear(); });
-    expect(ref.current.status).toBe(TimelineLoadStatus.LOADING); // dropped: shows loading at once
+    expect(ref.current.status).toBe(TimelineLoadStatus.READY);
+    expect(ref.current.yearData).toEqual({ marks: { e1: null } }); // the stale answer, still served
+    expect(ref.current.isRefreshing).toBe(true);
 
     await act(async () => { refetch.resolve({ marks: { e1: 'starred' } }); await refetch.promise; });
     expect(getLifelineYear).toHaveBeenCalledTimes(2);
+    expect(ref.current.status).toBe(TimelineLoadStatus.READY);
     expect(ref.current.yearData).toEqual({ marks: { e1: 'starred' } });
+    expect(ref.current.isRefreshing).toBe(false);
+  });
+
+  it('a first-ever load (nothing ready yet) still shows loading -- the fix only changes a key that already had something on screen', async () => {
+    const d = deferred();
+    getLifelineYear.mockReturnValue(d.promise);
+    const { ref } = mount(
+      ({ personId, year, options }) => useTimelineYear(personId, year, options),
+      { personId: 'me', year: 1995, options: opts('highlights') },
+    );
+    expect(ref.current.status).toBe(TimelineLoadStatus.LOADING);
+    expect(ref.current.isRefreshing).toBe(false);
+
+    await act(async () => { d.resolve({ marks: {} }); await d.promise; });
+    expect(ref.current.status).toBe(TimelineLoadStatus.READY);
+  });
+
+  it('a refresh that itself fails keeps the last-ready answer on screen rather than becoming failed (judgment call)', async () => {
+    getLifelineYear.mockResolvedValue({ marks: { e1: null } });
+    const { ref } = mount(
+      ({ personId, year, options }) => useTimelineYear(personId, year, options),
+      { personId: 'me', year: 1995, options: opts('highlights') },
+    );
+    await flush();
+    expect(ref.current.yearData).toEqual({ marks: { e1: null } });
+
+    getLifelineYear.mockRejectedValueOnce(new Error('network down'));
+    await act(async () => { ref.current.dropAndRefetchYear(); });
+    await flush();
+
+    // The refresh failed, but the stale (still real) answer is kept on screen, not swapped for
+    // a 'failed' state over the top of it -- see the file header's note on this being the
+    // narrower-than-ideal half of the fix (no toast is raised for this case).
+    expect(ref.current.status).toBe(TimelineLoadStatus.READY);
+    expect(ref.current.yearData).toEqual({ marks: { e1: null } });
+    expect(ref.current.isRefreshing).toBe(false);
   });
 
   it('dropAndRefetchYear clears both views of the year, not only the one on screen', async () => {

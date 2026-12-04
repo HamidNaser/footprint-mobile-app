@@ -170,6 +170,34 @@
  * nothing.
  * </p>
  *
+ * <h3>Fix (final whole-branch review, C2/I1): the write-triggered refresh no longer unmounts the
+ * year body</h3>
+ * <p>
+ * `refreshAfterWrite` above calls `dropAndRefetchYear` on a write's own `useTimelineYear`
+ * instance, and until this fix that function deleted the cache slot synchronously -- so the very
+ * next render read `highlightsYear.status === TimelineLoadStatus.LOADING`, which is exactly the
+ * condition this file gates the whole year body (`YearCaption`/`YearMedia`/`HighlightList`/
+ * `ShowAllList`) on being mounted at all. Tearing that subtree down and remounting it fresh once
+ * the refetch landed destroyed anything that lived only inside it: `HighlightList.js`'s own
+ * `dismissedByKey` Map (so "Not for me . Undo", FR-014, never actually appeared after a dismiss
+ * on a relative's Timeline -- the dismissed trip's row simply vanished, with a full-screen
+ * spinner in between and no way back), the highlights `ScrollView`'s scroll position, Show all's
+ * `FlatList` position, any open `MemoryPanel`, and the caption editor (closed by the unmount,
+ * never by its own state).
+ * </p>
+ * <p>
+ * The actual fix lives in `useTimelineData.js`'s own `useTimelineYear`: `dropAndRefetchYear` now
+ * keeps a key's last-ready `yearData` on screen (`status` stays `'ready'`) while the refetch is
+ * in flight, flagging it `isRefreshing` instead of deleting it outright (see that file's own
+ * header for the judgment call this carries). Nothing below needed to change how it gates the
+ * year body -- `highlightsYear.status === TimelineLoadStatus.READY` and the `allYear` equivalent
+ * already mean exactly "mount this subtree", and since a write-triggered refresh no longer flips
+ * that away from `'ready'`, the subtree simply never unmounts for one. The only change made here
+ * is additive: a small, non-blocking {@link TIMELINE_REFRESHING_TEXT} shown alongside the
+ * existing content (never in place of it) while `isRefreshing` is true on whichever hook backs
+ * the view on screen, so a write in flight is visible without anything disappearing first.
+ * </p>
+ *
  * <p>
  * <b>Not built here, deliberately:</b> none of the items this note once named remain unbuilt --
  * the Photos|Map toggle and full-screen tap (Task 22), hidden trips (Task 19) and "Jump to a
@@ -334,6 +362,7 @@ import {
   TIMELINE_HIGHLIGHTS_HEADING_TEXT,
   TIMELINE_YEAR_LOAD_ERROR_TEXT,
   TIMELINE_RETRY_BUTTON_TEXT,
+  TIMELINE_REFRESHING_TEXT,
   timelineAllOfYearText,
 } from '../components/timeline/timelineWording';
 
@@ -716,6 +745,18 @@ export default function TimelineScreen({ navigation } = {}) {
 
       {highlightsYear.status === TimelineLoadStatus.READY && (
         <View style={styles.flexFill}>
+          {/* Fix (C2/I1): a write-triggered refresh keeps this whole subtree mounted (see this
+              file's own header, "Fix (final whole-branch review, C2/I1)") -- this is the one
+              visible sign of it, shown beside the existing content rather than in place of it.
+              `allYear.isRefreshing` is included because the same `mode === 'all'` write (star/
+              Hide in Show all) refreshes both views at once (`refreshAfterWrite`), and this line
+              sits above both bodies. */}
+          {(highlightsYear.isRefreshing || allYear.isRefreshing) && (
+            <Text style={styles.refreshingText} testID="year-refreshing-indicator">
+              {TIMELINE_REFRESHING_TEXT}
+            </Text>
+          )}
+
           {/* FR-019: the caption is hidden while a memory is open, same as the shrunk photo
               area below -- both fall back to their normal form the moment `openEntryId`
               clears, with no "restore" code of their own (see this file's own header). */}
@@ -829,6 +870,9 @@ const styles = StyleSheet.create({
   swipeRegion: { flex: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, gap: 12 },
   errorText: { color: MUTED, fontSize: 14, textAlign: 'center' },
+  // Fix (C2/I1): small and unobtrusive, by design -- this must never read as a loading state
+  // that implies anything below it is not really there yet (it is; see this file's own header).
+  refreshingText: { color: MUTED, fontSize: 11, fontWeight: '600', marginTop: 4, marginBottom: -2 },
   retryBtn: { paddingVertical: 10, paddingHorizontal: 22, borderRadius: 20, backgroundColor: PRIMARY },
   retryText: { color: '#fff', fontSize: 14, fontWeight: '600' },
   sectionHeadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, marginBottom: 6 },
