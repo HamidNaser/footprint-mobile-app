@@ -198,7 +198,8 @@ const KIND_ORDER = { photo: 0, video: 1, audio: 2 };
  * @param {Array<object>} moments
  * @param {(moment: object) => object|null} [authorOf] only needed where several people's
  *   memories are mixed into one gallery; omitted elsewhere.
- * @returns {Array<object>} gallery items, photos/video/audio grouped by kind within moment order
+ * @returns {Array<object>} gallery items, sorted photo/video/audio across the whole gallery
+ *   (not grouped by kind within each moment)
  */
 export function galleryItemsFromMoments(moments, authorOf) {
   const items = [];

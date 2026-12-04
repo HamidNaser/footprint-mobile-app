@@ -21,6 +21,20 @@ import {
   mapPinsFromGallery,
 } from '../timelineModel';
 
+/**
+ * Pinned at module top, before any `Date` use anywhere in this file -- the same negative-offset
+ * zone (UTC-8/-7) `FamilySummaryScreen.calendar.test.js` pins its own worker to, and the same
+ * placement: `beforeAll` is documented (`periodDate.test.js`) to run too late for Node to pick
+ * the zone up. Restored in a module-level `afterAll` so no other suite sharing this worker
+ * inherits it.
+ */
+const ORIGINAL_TZ = process.env.TZ;
+process.env.TZ = 'America/Los_Angeles';
+afterAll(() => {
+  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
+  else process.env.TZ = ORIGINAL_TZ;
+});
+
 describe('yearHeaderLine (FR-004)', () => {
   it('names the person alone when the birth year is unknown', () => {
     expect(yearHeaderLine({ name: 'Nadia' }, 2019)).toBe('Nadia');
@@ -133,23 +147,10 @@ describe('groupByMonthWithSometime (FR-024, civil dates only)', () => {
   /**
    * FR-024: never shifted by time zone. `new Date('2019-01-01')` is UTC midnight, which reads
    * back as 31 December 2018 anywhere west of Greenwich -- the exact defect SD-03 exists to
-   * rule out. Run under `America/Los_Angeles` (UTC-8/-7), the same negative-offset zone
-   * `FamilySummaryScreen.calendar.test.js` already pins this suite's worker to, set at module
-   * top (before any Date use) and restored in `afterAll`, since `beforeAll` is documented
-   * (periodDate.test.js) to run too late for Node to pick it up.
+   * rule out. The whole file already runs under `America/Los_Angeles` (UTC-8/-7, pinned at
+   * module top above), so these two cases just exercise the two ends of the year under it.
    */
   describe('under a negative UTC offset', () => {
-    const ORIGINAL_TZ = process.env.TZ;
-
-    beforeAll(() => {
-      process.env.TZ = 'America/Los_Angeles';
-    });
-
-    afterAll(() => {
-      if (ORIGINAL_TZ === undefined) delete process.env.TZ;
-      else process.env.TZ = ORIGINAL_TZ;
-    });
-
     it('still reads 1 January as January, not December of the year before', () => {
       const memories = [{ id: 'a', date: '2019-01-01', datePrecision: 'day' }];
       const groups = groupByMonthWithSometime(memories, 2019);
@@ -296,6 +297,20 @@ describe('galleryItemsFromMoments', () => {
     const m1 = { entryId: 'e1', media: [{ id: 'a' }] };
     const m2 = { entryId: 'e2', media: [{ id: 'b' }, { id: 'c' }] };
     expect(galleryItemsFromMoments([m1, m2]).map((g) => g.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('carries the author an authorOf callback supplies, for a gallery mixing several people\'s memories', () => {
+    const moment = { entryId: 'e1', media: [{ id: 'm1' }], ownerId: 'u1' };
+    const authorOf = (m) => (m.ownerId === 'u1' ? { id: 'u1', name: 'Nadia' } : null);
+    const item = galleryItemsFromMoments([moment], authorOf)[0];
+    expect(item.author).toEqual({ id: 'u1', name: 'Nadia' });
+  });
+
+  it('answers a null author when authorOf finds nothing, or is not given at all', () => {
+    const moment = { entryId: 'e1', media: [{ id: 'm1' }], ownerId: 'unknown' };
+    const authorOf = (m) => (m.ownerId === 'u1' ? { id: 'u1', name: 'Nadia' } : null);
+    expect(galleryItemsFromMoments([moment], authorOf)[0].author).toBeNull();
+    expect(galleryItemsFromMoments([moment])[0].author).toBeNull();
   });
 });
 
