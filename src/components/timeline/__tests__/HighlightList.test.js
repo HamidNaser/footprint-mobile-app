@@ -14,6 +14,12 @@
  * which reaches `JournalApi` (-> `ApiClient.js` -> `@react-native-async-storage`, which cannot
  * load under jest) and `JournalEntryCard.js`'s `isOwnMemory` the moment this file is imported at
  * all. Mocked the same way `MemoryPanel.test.js` (T013) already does it.
+ *
+ * 033 T017: `MomentRow.js` now also imports `LifelineApi.js` directly (for star/Hide), which
+ * reaches the same `ApiClient.js` -> `@react-native-async-storage` chain on its own, regardless
+ * of `MemoryPanel`. Mocked wholesale, the same way `YearList.test.js`/`MomentRow.test.js` mock
+ * it -- this file exercises none of star/Hide's own behaviour (that is `MomentRow.test.js`'s
+ * job), so the mock never needs to resolve to anything.
  */
 // `timelineModel.js` pulls in `timelineWording.js` only -- no API/async-storage chain here, so
 // (unlike `YearList.test.js`) there is nothing else that needs mocking before these imports.
@@ -21,6 +27,12 @@ jest.mock('../../media/DerivativeImage', () => {
   const R = require('react');
   return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };
 });
+jest.mock('../../../api/LifelineApi', () => ({
+  setTimelineMark: jest.fn(),
+  clearTimelineMark: jest.fn(),
+  hideTrip: jest.fn(),
+  unhideTrip: jest.fn(),
+}));
 jest.mock('../../../api/JournalApi', () => ({
   JournalApi: { getEntry: jest.fn() },
 }));

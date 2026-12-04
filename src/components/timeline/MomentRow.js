@@ -39,18 +39,66 @@
  * way of scrolling the row that was just expanded into view (see that file's own header for the
  * judgment call this involves).
  * </p>
+ *
+ * <h3>033 T017: star, Hide/"Show in highlights", and the "hidden from highlights" badge
+ * (FR-012, FR-027)</h3>
+ * <p>
+ * <b>Judgment call: "one's own memories" is per-memory authorship, not "this is my own
+ * Timeline".</b> The task brief for this change frames FR-012/FR-013 as both being about whose
+ * Timeline is open, but reading the web's own, released `MomentRow.jsx` (`029`, `git show
+ * origin/main:src/pages/Timeline/components/MomentRow.jsx`, never edited) settles it the other
+ * way for a memory row: `showOwnControls = Boolean(moment.isCurrentUser)`, and its own test
+ * renders that row with `personId="dad"` (a relative's Timeline) and still expects the controls,
+ * because the memory itself was authored by the viewer (`LifelineService.cs`'s
+ * `IsCurrentUser: entry.UserId == userId` -- a fact about who wrote the entry, not about which
+ * Timeline it is showing on). This is also the exact rule FR-021's "Open in Journal" already
+ * uses one row down (`MemoryPanel.js`'s own `isOwnMemory(entry, currentUserId)`), so this row
+ * reuses that same helper rather than inventing a second "is this mine" test. The practical
+ * upshot: a relative's Timeline can still show star/Hide on a row the viewer themselves wrote
+ * (e.g. an entry about a shared trip the viewer journalled and their parent's Timeline also
+ * carries) -- that is not a bug, it is the one case this distinction exists for. `TripRow.js`'s
+ * own Hide is the other half of the same distinction, and is gated on whose Timeline is open
+ * instead, because a trip has several members and no single author to ask.
+ * </p>
+ * <p>
+ * <b>Failure handling (FR-027):</b> a star or Hide/Show write optimistically updates the row
+ * (`markOverride`) so it reads as changed the instant it is tapped, then calls
+ * {@link import('../../api/LifelineApi').setTimelineMark}/
+ * {@link import('../../api/LifelineApi').clearTimelineMark}. On success the override is cleared
+ * (the row defers back to `moment.mark`, which a caller's own refetch -- `onAfterWrite`, below --
+ * is expected to bring current) and `onAfterWrite?.()` runs. On failure the override reverts to
+ * whatever the row showed before the tap, {@link TIMELINE_CAPTION_SAVE_ERROR_TEXT} ("Couldn't
+ * save. Try again") appears under the row, and nothing is left half-changed.
+ * </p>
+ * <p>
+ * <b>`onAfterWrite`, optional:</b> called with no arguments once a star/Hide/Show write
+ * succeeds. This row has no `personId`/`year` of its own to call
+ * `useTimelineData.js`'s own `dropAndRefetchYear` with (unlike the web's `MomentRow.jsx`, which
+ * imports `refreshYear` directly) -- the caller that does have them is expected to close over
+ * `dropAndRefetchYear` and pass it here. Left unwired, this is simply a no-op, the same
+ * "nothing listening -&gt; nothing happens" rule every other optional callback on this row
+ * already follows; the row's own optimistic update still shows the change immediately either
+ * way, so leaving it unwired is a (documented) staleness risk on navigating away and back, never
+ * a correctness one -- the write itself has already reached the server.
+ * </p>
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import DerivativeImage from '../media/DerivativeImage';
 import MemoryPanel from './MemoryPanel';
+import { isOwnMemory } from '../journal/JournalEntryCard';
+import { setTimelineMark, clearTimelineMark } from '../../api/LifelineApi';
 import { formatMomentDate, galleryItemsFromMoments } from './timelineModel';
 import {
   TIMELINE_REASON_CHIP_LABELS,
   timelineGatheringReasonText,
   TIMELINE_EXPAND_MEMORY_TEXT,
   TIMELINE_COLLAPSE_MEMORY_TEXT,
+  TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT,
+  TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT,
+  TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT,
+  TIMELINE_CAPTION_SAVE_ERROR_TEXT,
 } from './timelineWording';
 
 const THUMB_SIZE = 48;
@@ -101,12 +149,22 @@ export default function MomentRow({
   currentUserId = null,
   onOpenInJournal,
   onRowLayout,
+  onAfterWrite,
 }) {
   const safeMoment = moment || {};
   const entryId = safeMoment.entryId;
   const thumb = galleryItemsFromMoments([safeMoment])[0] || null;
   const chipText = reasonChipText(reason);
   const when = formatMomentDate(safeMoment.date, safeMoment.datePrecision);
+
+  // 033 T017 (FR-012): one's own memory -- authorship, not "my own Timeline". See this file's
+  // own header for why this is the same test FR-021's "Open in Journal" already uses, and why
+  // that is the web's own, verified behaviour rather than a guess.
+  const showOwnControls = isOwnMemory(safeMoment, currentUserId);
+  const [markOverride, setMarkOverride] = useState(undefined); // undefined = defer to moment.mark
+  const [markBusy, setMarkBusy] = useState(false);
+  const [markFailed, setMarkFailed] = useState(false);
+  const effectiveMark = markOverride !== undefined ? markOverride : (safeMoment.mark || null);
 
   const handleLayout = useCallback(
     (event) => {
@@ -119,6 +177,31 @@ export default function MomentRow({
   const handleToggleExpand = useCallback(() => {
     onToggleExpand?.(entryId);
   }, [onToggleExpand, entryId]);
+
+  // 033 T017 (FR-012, FR-027): star / Hide / Show in highlights, the viewer's own memory only.
+  // Optimistic (`markOverride`), reverted to whatever the row showed before the tap on failure,
+  // with "Couldn't save. Try again" said on the row -- never left half-changed.
+  const applyMark = useCallback(
+    async (nextMark) => {
+      if (markBusy) return;
+      const previous = effectiveMark;
+      setMarkBusy(true);
+      setMarkFailed(false);
+      setMarkOverride(nextMark);
+      try {
+        if (nextMark) await setTimelineMark(entryId, nextMark);
+        else await clearTimelineMark(entryId);
+        setMarkOverride(undefined);
+        onAfterWrite?.();
+      } catch {
+        setMarkOverride(previous);
+        setMarkFailed(true);
+      } finally {
+        setMarkBusy(false);
+      }
+    },
+    [markBusy, effectiveMark, entryId, onAfterWrite],
+  );
 
   const content = (
     <>
@@ -137,6 +220,15 @@ export default function MomentRow({
             <View style={styles.chip}>
               <Text style={styles.chipText}>{chipText}</Text>
             </View>
+          )}
+          {/* FR-012/FR-016: the owner's own badge on a memory they have hidden. Reachable from
+              the highlights list only in theory -- a hidden memory is never one of the server's
+              own picks -- so in practice this only ever shows in Show all, the same way the web's
+              own MomentRow.jsx documents it. */}
+          {showOwnControls && effectiveMark === 'hidden' && (
+            <Text style={styles.hiddenBadge} testID="moment-row-hidden-badge">
+              {TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT}
+            </Text>
           )}
           {!!when && <Text style={styles.when}>{when}</Text>}
         </View>
@@ -164,11 +256,57 @@ export default function MomentRow({
   // above -- never nested inside the pressable, the same boundary this file's own header draws
   // for star/Hide/"Not for me" (Tasks 17/18). Always rendered, for any viewer: FR-018 is a MUST
   // for "every memory row", not an opt-in affordance.
+  //
+  // 033 T017 (FR-012): star/Hide/Show, the viewer's own memory only, sit in the same controls
+  // row, to its left -- a sibling of the pressable row and of the expand control, never nested
+  // inside either.
   return (
     <View onLayout={handleLayout} testID="moment-row-wrapper">
       {row}
 
-      <View style={styles.controlsRow}>
+      <View style={[styles.controlsRow, showOwnControls && styles.controlsRowWithOwn]}>
+        {showOwnControls && (
+          <View style={styles.ownControls} testID="moment-row-own-controls">
+            <TouchableOpacity
+              onPress={() => applyMark(effectiveMark === 'starred' ? null : 'starred')}
+              accessibilityRole="button"
+              accessibilityLabel="Star"
+              accessibilityState={{ selected: effectiveMark === 'starred', disabled: markBusy }}
+              disabled={markBusy}
+              style={styles.starButton}
+              testID="moment-row-star"
+            >
+              <Text style={styles.starText}>{effectiveMark === 'starred' ? '★' : '☆'}</Text>
+            </TouchableOpacity>
+
+            {effectiveMark === 'hidden' ? (
+              <TouchableOpacity
+                onPress={() => applyMark(null)}
+                accessibilityRole="button"
+                accessibilityLabel={TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT}
+                accessibilityState={{ disabled: markBusy }}
+                disabled={markBusy}
+                style={styles.hideButton}
+                testID="moment-row-show"
+              >
+                <Text style={styles.hideText}>{TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT}</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                onPress={() => applyMark('hidden')}
+                accessibilityRole="button"
+                accessibilityLabel={TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT}
+                accessibilityState={{ disabled: markBusy }}
+                disabled={markBusy}
+                style={styles.hideButton}
+                testID="moment-row-hide"
+              >
+                <Text style={styles.hideText}>{TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
         <TouchableOpacity
           onPress={handleToggleExpand}
           accessibilityRole="button"
@@ -182,6 +320,14 @@ export default function MomentRow({
           </Text>
         </TouchableOpacity>
       </View>
+
+      {/* FR-027: said on the row, not swallowed -- and the row above has already reverted
+          (`markOverride` put back to what it was) by the time this renders. */}
+      {markFailed && (
+        <Text style={styles.markError} testID="moment-row-mark-error">
+          {TIMELINE_CAPTION_SAVE_ERROR_TEXT}
+        </Text>
+      )}
 
       {expanded && (
         <MemoryPanel
@@ -246,10 +392,48 @@ const styles = StyleSheet.create({
     color: '#8AA0BC',
     fontSize: 12,
   },
+  hiddenBadge: {
+    color: '#8AA0BC',
+    fontSize: 11,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+  },
   controlsRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    alignItems: 'center',
     paddingBottom: 6,
+  },
+  controlsRowWithOwn: {
+    justifyContent: 'space-between',
+  },
+  ownControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  starButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  starText: {
+    color: '#f5c542',
+    fontSize: 16,
+  },
+  hideButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  hideText: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  markError: {
+    color: '#e05656',
+    fontSize: 12,
+    marginTop: -2,
+    marginBottom: 6,
   },
   expandButton: {
     paddingVertical: 4,

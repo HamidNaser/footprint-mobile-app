@@ -38,6 +38,21 @@
  * list's rows get it for free, with `reason={null}` exactly as before. `expandedEntryId`/
  * `onToggleExpand`/`currentUserId`/`onOpenInJournal` are forwarded straight through.
  * </p>
+ *
+ * <h3>033 T017: star, Hide/"Show in highlights" and the "hidden from highlights" badge
+ * (FR-012, FR-016, FR-027)</h3>
+ * <p>
+ * No change to this file's own logic at all -- `MomentRow` already decides, from the
+ * `currentUserId` this list was already forwarding before this task, whether a given memory is
+ * the viewer's own (see `MomentRow.js`'s own header for why that is per-memory authorship, not
+ * "is this my own Timeline"). FR-016's own "the owner's 'hidden from highlights' badge" is in
+ * practice reachable only here: a hidden memory is never one of the server's own highlight
+ * picks, so Show all -- "every visible memory of the year" -- is the one place it can still be
+ * seen. `onAfterWrite`, new, is forwarded the same way: optional, called once a row's own
+ * star/Hide write succeeds, a no-op until some caller wires it to
+ * `useTimelineData.js`'s own `dropAndRefetchYear` (see `MomentRow.js`'s own header for why this
+ * list has no `personId`/`year` to call it with directly).
+ * </p>
  * <p>
  * <b>Scrolling the expanded row into view is this file's own job, not the screen's</b> -- unlike
  * the highlights list (a plain `ScrollView` the screen owns and scrolls by a measured offset),
@@ -94,7 +109,7 @@ function rowsFromGroups(groups) {
   return rows;
 }
 
-function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal }) {
+function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite }) {
   if (item.type === 'heading') {
     return (
       <Text style={styles.monthHeading} testID={item.rowKey}>
@@ -110,6 +125,7 @@ function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, o
       onToggleExpand={onToggleExpand}
       currentUserId={currentUserId}
       onOpenInJournal={onOpenInJournal}
+      onAfterWrite={onAfterWrite}
     />
   );
 }
@@ -131,9 +147,12 @@ function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, o
  *   highlights one so only one memory is ever open at a time regardless of which is on screen.
  * @param {(entryId: string) => void} [props.onToggleExpand] forwarded to every row's own expand
  *   control.
- * @param {string|null} [props.currentUserId] forwarded to `MemoryPanel` (FR-021).
+ * @param {string|null} [props.currentUserId] forwarded to `MemoryPanel` (FR-021) and to each
+ *   row's own star/Hide ownership check (FR-012).
  * @param {(entryId: string) => void} [props.onOpenInJournal] forwarded to `MemoryPanel`; left
  *   unwired by `TimelineScreen.js` until T016.
+ * @param {() => void} [props.onAfterWrite] forwarded to every row; called once a row's own
+ *   star/Hide write succeeds (FR-012, FR-027). See this file's own header.
  */
 export default function ShowAllList({
   person,
@@ -144,6 +163,7 @@ export default function ShowAllList({
   onToggleExpand,
   currentUserId,
   onOpenInJournal,
+  onAfterWrite,
 }) {
   const list = moments || [];
   const rows = useMemo(() => rowsFromGroups(groupByMonthWithSometime(list, year)), [list, year]);
@@ -190,7 +210,7 @@ export default function ShowAllList({
         ref={listRef}
         data={rows}
         keyExtractor={(row) => row.rowKey}
-        renderItem={(info) => renderRow(info, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal })}
+        renderItem={(info) => renderRow(info, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite })}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         contentContainerStyle={styles.rows}
         showsVerticalScrollIndicator={false}

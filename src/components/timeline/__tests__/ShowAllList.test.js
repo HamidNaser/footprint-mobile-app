@@ -15,6 +15,11 @@
  * imported at all. Mocked the same way `MemoryPanel.test.js` (T013) and `HighlightList.test.js`
  * (T014) already do it.
  *
+ * 033 T017: `MomentRow.js` now also imports `LifelineApi.js` directly (for star/Hide), which
+ * reaches `ApiClient.js` -> `@react-native-async-storage` on its own. Mocked wholesale, the
+ * same way `HighlightList.test.js`/`MomentRow.test.js` mock it; this file exercises none of
+ * star/Hide's own behaviour (`MomentRow.test.js`'s job).
+ *
  * 033 T014 fix round (code-review finding): the describe block below this file's own "read
  * part" tests covers the two things the review found untested here -- `renderRow`'s own prop
  * threading into `MomentRow` (`expandedEntryId`/`onToggleExpand`/`currentUserId`/
@@ -26,6 +31,12 @@ jest.mock('../../media/DerivativeImage', () => {
   const R = require('react');
   return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };
 });
+jest.mock('../../../api/LifelineApi', () => ({
+  setTimelineMark: jest.fn(),
+  clearTimelineMark: jest.fn(),
+  hideTrip: jest.fn(),
+  unhideTrip: jest.fn(),
+}));
 jest.mock('../../../api/JournalApi', () => ({
   JournalApi: { getEntry: jest.fn() },
 }));

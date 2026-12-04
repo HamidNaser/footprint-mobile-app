@@ -13,8 +13,8 @@
  * </p>
  *
  * <p>
- * <b>Display only</b> -- the owner's one-click Hide (FR-013) and any viewer's "Not for me"
- * (FR-014) are not built here; see `MomentRow.js`'s own header for the same boundary and why.
+ * <b>033 T017: the owner's one-click Hide is now built here (FR-013); "Not for me" (FR-014) is
+ * still not -- that is Task 18's.</b> See this file's own header, below, for Hide's own rules.
  * </p>
  *
  * <p>
@@ -23,13 +23,43 @@
  * on this trip's own `tripMembers`, and `focused` marks the row once it is. See `MomentRow.js`'s
  * own header for the full rule.
  * </p>
+ *
+ * <h3>033 T017: Hide, for every viewer, gated on whose Timeline this is (FR-013)</h3>
+ * <p>
+ * <b>This is the other half of the distinction `MomentRow.js`'s own header works through for
+ * FR-012.</b> A trip highlight has several member memories and no single author to ask "is this
+ * yours", so FR-013 gates Hide differently from a memory row's star/Hide: on whether the
+ * Timeline being viewed is the viewer's own, not on authorship. The web's own, released
+ * `TripRow.jsx` (`029`, `git show origin/main:src/pages/Timeline/components/TripRow.jsx`, never
+ * edited) confirms it: `{isOwnTimeline && <button>Hide</button>}`, where `isOwnTimeline =
+ * Boolean(person?.isSelf)` is computed once by `LifelineYearPage.jsx` from whose Timeline the
+ * page is showing, never from who is in any particular highlight. This row takes the same
+ * `isOwnTimeline` as a plain boolean prop rather than re-deriving it -- the caller (a later
+ * task's `HighlightList.js`/`TimelineScreen.js` wiring) is where "whose Timeline" is actually
+ * known.
+ * </p>
+ * <p>
+ * Hide calls `LifelineApi.hideTrip(tripKey)` -- `029` FR-026's "applies for every viewer" --
+ * never the per-entry mark API a memory's own Hide uses; the trip's own key is
+ * `highlight.reason.dismissKey` (the same field a future "Not for me" would read, `029`'s own
+ * `CandidateKey.ForTrip`). Failure (FR-027) says "Couldn't save. Try again" under the row and
+ * leaves it exactly as it was -- there is no optimistic local state to revert here the way a
+ * memory row's star/Hide has, because Hide only ever removes a trip from view once a refetch
+ * confirms it; until then (or on failure) the row is simply what it already was.
+ * </p>
  */
 
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import DerivativeImage from '../media/DerivativeImage';
+import { hideTrip } from '../../api/LifelineApi';
 import { formatMomentDate, galleryItemsFromMoments } from './timelineModel';
-import { timelineTripToText, TIMELINE_REASON_CHIP_LABELS } from './timelineWording';
+import {
+  timelineTripToText,
+  TIMELINE_REASON_CHIP_LABELS,
+  TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT,
+  TIMELINE_CAPTION_SAVE_ERROR_TEXT,
+} from './timelineWording';
 
 const THUMB_SIZE = 48;
 
@@ -41,13 +71,46 @@ export function firstTripPhoto(tripMembers) {
   return galleryItemsFromMoments(tripMembers)[0] || null;
 }
 
-export default function TripRow({ highlight, focused = false, onPress }) {
+export default function TripRow({
+  highlight,
+  focused = false,
+  onPress,
+  // 033 T017 (FR-013): whose Timeline this is -- see this file's own header for why Hide is
+  // gated on this, never on authorship the way a memory row's star/Hide is (FR-012).
+  isOwnTimeline = false,
+  // 033 T017: called with no arguments once Hide succeeds -- the same "caller closes over
+  // dropAndRefetchYear, or leaves it unwired" contract `MomentRow.js`'s own `onAfterWrite`
+  // documents; see that file's own header for why this row has no `personId`/`year` to call it
+  // with itself.
+  onAfterWrite,
+}) {
   const safeHighlight = highlight || {};
   const event = safeHighlight.event || {};
   const tripMembers = safeHighlight.tripMembers || [];
+  const tripKey = safeHighlight.reason?.dismissKey || null;
   const thumb = firstTripPhoto(tripMembers);
   const title = timelineTripToText(event.title);
   const when = formatMomentDate(event.date, event.precision);
+
+  const [hideBusy, setHideBusy] = useState(false);
+  const [hideFailed, setHideFailed] = useState(false);
+
+  // 033 T017 (FR-013, FR-027): the owner's one-click Hide, for every viewer -- the trip-hide
+  // API, never the per-entry mark API. No optimistic local state: see this file's own header
+  // for why "leave the row as it was" needs none here.
+  const handleHide = useCallback(async () => {
+    if (hideBusy || !tripKey) return;
+    setHideBusy(true);
+    setHideFailed(false);
+    try {
+      await hideTrip(tripKey);
+      onAfterWrite?.();
+    } catch {
+      setHideFailed(true);
+    } finally {
+      setHideBusy(false);
+    }
+  }, [hideBusy, tripKey, onAfterWrite]);
 
   const content = (
     <>
@@ -71,23 +134,51 @@ export default function TripRow({ highlight, focused = false, onPress }) {
     </>
   );
 
-  if (onPress) {
-    return (
-      <TouchableOpacity
-        style={[styles.row, focused && styles.rowFocused]}
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityState={{ selected: focused }}
-        testID="trip-row"
-      >
-        {content}
-      </TouchableOpacity>
-    );
-  }
-
-  return (
+  const row = onPress ? (
+    <TouchableOpacity
+      style={[styles.row, focused && styles.rowFocused]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: focused }}
+      testID="trip-row"
+    >
+      {content}
+    </TouchableOpacity>
+  ) : (
     <View style={[styles.row, focused && styles.rowFocused]} testID="trip-row">
       {content}
+    </View>
+  );
+
+  // 033 T017 (FR-013): Hide is a sibling of the pressable row above, never nested inside it --
+  // the same boundary `MomentRow.js`'s own controls draw, and for the same reason (a button
+  // cannot nest inside another). Carried on one's own Timeline only; a relative's Timeline
+  // carries neither this nor any other control on a trip row.
+  return (
+    <View testID="trip-row-wrapper">
+      {row}
+
+      {isOwnTimeline && (
+        <View style={styles.controlsRow}>
+          <TouchableOpacity
+            onPress={handleHide}
+            accessibilityRole="button"
+            accessibilityLabel={TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT}
+            accessibilityState={{ disabled: hideBusy }}
+            disabled={hideBusy}
+            style={styles.hideButton}
+            testID="trip-row-hide"
+          >
+            <Text style={styles.hideText}>{TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {hideFailed && (
+        <Text style={styles.hideError} testID="trip-row-hide-error">
+          {TIMELINE_CAPTION_SAVE_ERROR_TEXT}
+        </Text>
+      )}
     </View>
   );
 }
@@ -143,5 +234,25 @@ const styles = StyleSheet.create({
   when: {
     color: '#8AA0BC',
     fontSize: 12,
+  },
+  controlsRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingBottom: 6,
+  },
+  hideButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  hideText: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  hideError: {
+    color: '#e05656',
+    fontSize: 12,
+    marginTop: -2,
+    marginBottom: 6,
   },
 });
