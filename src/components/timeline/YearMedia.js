@@ -7,9 +7,8 @@
  * current photo or video (large), a strip of every current photo and video, and a choice of
  * Photos or Map. This task builds the first two, plus the position line ("2 of 7") FR-007
  * implies and `tasks.md` names outright, and the empty text for a year with nothing
- * photographed. <b>The Photos|Map choice and the full-screen tap are built in T022</b> -- this
- * component is the Photos side of that choice, not the choice itself, so it renders only the
- * gallery, never a toggle.
+ * photographed. <b>The Photos|Map choice and the full-screen tap were built in T022</b> -- see
+ * this file's own "033 T022" section below for what that task added on top of what follows here.
  * </p>
  *
  * <p>
@@ -57,6 +56,44 @@
  * (while `openEntryId` is set); the T012 row-tap `focus` never does.
  * </p>
  *
+ * <h3>033 T022: the Photos|Map toggle and the full-screen tap (FR-007, FR-010)</h3>
+ * <p>
+ * This task adds the third thing FR-007 asks the photo area to hold -- a choice of Photos or
+ * Map -- and wires FR-010's full-screen tap. <b>Resolving `YearMap`'s (T021) own seam:</b> that
+ * file's header left open whether `gallery`/`currentIndex` would be hoisted to a shared parent or
+ * mirrored through an `onCurrentChange` callback, because at the time `YearMap` did not know
+ * which component would end up holding both values. It turns out neither lift is needed: `YearMap`
+ * is rendered from inside this very component, which already holds `gallery` (via
+ * `galleryItemsFromMoments`) and `currentIndex` (`index`, bounded) in its own render -- so `mode
+ * === 'map'` simply passes this component's own `gallery`/`currentIndex` straight to `<YearMap
+ * gallery={gallery} currentIndex={currentIndex} />`, the same two values the strip below already
+ * reads from. Stepping the strip updates `index` exactly as it always did; `YearMap` re-renders off
+ * the very same state, so the strip and the map can never disagree about which item is current --
+ * there is nothing to keep "in sync" because there was never a second copy.
+ * </p>
+ * <p>
+ * <b>Full screen (FR-010).</b> `FullScreenMediaViewer` takes one media type at a time (plan.md's
+ * own Risks section), so tapping the current photo/video adapts to it rather than changing it:
+ * tapping a video opens the viewer with just that one video (`media: [current]`, `mediaType:
+ * 'video'`, `initialIndex: 0`); tapping a photo opens it with <i>every current photo</i> -- the
+ * gallery filtered down to its non-video items, `photoItems` -- at that photo's own position
+ * within that filtered list, not within the full gallery (a video sitting between two photos
+ * would otherwise throw the starting index off). The Map side of the toggle has no large tile to
+ * tap, so the full-screen viewer is reachable only from Photos mode, which is exactly what FR-010
+ * asks for ("the large photo or video").
+ * </p>
+ * <p>
+ * <b>Judgment call: toggle placement.</b> The prototype (`phone-map.png`) puts the Photos|Map
+ * control beside the strip, in the same row, rather than below the position line -- this file
+ * follows that arrangement; the row's own styling is this app's, not copied from the prototype.
+ * </p>
+ * <p>
+ * <b>Judgment call: the map keeps its own fixed height in both the normal and `focus.small`
+ * states.</b> FR-019's shrink is stated for "the current photo/video", and `YearMap` does not
+ * expose a height prop for a caller to shrink it with -- adding one is outside this task's brief,
+ * so Map mode always renders at `YearMap`'s own `YEAR_MAP_HEIGHT`.
+ * </p>
+ *
  * <h3>Other judgment calls</h3>
  * <ul>
  *   <li><b>Tapping a strip item sets the current item.</b> Not named in FR-007/FR-008, and not
@@ -80,8 +117,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import DerivativeImage from '../media/DerivativeImage';
 import { VideoThumbnail } from '../media/VideoThumbnail';
+import { FullScreenMediaViewer } from '../journal/FullScreenMediaViewer';
 import { galleryItemsFromMoments, momentsFromHighlights } from './timelineModel';
 import { TIMELINE_MEDIA_EMPTY_TEXT } from './timelineWording';
+import YearMap from './YearMap';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const CURRENT_HEIGHT = 240;
@@ -124,6 +163,11 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
     () => galleryItemsFromMoments(momentsFor(highlights, focus), authorOf),
     [highlights, authorOf, focus],
   );
+  // Full screen (FR-010) opens "all current photos" when the tapped item is a photo -- this is
+  // that filtered list, built once per `gallery` so the starting index below reads a stable
+  // array. See this file's own header, "033 T022", for why a video sitting between two photos
+  // must not shift a photo's own position within it.
+  const photoItems = useMemo(() => gallery.filter((item) => item.kind !== 'video'), [gallery]);
 
   const [index, setIndex] = useState(0);
   const key = galleryKey(gallery);
@@ -134,6 +178,11 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
       setIndex(0);
     }
   }, [key]);
+
+  // FR-007's Photos|Map choice. Defaults to Photos, matching the prototype's own base state.
+  const [mode, setMode] = useState('photos');
+  // FR-010's full-screen tap.
+  const [viewerVisible, setViewerVisible] = useState(false);
 
   // FR-008's "All of <year>" return control -- shown only once a caller hands in both a label
   // and a way to clear the focus; T012's own tap-to-focus wiring is the only caller that does.
@@ -169,56 +218,111 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
   const isSmall = !!(focus && focus.small);
   const currentHeight = isSmall ? CURRENT_HEIGHT_SMALL : CURRENT_HEIGHT;
 
+  // 033 T022 (FR-010): the large tile opens full screen. A video opens on its own; a photo opens
+  // alongside every other current photo, at its own position within that filtered list -- see
+  // this file's own header for why.
+  const openFullScreen = () => setViewerVisible(true);
+  const closeFullScreen = () => setViewerVisible(false);
+  const viewerMediaType = current.kind === 'video' ? 'video' : 'photo';
+  const viewerMedia = current.kind === 'video' ? [current] : photoItems;
+  const viewerInitialIndex =
+    current.kind === 'video' ? 0 : Math.max(photoItems.indexOf(current), 0);
+
   return (
     <View style={[styles.container, style]} testID="year-media">
       {allOfYearControl}
-      <View
-        style={[styles.currentWrap, isSmall && styles.currentWrapSmall]}
-        testID="year-media-current"
-      >
-        {current.kind === 'video' ? (
-          <VideoThumbnail media={current} width={CURRENT_WIDTH} height={currentHeight} />
-        ) : (
-          <DerivativeImage
-            media={current}
-            variant="display"
-            style={[styles.currentImage, isSmall && styles.currentImageSmall]}
-          />
-        )}
+
+      {mode === 'map' ? (
+        <YearMap gallery={gallery} currentIndex={currentIndex} />
+      ) : (
+        <TouchableOpacity
+          activeOpacity={0.9}
+          onPress={openFullScreen}
+          style={[styles.currentWrap, isSmall && styles.currentWrapSmall]}
+          testID="year-media-current"
+          accessibilityRole="button"
+          accessibilityLabel="Open full screen"
+        >
+          {current.kind === 'video' ? (
+            <VideoThumbnail media={current} width={CURRENT_WIDTH} height={currentHeight} />
+          ) : (
+            <DerivativeImage
+              media={current}
+              variant="display"
+              style={[styles.currentImage, isSmall && styles.currentImageSmall]}
+            />
+          )}
+        </TouchableOpacity>
+      )}
+
+      <View style={styles.stripRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.strip}
+          testID="year-media-strip"
+        >
+          {gallery.map((item, i) => (
+            <TouchableOpacity
+              key={item.id || item.url || item.localPath || i}
+              onPress={() => setIndex(i)}
+              style={[styles.stripItem, i === currentIndex && styles.stripItemActive]}
+              accessibilityRole="button"
+              accessibilityLabel={`Photo ${i + 1} of ${gallery.length}`}
+              testID={`year-media-strip-item-${i}`}
+            >
+              {item.kind === 'video' ? (
+                <VideoThumbnail
+                  media={item}
+                  width={STRIP_ITEM_SIZE}
+                  height={STRIP_ITEM_SIZE}
+                  showPlayIcon={false}
+                />
+              ) : (
+                <DerivativeImage media={item} variant="grid" style={styles.stripImage} />
+              )}
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        {/* FR-007's Photos|Map choice -- beside the strip, per the prototype's own arrangement. */}
+        <View style={styles.modeToggle} testID="year-media-mode-toggle">
+          <TouchableOpacity
+            onPress={() => setMode('photos')}
+            style={[styles.modeButton, mode === 'photos' && styles.modeButtonActive]}
+            accessibilityRole="button"
+            accessibilityLabel="Photos"
+            testID="year-media-mode-photos"
+          >
+            <Text style={[styles.modeButtonText, mode === 'photos' && styles.modeButtonTextActive]}>
+              Photos
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setMode('map')}
+            style={[styles.modeButton, mode === 'map' && styles.modeButtonActive]}
+            accessibilityRole="button"
+            accessibilityLabel="Map"
+            testID="year-media-mode-map"
+          >
+            <Text style={[styles.modeButtonText, mode === 'map' && styles.modeButtonTextActive]}>
+              Map
+            </Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <Text style={styles.position} testID="year-media-position">
         {`${currentIndex + 1} of ${gallery.length}`}
       </Text>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.strip}
-        testID="year-media-strip"
-      >
-        {gallery.map((item, i) => (
-          <TouchableOpacity
-            key={item.id || item.url || item.localPath || i}
-            onPress={() => setIndex(i)}
-            style={[styles.stripItem, i === currentIndex && styles.stripItemActive]}
-            accessibilityRole="button"
-            accessibilityLabel={`Photo ${i + 1} of ${gallery.length}`}
-            testID={`year-media-strip-item-${i}`}
-          >
-            {item.kind === 'video' ? (
-              <VideoThumbnail
-                media={item}
-                width={STRIP_ITEM_SIZE}
-                height={STRIP_ITEM_SIZE}
-                showPlayIcon={false}
-              />
-            ) : (
-              <DerivativeImage media={item} variant="grid" style={styles.stripImage} />
-            )}
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      <FullScreenMediaViewer
+        visible={viewerVisible}
+        media={viewerMedia}
+        initialIndex={viewerInitialIndex}
+        mediaType={viewerMediaType}
+        onClose={closeFullScreen}
+      />
     </View>
   );
 }
@@ -259,8 +363,35 @@ const styles = StyleSheet.create({
     marginTop: 6,
     textAlign: 'center',
   },
-  strip: {
+  stripRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginTop: 8,
+  },
+  strip: {
+    flex: 1,
+  },
+  modeToggle: {
+    flexDirection: 'row',
+    marginLeft: 8,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  modeButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    backgroundColor: '#1B2430',
+  },
+  modeButtonActive: {
+    backgroundColor: '#4361ee',
+  },
+  modeButtonText: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modeButtonTextActive: {
+    color: '#FFFFFF',
   },
   stripItem: {
     width: STRIP_ITEM_SIZE,

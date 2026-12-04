@@ -2,13 +2,19 @@
  * 033 T008 -- `YearMedia`: the current photo/video, the strip, the position line, the empty
  * text, and the default (highlight-order) gallery (FR-007, FR-008's "by default" half).
  *
- * The Photos|Map toggle and the full-screen tap are T022's; T012's row-tap `focus` wiring is
+ * 033 T022 extends this suite with the Photos|Map toggle and the full-screen tap (FR-007,
+ * FR-010) -- see the two `describe` blocks at the bottom. T012's row-tap `focus` wiring is
  * not exercised here beyond the seam itself (one test below), per this task's own brief.
  *
  * `DerivativeImage` and `VideoThumbnail` are stood in for, the same way
  * `PieceList.test.js` (013 T072) already does for this app's own media tiles: no media hook,
  * poller or thumbnail generator runs, and the stand-in keeps the exact props it was given so
- * the tests can read which gallery item reached which tile.
+ * the tests can read which gallery item reached which tile. `FullScreenMediaViewer` is stood in
+ * for the same reason -- this suite is about which props `YearMedia` hands it, not about the
+ * viewer's own swipe/zoom/playback behaviour, which is not this component's to test.
+ * `YearMap` itself is left real: `jest.setup.js` already stubs `react-native-maps` for every
+ * suite that does not override it (as `YearMap.test.js`'s own header notes), so it renders
+ * deterministically without a stand-in here.
  */
 
 import React from 'react';
@@ -22,6 +28,11 @@ jest.mock('../../media/DerivativeImage', () => {
 jest.mock('../../media/VideoThumbnail', () => {
   const R = require('react');
   return { __esModule: true, VideoThumbnail: (props) => R.createElement('VideoThumbnail', props) };
+});
+jest.mock('../../journal/FullScreenMediaViewer', () => {
+  const R = require('react');
+  const Stub = (props) => R.createElement('FullScreenMediaViewerStub', props);
+  return { __esModule: true, FullScreenMediaViewer: Stub, default: Stub };
 });
 
 import YearMedia from '../YearMedia';
@@ -48,13 +59,29 @@ const momentHighlight = (momentId, mediaItems) => ({
   },
 });
 
-const photo = (id) => ({ id, url: `https://cdn/${id}.jpg`, kind: 'photo' });
+const photo = (id, location) => ({ id, url: `https://cdn/${id}.jpg`, kind: 'photo', location });
 const video = (id) => ({ id, url: `https://cdn/${id}.mp4`, kind: 'video', durationSeconds: 12 });
 
 const currentTile = (tree) => tree.root.findByProps({ testID: 'year-media-current' });
 const stripImages = (tree) => tree.root.findAll((n) => n.type === 'DerivativeImage' || n.type === 'VideoThumbnail');
 const position = (tree) => tree.root.findByProps({ testID: 'year-media-position' }).props.children;
-const stripItems = (tree) => tree.root.findAllByType(TouchableOpacity);
+// Scoped to the strip itself (033 T022 added other `TouchableOpacity`s -- the large tile and the
+// Photos|Map toggle -- so an unscoped `findAllByType` would over-count once those exist).
+const stripItems = (tree) =>
+  tree.root.findByProps({ testID: 'year-media-strip' }).findAllByType(TouchableOpacity);
+
+// `{ deep: false }` as `YearMap.test.js`'s own `allWith`: a `testID`'d node is both a composite
+// instance and the host instance it renders to, and the default deep search would count both.
+const allWith = (tree, testID) =>
+  tree.root.findAll((n) => n.props.testID === testID, { deep: false });
+const hasNode = (tree, testID) => allWith(tree, testID).length > 0;
+const viewerStub = (tree) => tree.root.findByType('FullScreenMediaViewerStub');
+
+const tapStripItem = (tree, i) => {
+  act(() => {
+    tree.root.findByProps({ testID: `year-media-strip-item-${i}` }).props.onPress();
+  });
+};
 
 describe('YearMedia', () => {
   it('shows the current photo large', () => {
@@ -161,5 +188,130 @@ describe('YearMedia', () => {
     });
     expect(position(tree)).toBe('1 of 3');
     expect(currentTile(tree).findByType('DerivativeImage').props.media.id).toBe('q1');
+  });
+});
+
+/**
+ * 033 T022 -- the Photos|Map choice (FR-007). `YearMap` is left real (see this file's own
+ * header), so these tests need current photos that carry a resolved `location` -- `YearMap`
+ * draws nothing at all for a gallery with no places to plot (its own suite, `YearMap.test.js`).
+ */
+describe('Photos | Map toggle (FR-007)', () => {
+  const LISBON = { lat: 38.7223, lng: -9.1393, name: 'Lisbon' };
+  const ROME = { lat: 41.9028, lng: 12.4964, name: 'Rome' };
+
+  it('defaults to Photos: the current tile shows, YearMap does not', () => {
+    const tree = render({ highlights: [momentHighlight('m1', [photo('p1', LISBON)])] });
+
+    expect(hasNode(tree, 'year-media-current')).toBe(true);
+    expect(hasNode(tree, 'year-map')).toBe(false);
+  });
+
+  it('switches the displayed area when Map is tapped, and back when Photos is tapped', () => {
+    const tree = render({
+      highlights: [momentHighlight('m1', [photo('p1', LISBON), photo('p2', ROME)])],
+    });
+
+    act(() => {
+      tree.root.findByProps({ testID: 'year-media-mode-map' }).props.onPress();
+    });
+    expect(hasNode(tree, 'year-media-current')).toBe(false);
+    expect(hasNode(tree, 'year-map')).toBe(true);
+
+    act(() => {
+      tree.root.findByProps({ testID: 'year-media-mode-photos' }).props.onPress();
+    });
+    expect(hasNode(tree, 'year-media-current')).toBe(true);
+    expect(hasNode(tree, 'year-map')).toBe(false);
+  });
+
+  it('hands YearMap the same gallery/currentIndex the strip uses, in sync as the strip steps', () => {
+    const tree = render({
+      highlights: [momentHighlight('m1', [photo('p1', LISBON), photo('p2', ROME)])],
+    });
+
+    act(() => {
+      tree.root.findByProps({ testID: 'year-media-mode-map' }).props.onPress();
+    });
+
+    // Current pin starts on Lisbon -- the default current item (index 0).
+    let currentPin = allWith(tree, 'year-map-pin-current')[0];
+    expect(currentPin.props.coordinate).toEqual({ latitude: LISBON.lat, longitude: LISBON.lng });
+
+    // Stepping the strip while in Map mode moves the map's own current pin.
+    tapStripItem(tree, 1);
+    currentPin = allWith(tree, 'year-map-pin-current')[0];
+    expect(currentPin.props.coordinate).toEqual({ latitude: ROME.lat, longitude: ROME.lng });
+
+    // Switching back to Photos shows the same current item Map was left on.
+    act(() => {
+      tree.root.findByProps({ testID: 'year-media-mode-photos' }).props.onPress();
+    });
+    expect(position(tree)).toBe('2 of 2');
+    expect(currentTile(tree).findByType('DerivativeImage').props.media.id).toBe('p2');
+  });
+});
+
+/**
+ * 033 T022 -- the full-screen tap (FR-010). `FullScreenMediaViewer` is stood in for (see this
+ * file's own header); these tests read the props `YearMedia` hands it, not the viewer's own
+ * internals.
+ */
+describe('tapping the large photo or video opens it full screen (FR-010)', () => {
+  it('is closed by default', () => {
+    const tree = render({ highlights: [momentHighlight('m1', [photo('p1')])] });
+
+    expect(viewerStub(tree).props.visible).toBe(false);
+  });
+
+  it('tapping the large photo opens the viewer with every current photo, at its own position', () => {
+    // `galleryItemsFromMoments` sorts photos before videos (`KIND_ORDER`), so this gallery is
+    // [p1, p2, v1] -- the viewer must still get only the two photos (never the video) and the
+    // tapped photo's own position within that photos-only list.
+    const tree = render({
+      highlights: [momentHighlight('m1', [photo('p1'), video('v1'), photo('p2')])],
+    });
+
+    tapStripItem(tree, 1); // p2
+    act(() => {
+      currentTile(tree).props.onPress();
+    });
+
+    const viewer = viewerStub(tree);
+    expect(viewer.props.visible).toBe(true);
+    expect(viewer.props.mediaType).toBe('photo');
+    expect(viewer.props.media.map((m) => m.id)).toEqual(['p1', 'p2']);
+    expect(viewer.props.initialIndex).toBe(1);
+  });
+
+  it('tapping the large video opens the viewer with just that one video', () => {
+    const tree = render({
+      highlights: [momentHighlight('m1', [photo('p1'), video('v1')])],
+    });
+
+    tapStripItem(tree, 1); // v1
+    act(() => {
+      currentTile(tree).props.onPress();
+    });
+
+    const viewer = viewerStub(tree);
+    expect(viewer.props.visible).toBe(true);
+    expect(viewer.props.mediaType).toBe('video');
+    expect(viewer.props.media.map((m) => m.id)).toEqual(['v1']);
+    expect(viewer.props.initialIndex).toBe(0);
+  });
+
+  it('closing the viewer returns to the Timeline', () => {
+    const tree = render({ highlights: [momentHighlight('m1', [photo('p1')])] });
+
+    act(() => {
+      currentTile(tree).props.onPress();
+    });
+    expect(viewerStub(tree).props.visible).toBe(true);
+
+    act(() => {
+      viewerStub(tree).props.onClose();
+    });
+    expect(viewerStub(tree).props.visible).toBe(false);
   });
 });

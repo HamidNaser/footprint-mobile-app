@@ -62,6 +62,31 @@ jest.mock('react-native-maps', () => {
  * playback or recording -- `VoicePlayer.test.js`, `VoiceRecorderBar.test.js` -- declares its own
  * `jest.mock`, and that wins.
  */
+/**
+ * `expo-video`, for the fourth time and the same reason.
+ *
+ * Importing it under jest reaches `VideoPlayer.tsx`'s own module-scope code outside a native
+ * runtime and throws "Cannot read properties of undefined (reading 'prototype')" -- at *import*
+ * time, before any test runs, exactly like `expo-audio` above. Until 033 T022 the files pulling
+ * it in were screens that each already declared their own `jest.mock('expo-video', ...)`
+ * (`JournalScreen.*`, `PersonJournalScreen.*`, `EventsScreen.*`, `HomeScreen.test.js`, and
+ * others). T022 put `FullScreenMediaViewer` (which imports `expo-video`) behind `YearMedia.js`,
+ * which `TimelineScreen.js` already imports unconditionally -- so every suite that renders the
+ * Timeline screen now pulls `expo-video` in too, whether or not it ever opens the viewer.
+ * Stubbed here once rather than in each of them.
+ *
+ * The same inert shape the per-suite mocks already use: nothing plays, nothing throws. A suite
+ * that drives real playback declares its own `jest.mock('expo-video', ...)`, and that wins.
+ */
+jest.mock('expo-video', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    VideoView: (props) => React.createElement(View, props, props.children),
+    useVideoPlayer: jest.fn(() => ({ play: jest.fn(), pause: jest.fn(), release: jest.fn() })),
+  };
+});
+
 jest.mock('expo-audio', () => {
   const { useMemo } = require('react');
 
