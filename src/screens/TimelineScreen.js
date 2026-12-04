@@ -503,8 +503,14 @@ export default function TimelineScreen({ navigation } = {}) {
   // 033 T026 (FR-017, FR-022): a parent chosen in `Gateway` -- the same person-change cascade
   // `PeopleRail`'s own face tap already runs (`selectPerson`), reused rather than duplicated.
   // `Gateway` itself carries no reset logic of its own; see its own file header.
+  //
+  // `parent?.isSelf ? null : ...` is the exact same collapse `PeopleRail`'s own `onSelectPerson`
+  // already does above: `Gateway`'s own list carries the same `LifelinePersonResponse` shape a
+  // chain step does (`IsSelf` included), so the signed-in viewer can in principle appear as a
+  // gateway branch too (looking at one's own child's "start of a life", where the viewer is the
+  // recorded parent) -- the same person must collapse to the same `null`, not a second id for it.
   const crossIntoParent = useCallback((parent) => {
-    selectPerson(parent?.personId ?? null);
+    selectPerson(parent?.isSelf ? null : (parent?.personId ?? null));
   }, [selectPerson]);
 
   const openYear = useCallback((nextYear) => {

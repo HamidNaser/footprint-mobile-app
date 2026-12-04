@@ -554,6 +554,35 @@ describe('033 T026: Gateway -- the parents offered below the highlights (FR-017)
     expect(shows(tree, /^Karim$/)).toBe(true); // PeopleRail's own caption, naming the new person
   });
 
+  it('collapses a gateway parent who is the signed-in viewer to personId null, the same as PeopleRail\'s own face tap', async () => {
+    // Looking at the father's own "start of a life", where the viewer themselves is the
+    // recorded mother -- `gateway` carries the same `LifelinePersonResponse` shape a chain step
+    // does (`isSelf` included), so this is a real case, not a hypothetical one.
+    const SELF_AS_GATEWAY_PARENT = {
+      personId: 'p1', name: 'Maria', avatar: null, birthYear: 1985, relationship: 'mother', isSelf: true,
+    };
+    getLifeline.mockImplementation((personId) => Promise.resolve(personId === 'p2' ? OVERVIEW_FOR_FATHER : OVERVIEW_WITH_FATHER));
+    mockYearCallsWithGateway({ gateway: [SELF_AS_GATEWAY_PARENT] });
+
+    const tree = await mount(); // personId null (self)
+    await act(async () => {
+      tree.root.findByProps({ testID: 'people-rail-face-p2' }).props.onPress(); // -> personId 'p2'
+    });
+    await flush();
+    tapYearRow(tree, 1995); // OVERVIEW_FOR_FATHER's own listed year
+    await flush();
+    getLifeline.mockClear();
+
+    const branch = tree.root.findByProps({ testID: 'gateway-branch-p1' });
+    await act(async () => { branch.props.onPress(); });
+    await flush();
+
+    // Collapsed to the viewer's own self (null), never the literal 'p1' id -- the same
+    // normalization `PeopleRail`'s own face tap already applies.
+    expect(getLifeline).toHaveBeenCalledWith(null);
+    expect(getLifeline).not.toHaveBeenCalledWith('p1');
+  });
+
   it('checkpoint (User Story 5): switch person via Gateway, then switch back via PeopleRail, and return', async () => {
     getLifeline.mockImplementation((personId) => Promise.resolve(personId === 'p2' ? OVERVIEW_FOR_FATHER : OVERVIEW_WITH_FATHER));
     mockYearCallsWithGateway();
