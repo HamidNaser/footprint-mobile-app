@@ -173,8 +173,17 @@
  * <p>
  * <b>Not built here, deliberately:</b> `PeopleRail` (Task 23, person switching -- `personId`/
  * `path` are real state with nowhere yet to be set from), the Photos|Map toggle and full-screen
- * tap (Task 22), the caption editor (Task 20), "Jump to a year" (Task 24), and hidden trips
- * (Task 19). Building any of these now would be building ahead of a brief that says not to.
+ * tap (Task 22), "Jump to a year" (Task 24), and hidden trips (Task 19). Building any of these
+ * now would be building ahead of a brief that says not to.
+ * </p>
+ *
+ * <h3>033 T020: `YearCaption`'s own `year`/`isOwnTimeline`/`onAfterWrite`</h3>
+ * <p>
+ * `YearCaption` (Task 20) now writes as well as reads: it needs the open `year` for its own
+ * save/clear/turn-off calls, `isOwnTimeline` to gate those controls (the same
+ * `person ? Boolean(person.isSelf) : true` expression already handed to `HighlightList`, see the
+ * T18 fix above -- not a second source of truth), and `onAfterWrite` so a successful write
+ * refetches, the same `refreshAfterWrite` already wired into `HighlightList`/`ShowAllList`.
  * </p>
  *
  * <h3>Fix (033 T18): `isOwnTimeline`/`personId`, passed to `<HighlightList>`</h3>
@@ -452,7 +461,14 @@ export default function TimelineScreen({ navigation } = {}) {
           {/* FR-019: the caption is hidden while a memory is open, same as the shrunk photo
               area below -- both fall back to their normal form the moment `openEntryId`
               clears, with no "restore" code of their own (see this file's own header). */}
-          {mode === 'highlights' && !openEntryId && <YearCaption caption={caption} />}
+          {mode === 'highlights' && !openEntryId && (
+            <YearCaption
+              caption={caption}
+              year={year}
+              isOwnTimeline={person ? Boolean(person.isSelf) : true}
+              onAfterWrite={refreshAfterWrite}
+            />
+          )}
 
           <YearMedia
             highlights={highlights}
