@@ -9,10 +9,20 @@
  * here, the same way the web's own `MomentRow.jsx` carries them as a sibling `<span
  * className="tl-moment-controls">`, never nested inside the pressable row.
  * </p>
+ *
+ * <p>
+ * <b>033 T012: `onPress`/`focused`, both optional, are the row-tap wiring (FR-008).</b> Given an
+ * `onPress`, the whole row becomes a `TouchableOpacity` (`HighlightList.js` supplies it, wired to
+ * focus the year page's photo area on this memory's own moment); omitted, the row stays a plain
+ * `View`, the same "nothing listening -&gt; nothing tappable" rule `onShowAll` already follows
+ * one file up. `focused`, given true, marks the row as the one the photo area currently shows --
+ * FR-008's own "marks the row" -- independently of whether `onPress` is given, so a focused row
+ * reads as focused even if a later caller renders it without a handler.
+ * </p>
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import DerivativeImage from '../media/DerivativeImage';
 import { formatMomentDate, galleryItemsFromMoments } from './timelineModel';
 import { TIMELINE_REASON_CHIP_LABELS, timelineGatheringReasonText } from './timelineWording';
@@ -55,14 +65,14 @@ export function momentText(moment) {
   return moment?.title || moment?.text || 'Untitled memory';
 }
 
-export default function MomentRow({ moment, reason = null }) {
+export default function MomentRow({ moment, reason = null, focused = false, onPress }) {
   const safeMoment = moment || {};
   const thumb = galleryItemsFromMoments([safeMoment])[0] || null;
   const chipText = reasonChipText(reason);
   const when = formatMomentDate(safeMoment.date, safeMoment.datePrecision);
 
-  return (
-    <View style={styles.row} testID="moment-row">
+  const content = (
+    <>
       <View style={styles.thumbWrap}>
         {thumb ? (
           <DerivativeImage media={thumb} variant="grid" style={styles.thumb} />
@@ -82,6 +92,26 @@ export default function MomentRow({ moment, reason = null }) {
           {!!when && <Text style={styles.when}>{when}</Text>}
         </View>
       </View>
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <TouchableOpacity
+        style={[styles.row, focused && styles.rowFocused]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityState={{ selected: focused }}
+        testID="moment-row"
+      >
+        {content}
+      </TouchableOpacity>
+    );
+  }
+
+  return (
+    <View style={[styles.row, focused && styles.rowFocused]} testID="moment-row">
+      {content}
     </View>
   );
 }
@@ -92,6 +122,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingVertical: 10,
+  },
+  rowFocused: {
+    backgroundColor: 'rgba(67, 97, 238, 0.14)',
+    borderRadius: 10,
   },
   thumbWrap: {
     width: THUMB_SIZE,

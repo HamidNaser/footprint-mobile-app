@@ -30,17 +30,17 @@
  *
  * <h3>Judgment call: `focus`</h3>
  * <p>
- * This task's brief is explicit that the tap-to-focus wiring (FR-008's second half) is T012's,
- * not this one's, and asks only that this component's props leave room for it. `focus` is that
- * room: an optional `{ moments: Array<object> }`. When given, its `moments` replace the
- * highlight-derived default as the gallery's source; when omitted (the default,
- * `highlights`-only call this task's own tests exercise), the gallery is built from
- * `highlights` via `momentsFromHighlights` exactly as FR-008's "by default" half requires. A
- * bare `{ moments }` rather than a full `{ moments, label, onClear }` is deliberate: this task
- * does not build the "All of &lt;year&gt;" return control (`timelineAllOfYearText` is T012's to
- * call), so adding slots for it here would be building ahead of a brief that says not to.
- * Whoever wires T012 is free to widen this shape -- it is additive, not a breaking change, for
- * a caller that only ever reads `focus.moments`.
+ * This task's brief left `focus` as a seam -- an optional `{ moments: Array<object> }` -- for
+ * T012's row-tap wiring to widen. T012 does exactly that: `focus` is now
+ * `{ moments: Array<object>, label?: string, onClear?: () => void }`. `moments` still replaces
+ * the highlight-derived default as the gallery's source when given; when `focus` is omitted (the
+ * default, `highlights`-only call this task's own tests exercise), the gallery is built from
+ * `highlights` via `momentsFromHighlights` exactly as FR-008's "by default" half requires.
+ * `label`/`onClear`, given together, render the "All of &lt;year&gt;" control (FR-008's second
+ * half) above the gallery -- `TimelineScreen.js` (T012) is the caller that supplies them, built
+ * from `timelineAllOfYearText(year)` and the handler that clears `focus` back to `null`. A caller
+ * that only ever reads `focus.moments` (this task's own tests) is unaffected -- the widening is
+ * additive, not a breaking change.
  * </p>
  *
  * <h3>Other judgment calls</h3>
@@ -96,9 +96,10 @@ function galleryKey(gallery) {
  * @param {(moment: object) => object|null} [props.authorOf] forwarded to
  *   `galleryItemsFromMoments`; only needed where several people's memories are mixed into one
  *   gallery.
- * @param {{moments: Array<object>}} [props.focus] overrides the default highlight-sourced
- *   gallery with one built from `focus.moments` instead -- the seam T012's row-tap wiring fills
- *   in. See this file's own header for why the shape is this narrow for now.
+ * @param {{moments: Array<object>, label?: string, onClear?: () => void}} [props.focus]
+ *   overrides the default highlight-sourced gallery with one built from `focus.moments` instead
+ *   (T012's row-tap wiring); `label` and `onClear`, given together, also render the "All of
+ *   &lt;year&gt;" control above the gallery. See this file's own header for the full shape.
  * @param {object} [props.style] merged onto the component's own root `View`.
  */
 export default function YearMedia({ highlights, authorOf, focus, style }) {
@@ -117,9 +118,25 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
     }
   }, [key]);
 
+  // FR-008's "All of <year>" return control -- shown only once a caller hands in both a label
+  // and a way to clear the focus; T012's own tap-to-focus wiring is the only caller that does.
+  const showAllOfYear = !!(focus && typeof focus.onClear === 'function' && focus.label);
+  const allOfYearControl = showAllOfYear ? (
+    <TouchableOpacity
+      onPress={focus.onClear}
+      style={styles.allOfYear}
+      accessibilityRole="button"
+      accessibilityLabel={focus.label}
+      testID="year-media-all-of-year"
+    >
+      <Text style={styles.allOfYearText}>{focus.label}</Text>
+    </TouchableOpacity>
+  ) : null;
+
   if (gallery.length === 0) {
     return (
       <View style={[styles.container, style]} testID="year-media">
+        {allOfYearControl}
         <Text style={styles.empty}>{TIMELINE_MEDIA_EMPTY_TEXT}</Text>
       </View>
     );
@@ -132,6 +149,7 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
 
   return (
     <View style={[styles.container, style]} testID="year-media">
+      {allOfYearControl}
       <View style={styles.currentWrap} testID="year-media-current">
         {current.kind === 'video' ? (
           <VideoThumbnail media={current} width={CURRENT_WIDTH} height={CURRENT_HEIGHT} />
@@ -179,6 +197,15 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
+  },
+  allOfYear: {
+    alignSelf: 'flex-start',
+    marginBottom: 8,
+  },
+  allOfYearText: {
+    color: '#4361ee',
+    fontSize: 13,
+    fontWeight: '700',
   },
   currentWrap: {
     width: CURRENT_WIDTH,

@@ -60,20 +60,35 @@
  * `data-model.md`'s table is followed field for field: `person`/`path`, `view`, `year`, `mode`
  * are fully wired (every transition below runs the reset cascade the table's "Reset when" column
  * names -- opening a year resets `mode`/`focus`/`openEntryId`/`mediaIndex`; opening Show all and
- * returning from it do the same). `focus`, `openEntryId`, `mediaTab`, `mediaIndex` and `scroll`
- * are declared here, carried through the same cascade, but nothing yet sets them away from their
- * initial value -- Tasks 12-26 are what populate them (tap-to-focus, expand-to-read, Photos|Map,
+ * returning from it do the same). `focus` is now wired too (033 T012, FR-008: see
+ * `focusMoment`/`clearFocus` below). `openEntryId`, `mediaTab`, `mediaIndex` and `scroll` are
+ * still declared here, carried through the same reset cascade, but nothing yet sets them away
+ * from their initial value -- Tasks 13-26 are what populate them (expand-to-read, Photos|Map,
  * scroll restore). `cache` is not a separate field here at all: it is `useTimelineYear`'s own
  * job, by design (see that file's header), so this container does not duplicate it.
+ * </p>
+ *
+ * <h3>033 T012: `focus` (FR-008) -- tapping a memory or trip row</h3>
+ * <p>
+ * `focusMoment(key, moments)` is handed to `HighlightList` as `onFocusMoment`; tapping a row
+ * calls it with that row's own {@link highlightKey `key` (see `HighlightList.js`)} and that
+ * row's own moments (a memory's single `moment`, or a trip's `tripMembers`) and sets `focus` to
+ * `{ key, moments }`. `focusedKey` (`focus?.key`) travels back down to `HighlightList` so the
+ * tapped row can mark itself -- the row that set the focus is the one that reads it back as
+ * focused. `YearMedia` is handed `{ moments, label, onClear }` built from that same state: `label`
+ * is `timelineAllOfYearText(year)`, and `onClear` is `clearFocus`, which resets `focus` to
+ * `null` -- FR-008's "All of &lt;year&gt;" return. Only `focus` changes on a tap; `mode`,
+ * `openEntryId` and every other field are untouched, and the highlights list itself is not
+ * re-rendered with a different list or order, so it never scrolls or jumps -- only the photo
+ * area above it changes.
  * </p>
  *
  * <p>
  * <b>Not built here, deliberately:</b> `PeopleRail` (Task 23, person switching -- `personId`/
  * `path` are real state with nowhere yet to be set from), the Photos|Map toggle and full-screen
- * tap (Task 22), tap-to-focus (Task 12), expand-to-read (Tasks 13/14), star/Hide/"Not for me"
- * (Tasks 17/18), the caption editor (Task 20), "Jump to a year" (Task 24), hidden trips (Task
- * 19), and scroll restore. Building any of these now would be building ahead of a brief that
- * says not to.
+ * tap (Task 22), expand-to-read (Tasks 13/14), star/Hide/"Not for me" (Tasks 17/18), the caption
+ * editor (Task 20), "Jump to a year" (Task 24), hidden trips (Task 19), and scroll restore.
+ * Building any of these now would be building ahead of a brief that says not to.
  * </p>
  */
 
@@ -93,6 +108,7 @@ import {
   TIMELINE_HIGHLIGHTS_HEADING_TEXT,
   TIMELINE_YEAR_LOAD_ERROR_TEXT,
   TIMELINE_RETRY_BUTTON_TEXT,
+  timelineAllOfYearText,
 } from '../components/timeline/timelineWording';
 
 const PRIMARY = '#4361ee';
@@ -200,6 +216,19 @@ export default function TimelineScreen() {
     setMediaIndex(0);
   }, []);
 
+  // 033 T012 (FR-008): tapping a memory or trip row in `HighlightList` focuses the photo area
+  // above on that row's own moments; `key` is the same identity `HighlightList.js`'s own
+  // `highlightKey` already gives each row, carried back down as `focusedKey` so the tapped row
+  // can mark itself. Nothing else resets here -- only the photo area changes, never the list.
+  const focusMoment = useCallback((key, moments) => {
+    setFocus({ key, moments });
+  }, []);
+
+  // FR-008's "All of <year>" -- clears the focus back to the default highlight-order gallery.
+  const clearFocus = useCallback(() => {
+    setFocus(null);
+  }, []);
+
   if (view === 'years') {
     return (
       <SafeAreaView style={styles.root} edges={['top']}>
@@ -249,7 +278,10 @@ export default function TimelineScreen() {
         <View style={styles.flexFill}>
           {mode === 'highlights' && <YearCaption caption={caption} />}
 
-          <YearMedia highlights={highlights} focus={focus} />
+          <YearMedia
+            highlights={highlights}
+            focus={focus ? { moments: focus.moments, label: timelineAllOfYearText(year), onClear: clearFocus } : null}
+          />
 
           {mode === 'highlights' ? (
             <ScrollView style={styles.scroll} testID="year-highlights-scroll">
@@ -257,7 +289,14 @@ export default function TimelineScreen() {
                 <Text style={styles.sectionHeading}>{TIMELINE_HIGHLIGHTS_HEADING_TEXT}</Text>
                 <Text style={styles.sectionCount}>{(highlights || []).length}</Text>
               </View>
-              <HighlightList highlights={highlights} moreCount={moreCount} year={year} onShowAll={showAll} />
+              <HighlightList
+                highlights={highlights}
+                moreCount={moreCount}
+                year={year}
+                onShowAll={showAll}
+                onFocusMoment={focusMoment}
+                focusedKey={focus?.key ?? null}
+              />
             </ScrollView>
           ) : (
             <View style={styles.flexFill}>

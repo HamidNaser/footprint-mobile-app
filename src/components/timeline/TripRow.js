@@ -16,10 +16,17 @@
  * <b>Display only</b> -- the owner's one-click Hide (FR-013) and any viewer's "Not for me"
  * (FR-014) are not built here; see `MomentRow.js`'s own header for the same boundary and why.
  * </p>
+ *
+ * <p>
+ * <b>033 T012: `onPress`/`focused`</b> -- the same row-tap wiring `MomentRow.js` carries, for the
+ * same reason (FR-008): `HighlightList.js` wires `onPress` to focus the year page's photo area
+ * on this trip's own `tripMembers`, and `focused` marks the row once it is. See `MomentRow.js`'s
+ * own header for the full rule.
+ * </p>
  */
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import DerivativeImage from '../media/DerivativeImage';
 import { formatMomentDate, galleryItemsFromMoments } from './timelineModel';
 import { timelineTripToText, TIMELINE_REASON_CHIP_LABELS } from './timelineWording';
@@ -34,7 +41,7 @@ export function firstTripPhoto(tripMembers) {
   return galleryItemsFromMoments(tripMembers)[0] || null;
 }
 
-export default function TripRow({ highlight }) {
+export default function TripRow({ highlight, focused = false, onPress }) {
   const safeHighlight = highlight || {};
   const event = safeHighlight.event || {};
   const tripMembers = safeHighlight.tripMembers || [];
@@ -42,8 +49,8 @@ export default function TripRow({ highlight }) {
   const title = timelineTripToText(event.title);
   const when = formatMomentDate(event.date, event.precision);
 
-  return (
-    <View style={styles.row} testID="trip-row">
+  const content = (
+    <>
       <View style={styles.thumbWrap}>
         {thumb ? (
           <DerivativeImage media={thumb} variant="grid" style={styles.thumb} />
@@ -61,6 +68,26 @@ export default function TripRow({ highlight }) {
           {!!when && <Text style={styles.when}>{when}</Text>}
         </View>
       </View>
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <TouchableOpacity
+        style={[styles.row, focused && styles.rowFocused]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityState={{ selected: focused }}
+        testID="trip-row"
+      >
+        {content}
+      </TouchableOpacity>
+    );
+  }
+
+  return (
+    <View style={[styles.row, focused && styles.rowFocused]} testID="trip-row">
+      {content}
     </View>
   );
 }
@@ -71,6 +98,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingVertical: 10,
+  },
+  rowFocused: {
+    backgroundColor: 'rgba(67, 97, 238, 0.14)',
+    borderRadius: 10,
   },
   thumbWrap: {
     width: THUMB_SIZE,
