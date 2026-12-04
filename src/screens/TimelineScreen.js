@@ -148,6 +148,28 @@
  * round trip to the Journal and back changes nothing this screen did not already hold.
  * </p>
  *
+ * <h3>Fix (review finding on T017): `onAfterWrite` -- the star/Hide/trip-Hide refetch</h3>
+ * <p>
+ * Task 17 built `MomentRow`/`TripRow`'s own `onAfterWrite?.()` call, fired once a star/Hide/
+ * trip-Hide write resolves, but nothing upstream ever supplied a real function -- neither
+ * `<HighlightList ... />` nor `<ShowAllList ... />` below was given one, and `HighlightList.js`
+ * itself did not even forward the prop. The visible effect: `MomentRow.js`'s own
+ * `setMarkOverride(undefined)` on success falls back to `safeMoment.mark`, the pre-write value,
+ * since nothing had refetched it -- a star filled in on tap and then visibly emptied again on
+ * the same screen, in both the highlights list and Show all.
+ * </p>
+ * <p>
+ * `refreshAfterWrite` below is the real function: it calls <em>both</em> `highlightsYear`'s and
+ * `allYear`'s own `dropAndRefetchYear(year)` -- not just one -- because each is its own
+ * `useTimelineYear` call with its own private cache (see that file's own header), so a write's
+ * effect on "whichever view is actually on screen" only shows up if the hook instance backing
+ * that view is the one told to drop and refetch. Passing the real `year` (this screen's own
+ * state), never relying on either hook's default argument, matters specifically for `allYear`:
+ * its own `year` argument is `null` whenever `mode !== 'all'` (see below), so its default
+ * `targetYear = year` would resolve to `null`, not the year actually open, and silently drop
+ * nothing.
+ * </p>
+ *
  * <p>
  * <b>Not built here, deliberately:</b> `PeopleRail` (Task 23, person switching -- `personId`/
  * `path` are real state with nowhere yet to be set from), the Photos|Map toggle and full-screen
@@ -347,6 +369,15 @@ export default function TimelineScreen({ navigation } = {}) {
     });
   }, [navigation]);
 
+  // Fix (review finding on T017): the real `onAfterWrite` a star/Hide/trip-Hide write calls once
+  // it succeeds -- see this file's own header, "Fix (review finding on T017)", for why both
+  // hooks' own `dropAndRefetchYear` are called, each with the real `year` rather than either
+  // hook's own default argument.
+  const refreshAfterWrite = useCallback(() => {
+    highlightsYear.dropAndRefetchYear(year);
+    allYear.dropAndRefetchYear(year);
+  }, [highlightsYear, allYear, year]);
+
   // FR-019's "that memory's photos" -- looked up in whichever list is actually on screen
   // (highlights' own moments, or Show all's), never a second read invented for the panel.
   const openMoments = useMemo(() => {
@@ -437,6 +468,7 @@ export default function TimelineScreen({ navigation } = {}) {
                 currentUserId={authUser?.id}
                 onRowLayout={handleRowLayout}
                 onOpenInJournal={openInJournal}
+                onAfterWrite={refreshAfterWrite}
               />
             </ScrollView>
           ) : (
@@ -461,6 +493,7 @@ export default function TimelineScreen({ navigation } = {}) {
                   expandedEntryId={openEntryId}
                   currentUserId={authUser?.id}
                   onOpenInJournal={openInJournal}
+                  onAfterWrite={refreshAfterWrite}
                 />
               )}
             </View>

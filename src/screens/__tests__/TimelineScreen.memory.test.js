@@ -26,6 +26,9 @@ jest.mock('../../context/AuthContext', () => ({
 jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),
   getLifelineYear: jest.fn(),
+  setTimelineMark: jest.fn(),
+  clearTimelineMark: jest.fn(),
+  hideTrip: jest.fn(),
 }));
 jest.mock('../../api/JournalApi', () => ({
   JournalApi: { getEntry: jest.fn() },
@@ -51,13 +54,14 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { Text, TouchableOpacity, ScrollView } from 'react-native';
-import { getLifeline, getLifelineYear } from '../../api/LifelineApi';
+import { getLifeline, getLifelineYear, setTimelineMark, hideTrip } from '../../api/LifelineApi';
 import { JournalApi } from '../../api/JournalApi';
 import TimelineScreen from '../TimelineScreen';
 import {
   TIMELINE_EXPAND_MEMORY_TEXT,
   TIMELINE_COLLAPSE_MEMORY_TEXT,
   TIMELINE_OPEN_IN_JOURNAL_TEXT,
+  TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT,
 } from '../../components/timeline/timelineWording';
 
 function texts(tree) {
@@ -206,6 +210,8 @@ beforeEach(() => {
   getLifeline.mockReset();
   getLifelineYear.mockReset();
   JournalApi.getEntry.mockReset();
+  setTimelineMark.mockReset();
+  hideTrip.mockReset();
   getLifeline.mockResolvedValue(OVERVIEW);
   getLifelineYear.mockResolvedValue(HIGHLIGHTS_YEAR);
   JournalApi.getEntry.mockResolvedValue(rawEntry());
@@ -724,5 +730,120 @@ describe('FR-022: tapping "Open in Journal" does not reset the Timeline\'s own s
     const controlAfter = expandControlFor(tree, 'Grandma told me how she met Grandpa');
     expect(controlAfter.props.accessibilityState).toEqual({ expanded: true });
     expect(navigate).toHaveBeenCalledTimes(1);
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+// Fix (review finding on T017): `onAfterWrite` is now wired at this screen's own level, to both
+// `HighlightList` and `ShowAllList` (see TimelineScreen.js's own header, "Fix (review finding on
+// T017)"). Before this fix, neither list was ever given a real function: a successful star/
+// Hide/trip-Hide write left `MomentRow.js`'s own `markOverride` cleared back to `undefined`,
+// which falls back to `moment.mark` -- the pre-write value, since nothing had refetched it -- so
+// a star filled in on tap and then visibly emptied again on the very same screen. These tests
+// prove the write now triggers a real `getLifelineYear` refetch, and that the row ends up
+// showing the refetched (server) answer rather than reverting to the stale one.
+//
+// Each fixture's own moment carries `userId: 'viewer-1'` -- `MomentRow.js`'s own
+// `showOwnControls` (this suite's mocked `isOwnMemory`) is what renders the star/Hide controls
+// at all, and they render for none of this file's other fixtures above, which carry no
+// `userId`/`authorId`.
+// -------------------------------------------------------------------------------------------
+
+const OWN_HIGHLIGHTS_YEAR = {
+  ...HIGHLIGHTS_YEAR,
+  highlights: [
+    {
+      ...HIGHLIGHTS_YEAR.highlights[0],
+      moment: { ...HIGHLIGHTS_YEAR.highlights[0].moment, userId: 'viewer-1' },
+    },
+    HIGHLIGHTS_YEAR.highlights[1],
+  ],
+};
+
+/** The same year, as the server would answer it once the star above has actually landed --
+ * this is what the refetch `onAfterWrite` triggers is expected to bring back, never patched in
+ * locally (see `useTimelineData.js`'s own header: "it never patches the cache locally"). */
+const OWN_HIGHLIGHTS_YEAR_STARRED = {
+  ...OWN_HIGHLIGHTS_YEAR,
+  highlights: [
+    {
+      ...OWN_HIGHLIGHTS_YEAR.highlights[0],
+      moment: { ...OWN_HIGHLIGHTS_YEAR.highlights[0].moment, mark: 'starred' },
+    },
+    OWN_HIGHLIGHTS_YEAR.highlights[1],
+  ],
+};
+
+const OWN_ALL_YEAR = {
+  moments: [
+    { entryId: 'm1', date: '2019-01-03', text: 'Grandma told me how she met Grandpa', userId: 'viewer-1', media: [{ id: 'mp1', url: 'https://cdn/mp1.jpg', kind: 'photo' }] },
+  ],
+  hiddenTrips: [],
+};
+
+/** The same Show all answer, with `m1` now hidden -- what the refetch is expected to bring back
+ * once Hide has actually landed server-side. */
+const OWN_ALL_YEAR_HIDDEN = {
+  ...OWN_ALL_YEAR,
+  moments: [{ ...OWN_ALL_YEAR.moments[0], mark: 'hidden' }],
+};
+
+describe('Fix (review finding on T017): a successful write refetches the year instead of reverting to stale pre-write data', () => {
+  it('a star in the highlights list drops and refetches the highlights view, and the row ends up showing the server\'s real (refetched) mark, not the stale pre-write one', async () => {
+    getLifelineYear.mockReset();
+    getLifelineYear
+      .mockResolvedValueOnce(OWN_HIGHLIGHTS_YEAR) // the initial open
+      .mockResolvedValueOnce(OWN_HIGHLIGHTS_YEAR_STARRED); // the refetch onAfterWrite must trigger
+    setTimelineMark.mockResolvedValueOnce();
+
+    const tree = await mount();
+    await openYear(tree);
+
+    const starBefore = tree.root.findByProps({ testID: 'moment-row-star' });
+    expect(starBefore.findByType(Text).props.children).toBe('☆');
+
+    await act(async () => { starBefore.props.onPress(); });
+    await flush();
+    await flush();
+
+    expect(setTimelineMark).toHaveBeenCalledWith('m1', 'starred');
+    // The refetch actually happened -- a second `getLifelineYear` call, not just the optimistic
+    // local override `MomentRow.js` already applies on its own.
+    expect(getLifelineYear).toHaveBeenCalledTimes(2);
+    // And the row now reflects what that refetch returned (server state), never the reverted
+    // pre-write value `setMarkOverride(undefined)` would fall back to with nothing refetching.
+    const starAfter = tree.root.findByProps({ testID: 'moment-row-star' });
+    expect(starAfter.findByType(Text).props.children).toBe('★');
+  });
+
+  it('a Hide in Show all drops and refetches both views, and the row ends up reflecting the refetched (hidden) state', async () => {
+    let allCalls = 0;
+    getLifelineYear.mockReset();
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      if (options?.view === 'all') {
+        allCalls += 1;
+        return Promise.resolve(allCalls === 1 ? OWN_ALL_YEAR : OWN_ALL_YEAR_HIDDEN);
+      }
+      return Promise.resolve({ ...HIGHLIGHTS_YEAR, moreCount: 1 });
+    });
+    setTimelineMark.mockResolvedValueOnce();
+
+    const tree = await mount();
+    await openShowAll(tree);
+
+    const hideBefore = tree.root.findByProps({ testID: 'moment-row-hide' });
+    await act(async () => { hideBefore.props.onPress(); });
+    await flush();
+    await flush();
+
+    expect(setTimelineMark).toHaveBeenCalledWith('m1', 'hidden');
+    // Both views were asked for a second time: Show all's own (`view=all`) and the highlights
+    // view too -- a mark can show on either (see `useTimelineData.js`'s own `dropAndRefetchYear`
+    // header), and `TimelineScreen.js` now calls both hooks' own `dropAndRefetchYear`, not just
+    // the one backing the view currently on screen.
+    expect(allCalls).toBe(2);
+    // Show all now shows the refetched (hidden) badge for the owner -- the server's own answer
+    // after the write, not a stale pre-write read with nothing to show it changed at all.
+    expect(texts(tree)).toContain(TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT);
   });
 });

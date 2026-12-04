@@ -40,6 +40,17 @@
  * display-only as it already was.
  * </p>
  *
+ * <p>
+ * <b>Fix (review finding on T017): `onAfterWrite`, optional, forwarded to every moment and trip
+ * row.</b> `MomentRow.js`/`TripRow.js` already call it once a star/Hide/trip-Hide write succeeds
+ * (Task 17), but this file never accepted or forwarded the prop at all, so a write made from the
+ * highlights list (the default view) had nothing to call -- the row's own optimistic override
+ * then cleared back to the pre-write `moment.mark` with no refetch to bring it current (see
+ * `MomentRow.js`'s own header). `TimelineScreen.js` is the caller that actually has
+ * `dropAndRefetchYear`; this file only carries the prop through, same as `ShowAllList.js`
+ * already does for its own rows.
+ * </p>
+ *
  * <h3>Judgment call: dispatch mirrors the web's own, field for field</h3>
  * <p>
  * `highlight.kind === 'moment'` -&gt; `MomentRow`; failing that, `highlight.event?.type ===
@@ -105,6 +116,7 @@ export default function HighlightList({
   currentUserId,
   onOpenInJournal,
   onRowLayout,
+  onAfterWrite,
 }) {
   const list = highlights || [];
   const moreText = timelineMoreMemoriesText(moreCount, year);
@@ -134,6 +146,7 @@ export default function HighlightList({
                   currentUserId={currentUserId}
                   onOpenInJournal={onOpenInJournal}
                   onRowLayout={onRowLayout}
+                  onAfterWrite={onAfterWrite}
                 />
               );
             }
@@ -145,6 +158,7 @@ export default function HighlightList({
                   highlight={highlight}
                   focused={focusedKey === key}
                   onPress={onFocusMoment ? () => onFocusMoment(key, highlight.tripMembers || []) : undefined}
+                  onAfterWrite={onAfterWrite}
                 />
               );
             }
