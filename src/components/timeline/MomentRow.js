@@ -81,14 +81,55 @@
  * way, so leaving it unwired is a (documented) staleness risk on navigating away and back, never
  * a correctness one -- the write itself has already reached the server.
  * </p>
+ *
+ * <h3>033 T018: "Not for me" / Undo, any OTHER viewer, on a gathering or a "Trip"-reason
+ * memory (FR-014, `029` FR-027)</h3>
+ * <p>
+ * <b>`isOwnTimeline`, a plain boolean prop (default `false`, the same "omitted means a
+ * relative's Timeline" convention `TripRow.js`'s own prop already pins), tells this row whose
+ * Timeline is open</b> -- a different question from `showOwnControls` above, which is about who
+ * <i>wrote</i> the memory. `dismissEligible = !isOwnTimeline && reason && (reason.kind ===
+ * 'gathering' || reason.kind === 'trip') && Boolean(reason.dismissKey)`, read from the web's own,
+ * released `MomentRow.jsx` (`029`, `git show origin/main:src/pages/Timeline/components/
+ * MomentRow.jsx`, never edited) rather than guessed at -- exactly the vocabulary `reasonChipText`
+ * above already reads the same `reason.kind` field for. The two booleans are independent and may
+ * both be true at once: a memory the viewer themselves wrote can still be a gathering guess on a
+ * relative's Timeline, and then carries both star/Hide (its own authorship) and "Not for me" (the
+ * Timeline it is being viewed on) side by side.
+ * </p>
+ * <p>
+ * <b>The placeholder, and why it replaces the whole row.</b> `029` FR-027 (elaborated in that
+ * feature's own `tasks.md` T017, quoted in `spec.md`'s "Changes during build") settled on a
+ * two-layer behaviour: "the row itself holds the placeholder while the dismissed item is still in
+ * the re-fetched list; the page appends it after the highlights once the item has dropped out of
+ * the list entirely". This row is the first layer -- while `reason?.dismissKey` on this render
+ * still equals the one just dismissed (`dismissedKeyRef`), the whole row collapses to "Not for me"
+ * with Undo in its place (`showPlaceholder`), ported verbatim from the web's own row (never a
+ * bare label beside the normal content, which is not what "in its place" was built to mean
+ * there). If a refetch keeps the memory but under a *different* reason (losing a gathering pick
+ * while a "starred" pick still holds it, FR-027's own "stays among their highlights only if
+ * another reason still picks it"), the row un-collapses and Undo moves back beside the other
+ * controls (`showInlineUndo`) -- `HighlightList.js` is the second layer, for the case this row
+ * cannot cover at all: the item leaving `highlights` outright, which unmounts this component and
+ * every piece of state it holds.
+ * </p>
+ * <p>
+ * `onDismissed(dismissKey, entryId)`/`onRestored(dismissKey)`, both optional, are how this row
+ * tells `HighlightList.js` a dismiss/Undo actually landed, so that second layer's own tracking
+ * (which survives this row vanishing entirely on a refetch) stays in step with this row's own,
+ * local, optimistic placeholder -- the exact contract the web's own `onDismissed`/`onRestored`
+ * document on `MomentRow.jsx`. `personId`, forwarded unchanged, is "the Timeline's own personId"
+ * `contracts/lifeline-trips-and-dismissal.md` (029) requires in the dismiss call's own body --
+ * never the viewer's own id, which `currentUserId` already carries for a different purpose.
+ * </p>
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import DerivativeImage from '../media/DerivativeImage';
 import MemoryPanel from './MemoryPanel';
 import { isOwnMemory } from '../journal/JournalEntryCard';
-import { setTimelineMark, clearTimelineMark } from '../../api/LifelineApi';
+import { setTimelineMark, clearTimelineMark, dismissCandidate, restoreCandidate } from '../../api/LifelineApi';
 import { formatMomentDate, galleryItemsFromMoments } from './timelineModel';
 import {
   TIMELINE_REASON_CHIP_LABELS,
@@ -99,6 +140,8 @@ import {
   TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT,
   TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT,
   TIMELINE_CAPTION_SAVE_ERROR_TEXT,
+  TIMELINE_NOT_FOR_ME_TEXT,
+  TIMELINE_UNDO_TEXT,
 } from './timelineWording';
 
 const THUMB_SIZE = 48;
@@ -150,6 +193,18 @@ export default function MomentRow({
   onOpenInJournal,
   onRowLayout,
   onAfterWrite,
+  // 033 T018 (FR-014): whose Timeline this is -- see this file's own header for why this is a
+  // different question from `showOwnControls` above, and why "omitted" means "a relative's
+  // Timeline", the same convention `TripRow.js`'s own prop already pins.
+  isOwnTimeline = false,
+  // 033 T018: "the Timeline's own personId" the dismiss call needs (contracts/
+  // lifeline-trips-and-dismissal.md, 029) -- never the viewer's own id.
+  personId = null,
+  // 033 T018: told once a dismiss/Undo actually lands, so `HighlightList.js`'s own tracking
+  // (which survives this row vanishing entirely on a refetch) stays in step. See this file's
+  // own header.
+  onDismissed = null,
+  onRestored = null,
 }) {
   const safeMoment = moment || {};
   const entryId = safeMoment.entryId;
@@ -202,6 +257,94 @@ export default function MomentRow({
     },
     [markBusy, effectiveMark, entryId, onAfterWrite],
   );
+
+  // 033 T018 (FR-014): "Not for me" / Undo, any OTHER viewer -- a gathering or a "Trip"-reason
+  // memory only. Ported from the web's own `MomentRow.jsx` `dismissEligible`, read with `git
+  // show origin/main:...`, never edited: the exact same `reason.kind` check `reasonChipText`
+  // above already reads, plus `isOwnTimeline` (see this file's own header for why that is a
+  // separate question from `showOwnControls`).
+  const dismissEligible = !isOwnTimeline && !!reason
+    && (reason.kind === 'gathering' || reason.kind === 'trip') && !!reason.dismissKey;
+  const [isDismissed, setIsDismissed] = useState(false);
+  const [dismissBusy, setDismissBusy] = useState(false);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [dismissFailed, setDismissFailed] = useState(false);
+  // The dismissKey this row actually dismissed, kept after a tap even once a refetch changes
+  // (or clears) `reason` out from under it -- see `sameReasonAsDismissed` below.
+  const dismissedKeyRef = useRef(null);
+
+  const handleDismiss = useCallback(async () => {
+    if (dismissBusy || !reason?.dismissKey) return;
+    const dismissKey = reason.dismissKey;
+    setDismissBusy(true);
+    setDismissFailed(false);
+    dismissedKeyRef.current = dismissKey;
+    try {
+      await dismissCandidate(dismissKey, personId);
+      setIsDismissed(true);
+      // The moment's own entryId -- `HighlightList.js`'s own way to tell "still in the
+      // re-fetched list, under another reason" apart from "gone entirely" (FR-027).
+      onDismissed?.(dismissKey, entryId ?? null);
+      onAfterWrite?.();
+    } catch {
+      setDismissFailed(true);
+    } finally {
+      setDismissBusy(false);
+    }
+  }, [dismissBusy, reason, personId, entryId, onDismissed, onAfterWrite]);
+
+  const handleUndo = useCallback(async () => {
+    if (undoBusy) return;
+    const restoredKey = dismissedKeyRef.current;
+    if (!restoredKey) return;
+    setUndoBusy(true);
+    setDismissFailed(false);
+    try {
+      await restoreCandidate(restoredKey);
+      setIsDismissed(false);
+      dismissedKeyRef.current = null;
+      onRestored?.(restoredKey);
+      onAfterWrite?.();
+    } catch {
+      setDismissFailed(true);
+    } finally {
+      setUndoBusy(false);
+    }
+  }, [undoBusy, onRestored, onAfterWrite]);
+
+  // 029 FR-027 (elaborated in that feature's own tasks.md T017; see this file's own header):
+  // the row holds its own placeholder only while the freshly re-fetched `reason` still names the
+  // exact pick just dismissed. Once a refetch either drops the reason or replaces it with a
+  // different one, the row un-collapses and Undo moves beside whatever controls remain -- the
+  // "stays among their highlights only if another reason still picks it" half of FR-027.
+  const sameReasonAsDismissed = isDismissed && reason?.dismissKey === dismissedKeyRef.current;
+  const showPlaceholder = sameReasonAsDismissed;
+  const showInlineUndo = isDismissed && !sameReasonAsDismissed;
+
+  if (showPlaceholder) {
+    return (
+      <View testID="moment-row-dismissed-placeholder">
+        <View style={styles.dismissedRow} testID="moment-row-dismissed">
+          <Text style={styles.dismissedText}>{TIMELINE_NOT_FOR_ME_TEXT}</Text>
+          <TouchableOpacity
+            onPress={handleUndo}
+            accessibilityRole="button"
+            accessibilityLabel={TIMELINE_UNDO_TEXT}
+            accessibilityState={{ disabled: undoBusy }}
+            disabled={undoBusy}
+            testID="moment-row-undo"
+          >
+            <Text style={styles.undoText}>{TIMELINE_UNDO_TEXT}</Text>
+          </TouchableOpacity>
+        </View>
+        {dismissFailed && (
+          <Text style={styles.markError} testID="moment-row-dismiss-error">
+            {TIMELINE_CAPTION_SAVE_ERROR_TEXT}
+          </Text>
+        )}
+      </View>
+    );
+  }
 
   const content = (
     <>
@@ -260,48 +403,94 @@ export default function MomentRow({
   // 033 T017 (FR-012): star/Hide/Show, the viewer's own memory only, sit in the same controls
   // row, to its left -- a sibling of the pressable row and of the expand control, never nested
   // inside either.
+  //
+  // 033 T018 (FR-014): "Not for me"/Undo join the same left-hand group -- on the row, never
+  // behind a menu, and independent of star/Hide (see this file's own header: both may show at
+  // once).
+  const hasLeftControls = showOwnControls || (dismissEligible && !isDismissed) || showInlineUndo;
+
   return (
     <View onLayout={handleLayout} testID="moment-row-wrapper">
       {row}
 
-      <View style={[styles.controlsRow, showOwnControls && styles.controlsRowWithOwn]}>
-        {showOwnControls && (
-          <View style={styles.ownControls} testID="moment-row-own-controls">
-            <TouchableOpacity
-              onPress={() => applyMark(effectiveMark === 'starred' ? null : 'starred')}
-              accessibilityRole="button"
-              accessibilityLabel="Star"
-              accessibilityState={{ selected: effectiveMark === 'starred', disabled: markBusy }}
-              disabled={markBusy}
-              style={styles.starButton}
-              testID="moment-row-star"
-            >
-              <Text style={styles.starText}>{effectiveMark === 'starred' ? '★' : '☆'}</Text>
-            </TouchableOpacity>
+      <View style={[styles.controlsRow, hasLeftControls && styles.controlsRowWithOwn]}>
+        {hasLeftControls && (
+          <View style={styles.ownControls} testID="moment-row-left-controls">
+            {showOwnControls && (
+              <>
+                <TouchableOpacity
+                  onPress={() => applyMark(effectiveMark === 'starred' ? null : 'starred')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Star"
+                  accessibilityState={{ selected: effectiveMark === 'starred', disabled: markBusy }}
+                  disabled={markBusy}
+                  style={styles.starButton}
+                  testID="moment-row-star"
+                >
+                  <Text style={styles.starText}>{effectiveMark === 'starred' ? '★' : '☆'}</Text>
+                </TouchableOpacity>
 
-            {effectiveMark === 'hidden' ? (
+                {effectiveMark === 'hidden' ? (
+                  <TouchableOpacity
+                    onPress={() => applyMark(null)}
+                    accessibilityRole="button"
+                    accessibilityLabel={TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT}
+                    accessibilityState={{ disabled: markBusy }}
+                    disabled={markBusy}
+                    style={styles.hideButton}
+                    testID="moment-row-show"
+                  >
+                    <Text style={styles.hideText}>{TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT}</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    onPress={() => applyMark('hidden')}
+                    accessibilityRole="button"
+                    accessibilityLabel={TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT}
+                    accessibilityState={{ disabled: markBusy }}
+                    disabled={markBusy}
+                    style={styles.hideButton}
+                    testID="moment-row-hide"
+                  >
+                    <Text style={styles.hideText}>{TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT}</Text>
+                  </TouchableOpacity>
+                )}
+              </>
+            )}
+
+            {/* 033 T018 (FR-014): any OTHER viewer, a gathering or a "Trip"-reason memory --
+                on the row, never behind a menu. Hidden the instant a dismiss succeeds
+                (`isDismissed`); `showPlaceholder` above has already returned before this point
+                for the common case, this guard only matters for `showInlineUndo`'s "picked
+                under another reason" case. */}
+            {dismissEligible && !isDismissed && (
               <TouchableOpacity
-                onPress={() => applyMark(null)}
+                onPress={handleDismiss}
                 accessibilityRole="button"
-                accessibilityLabel={TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT}
-                accessibilityState={{ disabled: markBusy }}
-                disabled={markBusy}
+                accessibilityLabel={TIMELINE_NOT_FOR_ME_TEXT}
+                accessibilityState={{ disabled: dismissBusy }}
+                disabled={dismissBusy}
                 style={styles.hideButton}
-                testID="moment-row-show"
+                testID="moment-row-not-for-me"
               >
-                <Text style={styles.hideText}>{TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT}</Text>
+                <Text style={styles.hideText}>{TIMELINE_NOT_FOR_ME_TEXT}</Text>
               </TouchableOpacity>
-            ) : (
+            )}
+
+            {/* FR-027: "stays among their highlights only if another reason still picks it" --
+                Undo moves back beside whatever controls remain, rather than the row staying
+                collapsed, once the refetch shows that is what happened. */}
+            {showInlineUndo && (
               <TouchableOpacity
-                onPress={() => applyMark('hidden')}
+                onPress={handleUndo}
                 accessibilityRole="button"
-                accessibilityLabel={TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT}
-                accessibilityState={{ disabled: markBusy }}
-                disabled={markBusy}
+                accessibilityLabel={TIMELINE_UNDO_TEXT}
+                accessibilityState={{ disabled: undoBusy }}
+                disabled={undoBusy}
                 style={styles.hideButton}
-                testID="moment-row-hide"
+                testID="moment-row-inline-undo"
               >
-                <Text style={styles.hideText}>{TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT}</Text>
+                <Text style={styles.hideText}>{TIMELINE_UNDO_TEXT}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -328,6 +517,11 @@ export default function MomentRow({
           {TIMELINE_CAPTION_SAVE_ERROR_TEXT}
         </Text>
       )}
+      {dismissFailed && !isDismissed && (
+        <Text style={styles.markError} testID="moment-row-dismiss-error">
+          {TIMELINE_CAPTION_SAVE_ERROR_TEXT}
+        </Text>
+      )}
 
       {expanded && (
         <MemoryPanel
@@ -346,6 +540,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingVertical: 10,
+  },
+  dismissedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+  },
+  dismissedText: {
+    color: '#8AA0BC',
+    fontSize: 13,
+    fontStyle: 'italic',
+  },
+  undoText: {
+    color: '#4361ee',
+    fontSize: 13,
+    fontWeight: '700',
   },
   rowFocused: {
     backgroundColor: 'rgba(67, 97, 238, 0.14)',

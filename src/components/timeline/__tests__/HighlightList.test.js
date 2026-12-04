@@ -32,6 +32,8 @@ jest.mock('../../../api/LifelineApi', () => ({
   clearTimelineMark: jest.fn(),
   hideTrip: jest.fn(),
   unhideTrip: jest.fn(),
+  dismissCandidate: jest.fn(),
+  restoreCandidate: jest.fn(),
 }));
 jest.mock('../../../api/JournalApi', () => ({
   JournalApi: { getEntry: jest.fn() },
@@ -184,9 +186,14 @@ describe('LifeEventRow (FR-011): "A life event has no picture and no controls"',
     expect(tree.root.findAllByType(TouchableOpacity)).toHaveLength(0);
   });
 
-  it('carries no star/Hide/"Not for me" text anywhere -- those are Tasks 17/18, not this one', () => {
+  it('carries no star/Hide/"Not for me" text when there is nothing to show one for', () => {
+    // 033 T018 note: `tripHighlight()` dropped from this fixture -- once Tasks 17/18 landed,
+    // a trip row always carries one of Hide (the owner) or "Not for me" (any other viewer),
+    // so "neither ever shows" is no longer true of a highlights list that includes a trip.
+    // This test's own purpose -- a life event and a plain ("story"-reason, no author known)
+    // moment carry neither control -- still holds and is still exercised here.
     const tree = mount({
-      highlights: [lifeEventHighlight(), tripHighlight(), momentHighlight()],
+      highlights: [lifeEventHighlight(), momentHighlight()],
       moreCount: 0,
       year: 2019,
     });

@@ -173,9 +173,22 @@
  * <p>
  * <b>Not built here, deliberately:</b> `PeopleRail` (Task 23, person switching -- `personId`/
  * `path` are real state with nowhere yet to be set from), the Photos|Map toggle and full-screen
- * tap (Task 22), star/Hide/"Not for me" (Tasks 17/18), the caption editor
- * (Task 20), "Jump to a year" (Task 24), and hidden trips (Task 19). Building any
- * of these now would be building ahead of a brief that says not to.
+ * tap (Task 22), the caption editor (Task 20), "Jump to a year" (Task 24), and hidden trips
+ * (Task 19). Building any of these now would be building ahead of a brief that says not to.
+ * </p>
+ *
+ * <h3>Fix (033 T18): `isOwnTimeline`/`personId`, passed to `<HighlightList>`</h3>
+ * <p>
+ * Task 17's own reviewer flagged that `HighlightList.js` never forwarded `isOwnTimeline` to
+ * `TripRow`, so its one-click Hide (FR-013) never actually showed anywhere this screen rendered
+ * it. `person.isSelf` is already this screen's own, existing fact about whose Timeline is open
+ * (`overview.person`, the same field `YearHeader.js` already reads) -- `isOwnTimeline={person ?
+ * Boolean(person.isSelf) : true}` reads it rather than inventing a second source of truth, with
+ * `true` only while `person` has not loaded yet (never while it has and names a relative,
+ * which `PeopleRail`, Task 23, is still the only thing that could ever cause). `personId`
+ * forwards `person?.personId` (the resolved Timeline's own id, never this screen's own
+ * `personId` state, which stays `null` for "self" until Task 23 and is not what the dismiss
+ * call's own body wants, `contracts/lifeline-trips-and-dismissal.md`).
  * </p>
  */
 
@@ -469,6 +482,8 @@ export default function TimelineScreen({ navigation } = {}) {
                 onRowLayout={handleRowLayout}
                 onOpenInJournal={openInJournal}
                 onAfterWrite={refreshAfterWrite}
+                isOwnTimeline={person ? Boolean(person.isSelf) : true}
+                personId={person?.personId ?? null}
               />
             </ScrollView>
           ) : (

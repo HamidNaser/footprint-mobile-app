@@ -84,17 +84,55 @@
  * eligibility, keyed on `reason.kind === 'gathering' || reason.kind === 'trip'` plus
  * `reason.dismissKey`) can read it from there rather than re-deriving it.
  * </p>
+ *
+ * <h3>033 T018: `isOwnTimeline`/`personId`, forwarded to every moment and trip row (FR-014)</h3>
+ * <p>
+ * <b>Fix (review finding on T017): `TripRow.js` has carried an `isOwnTimeline` prop since that
+ * task, gated its own Hide on it, and this file never forwarded one at all</b> -- the gap T17's
+ * own reviewer flagged, meaning Hide never actually showed anywhere a real caller rendered this
+ * list. `isOwnTimeline` defaults to `true` here (never `false`, the convention `TripRow.js`'s own
+ * prop and this task's `MomentRow.js` addition both pin for "omitted") because this list has no
+ * caller today that can ever show anyone's Timeline but the viewer's own -- `TimelineScreen.js`'s
+ * own header notes PeopleRail (Task 23) as "the first thing that will ever call `setPersonId`" --
+ * so "nothing said -&gt; assume it's mine" is the safe default, never "nothing said -&gt; assume
+ * it's a stranger's". `personId`, forwarded unchanged and defaulting to `null`, is "the
+ * Timeline's own personId" the dismiss call's own body requires
+ * (`contracts/lifeline-trips-and-dismissal.md`, 029) -- a different id from `currentUserId`
+ * above, which is the viewer's own.
+ * </p>
+ * <p>
+ * <b>The two-layer "Undo survives the refetch" (FR-014, `029` FR-027).</b> `MomentRow.js`'s own
+ * header lays out why a dismissed row cannot always carry its own placeholder forward: once the
+ * dismissed item leaves the freshly re-fetched `highlights` array entirely (the guaranteed case
+ * for a dismissed trip, `contracts/lifeline-trips-and-dismissal.md`), there is no row left
+ * mounted to hold anything -- its whole subtree, and the `isDismissed` state inside it, unmounts
+ * with it. `dismissedByKey` (a `Map<dismissKey, entryId|null>`) is this file's own second layer,
+ * ported from the web's own `LifelineYearPage.jsx` (`029` fix round 1, `git show
+ * origin/main:...`, never edited): every row that reports a dismiss through `onDismissed`, below,
+ * is tracked here regardless of whether its own row is still mounted afterwards; every tracked
+ * key whose highlight `isHighlightStillPresent` can no longer find in the fresh `highlights` gets
+ * its own `DismissedHighlightPlaceholder`, appended after the ordinary rows -- never spliced back
+ * into its old position, which the web's own fix-round note settled is "sufficient for FR-027's
+ * 'in its place'" (`spec.md`'s "Changes during build", 029, 2026-12-02). A moment still present
+ * under a different reason is left to its own row (`showInlineUndo` there); a trip is never still
+ * present, so always ends up here. The tracked Map resets whenever `personId`/`year` changes --
+ * a different year's dismissals are not a continuation of the last one's.
+ * </p>
  */
 
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import MomentRow from './MomentRow';
 import TripRow from './TripRow';
 import LifeEventRow from './LifeEventRow';
+import { restoreCandidate } from '../../api/LifelineApi';
 import {
   timelineMoreMemoriesText,
   TIMELINE_HIGHLIGHTS_EMPTY_TEXT,
   TIMELINE_HIGHLIGHTS_EMPTY_HINT_TEXT,
+  TIMELINE_NOT_FOR_ME_TEXT,
+  TIMELINE_UNDO_TEXT,
+  TIMELINE_CAPTION_SAVE_ERROR_TEXT,
 } from './timelineWording';
 
 /** A stable key per highlight: a moment's own id, a trip's own dismiss key, or (a declared life
@@ -102,6 +140,77 @@ import {
  * stable within one render of one server-ordered list, which is all a key needs to be here. */
 function highlightKey(highlight, index) {
   return highlight?.moment?.entryId || highlight?.reason?.dismissKey || `h-${index}`;
+}
+
+/**
+ * 033 T018 (FR-014, `029` fix round 1): whether the item a viewer dismissed is still
+ * represented *somewhere* in the freshly re-fetched `highlights` -- a moment by its own
+ * `entryId` (present even if the reason that re-picked it has changed, `MomentRow.js`'s own
+ * row-local "picked under another reason" case), a trip by its `dismissKey` (which never
+ * changes, a trip having no `entryId` of its own, and no such fallback). Ported from the web's
+ * own `LifelineYearPage.jsx` (`git show origin/main:...`, never edited).
+ *
+ * <p>
+ * Used only to decide whether this file needs to synthesize its own placeholder: when this is
+ * true, `MomentRow`/`TripRow` are still rendered for that highlight and already carry the right
+ * placeholder themselves -- rendering a second one here would double it up.
+ * </p>
+ */
+function isHighlightStillPresent(highlights, dismissKey, entryId) {
+  if (entryId != null) {
+    return highlights.some((h) => h?.kind === 'moment' && h?.moment?.entryId === entryId);
+  }
+  return highlights.some((h) => h?.event?.type === 'trip' && h?.reason?.dismissKey === dismissKey);
+}
+
+/**
+ * 033 T018: this file's own "Not for me · Undo", for a dismissal whose highlight has left the
+ * array entirely -- there is no `MomentRow`/`TripRow` left mounted to hold it (by definition: if
+ * the row isn't in the array, there's no component to render it). Same words, same two calls
+ * (`restoreCandidate`, then `onAfterWrite`) as the row-local placeholder it replaces. Ported from
+ * the web's own `DismissedHighlightPlaceholder` (`LifelineYearPage.jsx`).
+ */
+function DismissedHighlightPlaceholder({ dismissKey, onRestored, onAfterWrite }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const handleUndo = useCallback(async () => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await restoreCandidate(dismissKey);
+      onRestored(dismissKey);
+      onAfterWrite?.();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, dismissKey, onRestored, onAfterWrite]);
+
+  return (
+    <View testID="highlight-list-dismissed-placeholder">
+      <View style={styles.dismissedRow}>
+        <Text style={styles.dismissedText}>{TIMELINE_NOT_FOR_ME_TEXT}</Text>
+        <TouchableOpacity
+          onPress={handleUndo}
+          accessibilityRole="button"
+          accessibilityLabel={TIMELINE_UNDO_TEXT}
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          testID="highlight-list-dismissed-undo"
+        >
+          <Text style={styles.undoText}>{TIMELINE_UNDO_TEXT}</Text>
+        </TouchableOpacity>
+      </View>
+      {failed && (
+        <Text style={styles.dismissedError} testID="highlight-list-dismissed-error">
+          {TIMELINE_CAPTION_SAVE_ERROR_TEXT}
+        </Text>
+      )}
+    </View>
+  );
 }
 
 export default function HighlightList({
@@ -117,13 +226,57 @@ export default function HighlightList({
   onOpenInJournal,
   onRowLayout,
   onAfterWrite,
+  // 033 T018 (FR-014): whose Timeline this is -- see this file's own header for why "omitted"
+  // defaults to `true` here (never `false`), and why that is the opposite convention from the
+  // one `MomentRow.js`/`TripRow.js` pin for their own, narrower prop.
+  isOwnTimeline = true,
+  // 033 T018: "the Timeline's own personId" the dismiss call needs. Forwarded unchanged.
+  personId = null,
 }) {
   const list = highlights || [];
   const moreText = timelineMoreMemoriesText(moreCount, year);
 
+  // 033 T018 (FR-014, `029` fix round 1): dismissed-key tracking lives here, not in a row, so
+  // "Not for me · Undo" survives the dismissed item leaving `highlights` entirely on a refetch.
+  // See this file's own header. Map<dismissKey, entryId|null>.
+  const [dismissedByKey, setDismissedByKey] = useState(() => new Map());
+
+  // A different year -- or a different person's -- is a different set of dismissals, never a
+  // continuation of the ones before it.
+  useEffect(() => {
+    setDismissedByKey(new Map());
+  }, [personId, year]);
+
+  const handleDismissed = useCallback((dismissKey, entryId) => {
+    if (!dismissKey) return;
+    setDismissedByKey((prev) => {
+      if (prev.has(dismissKey)) return prev;
+      const next = new Map(prev);
+      next.set(dismissKey, entryId ?? null);
+      return next;
+    });
+  }, []);
+
+  const handleRestored = useCallback((dismissKey) => {
+    setDismissedByKey((prev) => {
+      if (!prev.has(dismissKey)) return prev;
+      const next = new Map(prev);
+      next.delete(dismissKey);
+      return next;
+    });
+  }, []);
+
+  // Tracked dismissals whose highlight did not come back in this fetch -- a dismissed trip,
+  // always, or a memory dismissed as a gathering with no other reason left to pick it.
+  // Anything still found is left to `MomentRow`/`TripRow` to render themselves, by
+  // `highlightKey` above, exactly as before -- rendering a placeholder for it here too would
+  // double it up.
+  const missingDismissed = [...dismissedByKey.entries()]
+    .filter(([dismissKey, entryId]) => !isHighlightStillPresent(list, dismissKey, entryId));
+
   return (
     <View style={styles.container} testID="highlight-list">
-      {list.length === 0 ? (
+      {list.length === 0 && missingDismissed.length === 0 ? (
         <View style={styles.empty} testID="highlight-list-empty">
           <Text style={styles.emptyText}>{TIMELINE_HIGHLIGHTS_EMPTY_TEXT}</Text>
           <Text style={styles.emptyHint}>{TIMELINE_HIGHLIGHTS_EMPTY_HINT_TEXT}</Text>
@@ -147,6 +300,10 @@ export default function HighlightList({
                   onOpenInJournal={onOpenInJournal}
                   onRowLayout={onRowLayout}
                   onAfterWrite={onAfterWrite}
+                  isOwnTimeline={isOwnTimeline}
+                  personId={personId}
+                  onDismissed={handleDismissed}
+                  onRestored={handleRestored}
                 />
               );
             }
@@ -159,12 +316,25 @@ export default function HighlightList({
                   focused={focusedKey === key}
                   onPress={onFocusMoment ? () => onFocusMoment(key, highlight.tripMembers || []) : undefined}
                   onAfterWrite={onAfterWrite}
+                  isOwnTimeline={isOwnTimeline}
+                  personId={personId}
+                  onDismissed={handleDismissed}
+                  onRestored={handleRestored}
                 />
               );
             }
 
             return <LifeEventRow key={key} event={highlight?.event} />;
           })}
+
+          {missingDismissed.map(([dismissKey]) => (
+            <DismissedHighlightPlaceholder
+              key={`dismissed-${dismissKey}`}
+              dismissKey={dismissKey}
+              onRestored={handleRestored}
+              onAfterWrite={onAfterWrite}
+            />
+          ))}
         </View>
       )}
 
@@ -218,5 +388,27 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 12,
     textAlign: 'center',
+  },
+  dismissedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+  },
+  dismissedText: {
+    color: '#8AA0BC',
+    fontSize: 13,
+    fontStyle: 'italic',
+  },
+  undoText: {
+    color: '#4361ee',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  dismissedError: {
+    color: '#e05656',
+    fontSize: 12,
+    marginTop: -2,
+    marginBottom: 6,
   },
 });

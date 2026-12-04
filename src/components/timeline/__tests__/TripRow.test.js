@@ -11,6 +11,8 @@ jest.mock('../../../api/LifelineApi', () => ({
   clearTimelineMark: jest.fn(),
   hideTrip: jest.fn(),
   unhideTrip: jest.fn(),
+  dismissCandidate: jest.fn(),
+  restoreCandidate: jest.fn(),
 }));
 
 jest.mock('../../media/DerivativeImage', () => {
