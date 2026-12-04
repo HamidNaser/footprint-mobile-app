@@ -42,7 +42,7 @@
  * </p>
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { JournalApi } from '../../api/JournalApi';
 import { adaptEntry } from '../../services/SocialService';
@@ -106,38 +106,53 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
   const [status, setStatus] = useState(MemoryPanelStatus.LOADING);
   const [entry, setEntry] = useState(null);
 
+  /**
+   * One epoch for every call that can read this memory, whichever path started it -- the
+   * `useEffect` below (first mount, or `entryId` changing) and the "Try again" button's
+   * `onPress={load}` alike. A closure-local `cancelled` flag (this file's previous approach)
+   * only ever got wired to its cleanup through the effect; a retry invoked directly from
+   * `onPress` returned a cleanup nothing called, so a response landing after the retry's own
+   * caller had moved on -- the panel unmounted, or re-pointed at a different `entryId` -- was
+   * never dropped. An epoch has no such gap: every call, effect-driven or manual, bumps the same
+   * ref before it starts and is compared against it when it resolves, so only the most recent
+   * call of either kind is ever allowed to touch state.
+   */
+  const epochRef = useRef(0);
+
   const load = useCallback(() => {
-    let cancelled = false;
+    epochRef.current += 1;
+    const myEpoch = epochRef.current;
     setStatus(MemoryPanelStatus.LOADING);
     setEntry(null);
 
     if (!entryId) {
       setStatus(MemoryPanelStatus.GONE);
-    } else {
-      JournalApi.getEntry(entryId)
-        .then((raw) => {
-          if (cancelled) return;
-          setEntry(adaptEntry(raw || {}));
-          setStatus(MemoryPanelStatus.READY);
-        })
-        .catch((error) => {
-          if (cancelled) return;
-          setStatus(error?.status === 404 ? MemoryPanelStatus.GONE : MemoryPanelStatus.ERROR);
-        });
+      return;
     }
 
-    return () => {
-      cancelled = true;
-    };
+    JournalApi.getEntry(entryId)
+      .then((raw) => {
+        if (myEpoch !== epochRef.current) return; // superseded -- a newer call, or unmount, won
+        setEntry(adaptEntry(raw || {}));
+        setStatus(MemoryPanelStatus.READY);
+      })
+      .catch((error) => {
+        if (myEpoch !== epochRef.current) return;
+        setStatus(error?.status === 404 ? MemoryPanelStatus.GONE : MemoryPanelStatus.ERROR);
+      });
   }, [entryId]);
 
   // `load` already captures `entryId`, so this effect's own dependency on `load` is how it
-  // re-fetches when `entryId` changes -- the same shape `useTimelineData.js`'s reads use, minus
-  // the epoch-counter race guard that file needs for *concurrent* fetches of the same slot: this
-  // component only ever has one fetch in flight for its one `entryId` at a time, so the simple
-  // `cancelled` flag above is enough to drop a response that arrives after a newer effect run
-  // (or after unmount) started.
-  useEffect(() => load(), [load]);
+  // re-fetches when `entryId` changes. The cleanup bumps the shared epoch on every run -- on
+  // unmount, and just before the next effect run when `entryId` changes -- which is what catches
+  // a manually-triggered retry still in flight at either moment: it shares `epochRef` with this
+  // effect, so bumping it here drops the retry's own response too, not just this effect's.
+  useEffect(() => {
+    load();
+    return () => {
+      epochRef.current += 1;
+    };
+  }, [load]);
 
   if (status === MemoryPanelStatus.LOADING) {
     return (

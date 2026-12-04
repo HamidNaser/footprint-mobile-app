@@ -51,6 +51,18 @@ import {
   TIMELINE_RETRY_BUTTON_TEXT,
 } from '../timelineWording';
 
+/** A promise plus its resolve/reject, for controlling exactly when a mocked call settles --
+ * the same shape `useTimelineData.test.js`'s own `deferred()` uses for its race-guard tests. */
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 function texts(tree) {
   return tree.root.findAllByType(Text).map((node) => {
     const children = Array.isArray(node.props.children)
@@ -203,5 +215,64 @@ describe('MemoryPanel', () => {
 
     expect(JournalApi.getEntry).toHaveBeenCalledTimes(2);
     expect(texts(tree).some((t) => t.includes('Zarqa'))).toBe(true);
+  });
+
+  it('a retry still in flight when entryId changes: the newer entry wins, not the stale retry (race guard)', async () => {
+    // Call 1: the initial fetch for entry-1, which fails and renders "Try again".
+    // Call 2: the manual retry for entry-1, pressed before entry-2's fetch is started -- left
+    //   deliberately unresolved until after entry-2's own fetch has landed.
+    // Call 3: the effect-driven fetch for entry-2, once `entryId` changes while the retry above
+    //   is still in flight.
+    const retryForEntry1 = deferred();
+    const fetchForEntry2 = deferred();
+    let call = 0;
+    JournalApi.getEntry.mockImplementation(() => {
+      call += 1;
+      if (call === 1) return Promise.reject(Object.assign(new Error('network down'), { status: 0 }));
+      if (call === 2) return retryForEntry1.promise;
+      return fetchForEntry2.promise;
+    });
+
+    const tree = await mount({ entryId: 'entry-1' });
+    expect(texts(tree)).toContain(TIMELINE_MEMORY_LOAD_ERROR_TEXT);
+
+    const retryBtn = pressableContaining(tree, /Try again/);
+    expect(retryBtn).toBeTruthy();
+    await act(async () => {
+      retryBtn.props.onPress();
+      await Promise.resolve();
+    });
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(2);
+
+    // The panel is re-pointed at a different memory while the retry above is still unresolved --
+    // this is the shape the finding describes: a panel reused across entries rather than
+    // remounted, with `onPress={load}`'s own fetch left in flight when `entryId` moves on.
+    await act(async () => {
+      tree.update(<MemoryPanel entryId="entry-2" />);
+      await Promise.resolve();
+    });
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      fetchForEntry2.resolve(
+        rawEntry({
+          id: 'entry-2',
+          location: { lat: 31.95, lng: 35.91, name: 'Amman' },
+          contentBlocks: [{ id: 'b3', type: 'text', content: 'Entry two text.' }],
+        })
+      );
+      await fetchForEntry2.promise;
+    });
+    expect(texts(tree).some((t) => t.includes('Amman'))).toBe(true);
+
+    // The stale retry for entry-1 lands last. Without the shared epoch guard this would
+    // overwrite entry-2's freshly-rendered content with entry-1's -- it must instead be dropped.
+    await act(async () => {
+      retryForEntry1.resolve(rawEntry({ id: 'entry-1' }));
+      await retryForEntry1.promise;
+    });
+    expect(texts(tree).some((t) => t.includes('Amman'))).toBe(true);
+    expect(texts(tree).some((t) => t.includes('Zarqa'))).toBe(false);
+    expect(texts(tree).some((t) => t.includes('Entry two text.'))).toBe(true);
   });
 });
