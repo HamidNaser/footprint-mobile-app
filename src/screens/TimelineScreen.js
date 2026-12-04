@@ -525,6 +525,8 @@ export default function TimelineScreen({ navigation } = {}) {
                   currentUserId={authUser?.id}
                   onOpenInJournal={openInJournal}
                   onAfterWrite={refreshAfterWrite}
+                  isOwnTimeline={person ? Boolean(person.isSelf) : true}
+                  hiddenTrips={allYear.yearData?.hiddenTrips}
                 />
               )}
             </View>

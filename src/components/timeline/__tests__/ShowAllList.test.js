@@ -36,6 +36,8 @@ jest.mock('../../../api/LifelineApi', () => ({
   clearTimelineMark: jest.fn(),
   hideTrip: jest.fn(),
   unhideTrip: jest.fn(),
+  dismissCandidate: jest.fn(),
+  restoreCandidate: jest.fn(),
 }));
 jest.mock('../../../api/JournalApi', () => ({
   JournalApi: { getEntry: jest.fn() },
@@ -56,12 +58,15 @@ import { Text, TouchableOpacity, FlatList } from 'react-native';
 import ShowAllList from '../ShowAllList';
 import MomentRow from '../MomentRow';
 import { JournalApi } from '../../../api/JournalApi';
+import { unhideTrip, restoreCandidate } from '../../../api/LifelineApi';
 import {
   TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
   TIMELINE_HIDDEN_TRIPS_HEADING_TEXT,
   TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT,
   TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT,
   TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT,
+  TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT,
+  TIMELINE_CAPTION_SAVE_ERROR_TEXT,
 } from '../timelineWording';
 
 function texts(tree) {
@@ -220,7 +225,7 @@ describe('ShowAllList (FR-016, read part)', () => {
     expect(texts(tree)).toContain('Layla · all 0 memories');
   });
 
-  it('carries no hidden-trips section, no star/Hide, and no "hidden from highlights" badge -- Tasks 17/19, not this one', () => {
+  it('carries no hidden-trips section, no star/Hide, and no "hidden from highlights" badge when isOwnTimeline/hiddenTrips are not given (Task 17/19 territory, not exercised by a plain read)', () => {
     const tree = mount({
       person: { name: 'Layla' },
       year: 2019,
@@ -232,6 +237,174 @@ describe('ShowAllList (FR-016, read part)', () => {
     expect(all).not.toContain(TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT);
     expect(all).not.toContain(TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT);
     expect(all).not.toContain(TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT);
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+// 033 T019 (FR-016, `029` FR-009/FR-010/FR-026): the owner's "Hidden trips" section -- to the
+// owner only, each hidden trip with "Show in highlights", and a trip the owner dismissed for
+// themselves only (the older per-viewer dismissal, `forEveryone: false`) marked "hidden for you
+// only". Shape straight off `029`'s own contract (`contracts/lifeline-trips-and-dismissal.md`,
+// `hiddenTrips`, the owner only, `view=all` only) and its released `ShowAllList.jsx`'s own
+// `HiddenTripRow` (`git show origin/main:src/pages/Timeline/components/ShowAllList.jsx`, never
+// edited): "Show in highlights" calls `unhideTrip` only when `forEveryone`, and always calls
+// `restoreCandidate` too (a trip can be in both the owner's trip-hides and the older per-viewer
+// dismissal at once) -- reusing Task 17/18's own API calls, never a third write invented here.
+// -------------------------------------------------------------------------------------------
+
+const hiddenTrip = (overrides) => ({
+  tripKey: 'trip:2019-05-03',
+  forEveryone: true,
+  event: { type: 'trip', date: '2019-05-03', title: 'Lisbon', precision: 'day', source: 'detected' },
+  ...overrides,
+});
+
+describe('033 T019: owner\'s "Hidden trips" section (FR-016)', () => {
+  beforeEach(() => {
+    unhideTrip.mockReset();
+    restoreCandidate.mockReset();
+    unhideTrip.mockResolvedValue(undefined);
+    restoreCandidate.mockResolvedValue(undefined);
+  });
+
+  it('shows the "Hidden trips" heading and each trip only when isOwnTimeline is true', () => {
+    const tree = mount({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [],
+      isOwnTimeline: true,
+      hiddenTrips: [hiddenTrip()],
+    });
+
+    const all = texts(tree);
+    expect(all).toContain(TIMELINE_HIDDEN_TRIPS_HEADING_TEXT);
+    expect(all.some((t) => t.includes('Lisbon'))).toBe(true);
+    expect(all).toContain(TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT);
+  });
+
+  it('shows nothing of the hidden-trips section when isOwnTimeline is false, even with hiddenTrips given', () => {
+    const tree = mount({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [],
+      isOwnTimeline: false,
+      hiddenTrips: [hiddenTrip()],
+    });
+
+    const all = texts(tree);
+    expect(all).not.toContain(TIMELINE_HIDDEN_TRIPS_HEADING_TEXT);
+    expect(all).not.toContain(TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT);
+  });
+
+  it('shows nothing of the hidden-trips section when there are no hidden trips, even for the owner', () => {
+    const tree = mount({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [],
+      isOwnTimeline: true,
+      hiddenTrips: [],
+    });
+
+    expect(texts(tree)).not.toContain(TIMELINE_HIDDEN_TRIPS_HEADING_TEXT);
+  });
+
+  it('marks a trip the owner dismissed for themselves only ("hidden for you only"), distinctly from a globally-hidden one', () => {
+    const tree = mount({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [],
+      isOwnTimeline: true,
+      hiddenTrips: [
+        hiddenTrip({ tripKey: 'trip:2019-05-03', forEveryone: true }),
+        hiddenTrip({ tripKey: 'trip:2019-08-10', forEveryone: false, event: { type: 'trip', date: '2019-08-10', title: 'Porto', precision: 'day', source: 'detected' } }),
+      ],
+    });
+
+    const all = texts(tree);
+    // The badge text appears exactly once: on the forEveryone:false trip, never the
+    // forEveryone:true one.
+    expect(all.filter((t) => t === TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT)).toHaveLength(1);
+
+    // And it sits specifically inside the Porto row, not the Lisbon one. `View`'s own
+    // `testID` prop is carried by both the composite `forwardRef` instance and its underlying
+    // host instance (both share the same props object) -- the `type === 'View'` (a string)
+    // check keeps only the host one, so each row is counted once rather than twice.
+    const rows = tree.root.findAll((node) => node.type === 'View' && node.props.testID === 'hidden-trip-row');
+    expect(rows).toHaveLength(2);
+    const portoRow = rows.find((row) => texts({ root: row }).some((t) => t.includes('Porto')));
+    const lisbonRow = rows.find((row) => texts({ root: row }).some((t) => t.includes('Lisbon')));
+    expect(texts({ root: portoRow })).toContain(TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT);
+    expect(texts({ root: lisbonRow })).not.toContain(TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT);
+  });
+
+  it('tapping "Show in highlights" on a globally-hidden trip (forEveryone: true) calls BOTH unhideTrip and restoreCandidate, then onAfterWrite', async () => {
+    const onAfterWrite = jest.fn();
+    const tree = mount({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [],
+      isOwnTimeline: true,
+      hiddenTrips: [hiddenTrip({ tripKey: 'trip:2019-05-03', forEveryone: true })],
+      onAfterWrite,
+    });
+
+    const show = pressableContaining(tree, /Show in highlights/);
+    expect(show).toBeTruthy();
+    await act(async () => {
+      show.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(unhideTrip).toHaveBeenCalledWith('trip:2019-05-03');
+    expect(restoreCandidate).toHaveBeenCalledWith('trip:2019-05-03');
+    expect(onAfterWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it('tapping "Show in highlights" on a trip hidden for this owner only (forEveryone: false) calls ONLY restoreCandidate, never unhideTrip, then onAfterWrite', async () => {
+    const onAfterWrite = jest.fn();
+    const tree = mount({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [],
+      isOwnTimeline: true,
+      hiddenTrips: [hiddenTrip({ tripKey: 'trip:2019-08-10', forEveryone: false })],
+      onAfterWrite,
+    });
+
+    const show = pressableContaining(tree, /Show in highlights/);
+    await act(async () => {
+      show.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(restoreCandidate).toHaveBeenCalledWith('trip:2019-08-10');
+    expect(unhideTrip).not.toHaveBeenCalled();
+    expect(onAfterWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed "Show in highlights" says "Couldn\'t save. Try again" under the row, and does not call onAfterWrite', async () => {
+    restoreCandidate.mockRejectedValue(new Error('network'));
+    const onAfterWrite = jest.fn();
+    const tree = mount({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [],
+      isOwnTimeline: true,
+      hiddenTrips: [hiddenTrip({ tripKey: 'trip:2019-05-03', forEveryone: true })],
+      onAfterWrite,
+    });
+
+    const show = pressableContaining(tree, /Show in highlights/);
+    await act(async () => {
+      show.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(texts(tree)).toContain(TIMELINE_CAPTION_SAVE_ERROR_TEXT);
+    expect(onAfterWrite).not.toHaveBeenCalled();
   });
 });
 

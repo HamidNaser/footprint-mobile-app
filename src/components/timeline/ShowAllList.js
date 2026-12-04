@@ -76,17 +76,66 @@
  * row does ("Show all" names no reason a memory was picked -- it was not picked, it is simply
  * there). Neither `TripRow` nor `LifeEventRow` has a place here: the web's own `ShowAllList.jsx`
  * never imports either, and nothing in `detail.moments` carries their shape. A trip's own row
- * appears in Show all only once hidden (Task 19's "Hidden trips" section, a different list this
- * task does not build), and a declared life event has no media and is not part of `view=all`'s
- * `moments` stream at all.
+ * appears in Show all only once hidden (this file's own "Hidden trips" section, below).
+ * </p>
+ *
+ * <h3>033 T019: the owner's "Hidden trips" section (FR-016, `029` FR-009/FR-010/FR-026)</h3>
+ * <p>
+ * To the owner only (`isOwnTimeline`), below every visible memory: a "Hidden trips" heading and
+ * one row per entry of `hiddenTrips` -- `view=all`'s own array, the owner only, documented in
+ * `029`'s own `contracts/lifeline-trips-and-dismissal.md`:
+ * <code>{ tripKey, forEveryone, event: { title, date, precision } }</code>. Each row shows the
+ * trip's own "Trip to &lt;title&gt;" and date, with "Show in highlights" to bring it back.
+ * </p>
+ * <p>
+ * <b>`forEveryone` is what tells the two hidden-trip kinds apart</b> -- read straight off the
+ * same contract, and off the web's own, released `HiddenTripRow` (`git show
+ * origin/main:src/pages/Timeline/components/ShowAllList.jsx`, never edited):
+ * </p>
+ * <ul>
+ *   <li><b>`forEveryone: true`</b> -- the owner hid this trip through Task 17's own one-click
+ *   Hide (FR-013), which removed it from the highlights and caption for every viewer. "Show in
+ *   highlights" calls {@link unhideTrip} (Task 17's own API, `DELETE trip-hides/{tripKey}`)
+ *   <em>and</em> {@link restoreCandidate} -- a trip can be in both sets at once, so the contract
+ *   calls for both, unconditionally.</li>
+ *   <li><b>`forEveryone: false`</b> -- the owner dismissed this trip for themselves only, through
+ *   the older per-viewer dismissal the phone still uses for "Not for me" (Task 18, `029` FR-027)
+ *   -- here it is the owner's own view of their own trip, not another viewer's. Marked
+ *   {@link TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT} ("hidden for you only"), distinct from a
+ *   globally-hidden one. "Show in highlights" calls only {@link restoreCandidate} -- never
+ *   {@link unhideTrip}, since nothing in the trip hides ever hid it.</li>
+ * </ul>
+ * <p>
+ * <b>Reused, never duplicated:</b> both calls are Task 4's own `LifelineApi.js` functions --
+ * {@link unhideTrip} is the exact function Task 17 wired into `TripRow.js`'s own Hide/"Show in
+ * highlights", and {@link restoreCandidate} is the exact function Task 18 wired into
+ * `TripRow.js`'s own Undo. Nothing here re-implements either call; this file's own `HiddenTripRow`
+ * is a different row shape (no thumbnail, no focus, a badge instead) for a different list, over
+ * the same two writes. `onAfterWrite` (unchanged) is called once a show succeeds, the same
+ * "caller closes over `dropAndRefetchYear`, or leaves it unwired" contract every other row in
+ * this feature already follows.
+ * </p>
+ * <p>
+ * A failure (FR-027) says {@link TIMELINE_CAPTION_SAVE_ERROR_TEXT} under the row and leaves it
+ * exactly where it was -- there is no optimistic local removal here either, for the same reason
+ * `TripRow.js`'s own Hide has none: the row only ever leaves the list once a refetch confirms it.
  * </p>
  */
 
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import MomentRow from './MomentRow';
-import { groupByMonthWithSometime } from './timelineModel';
-import { TIMELINE_BACK_TO_HIGHLIGHTS_TEXT, timelineAllMemoriesHeadingText } from './timelineWording';
+import { unhideTrip, restoreCandidate } from '../../api/LifelineApi';
+import { groupByMonthWithSometime, formatMomentDate } from './timelineModel';
+import {
+  TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
+  timelineAllMemoriesHeadingText,
+  timelineTripToText,
+  TIMELINE_HIDDEN_TRIPS_HEADING_TEXT,
+  TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT,
+  TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT,
+  TIMELINE_CAPTION_SAVE_ERROR_TEXT,
+} from './timelineWording';
 
 /** `groupByMonthWithSometime`'s own `{ key, label, items }` groups, flattened into one row per
  * month heading and one row per memory under it -- see this file's own header for why a flat
@@ -107,6 +156,74 @@ function rowsFromGroups(groups) {
     });
   }
   return rows;
+}
+
+/**
+ * 033 T019: one of the owner's own hidden trips, in the "Hidden trips" section below the main
+ * list -- see this file's own header for exactly what `forEveryone` decides and why both writes
+ * below are Task 17/18's own `LifelineApi.js` functions, reused rather than duplicated.
+ */
+function HiddenTripRow({ trip, onAfterWrite }) {
+  const safeTrip = trip || {};
+  const event = safeTrip.event || {};
+  const tripKey = safeTrip.tripKey || null;
+  const title = timelineTripToText(event.title);
+  const when = formatMomentDate(event.date, event.precision);
+
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const handleShow = useCallback(async () => {
+    if (busy || !tripKey) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      if (safeTrip.forEveryone) {
+        await unhideTrip(tripKey);
+      }
+      // A trip can be in both the owner's trip-hides and the older per-viewer dismissal at once
+      // (`029` contracts/lifeline-trips-and-dismissal.md) -- safe to call either way, since
+      // `forEveryone: false` means only this ever hid it in the first place.
+      await restoreCandidate(tripKey);
+      onAfterWrite?.();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, tripKey, safeTrip.forEveryone, onAfterWrite]);
+
+  return (
+    <View style={styles.hiddenTripRow} testID="hidden-trip-row">
+      <View style={styles.hiddenTripBody}>
+        <Text style={styles.text} numberOfLines={2}>{title}</Text>
+        <View style={styles.meta}>
+          {safeTrip.forEveryone === false && (
+            <View style={styles.hiddenBadge} testID="hidden-trip-for-you-only">
+              <Text style={styles.hiddenBadgeText}>{TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT}</Text>
+            </View>
+          )}
+          {!!when && <Text style={styles.when}>{when}</Text>}
+        </View>
+        {failed && (
+          <Text style={styles.hideError} testID="hidden-trip-error">
+            {TIMELINE_CAPTION_SAVE_ERROR_TEXT}
+          </Text>
+        )}
+      </View>
+      <TouchableOpacity
+        onPress={handleShow}
+        accessibilityRole="button"
+        accessibilityLabel={TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT}
+        accessibilityState={{ disabled: busy }}
+        disabled={busy}
+        style={styles.showButton}
+        testID="hidden-trip-show"
+      >
+        <Text style={styles.showText}>{TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT}</Text>
+      </TouchableOpacity>
+    </View>
+  );
 }
 
 function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite }) {
@@ -152,7 +269,14 @@ function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, o
  * @param {(entryId: string) => void} [props.onOpenInJournal] forwarded to `MemoryPanel`; left
  *   unwired by `TimelineScreen.js` until T016.
  * @param {() => void} [props.onAfterWrite] forwarded to every row; called once a row's own
- *   star/Hide write succeeds (FR-012, FR-027). See this file's own header.
+ *   star/Hide write succeeds (FR-012, FR-027), and once a "Hidden trips" row's own "Show in
+ *   highlights" write succeeds (FR-016). See this file's own header.
+ * @param {boolean} [props.isOwnTimeline] whether this is the owner's own Timeline -- gates the
+ *   "Hidden trips" section (FR-016) the same way `TripRow.js`'s own Hide is gated (Task 17).
+ * @param {Array<object>} [props.hiddenTrips] the owner's own hidden trips, `view=all`'s own
+ *   array (the owner only; `029` `contracts/lifeline-trips-and-dismissal.md`), each
+ *   `{ tripKey, forEveryone, event: { title, date, precision } }`. Absent is tolerated the same
+ *   way an empty array is -- see this file's own header for what `forEveryone` decides.
  */
 export default function ShowAllList({
   person,
@@ -164,10 +288,14 @@ export default function ShowAllList({
   currentUserId,
   onOpenInJournal,
   onAfterWrite,
+  isOwnTimeline = false,
+  hiddenTrips,
 }) {
   const list = moments || [];
   const rows = useMemo(() => rowsFromGroups(groupByMonthWithSometime(list, year)), [list, year]);
   const heading = timelineAllMemoriesHeadingText(person?.name, list.length);
+  const hiddenTripsList = hiddenTrips || [];
+  const showHiddenTrips = isOwnTimeline && hiddenTripsList.length > 0;
 
   const listRef = useRef(null);
 
@@ -186,6 +314,22 @@ export default function ShowAllList({
   const handleScrollToIndexFailed = useCallback((info) => {
     console.warn('[ShowAllList] could not scroll an expanded memory into view', info);
   }, []);
+
+  // 033 T019 (FR-016): the owner's own "Hidden trips", below every visible memory -- a
+  // `ListFooterComponent` rather than a sibling `View` after the `FlatList`, so it scrolls in
+  // the same region as the memories above it (the same reason the web's own `ShowAllList.jsx`
+  // places it after `.tl-moments` in one scrolling page, never beside it). `null` when there is
+  // nothing to show, so the `FlatList` carries no empty footer view either.
+  const hiddenTripsFooter = showHiddenTrips ? (
+    <View style={styles.hiddenTripsSection} testID="hidden-trips-section">
+      <Text style={styles.sectionHeading} testID="hidden-trips-heading">
+        {TIMELINE_HIDDEN_TRIPS_HEADING_TEXT}
+      </Text>
+      {hiddenTripsList.map((trip) => (
+        <HiddenTripRow key={trip?.tripKey} trip={trip} onAfterWrite={onAfterWrite} />
+      ))}
+    </View>
+  ) : null;
 
   return (
     <View style={styles.container} testID="show-all-list">
@@ -212,6 +356,7 @@ export default function ShowAllList({
         keyExtractor={(row) => row.rowKey}
         renderItem={(info) => renderRow(info, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite })}
         onScrollToIndexFailed={handleScrollToIndexFailed}
+        ListFooterComponent={hiddenTripsFooter}
         contentContainerStyle={styles.rows}
         showsVerticalScrollIndicator={false}
         testID="show-all-rows"
@@ -250,5 +395,66 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginTop: 16,
     marginBottom: 4,
+  },
+  // 033 T019: the owner's own "Hidden trips" section (FR-016).
+  hiddenTripsSection: {
+    marginTop: 24,
+  },
+  sectionHeading: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    marginBottom: 8,
+  },
+  hiddenTripRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 10,
+  },
+  hiddenTripBody: {
+    flex: 1,
+  },
+  text: {
+    color: '#E8EEF7',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  meta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  hiddenBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    backgroundColor: 'rgba(138, 160, 188, 0.18)',
+  },
+  hiddenBadgeText: {
+    color: '#8AA0BC',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  when: {
+    color: '#8AA0BC',
+    fontSize: 12,
+  },
+  showButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  showText: {
+    color: '#4361ee',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  hideError: {
+    color: '#e05656',
+    fontSize: 12,
+    marginTop: 2,
   },
 });
