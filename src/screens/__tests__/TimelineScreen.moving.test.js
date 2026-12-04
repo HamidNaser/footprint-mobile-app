@@ -115,13 +115,29 @@ const OVERVIEW = {
 
 const HIGHLIGHTS_YEAR = {
   highlights: [],
-  moreCount: 0,
+  // Fix (review finding on T025): a nonzero `moreCount` so `HighlightList.js` actually renders
+  // "and N more memories" as a tappable `highlight-list-show-all` button (FR-015) -- with 0 the
+  // button never renders at all (`timelineMoreMemoriesText` returns `''`), which is exactly what
+  // left the "Show all mode too" claim-rule test below unable to ever reach Show all.
+  moreCount: 2,
   caption: null,
   gateway: [],
 };
 
+// Fix (review finding on T025): `view=all`'s own shape (`moments`, never `highlights`) -- see
+// `TimelineScreen.years.test.js`'s own `ALL_YEAR`, read for precedent. Needed so `allYear`'s
+// fetch actually resolves to something `ShowAllList.js` renders once `mode` becomes `'all'`,
+// rather than reusing `HIGHLIGHTS_YEAR`'s shape for both views.
+const ALL_YEAR = {
+  moments: [
+    { entryId: 'm1', date: '2018-05-01', text: 'A quiet afternoon', media: [] },
+  ],
+  hiddenTrips: [],
+};
+
 function mockYearCalls() {
-  getLifelineYear.mockImplementation(() => Promise.resolve(HIGHLIGHTS_YEAR));
+  getLifelineYear.mockImplementation((personId, year, options = {}) =>
+    Promise.resolve(options?.view === 'all' ? ALL_YEAR : HIGHLIGHTS_YEAR));
 }
 
 async function mount() {
@@ -215,14 +231,21 @@ describe('033 T025: the claim rule', () => {
     const tree = await mount();
     await openYearPage(tree, 2018);
 
-    const showAllBtn = tree.root.findAllByProps({ testID: 'highlight-list-show-all' });
-    if (showAllBtn.length > 0) {
-      await act(async () => { showAllBtn[0].props.onPress(); });
-      await flush();
-      expect(tree.root.findAllByProps({ testID: 'show-all-list' }).length).toBeGreaterThan(0);
-    }
-    // Either way (highlights had nothing to show "N more" for, or Show all is now open), the
-    // swipe region exists and still claims a horizontal drag the same way.
+    // Fix (review finding on T025): genuinely switch to Show all -- `moreCount: 2` above means
+    // this button is actually rendered, and `ALL_YEAR` above means `allYear` actually reaches
+    // `TimelineLoadStatus.READY` once tapped, so `mode` really becomes `'all'` rather than this
+    // branch being dead code.
+    const showAllBtn = tree.root.findByProps({ testID: 'highlight-list-show-all' });
+    await act(async () => { showAllBtn.props.onPress(); });
+    await flush();
+
+    // Genuinely in Show all now: `show-all-list` is on screen and the highlights list is not.
+    expect(tree.root.findAllByProps({ testID: 'show-all-list' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: 'highlight-list' })).toHaveLength(0);
+
+    // The swipe region (`TimelineScreen.js`'s own `View` at `testID: 'year-swipe-region'`) wraps
+    // `ShowAllList` here the same structural way it wraps `HighlightList` in highlights mode --
+    // same `testID`, same `panHandlers` -- so the claim rule must still work identically.
     expect(claim(tree, { dx: -40, dy: 0 })).toBe(true);
   });
 });
