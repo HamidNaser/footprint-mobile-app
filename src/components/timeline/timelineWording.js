@@ -1,0 +1,302 @@
+/**
+ * 033 T002: every user-facing string and wording function of the phone's Timeline tab, in one
+ * place -- the same job `homeScreenWording.js` (028) does for Home, following the same pattern
+ * `timelineWording.js` (029) and `homeWording.js`/`calendarWording.js` already set on the web.
+ *
+ * <p>
+ * The constitution's <b>Principle I (Ask, Don't Assert)</b> is non-negotiable: system-written
+ * text may state a count, a place and a date, and may not assert what a day meant --
+ * "celebration", "wedding", "funeral", "happy", "sad" -- enforced here by
+ * `__tests__/timelineWording.test.js`'s sweep, not by convention alone.
+ * </p>
+ *
+ * <p>
+ * <b>FR-025</b> adds the phone's own rule: wording shared with the web Timeline MUST be the
+ * same as the web's. The first section below is every export of the web's own
+ * `src/pages/Timeline/timelineWording.js` (read with `git show origin/main:...`, never edited),
+ * ported with the same name, the same text and the same behaviour -- including three strings
+ * the web writes inline rather than through its own wording module ("Whose story",
+ * "Travel to a year", "Jump to a year"), carried over here all the same because FR-025 binds
+ * the words, not where the web happens to keep them. The second section is this feature's own
+ * phone-only additions -- the empty and load-failure texts of the years list page, the media
+ * area and the Gateway (parents) component -- which the web has no equivalent of to copy, and
+ * which `research.md`/`spec.md` leave as draft text, not yet fixed elsewhere.
+ * </p>
+ *
+ * <h3>Adding one</h3>
+ *
+ * <ol>
+ *   <li>Export a `const` string, or a function returning one. Those, plus an array of strings
+ *   and a plain object of strings, are the four shapes the test's sweep can read; it fails on
+ *   anything else rather than skipping it.</li>
+ *   <li>A function must return a string for every argument it is given -- `''` for an input it
+ *   cannot word -- and must never throw.</li>
+ *   <li>State a fact, and say nothing about what it meant.</li>
+ * </ol>
+ */
+
+// ---------------------------------------------------------------------------------------------
+// Ported from the web's own timelineWording.js and TimelinePage.jsx/LifelineYearNav.jsx
+// (FR-025) -- these words are the web's, not drafts, and must not drift from them.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The offer below the highlights, where `count` is the number of visible memories not already
+ * shown. There is no offer when it is 0 -- every memory of the year is already a highlight, or
+ * already shown.
+ */
+export function timelineMoreMemoriesText(count, year) {
+  if (!Number.isInteger(count) || count <= 0) return '';
+  if (!Number.isInteger(year)) return '';
+  return `and ${count} more memories from ${year}`;
+}
+
+/** The way from Show all back to the highlights. */
+export const TIMELINE_BACK_TO_HIGHLIGHTS_TEXT = 'Back to highlights';
+
+/** The badge on a memory the owner hid, shown in Show all only. */
+export const TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT = 'hidden from highlights';
+
+/** The way back into highlights for a hidden trip -- the owner's own hidden trips, and the
+ * viewer's own per-viewer dismissal alike. */
+export const TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT = 'Show in highlights';
+
+/** Show all's last group, for year-precision memories with no month to sit under. */
+export function timelineSometimeInYearText(year) {
+  if (!Number.isInteger(year)) return '';
+  return `Sometime in ${year}`;
+}
+
+/** The way from an expanded memory to the Journal, on the viewer's own memories only (FR-021). */
+export const TIMELINE_OPEN_IN_JOURNAL_TEXT = 'Open in Journal';
+
+/**
+ * Shown instead of an empty row when the memory behind it is not found or not visible to the
+ * viewer -- told apart from {@link TIMELINE_MEMORY_LOAD_ERROR_TEXT}, which is every other
+ * failure, because the two have different ways back: this one has none.
+ */
+export const TIMELINE_MEMORY_UNAVAILABLE_TEXT = "This memory isn't available any more";
+
+/** Shown with {@link TIMELINE_RETRY_BUTTON_TEXT} when a memory's fetch fails for any reason
+ * other than "not found or not visible". */
+export const TIMELINE_MEMORY_LOAD_ERROR_TEXT = "Couldn't load this memory";
+
+/** The retry button beside {@link TIMELINE_MEMORY_LOAD_ERROR_TEXT} and
+ * {@link TIMELINE_YEAR_LOAD_ERROR_TEXT}. */
+export const TIMELINE_RETRY_BUTTON_TEXT = 'Try again';
+
+/**
+ * Shown instead of an empty year when its highlights cannot be worked out (sharing fails
+ * closed -- a failed read must never look like a year with nothing in it, FR-026).
+ */
+export const TIMELINE_YEAR_LOAD_ERROR_TEXT = "Couldn't load this year";
+
+/** Shown to the owner while they are typing their own caption, before they save it (FR-006). */
+export const TIMELINE_CAPTION_VISIBILITY_HINT_TEXT =
+  'Everyone who can open your Timeline will see this.';
+
+/**
+ * A failed caption save keeps the editor open with this, and the previous caption unchanged
+ * (FR-027). The same text, for the same reason, says so on a card or row when a star, a Hide, a
+ * trip Hide, a dismiss or an Undo write fails -- "the write failed, try again, nothing
+ * changed" is one fact, not a different one per control, so it is one export (the web's own
+ * `TIMELINE_CAPTION_SAVE_ERROR_TEXT`).
+ */
+export const TIMELINE_CAPTION_SAVE_ERROR_TEXT = "Couldn't save. Try again";
+
+/** A viewer's own dismissal of an automatic pick -- a trip, or a gathering (FR-014). */
+export const TIMELINE_NOT_FOR_ME_TEXT = 'Not for me';
+
+/** Marks a trip in the owner's hidden-trips list that is hidden for this viewer only (phone
+ * dismissal), not for everyone. */
+export const TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT = 'hidden for you only';
+
+/** Replaces {@link TIMELINE_NOT_FOR_ME_TEXT} right after it is tapped. */
+export const TIMELINE_UNDO_TEXT = 'Undo';
+
+/**
+ * The reason chips a highlight carries, naming why it was picked -- a fact about the pick, and
+ * nothing about what the day meant (Principle I). `starred` is the one the owner or viewer set
+ * themselves; the rest are the app's own guesses.
+ */
+export const TIMELINE_REASON_CHIP_LABELS = {
+  lifeEvent: 'Life event',
+  trip: 'Trip',
+  yourStory: 'Your story',
+  firstVisit: 'First visit',
+  starred: '★ starred',
+};
+
+/**
+ * The one reason chip that carries a count: how many people are in a detected gathering. A
+ * count below 1 produces no text -- a gathering always has at least one other person, by
+ * definition, so a count under that is not a real gathering to report.
+ */
+export function timelineGatheringReasonText(count) {
+  if (!Number.isInteger(count) || count <= 0) return '';
+  return `A gathering of ${count}`;
+}
+
+/**
+ * A trip row's own title, built from the trip event's own title -- a place name the person's
+ * data already has, never an invented sentence about the trip (FR-006 on the web).
+ */
+export function timelineTripToText(title) {
+  if (!title || typeof title !== 'string') return '';
+  return `Trip to ${title}`;
+}
+
+/** The highlights list's own heading, paired with its count (FR-011). */
+export const TIMELINE_HIGHLIGHTS_HEADING_TEXT = 'Highlights';
+
+/**
+ * Shown instead of the highlights list when a year has none at all (FR-011, FR-015; spec Edge
+ * Cases: "a year with nothing photographed or highlighted: it says so in each place";
+ * prototype state `quiet`). Carried over verbatim from the web's own `LifelineYearPage.jsx`
+ * (its `lifeline-empty` block, read with `git show origin/main:...`, never edited) rather than
+ * from its `timelineWording.js` module, the same way "Whose story" and "Travel to a year" are
+ * carried over above -- FR-025 binds the words, not where the web happens to keep them.
+ */
+export const TIMELINE_HIGHLIGHTS_EMPTY_TEXT = 'No moments captured for this year yet.';
+
+/** The second line of the same empty state (FR-011/FR-015), offering the one way out of it. */
+export const TIMELINE_HIGHLIGHTS_EMPTY_HINT_TEXT = 'Add a journal entry to start filling this chapter.';
+
+/** Show all's own heading, naming whose year it is and how many memories it holds (FR-016). */
+export function timelineAllMemoriesHeadingText(name, count) {
+  if (!name || typeof name !== 'string') return '';
+  if (!Number.isInteger(count) || count < 0) return '';
+  return `${name} · all ${count} memories`;
+}
+
+/** The control that hides one of the owner's own memories from highlights (FR-012). */
+export const TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT = 'Hide from highlights';
+
+/** The trip media page's left-page heading, naming the year the trip belongs to (FR-008). */
+export function timelineAllOfYearText(year) {
+  if (!Number.isInteger(year)) return '';
+  return `← All of ${year}`;
+}
+
+/** The owner's way to add a caption to a year that has none (FR-006). */
+export const TIMELINE_ADD_CAPTION_TEXT = 'Add a caption';
+
+/** Marks the app's own caption line as built from the year's highlights -- never left to read
+ * as if the owner wrote it themselves (FR-006). */
+export const TIMELINE_CAPTION_FROM_HIGHLIGHTS_TEXT = 'From your highlights';
+
+/** The owner's one-click way into the caption editor (FR-006). */
+export const TIMELINE_EDIT_CAPTION_TEXT = 'Edit caption';
+
+/** The owner's one-click way to turn the caption off (FR-006, constitution IV). */
+export const TIMELINE_TURN_OFF_CAPTION_TEXT = 'Turn off caption';
+
+/** The caption editor's own Save and Cancel (FR-006). */
+export const TIMELINE_CAPTION_SAVE_BUTTON_TEXT = 'Save';
+export const TIMELINE_CAPTION_CANCEL_BUTTON_TEXT = 'Cancel';
+
+/** The character counter under the caption editor, e.g. "12 / 120" (FR-006, 1 to 120 characters). */
+export function timelineCaptionCounterText(length) {
+  if (!Number.isInteger(length) || length < 0) return '';
+  return `${length} / 120`;
+}
+
+/** The heading over the owner's own hidden trips, in Show all (FR-016). */
+export const TIMELINE_HIDDEN_TRIPS_HEADING_TEXT = 'Hidden trips';
+
+/** The expand control every memory row carries, for any viewer, and its own label in each of
+ * its two states (FR-018). */
+export const TIMELINE_EXPAND_MEMORY_TEXT = 'Expand';
+export const TIMELINE_COLLAPSE_MEMORY_TEXT = 'Collapse';
+
+/** Shown in the expanded panel while the memory's own fetch is in flight (FR-023). */
+export const TIMELINE_MEMORY_LOADING_TEXT = 'Loading…';
+
+/**
+ * Fix (final whole-branch review, C2/I1): a small, non-blocking indicator for the window a
+ * write-triggered refresh is in flight (`useTimelineData.js`'s `useTimelineYear` ->
+ * `isRefreshing`) -- shown alongside the year's existing content, which stays mounted and on
+ * screen throughout, never a replacement for it. See `TimelineScreen.js`'s own header for why
+ * that matters (FR-014's Undo, the highlights scroll position, and an open memory panel all
+ * depend on nothing unmounting here).
+ */
+export const TIMELINE_REFRESHING_TEXT = 'Updating…';
+
+/**
+ * The generations heading over the people rail -- the web's own `<h4>` text
+ * (`TimelinePage.jsx`), never collected into the web's `timelineWording.js` but carried over
+ * here verbatim because FR-025 binds the words, not where the web keeps them.
+ */
+export const TIMELINE_WHOSE_STORY_HEADING_TEXT = 'Whose story';
+
+/**
+ * The heading over the year navigator -- the web's own text when it is not showing its "At an
+ * age" view (`TimelinePage.jsx`). The phone has no "at an age" view at all (FR-028 drops it),
+ * so the phone always shows this one.
+ */
+export const TIMELINE_TRAVEL_TO_A_YEAR_TEXT = 'Travel to a year';
+
+/**
+ * The year-calendar popup's own title -- the web's own text (`LifelineYearNav.jsx`), and the
+ * exact words FR-005 binds for "Jump to a year" (grouped by decade).
+ */
+export const TIMELINE_JUMP_TO_A_YEAR_TEXT = 'Jump to a year';
+
+// ---------------------------------------------------------------------------------------------
+// This feature's own phone-only additions -- draft text (spec's prototype note), not yet fixed
+// anywhere else, for the years list page, the media area and the Gateway (parents) component.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Draft: a person with no years at all yet (spec Edge Cases: "a person with no years: the list
+ * says years appear as entries are added").
+ */
+export const TIMELINE_YEARS_EMPTY_TEXT = 'Years appear here as entries are added.';
+
+/**
+ * Draft: the years list could not load at all (spec Edge Cases: "the Timeline cannot be
+ * loaded: it says so with 'Try again', never an empty list"), paired with
+ * {@link TIMELINE_RETRY_BUTTON_TEXT}.
+ */
+export const TIMELINE_YEARS_LOAD_ERROR_TEXT = "Couldn't load the Timeline";
+
+/**
+ * A year with nothing photographed (spec Edge Cases: "a year with nothing photographed or
+ * highlighted: it says so in each place"). T008 names this text exactly, so it is quoted here
+ * rather than drafted.
+ */
+export const TIMELINE_MEDIA_EMPTY_TEXT = 'Nothing was photographed this year.';
+
+/** Draft: one photo or video in the media strip failed to load, paired with
+ * {@link TIMELINE_RETRY_BUTTON_TEXT}. */
+export const TIMELINE_MEDIA_LOAD_ERROR_TEXT = "Couldn't load this photo or video";
+
+/**
+ * Draft: the parents offered below the highlights at the start of a life (FR-017, Gateway)
+ * could not be worked out. Gateway has no "empty" text of its own -- when there are no parents
+ * to offer it simply does not appear, which is not a failure to report.
+ */
+export const TIMELINE_GATEWAY_LOAD_ERROR_TEXT = "Couldn't load their parents";
+
+/**
+ * Draft: Gateway's own heading, title and explanation (FR-017; 033 T026). The web's own
+ * `LifelineMoments.jsx` carries "Generational gateway" / "Turn the page into a parent's life" /
+ * "You've reached the beginning of this story — continue the line." -- the phone keeps the
+ * kicker and the explanation verbatim, but drops "page" from the title: the phone has no book to
+ * turn a page of (`PeopleRail.js`'s own header drops the same book metaphor for the same reason,
+ * FR-028), and wording is settled only where `spec.md` states it, which this is not.
+ */
+export const TIMELINE_GATEWAY_KICKER_TEXT = 'Generational gateway';
+export const TIMELINE_GATEWAY_TITLE_TEXT = "Continue into a parent's life";
+export const TIMELINE_GATEWAY_SUBTITLE_TEXT =
+  "You've reached the beginning of this story — continue the line.";
+
+/** Draft: a Gateway branch's own second line -- the parent's birth year, the year their own
+ * Timeline begins. A non-integer year produces no text rather than a sentence naming no year --
+ * and so does `0`, the backend's own "unknown birth year" sentinel (`LifelinePersonResponse.BirthYear`
+ * is a non-nullable `int`), matching `PeopleRail.js`'s own `!person?.birthYear` guard: "from 0" would
+ * read as a real year, not as the absence of one. */
+export function timelineGatewayFromYearText(birthYear) {
+  if (!Number.isInteger(birthYear) || birthYear <= 0) return '';
+  return `from ${birthYear}`;
+}

@@ -1,0 +1,82 @@
+/**
+ * 033 T021: `YearMapPin` -- the glyph `YearMap` draws inside each `Marker`.
+ *
+ * Pure presentation, and deliberately not itself a `Marker` (unlike `NumberedPin`, which wraps
+ * its own): `YearMap` already knows each pin's own identity -- its merge key, and whether it is
+ * the current photo's place -- and needs that on the `Marker` itself (its `testID`, for a test
+ * to tell one pin from another, since the shared `react-native-maps` stub makes every map
+ * export the very same component). This file owns only what the pin looks like.
+ *
+ * FR-009: the current photo's own place is marked *and* labelled distinctly from the others --
+ * a larger, primary-coloured dot carrying a text label with the place's name, where the others
+ * are a small, neutral dot with no label. A pin with no name (the server sent a point but no
+ * place name) still marks the current photo's place; it just has nothing to write on the label.
+ */
+
+import React, { memo } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+
+/** The app's primary blue, as `MemoryRouteMap`'s own route colour and `PlaceMapPreview`'s pin
+ * both use it -- the current photo's place is drawn in the same colour this app already uses
+ * to mean "this one, specifically". */
+const CURRENT_COLOUR = '#4361ee';
+
+/** The grey this app already uses for a secondary/unselected element (`YearMedia`'s position
+ * line, `MemoryRouteMap`'s subtitle). */
+const OTHER_COLOUR = '#8E8E93';
+
+function YearMapPin({ name, current = false }) {
+  return (
+    <View style={styles.wrap}>
+      {current && !!name && (
+        <View style={styles.label}>
+          <Text testID="year-map-current-label" style={styles.labelText} numberOfLines={1}>
+            {name}
+          </Text>
+        </View>
+      )}
+      <View
+        testID="year-map-pin-dot"
+        style={[
+          styles.dot,
+          current ? styles.dotCurrent : styles.dotOther,
+          { backgroundColor: current ? CURRENT_COLOUR : OTHER_COLOUR },
+        ]}
+      />
+    </View>
+  );
+}
+
+export default memo(YearMapPin);
+
+const styles = StyleSheet.create({
+  wrap: {
+    alignItems: 'center',
+  },
+  dot: {
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: '#FFF',
+  },
+  dotCurrent: {
+    width: 20,
+    height: 20,
+  },
+  dotOther: {
+    width: 12,
+    height: 12,
+  },
+  label: {
+    marginBottom: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    backgroundColor: '#4361ee',
+    maxWidth: 160,
+  },
+  labelText: {
+    color: '#FFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+});
