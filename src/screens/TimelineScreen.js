@@ -239,17 +239,70 @@
  * `personId` state, which stays `null` for "self" until Task 23 and is not what the dismiss
  * call's own body wants, `contracts/lifeline-trips-and-dismissal.md`).
  * </p>
+ *
+ * <h3>033 T025: the sideways swipe between listed years (FR-005)</h3>
+ * <p>
+ * Per `plan.md`'s "How the parts work together": a `PanResponder` on the list region only --
+ * the `ScrollView` wrapping `HighlightList` in highlights mode, or the `View` wrapping
+ * `ShowAllList` in Show all -- never on the outer `View` that also carries `YearCaption` and
+ * `YearMedia` above it. Wrapping only that inner region means the photo strip's own touches
+ * (its Photos|Map toggle, full-screen tap) are structurally untouched: they are siblings, not
+ * descendants, of the swipe region, so this `PanResponder` is never even asked about a touch
+ * that starts there. No nested navigator is introduced either, for the same reason `plan.md`
+ * gives: it would fight iOS's own edge swipe-back.
+ * </p>
+ * <p>
+ * <b>Judgment call: the claim threshold.</b> Neither `spec.md` nor `plan.md` names a pixel
+ * value. `isClearlyHorizontalDrag` below borrows `DateSwipeContainer.js`'s own claim check
+ * (`dx > 10`, i.e. a minimum travel before a gesture is even considered) but tightens the
+ * horizontal-dominance test from "`abs(dx) > abs(dy)`" to "`abs(dx) > abs(dy) * 1.5`" --
+ * `DateSwipeContainer`'s own list is a day's worth of entries, short and rarely the whole
+ * screen; this one is `HighlightList`/`ShowAllList`, routinely taller than the screen, so an
+ * accidental claim costs more (a scroll the finger meant to be vertical silently changes the
+ * year instead) and is worth guarding a little harder against a merely-diagonal drag.
+ * </p>
+ * <p>
+ * <b>Judgment call: claim early, commit late.</b> `onMoveShouldSetPanResponder` claims the
+ * gesture the moment it is clearly horizontal (so it does not lose the responder race to the
+ * list's own native vertical scroll by waiting too long), but `onPanResponderRelease` only
+ * actually calls `openYear` once the released gesture also travelled `SWIPE_STEP_MIN_DISTANCE`
+ * (60px) -- a claimed drag that is let go almost immediately (a touch that wobbled a few pixels
+ * sideways before the finger lifted) changes nothing.
+ * </p>
+ * <p>
+ * <b>Direction, and reusing `YearHeader.js`'s own neighbour-finding.</b> A leftward swipe
+ * (negative `dx`) moves to the next listed year; a rightward swipe (positive `dx`) moves to the
+ * previous one -- the same directions `tasks.md`'s own brief for this task names. `neighboursOf`
+ * is imported from `YearHeader.js` (exported there for exactly this), not re-derived here, so
+ * the arrows and the swipe can never disagree about which year is "next". At either end of the
+ * range `neighboursOf` already returns `null` for the missing side, same as it does for the
+ * arrows, so a swipe past either end does nothing -- no wrap, no error.
+ * </p>
+ * <p>
+ * <b>Recreated only when `year`/`listedYears` change, not every render.</b> `PanResponder`'s own
+ * handlers are plain closures; rebuilding them on every render would read a stale `year` the
+ * moment a sibling state update re-renders this screen mid-gesture. `swipeGuardRef` mirrors
+ * `DateSwipeContainer.js`'s own `guardsRef` technique: the `PanResponder` is only rebuilt when
+ * the guard string actually changes, so its closures are always the current `year`/`listedYears`
+ * without rebuilding on every unrelated re-render.
+ * </p>
+ * <p>
+ * <b>Not provable by the builder.</b> `plan.md`'s own "Not provable by the builder" list names
+ * swipe by name -- real-device gesture feel (whether 60px reads as a deliberate swipe rather
+ * than a flick or a stutter) cannot be verified by a unit test. The tests below exercise the
+ * decision functions directly with synthetic gesture state, not a simulated finger.
+ * </p>
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, PanResponder } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
 import { useTimelineOverview, useTimelineYear, useLifelineChain, TimelineLoadStatus } from '../components/timeline/useTimelineData';
 import PeopleRail from '../components/timeline/PeopleRail';
 import YearList from '../components/timeline/YearList';
-import YearHeader from '../components/timeline/YearHeader';
+import YearHeader, { neighboursOf } from '../components/timeline/YearHeader';
 import YearCaption from '../components/timeline/YearCaption';
 import YearMedia from '../components/timeline/YearMedia';
 import HighlightList from '../components/timeline/HighlightList';
@@ -273,6 +326,27 @@ const MUTED = '#8AA0BC';
  * the row is not pinned to the very edge of the screen. See this file's own header,
  * "033 T014: `openEntryId`", for the approximation this offset is already part of. */
 const ROW_SCROLL_TOP_PADDING = 16;
+
+// 033 T025 (FR-005): the sideways swipe -- see this file's own header, "033 T025", for why these
+// two thresholds are judgment calls and where they come from.
+/** Minimum horizontal travel, in px, before a drag is even considered -- `DateSwipeContainer.js`'s
+ * own claim check uses the same number. */
+const SWIPE_CLAIM_MIN_DISTANCE = 10;
+/** How far horizontal travel must exceed vertical travel before a drag is claimed as the swipe,
+ * rather than a vertical (or diagonal) scroll of the list underneath. */
+const SWIPE_CLAIM_HORIZONTAL_MARGIN = 1.5;
+/** How far a released gesture must have travelled, beyond the claim threshold above, before it
+ * actually changes the year -- "claim early, commit late" (see this file's own header). */
+const SWIPE_STEP_MIN_DISTANCE = 60;
+
+/** Whether `gestureState` is a clearly horizontal drag -- the one rule both the claim
+ * (`onMoveShouldSetPanResponder`) and the release (`onPanResponderRelease`) checks share, so
+ * they can never disagree about what counts as "sideways". */
+function isClearlyHorizontalDrag(gestureState) {
+  const dx = Math.abs(gestureState?.dx ?? 0);
+  const dy = Math.abs(gestureState?.dy ?? 0);
+  return dx > SWIPE_CLAIM_MIN_DISTANCE && dx > dy * SWIPE_CLAIM_HORIZONTAL_MARGIN;
+}
 
 /** The year page's own "couldn't load this year" + "Try again" (FR-021/FR-026 on the web;
  * prototype state `year-error`) -- shared between the highlights read and the `all` read, since
@@ -512,6 +586,31 @@ export default function TimelineScreen({ navigation } = {}) {
     return found ? [found] : [];
   }, [openEntryId, mode, allYear.yearData, highlightsYear.yearData]);
 
+  // 033 T025 (FR-005): the sideways swipe between listed years -- rebuilt only when `year` or
+  // `listedYears` actually changes (the guard string below), so its closures are never stale
+  // mid-gesture without rebuilding the `PanResponder` on every unrelated re-render. See this
+  // file's own header, "033 T025", for the claim-threshold and direction judgment calls.
+  const swipeGuard = `${year}:${listedYears.join(',')}`;
+  const swipeGuardRef = useRef(null);
+  const panResponderRef = useRef(null);
+  if (swipeGuardRef.current !== swipeGuard) {
+    swipeGuardRef.current = swipeGuard;
+    panResponderRef.current = PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_evt, gestureState) => isClearlyHorizontalDrag(gestureState),
+      onPanResponderRelease: (_evt, gestureState) => {
+        if (!isClearlyHorizontalDrag(gestureState)) return;
+        if (Math.abs(gestureState.dx) < SWIPE_STEP_MIN_DISTANCE) return;
+        const { previousYear, nextYear } = neighboursOf(year, listedYears);
+        if (gestureState.dx < 0) {
+          if (nextYear != null) openYear(nextYear);
+        } else if (previousYear != null) {
+          openYear(previousYear);
+        }
+      },
+    });
+  }
+
   if (view === 'years') {
     return (
       <SafeAreaView style={styles.root} edges={['top']}>
@@ -596,58 +695,64 @@ export default function TimelineScreen({ navigation } = {}) {
             }
           />
 
-          {mode === 'highlights' ? (
-            <ScrollView ref={highlightsScrollRef} style={styles.scroll} testID="year-highlights-scroll">
-              <View style={styles.sectionHeadingRow}>
-                <Text style={styles.sectionHeading}>{TIMELINE_HIGHLIGHTS_HEADING_TEXT}</Text>
-                <Text style={styles.sectionCount}>{(highlights || []).length}</Text>
-              </View>
-              <HighlightList
-                highlights={highlights}
-                moreCount={moreCount}
-                year={year}
-                onShowAll={showAll}
-                onFocusMoment={focusMoment}
-                focusedKey={focus?.key ?? null}
-                onToggleExpand={toggleMemory}
-                expandedEntryId={openEntryId}
-                currentUserId={authUser?.id}
-                onRowLayout={handleRowLayout}
-                onOpenInJournal={openInJournal}
-                onAfterWrite={refreshAfterWrite}
-                isOwnTimeline={person ? Boolean(person.isSelf) : true}
-                personId={person?.personId ?? null}
-              />
-            </ScrollView>
-          ) : (
-            <View style={styles.flexFill}>
-              {allYear.status === TimelineLoadStatus.LOADING && (
-                <View style={styles.centered} testID="show-all-loading">
-                  <ActivityIndicator color={PRIMARY} size="large" />
+          {/* 033 T025 (FR-005): the sideways swipe's own `PanResponder` is attached here, on the
+              list region only -- never on the outer `View` above that also carries
+              `YearCaption`/`YearMedia`, so the photo strip's own touches are structurally
+              outside it (see this file's own header, "033 T025"). */}
+          <View style={styles.swipeRegion} testID="year-swipe-region" {...panResponderRef.current.panHandlers}>
+            {mode === 'highlights' ? (
+              <ScrollView ref={highlightsScrollRef} style={styles.scroll} testID="year-highlights-scroll">
+                <View style={styles.sectionHeadingRow}>
+                  <Text style={styles.sectionHeading}>{TIMELINE_HIGHLIGHTS_HEADING_TEXT}</Text>
+                  <Text style={styles.sectionCount}>{(highlights || []).length}</Text>
                 </View>
-              )}
-
-              {allYear.status === TimelineLoadStatus.FAILED && (
-                <YearLoadError onRetry={() => allYear.dropAndRefetchYear(year)} />
-              )}
-
-              {allYear.status === TimelineLoadStatus.READY && (
-                <ShowAllList
-                  person={person}
+                <HighlightList
+                  highlights={highlights}
+                  moreCount={moreCount}
                   year={year}
-                  moments={allYear.yearData?.moments}
-                  onBack={backToHighlights}
+                  onShowAll={showAll}
+                  onFocusMoment={focusMoment}
+                  focusedKey={focus?.key ?? null}
                   onToggleExpand={toggleMemory}
                   expandedEntryId={openEntryId}
                   currentUserId={authUser?.id}
+                  onRowLayout={handleRowLayout}
                   onOpenInJournal={openInJournal}
                   onAfterWrite={refreshAfterWrite}
                   isOwnTimeline={person ? Boolean(person.isSelf) : true}
-                  hiddenTrips={allYear.yearData?.hiddenTrips}
+                  personId={person?.personId ?? null}
                 />
-              )}
-            </View>
-          )}
+              </ScrollView>
+            ) : (
+              <View style={styles.flexFill}>
+                {allYear.status === TimelineLoadStatus.LOADING && (
+                  <View style={styles.centered} testID="show-all-loading">
+                    <ActivityIndicator color={PRIMARY} size="large" />
+                  </View>
+                )}
+
+                {allYear.status === TimelineLoadStatus.FAILED && (
+                  <YearLoadError onRetry={() => allYear.dropAndRefetchYear(year)} />
+                )}
+
+                {allYear.status === TimelineLoadStatus.READY && (
+                  <ShowAllList
+                    person={person}
+                    year={year}
+                    moments={allYear.yearData?.moments}
+                    onBack={backToHighlights}
+                    onToggleExpand={toggleMemory}
+                    expandedEntryId={openEntryId}
+                    currentUserId={authUser?.id}
+                    onOpenInJournal={openInJournal}
+                    onAfterWrite={refreshAfterWrite}
+                    isOwnTimeline={person ? Boolean(person.isSelf) : true}
+                    hiddenTrips={allYear.yearData?.hiddenTrips}
+                  />
+                )}
+              </View>
+            )}
+          </View>
         </View>
       )}
     </SafeAreaView>
@@ -670,6 +775,10 @@ const styles = StyleSheet.create({
   headerWrap: { paddingHorizontal: 18, paddingTop: 8 },
   flexFill: { flex: 1, paddingHorizontal: 18 },
   scroll: { flex: 1, paddingHorizontal: 18 },
+  // 033 T025: no padding of its own -- it only wraps the existing `ScrollView`/`View` below,
+  // which already carry their own `paddingHorizontal` (see `scroll`/`flexFill` above); adding it
+  // here too would double it.
+  swipeRegion: { flex: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, gap: 12 },
   errorText: { color: MUTED, fontSize: 14, textAlign: 'center' },
   retryBtn: { paddingVertical: 10, paddingHorizontal: 22, borderRadius: 20, backgroundColor: PRIMARY },

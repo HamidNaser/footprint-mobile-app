@@ -54,8 +54,12 @@ import { yearHeaderLine } from './timelineModel';
 
 /** The listed year immediately below/above `year`, or `null` when there is none -- `year` is
  * not itself required to be in `listedYears` (defensive: both arrows are simply disabled then,
- * same as at either real end, rather than this throwing or guessing a neighbour). */
-function neighboursOf(year, listedYears) {
+ * same as at either real end, rather than this throwing or guessing a neighbour).
+ *
+ * Exported (033 T025, FR-005) so the sideways swipe in `TimelineScreen.js` moves to the same
+ * "next listed year" this component's own arrows already use -- one neighbour-finding rule, not
+ * a second one re-derived for the swipe. */
+export function neighboursOf(year, listedYears) {
   const sorted = [...new Set((listedYears || []).filter((y) => Number.isInteger(y)))].sort((a, b) => a - b);
   const index = sorted.indexOf(year);
   if (index === -1) return { previousYear: null, nextYear: null };
