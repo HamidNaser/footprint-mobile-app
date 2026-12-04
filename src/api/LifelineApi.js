@@ -93,7 +93,8 @@ export const getLifelineChain = async (personId = null, path = []) => {
  * which never passed a third argument, keeps asking for exactly what it always
  * asked for.
  *
- * @param {string} personId
+ * @param {string|null} personId - a person id, or null/omitted for the current user (sent to
+ *   the server as the literal string "me", same as {@link getLifelineChain}).
  * @param {number} year
  * @param {object} [options]
  * @param {'highlights'|'all'} [options.view] - sent as `?view=`; omitted sends no `view`.
@@ -101,7 +102,8 @@ export const getLifelineChain = async (personId = null, path = []) => {
  *   {@link getLifelineChain}'s `path`. Sent as `path=father,mother`.
  */
 export const getLifelineYear = async (personId, year, { view, path } = {}) => {
-  let url = buildUrl(API_CONFIG.HUB_BASE_URL, `/lifeline/${encodeURIComponent(personId)}/year/${year}`);
+  const segment = personId ? encodeURIComponent(personId) : 'me';
+  let url = buildUrl(API_CONFIG.HUB_BASE_URL, `/lifeline/${segment}/year/${year}`);
   const query = [];
   if (view) query.push(`view=${encodeURIComponent(view)}`);
   if (Array.isArray(path) && path.length) query.push(`path=${path.map(encodeURIComponent).join(',')}`);

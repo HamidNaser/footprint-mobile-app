@@ -115,6 +115,20 @@ describe('the lifeline overview', () => {
     expect(url).toContain('view=all');
     expect(url).toContain('path=father,mother');
   });
+
+  // Regression (final review, Critical): personId was interpolated unguarded, so the viewer's
+  // own Timeline (personId null, per FR-001) asked the server for the literal person "null" on
+  // every year -- a 404 read back as "this year is genuinely empty". Same fix, and same proof,
+  // as "asks for 'me' when given no person" below for the chain.
+  it('asks for "me" when given no person, same as the server treats an omitted id', async () => {
+    ApiClient.get.mockResolvedValue({ year: 2024, moments: [] });
+
+    await getLifelineYear(null, 2024);
+
+    const url = ApiClient.get.mock.calls[0][0];
+    expect(url).toContain('/lifeline/me/year/2024');
+    expect(url).not.toContain('/lifeline/null/year');
+  });
 });
 
 /**
