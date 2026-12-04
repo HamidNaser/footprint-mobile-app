@@ -110,27 +110,6 @@ export const getLifelineYear = async (personId, year, { view, path } = {}) => {
 };
 
 /**
- * Days that might have mattered, offered as questions.
- *
- * Returns an empty list on any failure rather than falling back to mock data. Inventing a
- * suggestion would mean asking somebody about an afternoon that never happened -- the
- * reasoning that has now been applied to the overview above as well.
- *
- * Kept until T027 removes it along with the rest of the candidates flow; nothing about its
- * failure shape changes here.
- */
-export const getTimelineCandidates = async (limit = 20) => {
-  try {
-    const url = buildUrl(API_CONFIG.HUB_BASE_URL, `/lifeline/candidates?limit=${limit}`);
-    const data = await ApiClient.get(url);
-    return Array.isArray(data) ? data : [];
-  } catch (err) {
-    console.warn('[LifelineApi] could not load candidates:', err.message);
-    return [];
-  }
-};
-
-/**
  * Never show me this suggestion again.
  *
  * The one call here that must not fail quietly. A lost dismissal means showing the same
@@ -211,7 +190,6 @@ export default {
   getLifeline,
   getLifelineChain,
   getLifelineYear,
-  getTimelineCandidates,
   dismissCandidate,
   restoreCandidate,
   setTimelineMark,

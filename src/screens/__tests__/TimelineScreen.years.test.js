@@ -274,8 +274,47 @@ describe('Show all keeps the photo area pinned with the caption hidden (FR-016)'
   });
 });
 
+/**
+ * FR-028 (spec.md, "Removed", binding text): "The phone Timeline MUST NOT show the suggestion
+ * cards, the audio bar, the 'story' taken from the first memory, the world-events line, the
+ * at-age block, the separate milestone list, the five-year strip, the plain photo grid or the
+ * 'Your Nth year' header."
+ *
+ * Nine items; each is checked below by name. Markers (exact strings, icon names) come from the
+ * pre-T011 `TimelineScreen.js` itself (`git show <rev before T011>:src/screens/TimelineScreen.js`)
+ * -- the file this task's own header calls "a wholesale rewrite, not a patch" -- so each check
+ * is tied to what that removed code actually rendered, not a guess at its shape:
+ *   1. suggestion cards   -- `TimelineCandidateCard.js`'s own `accessibilityLabel="Suggested
+ *      memory"` card, with "Tell the story"/"Not really" buttons.
+ *   2. the audio bar      -- `AudioBar`'s own "No voice recording for this year yet" (no
+ *      `audioUrl`) or its "0:42" placeholder time (an `audioUrl` present).
+ *   3. the "story"        -- `storyText`'s own fallbacks, "No written reflection for this year
+ *      yet." and "The year <name> begins."
+ *   4. world-events line  -- the `worldChip`'s own `Ionicons name="earth"` + `world.headline`.
+ *   5. at-age block       -- `atAgeInline`'s own "⏳ At age <n>" title.
+ *   6. milestone list     -- `years[].milestones`, drawn with `MILESTONE_ICONS` glyphs and each
+ *      milestone's own title, a field `YearList.test.js`'s own fixture comment confirms the
+ *      backend still sends per year row even though `YearList.js` itself never reads it.
+ *   7. five-year strip    -- `TimelineAxis`'s own window of up to `WINDOW = 5` year nodes,
+ *      each a bare year number -- distinguished from `YearHeader`'s one, current-year number by
+ *      checking no *other* listed year's number appears on the year page.
+ *   8. plain photo grid   -- the old `mediaZone`'s own "Photos & Videos" header.
+ *   9. "Your Nth year"    -- the old header's own `headerTitle`.
+ *
+ * Two mounts: the first with the same fixtures the rest of this file already uses (nothing in
+ * them could render any of the above); the second deliberately adds the exact fields the old
+ * screen read for items 2-6 (`years[].milestones`, `world`, `atAge`, `audioUrl`) to the
+ * response, so the proof is that the new screen ignores data shaped for the removed UI, not
+ * merely that nothing here ever supplies it.
+ */
 describe('FR-028: none of the removed items ever render on this screen', () => {
-  it('carries no suggestion card, audio bar, world-events line, at-my-age block, milestone list, five-year strip, plain photo grid or "Your Nth year" header', async () => {
+  const suggestionCardMarkers = (tree) => {
+    const all = texts(tree);
+    return all.some((t) => /Suggested memory|Tell the story|Not really/i.test(t))
+      || tree.root.findAllByProps({ accessibilityLabel: 'Suggested memory' }).length > 0;
+  };
+
+  it('carries none of the nine removed items, with this file\'s own ordinary fixtures', async () => {
     getLifeline.mockResolvedValue(OVERVIEW);
     mockYearCalls();
 
@@ -284,12 +323,76 @@ describe('FR-028: none of the removed items ever render on this screen', () => {
     await flush();
 
     const all = texts(tree);
-    expect(all.some((t) => /^Your \d+(st|nd|rd|th) year/.test(t))).toBe(false);
-    expect(all.some((t) => /At age \d/.test(t) || /At my age|⏳/.test(t))).toBe(false);
+
+    // 1. suggestion cards
+    expect(suggestionCardMarkers(tree)).toBe(false);
+    // 2. the audio bar (both the no-recording and the has-recording form)
     expect(all.some((t) => /No voice recording|no recording/i.test(t))).toBe(false);
-    expect(all.some((t) => t.includes('Photos & Videos'))).toBe(false);
-    expect(tree.root.findAllByType('TimelineCandidateCard')).toHaveLength(0);
+    expect(all.some((t) => /^0:42$/.test(t))).toBe(false);
+    // 3. the "story" taken from the first memory
+    expect(all.some((t) => /No written reflection for this year yet/i.test(t))).toBe(false);
+    expect(all.some((t) => /^The year .+ begins\.?$/i.test(t))).toBe(false);
+    // 4. the world-events line
     expect(all.some((t) => /earth|world event/i.test(t))).toBe(false);
+    // 5. the at-age block
+    expect(all.some((t) => /At age \d/.test(t) || /At my age|⏳/.test(t))).toBe(false);
+    // 6. the separate milestone list (glyphs from the old MILESTONE_ICONS)
+    expect(all.some((t) => /🎉|🕊️|📚|🎓|💼|📦|👶|💍|🏠|✈️/.test(t))).toBe(false);
+    // 7. the five-year strip -- no year other than the one actually open (2019) appears as a
+    // bare number; 2018 (the sibling year in OVERVIEW) is the one to watch for.
+    expect(all.some((t) => /^2018$/.test(t))).toBe(false);
+    // 8. the plain photo grid
+    expect(all.some((t) => t.includes('Photos & Videos'))).toBe(false);
+    // 9. "Your Nth year" header
+    expect(all.some((t) => /^Your \d+(st|nd|rd|th) year/.test(t))).toBe(false);
+  });
+
+  it('carries none of the nine removed items even when the response still carries the old fields', async () => {
+    // The exact fields the pre-T011 screen read for items 2, 3's fallback is data-independent,
+    // 4, 5 and 6 -- proving the new screen does not merely lack a trigger for them, but ignores
+    // them outright when the backend still sends them.
+    const overviewWithLegacyFields = {
+      ...OVERVIEW,
+      years: [
+        {
+          ...OVERVIEW.years[0],
+          milestones: [
+            { type: 'married', date: '2019-06-01', title: 'Married Sam', precision: 'day' },
+          ],
+        },
+        OVERVIEW.years[1],
+      ],
+    };
+    const highlightsWithLegacyFields = {
+      ...HIGHLIGHTS_YEAR,
+      age: 34,
+      world: { headline: 'Something happened in the world', summary: 'A summary of it.' },
+      atAge: [{ personId: 'p2', isSelf: false, name: 'Dad', year: 1975, momentCount: 2 }],
+      audioUrl: 'https://example.test/recording.m4a',
+    };
+
+    getLifeline.mockResolvedValue(overviewWithLegacyFields);
+    mockYearCalls({ highlights: highlightsWithLegacyFields });
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+
+    const all = texts(tree);
+
+    expect(suggestionCardMarkers(tree)).toBe(false);
+    expect(all.some((t) => /No voice recording|no recording/i.test(t))).toBe(false);
+    expect(all.some((t) => /^0:42$/.test(t))).toBe(false);
+    expect(all.some((t) => /No written reflection for this year yet/i.test(t))).toBe(false);
+    expect(all.some((t) => /^The year .+ begins\.?$/i.test(t))).toBe(false);
+    expect(all.some((t) => /Something happened in the world/.test(t))).toBe(false);
+    expect(all.some((t) => /earth|world event/i.test(t))).toBe(false);
+    expect(all.some((t) => /At age \d/.test(t) || /At my age|⏳/.test(t))).toBe(false);
+    expect(all.some((t) => t.includes('Married Sam'))).toBe(false);
+    expect(all.some((t) => /🎉|🕊️|📚|🎓|💼|📦|👶|💍|🏠|✈️/.test(t))).toBe(false);
+    expect(all.some((t) => /^2018$/.test(t))).toBe(false);
+    expect(all.some((t) => t.includes('Photos & Videos'))).toBe(false);
+    expect(all.some((t) => /^Your \d+(st|nd|rd|th) year/.test(t))).toBe(false);
   });
 });
 

@@ -21,11 +21,17 @@ const SURFACES = [
   'components/places/MemoryCard.js',
   'screens/PlacesScreen.js',
   // 033 T011: TimelineScreen.js was rewritten as a pure container (data-model.md) that renders
-  // no photo tile of its own -- every one goes through YearList.js, YearMedia.js,
-  // HighlightList.js (MomentRow.js/TripRow.js) or ShowAllList.js instead, each already covered
+  // no photo tile of its own -- every one goes through these four instead, each already covered
   // by its own component test (mocking DerivativeImage the same way this sweep checks for).
-  // Left out of this loop rather than left failing it: there is no `<DerivativeImage` (or
-  // `<Image`) left in this file at all for the loop's assertions to find.
+  // T027: added to this sweep (they were left out when T011 landed, since this loop only
+  // existed for the surfaces 007 T060 already touched) -- these are the ones that actually
+  // render `<DerivativeImage`; `HighlightList.js` and `ShowAllList.js` only delegate to
+  // `MomentRow.js`/`TripRow.js` and never render a tile directly, so they stay out of this loop
+  // the same way `TimelineScreen.js` does, for the same reason.
+  'components/timeline/YearList.js',
+  'components/timeline/YearMedia.js',
+  'components/timeline/MomentRow.js',
+  'components/timeline/TripRow.js',
   'screens/JournalEntryDetail.js',
   'screens/JournalEntryDetail.web.js',
   'components/places/MemoryDetailModal.js',
@@ -118,8 +124,18 @@ describe('PlacesScreen carousel, TimelineScreen and MemoryCard', () => {
     expect(s).not.toMatch(/source=\{\{\s*uri:\s*place\.image/);
     expect(s).not.toMatch(/source=\{\{\s*uri:\s*photo\s*\}\}/);
   });
-  it('TimelineScreen draws m.photos[0] as a media item', () => {
-    expect(read('screens/TimelineScreen.js')).not.toMatch(/uri:\s*m\.photos\[0\]/);
+  // T027: replaces a stale assertion from 033 T011 -- `not.toMatch(/uri:\s*m\.photos\[0\]/)`,
+  // left over from when TimelineScreen.js drew `m.photos[0]` itself (pre-033). T011's own
+  // reviewer flagged it as vacuous once the screen was rewritten as a pure container: the
+  // pattern it searched for had already stopped existing in this file for a reason unrelated to
+  // the assertion (the whole feature it was written to catch a regression of was deleted, not
+  // fixed to use DerivativeImage), so the check proved nothing about this file specifically ever
+  // again. This asserts the actual, current claim instead -- the comment above SURFACES already
+  // makes it in words -- that the container really renders no photo tile of its own.
+  it('TimelineScreen renders no photo tile directly (every one goes through a child component)', () => {
+    const s = read('screens/TimelineScreen.js');
+    expect(s).not.toMatch(/<DerivativeImage/);
+    expect(s).not.toMatch(/<Image\b/);
   });
   it('MemoryCard draws media[0] as a media item', () => {
     const s = read('components/places/MemoryCard.js');

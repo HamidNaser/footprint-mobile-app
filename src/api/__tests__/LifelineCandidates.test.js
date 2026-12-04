@@ -1,6 +1,5 @@
 import { ApiClient } from '../ApiClient';
 import {
-  getTimelineCandidates,
   dismissCandidate,
   restoreCandidate,
   setTimelineMark,
@@ -17,39 +16,21 @@ jest.mock('../ApiClient', () => ({
 }));
 
 /**
- * The candidate calls, and the one asymmetry between them.
+ * Dismissing a candidate, and restoring it (the undo).
  *
- * Fetching may fail quietly -- a timeline missing its suggestions is a lesser harm than one
- * that will not load. Dismissing may not: a lost dismissal means showing the same memory
- * again to somebody who has already asked once to stop seeing it. Restoring (the undo) is
- * held to the same rule, for the same reason: a silently lost undo leaves a dismissed card
- * dismissed when the person on screen was told otherwise.
+ * `getTimelineCandidates` (the fetch) was removed here in T027, along with
+ * `TimelineCandidateCard.js` and the suggestion-card UI it fed -- FR-028 now names that flow
+ * as something the phone Timeline MUST NOT show at all, and nothing else ever called it (see
+ * the T027 report for the whole-repo search that proved that before deletion). Dismissing and
+ * restoring stay: `HighlightList.js`/`MomentRow.js`/`TripRow.js`/`ShowAllList.js` now call
+ * them for FR-014's "Not for me"/undo on trips and gathering-reason memories, unrelated to the
+ * removed suggestion cards. Neither may fail quietly, for the same reason the old suggestion
+ * flow held: a lost dismissal means showing the same memory again to somebody who has already
+ * asked once to stop seeing it, and a silently lost restore leaves a dismissed card dismissed
+ * when the person on screen was told otherwise.
  */
 describe('timeline candidates', () => {
   beforeEach(() => jest.clearAllMocks());
-
-  it('fetches the suggestions', async () => {
-    ApiClient.get.mockResolvedValue([{ candidateKey: 'gathering:stl:2022-06-14' }]);
-
-    const found = await getTimelineCandidates();
-
-    expect(found).toHaveLength(1);
-    expect(ApiClient.get.mock.calls[0][0]).toContain('/lifeline/candidates');
-  });
-
-  it('returns nothing rather than inventing a suggestion', async () => {
-    // Unlike the overview, this never falls back to mock data. Inventing one would mean
-    // asking somebody about an afternoon that never happened.
-    ApiClient.get.mockRejectedValue(new Error('offline'));
-
-    expect(await getTimelineCandidates()).toEqual([]);
-  });
-
-  it('survives a response that is not a list', async () => {
-    ApiClient.get.mockResolvedValue({ unexpected: true });
-
-    expect(await getTimelineCandidates()).toEqual([]);
-  });
 
   it('sends the key and the person when dismissing', async () => {
     ApiClient.post.mockResolvedValue(undefined);
