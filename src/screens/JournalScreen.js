@@ -110,10 +110,15 @@ import CaptureDraftStore, { DraftSlot } from '../services/CaptureDraftStore';
 import CaptureLocation from '../services/CaptureLocation';
 
 // API
-import { ReactionsApi, CommentsApi } from '../api';
+// `JournalApi.getEntry` is 033 T015's fallback read when a memory the Timeline asks the Journal
+// to open (`openMemory`, contracts/journal-open.md) has no local copy yet; `adaptEntry` is the
+// same shape `SocialService` already gives another person's memory (research R7), reused rather
+// than inventing a second server-entry mapping.
+import { ReactionsApi, CommentsApi, JournalApi } from '../api';
 // Sync (adopt reconciled server journal id once the first pull completes)
 import { SyncEngine, SyncEvent } from '../sync/SyncEngine';
 import { entriesNeedingStory } from '../utils/entryNarrative';
+import { adaptEntry } from '../services/SocialService';
 
 // Mock data (dev only)
 
@@ -488,7 +493,7 @@ const EmptyFeed = () => (
 /**
  * Main JournalScreen component
  */
-export default function JournalScreen({ navigation }) {
+export default function JournalScreen({ navigation, route }) {
   // Auth context for user info
   const { user: authUser, isAuthenticated } = useAuth();
   
@@ -505,6 +510,25 @@ export default function JournalScreen({ navigation }) {
   const [showComposeModal, setShowComposeModal] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState(null);
   const [showEntryDetail, setShowEntryDetail] = useState(false);
+
+  // ---------------------------------------------------------------------------------------
+  // Opening a memory the Timeline asked for (033 T015, FR-021, contracts/journal-open.md)
+  // ---------------------------------------------------------------------------------------
+
+  /**
+   * Non-null only while the open detail view came from `route.params.openMemory` rather than a
+   * tap on a card -- which is what tells `onBack` below to clear the parameter and leave for
+   * `returnTo` instead of just closing the detail view as it always has.
+   */
+  const [openMemoryReturnTo, setOpenMemoryReturnTo] = useState(null);
+
+  /**
+   * Whether the detail view on screen is the read-only server copy (no local row yet), per the
+   * contract: "no Edit, no Delete" until sync brings it. `JournalEntryDetail` already turns a
+   * missing `onEdit`/`onDelete` into a no-op (`onEdit?.(entry)`) -- reused as-is rather than
+   * teaching it a new prop.
+   */
+  const [openMemoryReadOnly, setOpenMemoryReadOnly] = useState(false);
   const [journalId, setJournalId] = useState(null);
   const [isInitializing, setIsInitializing] = useState(true);
   const [swipeGesturesEnabled, setSwipeGesturesEnabled] = useState(true);
@@ -627,6 +651,69 @@ export default function JournalScreen({ navigation }) {
       setIsInitializing(false);
     }
   };
+
+  /**
+   * Open the memory the Timeline (or anything else) asked for, per
+   * `contracts/journal-open.md`: `navigation.navigate('Journal', { openMemory: { entryId,
+   * returnTo, requestedAt } })`.
+   *
+   * The local copy wins when there is one -- editable exactly as any other memory on this
+   * screen. Otherwise the server's own copy (`JournalApi.getEntry`, adapted the same way
+   * `SocialService` shapes another person's memory, research R7) is shown to read, and neither
+   * can be had, the screen says so and stays on the list (sharing-fails-closed in spirit: no
+   * partial memory is ever shown as if it were whole).
+   *
+   * Keyed on `entryId` **and** `requestedAt`, not just the former: the contract requires a
+   * second request for the same memory to count again rather than being treated as a no-op
+   * because the id has not changed.
+   */
+  useEffect(() => {
+    const requested = route?.params?.openMemory;
+    if (!requested?.entryId) return;
+
+    let cancelled = false;
+
+    (async () => {
+      let entry = null;
+      let readOnly = false;
+
+      try {
+        entry = await DatabaseService.getEntryByServerId(requested.entryId);
+      } catch (error) {
+        console.warn('[JournalScreen] could not read the local copy of a requested memory', error);
+      }
+
+      if (!entry) {
+        try {
+          const serverEntry = await JournalApi.getEntry(requested.entryId);
+          if (serverEntry) {
+            entry = adaptEntry(serverEntry);
+            readOnly = true;
+          }
+        } catch (error) {
+          console.warn('[JournalScreen] could not read the server copy of a requested memory', error);
+        }
+      }
+
+      if (cancelled) return;
+
+      if (!entry) {
+        Alert.alert("Couldn't load this memory");
+        navigation.setParams?.({ openMemory: undefined });
+        return;
+      }
+
+      setOpenMemoryReadOnly(readOnly);
+      setOpenMemoryReturnTo(requested.returnTo || 'Timeline');
+      setSelectedEntry(entry);
+      setShowEntryDetail(true);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route?.params?.openMemory?.entryId, route?.params?.openMemory?.requestedAt]);
 
   // Use the journal hook with the journalId
   const {
@@ -1807,6 +1894,10 @@ export default function JournalScreen({ navigation }) {
    * Handle entry press
    */
   const handleEntryPress = useCallback((entry) => {
+    // A normal tap on a card is never an `openMemory` request, even if the last detail view
+    // open was -- otherwise this screen's own Back would wrongly leave for `returnTo` next.
+    setOpenMemoryReturnTo(null);
+    setOpenMemoryReadOnly(false);
     setSelectedEntry(entry);
     setShowEntryDetail(true);
   }, []);
@@ -2409,11 +2500,28 @@ export default function JournalScreen({ navigation }) {
         // Edit opens the capture screen on this very memory, and saving there updates it
         // rather than creating a second one (FR-018). It used to open an *empty* composer,
         // which saved a new memory and left the one being edited untouched.
-        onEdit={openEdit}
-        onDelete={handleDeleteEntry}
+        //
+        // The read-only server copy opened for `openMemory` (no local row yet) is given
+        // neither: `JournalEntryDetail`'s menu calls `onEdit?.(entry)` / `onDelete?.(entry)`,
+        // so leaving both undefined is "no Edit, no Delete" without this screen inventing a
+        // second way to say the same thing.
+        onEdit={openMemoryReadOnly ? undefined : openEdit}
+        onDelete={openMemoryReadOnly ? undefined : handleDeleteEntry}
         onBack={() => {
           setShowEntryDetail(false);
           setSelectedEntry(null);
+
+          // `openMemoryReturnTo` is only set while this detail view came from `openMemory`
+          // (contracts/journal-open.md): Back then clears the parameter -- so returning to the
+          // Journal later does not reopen the same memory -- and leaves for `returnTo`. A
+          // normal tap on a card never sets it, so Back there is exactly what it always was.
+          if (openMemoryReturnTo) {
+            const destination = openMemoryReturnTo;
+            setOpenMemoryReturnTo(null);
+            setOpenMemoryReadOnly(false);
+            navigation.setParams?.({ openMemory: undefined });
+            navigation.navigate(destination);
+          }
         }}
         onLocationPress={(location) => {
           console.log('Open map:', location);
