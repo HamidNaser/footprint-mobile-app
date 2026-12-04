@@ -1,9 +1,12 @@
 import { ApiClient } from '../ApiClient';
-import { getLifeline, getLifelineYear } from '../LifelineApi';
+import { getLifeline, getLifelineYear, getLifelineChain } from '../LifelineApi';
 
 jest.mock('../ApiClient', () => ({
-  ApiClient: { get: jest.fn(), post: jest.fn() },
+  ApiClient: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() },
 }));
+
+/** An ApiError-shaped rejection, the only thing these calls use to tell a 404 apart. */
+const apiError = (status, message = 'failed') => Object.assign(new Error(message), { status });
 
 /**
  * Whose family the Timeline shows.
@@ -19,6 +22,12 @@ jest.mock('../ApiClient', () => ({
  * The candidates call in the same file already had the right answer written next
  * to it: inventing a suggestion would mean asking somebody about an afternoon that
  * never happened. Inventing a father is the same mistake, further along.
+ *
+ * 033 (contracts/server-calls.md) sharpens the failure shape further: a 404 means
+ * "not there" and comes back as null, same as before. Anything else is a real
+ * failure and now throws instead of being swallowed into the same null — a
+ * caller cannot tell "offline" from "nothing recorded" otherwise, and sharing
+ * fails closed applies here just as much as it does to an audience (ROADMAP.md).
  */
 describe('the lifeline overview', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -32,10 +41,16 @@ describe('the lifeline overview', () => {
     expect(overview.years).toHaveLength(1);
   });
 
-  it('returns nothing rather than inventing a family when the request fails', async () => {
-    ApiClient.get.mockRejectedValue(new Error('offline'));
+  it('returns null when the overview is not found (404)', async () => {
+    ApiClient.get.mockRejectedValue(apiError(404, 'not found'));
 
     expect(await getLifeline()).toBeNull();
+  });
+
+  it('throws rather than hiding a real failure behind an empty timeline', async () => {
+    ApiClient.get.mockRejectedValue(apiError(500, 'offline'));
+
+    await expect(getLifeline()).rejects.toThrow('offline');
   });
 
   it('does not invent a family for somebody who has recorded nothing', async () => {
@@ -58,10 +73,16 @@ describe('the lifeline overview', () => {
     expect(ApiClient.get.mock.calls[0][0]).toContain('/lifeline/abc123');
   });
 
-  it('returns nothing rather than inventing a year', async () => {
-    ApiClient.get.mockRejectedValue(new Error('offline'));
+  it('returns null for a year that is not found (404)', async () => {
+    ApiClient.get.mockRejectedValue(apiError(404, 'not found'));
 
     expect(await getLifelineYear('abc123', 2024)).toBeNull();
+  });
+
+  it('throws rather than hiding a real failure behind an empty year', async () => {
+    ApiClient.get.mockRejectedValue(apiError(500, 'offline'));
+
+    await expect(getLifelineYear('abc123', 2024)).rejects.toThrow('offline');
   });
 
   it('returns the year it was given', async () => {
@@ -71,5 +92,82 @@ describe('the lifeline overview', () => {
 
     expect(detail.year).toBe(2024);
     expect(detail.moments).toHaveLength(1);
+  });
+
+  it('sends no view or path when neither is given, so the old screen is unaffected', async () => {
+    ApiClient.get.mockResolvedValue({ year: 2024, moments: [] });
+
+    await getLifelineYear('abc123', 2024);
+
+    const url = ApiClient.get.mock.calls[0][0];
+    expect(url).toContain('/lifeline/abc123/year/2024');
+    expect(url).not.toContain('view=');
+    expect(url).not.toContain('path=');
+  });
+
+  it('asks with the requested view and lineage path', async () => {
+    ApiClient.get.mockResolvedValue({ year: 2024, moments: [] });
+
+    await getLifelineYear('abc123', 2024, { view: 'all', path: ['father', 'mother'] });
+
+    const url = ApiClient.get.mock.calls[0][0];
+    expect(url).toContain('/lifeline/abc123/year/2024');
+    expect(url).toContain('view=all');
+    expect(url).toContain('path=father,mother');
+  });
+});
+
+/**
+ * The lineage above somebody along a chosen path (033 contracts/server-calls.md): who the
+ * lane's chips switch to, and the parent each step of `path` resolved to. Same read/throw
+ * shape as the overview and the year: a 404 is "no chain to switch through", anything else
+ * is a real failure and must not be mistaken for one.
+ */
+describe('the lifeline chain', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('fetches the chain for a specific person', async () => {
+    ApiClient.get.mockResolvedValue({ steps: [{ person: { personId: 'abc123' } }], path: [] });
+
+    const chain = await getLifelineChain('abc123');
+
+    expect(chain.steps).toHaveLength(1);
+    expect(ApiClient.get.mock.calls[0][0]).toContain('/lifeline/abc123/chain');
+  });
+
+  it('asks for "me" when given no person, same as the server treats an omitted id', async () => {
+    ApiClient.get.mockResolvedValue({ steps: [], path: [] });
+
+    await getLifelineChain();
+
+    expect(ApiClient.get.mock.calls[0][0]).toContain('/lifeline/me/chain');
+  });
+
+  it('sends the path as a comma-joined list, one step per generation', async () => {
+    ApiClient.get.mockResolvedValue({ steps: [], path: [] });
+
+    await getLifelineChain('abc123', ['father', 'mother']);
+
+    expect(ApiClient.get.mock.calls[0][0]).toContain('path=father,mother');
+  });
+
+  it('sends no path when none is given', async () => {
+    ApiClient.get.mockResolvedValue({ steps: [], path: [] });
+
+    await getLifelineChain('abc123');
+
+    expect(ApiClient.get.mock.calls[0][0]).not.toContain('path=');
+  });
+
+  it('returns null when the chain is not found (404)', async () => {
+    ApiClient.get.mockRejectedValue(apiError(404, 'not found'));
+
+    expect(await getLifelineChain('abc123')).toBeNull();
+  });
+
+  it('throws rather than hiding a real failure', async () => {
+    ApiClient.get.mockRejectedValue(apiError(500, 'offline'));
+
+    await expect(getLifelineChain('abc123')).rejects.toThrow('offline');
   });
 });

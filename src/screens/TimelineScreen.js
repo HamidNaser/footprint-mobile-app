@@ -224,6 +224,17 @@ export default function TimelineScreen({ navigation }) {
         setYear(nextYears.length ? nextYears[0].year : null);
         setWindowStart(0);
       })
+      .catch(() => {
+        // getLifeline now throws on any failure other than a 404 (033
+        // contracts/server-calls.md), where it used to resolve null for every
+        // failure. Treat a thrown failure the same way the null case already
+        // was: "could not load", not "nothing recorded".
+        if (!active) return;
+        setOverview(null);
+        setFailed(true);
+        setYear(null);
+        setWindowStart(0);
+      })
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
@@ -237,9 +248,16 @@ export default function TimelineScreen({ navigation }) {
       return;
     }
     let active = true;
-    getLifelineYear(person.personId, year).then((data) => {
-      if (active) setDetail(data);
-    });
+    getLifelineYear(person.personId, year)
+      .then((data) => {
+        if (active) setDetail(data);
+      })
+      .catch(() => {
+        // Same reasoning as the overview's catch above: a thrown failure reads
+        // as "could not load", by falling back to the same null detail a 404
+        // already produces, rather than crashing the screen.
+        if (active) setDetail(null);
+      });
     return () => {
       active = false;
     };
