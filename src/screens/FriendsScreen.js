@@ -90,7 +90,7 @@ const FriendListCard = memo(({ friend, isSelected, onPress, starFor }) => {
     >
       {/* Header with avatar and name */}
       <View style={styles.friendListCardHeader}>
-        <Image source={{ uri: friend.avatar }} style={styles.friendListAvatar} />
+        <Avatar src={friend.avatar} name={friend.name} size={48} style={styles.friendListAvatar} />
         <Text style={styles.friendListName} numberOfLines={1}>{friend.name}</Text>
         {/* The friend's star (028), its own touch target; the card's tap still opens the journal */}
         {starFor?.(friend.id, friend.name)}
@@ -201,10 +201,12 @@ const FriendCard = memo(({ friend, onPress, starFor }) => {
       onPress={() => onPress?.(friend)}
       activeOpacity={0.7}
     >
-      <Image source={{ uri: friend.avatar }} style={styles.friendCardAvatar} />
+      <Avatar src={friend.avatar} name={friend.name} size={36} style={styles.friendCardAvatar} />
       <View style={styles.friendCardInfo}>
         <Text style={styles.friendCardName} numberOfLines={1}>{friend.name}</Text>
-        <Text style={styles.friendCardLocation} numberOfLines={1}>{friend.location}</Text>
+        {friend.location ? (
+          <Text style={styles.friendCardLocation} numberOfLines={1}>{friend.location}</Text>
+        ) : null}
       </View>
       {/* The friend's star (028); never on an organisation header, which is a group */}
       {starFor?.(friend.id, friend.name)}
