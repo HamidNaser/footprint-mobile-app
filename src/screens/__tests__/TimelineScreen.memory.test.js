@@ -54,7 +54,11 @@ import { Text, TouchableOpacity, ScrollView } from 'react-native';
 import { getLifeline, getLifelineYear } from '../../api/LifelineApi';
 import { JournalApi } from '../../api/JournalApi';
 import TimelineScreen from '../TimelineScreen';
-import { TIMELINE_EXPAND_MEMORY_TEXT, TIMELINE_COLLAPSE_MEMORY_TEXT } from '../../components/timeline/timelineWording';
+import {
+  TIMELINE_EXPAND_MEMORY_TEXT,
+  TIMELINE_COLLAPSE_MEMORY_TEXT,
+  TIMELINE_OPEN_IN_JOURNAL_TEXT,
+} from '../../components/timeline/timelineWording';
 
 function texts(tree) {
   return tree.root.findAllByType(Text).map((node) => {
@@ -614,5 +618,111 @@ describe('FR-018/FR-019 in Show all: the same expand control, shrink and shared 
     const smallStyle = tree.root.findByProps({ testID: 'year-media-current' }).props.style;
     expect(smallStyle).not.toEqual(normalStyle);
     expect(JSON.stringify(smallStyle)).toContain('120');
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+// 033 T016: wiring "Open in Journal" (FR-021) and proving the Timeline keeps its place
+// (FR-022). `onOpenInJournal` is already threaded from `MemoryPanel` through `MomentRow.js`
+// (Task 14) into `HighlightList`/`ShowAllList` -- this task's own job is the handler at this
+// screen's own level (`TimelineScreen.js`), per `contracts/journal-open.md`:
+//
+//   navigation.navigate('Journal', { openMemory: { entryId, returnTo: 'Timeline', requestedAt } })
+//
+// FR-022 ("the chosen person and line, the year, highlights or Show all, the open memory and
+// the scroll positions MUST survive") is not this screen restoring anything on the way back --
+// `AppNavigator.js`'s `MainTabs` is a plain `createBottomTabNavigator()` with no
+// `unmountOnBlur` on any `Tab.Screen`, so the Timeline tab (and everything mounted under it,
+// the ScrollView included) is never torn down by a tab switch at all, by this repo's own
+// `withCaptureFab` doc comment ("an inline wrapper recreated on every render... would remount
+// the tab and lose its state"). The test below proves the *handler* holds up its own end of
+// that bargain: it is a pure navigation call that touches none of this screen's own state, so
+// there is nothing for a tab switch to lose in the first place.
+// -------------------------------------------------------------------------------------------
+
+describe('FR-021: "Open in Journal" navigates to the Journal tab, asking it to open this exact memory', () => {
+  it('calls navigation.navigate(\'Journal\', { openMemory: { entryId, returnTo: \'Timeline\', requestedAt } })', async () => {
+    // The owner's own memory ('viewer-1' is this suite's mocked `useAuth` id) -- "Open in
+    // Journal" (FR-021) only renders for the viewer's own memories.
+    JournalApi.getEntry.mockResolvedValue(rawEntry({ userId: 'viewer-1' }));
+    const navigate = jest.fn();
+    const tree = await mount({ navigation: { navigate } });
+    await openYear(tree);
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => {
+      control.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const openButton = tree.root.findByProps({ accessibilityLabel: TIMELINE_OPEN_IN_JOURNAL_TEXT });
+    const before = Date.now();
+    await act(async () => { openButton.props.onPress(); });
+    const after = Date.now();
+
+    expect(navigate).toHaveBeenCalledTimes(1);
+    const [screen, params] = navigate.mock.calls[0];
+    expect(screen).toBe('Journal');
+    expect(params.openMemory.entryId).toBe('m1');
+    expect(params.openMemory.returnTo).toBe('Timeline');
+    expect(params.openMemory.requestedAt).toBeGreaterThanOrEqual(before);
+    expect(params.openMemory.requestedAt).toBeLessThanOrEqual(after);
+  });
+
+  it('does the same from a row opened in Show all', async () => {
+    getLifelineYear.mockImplementation((personId, year, options = {}) =>
+      Promise.resolve(options?.view === 'all' ? ALL_YEAR : HIGHLIGHTS_YEAR_WITH_MORE));
+    JournalApi.getEntry.mockResolvedValue(rawEntry({ id: 'm2', userId: 'viewer-1' }));
+    const navigate = jest.fn();
+    const tree = await mount({ navigation: { navigate } });
+    await openShowAll(tree);
+
+    const control = expandControlFor(tree, "Eid at Aunt Huda's");
+    await act(async () => {
+      control.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const openButton = tree.root.findByProps({ accessibilityLabel: TIMELINE_OPEN_IN_JOURNAL_TEXT });
+    await act(async () => { openButton.props.onPress(); });
+
+    expect(navigate).toHaveBeenCalledWith('Journal', {
+      openMemory: expect.objectContaining({ entryId: 'm2', returnTo: 'Timeline' }),
+    });
+  });
+});
+
+describe('FR-022: tapping "Open in Journal" does not reset the Timeline\'s own state', () => {
+  it('leaves the open year, the open memory and the photo area exactly as they were', async () => {
+    JournalApi.getEntry.mockResolvedValue(rawEntry({ userId: 'viewer-1' }));
+    const navigate = jest.fn();
+    const tree = await mount({ navigation: { navigate } });
+    await openYear(tree);
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => {
+      control.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const galleryBefore = galleryIds(tree);
+    const captionCountBefore = tree.root.findAllByProps({ testID: 'year-caption' }).length;
+
+    const openButton = tree.root.findByProps({ accessibilityLabel: TIMELINE_OPEN_IN_JOURNAL_TEXT });
+    await act(async () => { openButton.props.onPress(); });
+
+    // Nothing about this screen's own state moved -- `onOpenInJournal` is a pure navigation
+    // call, so the year page, the open memory and the photo area are exactly as they were the
+    // instant before. Combined with the Timeline tab never being unmounted by a tab switch
+    // (see this block's own header), that is what makes FR-022's "survive going back and
+    // visiting other screens" hold: there was never anything to lose.
+    expect(galleryIds(tree)).toEqual(galleryBefore);
+    expect(tree.root.findAllByProps({ testID: 'year-caption' }).length).toBe(captionCountBefore);
+    const controlAfter = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    expect(controlAfter.props.accessibilityState).toEqual({ expanded: true });
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 });

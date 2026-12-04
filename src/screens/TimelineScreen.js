@@ -123,12 +123,36 @@
  * `scrollPieceIntoView` follows for an index `FlatList` has not laid out either.
  * </p>
  *
+ * <h3>033 T016: "Open in Journal" (FR-021) and keeping the Timeline's own place (FR-022)</h3>
+ * <p>
+ * `openInJournal(entryId)` is handed to `HighlightList` and `ShowAllList` alike as
+ * `onOpenInJournal` -- both already forward it into every `MomentRow`/`MemoryPanel` (Task 14),
+ * whose own "Open in Journal" button only ever renders for the viewer's own memories
+ * ({@code isOwnMemory}, gated inside `MemoryPanel` itself -- this screen does no gating of its
+ * own). It calls `navigation.navigate('Journal', { openMemory: { entryId, returnTo: 'Timeline',
+ * requestedAt: Date.now() } })`, exactly as `contracts/journal-open.md` specifies; `JournalScreen`
+ * (Task 15) is what opens the memory and, on its own Back, calls `navigation.navigate('Timeline')`
+ * to return here.
+ * </p>
+ * <p>
+ * <b>FR-022 needs no restore code here, because there is nothing to restore.</b>
+ * `AppNavigator.js`'s `MainTabs` is a plain `createBottomTabNavigator()`, and no `Tab.Screen` in
+ * it (Journal's or this one's) sets `unmountOnBlur` -- so switching to the Journal tab and back
+ * never unmounts this screen at all; it is only hidden and shown again, exactly the property
+ * `withCaptureFab`'s own comment above already leans on ("recreating the wrapper... would
+ * remount the tab and lose its state"). Every piece of state this file holds -- `personId`/
+ * `path`, `view`, `year`, `mode`, `focus`, `openEntryId`, and the still-unpopulated `mediaTab`/
+ * `mediaIndex`/`scroll` -- is therefore exactly where it was the instant before `navigate` was
+ * called, the opened year's `ScrollView` included (its native scroll offset is no more reset by
+ * this than by any other sibling re-render). `openInJournal` itself touches none of them, so a
+ * round trip to the Journal and back changes nothing this screen did not already hold.
+ * </p>
+ *
  * <p>
  * <b>Not built here, deliberately:</b> `PeopleRail` (Task 23, person switching -- `personId`/
  * `path` are real state with nowhere yet to be set from), the Photos|Map toggle and full-screen
- * tap (Task 22), "Open in Journal" navigation (Task 16 -- `onOpenInJournal` is left unwired below,
- * a no-op tap rather than a crash), star/Hide/"Not for me" (Tasks 17/18), the caption editor
- * (Task 20), "Jump to a year" (Task 24), hidden trips (Task 19), and scroll restore. Building any
+ * tap (Task 22), star/Hide/"Not for me" (Tasks 17/18), the caption editor
+ * (Task 20), "Jump to a year" (Task 24), and hidden trips (Task 19). Building any
  * of these now would be building ahead of a brief that says not to.
  * </p>
  */
@@ -183,7 +207,7 @@ function YearLoadError({ onRetry }) {
   );
 }
 
-export default function TimelineScreen() {
+export default function TimelineScreen({ navigation } = {}) {
   // --- data-model.md's own state table -----------------------------------------------------
   // person, path: whose life, and which generation line -- always the viewer's own self for now
   // (Task 23's PeopleRail is the first thing that will ever call `setPersonId`/`setPath`).
@@ -312,6 +336,17 @@ export default function TimelineScreen() {
     rowOffsetsRef.current[entryId] = y;
   }, []);
 
+  // 033 T016 (FR-021): "Open in Journal" -- `MemoryPanel`'s own button (gated there, to the
+  // viewer's own memories, via `isOwnMemory`; nothing here re-checks that). A pure navigation
+  // call per `contracts/journal-open.md` -- it reads and sets none of this screen's own state,
+  // which is what makes FR-022's "survive" hold with no restore code of its own (see this
+  // file's own header).
+  const openInJournal = useCallback((entryId) => {
+    navigation?.navigate('Journal', {
+      openMemory: { entryId, returnTo: 'Timeline', requestedAt: Date.now() },
+    });
+  }, [navigation]);
+
   // FR-019's "that memory's photos" -- looked up in whichever list is actually on screen
   // (highlights' own moments, or Show all's), never a second read invented for the panel.
   const openMoments = useMemo(() => {
@@ -401,6 +436,7 @@ export default function TimelineScreen() {
                 expandedEntryId={openEntryId}
                 currentUserId={authUser?.id}
                 onRowLayout={handleRowLayout}
+                onOpenInJournal={openInJournal}
               />
             </ScrollView>
           ) : (
@@ -424,6 +460,7 @@ export default function TimelineScreen() {
                   onToggleExpand={toggleMemory}
                   expandedEntryId={openEntryId}
                   currentUserId={authUser?.id}
+                  onOpenInJournal={openInJournal}
                 />
               )}
             </View>
