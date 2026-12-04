@@ -14,6 +14,13 @@
  * which reaches `JournalApi`/`JournalEntryCard.js`/`AudioPlayer` the moment this file is
  * imported at all. Mocked the same way `MemoryPanel.test.js` (T013) and `HighlightList.test.js`
  * (T014) already do it.
+ *
+ * 033 T014 fix round (code-review finding): the describe block below this file's own "read
+ * part" tests covers the two things the review found untested here -- `renderRow`'s own prop
+ * threading into `MomentRow` (`expandedEntryId`/`onToggleExpand`/`currentUserId`/
+ * `onOpenInJournal`), and the `scrollToIndex` effect's `rows.findIndex(...)` lookup -- the same
+ * `jest.spyOn(FlatList.prototype, 'scrollToIndex')` mocking pattern `JournalScreen.calendar.test.js`
+ * already established for exactly this (R8's own reason a `FlatList` was chosen here at all).
  */
 jest.mock('../../media/DerivativeImage', () => {
   const R = require('react');
@@ -34,8 +41,10 @@ jest.mock('../../media/AudioPlayer', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Text, TouchableOpacity } from 'react-native';
+import { Text, TouchableOpacity, FlatList } from 'react-native';
 import ShowAllList from '../ShowAllList';
+import MomentRow from '../MomentRow';
+import { JournalApi } from '../../../api/JournalApi';
 import {
   TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
   TIMELINE_HIDDEN_TRIPS_HEADING_TEXT,
@@ -69,6 +78,24 @@ function mount(props) {
   act(() => {
     tree = create(<ShowAllList {...props} />);
   });
+  return tree;
+}
+
+/** The same mount, but through an *async* `act` around the creation itself -- what
+ * `TimelineScreen.memory.test.js`'s own `mount` already does, and the shape this file's own
+ * `mount` above does not follow. 033 T014 fix round: a bare sync `act(() => { create(...) })`
+ * does not reliably flush the `scrollToIndex` effect's passive-effect commit before returning
+ * here, under this repo's React 18 test-renderer + real (non-mock) Scheduler -- a deferred
+ * effect from one test surfaced during a *later* test's own `mount()` instead (observed
+ * directly while writing these tests: calls bled across tests until this was fixed). Used only
+ * where a test mounts with the `scrollToIndex` effect live (a non-null `expandedEntryId`, or a
+ * tap that sets one) -- the read-part tests above never do, so they are untouched. */
+async function mountAsync(props) {
+  let tree;
+  await act(async () => {
+    tree = create(<ShowAllList {...props} />);
+  });
+  await flushEffects();
   return tree;
 }
 
@@ -194,5 +221,196 @@ describe('ShowAllList (FR-016, read part)', () => {
     expect(all).not.toContain(TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT);
     expect(all).not.toContain(TIMELINE_HIDE_FROM_HIGHLIGHTS_TEXT);
     expect(all).not.toContain(TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT);
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+// 033 T014 fix round (code-review finding): `renderRow`'s own forwarding of
+// `expandedEntryId`/`onToggleExpand`/`currentUserId`/`onOpenInJournal` into each row, and the
+// `scrollToIndex` effect's `rows.findIndex(...)` lookup, had no test anywhere -- this file's
+// own T014 change (17 lines) was mock-only. These exercise both mechanisms directly, at the
+// unit level; `TimelineScreen.memory.test.js` exercises the same two things end to end, through
+// Show all, with the shared `openEntryId` that makes "only one memory open at a time" hold
+// across both lists.
+// -------------------------------------------------------------------------------------------
+
+const flushEffects = () => act(async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+});
+
+/** This file's own `ShowAllList.js` warns (`console.warn`) whenever a real, unmocked
+ * `scrollToIndex` cannot find the row's own layout under jest -- expected noise for a test that
+ * does not itself spy on `scrollToIndex`, the same thing `JournalScreen.calendar.test.js`'s own
+ * `silenceWarnings` already exists for. Restored by `afterEach` below. */
+const silenceWarnings = () => jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+// A row rendered with `expanded: true` always mounts `MemoryPanel` (`MomentRow.js`, T014),
+// which fetches with `JournalApi.getEntry` the moment it mounts -- unmocked (this file's own
+// `jest.fn()` with no default resolved value), that fetch's `.then` throws synchronously inside
+// the passive-effect commit. Caught directly while writing these tests: the thrown error aborts
+// that whole commit's remaining passive effects, so `ShowAllList`'s *own* `scrollToIndex` effect
+// (a sibling of `MemoryPanel` in the same commit) never runs either, and resurfaces, confusingly,
+// during a *later* test's `act()` instead once that commit's work is eventually retried -- which
+// looked like the `scrollToIndex` calls themselves were "bleeding" across tests, but the actual
+// cause was this unmocked fetch. Every test below that renders a row expanded needs this mocked.
+describe('033 T014 fix round: the expand control is forwarded to ShowAllList\'s rows, and the opened one is scrolled into view (FR-018, FR-019)', () => {
+  beforeEach(() => {
+    JournalApi.getEntry.mockReset();
+    JournalApi.getEntry.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    JournalApi.getEntry.mockReset();
+    jest.restoreAllMocks();
+  });
+
+  describe('expand-control forwarding into each row', () => {
+    it('forwards expandedEntryId (as each row\'s own `expanded`), onToggleExpand, currentUserId and onOpenInJournal onto every row', async () => {
+      silenceWarnings(); // mounts expanded with no `scrollToIndex` spy of its own -- see above
+      const onToggleExpand = jest.fn();
+      const onOpenInJournal = jest.fn();
+      const tree = await mountAsync({
+        person: { name: 'Layla' },
+        year: 2019,
+        moments: [
+          moment({ entryId: 'm-jan', date: '2019-01-03' }),
+          moment({ entryId: 'm-jun', date: '2019-06-10' }),
+        ],
+        expandedEntryId: 'm-jun',
+        onToggleExpand,
+        currentUserId: 'user-1',
+        onOpenInJournal,
+      });
+
+      const rows = tree.root.findAllByType(MomentRow);
+      expect(rows).toHaveLength(2);
+      const [januaryRow, juneRow] = rows;
+
+      // Only the row whose own entryId matches `expandedEntryId` is told it is expanded --
+      // never the other, and never "every row with the control" or "none at all".
+      expect(januaryRow.props.expanded).toBe(false);
+      expect(juneRow.props.expanded).toBe(true);
+
+      // The same handler/ids reach every row, not a copy or a wrapper that would break
+      // reference equality a memoised row might rely on.
+      expect(januaryRow.props.onToggleExpand).toBe(onToggleExpand);
+      expect(juneRow.props.onToggleExpand).toBe(onToggleExpand);
+      expect(januaryRow.props.currentUserId).toBe('user-1');
+      expect(juneRow.props.currentUserId).toBe('user-1');
+      expect(januaryRow.props.onOpenInJournal).toBe(onOpenInJournal);
+      expect(juneRow.props.onOpenInJournal).toBe(onOpenInJournal);
+
+      // `reason={null}` exactly as before (this file's own header) -- the expand wiring is
+      // additive, not a change to what "Show all" means about why a memory is there.
+      expect(januaryRow.props.reason).toBeNull();
+    });
+
+    it('nothing is expanded when expandedEntryId is null (the default) -- no row claims it', () => {
+      const tree = mount({
+        person: { name: 'Layla' },
+        year: 2019,
+        moments: [moment({ entryId: 'm1' })],
+      });
+
+      const [row] = tree.root.findAllByType(MomentRow);
+      expect(row.props.expanded).toBe(false);
+    });
+
+    it('tapping a row\'s own expand control calls onToggleExpand with that memory\'s entryId', () => {
+      const onToggleExpand = jest.fn();
+      const tree = mount({
+        person: { name: 'Layla' },
+        year: 2019,
+        moments: [moment({ entryId: 'm1' })],
+        onToggleExpand,
+      });
+
+      const control = tree.root.findByProps({ testID: 'moment-row-expand' });
+      act(() => { control.props.onPress(); });
+
+      expect(onToggleExpand).toHaveBeenCalledWith('m1');
+    });
+
+    it('mounts MemoryPanel under exactly the row whose entryId is expanded, and no other row', async () => {
+      silenceWarnings(); // mounts expanded with no `scrollToIndex` spy of its own -- see above
+      const tree = await mountAsync({
+        person: { name: 'Layla' },
+        year: 2019,
+        moments: [
+          moment({ entryId: 'm-jan', date: '2019-01-03' }),
+          moment({ entryId: 'm-jun', date: '2019-06-10' }),
+        ],
+        expandedEntryId: 'm-jun',
+      });
+
+      const [januaryRow, juneRow] = tree.root.findAllByType(MomentRow);
+      expect(januaryRow.findAllByProps({ testID: 'memory-panel-memory' })).toHaveLength(0);
+      expect(juneRow.findAllByProps({ testID: 'memory-panel-memory' }).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe('the opened row is scrolled into view, by its own row index', () => {
+    it('scrolls to the expanded row\'s own index, counting the month headings above it as rows', async () => {
+      const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+      // rows: [heading-January, m-jan, heading-June, m-jun] -- m-jun is row index 3, never 1
+      // (which is what an implementation that forgot the heading rows, or counted memories
+      // rather than rows, would scroll to instead).
+      await mountAsync({
+        person: { name: 'Layla' },
+        year: 2019,
+        moments: [
+          moment({ entryId: 'm-jan', date: '2019-01-03' }),
+          moment({ entryId: 'm-jun', date: '2019-06-10' }),
+        ],
+        expandedEntryId: 'm-jun',
+      });
+
+      expect(scrollToIndex).toHaveBeenCalledTimes(1);
+      expect(scrollToIndex).toHaveBeenCalledWith({ index: 3, animated: true });
+      scrollToIndex.mockRestore();
+    });
+
+    it('scrolls to the first row\'s own index when that one is the one expanded, not the second', async () => {
+      const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+      // rows: [heading-January, m-jan, heading-June, m-jun] -- m-jan is row index 1.
+      await mountAsync({
+        person: { name: 'Layla' },
+        year: 2019,
+        moments: [
+          moment({ entryId: 'm-jan', date: '2019-01-03' }),
+          moment({ entryId: 'm-jun', date: '2019-06-10' }),
+        ],
+        expandedEntryId: 'm-jan',
+      });
+
+      expect(scrollToIndex).toHaveBeenCalledWith({ index: 1, animated: true });
+      scrollToIndex.mockRestore();
+    });
+
+    it('never scrolls when nothing is expanded', async () => {
+      const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+      await mountAsync({ person: { name: 'Layla' }, year: 2019, moments: [moment({ entryId: 'm1' })] });
+
+      expect(scrollToIndex).not.toHaveBeenCalled();
+      scrollToIndex.mockRestore();
+    });
+
+    it('does not call scrollToIndex when the expanded id matches no row (defensive -- never guesses)', async () => {
+      const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+      await mountAsync({
+        person: { name: 'Layla' },
+        year: 2019,
+        moments: [moment({ entryId: 'm1' })],
+        expandedEntryId: 'does-not-exist',
+      });
+
+      expect(scrollToIndex).not.toHaveBeenCalled();
+      scrollToIndex.mockRestore();
+    });
   });
 });

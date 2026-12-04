@@ -483,3 +483,136 @@ describe('FR-018: the opened row is scrolled into view', () => {
     scrollTo.mockRestore();
   });
 });
+
+// -------------------------------------------------------------------------------------------
+// 033 T014 fix round (code-review finding): every test above exercises FR-018/FR-019 only in
+// the highlights list -- none of them ever call `showAll()` (tap "and N more memories") to
+// switch to Show all at all, so Show all's own share of this task (the expand control
+// `ShowAllList.js` forwards into each row, and the shrink/caption rule that applies there too,
+// since `openEntryId` and `YearMedia` are both shared across the two lists) had never been
+// exercised end to end. These switch to Show all the same way `TimelineScreen.years.test.js`
+// already does (tapping "and N more memories" -> `highlight-list-show-all`), then expand a row
+// there, through the real `ShowAllList.js` + `MomentRow.js` + `TimelineScreen.js` wiring.
+// -------------------------------------------------------------------------------------------
+
+/** `HIGHLIGHTS_YEAR` above has `moreCount: 0`, deliberately, so this file's own FR-008 tests'
+ * `galleryIds` assertions stay exact -- `HighlightList.js` only renders "and N more memories"
+ * (the one route into Show all) once `moreCount` is above zero, so these tests need their own
+ * copy with it raised. */
+const HIGHLIGHTS_YEAR_WITH_MORE = { ...HIGHLIGHTS_YEAR, moreCount: 1 };
+
+/** Show all's own `view=all` read -- two memories, each with its own photo (never an empty
+ * `media: []`) so a memory opened from this list still has something for `YearMedia` to shrink
+ * around; an empty gallery would render `YearMedia`'s own empty state instead, with no
+ * `year-media-current` to assert against at all. */
+const ALL_YEAR = {
+  moments: [
+    {
+      entryId: 'm1',
+      date: '2019-01-03',
+      text: 'Grandma told me how she met Grandpa',
+      media: [{ id: 'mp1', url: 'https://cdn/mp1.jpg', kind: 'photo' }],
+    },
+    {
+      entryId: 'm2',
+      date: '2019-06-04',
+      text: "Eid at Aunt Huda's",
+      media: [{ id: 'ap2', url: 'https://cdn/ap2.jpg', kind: 'photo' }],
+    },
+  ],
+  hiddenTrips: [],
+};
+
+/** Switches to Show all the one way a person can -- tapping "and N more memories"
+ * (`highlight-list-show-all`), the same route `TimelineScreen.years.test.js`'s own
+ * `openShowAll` already uses. */
+async function openShowAll(tree, year = 2019) {
+  await openYear(tree, year);
+  const showAllBtn = tree.root.findByProps({ testID: 'highlight-list-show-all' });
+  await act(async () => { showAllBtn.props.onPress(); });
+  await flush();
+}
+
+describe('FR-018/FR-019 in Show all: the same expand control, shrink and shared single-open rule apply there too', () => {
+  beforeEach(() => {
+    getLifelineYear.mockImplementation((personId, year, options = {}) =>
+      Promise.resolve(options?.view === 'all' ? ALL_YEAR : HIGHLIGHTS_YEAR_WITH_MORE));
+    JournalApi.getEntry.mockImplementation((entryId) =>
+      Promise.resolve(rawEntry({ id: entryId, location: { lat: 1, lng: 1, name: entryId === 'm1' ? 'Zarqa' : 'Amman' } })));
+  });
+
+  it('expanding a row in Show all opens MemoryPanel under it, same as the highlights list', async () => {
+    const tree = await mount();
+    await openShowAll(tree);
+    expect(tree.root.findAllByProps({ testID: 'show-all-list' }).length).toBeGreaterThan(0);
+
+    const control = expandControlFor(tree, "Eid at Aunt Huda's");
+    await act(async () => {
+      control.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(JournalApi.getEntry).toHaveBeenCalledWith('m2');
+    expect(texts(tree).some((t) => t.includes('Amman'))).toBe(true);
+    const controlAfter = expandControlFor(tree, "Eid at Aunt Huda's");
+    expect(controlAfter.props.accessibilityState).toEqual({ expanded: true });
+  });
+
+  it('opening a second memory in Show all closes the first -- only one open at a time, the same shared openEntryId the highlights list uses', async () => {
+    const tree = await mount();
+    await openShowAll(tree);
+
+    const first = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => {
+      first.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(texts(tree).some((t) => t.includes('Zarqa'))).toBe(true);
+
+    const second = expandControlFor(tree, "Eid at Aunt Huda's");
+    await act(async () => {
+      second.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // The second memory's own panel is open, and the first's is gone -- only one at a time,
+    // across both lists, because both read the very same `openEntryId`.
+    expect(texts(tree).some((t) => t.includes('Amman'))).toBe(true);
+    expect(texts(tree).some((t) => t.includes('Zarqa'))).toBe(false);
+
+    const firstAfter = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    const secondAfter = expandControlFor(tree, "Eid at Aunt Huda's");
+    expect(firstAfter.props.accessibilityState).toEqual({ expanded: false });
+    expect(secondAfter.props.accessibilityState).toEqual({ expanded: true });
+  });
+
+  it('while open in Show all, the photo area still shrinks to that memory\'s own photo (FR-019)', async () => {
+    const tree = await mount();
+    await openShowAll(tree);
+
+    // The photo area, before anything is expanded, still shows the year's highlight photos --
+    // `YearMedia` always reads from the highlights detail, never Show all's own moments, which
+    // is this feature's own "the left page's own list always comes from the highlights detail".
+    expect(galleryIds(tree)).toEqual(['mp1', 'tp1']);
+    const normalStyle = tree.root.findByProps({ testID: 'year-media-current' }).props.style;
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => {
+      control.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Once open, the photo area shrinks to *this* memory's own photo -- Show all's own `m1`,
+    // not the highlight-order gallery above -- the same `focus.small` mechanism FR-019 wired
+    // for the highlights list, and the same `YearMedia` instance either way (Task 11's "one
+    // shared instance" container design).
+    expect(galleryIds(tree)).toEqual(['mp1']);
+    const smallStyle = tree.root.findByProps({ testID: 'year-media-current' }).props.style;
+    expect(smallStyle).not.toEqual(normalStyle);
+    expect(JSON.stringify(smallStyle)).toContain('120');
+  });
+});
