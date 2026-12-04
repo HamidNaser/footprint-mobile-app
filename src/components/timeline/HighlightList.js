@@ -50,6 +50,18 @@
  * rather than two different ideas of what a highlight looks like.
  * </p>
  *
+ * <p>
+ * <b>033 T014: `onToggleExpand`/`expandedEntryId`/`currentUserId`/`onOpenInJournal`/
+ * `onRowLayout` are the expand-to-read wiring (FR-018, FR-019), forwarded to a moment row only.</b>
+ * A trip or a declared life event is not a single memory and carries no expand control of its own
+ * (`MomentRow.js`'s own header draws the same boundary); only `highlight.kind === 'moment'` reads
+ * any of these five. `expanded` is computed here as `expandedEntryId === highlight.moment.entryId`
+ * rather than against this file's own {@link highlightKey}, because `TimelineScreen.js` tracks the
+ * one open memory by its `entryId` (FR-018's "only one memory open at a time" is a fact about
+ * entries, not about highlight rows), and a moment row's own key already equals its `entryId`
+ * either way.
+ * </p>
+ *
  * <h3>Judgment call: the "reason" field's shape</h3>
  * <p>
  * The task brief allows treating a highlight's `reason` as an opaque label; reading the web's
@@ -81,7 +93,19 @@ function highlightKey(highlight, index) {
   return highlight?.moment?.entryId || highlight?.reason?.dismissKey || `h-${index}`;
 }
 
-export default function HighlightList({ highlights, moreCount, year, onShowAll, onFocusMoment, focusedKey = null }) {
+export default function HighlightList({
+  highlights,
+  moreCount,
+  year,
+  onShowAll,
+  onFocusMoment,
+  focusedKey = null,
+  onToggleExpand,
+  expandedEntryId = null,
+  currentUserId,
+  onOpenInJournal,
+  onRowLayout,
+}) {
   const list = highlights || [];
   const moreText = timelineMoreMemoriesText(moreCount, year);
 
@@ -105,6 +129,11 @@ export default function HighlightList({ highlights, moreCount, year, onShowAll, 
                   reason={highlight.reason}
                   focused={focusedKey === key}
                   onPress={onFocusMoment ? () => onFocusMoment(key, highlight.moment ? [highlight.moment] : []) : undefined}
+                  expanded={!!highlight.moment?.entryId && expandedEntryId === highlight.moment.entryId}
+                  onToggleExpand={onToggleExpand}
+                  currentUserId={currentUserId}
+                  onOpenInJournal={onOpenInJournal}
+                  onRowLayout={onRowLayout}
                 />
               );
             }

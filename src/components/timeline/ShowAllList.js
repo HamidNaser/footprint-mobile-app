@@ -32,6 +32,24 @@
  * free to add `ref`/`scrollToIndex` later without first having to undo a `SectionList`.
  * </p>
  *
+ * <h3>033 T014: the expand control, and scrolling the opened row into view (FR-018, FR-019)</h3>
+ * <p>
+ * `MomentRow` now always carries its own expand control (see that file's own header), so this
+ * list's rows get it for free, with `reason={null}` exactly as before. `expandedEntryId`/
+ * `onToggleExpand`/`currentUserId`/`onOpenInJournal` are forwarded straight through.
+ * </p>
+ * <p>
+ * <b>Scrolling the expanded row into view is this file's own job, not the screen's</b> -- unlike
+ * the highlights list (a plain `ScrollView` the screen owns and scrolls by a measured offset),
+ * this list is already the `FlatList` this file's own header names as chosen partly for exactly
+ * this: `scrollToIndex`, the only scroll-by-row-identity method a `FlatList` has, which a
+ * `SectionList` has none of. An effect watches `expandedEntryId` and scrolls to the row whose
+ * `moment.entryId` matches it, the moment it changes to a non-null value; `onScrollToIndexFailed`
+ * is the same safety net `JournalScreen.js`'s own list carries for the same reason (no
+ * `getItemLayout` here either, and `VirtualizedList` throws an invariant for an index it never
+ * laid out rather than silently skipping the scroll).
+ * </p>
+ *
  * <h3>Judgment call: rows reuse `MomentRow` unmodified, with `reason={null}`</h3>
  * <p>
  * Reading the web's own `ShowAllList.jsx` (`029` T018/T040, read with `git show
@@ -49,7 +67,7 @@
  * </p>
  */
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import MomentRow from './MomentRow';
 import { groupByMonthWithSometime } from './timelineModel';
@@ -76,7 +94,7 @@ function rowsFromGroups(groups) {
   return rows;
 }
 
-function renderRow({ item }) {
+function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal }) {
   if (item.type === 'heading') {
     return (
       <Text style={styles.monthHeading} testID={item.rowKey}>
@@ -84,7 +102,16 @@ function renderRow({ item }) {
       </Text>
     );
   }
-  return <MomentRow moment={item.moment} reason={null} />;
+  return (
+    <MomentRow
+      moment={item.moment}
+      reason={null}
+      expanded={!!item.moment?.entryId && expandedEntryId === item.moment.entryId}
+      onToggleExpand={onToggleExpand}
+      currentUserId={currentUserId}
+      onOpenInJournal={onOpenInJournal}
+    />
+  );
 }
 
 /**
@@ -99,11 +126,46 @@ function renderRow({ item }) {
  *   `groupByMonthWithSometime`/`MomentRow` already expect (`date`, `datePrecision`, `entryId`,
  *   ...). Absent is tolerated the same way an empty array is.
  * @param {() => void} [props.onBack] "Back to highlights".
+ * @param {string|null} [props.expandedEntryId] the one memory currently open (FR-018), by its
+ *   `entryId` -- `TimelineScreen.js`'s own `openEntryId`, shared across this list and the
+ *   highlights one so only one memory is ever open at a time regardless of which is on screen.
+ * @param {(entryId: string) => void} [props.onToggleExpand] forwarded to every row's own expand
+ *   control.
+ * @param {string|null} [props.currentUserId] forwarded to `MemoryPanel` (FR-021).
+ * @param {(entryId: string) => void} [props.onOpenInJournal] forwarded to `MemoryPanel`; left
+ *   unwired by `TimelineScreen.js` until T016.
  */
-export default function ShowAllList({ person, year, moments, onBack }) {
+export default function ShowAllList({
+  person,
+  year,
+  moments,
+  onBack,
+  expandedEntryId = null,
+  onToggleExpand,
+  currentUserId,
+  onOpenInJournal,
+}) {
   const list = moments || [];
   const rows = useMemo(() => rowsFromGroups(groupByMonthWithSometime(list, year)), [list, year]);
   const heading = timelineAllMemoriesHeadingText(person?.name, list.length);
+
+  const listRef = useRef(null);
+
+  // 033 T014 (FR-018): the opened row is scrolled into view -- see this file's own header for
+  // why `scrollToIndex` on this already-chosen `FlatList` is the mechanism, rather than anything
+  // invented here. Only runs when a memory actually opens (`expandedEntryId` non-null); closing
+  // leaves the list exactly where it is.
+  useEffect(() => {
+    if (!expandedEntryId) return;
+    const index = rows.findIndex((row) => row.type === 'moment' && row.moment?.entryId === expandedEntryId);
+    if (index >= 0) {
+      listRef.current?.scrollToIndex({ index, animated: true });
+    }
+  }, [expandedEntryId, rows]);
+
+  const handleScrollToIndexFailed = useCallback((info) => {
+    console.warn('[ShowAllList] could not scroll an expanded memory into view', info);
+  }, []);
 
   return (
     <View style={styles.container} testID="show-all-list">
@@ -125,9 +187,11 @@ export default function ShowAllList({ person, year, moments, onBack }) {
       )}
 
       <FlatList
+        ref={listRef}
         data={rows}
         keyExtractor={(row) => row.rowKey}
-        renderItem={renderRow}
+        renderItem={(info) => renderRow(info, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal })}
+        onScrollToIndexFailed={handleScrollToIndexFailed}
         contentContainerStyle={styles.rows}
         showsVerticalScrollIndicator={false}
         testID="show-all-rows"

@@ -43,6 +43,20 @@
  * additive, not a breaking change.
  * </p>
  *
+ * <h3>033 T014: `focus.small` -- shrinking the photo area while a memory is open (FR-019)</h3>
+ * <p>
+ * `focus`'s own shape widens again, additively: `small`, given true alongside `moments`, halves
+ * the current photo/video's own height (and its width follows, since a photo tile's own ratio is
+ * fixed) rather than the normal FR-007 size. <b>Judgment call:</b> neither FR-019 nor the
+ * prototype gives a pixel spec for "shrink", only the word itself -- half of
+ * {@link CURRENT_HEIGHT} ({@link CURRENT_HEIGHT_SMALL}) is a reasonable middle ground: small
+ * enough that the expanded memory panel below clearly has room of its own, not so small the
+ * current photo stops being recognisable. The strip and the position line are left at their
+ * normal size -- neither is named by FR-019, and shrinking everything risks the strip's own
+ * items becoming too small to tap. `TimelineScreen.js` is the only caller that ever sets `small`
+ * (while `openEntryId` is set); the T012 row-tap `focus` never does.
+ * </p>
+ *
  * <h3>Other judgment calls</h3>
  * <ul>
  *   <li><b>Tapping a strip item sets the current item.</b> Not named in FR-007/FR-008, and not
@@ -71,6 +85,8 @@ import { TIMELINE_MEDIA_EMPTY_TEXT } from './timelineWording';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const CURRENT_HEIGHT = 240;
+/** Half of {@link CURRENT_HEIGHT} -- see this file's own header, "033 T014: `focus.small`". */
+const CURRENT_HEIGHT_SMALL = 120;
 const CURRENT_WIDTH = SCREEN_WIDTH - 32;
 const STRIP_ITEM_SIZE = 56;
 
@@ -96,10 +112,11 @@ function galleryKey(gallery) {
  * @param {(moment: object) => object|null} [props.authorOf] forwarded to
  *   `galleryItemsFromMoments`; only needed where several people's memories are mixed into one
  *   gallery.
- * @param {{moments: Array<object>, label?: string, onClear?: () => void}} [props.focus]
+ * @param {{moments: Array<object>, label?: string, onClear?: () => void, small?: boolean}} [props.focus]
  *   overrides the default highlight-sourced gallery with one built from `focus.moments` instead
  *   (T012's row-tap wiring); `label` and `onClear`, given together, also render the "All of
- *   &lt;year&gt;" control above the gallery. See this file's own header for the full shape.
+ *   &lt;year&gt;" control above the gallery. `small` (T014, FR-019) shrinks the current photo/
+ *   video area while a memory is open. See this file's own header for the full shape.
  * @param {object} [props.style] merged onto the component's own root `View`.
  */
 export default function YearMedia({ highlights, authorOf, focus, style }) {
@@ -147,14 +164,26 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
   const currentIndex = Math.min(index, gallery.length - 1);
   const current = gallery[currentIndex];
 
+  // 033 T014 (FR-019): `focus.small` shrinks the current photo/video area while a memory is
+  // open -- see this file's own header for why half height, and why nothing else shrinks.
+  const isSmall = !!(focus && focus.small);
+  const currentHeight = isSmall ? CURRENT_HEIGHT_SMALL : CURRENT_HEIGHT;
+
   return (
     <View style={[styles.container, style]} testID="year-media">
       {allOfYearControl}
-      <View style={styles.currentWrap} testID="year-media-current">
+      <View
+        style={[styles.currentWrap, isSmall && styles.currentWrapSmall]}
+        testID="year-media-current"
+      >
         {current.kind === 'video' ? (
-          <VideoThumbnail media={current} width={CURRENT_WIDTH} height={CURRENT_HEIGHT} />
+          <VideoThumbnail media={current} width={CURRENT_WIDTH} height={currentHeight} />
         ) : (
-          <DerivativeImage media={current} variant="display" style={styles.currentImage} />
+          <DerivativeImage
+            media={current}
+            variant="display"
+            style={[styles.currentImage, isSmall && styles.currentImageSmall]}
+          />
         )}
       </View>
 
@@ -217,6 +246,12 @@ const styles = StyleSheet.create({
   currentImage: {
     width: CURRENT_WIDTH,
     height: CURRENT_HEIGHT,
+  },
+  currentWrapSmall: {
+    height: CURRENT_HEIGHT_SMALL,
+  },
+  currentImageSmall: {
+    height: CURRENT_HEIGHT_SMALL,
   },
   position: {
     color: '#8AA0BC',

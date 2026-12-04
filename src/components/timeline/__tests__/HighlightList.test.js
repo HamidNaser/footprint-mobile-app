@@ -9,12 +9,29 @@
  * `DerivativeImage` is mocked the same way `YearList.test.js` already does it in this repo: a
  * bare host element that keeps the props it was given, so a test can tell "a thumbnail was
  * drawn" apart from "none was" without dragging in the real media-derivative poller.
+ *
+ * 033 T014: `MomentRow.js` now always mounts `MemoryPanel` under its own row once expanded,
+ * which reaches `JournalApi` (-> `ApiClient.js` -> `@react-native-async-storage`, which cannot
+ * load under jest) and `JournalEntryCard.js`'s `isOwnMemory` the moment this file is imported at
+ * all. Mocked the same way `MemoryPanel.test.js` (T013) already does it.
  */
 // `timelineModel.js` pulls in `timelineWording.js` only -- no API/async-storage chain here, so
 // (unlike `YearList.test.js`) there is nothing else that needs mocking before these imports.
 jest.mock('../../media/DerivativeImage', () => {
   const R = require('react');
   return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };
+});
+jest.mock('../../../api/JournalApi', () => ({
+  JournalApi: { getEntry: jest.fn() },
+}));
+jest.mock('../../journal/JournalEntryCard', () => ({
+  __esModule: true,
+  isOwnMemory: (entry, currentUserId) =>
+    !!currentUserId && (entry?.userId === currentUserId || entry?.authorId === currentUserId),
+}));
+jest.mock('../../media/AudioPlayer', () => {
+  const R = require('react');
+  return { __esModule: true, AudioPlayer: (props) => R.createElement('AudioPlayer', props) };
 });
 
 import React from 'react';

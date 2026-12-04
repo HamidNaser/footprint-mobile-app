@@ -16,12 +16,37 @@
  * `LifelineApi` is mocked so this file controls what Timeline shows; `DerivativeImage` and
  * `VideoThumbnail` are stood in for the same way `YearList.test.js`/`YearMedia.test.js`/
  * `HighlightList.test.js` already do it in this repo.
+ *
+ * 033 T014: `MomentRow.js` now always mounts `MemoryPanel` under its own row once expanded,
+ * which reaches `JournalApi` (-> `ApiClient.js` -> `@react-native-async-storage`, which cannot
+ * load under jest) and `JournalEntryCard.js`'s `isOwnMemory` the moment this screen is imported
+ * at all -- regardless of whether any row in this file's own fixtures is ever expanded. Mocked
+ * the same way `MemoryPanel.test.js` (T013) already does it, so this file's own tests, which
+ * never touch expand/collapse, are otherwise unaffected. `useAuth` is mocked for the same reason
+ * `JournalScreen.calendar.test.js` already mocks it: `TimelineScreen.js` now reads
+ * `authUser?.id` for `MemoryPanel`'s FR-021 "Open in Journal".
  */
 
+jest.mock('../../context/AuthContext', () => ({
+  __esModule: true,
+  useAuth: () => ({ user: { id: 'viewer-1', name: 'Viewer' }, isAuthenticated: true }),
+}));
 jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),
   getLifelineYear: jest.fn(),
 }));
+jest.mock('../../api/JournalApi', () => ({
+  JournalApi: { getEntry: jest.fn() },
+}));
+jest.mock('../../components/journal/JournalEntryCard', () => ({
+  __esModule: true,
+  isOwnMemory: (entry, currentUserId) =>
+    !!currentUserId && (entry?.userId === currentUserId || entry?.authorId === currentUserId),
+}));
+jest.mock('../../components/media/AudioPlayer', () => {
+  const R = require('react');
+  return { __esModule: true, AudioPlayer: (props) => R.createElement('AudioPlayer', props) };
+});
 jest.mock('../../components/media/DerivativeImage', () => {
   const R = require('react');
   return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };

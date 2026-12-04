@@ -83,19 +83,61 @@
  * area above it changes.
  * </p>
  *
+ * <h3>033 T014: `openEntryId` (FR-018, FR-019) -- expanding a memory row to read it</h3>
+ * <p>
+ * `toggleMemory(entryId)` is handed to `HighlightList` and `ShowAllList` alike as
+ * `onToggleExpand` -- both lists forward it to every moment row's own expand control (never a
+ * trip or declared-life-event row; see `MomentRow.js`'s own header), unconditionally, since
+ * FR-018's expand control is a MUST for any viewer, not an opt-in affordance the way the row-tap
+ * `focus` above is. Tapping it toggles `openEntryId` between that row's own `entryId` and `null`
+ * -- the single piece of state both lists read back as `expandedEntryId`, which is how "only one
+ * memory MUST be open at a time" holds across the highlights list and Show all alike even though
+ * only one of the two is ever on screen at once: opening a second row's control closes whichever
+ * was open, anywhere, because there is only ever one `openEntryId`.
+ * </p>
+ * <p>
+ * <b>No second piece of state for which moment's photos to hold (FR-019).</b> `openMoments`
+ * below is computed, not stored: it looks `openEntryId` up in whichever list is actually on
+ * screen (`momentsFromHighlights(highlights)` in highlights mode, `allYear.yearData.moments` in
+ * Show all) -- the same moments already fetched for that list, never a second read invented for
+ * the panel. `YearMedia` is handed `{ moments: openMoments, small: true }` in place of the usual
+ * `focus`-or-default gallery while a memory is open (`photoFocus` below), and `YearCaption` is
+ * skipped entirely -- both FR-019's "the photo area MUST shrink... and the caption MUST be
+ * hidden". Closing (`openEntryId` back to `null`) needs no code of its own to "restore" either:
+ * `photoFocus` and the caption check both fall back to exactly what they computed before a
+ * memory was ever opened.
+ * </p>
+ * <p>
+ * <b>Scrolling the opened row into view</b> is two different mechanisms for two different lists,
+ * because they are built two different ways (see each file's own header): `ShowAllList.js`
+ * already chose a `FlatList` partly in anticipation of this, so it owns its own `scrollToIndex`
+ * effect entirely. The highlights list is a plain `View` per row inside this screen's own
+ * `ScrollView` (`year-highlights-scroll`) -- no `scrollToIndex` exists for that, so `onRowLayout`
+ * records each row's own last-measured `y` (`rowOffsetsRef`, relative to `HighlightList`'s own
+ * `rows` container -- it never nests inside anything else before reaching the `ScrollView`'s own
+ * content, so this is the actual offset short one small, constant amount: the "Highlights"
+ * heading row above it, left uncorrected as a deliberate, named approximation -- see
+ * `toggleMemory` below), and `toggleMemory` calls `scrollTo` with it the moment a row opens.
+ * <b>Judgment call:</b> a row never yet measured (laid out) is left where it is rather than
+ * guessed at, the same "do nothing rather than guess" rule `JournalScreen.js`'s own
+ * `scrollPieceIntoView` follows for an index `FlatList` has not laid out either.
+ * </p>
+ *
  * <p>
  * <b>Not built here, deliberately:</b> `PeopleRail` (Task 23, person switching -- `personId`/
  * `path` are real state with nowhere yet to be set from), the Photos|Map toggle and full-screen
- * tap (Task 22), expand-to-read (Tasks 13/14), star/Hide/"Not for me" (Tasks 17/18), the caption
- * editor (Task 20), "Jump to a year" (Task 24), hidden trips (Task 19), and scroll restore.
- * Building any of these now would be building ahead of a brief that says not to.
+ * tap (Task 22), "Open in Journal" navigation (Task 16 -- `onOpenInJournal` is left unwired below,
+ * a no-op tap rather than a crash), star/Hide/"Not for me" (Tasks 17/18), the caption editor
+ * (Task 20), "Jump to a year" (Task 24), hidden trips (Task 19), and scroll restore. Building any
+ * of these now would be building ahead of a brief that says not to.
  * </p>
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAuth } from '../context/AuthContext';
 import { useTimelineOverview, useTimelineYear, TimelineLoadStatus } from '../components/timeline/useTimelineData';
 import YearList from '../components/timeline/YearList';
 import YearHeader from '../components/timeline/YearHeader';
@@ -103,6 +145,7 @@ import YearCaption from '../components/timeline/YearCaption';
 import YearMedia from '../components/timeline/YearMedia';
 import HighlightList from '../components/timeline/HighlightList';
 import ShowAllList from '../components/timeline/ShowAllList';
+import { momentsFromHighlights } from '../components/timeline/timelineModel';
 import {
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
   TIMELINE_HIGHLIGHTS_HEADING_TEXT,
@@ -115,6 +158,11 @@ const PRIMARY = '#4361ee';
 const BG = '#0a1424';
 const TEXT = '#E8EEF7';
 const MUTED = '#8AA0BC';
+
+/** How far above the opened row's own measured top `toggleMemory` scrolls it to -- enough that
+ * the row is not pinned to the very edge of the screen. See this file's own header,
+ * "033 T014: `openEntryId`", for the approximation this offset is already part of. */
+const ROW_SCROLL_TOP_PADDING = 16;
 
 /** The year page's own "couldn't load this year" + "Try again" (FR-021/FR-026 on the web;
  * prototype state `year-error`) -- shared between the highlights read and the `all` read, since
@@ -151,14 +199,25 @@ export default function TimelineScreen() {
   const [mode, setMode] = useState('highlights');
 
   // focus, openEntryId, mediaTab, mediaIndex, scroll: real state, carried through every reset
-  // cascade below exactly as data-model.md's table lists, but not yet populated by any
-  // interaction -- Tasks 12, 13/14, 22 and the scroll-restore work are what will set these away
-  // from their initial values.
+  // cascade below exactly as data-model.md's table lists. `openEntryId` is wired now (033 T014,
+  // FR-018/FR-019 -- see this file's own header); `mediaTab`/`mediaIndex`/`scroll` are still not
+  // yet populated by any interaction -- Task 22 and the scroll-restore work are what will set
+  // those away from their initial values.
   const [focus, setFocus] = useState(null);
-  const [openEntryId, setOpenEntryId] = useState(null); // eslint-disable-line no-unused-vars
+  const [openEntryId, setOpenEntryId] = useState(null);
   const [mediaTab, setMediaTab] = useState('photos'); // eslint-disable-line no-unused-vars
   const [mediaIndex, setMediaIndex] = useState(0); // eslint-disable-line no-unused-vars
   const [scroll, setScroll] = useState({ years: 0, year: 0 }); // eslint-disable-line no-unused-vars
+
+  // The viewer's own id, for `MemoryPanel`'s FR-021 "Open in Journal" (own memories only) --
+  // the same `authUser?.id` every other screen already reads from this context.
+  const { user: authUser } = useAuth();
+
+  // 033 T014: where the highlights list's own rows live, so the opened one can be scrolled into
+  // view (see this file's own header). `rowOffsetsRef` is a plain mutable map, not state --
+  // a row reporting its own layout must never itself trigger a re-render.
+  const highlightsScrollRef = useRef(null);
+  const rowOffsetsRef = useRef({});
 
   const { status: overviewStatus, overview, error: overviewError, reload: reloadOverview } =
     useTimelineOverview(personId);
@@ -229,6 +288,41 @@ export default function TimelineScreen() {
     setFocus(null);
   }, []);
 
+  // 033 T014 (FR-018/FR-019): the one memory currently open, by `entryId`. Toggling closes
+  // whichever was open -- there is only ever one `openEntryId`, so opening a second row's
+  // control always closes the first, regardless of which list it was in -- and opens the
+  // tapped one instead. In highlights mode only, it also scrolls that row into view from its
+  // own last-measured position (`rowOffsetsRef`, reported by `handleRowLayout` below); Show
+  // all scrolls itself (`ShowAllList.js`'s own `scrollToIndex` effect). See this file's own
+  // header for both mechanisms, and the approximation the highlights one carries.
+  const toggleMemory = useCallback((entryId) => {
+    const next = openEntryId === entryId ? null : entryId;
+    setOpenEntryId(next);
+    if (next && mode === 'highlights') {
+      const y = rowOffsetsRef.current[next];
+      if (typeof y === 'number') {
+        highlightsScrollRef.current?.scrollTo({ y: Math.max(y - ROW_SCROLL_TOP_PADDING, 0), animated: true });
+      }
+    }
+  }, [openEntryId, mode]);
+
+  // Each highlights row reports its own last-measured `y` here as it lays out -- a plain
+  // mutable ref, never state, so a row merely laying out never itself triggers a re-render.
+  const handleRowLayout = useCallback((entryId, y) => {
+    rowOffsetsRef.current[entryId] = y;
+  }, []);
+
+  // FR-019's "that memory's photos" -- looked up in whichever list is actually on screen
+  // (highlights' own moments, or Show all's), never a second read invented for the panel.
+  const openMoments = useMemo(() => {
+    if (!openEntryId) return [];
+    const source = mode === 'all'
+      ? (allYear.yearData?.moments || [])
+      : momentsFromHighlights(highlightsYear.yearData?.highlights);
+    const found = source.find((m) => m?.entryId === openEntryId);
+    return found ? [found] : [];
+  }, [openEntryId, mode, allYear.yearData, highlightsYear.yearData]);
+
   if (view === 'years') {
     return (
       <SafeAreaView style={styles.root} edges={['top']}>
@@ -276,15 +370,22 @@ export default function TimelineScreen() {
 
       {highlightsYear.status === TimelineLoadStatus.READY && (
         <View style={styles.flexFill}>
-          {mode === 'highlights' && <YearCaption caption={caption} />}
+          {/* FR-019: the caption is hidden while a memory is open, same as the shrunk photo
+              area below -- both fall back to their normal form the moment `openEntryId`
+              clears, with no "restore" code of their own (see this file's own header). */}
+          {mode === 'highlights' && !openEntryId && <YearCaption caption={caption} />}
 
           <YearMedia
             highlights={highlights}
-            focus={focus ? { moments: focus.moments, label: timelineAllOfYearText(year), onClear: clearFocus } : null}
+            focus={
+              openEntryId
+                ? { moments: openMoments, small: true }
+                : (focus ? { moments: focus.moments, label: timelineAllOfYearText(year), onClear: clearFocus } : null)
+            }
           />
 
           {mode === 'highlights' ? (
-            <ScrollView style={styles.scroll} testID="year-highlights-scroll">
+            <ScrollView ref={highlightsScrollRef} style={styles.scroll} testID="year-highlights-scroll">
               <View style={styles.sectionHeadingRow}>
                 <Text style={styles.sectionHeading}>{TIMELINE_HIGHLIGHTS_HEADING_TEXT}</Text>
                 <Text style={styles.sectionCount}>{(highlights || []).length}</Text>
@@ -296,6 +397,10 @@ export default function TimelineScreen() {
                 onShowAll={showAll}
                 onFocusMoment={focusMoment}
                 focusedKey={focus?.key ?? null}
+                onToggleExpand={toggleMemory}
+                expandedEntryId={openEntryId}
+                currentUserId={authUser?.id}
+                onRowLayout={handleRowLayout}
               />
             </ScrollView>
           ) : (
@@ -316,6 +421,9 @@ export default function TimelineScreen() {
                   year={year}
                   moments={allYear.yearData?.moments}
                   onBack={backToHighlights}
+                  onToggleExpand={toggleMemory}
+                  expandedEntryId={openEntryId}
+                  currentUserId={authUser?.id}
                 />
               )}
             </View>

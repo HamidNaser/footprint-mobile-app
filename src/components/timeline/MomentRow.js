@@ -19,13 +19,39 @@
  * FR-008's own "marks the row" -- independently of whether `onPress` is given, so a focused row
  * reads as focused even if a later caller renders it without a handler.
  * </p>
+ *
+ * <p>
+ * <b>033 T014: the expand control (FR-018), always rendered, for any viewer.</b> Unlike `onPress`
+ * above, this is never conditional on a caller wiring it -- FR-018 is a MUST for "every memory
+ * row", not an opt-in affordance like the row-tap, so the control always renders and simply calls
+ * `onToggleExpand?.(moment.entryId)` if nothing is listening (the same no-op-when-unwired shape,
+ * just never the reason the control itself is absent). It is a sibling of the pressable row, not
+ * nested inside it -- this file's own header already drew that boundary for star/Hide/"Not for
+ * me" (Tasks 17/18), and the expand control follows the same rule. `expanded`, given true, mounts
+ * `MemoryPanel` (T013) directly under the row with this row's own `moment.entryId`, and swaps the
+ * control's own label/accessibilityLabel from {@link TIMELINE_EXPAND_MEMORY_TEXT} to
+ * {@link TIMELINE_COLLAPSE_MEMORY_TEXT} -- which of the two is open, and that only one memory is
+ * ever open at once, is `TimelineScreen.js`'s own job (`openEntryId`), not this row's: this
+ * component only ever renders what it is told. `currentUserId`/`onOpenInJournal` are forwarded to
+ * `MemoryPanel` unchanged, for its own FR-021 "Open in Journal" (left unwired by the container
+ * until T016; a tap is then simply a no-op, not a crash). `onRowLayout(entryId, y)`, given, is
+ * this row's own `onLayout` relative to its immediate parent -- `TimelineScreen.js`'s best-effort
+ * way of scrolling the row that was just expanded into view (see that file's own header for the
+ * judgment call this involves).
+ * </p>
  */
 
-import React from 'react';
+import React, { useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import DerivativeImage from '../media/DerivativeImage';
+import MemoryPanel from './MemoryPanel';
 import { formatMomentDate, galleryItemsFromMoments } from './timelineModel';
-import { TIMELINE_REASON_CHIP_LABELS, timelineGatheringReasonText } from './timelineWording';
+import {
+  TIMELINE_REASON_CHIP_LABELS,
+  timelineGatheringReasonText,
+  TIMELINE_EXPAND_MEMORY_TEXT,
+  TIMELINE_COLLAPSE_MEMORY_TEXT,
+} from './timelineWording';
 
 const THUMB_SIZE = 48;
 
@@ -65,11 +91,34 @@ export function momentText(moment) {
   return moment?.title || moment?.text || 'Untitled memory';
 }
 
-export default function MomentRow({ moment, reason = null, focused = false, onPress }) {
+export default function MomentRow({
+  moment,
+  reason = null,
+  focused = false,
+  onPress,
+  expanded = false,
+  onToggleExpand,
+  currentUserId = null,
+  onOpenInJournal,
+  onRowLayout,
+}) {
   const safeMoment = moment || {};
+  const entryId = safeMoment.entryId;
   const thumb = galleryItemsFromMoments([safeMoment])[0] || null;
   const chipText = reasonChipText(reason);
   const when = formatMomentDate(safeMoment.date, safeMoment.datePrecision);
+
+  const handleLayout = useCallback(
+    (event) => {
+      if (!onRowLayout || !entryId) return;
+      onRowLayout(entryId, event.nativeEvent.layout.y);
+    },
+    [onRowLayout, entryId],
+  );
+
+  const handleToggleExpand = useCallback(() => {
+    onToggleExpand?.(entryId);
+  }, [onToggleExpand, entryId]);
 
   const content = (
     <>
@@ -95,23 +144,52 @@ export default function MomentRow({ moment, reason = null, focused = false, onPr
     </>
   );
 
-  if (onPress) {
-    return (
-      <TouchableOpacity
-        style={[styles.row, focused && styles.rowFocused]}
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityState={{ selected: focused }}
-        testID="moment-row"
-      >
-        {content}
-      </TouchableOpacity>
-    );
-  }
-
-  return (
+  const row = onPress ? (
+    <TouchableOpacity
+      style={[styles.row, focused && styles.rowFocused]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: focused }}
+      testID="moment-row"
+    >
+      {content}
+    </TouchableOpacity>
+  ) : (
     <View style={[styles.row, focused && styles.rowFocused]} testID="moment-row">
       {content}
+    </View>
+  );
+
+  // 033 T014 (FR-018): the expand control, and the panel it opens, are siblings of the row
+  // above -- never nested inside the pressable, the same boundary this file's own header draws
+  // for star/Hide/"Not for me" (Tasks 17/18). Always rendered, for any viewer: FR-018 is a MUST
+  // for "every memory row", not an opt-in affordance.
+  return (
+    <View onLayout={handleLayout} testID="moment-row-wrapper">
+      {row}
+
+      <View style={styles.controlsRow}>
+        <TouchableOpacity
+          onPress={handleToggleExpand}
+          accessibilityRole="button"
+          accessibilityLabel={expanded ? TIMELINE_COLLAPSE_MEMORY_TEXT : TIMELINE_EXPAND_MEMORY_TEXT}
+          accessibilityState={{ expanded }}
+          style={styles.expandButton}
+          testID="moment-row-expand"
+        >
+          <Text style={styles.expandText}>
+            {expanded ? TIMELINE_COLLAPSE_MEMORY_TEXT : TIMELINE_EXPAND_MEMORY_TEXT}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {expanded && (
+        <MemoryPanel
+          entryId={entryId}
+          currentUserId={currentUserId}
+          onOpenInJournal={onOpenInJournal}
+        />
+      )}
     </View>
   );
 }
@@ -167,5 +245,19 @@ const styles = StyleSheet.create({
   when: {
     color: '#8AA0BC',
     fontSize: 12,
+  },
+  controlsRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingBottom: 6,
+  },
+  expandButton: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  expandText: {
+    color: '#4361ee',
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

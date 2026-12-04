@@ -1,19 +1,44 @@
 /**
- * 033 T012 -- row-tap focus (FR-008) wired across `TimelineScreen.js`, `YearMedia.js` and
- * `HighlightList.js`: tapping a memory or trip row in the highlights list focuses the photo
- * area above on that row's own photos, marks the tapped row, and "All of <year>" returns to the
- * default highlight-order gallery -- all without the highlights list below reordering or losing
- * any row.
+ * 033 T012/T014 -- row-tap focus (FR-008) and the expand-to-read control (FR-018, FR-019) wired
+ * across `TimelineScreen.js`, `YearMedia.js`, `HighlightList.js` and `MomentRow.js`:
+ *
+ *   - T012: tapping a memory or trip row in the highlights list focuses the photo area above on
+ *     that row's own photos, marks the tapped row, and "All of <year>" returns to the default
+ *     highlight-order gallery -- all without the highlights list below reordering or losing any
+ *     row.
+ *   - T014: every moment row carries an expand control, for any viewer; expanding mounts
+ *     `MemoryPanel` under that row, shrinks the photo area to that memory's own photos, and
+ *     hides the caption; only one memory is ever open at a time; closing restores both; the
+ *     opened row is scrolled into view.
  *
  * Mocking follows `TimelineScreen.years.test.js`: `LifelineApi` is mocked so this file controls
  * what the year page shows, and `DerivativeImage`/`VideoThumbnail` are stood in for the same way
- * `YearMedia.test.js`/`HighlightList.test.js` already do it in this repo.
+ * `YearMedia.test.js`/`HighlightList.test.js` already do it in this repo. T014 adds `JournalApi`/
+ * `JournalEntryCard`/`AudioPlayer`/`useAuth`, the same four `TimelineScreen.years.test.js` now
+ * mocks for the same reason: `MomentRow.js` always mounts `MemoryPanel`, which reaches all four
+ * the moment this screen is imported.
  */
 
+jest.mock('../../context/AuthContext', () => ({
+  __esModule: true,
+  useAuth: () => ({ user: { id: 'viewer-1', name: 'Viewer' }, isAuthenticated: true }),
+}));
 jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),
   getLifelineYear: jest.fn(),
 }));
+jest.mock('../../api/JournalApi', () => ({
+  JournalApi: { getEntry: jest.fn() },
+}));
+jest.mock('../../components/journal/JournalEntryCard', () => ({
+  __esModule: true,
+  isOwnMemory: (entry, currentUserId) =>
+    !!currentUserId && (entry?.userId === currentUserId || entry?.authorId === currentUserId),
+}));
+jest.mock('../../components/media/AudioPlayer', () => {
+  const R = require('react');
+  return { __esModule: true, AudioPlayer: (props) => R.createElement('AudioPlayer', props) };
+});
 jest.mock('../../components/media/DerivativeImage', () => {
   const R = require('react');
   return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };
@@ -25,9 +50,11 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Text, TouchableOpacity } from 'react-native';
+import { Text, TouchableOpacity, ScrollView } from 'react-native';
 import { getLifeline, getLifelineYear } from '../../api/LifelineApi';
+import { JournalApi } from '../../api/JournalApi';
 import TimelineScreen from '../TimelineScreen';
+import { TIMELINE_EXPAND_MEMORY_TEXT, TIMELINE_COLLAPSE_MEMORY_TEXT } from '../../components/timeline/timelineWording';
 
 function texts(tree) {
   return tree.root.findAllByType(Text).map((node) => {
@@ -110,11 +137,74 @@ const HIGHLIGHTS_YEAR = {
   gateway: [],
 };
 
+/** A second moment highlight, alongside `m1`, for the "only one memory open at a time" test --
+ * `HIGHLIGHTS_YEAR` above is left with exactly one so the FR-008 tests' own `galleryIds`
+ * assertions (`['mp1', 'tp1']`) stay exact. */
+const TWO_MOMENTS_YEAR = {
+  ...HIGHLIGHTS_YEAR,
+  highlights: [
+    HIGHLIGHTS_YEAR.highlights[0],
+    {
+      kind: 'moment',
+      event: null,
+      tripMembers: null,
+      moment: {
+        entryId: 'm2',
+        date: '2019-03-05',
+        text: 'The day the roof leaked',
+        media: [{ id: 'mp2', url: 'https://cdn/mp2.jpg', kind: 'photo' }],
+      },
+      reason: { kind: 'story' },
+    },
+  ],
+};
+
+/** A raw server entry, shaped the way `MemoryPanel.test.js` (T013) already shapes one --
+ * `adaptEntry` (`SocialService.js`, real in this suite) turns it into what `MemoryPanel` reads. */
+const rawEntry = (overrides) => ({
+  id: 'm1',
+  journalId: 'journal-1',
+  userId: 'author-1',
+  date: '2019-01-03',
+  datePrecision: 'day',
+  createdAt: '2019-01-03T10:00:00.000Z',
+  visibility: 'family',
+  location: { lat: 31.9, lng: 35.9, name: 'Zarqa' },
+  contentBlocks: [
+    { id: 'b1', type: 'text', content: 'She was waiting for a bus that never came.' },
+    {
+      id: 'b2',
+      type: 'audio',
+      duration: 108000,
+      waveform: [1, 2, 3],
+      media: [{ id: 'm1', url: 'https://example.test/clip.m4a' }],
+    },
+  ],
+  commentsCount: 0,
+  ...overrides,
+});
+
+/** The expand control on a given moment row's own `MomentRow` wrapper -- found by its parent
+ * row's thumbnail/text content rather than by a shared testID, since several rows on screen
+ * each carry one. */
+function expandControlFor(tree, entryText) {
+  const wrapper = tree.root.findAll(
+    (node) => node.props?.testID === 'moment-row-wrapper'
+      && node.findAllByType(Text).some((t) => {
+        const children = Array.isArray(t.props.children) ? t.props.children.flat(3) : [t.props.children];
+        return children.some((c) => typeof c === 'string' && c.includes(entryText));
+      }),
+  )[0];
+  return wrapper.findByProps({ testID: 'moment-row-expand' });
+}
+
 beforeEach(() => {
   getLifeline.mockReset();
   getLifelineYear.mockReset();
+  JournalApi.getEntry.mockReset();
   getLifeline.mockResolvedValue(OVERVIEW);
   getLifelineYear.mockResolvedValue(HIGHLIGHTS_YEAR);
+  JournalApi.getEntry.mockResolvedValue(rawEntry());
 });
 
 describe('FR-008: by default the photo area holds the year\'s highlight photos', () => {
@@ -199,5 +289,197 @@ describe('FR-008: the highlights list below never scrolls or reorders on a tap',
     expect(tree.root.findAllByProps({ testID: 'highlight-list' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'moment-row')).toHaveLength(1);
     expect(tree.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'trip-row')).toHaveLength(1);
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+// 033 T014: the expand control (FR-018), and what opening a memory does to the photo area and
+// the caption (FR-019).
+// -------------------------------------------------------------------------------------------
+
+describe('FR-018: every memory row has an expand control, for any viewer', () => {
+  it('shows the expand control on the memory row, labelled "Expand" before it is opened', async () => {
+    const tree = await mount();
+    await openYear(tree);
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    expect(control.props.accessibilityLabel).toBe(TIMELINE_EXPAND_MEMORY_TEXT);
+    expect(control.props.accessibilityState).toEqual({ expanded: false });
+  });
+
+  it('shows no expand control on a trip row -- a trip is not a single memory', async () => {
+    const tree = await mount();
+    await openYear(tree);
+
+    // Exactly one moment row (`m1`) and one trip row (`t1`'s highlight) are on screen (the
+    // `HIGHLIGHTS_YEAR` fixture); exactly one expand control exists too -- proving the trip
+    // row contributed none of its own, since only `MomentRow` ever renders one. Filtered by
+    // type first, the same way this file's own last FR-008 test already does, since a testID
+    // predicate alone also matches the same testID forwarded onto the underlying host node.
+    expect(tree.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'moment-row')).toHaveLength(1);
+    expect(tree.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'trip-row')).toHaveLength(1);
+    expect(tree.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'moment-row-expand')).toHaveLength(1);
+  });
+});
+
+describe('FR-018: expanding a memory opens MemoryPanel under its row', () => {
+  it('fetches the memory and shows its date, place, text and a playable voice note', async () => {
+    const tree = await mount();
+    await openYear(tree);
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => {
+      control.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(JournalApi.getEntry).toHaveBeenCalledWith('m1');
+    const allTexts = texts(tree);
+    expect(allTexts.some((t) => t.includes('Zarqa'))).toBe(true);
+    expect(allTexts.some((t) => t.includes('3 Jan 2019'))).toBe(true);
+    expect(allTexts.some((t) => t.includes('She was waiting for a bus that never came.'))).toBe(true);
+
+    const players = tree.root.findAllByType('AudioPlayer');
+    expect(players).toHaveLength(1);
+    expect(players[0].props.uri).toBe('https://example.test/clip.m4a');
+
+    const controlAfter = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    expect(controlAfter.props.accessibilityLabel).toBe(TIMELINE_COLLAPSE_MEMORY_TEXT);
+    expect(controlAfter.props.accessibilityState).toEqual({ expanded: true });
+  });
+
+  it('a relative has the same expand control as the owner (FR-018, "for any viewer")', async () => {
+    // `JournalApi.getEntry`'s own entry is authored by 'author-1'; this suite's mocked
+    // `useAuth` always answers 'viewer-1' -- a viewer who is never the owner either way, so
+    // mounting at all already exercises "for any viewer" without a second mock.
+    const tree = await mount();
+    await openYear(tree);
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => {
+      control.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Not the owner -- "Open in Journal" (FR-021) does not show -- but the memory itself opened
+    // all the same, which is FR-018's own point: expand is for any viewer, not the owner alone.
+    expect(texts(tree)).not.toContain('Open in Journal');
+    expect(texts(tree).some((t) => t.includes('Zarqa'))).toBe(true);
+  });
+});
+
+describe('FR-018: only one memory is open at a time', () => {
+  it('opening a second memory closes the first', async () => {
+    getLifelineYear.mockResolvedValue(TWO_MOMENTS_YEAR);
+    JournalApi.getEntry.mockImplementation((entryId) =>
+      Promise.resolve(rawEntry({ id: entryId, location: { lat: 1, lng: 1, name: entryId === 'm1' ? 'Zarqa' : 'Amman' } })));
+
+    const tree = await mount();
+    await openYear(tree);
+
+    const firstControl = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => {
+      firstControl.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(texts(tree).some((t) => t.includes('Zarqa'))).toBe(true);
+
+    const secondControl = expandControlFor(tree, 'The day the roof leaked');
+    await act(async () => {
+      secondControl.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // The second memory's own panel is open, and the first's is gone -- only one at a time.
+    expect(texts(tree).some((t) => t.includes('Amman'))).toBe(true);
+    expect(texts(tree).some((t) => t.includes('Zarqa'))).toBe(false);
+
+    const firstControlAfter = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    const secondControlAfter = expandControlFor(tree, 'The day the roof leaked');
+    expect(firstControlAfter.props.accessibilityState).toEqual({ expanded: false });
+    expect(secondControlAfter.props.accessibilityState).toEqual({ expanded: true });
+  });
+});
+
+describe('FR-019: while a memory is open the photo area shrinks and the caption hides; closing restores both', () => {
+  it('hides the caption, shrinks the current photo area, and holds that memory\'s own photos', async () => {
+    const tree = await mount();
+    await openYear(tree);
+
+    expect(tree.root.findAllByProps({ testID: 'year-caption' }).length).toBeGreaterThan(0);
+    const normalHeight = tree.root.findByProps({ testID: 'year-media-current' }).props.style;
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => { control.props.onPress(); });
+
+    // The caption is gone while the memory is open.
+    expect(tree.root.findAllByProps({ testID: 'year-caption' })).toHaveLength(0);
+
+    // The photo area holds only this memory's own photo, and the wrap is shrunk.
+    expect(galleryIds(tree)).toEqual(['mp1']);
+    const smallStyle = tree.root.findByProps({ testID: 'year-media-current' }).props.style;
+    expect(smallStyle).not.toEqual(normalHeight);
+    expect(JSON.stringify(smallStyle)).toContain('120');
+  });
+
+  it('closing restores the caption and the normal-size, default-order photo area', async () => {
+    const tree = await mount();
+    await openYear(tree);
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => { control.props.onPress(); });
+    expect(tree.root.findAllByProps({ testID: 'year-caption' })).toHaveLength(0);
+
+    const controlAgain = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => { controlAgain.props.onPress(); });
+
+    expect(tree.root.findAllByProps({ testID: 'year-caption' }).length).toBeGreaterThan(0);
+    expect(galleryIds(tree)).toEqual(['mp1', 'tp1']);
+    const restoredStyle = tree.root.findByProps({ testID: 'year-media-current' }).props.style;
+    expect(JSON.stringify(restoredStyle)).not.toContain('120');
+  });
+});
+
+describe('FR-018: the opened row is scrolled into view', () => {
+  it('scrolls the highlights ScrollView to the row\'s own last-measured position', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+
+    const tree = await mount();
+    await openYear(tree);
+
+    const wrapper = tree.root.findAll(
+      (node) => node.props?.testID === 'moment-row-wrapper'
+        && node.findAllByType(Text).some((t) => {
+          const children = Array.isArray(t.props.children) ? t.props.children.flat(3) : [t.props.children];
+          return children.some((c) => typeof c === 'string' && c.includes('Grandma told me how she met Grandpa'));
+        }),
+    )[0];
+
+    await act(async () => {
+      wrapper.props.onLayout({ nativeEvent: { layout: { x: 0, y: 212, width: 390, height: 64 } } });
+    });
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => { control.props.onPress(); });
+
+    expect(scrollTo).toHaveBeenCalledWith({ y: 212 - 16, animated: true });
+    scrollTo.mockRestore();
+  });
+
+  it('a row never measured is left where it is, rather than guessed at', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+
+    const tree = await mount();
+    await openYear(tree);
+
+    const control = expandControlFor(tree, 'Grandma told me how she met Grandpa');
+    await act(async () => { control.props.onPress(); });
+
+    expect(scrollTo).not.toHaveBeenCalled();
+    scrollTo.mockRestore();
   });
 });

@@ -9,10 +9,27 @@
  *
  * `DerivativeImage` is mocked the same way `HighlightList.test.js`/`YearList.test.js` already do
  * it in this repo: a bare host element that keeps the props it was given.
+ *
+ * 033 T014: `MomentRow.js` now always mounts `MemoryPanel` under its own row once expanded,
+ * which reaches `JournalApi`/`JournalEntryCard.js`/`AudioPlayer` the moment this file is
+ * imported at all. Mocked the same way `MemoryPanel.test.js` (T013) and `HighlightList.test.js`
+ * (T014) already do it.
  */
 jest.mock('../../media/DerivativeImage', () => {
   const R = require('react');
   return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };
+});
+jest.mock('../../../api/JournalApi', () => ({
+  JournalApi: { getEntry: jest.fn() },
+}));
+jest.mock('../../journal/JournalEntryCard', () => ({
+  __esModule: true,
+  isOwnMemory: (entry, currentUserId) =>
+    !!currentUserId && (entry?.userId === currentUserId || entry?.authorId === currentUserId),
+}));
+jest.mock('../../media/AudioPlayer', () => {
+  const R = require('react');
+  return { __esModule: true, AudioPlayer: (props) => R.createElement('AudioPlayer', props) };
 });
 
 import React from 'react';
