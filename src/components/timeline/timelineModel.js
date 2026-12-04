@@ -29,8 +29,11 @@ import { timelineSometimeInYearText } from './timelineWording';
  *
  * <p>
  * The age is omitted in exactly two cases, per FR-004: the birth year is unknown
- * (`person.birthYear` is not an integer), and `year` is the birth year itself -- never showing
- * "age 0" for either reason. The relationship is appended only when it is given AND
+ * (`person.birthYear` is not a positive integer -- the backend's `LifelinePersonResponse.BirthYear`
+ * is a non-nullable `int` and writes the literal `0` to mean "unknown", the same convention
+ * `PeopleRail.js`'s own `!person?.birthYear` guard and the web's `age !== 0` guard both already
+ * apply), and `year` is the birth year itself -- never showing "age 0" for either reason. The
+ * relationship is appended only when it is given AND
  * `person.isSelf` is not true: a viewer's own Timeline never names their relationship to
  * themselves.
  * </p>
@@ -51,7 +54,9 @@ import { timelineSometimeInYearText } from './timelineWording';
 export function yearHeaderLine(person, year) {
   if (!person || !person.name) return '';
 
-  const birthYearKnown = Number.isInteger(person.birthYear);
+  // A birth year of 0 is the backend's own "unknown" sentinel, not a real year -- treat it the
+  // same way PeopleRail.js's `!person?.birthYear` and the web's `age !== 0` guard both already do.
+  const birthYearKnown = Number.isInteger(person.birthYear) && person.birthYear > 0;
   const yearKnown = Number.isInteger(year);
   const isBirthYear = birthYearKnown && yearKnown && year === person.birthYear;
   const showAge = birthYearKnown && yearKnown && !isBirthYear;

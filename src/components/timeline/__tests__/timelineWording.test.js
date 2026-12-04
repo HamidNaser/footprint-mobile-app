@@ -282,4 +282,11 @@ describe('the phone-only additions this task names', () => {
     expect(wording.timelineGatewayFromYearText(null)).toBe('');
     expect(wording.timelineGatewayFromYearText(undefined)).toBe('');
   });
+
+  it('gives no text for birth year 0, the backend\'s own "unknown" sentinel, never "from 0"', () => {
+    // LifelinePersonResponse.BirthYear is a non-nullable int; the backend writes the literal 0
+    // to mean "unknown". A real year can never be 0, so this must read the same as a missing one.
+    expect(wording.timelineGatewayFromYearText(0)).toBe('');
+    expect(wording.timelineGatewayFromYearText(0)).toBe(wording.timelineGatewayFromYearText(null));
+  });
 });

@@ -77,6 +77,20 @@ describe('yearHeaderLine (FR-004)', () => {
     expect(yearHeaderLine({ name: 'Nadia', birthYear: 2010 }, undefined)).toBe('Nadia');
     expect(yearHeaderLine({ name: 'Nadia', birthYear: 2010 }, null)).toBe('Nadia');
   });
+
+  it('treats birth year 0 as unknown, never inventing an age from it', () => {
+    // LifelinePersonResponse.BirthYear is a non-nullable int; the backend writes the literal 0
+    // to mean "unknown" (every other reader of this field guards it with `> 0`). 0 is a distinct
+    // case from birthYear being absent/undefined: Number.isInteger(0) is true, so a naive
+    // `Number.isInteger(person.birthYear)` check would wrongly treat it as known and compute
+    // "age 2019" for a person with no recorded birth year. PeopleRail.js's own `!person?.birthYear`
+    // guard already treats 0 the same as absent -- this must match it.
+    expect(yearHeaderLine({ name: 'Karim', birthYear: 0 }, 2019)).toBe('Karim');
+    expect(yearHeaderLine(
+      { name: 'Karim', birthYear: 0, relationship: 'Father', isSelf: false },
+      2019,
+    )).toBe('Karim · Father');
+  });
 });
 
 describe('groupByDecade (FR-005, "Jump to a year")', () => {

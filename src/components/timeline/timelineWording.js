@@ -282,8 +282,11 @@ export const TIMELINE_GATEWAY_SUBTITLE_TEXT =
   "You've reached the beginning of this story — continue the line.";
 
 /** Draft: a Gateway branch's own second line -- the parent's birth year, the year their own
- * Timeline begins. A non-integer year produces no text rather than a sentence naming no year. */
+ * Timeline begins. A non-integer year produces no text rather than a sentence naming no year --
+ * and so does `0`, the backend's own "unknown birth year" sentinel (`LifelinePersonResponse.BirthYear`
+ * is a non-nullable `int`), matching `PeopleRail.js`'s own `!person?.birthYear` guard: "from 0" would
+ * read as a real year, not as the absence of one. */
 export function timelineGatewayFromYearText(birthYear) {
-  if (!Number.isInteger(birthYear)) return '';
+  if (!Number.isInteger(birthYear) || birthYear <= 0) return '';
   return `from ${birthYear}`;
 }
