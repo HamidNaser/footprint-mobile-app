@@ -233,6 +233,18 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
   const viewerInitialIndex =
     current.kind === 'video' ? 0 : Math.max(photoItems.indexOf(current), 0);
 
+  // Review fix (prototype comparison): the approved prototype's full-screen state shows a place
+  // line ("Lisbon, day one · 1 / 7") under the photo -- this component's own viewer only ever
+  // showed the bare "N / M" counter. `FullScreenMediaViewer` is a shared Journal component with
+  // other callers, so the fix is the new, optional `captionOf` prop (see that file's own
+  // comment) rather than a change to its default rendering. Every gallery item here already
+  // carries its own resolved `location` (`galleryItemsFromMoments`, `timelineModel.js`) -- the
+  // same field `YearMap`'s pins already read -- so this reuses it rather than inventing a
+  // second lookup. An item with no location (private to this viewer, or simply unresolved)
+  // yields `null`, and the viewer renders nothing extra for it, consistent with this feature's
+  // "nothing invented" discipline elsewhere.
+  const captionOf = (item) => (item && item.location && item.location.name) || null;
+
   return (
     <View style={[styles.container, style]} testID="year-media">
       {allOfYearControl}
@@ -327,6 +339,7 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
         initialIndex={viewerInitialIndex}
         mediaType={viewerMediaType}
         onClose={closeFullScreen}
+        captionOf={captionOf}
       />
     </View>
   );

@@ -366,4 +366,28 @@ describe('tapping the large photo or video opens it full screen (FR-010)', () =>
     });
     expect(viewerStub(tree).props.visible).toBe(false);
   });
+
+  // Review fix (prototype comparison): the approved prototype's full-screen state shows a place
+  // line under the photo ("Lisbon, day one · 1 / 7"). `FullScreenMediaViewer` renders that from
+  // its own optional `captionOf` prop; these tests only check what `YearMedia` hands it --
+  // `FullScreenMediaViewer.test.js` covers the rendering itself.
+  describe('the place name handed to the full-screen viewer (prototype caption)', () => {
+    const LISBON = { lat: 38.7223, lng: -9.1393, name: 'Lisbon' };
+
+    it('passes a captionOf function that reads the current item\'s own location name', () => {
+      const tree = render({ highlights: [momentHighlight('m1', [photo('p1', LISBON)])] });
+
+      const viewer = viewerStub(tree);
+      expect(typeof viewer.props.captionOf).toBe('function');
+      expect(viewer.props.captionOf(photo('p1', LISBON))).toBe('Lisbon');
+    });
+
+    it('yields nothing for an item with no location, rather than inventing a caption', () => {
+      const tree = render({ highlights: [momentHighlight('m1', [photo('p1')])] });
+
+      const viewer = viewerStub(tree);
+      expect(viewer.props.captionOf(photo('p1'))).toBeFalsy();
+      expect(viewer.props.captionOf(null)).toBeFalsy();
+    });
+  });
 });

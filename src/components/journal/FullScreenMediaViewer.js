@@ -126,6 +126,12 @@ export const FullScreenMediaViewer = memo(({
   initialIndex = 0,
   mediaType = 'photo', // 'photo' or 'video'
   onClose,
+  // Optional, additive -- review fix for 033 (prototype comparison). A caller may hand in a
+  // function that derives a caption/place-name string from the current item; when given and it
+  // returns a non-empty string, a caption line renders alongside the existing position counter.
+  // Every caller that does not pass this (every caller before 033) sees exactly what it always
+  // has: `captionOf` stays undefined, `caption` below stays falsy, and nothing new renders.
+  captionOf,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const flatListRef = useRef(null);
@@ -179,6 +185,12 @@ export const FullScreenMediaViewer = memo(({
 
   if (!visible || media.length === 0) return null;
 
+  // Bounded the same way `YearMedia.js` bounds its own current index -- `currentIndex` tracks
+  // `onViewableItemsChanged`, which never reports past the last item, but this keeps a caption
+  // lookup from reading past the array if that ever changes.
+  const currentItem = media[Math.min(currentIndex, media.length - 1)];
+  const caption = typeof captionOf === 'function' ? captionOf(currentItem) : null;
+
   return (
     <Modal
       visible={visible}
@@ -214,7 +226,7 @@ export const FullScreenMediaViewer = memo(({
             <Ionicons name="close" size={28} color="#FFF" />
           </TouchableOpacity>
           
-          <Text style={styles.counter}>
+          <Text style={styles.counter} testID="full-screen-media-viewer-counter">
             {currentIndex + 1} / {media.length}
           </Text>
           
@@ -236,6 +248,15 @@ export const FullScreenMediaViewer = memo(({
             )}
           </>
         )}
+
+        {/* Optional caption line (place/text), alongside the position counter above -- see
+            `captionOf` above. Omitted entirely (not just empty) when there is nothing to show,
+            so no caller that doesn't opt in ever gets this element. */}
+        {caption ? (
+          <View style={styles.captionBar} testID="full-screen-media-viewer-caption">
+            <Text style={styles.captionText}>{caption}</Text>
+          </View>
+        ) : null}
       </View>
     </Modal>
   );
@@ -333,6 +354,23 @@ const styles = StyleSheet.create({
   },
   navHintRight: {
     right: 8,
+  },
+
+  // Optional caption line -- see `captionOf` above. Only ever mounted when a caller opts in and
+  // the current item has something to show.
+  captionBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    backgroundColor: 'rgba(0,0,0,0.3)',
+  },
+  captionText: {
+    color: '#FFF',
+    fontSize: 14,
+    textAlign: 'center',
   },
 });
 
