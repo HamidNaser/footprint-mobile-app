@@ -43,9 +43,19 @@
  * nothing else -- the screen (T011) decides what that means. This mirrors `EventsList`'s own
  * `onSelect`, and the boundary the task brief asks for.
  * </p>
+ *
+ * <h3>033 scroll follow-up (FR-022, data-model.md's `scroll.years`): a forwarded ref</h3>
+ * <p>
+ * `TimelineScreen.js` owns capturing and restoring the years list's own scroll offset (see that
+ * file's own header) -- this component only needs to expose the underlying `FlatList`'s
+ * `scrollToOffset`, plus forward `onScroll`/`onContentSizeChange`, so the screen can do both
+ * without this file knowing anything about persistence itself. No ref exists on the
+ * loading/error/empty early returns below, since there is no list to scroll there; the screen
+ * guards every call with `?.` for exactly that reason.
+ * </p>
  */
 
-import React, { useMemo } from 'react';
+import React, { forwardRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -120,13 +130,15 @@ const YearRow = React.memo(function YearRow({ row, onSelectYear }) {
   );
 });
 
-export default function YearList({
+const YearList = forwardRef(function YearList({
   status = TimelineLoadStatus.LOADING,
   years,
   error, // eslint-disable-line no-unused-vars -- accepted for callers that want the shape symmetric with the hook; not yet rendered (no per-error detail text drafted for this screen).
   onRetry,
   onSelectYear,
-}) {
+  onScroll,
+  onContentSizeChange,
+}, ref) {
   const rows = useMemo(() => visibleYearsNewestFirst(years), [years]);
 
   if (status === TimelineLoadStatus.FAILED) {
@@ -165,15 +177,21 @@ export default function YearList({
 
   return (
     <FlatList
+      ref={ref}
       data={rows}
       keyExtractor={(row) => String(row.year)}
       renderItem={({ item }) => <YearRow row={item} onSelectYear={onSelectYear} />}
       contentContainerStyle={styles.list}
       showsVerticalScrollIndicator={false}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
+      onContentSizeChange={onContentSizeChange}
       testID="year-list"
     />
   );
-}
+});
+
+export default YearList;
 
 const styles = StyleSheet.create({
   list: {
