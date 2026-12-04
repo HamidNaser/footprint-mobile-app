@@ -10,10 +10,11 @@
  *     is unknown or `year` is the birth year itself), and the relationship on a relative's
  *     Timeline (never on the viewer's own).
  *
- * "Jump to a year" (T024, `JumpToYear.js`) is not built here -- only an optional `onTapYear`
- * hook on the year text, asserted below as present when wired and absent (no touchable at all)
- * when it is not, the same "nothing listening -> nothing tappable" convention
- * `CalendarListHeading`'s month heading already follows.
+ * "Jump to a year" (T024, `JumpToYear.js`) is not built here, and still is not -- only an
+ * optional `onTapYear` hook on the year text, asserted below as present when wired (now by
+ * `TimelineScreen.js`, to open `JumpToYear`'s sheet) and absent (no touchable at all) when it is
+ * not, the same "nothing listening -> nothing tappable" convention `CalendarListHeading`'s month
+ * heading already follows.
  */
 
 import React from 'react';
@@ -225,7 +226,7 @@ describe('the header line (FR-004), matching timelineModel.yearHeaderLine', () =
   });
 });
 
-describe('the "Jump to a year" hook point (left to T024)', () => {
+describe('the "Jump to a year" hook point (wired by TimelineScreen.js, T024)', () => {
   it('makes the year tappable when onTapYear is wired', () => {
     const onTapYear = jest.fn();
     const tree = render({ person: PERSON, year: 2019, listedYears: LISTED_YEARS, onTapYear });

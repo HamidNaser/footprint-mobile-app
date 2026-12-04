@@ -171,9 +171,24 @@
  * </p>
  *
  * <p>
- * <b>Not built here, deliberately:</b> the Photos|Map toggle and full-screen tap (Task 22, now
- * built), "Jump to a year" (Task 24), and hidden trips (Task 19, now built). Building any of
- * these now would be building ahead of a brief that says not to.
+ * <b>Not built here, deliberately:</b> none of the items this note once named remain unbuilt --
+ * the Photos|Map toggle and full-screen tap (Task 22), hidden trips (Task 19) and "Jump to a
+ * year" (Task 24, below) are all in. Building ahead of a brief that said not to was the thing
+ * to avoid; there is no such brief left on this screen.
+ * </p>
+ *
+ * <h3>033 T024: "Jump to a year" (FR-005)</h3>
+ * <p>
+ * `jumpOpen` is this screen's own, real state -- not part of `data-model.md`'s table, written
+ * before this task existed, the same way `mediaTab`/`mediaIndex` already are not either. Opened
+ * by `YearHeader`'s own `onTapYear` hook (Task 7's hook point, left unbuilt until now);
+ * `JumpToYear.js` itself is presentational, so this screen decides what picking a year means --
+ * `jumpToYear` runs the exact same reset cascade `openYear` already runs for the years list and
+ * the previous/next arrows, then closes the sheet -- and what a plain dismissal means
+ * (`closeJump`, nothing else changes). `listedYearRows` is `listedYears` grouped out one step
+ * earlier, before the `.map(row => row.year)`, so `JumpToYear`'s own counts come from the same
+ * filtered rows `YearList.js` already uses for its count badge, not a second list invented for
+ * the picker.
  * </p>
  *
  * <h3>033 T23: `PeopleRail` (FR-002) -- person switching, for real</h3>
@@ -239,6 +254,7 @@ import YearCaption from '../components/timeline/YearCaption';
 import YearMedia from '../components/timeline/YearMedia';
 import HighlightList from '../components/timeline/HighlightList';
 import ShowAllList from '../components/timeline/ShowAllList';
+import JumpToYear from '../components/timeline/JumpToYear';
 import { momentsFromHighlights } from '../components/timeline/timelineModel';
 import {
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
@@ -300,6 +316,13 @@ export default function TimelineScreen({ navigation } = {}) {
   // those away from their initial values.
   const [focus, setFocus] = useState(null);
   const [openEntryId, setOpenEntryId] = useState(null);
+  // 033 T024 (FR-005): whether "Jump to a year" (`JumpToYear.js`) is open -- not part of
+  // `data-model.md`'s own table (written before this task), the same way `mediaTab`/`mediaIndex`
+  // below are real state the table does not enumerate either. Not carried through any reset
+  // cascade: it is only ever opened from the year page's own header and this screen always
+  // closes it itself, on a pick (`jumpToYear`) or a dismissal (`closeJump`), so there is no other
+  // transition that needs to force it shut.
+  const [jumpOpen, setJumpOpen] = useState(false);
   const [mediaTab, setMediaTab] = useState('photos'); // eslint-disable-line no-unused-vars
   const [mediaIndex, setMediaIndex] = useState(0); // eslint-disable-line no-unused-vars
   const [scroll, setScroll] = useState({ years: 0, year: 0 }); // eslint-disable-line no-unused-vars
@@ -346,15 +369,17 @@ export default function TimelineScreen({ navigation } = {}) {
   // lineage source to fall further back to).
   const selectedPersonId = personId ?? person?.personId ?? null;
 
-  // The years the prev/next arrows may land on -- FR-003's own "a year with nothing in it is
-  // never listed" applies here exactly as it does to `YearList`'s own rows.
-  const listedYears = useMemo(
-    () =>
-      (overview?.years || [])
-        .filter((row) => Number.isInteger(row?.momentCount) && row.momentCount > 0)
-        .map((row) => row.year),
+  // The years the prev/next arrows, and "Jump to a year" (033 T024), may land on -- FR-003's own
+  // "a year with nothing in it is never listed" applies here exactly as it does to `YearList`'s
+  // own rows. `listedYearRows` keeps every field a row carries (`momentCount` included, for
+  // `JumpToYear`'s own counts -- the same rows `YearList.js` already filters this way for its own
+  // count badge, not a parallel "counts" list invented for the picker); `listedYears` stays the
+  // plain array of numbers `YearHeader`'s arrows already expect.
+  const listedYearRows = useMemo(
+    () => (overview?.years || []).filter((row) => Number.isInteger(row?.momentCount) && row.momentCount > 0),
     [overview],
   );
+  const listedYears = useMemo(() => listedYearRows.map((row) => row.year), [listedYearRows]);
 
   // 033 T23 (FR-002, data-model.md): a face tapped in `PeopleRail` -- runs the full "person
   // changes" reset cascade data-model.md's table chains from that one row (year; then mode,
@@ -384,6 +409,26 @@ export default function TimelineScreen({ navigation } = {}) {
   const backToYears = useCallback(() => {
     setView('years');
   }, []);
+
+  // 033 T024 (FR-005): "Jump to a year" -- opened from `YearHeader`'s own `onTapYear` hook
+  // (Task 7), closed either by a pick or by a plain dismissal (the sheet's own backdrop, grab
+  // handle, or Android's back button).
+  const openJump = useCallback(() => {
+    setJumpOpen(true);
+  }, []);
+
+  const closeJump = useCallback(() => {
+    setJumpOpen(false);
+  }, []);
+
+  // A year picked in the sheet runs the exact same reset cascade `openYear` already runs for the
+  // years list and the previous/next arrows -- jumping to a year is "open this year", not a
+  // transition of its own -- and closes the sheet so the year page underneath is what is left on
+  // screen.
+  const jumpToYear = useCallback((nextYear) => {
+    setJumpOpen(false);
+    openYear(nextYear);
+  }, [openYear]);
 
   const showAll = useCallback(() => {
     setMode('all');
@@ -506,8 +551,17 @@ export default function TimelineScreen({ navigation } = {}) {
           onBack={backToYears}
           onPrevYear={openYear}
           onNextYear={openYear}
+          onTapYear={openJump}
         />
       </View>
+
+      <JumpToYear
+        visible={jumpOpen}
+        years={listedYearRows}
+        currentYear={year}
+        onSelectYear={jumpToYear}
+        onDismiss={closeJump}
+      />
 
       {highlightsYear.status === TimelineLoadStatus.LOADING && (
         <View style={styles.centered} testID="year-loading">

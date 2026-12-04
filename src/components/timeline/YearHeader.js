@@ -37,10 +37,12 @@
  * </p>
  *
  * <p>
- * <b>"Jump to a year" is left as a hook, not built here.</b> `onTapYear`, given, makes the year
- * number itself tappable; omitted, the year is a plain, non-tappable `Text` -- the same
- * "nothing listening -> nothing tappable" rule `CalendarListHeading`'s month heading already
- * follows, so a future T024 wiring it up is additive rather than a behaviour change.
+ * <b>"Jump to a year" is not built here -- `JumpToYear.js` (T024) is.</b> `onTapYear`, given,
+ * makes the year number itself tappable; omitted, the year is a plain, non-tappable `Text` --
+ * the same "nothing listening -> nothing tappable" rule `CalendarListHeading`'s month heading
+ * already follows. `TimelineScreen.js` is the one place that wires `onTapYear` to opening
+ * `JumpToYear`'s sheet and `onSelectYear` back to the same navigation `onPrevYear`/`onNextYear`
+ * already use -- this component itself still knows nothing of the picker, same as before T024.
  * </p>
  */
 

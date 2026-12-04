@@ -392,3 +392,76 @@ describe('033 T023: PeopleRail, above YearList, driving person/path (FR-002)', (
     expect(getLifelineYear).toHaveBeenCalledWith(null, 2019, expect.objectContaining({ path: ['mother'] }));
   });
 });
+
+// -------------------------------------------------------------------------------------------
+// 033 T024 -- "Jump to a year" (FR-005), opened from the year in YearHeader.js.
+// -------------------------------------------------------------------------------------------
+
+describe('033 T024: "Jump to a year" (FR-005)', () => {
+  async function openYearPage(tree) {
+    tapYearRow(tree, 2019);
+    await flush();
+  }
+
+  async function openJumpSheet(tree) {
+    await openYearPage(tree);
+    const yearTap = tree.root.findByProps({ testID: 'year-header-year' });
+    await act(async () => { yearTap.props.onPress(); });
+    await flush();
+  }
+
+  it('is not open on arrival at the year page', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+    await openYearPage(tree);
+
+    expect(tree.root.findAllByProps({ testID: 'jump-to-year-modal' })).toHaveLength(0);
+  });
+
+  it('opens from tapping the year in YearHeader, grouped by decade with counts', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+    await openJumpSheet(tree);
+
+    expect(tree.root.findAllByProps({ testID: 'jump-to-year-modal' }).length).toBeGreaterThan(0);
+    // OVERVIEW's own two listed years, both in the 2010s, with their own momentCount.
+    expect(tree.root.findAllByProps({ testID: 'jump-to-year-decade-2010' }).length).toBeGreaterThan(0);
+    const year2018 = tree.root.findByProps({ testID: 'jump-to-year-2018' });
+    expect(year2018.props.accessibilityLabel).toMatch(/2018.*3/);
+  });
+
+  it('jumping to a year closes the sheet and opens that year (the same reset cascade as the arrows)', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+    await openJumpSheet(tree);
+
+    const tile = tree.root.findByProps({ testID: 'jump-to-year-2018' });
+    await act(async () => { tile.props.onPress(); });
+    await flush();
+
+    expect(tree.root.findAllByProps({ testID: 'jump-to-year-modal' })).toHaveLength(0);
+    expect(shows(tree, /^2018$/)).toBe(true);
+    expect(getLifelineYear).toHaveBeenCalledWith(null, 2018, expect.objectContaining({ view: 'highlights' }));
+  });
+
+  it('dismissing the sheet (backdrop) leaves the open year unchanged', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls();
+
+    const tree = await mount();
+    await openJumpSheet(tree);
+
+    const backdrop = tree.root.findByProps({ testID: 'jump-to-year-backdrop' });
+    await act(async () => { backdrop.props.onPress(); });
+    await flush();
+
+    expect(tree.root.findAllByProps({ testID: 'jump-to-year-modal' })).toHaveLength(0);
+    expect(shows(tree, /^2019$/)).toBe(true);
+  });
+});
