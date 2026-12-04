@@ -20,7 +20,7 @@
  * </p>
  */
 
-import { monthName } from '../../utils/periodDate';
+import { monthName, monthNameShort } from '../../utils/periodDate';
 import { timelineSometimeInYearText } from './timelineWording';
 
 /**
@@ -144,6 +144,41 @@ export function groupByMonthWithSometime(memories, year) {
   }
 
   return groups;
+}
+
+/**
+ * 033 T009: one highlight row's own date, at its stored precision, the year always shown --
+ * ported in semantics from the web's own `formatMomentDate` (`lifelineUtils.js`, `includeYear:
+ * true`, which every Timeline highlights-list caller there uses: `MomentRow`'s own opt-in,
+ * `TripRow`, and the declared-life-event row), read by regex, never a `Date`, for the same
+ * reason this file's own header gives. Used by `MomentRow.js`/`TripRow.js`/`LifeEventRow.js`
+ * (T009) for a highlight's own "when" line.
+ *
+ * <p>
+ * A missing precision defaults to `'day'`, the same stored-date contract
+ * `groupByMonthWithSometime` already applies. Day precision renders with the short month name
+ * ("14 Apr 2019"), month precision with the full one ("June 2019") -- the same two forms the
+ * prototype shows, and the same two the web's own function produces.
+ * </p>
+ *
+ * @param {string} dateValue `YYYY-MM-DD`, or an ISO instant whose date part is used.
+ * @param {string} [datePrecision] `'year'|'month'|'day'`.
+ * @returns {string} empty for anything that is not a usable date -- never a guess.
+ */
+export function formatMomentDate(dateValue, datePrecision) {
+  if (typeof dateValue !== 'string') return '';
+  const match = dateValue.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return '';
+  const [, year, month, day] = match;
+  const precision = datePrecision || 'day';
+
+  if (precision === 'year') return year;
+  if (precision === 'month') {
+    const full = monthName(month);
+    return full ? `${full} ${year}` : '';
+  }
+  const short = monthNameShort(month);
+  return short ? `${Number(day)} ${short} ${year}` : '';
 }
 
 /**

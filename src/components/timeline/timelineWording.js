@@ -149,6 +149,19 @@ export function timelineTripToText(title) {
 /** The highlights list's own heading, paired with its count (FR-011). */
 export const TIMELINE_HIGHLIGHTS_HEADING_TEXT = 'Highlights';
 
+/**
+ * Shown instead of the highlights list when a year has none at all (FR-011, FR-015; spec Edge
+ * Cases: "a year with nothing photographed or highlighted: it says so in each place";
+ * prototype state `quiet`). Carried over verbatim from the web's own `LifelineYearPage.jsx`
+ * (its `lifeline-empty` block, read with `git show origin/main:...`, never edited) rather than
+ * from its `timelineWording.js` module, the same way "Whose story" and "Travel to a year" are
+ * carried over above -- FR-025 binds the words, not where the web happens to keep them.
+ */
+export const TIMELINE_HIGHLIGHTS_EMPTY_TEXT = 'No moments captured for this year yet.';
+
+/** The second line of the same empty state (FR-011/FR-015), offering the one way out of it. */
+export const TIMELINE_HIGHLIGHTS_EMPTY_HINT_TEXT = 'Add a journal entry to start filling this chapter.';
+
 /** Show all's own heading, naming whose year it is and how many memories it holds (FR-016). */
 export function timelineAllMemoriesHeadingText(name, count) {
   if (!name || typeof name !== 'string') return '';
