@@ -270,4 +270,16 @@ describe('the phone-only additions this task names', () => {
     expect(typeof wording.TIMELINE_GATEWAY_LOAD_ERROR_TEXT).toBe('string');
     expect(wording.TIMELINE_GATEWAY_LOAD_ERROR_TEXT.length).toBeGreaterThan(0);
   });
+
+  it('names Gateway\'s own kicker, title and subtitle (FR-017, 033 T026)', () => {
+    expect(wording.TIMELINE_GATEWAY_KICKER_TEXT.length).toBeGreaterThan(0);
+    expect(wording.TIMELINE_GATEWAY_TITLE_TEXT.length).toBeGreaterThan(0);
+    expect(wording.TIMELINE_GATEWAY_SUBTITLE_TEXT.length).toBeGreaterThan(0);
+  });
+
+  it('words a Gateway branch\'s own birth year, and gives no text for a missing one', () => {
+    expect(wording.timelineGatewayFromYearText(1938)).toBe('from 1938');
+    expect(wording.timelineGatewayFromYearText(null)).toBe('');
+    expect(wording.timelineGatewayFromYearText(undefined)).toBe('');
+  });
 });

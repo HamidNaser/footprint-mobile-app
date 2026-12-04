@@ -267,3 +267,23 @@ export const TIMELINE_MEDIA_LOAD_ERROR_TEXT = "Couldn't load this photo or video
  * to offer it simply does not appear, which is not a failure to report.
  */
 export const TIMELINE_GATEWAY_LOAD_ERROR_TEXT = "Couldn't load their parents";
+
+/**
+ * Draft: Gateway's own heading, title and explanation (FR-017; 033 T026). The web's own
+ * `LifelineMoments.jsx` carries "Generational gateway" / "Turn the page into a parent's life" /
+ * "You've reached the beginning of this story — continue the line." -- the phone keeps the
+ * kicker and the explanation verbatim, but drops "page" from the title: the phone has no book to
+ * turn a page of (`PeopleRail.js`'s own header drops the same book metaphor for the same reason,
+ * FR-028), and wording is settled only where `spec.md` states it, which this is not.
+ */
+export const TIMELINE_GATEWAY_KICKER_TEXT = 'Generational gateway';
+export const TIMELINE_GATEWAY_TITLE_TEXT = "Continue into a parent's life";
+export const TIMELINE_GATEWAY_SUBTITLE_TEXT =
+  "You've reached the beginning of this story — continue the line.";
+
+/** Draft: a Gateway branch's own second line -- the parent's birth year, the year their own
+ * Timeline begins. A non-integer year produces no text rather than a sentence naming no year. */
+export function timelineGatewayFromYearText(birthYear) {
+  if (!Number.isInteger(birthYear)) return '';
+  return `from ${birthYear}`;
+}

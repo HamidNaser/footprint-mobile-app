@@ -292,6 +292,25 @@
  * than a flick or a stutter) cannot be verified by a unit test. The tests below exercise the
  * decision functions directly with synthetic gesture state, not a simulated finger.
  * </p>
+ *
+ * <h3>033 T026: `Gateway` (FR-017, FR-022) -- completes User Story 5</h3>
+ * <p>
+ * `Gateway` is rendered below `HighlightList`, inside the same highlights `ScrollView`, handed
+ * `highlightsYear.yearData?.gateway` unchanged: the server's own "start of a life" signal (see
+ * `Gateway.js`'s own header for why this is not recomputed from the years list), empty every
+ * year but the first. It never renders in Show all -- the same `mode === 'highlights'` branch
+ * that already gates `YearCaption`/`HighlightList` gates it too.
+ * </p>
+ * <p>
+ * <b>Choosing a parent (`crossIntoParent`) reuses `selectPerson`</b> -- the exact cascade
+ * `PeopleRail`'s own face tap already runs (033 T23) -- rather than a second reset path. One
+ * line was added to `selectPerson` itself for this: `setView('years')`. A no-op for `PeopleRail`
+ * (it only ever renders already on `view === 'years'`), but load-bearing for `Gateway`, whose own
+ * caller is on `view === 'year'`: without it, `year` resets to `null` while `view` stays `'year'`,
+ * and `useTimelineYear` has nothing to fetch for that key (its own file header) -- the page would
+ * sit on `year-loading` forever. Landing back on the years list is also the plain reading of the
+ * task brief's own "choosing a parent shows their years".
+ * </p>
  */
 
 import React, { useCallback, useMemo, useRef, useState } from 'react';
@@ -301,6 +320,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useTimelineOverview, useTimelineYear, useLifelineChain, TimelineLoadStatus } from '../components/timeline/useTimelineData';
 import PeopleRail from '../components/timeline/PeopleRail';
+import Gateway from '../components/timeline/Gateway';
 import YearList from '../components/timeline/YearList';
 import YearHeader, { neighboursOf } from '../components/timeline/YearHeader';
 import YearCaption from '../components/timeline/YearCaption';
@@ -469,7 +489,23 @@ export default function TimelineScreen({ navigation } = {}) {
     setOpenEntryId(null);
     setMediaIndex(0);
     setScroll({ years: 0, year: 0 });
+    // 033 T026: also leaves the year page, back to the years list. A no-op for PeopleRail's own
+    // caller (it only ever renders on `view === 'years'` already -- see this file's own header,
+    // "033 T23"), but load-bearing for Gateway's own caller (`crossIntoParent` below), which runs
+    // this same cascade from `view === 'year'`: with `year` just cleared to `null` above, staying
+    // on the year view would leave `useTimelineYear` with nothing to fetch for this key right now
+    // (its own file header) and the page stuck showing `year-loading` forever. "Choosing a parent
+    // shows their years" (FR-017's own task brief) is this, read plainly: the years list for
+    // whoever was just chosen, not a year page with no year left to show.
+    setView('years');
   }, []);
+
+  // 033 T026 (FR-017, FR-022): a parent chosen in `Gateway` -- the same person-change cascade
+  // `PeopleRail`'s own face tap already runs (`selectPerson`), reused rather than duplicated.
+  // `Gateway` itself carries no reset logic of its own; see its own file header.
+  const crossIntoParent = useCallback((parent) => {
+    selectPerson(parent?.personId ?? null);
+  }, [selectPerson]);
 
   const openYear = useCallback((nextYear) => {
     setYear(nextYear);
@@ -722,6 +758,12 @@ export default function TimelineScreen({ navigation } = {}) {
                   isOwnTimeline={person ? Boolean(person.isSelf) : true}
                   personId={person?.personId ?? null}
                 />
+
+                {/* 033 T026 (FR-017): below the highlights, at the start of a life only --
+                    `Gateway` itself renders nothing when `yearData.gateway` is empty (every
+                    other year). Highlights-only, same as the web (see `Gateway.js`'s own
+                    header) -- the `mode === 'all'` branch below never reaches here. */}
+                <Gateway gateway={highlightsYear.yearData?.gateway} onSelectParent={crossIntoParent} />
               </ScrollView>
             ) : (
               <View style={styles.flexFill}>

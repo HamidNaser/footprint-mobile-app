@@ -465,3 +465,117 @@ describe('033 T024: "Jump to a year" (FR-005)', () => {
     expect(shows(tree, /^2019$/)).toBe(true);
   });
 });
+
+// -------------------------------------------------------------------------------------------
+// 033 T026 -- Gateway.js, below the highlights at the start of a life (FR-017), and FR-022's
+// person/line reset cascade exercised from Gateway's own parent choice. Completes User Story 5:
+// "move between years three ways, switch person and parent line, and return."
+// -------------------------------------------------------------------------------------------
+
+describe('033 T026: Gateway -- the parents offered below the highlights (FR-017)', () => {
+  const GATEWAY_FATHER = {
+    personId: 'p2', name: 'Karim', avatar: null, birthYear: 1960, relationship: 'father', isSelf: false,
+  };
+
+  /** Like `mockYearCalls`, but the highlights read also carries a `gateway` -- `yearData.gateway`
+   * is the server's own "start of a life" signal (see `Gateway.js`'s own header); nothing here
+   * recomputes it from the years list. */
+  function mockYearCallsWithGateway({ gateway = [GATEWAY_FATHER] } = {}) {
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      if (options.view === 'all') return Promise.resolve(ALL_YEAR);
+      return Promise.resolve({ ...HIGHLIGHTS_YEAR, gateway });
+    });
+  }
+
+  it('shows Gateway below the highlights when the year carries one', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCallsWithGateway();
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+
+    const ids = orderedTestIds(tree.toJSON());
+    expect(ids).toContain('highlight-list');
+    expect(ids).toContain('timeline-gateway');
+    expect(ids.indexOf('highlight-list')).toBeLessThan(ids.indexOf('timeline-gateway'));
+    expect(shows(tree, /Karim/)).toBe(true);
+  });
+
+  it('shows nothing where HIGHLIGHTS_YEAR\'s own gateway is empty -- every year but the start of a life', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCalls(); // HIGHLIGHTS_YEAR carries gateway: []
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+
+    expect(tree.root.findAllByProps({ testID: 'timeline-gateway' })).toHaveLength(0);
+  });
+
+  it('is never shown in Show all, even for a year that carries a gateway', async () => {
+    getLifeline.mockResolvedValue(OVERVIEW);
+    mockYearCallsWithGateway();
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+    const showAllBtn = tree.root.findByProps({ testID: 'highlight-list-show-all' });
+    await act(async () => { showAllBtn.props.onPress(); });
+    await flush();
+
+    expect(tree.root.findAllByProps({ testID: 'show-all-list' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: 'timeline-gateway' })).toHaveLength(0);
+  });
+
+  it('choosing a parent runs the person-change reset cascade and lands on their own years list (FR-022, FR-017)', async () => {
+    getLifeline.mockImplementation((personId) => Promise.resolve(personId === 'p2' ? OVERVIEW_FOR_FATHER : OVERVIEW_WITH_FATHER));
+    mockYearCallsWithGateway();
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+    expect(getLifelineYear).toHaveBeenCalledWith(null, 2019, expect.objectContaining({ view: 'highlights' }));
+
+    const branch = tree.root.findByProps({ testID: 'gateway-branch-p2' });
+    await act(async () => { branch.props.onPress(); });
+    await flush();
+
+    // person changed: a new overview was fetched for the chosen parent.
+    expect(getLifeline).toHaveBeenCalledWith('p2');
+    // year/mode/focus/openEntryId cleared: no year page, no media, left stranded on 'year' view
+    // with nothing to show -- back on the years list instead (data-model.md: "person changes
+    // clear the year"), which is also the plain-English reading of "choosing a parent shows
+    // their years".
+    expect(tree.root.findAllByProps({ testID: 'year-list' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: 'year-media' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'year-loading' })).toHaveLength(0);
+    expect(shows(tree, /^1995$/)).toBe(true); // OVERVIEW_FOR_FATHER's own listed year
+    expect(shows(tree, /^Karim$/)).toBe(true); // PeopleRail's own caption, naming the new person
+  });
+
+  it('checkpoint (User Story 5): switch person via Gateway, then switch back via PeopleRail, and return', async () => {
+    getLifeline.mockImplementation((personId) => Promise.resolve(personId === 'p2' ? OVERVIEW_FOR_FATHER : OVERVIEW_WITH_FATHER));
+    mockYearCallsWithGateway();
+
+    const tree = await mount();
+    tapYearRow(tree, 2019);
+    await flush();
+
+    await act(async () => {
+      tree.root.findByProps({ testID: 'gateway-branch-p2' }).props.onPress();
+    });
+    await flush();
+    expect(shows(tree, /^1995$/)).toBe(true);
+
+    // Back to "You" -- the same face tap PeopleRail already drives (033 T023), now reached after
+    // a Gateway crossing rather than a fresh mount.
+    await act(async () => {
+      tree.root.findByProps({ testID: 'people-rail-face-p1' }).props.onPress();
+    });
+    await flush();
+
+    expect(getLifeline).toHaveBeenLastCalledWith(null);
+    expect(shows(tree, /^2019$/)).toBe(true); // Maria's own years list again
+  });
+});
