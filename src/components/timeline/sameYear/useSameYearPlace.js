@@ -279,7 +279,14 @@ function reducer(state, action) {
 
     case 'showAllFor': {
       if (!holdsPerson(action.columns, action.column)) return state;
-      return { ...state, showAllFor: { column: action.column, month: startingMonth(action.month) } };
+      const month = startingMonth(action.month);
+      // The same offer tapped twice is the same state, by identity: `personFullList` reads this
+      // object, and handing it a fresh one would re-open a list that is already open at that very
+      // month -- scrolling it back to `startIndex` under the reader (FR-016).
+      if (state.showAllFor?.column === action.column && state.showAllFor.month === month) {
+        return state;
+      }
+      return { ...state, showAllFor: { column: action.column, month } };
     }
 
     case 'backToHighlights':

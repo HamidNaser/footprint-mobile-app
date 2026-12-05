@@ -485,6 +485,19 @@ describe('useSameYearPlace -- "and N more" (FR-016)', () => {
     }).startKey).toBeNull();
   });
 
+  it('the same offer tapped twice is the same state, by identity', () => {
+    const place = mount({ columns: THREE });
+    run(place, 'openYear', 2019);
+    run(place, 'showAllForPerson', 1, 9);
+    const held = place.ref.current.showAllFor;
+
+    run(place, 'showAllForPerson', 1, 9);
+    expect(place.ref.current.showAllFor).toBe(held);
+
+    run(place, 'showAllForPerson', 1, 4);
+    expect(place.ref.current.showAllFor).not.toBe(held);
+  });
+
   it('"Back to highlights" closes it', () => {
     const place = mount({ columns: THREE });
     run(place, 'openYear', 2019);
