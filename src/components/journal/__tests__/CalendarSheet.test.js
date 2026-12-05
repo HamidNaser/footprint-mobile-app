@@ -1089,10 +1089,12 @@ describe('CalendarSheet extraDays (028)', () => {
  *
  * Two decisions worth reading before the cases, because neither is forced by FR-021's wording:
  *
- * 1. **`isOpen` replaces the emptiness test, in both directions.** Given, a tile is pickable if
- *    and only if `isOpen` says so; the count stops deciding. The one-directional reading ("open
- *    *or* has a count") is the caller's to write, and the caller is the one holding the index.
- *    The asymmetric half is tested too, so a later reader cannot mistake it for an accident.
+ * 1. **`isOpen` widens the emptiness test and never narrows it.** A tile is pickable if it has a
+ *    count **or** `isOpen` says so -- "open *or* has a count", decided here rather than left to
+ *    each caller. Every clause the prop exists for is permissive, and a caller writing `isOpen`
+ *    from a life-event or loading index alone -- the natural reading -- would otherwise fade and
+ *    disable every month that does have memories. The half that is *not* allowed is tested too,
+ *    so a later reader cannot reintroduce it: see "never closes a month...".
  * 2. **The drop-down list's own escape hatch outranks it.** The month or year a list is showing
  *    *right now* stays tappable whatever `isOpen` answers, because choosing it again is how the
  *    list is closed -- the same rule the empty-journal edge case already turns on, and an
@@ -1273,20 +1275,31 @@ describe('CalendarSheet views / startView / isOpen / monthFooter (036)', () => {
       expect(isOpen).toHaveBeenCalledWith({ kind: 'year', year: 2021 });
     });
 
-    it('closes a month the index does have memories in, when isOpen says no', async () => {
-      // The other direction, which FR-021 does not ask for and this prop deliberately allows:
-      // `isOpen` replaces the emptiness test rather than widening it.
+    it('never closes a month the index does have memories in, whatever isOpen says', async () => {
+      // The direction FR-021 does not ask for and this prop deliberately refuses: `isOpen`
+      // widens the emptiness test and never narrows it. A caller that wrote the predicate from
+      // a life-event or loading index alone -- which is the natural reading of the two clauses
+      // it exists for -- would otherwise grey out every month holding real memories, inverting
+      // FR-021's own first clause and putting FR-023's "pick a month" out of reach.
       const onPick = jest.fn();
       const tree = await mount(Sheet, {
         picked: { kind: 'month', year: 2026, month: 11 },
-        isOpen: februaryOpen,
+        isOpen: februaryOpen, // says no to July, and to November
         onPick,
       });
 
-      // November holds six memories and July one, and neither is open.
-      expect(control(tree, monthTileId(2026, 7)).props.disabled).toBe(true);
-      tapAnyway(tree, monthTileId(2026, 7));
-      expect(onPick).not.toHaveBeenCalled();
+      // July holds one memory and November six; neither is open, and both stay pickable.
+      const july = control(tree, monthTileId(2026, 7));
+      expect(july.props.disabled).toBe(false);
+      expect(july.props.accessibilityState.disabled).toBe(false);
+      expect(StyleSheet.flatten(textStyleIn(july)).color).toBe(COLOURS.ink);
+      // ...and a counted month still draws and speaks its count, as it does with no `isOpen` at
+      // all -- the contradiction a closable counted period would have rendered.
+      expect(textOf(tree, monthTileId(2026, 7))).toBe('Jul 1');
+      expect(july.props.accessibilityLabel).toBe('July 2026, 1 memory');
+
+      tap(tree, monthTileId(2026, 7));
+      expect(onPick).toHaveBeenCalledWith({ kind: 'month', year: 2026, month: 7 });
     });
 
     it('leaves an open year with no count pickable in Year view', async () => {
@@ -1334,7 +1347,8 @@ describe('CalendarSheet views / startView / isOpen / monthFooter (036)', () => {
 
     it('keeps the list\'s own month and year tappable however isOpen answers', async () => {
       // The escape hatch outranks the predicate: an `isOpen` that says no to everything would
-      // otherwise open a drop-down list with no way out of it.
+      // otherwise open a drop-down list with no way out of it. A countless period it says no to
+      // is still faded -- which is what "no" means now that it can only ever say yes.
       const tree = await mount(Sheet, { isOpen: () => false });
 
       tap(tree, 'calendar-month-header');
@@ -1345,7 +1359,10 @@ describe('CalendarSheet views / startView / isOpen / monthFooter (036)', () => {
 
       tap(tree, 'calendar-year-header');
       expect(control(tree, yearTileId(2026)).props.disabled).toBe(false);
-      expect(control(tree, yearTileId(2024)).props.disabled).toBe(true);
+      // 2025 holds nothing and is not the year on screen, so it is faded; 2024 holds five
+      // memories and stays pickable, because "no" cannot take a count away.
+      expect(control(tree, yearTileId(2025)).props.disabled).toBe(true);
+      expect(control(tree, yearTileId(2024)).props.disabled).toBe(false);
     });
 
     it('leaves the day grid to extraDays, and does not consult isOpen for a day', async () => {

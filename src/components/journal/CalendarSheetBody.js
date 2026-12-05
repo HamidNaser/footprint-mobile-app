@@ -57,7 +57,7 @@
  *
  *   `views`              which of Date/Month/Year the switch offers
  *   `startView`          which view a freshly opened sheet starts on
- *   `isOpen(period)`     whether a month or year is pickable, replacing the count's answer
+ *   `isOpen(period)`     a month or year pickable even with no count -- it only ever adds
  *   `monthFooter(year)`  one caller-supplied line under Month view's tiles
  *
  * ⚠ **The acceptance bar for all four is the four callers that pass none of them** -- the
@@ -413,12 +413,16 @@ export const CalendarSheetBody = ({
    * look dead, and the same must hold **in the year drop-down list**, which is a second
    * renderer and the half that would otherwise be missed.
    *
-   * ⚠ **Given, it replaces the emptiness test rather than widening it**: a tile is pickable if
-   * and only if this answers true, so a period with memories can be closed as readily as an
-   * empty one can be opened. The one-directional reading ("open *or* has a count") is the
-   * caller's to write, and the caller is the one holding the index. The count itself is
-   * untouched either way -- an open period with none shows none and speaks none, exactly as
-   * 028's `extraDays` day does.
+   * ⚠ **It widens the emptiness test and never narrows it**: a tile is pickable if it already
+   * has a count **or** this answers true, so `isOpen` can open an empty period and can never
+   * close a period the index has memories in. Every clause this prop exists for is permissive,
+   * and nothing in FR-021 asks for the other direction -- a caller that wrote `isOpen` from a
+   * life-event or loading index alone (the natural reading) would otherwise fade and disable
+   * every month that does have memories, which is FR-021's first clause inverted. It is also
+   * what keeps the tile self-consistent: were a counted period closable, it would render faded
+   * and disabled while still drawing its count, and speak "unavailable" with no count at all.
+   * The count itself is untouched either way -- an open period with none shows none and speaks
+   * none, exactly as 028's `extraDays` day does.
    *
    * ⚠ **It is not asked about a day.** `extraDays` is already the day-level version of this
    * question, and two props deciding one tile is how they come to disagree; Date view is also
@@ -558,13 +562,13 @@ export const CalendarSheetBody = ({
   const extraDaySet = new Set(Array.isArray(extraDays) ? extraDays : []);
 
   /**
-   * 036 T020: whether a month or year period is pickable -- the caller's `isOpen` when it gave
-   * one, and the count otherwise. See the prop's own note: given, it *replaces* the count's
-   * answer in both directions, which is why `count` is not consulted on that branch.
+   * 036 T020: whether a month or year period is pickable -- a count, **or** the caller's `isOpen`
+   * saying the period is open anyway. See the prop's own note: `isOpen` only ever *adds*
+   * pickability, so a period the index has memories in stays pickable whatever it answers, and
+   * the count is consulted first on every branch.
    */
-  const periodPickable = (period, count) => (typeof isOpen === 'function'
-    ? !!isOpen(period)
-    : count > 0);
+  const periodPickable = (period, count) => count > 0
+    || (typeof isOpen === 'function' && !!isOpen(period));
 
   // ---------------------------------------------------------------------------------------------
   // The tiles.
