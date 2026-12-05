@@ -46,6 +46,7 @@ import {
   TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT,
   TIMELINE_SAME_YEAR_LOADING_TEXT,
   TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+  TIMELINE_SAME_YEAR_NOTHING_YET_TEXT,
 } from '../timelineWording';
 
 /**
@@ -223,13 +224,23 @@ export function normalizeChosen(chosen, columns) {
  * nobody do not count as company: a lone person beside two empty chosen columns is still the
  * last chosen person.
  * </p>
+ *
+ * <p>
+ * Reads {@link normalizeChosen}'s answer, never the raw array, so that this function, the note it
+ * drives and {@link toggleChosen} can never disagree with what is actually on screen. A state
+ * shorter than the columns (a window that just gained a column) or one with nobody chosen is
+ * normalised to "everyone chosen" before it is read, so a lone `[true]` against three columns
+ * does not read as a lone chosen person and refuse every tap.
+ * </p>
  */
 export function isLastChosenPerson(chosen, columns, column) {
   if (!personAt(columns, column)) return false;
-  if (chosen?.[column] !== true) return false;
+
+  const base = normalizeChosen(chosen, columns);
+  if (base[column] !== true) return false;
 
   return !(Array.isArray(columns) ? columns : []).some(
-    (_, other) => other !== column && chosen?.[other] === true && personAt(columns, other),
+    (_, other) => other !== column && base[other] === true && personAt(columns, other),
   );
 }
 
@@ -243,13 +254,22 @@ export function isLastChosenPerson(chosen, columns, column) {
  * tap on the last chosen person -- which is the one the "at least one stays selected" note
  * explains ({@link isLastChosenPerson}).
  * </p>
+ *
+ * <p>
+ * The tap is applied to {@link normalizeChosen}'s answer, not to the raw array, so it always
+ * flips what the screen is actually showing. Tapping a face that is on screen because the state
+ * was normalised -- a column the state has never seen, or any column of a state with nobody
+ * chosen -- therefore leaves that one person out, instead of writing back the same state and
+ * looking like a tap that did nothing.
+ * </p>
  */
 export function toggleChosen(chosen, columns, column) {
   if (!personAt(columns, column)) return chosen;
   if (isLastChosenPerson(chosen, columns, column)) return chosen;
 
-  const next = normalizeChosen(chosen, columns).slice();
-  next[column] = !(chosen?.[column] === true);
+  const base = normalizeChosen(chosen, columns);
+  const next = base.slice();
+  next[column] = base[column] !== true;
   return normalizeChosen(next, columns);
 }
 
@@ -552,9 +572,18 @@ export function gapWording(input) {
   // all, both word the open year rather than producing a line with no period in it --
   // `timelineNothingSavedText` answers '' to anything that is not a non-empty string, and a row
   // that silently says nothing is worse than one that names the year.
+  //
+  // With no period and no open year either, there is no period to name -- and
+  // `timelineNothingSavedText('')` answers '', which would be a gap with no words in it at all.
+  // FR-027's own "There is nothing yet" says the same thing without naming a period, so the last
+  // branch falls back to that rather than to silence. No wording is invented: it is T002's export.
   const given = typeof period === 'number' ? String(period) : period;
   const periodText = typeof given === 'string' && given.trim() !== ''
     ? given
     : (openYear === null ? '' : String(openYear));
-  return gap(SameYearGapKind.NOTHING_SAVED, timelineNothingSavedText(periodText));
+  const nothingSaved = timelineNothingSavedText(periodText);
+  return gap(
+    SameYearGapKind.NOTHING_SAVED,
+    nothingSaved || TIMELINE_SAME_YEAR_NOTHING_YET_TEXT,
+  );
 }

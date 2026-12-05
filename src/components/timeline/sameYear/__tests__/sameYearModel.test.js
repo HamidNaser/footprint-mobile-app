@@ -59,6 +59,7 @@ import {
   TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT,
   TIMELINE_SAME_YEAR_LOADING_TEXT,
   TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+  TIMELINE_SAME_YEAR_NOTHING_YET_TEXT,
 } from '../../timelineWording';
 
 const ORIGINAL_TZ = process.env.TZ;
@@ -225,8 +226,57 @@ describe('toggleChosen (FR-003)', () => {
     expect(toggleChosen(chosen, THREE, null)).toBe(chosen);
   });
 
-  it('chooses everyone again if it is ever handed a state with nobody chosen', () => {
-    expect(toggleChosen([false, false, false], THREE, 0)).toEqual([true, true, true]);
+  it('taps against what is on screen when handed a state with nobody chosen', () => {
+    // `normalizeChosen` shows all three for this state, so the face tapped is on screen and the
+    // tap must leave that one out -- not write the same three back and look like a dead tap.
+    expect(toggleChosen([false, false, false], THREE, 0)).toEqual([false, true, true]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The three choosing functions must answer the same question. A state shorter than the columns
+// is the case that caught them disagreeing: `normalizeChosen` counts a column it has never seen
+// as chosen, so reading the raw array instead made `isLastChosenPerson` report a lone chosen
+// person who was not alone -- putting the "At least one person stays selected." note beside a
+// face whose tap was then refused, which on screen is a face that does nothing when tapped.
+// ---------------------------------------------------------------------------------------------
+
+describe('choosing: all three functions agree about what is chosen', () => {
+  it('counts a column none of them has ever seen as chosen (a window that gained a column)', () => {
+    const short = [true];
+    expect(normalizeChosen(short, THREE)).toEqual([true, true, true]);
+
+    expect(isLastChosenPerson(short, THREE, 0)).toBe(false);
+    expect(isLastChosenPerson(short, THREE, 1)).toBe(false);
+    expect(isLastChosenPerson(short, THREE, 2)).toBe(false);
+
+    expect(toggleChosen(short, THREE, 0)).toEqual([false, true, true]);
+    expect(toggleChosen(short, THREE, 1)).toEqual([true, false, true]);
+    expect(toggleChosen(short, THREE, 2)).toEqual([true, true, false]);
+    expect(shownPeople(THREE, toggleChosen(short, THREE, 1), null)).toEqual([NADIA, HANA]);
+  });
+
+  it('is the last chosen person on a short state only when they really are the only one', () => {
+    const columns = [NADIA, null, null];
+    const short = [true];
+    expect(normalizeChosen(short, columns)).toEqual([true, true, true]);
+    expect(isLastChosenPerson(short, columns, 0)).toBe(true);
+    expect(toggleChosen(short, columns, 0)).toBe(short);
+  });
+
+  it('drops the columns that are gone when the state is longer than the line', () => {
+    const long = [true, true, true];
+    const columns = [NADIA, SAMI];
+    expect(normalizeChosen(long, columns)).toEqual([true, true]);
+    expect(isLastChosenPerson(long, columns, 0)).toBe(false);
+    expect(toggleChosen(long, columns, 0)).toEqual([false, true]);
+  });
+
+  it('agrees about a state with nobody chosen: everyone is, so no one face is the last', () => {
+    const none = [false, false, false];
+    expect(normalizeChosen(none, THREE)).toEqual([true, true, true]);
+    expect(isLastChosenPerson(none, THREE, 0)).toBe(false);
+    expect(toggleChosen(none, THREE, 0)).toEqual([false, true, true]);
   });
 });
 
@@ -633,6 +683,21 @@ describe('gapWording, each of the six in turn (FR-026)', () => {
     expect(gapWording({
       status: SameYearStatus.READY, hasSomething: false, year: 2019, period: '   ',
     }).text).toBe(timelineNothingSavedText('2019'));
+  });
+
+  it('6. says "There is nothing yet" rather than nothing when there is no period to name', () => {
+    // No period and no open year either: `timelineNothingSavedText('')` is '', which would be a
+    // gap with no words in it at all. FR-027's own wording says the same thing without a period.
+    [undefined, '', '   '].forEach((period) => {
+      expect(gapWording({
+        status: SameYearStatus.READY, hasSomething: false, period,
+      })).toEqual({
+        kind: SameYearGapKind.NOTHING_SAVED,
+        text: TIMELINE_SAME_YEAR_NOTHING_YET_TEXT,
+        diedNote: '',
+        noPhotosNote: '',
+      });
+    });
   });
 });
 
