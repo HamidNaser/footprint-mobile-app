@@ -6,6 +6,8 @@ import React from 'react';
 import { TextInput } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+
 import SendRequestSheet from '../SendRequestSheet';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -13,6 +15,9 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const sibling = { userId: 'u1', displayName: 'Yusuf Haddad', kind: 'family', relationship: 'sibling' };
 const unknown = { userId: 'u2', displayName: 'Omar Haddad', kind: 'family', relationship: null };
 const uncle = { userId: 'u3', displayName: 'Sami Haddad', kind: 'family', relationship: 'aunt-or-uncle' };
+const grandparent = { userId: 'u5', displayName: 'Nour Haddad', kind: 'family', relationship: 'grandparent' };
+const grandchild = { userId: 'u6', displayName: 'Dina Haddad', kind: 'family', relationship: 'grandchild' };
+const child = { userId: 'u7', displayName: 'Karim Haddad', kind: 'family', relationship: 'child' };
 const friend = { userId: 'u4', displayName: 'Lea Saab', kind: 'friend', relationship: null };
 
 function render(props) {
@@ -119,5 +124,63 @@ describe('SendRequestSheet', () => {
     expect(byId(tree, 'send-request-send').props.disabled).toBe(true);
     press(tree, 'send-request-send');
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [grandparent, ['Grandparent', 'Grandfather', 'Grandmother'], 'Grandparent', 'Grandfather'],
+    [grandchild, ['Grandchild', 'Grandson', 'Granddaughter'], 'Grandchild', 'Grandson'],
+    [child, ['Child', 'Son', 'Daughter'], 'Child', 'Son'],
+  ])('%#: neutral word first and pre-chosen, sent with no customLabel; gendered words send one', (suggestion, words, rel, gendered) => {
+    const onSend = jest.fn();
+    const tree = render({ suggestion, onSend });
+    const labels = tree.root
+      .findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string' && n.props.testID.startsWith('send-request-option-'))
+      .map((n) => n.props.accessibilityLabel);
+    expect(labels).toEqual(words);
+    expect(selectedLabels(tree)).toEqual([words[0]]);
+    press(tree, 'send-request-send');
+    expect(onSend).toHaveBeenLastCalledWith({ kind: 'family', relationship: rel });
+    press(tree, 'send-request-option-1');
+    press(tree, 'send-request-send');
+    expect(onSend).toHaveBeenLastCalledWith({ kind: 'family', relationship: rel, customLabel: gendered });
+  });
+
+  it('Something else… under a neutral-first kind keeps that kind', () => {
+    const onSend = jest.fn();
+    const tree = render({ suggestion: grandparent, onSend });
+    press(tree, 'send-request-something-else');
+    act(() => tree.root.findByType(TextInput).props.onChangeText('Teta'));
+    press(tree, 'send-request-send');
+    expect(onSend).toHaveBeenCalledWith({ kind: 'family', relationship: 'Grandparent', customLabel: 'Teta' });
+  });
+
+  it('opens on the suggestion kind; switching to Friend sends kind friend', () => {
+    const onSend = jest.fn();
+    const tree = render({ onSend });
+    expect(byId(tree, 'send-request-kind-family').props.accessibilityState.selected).toBe(true);
+    expect(byId(tree, 'send-request-kind-friend').props.accessibilityState.selected).toBe(false);
+    press(tree, 'send-request-kind-friend');
+    expect(tree.root.findAllByProps({ testID: 'send-request-option-0' })).toHaveLength(0);
+    press(tree, 'send-request-send');
+    expect(onSend).toHaveBeenCalledWith({ kind: 'friend' });
+  });
+
+  it('a friend suggestion switched to Family shows the family words with nothing pre-chosen', () => {
+    const onSend = jest.fn();
+    const tree = render({ suggestion: friend, onSend });
+    expect(byId(tree, 'send-request-kind-friend').props.accessibilityState.selected).toBe(true);
+    press(tree, 'send-request-kind-family');
+    expect(selectedLabels(tree)).toEqual([]);
+    expect(byId(tree, 'send-request-send').props.disabled).toBe(true);
+    press(tree, 'send-request-option-4');
+    press(tree, 'send-request-send');
+    expect(onSend).toHaveBeenCalledWith({ kind: 'family', relationship: 'Grandparent' });
+  });
+
+  it('a family suggestion with a relationship, switched to Friend and back, keeps its words', () => {
+    const tree = render({ suggestion: grandparent });
+    press(tree, 'send-request-kind-friend');
+    press(tree, 'send-request-kind-family');
+    expect(selectedLabels(tree)).toEqual(['Grandparent']);
   });
 });

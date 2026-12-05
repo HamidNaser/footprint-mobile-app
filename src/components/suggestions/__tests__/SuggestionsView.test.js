@@ -6,6 +6,7 @@
  * here is the one its sweep checks.
  */
 
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('../../../services/SuggestionsService', () => ({
   getSuggestions: jest.fn(),
   later: jest.fn(),
@@ -275,12 +276,10 @@ describe('Yes opens the send-request sheet (T035, FR-019)', () => {
     accept.mockResolvedValue({ off: false, requestId: 'r1' });
   });
 
-  it('opens the sheet for that person, still hands the suggestion to onYes, and sends nothing yet', async () => {
-    const onYes = jest.fn();
-    const tree = await mount({ onYes });
+  it('opens the sheet for that person and sends nothing yet', async () => {
+    const tree = await mount();
     await press(pressableIn(cardFor(tree, 'Yusuf Haddad'), SUGGESTION_YES_TEXT));
     expect(sheetOpen(tree)).toBe(true);
-    expect(onYes).toHaveBeenCalledWith(YUSUF);
     expect(JSON.stringify(tree.toJSON())).toContain('Send Yusuf a request?');
     expect(accept).not.toHaveBeenCalled();
     expect(names(tree)).toEqual(['Yusuf Haddad', 'Omar Haddad', 'Rami Saleh']);
@@ -327,6 +326,16 @@ describe('Yes opens the send-request sheet (T035, FR-019)', () => {
   it.each([
     [409, 'already_answered'],
     [404, 'not_suggestable'],
+  ])('%s %s is a final answer: the sheet closes and the card leaves both lists (FR-020)', async (status, code) => {
+    accept.mockRejectedValue(failure(status, code));
+    const tree = await mount();
+    await press(pressableIn(cardFor(tree, 'Yusuf Haddad'), SUGGESTION_YES_TEXT));
+    await pressId(tree, 'send-request-send');
+    expect(sheetOpen(tree)).toBe(false);
+    expect(names(tree)).toEqual(['Omar Haddad', 'Rami Saleh']);
+  });
+
+  it.each([
     [400, 'invalid_request'],
     [503, 'suggestions_unavailable'],
     [500, null],

@@ -1,11 +1,11 @@
 /**
  * SendRequestSheet (037 T035, FR-019) -- "Send {name} a request?", opened by Yes on a card.
  *
- * The person picks their own word for the relationship. When the suggestion carries a
- * `relationship` the kind is already chosen and its everyday words are offered (Sibling: Brother,
- * Sister, Half-brother, Half-sister, then Something else…); nothing is pre-chosen when it is null,
- * or when the person must pick between two kinds (aunt or uncle). A friend suggestion has no word
- * to pick. Everything can be changed before Send.
+ * The person picks Family or Friend (opening on the suggestion's kind) and, for Family, their own
+ * word for the relationship. When the suggestion carries a `relationship` its everyday words are
+ * offered (Sibling: Brother, Sister, Half-brother, Half-sister, then Something else…; Grandparent,
+ * Grandchild, Child: the neutral word first and pre-chosen); nothing is pre-chosen when it is null,
+ * or when the person must pick between two kinds (aunt or uncle). Friend has no word to pick. Everything can be changed before Send.
  *
  * Presentational and driven by props, modelled on `SaveAudienceSheet`: it sends nothing itself.
  * Dismissing it (backdrop, Cancel, Android back) calls `onDismiss` and never `onSend`, so the
@@ -23,6 +23,9 @@ import {
   SEND_REQUEST_CANCEL_TEXT,
   SEND_REQUEST_CLOSE_LABEL,
   SEND_REQUEST_FAILED_TEXT,
+  SEND_REQUEST_KIND_FAMILY_TEXT,
+  SEND_REQUEST_KIND_FRIEND_TEXT,
+  SEND_REQUEST_KIND_LABEL,
   SEND_REQUEST_OWN_WORD_LABEL,
   SEND_REQUEST_SENDING_TEXT,
   SEND_REQUEST_SEND_TEXT,
@@ -37,22 +40,23 @@ const ELSE = 'else';
 
 const hasOwn = (obj, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key);
 
-/** The choices for a suggestion; a friend has none. */
-export function choicesFor(suggestion) {
-  if (suggestion?.kind !== 'family') return [];
-  return hasOwn(RELATIONSHIP_CHOICES, suggestion.relationship)
-    ? RELATIONSHIP_CHOICES[suggestion.relationship]
-    : GENERAL_RELATIONSHIP_CHOICES;
+/** The family words for a relationship; the general list when the server named none. */
+export function choicesFor(relationship) {
+  return hasOwn(RELATIONSHIP_CHOICES, relationship) ? RELATIONSHIP_CHOICES[relationship] : GENERAL_RELATIONSHIP_CHOICES;
 }
 
-/** Which choice opens chosen: the first word of a named single-relationship kind; else none. */
-function initialSelection(suggestion) {
-  const choices = choicesFor(suggestion);
-  const named = hasOwn(RELATIONSHIP_CHOICES, suggestion?.relationship);
-  const oneKind = named && choices.length > 0 && choices.every((c) => c.relationship === choices[0].relationship
-    && c.customLabel);
-  return oneKind ? 0 : null;
+/**
+ * The relationship sent for a named kind whose words all share one relationship (sibling,
+ * grandparent, grandchild, child); null for aunt-or-uncle, niece-or-nephew and the general list.
+ */
+function singleRelationship(relationship) {
+  if (!hasOwn(RELATIONSHIP_CHOICES, relationship)) return null;
+  const choices = RELATIONSHIP_CHOICES[relationship];
+  return choices.every((c) => c.relationship === choices[0].relationship) ? choices[0].relationship : null;
 }
+
+/** Which choice opens chosen: the first word of a single-relationship kind; else none. */
+const initialSelection = (relationship) => (singleRelationship(relationship) ? 0 : null);
 
 const Option = ({ id, label, isSelected, onPress }) => (
   <TouchableOpacity
@@ -71,19 +75,21 @@ const Option = ({ id, label, isSelected, onPress }) => (
 export default function SendRequestSheet({ visible, suggestion, sending = false, failed = false, onSend, onDismiss }) {
   const [selected, setSelected] = useState(null);
   const [ownWord, setOwnWord] = useState('');
+  const [kind, setKind] = useState(suggestion?.kind === 'friend' ? 'friend' : 'family');
   const userId = suggestion?.userId;
 
   // A different person (or the sheet reopening) starts from that suggestion's pre-chosen word.
   useEffect(() => {
-    setSelected(initialSelection(suggestion));
+    setSelected(initialSelection(suggestion?.relationship));
     setOwnWord('');
+    setKind(suggestion?.kind === 'friend' ? 'friend' : 'family');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, visible]);
 
   if (!visible || !suggestion) return null;
 
-  const isFamily = suggestion.kind === 'family';
-  const choices = choicesFor(suggestion);
+  const isFamily = kind === 'family';
+  const choices = choicesFor(suggestion.relationship);
   const trimmed = ownWord.trim();
   const ready = !isFamily || (selected === ELSE ? trimmed.length > 0 : selected !== null);
   const disabled = sending || !ready;
@@ -96,11 +102,7 @@ export default function SendRequestSheet({ visible, suggestion, sending = false,
     }
     if (selected === ELSE) {
       // The pre-chosen kind stays; with none, the word travels as Other.
-      const relationship = hasOwn(RELATIONSHIP_CHOICES, suggestion.relationship)
-        && RELATIONSHIP_CHOICES[suggestion.relationship].length > 0
-        && RELATIONSHIP_CHOICES[suggestion.relationship].every((c) => c.customLabel)
-        ? RELATIONSHIP_CHOICES[suggestion.relationship][0].relationship
-        : OTHER_RELATIONSHIP;
+      const relationship = singleRelationship(suggestion.relationship) ?? OTHER_RELATIONSHIP;
       onSend?.({ kind: 'family', relationship, customLabel: trimmed });
       return;
     }
@@ -131,6 +133,22 @@ export default function SendRequestSheet({ visible, suggestion, sending = false,
             <View style={styles.handleRow}><View style={styles.handle} /></View>
             <Text style={styles.title}>{sendRequestTitle(suggestion.displayName)}</Text>
             <Text style={styles.subtitle}>{sendRequestIntro(suggestion.displayName)}</Text>
+
+            <View style={styles.kindRow} accessibilityLabel={SEND_REQUEST_KIND_LABEL}>
+              {[['family', SEND_REQUEST_KIND_FAMILY_TEXT], ['friend', SEND_REQUEST_KIND_FRIEND_TEXT]].map(([key, label]) => (
+                <TouchableOpacity
+                  key={key}
+                  testID={`send-request-kind-${key}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected: kind === key }}
+                  style={[styles.kindItem, kind === key && styles.kindItemSelected]}
+                  onPress={() => setKind(key)}
+                >
+                  <Text style={[styles.kindLabel, kind === key && styles.kindLabelSelected]}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
 
             {isFamily && (
               <ScrollView style={styles.options} keyboardShouldPersistTaps="handled">
@@ -208,6 +226,11 @@ const styles = StyleSheet.create({
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
   title: { fontSize: 18, fontWeight: '700', color: '#1C1C1E' },
   subtitle: { marginTop: 4, marginBottom: 12, fontSize: 13, color: '#8E8E93' },
+  kindRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  kindItem: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 16, backgroundColor: '#F2F2F7' },
+  kindItemSelected: { backgroundColor: '#007AFF' },
+  kindLabel: { fontSize: 14, fontWeight: '600', color: '#3C3C43' },
+  kindLabelSelected: { color: '#fff' },
   options: { flexGrow: 0 },
   prompt: { fontSize: 13, color: '#8E8E93', marginBottom: 8 },
   option: {

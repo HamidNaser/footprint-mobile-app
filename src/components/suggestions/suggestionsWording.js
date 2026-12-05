@@ -89,6 +89,9 @@ export const SEND_REQUEST_CANCEL_TEXT = 'Cancel';
 export const SEND_REQUEST_CLOSE_LABEL = 'Close without sending';
 export const SEND_REQUEST_SOMETHING_ELSE_TEXT = 'Something else…';
 export const SEND_REQUEST_OWN_WORD_LABEL = 'Your own word';
+export const SEND_REQUEST_KIND_FAMILY_TEXT = 'Family';
+export const SEND_REQUEST_KIND_FRIEND_TEXT = 'Friend';
+export const SEND_REQUEST_KIND_LABEL = 'Family or friend';
 export const SEND_REQUEST_FAILED_TEXT = "Couldn't send the request — try again";
 
 /** "Send Yusuf a request?" -- the first name only. */
@@ -114,6 +117,8 @@ function firstName(displayName) {
 /**
  * The everyday words offered for each relationship the server may name (contract: What the apps
  * pre-fill). `relationship` is the `FamilyRelationship` sent; `customLabel` the person's own word.
+ * For grandparent, grandchild and child the neutral word comes first and is pre-chosen (no
+ * customLabel), as on the web; sibling pre-ticks Brother (spec US2-1).
  * `aunt-or-uncle` and `niece-or-nephew` are two relationships, so the person picks one.
  */
 export const RELATIONSHIP_CHOICES = {
@@ -124,14 +129,17 @@ export const RELATIONSHIP_CHOICES = {
     { label: 'Half-sister', relationship: 'Sibling', customLabel: 'Half-sister' },
   ],
   grandparent: [
+    { label: 'Grandparent', relationship: 'Grandparent' },
     { label: 'Grandfather', relationship: 'Grandparent', customLabel: 'Grandfather' },
     { label: 'Grandmother', relationship: 'Grandparent', customLabel: 'Grandmother' },
   ],
   grandchild: [
+    { label: 'Grandchild', relationship: 'Grandchild' },
     { label: 'Grandson', relationship: 'Grandchild', customLabel: 'Grandson' },
     { label: 'Granddaughter', relationship: 'Grandchild', customLabel: 'Granddaughter' },
   ],
   child: [
+    { label: 'Child', relationship: 'Child' },
     { label: 'Son', relationship: 'Child', customLabel: 'Son' },
     { label: 'Daughter', relationship: 'Child', customLabel: 'Daughter' },
   ],

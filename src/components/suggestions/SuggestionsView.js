@@ -10,10 +10,10 @@
  * - **No** takes the card off whichever list it is on, at once (FR-017).
  * - An answer the server did not take puts the card back where it was and says so -- never a
  *   silent loss.
- * - **Yes** opens the send-request sheet for that person (and tells `onYes(suggestion)`, if given).
+ * - **Yes** opens the send-request sheet for that person.
  *   Backing out of the sheet sends nothing and leaves the card where it was. **Send** posts the
- *   request; a 201 -- or a `link_exists` 409, the link having appeared meanwhile -- takes the card
- *   off both lists. Any other failure keeps the card and the sheet and says so.
+ *   request; a 201 -- or a final answer (409 `link_exists`, 409 `already_answered`, 404
+ *   `not_suggestable`, FR-020: a retry could never succeed) -- takes the card off both lists. Any other failure keeps the card and the sheet and says so.
  * - **Fails closed:** a list that cannot be read is a failure with Try again, never an empty list.
  * - **Off:** a server with the setting off (`{ off: true }`) shows `offContent` -- Home passes its
  *   coming-soon note -- and nothing else.
@@ -48,6 +48,9 @@ const LISTS = [
   { key: 'later', label: MAYBE_LATER_TEXT },
 ];
 
+/** Accept answers after which no request can ever be sent: the card leaves both lists. */
+const FINAL_ANSWERS = new Set(['link_exists', 'already_answered', 'not_suggestable']);
+
 const NOT_LOADED = { status: 'idle', items: [] };
 
 const without = (items, id) => items.filter((s) => s.userId !== id);
@@ -59,7 +62,7 @@ const restore = (items, suggestion, index) => {
   return [...items.slice(0, at), suggestion, ...items.slice(at)];
 };
 
-export default function SuggestionsView({ accessToken, offContent = null, onYes, onAddDetail }) {
+export default function SuggestionsView({ accessToken, offContent = null, onAddDetail }) {
   const [tab, setTab] = useState('main');
   const [lists, setLists] = useState({ main: NOT_LOADED, later: NOT_LOADED });
   const [off, setOff] = useState(false);
@@ -134,8 +137,7 @@ export default function SuggestionsView({ accessToken, offContent = null, onYes,
   const yes = useCallback((s) => {
     setSendFailed(false);
     setSheet(s);
-    onYes?.(s);
-  }, [onYes]);
+  }, []);
   const closeSheet = useCallback(() => {
     if (sending) return;
     setSheet(null);
@@ -166,7 +168,7 @@ export default function SuggestionsView({ accessToken, offContent = null, onYes,
       gone();
     } catch (err) {
       if (!mounted.current) return;
-      if (err?.code === 'link_exists') gone();
+      if (FINAL_ANSWERS.has(err?.code)) gone();
       else setSendFailed(true);
     } finally {
       if (mounted.current) setSending(false);
