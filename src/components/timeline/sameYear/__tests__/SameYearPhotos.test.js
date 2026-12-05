@@ -59,6 +59,7 @@ import {
   SameYearStatus,
   firstLargeColumn,
   focusPerson,
+  mapPlaces,
   mediaByColumn,
   personMedia,
   sameYearMediaKey,
@@ -66,6 +67,8 @@ import {
   stepSelection,
 } from '../sameYearModel';
 import {
+  TIMELINE_MAP_TAB_TEXT,
+  TIMELINE_PHOTOS_TAB_TEXT,
   TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT,
   TIMELINE_SAME_YEAR_LOADING_TEXT,
   TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
@@ -980,5 +983,207 @@ describe('036 T027: a dimmed row is still live -- tapping one moves who is shown
     press(tree, 'same-year-photos-face-2');
 
     expect(onShowOnlyPerson).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 036 T029 (FR-012, US5-4): **Photos | Map**, and the map in the large photo's place.
+//
+// The map itself -- its faces, its place names, its taps, its circle round a rough place -- is
+// `SameYearMap.test.js`'s. What is pinned here is only what this component decides: whether the
+// choice is offered at all, which half of it is drawn, and **which set of people the map is
+// given**. That last one is the whole of FR-017's "the map limited to that person": the rows are
+// drawn from the uncollapsed `chosen`, and handing the map that same list would put a dimmed
+// person's places on it.
+// ---------------------------------------------------------------------------------------------
+
+const LISBON = { name: 'Lisbon', lat: 38.7223, lng: -9.1393, isApproximate: false };
+const PORTO = { name: 'Porto', lat: 41.1579, lng: -8.6291, isApproximate: false };
+
+/** `threePeople()` with a place on one of Nadia's photos and one of Sami's -- the fixtures above
+ * carry no location at all, which is exactly US5-4's "no place for the shown period". Both are
+ * January memories, so a month picked elsewhere has none. */
+function withPlaces() {
+  const props = threePeople();
+  props.byColumn[0].moments[0].media[0].location = LISBON;
+  props.byColumn[1].moments[0].media[0].location = PORTO;
+  return props;
+}
+
+const mapMarkers = (tree) =>
+  tree.root.findAll(
+    (n) => typeof n.props?.testID === 'string'
+      && n.props.testID.startsWith('same-year-map-marker-'),
+    { deep: false },
+  );
+
+/** `mapPlaces`' own answer for a fixture, through `mediaByColumn` -- the very entries the
+ * component's own map is built from, never a second list written out here. */
+const placesOf = (props, shown) => {
+  const people = shown || props.shown;
+  return mapPlaces({
+    shown: people,
+    media: mediaByColumn({
+      shown: props.chosen || people,
+      byColumn: props.byColumn,
+      month: props.month ?? null,
+    }),
+  });
+};
+
+describe('036 T029: the Photos | Map choice (FR-012)', () => {
+  it('offers no map at all when the shown period has no place -- US5-4', () => {
+    const tree = render(baseProps());
+
+    expect(byTestID(tree, 'same-year-photos-tab-map')).toBeUndefined();
+    expect(byTestID(tree, 'same-year-photos-tab-photos')).toBeUndefined();
+    expect(byTestID(tree, 'same-year-map')).toBeUndefined();
+  });
+
+  it('offers both, with Photos chosen, as soon as there is a place', () => {
+    const tree = render(baseProps(withPlaces()));
+
+    // De-duplicated: `texts` reads both the composite `Text` and the host element it renders to,
+    // which is the same word twice -- see its own comment.
+    expect([...new Set(texts(byTestID(tree, 'same-year-photos-tabs')))]).toEqual([
+      TIMELINE_PHOTOS_TAB_TEXT,
+      TIMELINE_MAP_TAB_TEXT,
+    ]);
+    expect(pressable(tree, 'same-year-photos-tab-photos').props.accessibilityState)
+      .toEqual({ selected: true });
+    expect(pressable(tree, 'same-year-photos-tab-map').props.accessibilityState)
+      .toEqual({ selected: false });
+    expect(byTestID(tree, 'same-year-photos-large')).toBeDefined();
+    expect(byTestID(tree, 'same-year-map')).toBeUndefined();
+  });
+
+  it("puts the map in the large photo's own place, and takes its room", () => {
+    const tree = render(baseProps(withPlaces()));
+
+    press(tree, 'same-year-photos-tab-map');
+
+    expect(byTestID(tree, 'same-year-map')).toBeDefined();
+    expect(byTestID(tree, 'same-year-photos-large')).toBeUndefined();
+    expect(JSON.stringify(byTestID(tree, 'same-year-map').props.style))
+      .toContain(String(sameYearLargeHeight(undefined, false)));
+  });
+
+  it('shrinks with the photo area while a memory is open (FR-019)', () => {
+    const tree = render(baseProps({ ...withPlaces(), memoryOpen: true }));
+
+    press(tree, 'same-year-photos-tab-map');
+
+    expect(JSON.stringify(byTestID(tree, 'same-year-map').props.style))
+      .toContain(String(sameYearLargeHeight(undefined, true)));
+  });
+
+  it('gives the photos back when Photos is chosen again', () => {
+    const tree = render(baseProps(withPlaces()));
+
+    press(tree, 'same-year-photos-tab-map');
+    press(tree, 'same-year-photos-tab-photos');
+
+    expect(byTestID(tree, 'same-year-photos-large')).toBeDefined();
+    expect(byTestID(tree, 'same-year-map')).toBeUndefined();
+  });
+
+  it("draws one marker per place among the shown people's photos", () => {
+    const props = baseProps(withPlaces());
+    const tree = render(props);
+
+    press(tree, 'same-year-photos-tab-map');
+
+    expect(mapMarkers(tree).map((node) => node.props.testID)).toEqual(
+      placesOf(props).map((place) => `same-year-map-marker-${place.key}`),
+    );
+  });
+
+  it("makes a tapped face's own photo the shown one, as a tapped tile does", () => {
+    const onSelectPhoto = jest.fn();
+    const props = baseProps({ ...withPlaces(), onSelectPhoto });
+    const tree = render(props);
+
+    press(tree, 'same-year-photos-tab-map');
+    const places = placesOf(props);
+    const sami = places.findIndex((place) => place.column === 1);
+
+    act(() => {
+      mapMarkers(tree)[sami].props.onPress();
+    });
+
+    expect(onSelectPhoto).toHaveBeenCalledWith(1, places[sami].mediaKey);
+  });
+
+  it("marks the shown photo's own place", () => {
+    const props = baseProps(withPlaces());
+    const tree = render(props);
+
+    press(tree, 'same-year-photos-tab-map');
+
+    // The large photo is the reader's own first one (`firstLargeColumn`), which is at Lisbon.
+    expect(placesOf(props).find((place) => place.name === 'Lisbon').column).toBe(0);
+    expect(
+      tree.root.findAll((n) => n.props?.testID === 'same-year-map-face-current', { deep: false }),
+    ).toHaveLength(1);
+  });
+
+  // The cross-task rule this task could most easily have got backwards. The rows are drawn from
+  // `chosen`; the map must be given `shown`.
+  it("limits the map to the one person shown alone, never a dimmed row's places (FR-017)", () => {
+    // Only the *memories* of `withPlaces`, so `onePersonProps`' own collapsed `shown` stands --
+    // which is the whole point of the test.
+    const tree = render(onePersonProps(1, { byColumn: withPlaces().byColumn }));
+
+    press(tree, 'same-year-photos-tab-map');
+
+    // Nadia (column 0) is a dimmed *row* with a place of her own, and her row is drawn...
+    expect(rowTiles(tree, 0).length).toBeGreaterThan(0);
+    // ...and her place is not on the map.
+    expect(mapMarkers(tree).map((node) => node.props.testID))
+      .toEqual([`same-year-map-marker-1::${PORTO.lat},${PORTO.lng}`]);
+  });
+
+  it('offers no map when the one person shown alone has no place of their own', () => {
+    // Nadia has Lisbon; Yusuf (column 2) has nothing at all. The rows still draw Nadia's photos,
+    // so an offer read off the rows rather than off the shown set would wrongly appear here.
+    const tree = render(onePersonProps(2, { byColumn: withPlaces().byColumn }));
+
+    expect(byTestID(tree, 'same-year-photos-tab-map')).toBeUndefined();
+  });
+
+  it('falls back to the photos when the places go away under an open map', () => {
+    // A picked month with no place in it: the choice disappears, and the map must not be left
+    // drawn with nothing to choose it back with.
+    const props = baseProps(withPlaces());
+    const tree = render(props);
+    press(tree, 'same-year-photos-tab-map');
+    expect(byTestID(tree, 'same-year-map')).toBeDefined();
+
+    act(() => {
+      tree.update(<SameYearPhotos {...props} month={4} />);
+    });
+
+    expect(byTestID(tree, 'same-year-map')).toBeUndefined();
+    expect(byTestID(tree, 'same-year-photos-large')).toBeDefined();
+    expect(byTestID(tree, 'same-year-photos-tab-map')).toBeUndefined();
+  });
+
+  it('offers the map for a picked month that does have a place', () => {
+    const props = baseProps(withPlaces());
+    const tree = render(props);
+
+    act(() => {
+      tree.update(<SameYearPhotos {...props} month={1} />);
+    });
+
+    expect(byTestID(tree, 'same-year-photos-tab-map')).toBeDefined();
+  });
+
+  it('keeps the period and See whole year beside the choice', () => {
+    const tree = render(baseProps({ ...withPlaces(), month: 1, onSeeWholeYear: () => {} }));
+
+    expect(byTestID(tree, 'same-year-photos-period')).toBeDefined();
+    expect(byTestID(tree, 'same-year-see-whole-year')).toBeDefined();
+    expect(byTestID(tree, 'same-year-photos-tabs')).toBeDefined();
   });
 });

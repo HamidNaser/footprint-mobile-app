@@ -123,9 +123,24 @@
  *   A dimmed row keeps everything but its brightness -- its photos, its name, its count and its
  *   taps -- and tapping into one makes <i>that</i> person the one shown alone, so the undimmed row
  *   and the list below can never name two different people.</li>
- *   <li><b>Photos | Map is not here yet.</b> FR-008 names it on this page, and tasks.md puts it
- *   explicitly on T029 ("add **Photos | Map** to `sy/SameYearPhotos.js`"), together with the map
- *   it switches to. The footer below leaves it the room the prototype gives it.</li>
+ *   <li><b>036 T029: Photos | Map, and which set of people the map is given.</b> FR-012 puts the
+ *   map "in the large photo's place", so the two are alternatives in the one slot and the choice
+ *   sits in the footer beside the period, where the approved `map` state draws it. Two rules this
+ *   file owns, and nothing else about the map (`SameYearMap.js` draws it, T028's
+ *   {@link mapPlaces} decides what is on it):
+ *   <ul>
+ *     <li><b>With no places there is no choice at all</b> -- not a greyed <b>Map</b>, not an empty
+ *     map (FR-012's last sentence, User Story 5 Scenario 4). The offer is {@link mapHasPlaces}'
+ *     own answer, which is {@link mapPlaces}' own answer, so the offer and the map cannot
+ *     disagree. If the places go away under an open map -- a month picked that has none -- the
+ *     photos come back by the same test, rather than leaving a map on screen with nothing left to
+ *     switch away from it.</li>
+ *     <li><b>The map is given {@link shownList}, the collapsed set -- never {@link rowList}.</b>
+ *     FR-017: "the other rows MUST be dimmed and <i>the map limited to that person</i>". The rows
+ *     are the one part of this file drawn from the uncollapsed set, because a dimmed row is still
+ *     a drawn row; passing that same list to the map would put a dimmed person's places on it,
+ *     which is the one mistake this task could make that FR-017 names outright.</li>
+ *   </ul></li>
  * </ul>
  */
 
@@ -146,15 +161,19 @@ import { VideoThumbnail } from '../../media/VideoThumbnail';
 import { FullScreenMediaViewer } from '../../journal/FullScreenMediaViewer';
 import { formatMomentDate, groupByMonthWithSometime } from '../timelineModel';
 import {
+  TIMELINE_MAP_TAB_TEXT,
+  TIMELINE_PHOTOS_TAB_TEXT,
   TIMELINE_SEE_WHOLE_YEAR_TEXT,
   timelineMonthYearHeadingText,
   timelineWholeOfYearText,
 } from '../timelineWording';
+import SameYearMap from './SameYearMap';
 import {
   SameYearGapKind,
   SameYearStatus,
   firstLargeColumn,
   gapWording,
+  mapHasPlaces,
   mediaByColumn,
   monthHasSomething,
   pickedMonth,
@@ -567,6 +586,33 @@ export default function SameYearPhotos({
   const largeHeight = sameYearLargeHeight(undefined, !!memoryOpen);
 
   // ------------------------------------------------------------------------------------------
+  // 036 T029 -- Photos | Map (FR-012). See this file's judgment calls for both rules below.
+  // ------------------------------------------------------------------------------------------
+
+  /**
+   * What the map is built from: <b>{@link shownList}</b>, the collapsed set (FR-017's "the map
+   * limited to that person"), and the page's own `media`, which {@link mapPlaces} reads by shown
+   * column -- so the rows' own wider map cannot leak a dimmed person's place onto it.
+   *
+   * <p>
+   * `byColumn`, `month` and `authorOf` are deliberately not passed: `media` is already
+   * {@link mediaByColumn}'s answer for the shown period, and {@link mapPlaces} uses the other
+   * three only to build one for a caller that has none. Passing both would be two ways to say the
+   * same thing, one of which is ignored.
+   * </p>
+   */
+  const mapInput = useMemo(() => ({ shown: shownList, media }), [shownList, media]);
+
+  /** FR-012: "With no places there MUST be no map to choose." */
+  const hasMap = useMemo(() => mapHasPlaces(mapInput), [mapInput]);
+
+  const [mapChosen, setMapChosen] = useState(false);
+  /** The choice, with the offer applied: a map that no longer has anything on it is not shown,
+   * whatever was last chosen -- a derived value rather than an effect, so there is no render in
+   * between where the map is drawn with nothing left to choose it away. */
+  const showMap = hasMap && mapChosen;
+
+  // ------------------------------------------------------------------------------------------
   // Full screen (FR-011).
   // ------------------------------------------------------------------------------------------
 
@@ -671,79 +717,93 @@ export default function SameYearPhotos({
 
   return (
     <View style={[styles.container, style]} testID="same-year-photos">
-      <View style={[styles.large, { height: largeHeight }]} testID="same-year-photos-large">
-        {!!current.item && (
-          <TouchableOpacity
-            activeOpacity={0.9}
-            onPress={openViewer}
-            style={styles.largeTile}
-            accessibilityRole="button"
-            accessibilityLabel={`Open full screen, ${largeRow?.name || ''}`}
-            testID="same-year-photos-current"
-          >
-            {isVideo ? (
-              <VideoThumbnail
-                media={current.item}
-                width={LARGE_WIDTH}
-                height={largeHeight}
-                showPlayIcon
-              />
-            ) : (
-              <DerivativeImage
-                media={current.item}
-                variant="display"
-                style={{ width: LARGE_WIDTH, height: largeHeight }}
-              />
+      {/* FR-012: "Map MUST take the large photo's place" -- the same slot and the same height,
+          so nothing below it moves when the choice changes. The map is given the *shown* people
+          (FR-017), the shown photo's own place to mark, and the same tap a tile reports. */}
+      {showMap ? (
+        <SameYearMap
+          {...mapInput}
+          height={largeHeight}
+          currentColumn={largeColumn}
+          currentKey={current.key}
+          onSelectPhoto={selectRowPhoto}
+          style={styles.map}
+        />
+      ) : (
+        <View style={[styles.large, { height: largeHeight }]} testID="same-year-photos-large">
+          {!!current.item && (
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={openViewer}
+              style={styles.largeTile}
+              accessibilityRole="button"
+              accessibilityLabel={`Open full screen, ${largeRow?.name || ''}`}
+              testID="same-year-photos-current"
+            >
+              {isVideo ? (
+                <VideoThumbnail
+                  media={current.item}
+                  width={LARGE_WIDTH}
+                  height={largeHeight}
+                  showPlayIcon
+                />
+              ) : (
+                <DerivativeImage
+                  media={current.item}
+                  variant="display"
+                  style={{ width: LARGE_WIDTH, height: largeHeight }}
+                />
+              )}
+            </TouchableOpacity>
+          )}
+
+          {/* Whose photo this is -- FR-008's "with its owner's face and name", and SC-001. */}
+          {!!largeRow && (
+            <View style={styles.owner} testID="same-year-photos-owner" pointerEvents="none">
+              <Avatar src={largeRow.avatar} name={largeRow.name} size={OWNER_FACE_SIZE} />
+              <Text style={styles.ownerName} numberOfLines={1}>{largeRow.name}</Text>
+            </View>
+          )}
+
+          {canStep && (
+            <>
+              <TouchableOpacity
+                style={[styles.arrow, styles.arrowLeft]}
+                onPress={() => stepPhoto(-1)}
+                accessibilityRole="button"
+                accessibilityLabel="Previous photo"
+                hitSlop={HIT_SLOP}
+                testID="same-year-photos-previous"
+              >
+                <Ionicons name="chevron-back" size={20} color={TEXT} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.arrow, styles.arrowRight]}
+                onPress={() => stepPhoto(1)}
+                accessibilityRole="button"
+                accessibilityLabel="Next photo"
+                hitSlop={HIT_SLOP}
+                testID="same-year-photos-next"
+              >
+                <Ionicons name="chevron-forward" size={20} color={TEXT} />
+              </TouchableOpacity>
+            </>
+          )}
+
+          <View style={styles.largeFooter} pointerEvents="none">
+            {!!captionLine && (
+              <Text style={styles.caption} numberOfLines={2} testID="same-year-photos-caption">
+                {captionLine}
+              </Text>
             )}
-          </TouchableOpacity>
-        )}
-
-        {/* Whose photo this is -- FR-008's "with its owner's face and name", and SC-001. */}
-        {!!largeRow && (
-          <View style={styles.owner} testID="same-year-photos-owner" pointerEvents="none">
-            <Avatar src={largeRow.avatar} name={largeRow.name} size={OWNER_FACE_SIZE} />
-            <Text style={styles.ownerName} numberOfLines={1}>{largeRow.name}</Text>
+            {current.count > 0 && (
+              <Text style={styles.position} testID="same-year-photos-position">
+                {`${current.index + 1} of ${current.count}`}
+              </Text>
+            )}
           </View>
-        )}
-
-        {canStep && (
-          <>
-            <TouchableOpacity
-              style={[styles.arrow, styles.arrowLeft]}
-              onPress={() => stepPhoto(-1)}
-              accessibilityRole="button"
-              accessibilityLabel="Previous photo"
-              hitSlop={HIT_SLOP}
-              testID="same-year-photos-previous"
-            >
-              <Ionicons name="chevron-back" size={20} color={TEXT} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.arrow, styles.arrowRight]}
-              onPress={() => stepPhoto(1)}
-              accessibilityRole="button"
-              accessibilityLabel="Next photo"
-              hitSlop={HIT_SLOP}
-              testID="same-year-photos-next"
-            >
-              <Ionicons name="chevron-forward" size={20} color={TEXT} />
-            </TouchableOpacity>
-          </>
-        )}
-
-        <View style={styles.largeFooter} pointerEvents="none">
-          {!!captionLine && (
-            <Text style={styles.caption} numberOfLines={2} testID="same-year-photos-caption">
-              {captionLine}
-            </Text>
-          )}
-          {current.count > 0 && (
-            <Text style={styles.position} testID="same-year-photos-position">
-              {`${current.index + 1} of ${current.count}`}
-            </Text>
-          )}
         </View>
-      </View>
+      )}
 
       {rows.map((row) => (
         <View
@@ -855,6 +915,33 @@ export default function SameYearPhotos({
           >
             <Text style={styles.seeWholeYearText}>{TIMELINE_SEE_WHOLE_YEAR_TEXT}</Text>
           </TouchableOpacity>
+        )}
+
+        {/* 036 T029 (FR-008's "Photos | Map", FR-012): drawn only where there is a map to
+            choose, which is `mapHasPlaces`' own answer and so can never offer an empty one
+            (User Story 5, Scenario 4). The approved `map` state puts it at the right-hand end
+            of this very line, beside the period. */}
+        {hasMap && (
+          <View style={styles.tabs} testID="same-year-photos-tabs">
+            {[
+              [false, TIMELINE_PHOTOS_TAB_TEXT, 'same-year-photos-tab-photos'],
+              [true, TIMELINE_MAP_TAB_TEXT, 'same-year-photos-tab-map'],
+            ].map(([wantsMap, text, testID]) => (
+              <TouchableOpacity
+                key={testID}
+                style={[styles.tab, showMap === wantsMap && styles.tabOn]}
+                onPress={() => setMapChosen(wantsMap)}
+                accessibilityRole="button"
+                accessibilityLabel={text}
+                accessibilityState={{ selected: showMap === wantsMap }}
+                testID={testID}
+              >
+                <Text style={[styles.tabText, showMap === wantsMap && styles.tabTextOn]}>
+                  {text}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         )}
       </View>
 
@@ -1030,6 +1117,11 @@ const styles = StyleSheet.create({
     color: MUTED,
     fontSize: 13,
   },
+  // T029: the map takes the large photo's own place, so it is centred in the same width.
+  map: {
+    width: LARGE_WIDTH,
+    alignSelf: 'center',
+  },
   // T022: beside the period it undoes, as the approved `month` state places it.
   seeWholeYear: {
     paddingVertical: 2,
@@ -1038,5 +1130,31 @@ const styles = StyleSheet.create({
     color: PRIMARY,
     fontSize: 13,
     fontWeight: '600',
+  },
+  // T029: one segmented control at the right-hand end of the footer, as the approved `map` state
+  // draws it -- `marginLeft: 'auto'` is the prototype's own `.seg` rule, so the period stays left
+  // whether or not **See whole year** is between them.
+  tabs: {
+    flexDirection: 'row',
+    marginLeft: 'auto',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: BORDER,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  tab: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+  },
+  tabOn: {
+    backgroundColor: PRIMARY,
+  },
+  tabText: {
+    color: MUTED,
+    fontSize: 12,
+  },
+  tabTextOn: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
 });

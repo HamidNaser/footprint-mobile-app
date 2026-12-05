@@ -380,9 +380,21 @@ describe('Same year\'s own additions (036 T002) -- quoted strings exactly, draft
     expect(wording.TIMELINE_MAP_TAB_TEXT).toBe('Map');
   });
 
-  it('marks a roughly known place as an area on the map (draft)', () => {
+  it('marks a roughly known place as an area on the map', () => {
     expect(typeof wording.TIMELINE_MAP_APPROXIMATE_AREA_TEXT).toBe('string');
     expect(wording.TIMELINE_MAP_APPROXIMATE_AREA_TEXT.length).toBeGreaterThan(0);
+  });
+
+  it('says whose a roughly known place is, as US5-3 requires (036 T029)', () => {
+    // "Given a place the viewer may only see roughly, Then it is an area, saying whose it is."
+    expect(wording.timelineMapApproximateAreaText('Sami')).toBe('Sami · about here');
+    // Nobody to name falls back to the bare label rather than to "· about here" beside nothing.
+    expect(wording.timelineMapApproximateAreaText('')).toBe(
+      wording.TIMELINE_MAP_APPROXIMATE_AREA_TEXT,
+    );
+    expect(wording.timelineMapApproximateAreaText(undefined)).toBe(
+      wording.TIMELINE_MAP_APPROXIMATE_AREA_TEXT,
+    );
   });
 
   it('reuses the existing "Back to highlights" and "Sometime in <year>" exports rather than duplicating them (FR-016, FR-015)', () => {

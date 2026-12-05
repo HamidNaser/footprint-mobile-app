@@ -485,7 +485,30 @@ export const TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT = 'Years';
 export const TIMELINE_PHOTOS_TAB_TEXT = 'Photos';
 export const TIMELINE_MAP_TAB_TEXT = 'Map';
 
-/** Draft: the map's own mark for a place the viewer may only see roughly, never a precise pin
- * (FR-012: "show a roughly known place as an area"). Whose place it is is said by the pin's own
- * face mark (FR-012's separate "say whose each place is"), not repeated in this label. */
+/** The map's own mark for a place the viewer may only see roughly, never a precise pin
+ * (FR-012: "show a roughly known place as an area"). It names the area and nothing else; it is
+ * what a reader who cannot see the map at all is told, and the fallback for an area whose person
+ * has no name yet. */
 export const TIMELINE_MAP_APPROXIMATE_AREA_TEXT = 'Approximate area';
+
+/**
+ * 036 T029 -- the same area, as the map itself labels it: <b>whose</b> it is, and that it is only
+ * roughly where they were.
+ *
+ * <p>
+ * The draft of {@link TIMELINE_MAP_APPROXIMATE_AREA_TEXT} said whose it was would be left to the
+ * face alone. User Story 5's Scenario 3 is more demanding than that -- "Given a place the viewer
+ * may only see roughly, Then it is an area, <i>saying whose it is</i>" -- and so is the approved
+ * prototype, whose own area is labelled "Sami / about here" in words rather than by a face. So
+ * the name is in the label, and the face stays as well.
+ * </p>
+ *
+ * <p>
+ * A person with no name yet falls back to the bare {@link TIMELINE_MAP_APPROXIMATE_AREA_TEXT}:
+ * "· about here" beside nobody says less than nothing.
+ * </p>
+ */
+export function timelineMapApproximateAreaText(name) {
+  const who = typeof name === 'string' ? name.trim() : '';
+  return who ? `${who} · about here` : TIMELINE_MAP_APPROXIMATE_AREA_TEXT;
+}
