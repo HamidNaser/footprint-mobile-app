@@ -144,7 +144,7 @@
  * </ul>
  */
 
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dimensions,
   FlatList,
@@ -466,6 +466,12 @@ function RowWords({ words, column, onRetry }) {
  *   tapped tile, and the photo the full-screen viewer was closed on.
  * @param {(column: number, items: Array<object>) => object} [props.onFocusColumn] T007's
  *   `focusColumn` -- a tapped face or name.
+ * @param {(shown: Array<object>, media: Object<number, Array<object>>) => void} [props.onReconcile]
+ *   fix round 1 (final review, Important): T007's `reconcilePhotos`, called with the shown people
+ *   and this component's own `media` whenever either changes -- the one thing that keeps the stored
+ *   selection from naming a photo of the period before (FR-010). Optional, so a test or a caller
+ *   that drives `selection` itself behaves exactly as before; see the effect below for why the
+ *   report comes from here and why it cannot loop.
  * @param {(column: number) => void} [props.onShowOnlyPerson] 036 T027 (FR-017): T007's
  *   `showOnlyPerson`. Called only for a tap landing in a <b>dimmed</b> row while somebody is shown
  *   alone -- see "A dimmed row is still live" in this file's judgment calls.
@@ -491,6 +497,7 @@ export default function SameYearPhotos({
   onStepPhoto,
   onSelectPhoto,
   onFocusColumn,
+  onReconcile,
   onShowOnlyPerson,
   onRetryPerson,
   onSeeWholeYear,
@@ -576,6 +583,39 @@ export default function SameYearPhotos({
     () => mediaByColumn({ shown: rowList, byColumn, month: period, authorOf }),
     [rowList, byColumn, period, authorOf],
   );
+
+  /**
+   * ⚠ <b>Fix round 1 (final review, Important): the held selection is reported back for
+   * reconciling, every time the shown people or the shown period change.</b>
+   *
+   * <p>
+   * `useSameYearPlace`'s `reconcilePhotos` -- and T004's `reconcileSelection` under it -- were
+   * fully built and tested and <i>called from nothing</i>, so the stored selection was never made
+   * to fit the period on screen. Everything that <i>reads</i> it falls back
+   * ({@link selectedMedia}, and `largeColumn` just below), which is why the gap was invisible at
+   * every layer on its own; what it cost was the first ‹ or › after a year or month change, which
+   * stepped from a key naming a photo of the period before (FR-010).
+   * </p>
+   * <p>
+   * <b>Why the report comes from here rather than the page.</b> `media` is this component's own --
+   * {@link mediaByColumn} over {@link rowList}, which is the chosen people (T027's dimmed rows
+   * included) and not the page's `shown`. Computing it a second time in `SameYear.js` to call the
+   * same reconcile would be two answers to one question, one of which would eventually be the
+   * stale one. So the page hands this component the reconcile and this component hands back the
+   * two values it already has. `shownList` is passed, not `rowList`: `reconcileSelection` reads
+   * the first only for <i>whose photo is large</i> (FR-017 keeps that to the collapsed set) and
+   * takes every per-person key from `media`.
+   * </p>
+   * <p>
+   * It cannot loop. `reconcileSelection` answers with the selection it was given, by identity,
+   * when nothing needed changing, and the reducer then returns its own state unchanged -- which is
+   * `useReducer`'s own bail-out, so no render is scheduled. That contract is what makes an effect
+   * keyed on an object rebuilt every render (`byColumn` is) safe here.
+   * </p>
+   */
+  useEffect(() => {
+    onReconcile?.(shownList, media);
+  }, [onReconcile, shownList, media]);
 
   const rows = rowList.map((entry) => describeRow(entry, {
     byColumn, media, overviewByColumn, statusByColumn, year, month: period, gapPeriod, selection,

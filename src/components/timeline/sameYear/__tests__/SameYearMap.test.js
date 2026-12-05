@@ -546,7 +546,11 @@ describe('the width/step rule: no face inside another marker\'s frame', () => {
 
     expect(startingWith(tree, 'same-year-map-label-')).toHaveLength(1);
     expect(notes).toHaveLength(2);
-    expect(texts(label).join(' | ')).toContain('Nadia');
+    // Fix round 1 (final review, Minor 3): Nadia is the reader (`isSelf`), so her own line reads
+    // "You" -- T030's convention, which this file was built just before and so missed. Sami is
+    // somebody else and keeps his recorded name, which is what makes the two halves one rule.
+    expect(texts(label).join(' | ')).toContain('You');
+    expect(texts(label).join(' | ')).not.toContain('Nadia');
     expect(texts(label).join(' | ')).toContain('Sami');
     expect(texts(label).join(' | ')).toContain('Cairo');
     // Each note is a line of the one label, so the two cannot land on top of one another.
@@ -576,8 +580,31 @@ describe('saying whose each place is, and where it is', () => {
     const byColumn = { 0: { moments: [memory('n1', '2019-03-01', [photo('a', LISBON)])] } };
     const tree = render({ shown: ALL_SHOWN, media: mediaFor(byColumn) });
 
-    expect(markers(tree)[0].props.accessibilityLabel).toContain('Nadia');
+    // Fix round 1 (final review, Minor 3): a screen reader on the reader's own face says "You",
+    // not the reader's recorded name -- the same words every other surface of this feature uses.
+    expect(markers(tree)[0].props.accessibilityLabel).toContain('You');
+    expect(markers(tree)[0].props.accessibilityLabel).not.toContain('Nadia');
     expect(markers(tree)[0].props.accessibilityLabel).toContain('Lisbon');
+  });
+
+  it('still says a relative\'s own recorded name, and keeps it on the face itself', () => {
+    // The other half of Minor 3, so the fix cannot have become "say You about everybody": Sami is
+    // not the reader, and the `Avatar` keeps the *real* name even for the reader, because its
+    // initial comes from the string it is handed and "You" is nobody's initial.
+    const byColumn = { 1: { moments: [memory('s1', '2019-03-01', [photo('a', LISBON)])] } };
+    const tree = render({ shown: ALL_SHOWN, media: mediaFor(byColumn) });
+
+    expect(markers(tree)[0].props.accessibilityLabel).toContain('Sami');
+
+    const readerTree = render({
+      shown: ALL_SHOWN,
+      media: mediaFor({ 0: { moments: [memory('n1', '2019-03-01', [photo('a', LISBON)])] } }),
+    });
+    const avatars = readerTree.root.findAll(
+      (n) => typeof n.type !== 'string' && n.props?.name !== undefined && n.props?.size !== undefined,
+      { deep: false },
+    );
+    expect(avatars.some((a) => a.props.name === 'Nadia')).toBe(true);
   });
 });
 
@@ -888,7 +915,10 @@ describe('its web sibling', () => {
     });
 
     expect(texts(tree).join(' · ')).toContain('Porto');
-    expect(texts(tree).join(' · ')).toContain('Nadia');
+    // Fix round 1 (final review, Minor 3): the web sibling draws no `Avatar` at all, so every
+    // name in it is one a person reads -- "You" for the reader, as on the native file.
+    expect(texts(tree).join(' · ')).toContain('You');
+    expect(texts(tree).join(' · ')).not.toContain('Nadia');
   });
 
   it('draws no map view at all', async () => {

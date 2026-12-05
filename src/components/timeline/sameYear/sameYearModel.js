@@ -1133,8 +1133,27 @@ export function captionDateText(dateValue, datePrecision, year) {
  * <p>
  * One column's own list, one step at a time, round the ends in both directions. It never changes
  * whose photo is large and never touches anybody else's selection: the arrows belong to the large
- * photo, and the large photo already belongs to a person. A selection that matches nothing lands
- * on that person's first item -- there is nowhere to step from, so the step has nothing to add.
+ * photo, and the large photo already belongs to a person.
+ * </p>
+ *
+ * <h3>⚠ Fix round 1 (final review, Important): a step is taken from the photo actually on screen</h3>
+ * <p>
+ * A selection that matches nothing in this period used to land on the first item -- which read as
+ * harmless ("there is nowhere to step from") and was not, because {@link selectedMedia} is already
+ * <i>showing</i> the first item for exactly the same reason. The two fallbacks were each correct
+ * alone and wrong together: the first ‹ or › after a year or month change wrote the key of the
+ * photo already on screen, so nothing visibly moved, and the display only began to move on the
+ * second press. A reader's ordinary path -- step a year, then step a photo -- lost a press every
+ * time (FR-010).
+ * </p>
+ * <p>
+ * So a key that matches nothing steps from <b>index 0</b>, the position
+ * {@link selectedMedia} falls back to, rather than landing on it: › goes to the second item and ‹
+ * wraps to the last, exactly as they would from a selection that had been reconciled. Where the key
+ * does match, nothing about this changes. This is the point-of-read half of the fix; the state half
+ * is `SameYearPhotos`' own `onReconcile` report, which keeps the stored key from going stale in the
+ * first place -- both are kept, because the arrows must behave the same way in the render before an
+ * effect has run as in the one after it.
  * </p>
  *
  * @param {object} selection
@@ -1149,9 +1168,10 @@ export function stepSelection(selection, column, items, step) {
   const current = keyAt(selection, column);
   const found = list.findIndex((item) => item?.key === current);
   const move = Number.isInteger(step) ? step : 0;
-  const index = found < 0
-    ? 0
-    : ((((found + move) % list.length) + list.length) % list.length);
+  // `selectedMedia`'s own fallback, as the position to step *from*: a key matching nothing is
+  // being drawn as item 0, so the step is counted from 0 rather than ending there.
+  const from = found < 0 ? 0 : found;
+  const index = (((from + move) % list.length) + list.length) % list.length;
 
   const next = list[index]?.key ?? null;
   if (next === current) return asSelection(selection);

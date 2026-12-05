@@ -95,6 +95,7 @@ import { SAME_YEAR_MAP_OFFSET_STEP, SameYearMapShape, mapPlaces } from './sameYe
 import {
   TIMELINE_MAP_APPROXIMATE_AREA_TEXT,
   timelineMapApproximateAreaText,
+  timelineShortName,
 } from '../timelineWording';
 
 /** A stable empty map, so the first render's state is the same object every time. */
@@ -485,11 +486,21 @@ export default function SameYearMap({
 
   /** One label per place, in the order the places themselves arrive, carrying the people at that
    * place in column order -- which is the order their lines are read in. A place with nothing to
-   * say (no name, and seen exactly) gets no label marker at all rather than an empty one. */
+   * say (no name, and seen exactly) gets no label marker at all rather than an empty one.
+   *
+   * <p>
+   * Fix round 1 (final review, Minor 3): `name` here is what a <b>reader is shown</b>, so it is
+   * {@link timelineShortName}'s answer -- "You" for the reader, their recorded name for anybody
+   * else -- and not the raw `person.name`. T029 built this map immediately before T030's sweep
+   * moved every other surface of the feature onto that convention, and the sweep did not reach it,
+   * which left the reader's own rough place reading "Nadia · about here" on a page whose every
+   * other line already said "You". The one `person.name` this file keeps is the `Avatar`'s own
+   * prop, which takes its initial from the string it is handed.
+   * </p> */
   const labels = useMemo(() => {
     const byPlace = new Map();
     for (const place of places) {
-      const who = { key: place.key, name: place.person?.name || '' };
+      const who = { key: place.key, name: timelineShortName(place.person) };
       const found = byPlace.get(place.placeKey);
       if (found) {
         found.people.push(who);
@@ -575,8 +586,12 @@ export default function SameYearMap({
               // SC-001: "a reader can say whose it is without tapping" -- which a face cannot do
               // for a screen reader, so the name is said here, with the place and, for a rough
               // one, that it is only an area.
+              //
+              // Fix round 1 (final review, Minor 3): `timelineShortName`, as every other thing a
+              // screen reader is told on this feature already is -- a reader hearing their own
+              // recorded name read out on their own face was the one surface T030's sweep missed.
               accessibilityLabel={[
-                place.person?.name,
+                timelineShortName(place.person),
                 place.name,
                 place.shape === SameYearMapShape.AREA
                   ? TIMELINE_MAP_APPROXIMATE_AREA_TEXT

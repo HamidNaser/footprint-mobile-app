@@ -35,7 +35,7 @@ import {
   stepSelection,
   toggleChosen,
 } from '../sameYearModel';
-import { SAME_YEAR_TABS, useSameYearPlace } from '../useSameYearPlace';
+import { useSameYearPlace } from '../useSameYearPlace';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -95,7 +95,10 @@ describe('useSameYearPlace -- what is held at first', () => {
     expect(held.showAllFor).toBeNull();
     expect(held.openEntryId).toBeNull();
     expect(held.selection).toEqual(EMPTY_SELECTION);
-    expect(held.tab).toBe(SAME_YEAR_TABS.PHOTOS);
+    // No `tab`: fix round 1 (final review, Minor 7) removed this hook's dead copy of it.
+    // `SameYearPhotos` holds Photos | Map itself, which is T030's own recorded decision, and
+    // `SameYearPhotos.test.js` is where that choice is pinned.
+    expect(held.tab).toBeUndefined();
     expect(held.dismissed.size).toBe(0);
     expect(held.view).toBe('years');
     expect(held.scroll).toEqual({ years: 0, year: 0 });
@@ -155,16 +158,16 @@ describe('useSameYearPlace -- choosing by column (FR-003, T003\'s own rules)', (
     expect(place.ref.current.isLastChosen(2)).toBe(false);
   });
 
-  it('leaves the open year, month and tab alone -- the choice applies under them (FR-007)', () => {
+  it('leaves the open year and the month alone -- the choice applies under them (FR-007)', () => {
     const place = mount({ columns: THREE });
     run(place, 'openYear', 2019);
     run(place, 'pickMonth', 5);
-    run(place, 'showMap');
+    run(place, 'selectPhoto', 1, 'b');
 
     run(place, 'toggleColumn', 2);
     expect(place.ref.current.year).toBe(2019);
     expect(place.ref.current.month).toBe(5);
-    expect(place.ref.current.tab).toBe(SAME_YEAR_TABS.MAP);
+    expect(place.ref.current.selection.keys[1]).toBe('b');
   });
 
   it('stops showing one person alone once that person is left out', () => {
@@ -223,7 +226,7 @@ describe('useSameYearPlace -- opening a year (FR-006, FR-024)', () => {
     const place = mount({ columns: THREE });
     run(place, 'openYear', 2019);
     run(place, 'pickMonth', 7);
-    run(place, 'openMemory', 'e1');
+    run(place, 'toggleMemory', 'e1');
     run(place, 'showAllForPerson', 1, 7);
     const showAllFor = place.ref.current.showAllFor;
 
@@ -246,7 +249,7 @@ describe('useSameYearPlace -- opening a year (FR-006, FR-024)', () => {
   it('a different year closes the open memory and the full list, and starts at the top', () => {
     const place = mount({ columns: THREE });
     run(place, 'openYear', 2019);
-    run(place, 'openMemory', 'e1');
+    run(place, 'toggleMemory', 'e1');
     run(place, 'showAllForPerson', 1, 4);
     run(place, 'dismiss', 'dk-1', 'e9');
     run(place, 'setScrollOffset', 'years', 140);
@@ -289,7 +292,7 @@ describe('useSameYearPlace -- opening a year (FR-006, FR-024)', () => {
     run(place, 'toggleColumn', 2);
     run(place, 'openCard', 2019, 0);
     run(place, 'pickMonth', 6);
-    run(place, 'openMemory', 'e1');
+    run(place, 'toggleMemory', 'e1');
 
     run(place, 'closeYear');
     expect(place.ref.current.year).toBeNull();
@@ -417,7 +420,7 @@ describe('useSameYearPlace -- picking and clearing a month (FR-023)', () => {
   it('keeps the open memory and the selection -- a month limits, it does not reset', () => {
     const place = mount({ columns: THREE });
     run(place, 'openYear', 2019);
-    run(place, 'openMemory', 'e1');
+    run(place, 'toggleMemory', 'e1');
     run(place, 'selectPhoto', 1, 'k-1');
     const selection = place.ref.current.selection;
 
@@ -560,14 +563,14 @@ describe('useSameYearPlace -- one memory open at a time (FR-019)', () => {
     const place = mount({ columns: THREE });
     run(place, 'openYear', 2019);
 
-    run(place, 'openMemory', 'e1');
+    run(place, 'toggleMemory', 'e1');
     expect(place.ref.current.openEntryId).toBe('e1');
 
-    run(place, 'openMemory', 'e2');
+    run(place, 'toggleMemory', 'e2');
     expect(place.ref.current.openEntryId).toBe('e2');
   });
 
-  it('tapping the open one again closes it, and `closeMemory` closes whichever is open', () => {
+  it('tapping the open one again closes it', () => {
     const place = mount({ columns: THREE });
     run(place, 'openYear', 2019);
 
@@ -575,10 +578,16 @@ describe('useSameYearPlace -- one memory open at a time (FR-019)', () => {
     expect(place.ref.current.openEntryId).toBe('e1');
     run(place, 'toggleMemory', 'e1');
     expect(place.ref.current.openEntryId).toBeNull();
+  });
 
-    run(place, 'toggleMemory', 'e2');
-    run(place, 'closeMemory');
-    expect(place.ref.current.openEntryId).toBeNull();
+  // Fix round 1 (final review, Minor 7): `openMemory` and `closeMemory` were removed with the
+  // rest of this hook's dead surface -- a tapped row is the page's only route to this state, and
+  // it is a toggle. This is what is left of their tests: that there is one route and not three.
+  it('hands out one transition for it, and no second name for the same move', () => {
+    const place = mount({ columns: THREE });
+    expect(typeof place.ref.current.toggleMemory).toBe('function');
+    expect(place.ref.current.openMemory).toBeUndefined();
+    expect(place.ref.current.closeMemory).toBeUndefined();
   });
 });
 
@@ -664,31 +673,28 @@ describe('useSameYearPlace -- the selection (FR-010, T004\'s own rules)', () => 
   });
 });
 
-describe('useSameYearPlace -- Photos | Map (FR-008, FR-012)', () => {
-  it('switches between the two, and ignores anything else', () => {
+describe('useSameYearPlace -- Photos | Map (FR-008, FR-012) is not held here', () => {
+  /**
+   * Fix round 1 (final review, Minor 7). This hook used to hold `tab` as well -- a field, a
+   * `setTab` reducer case and `setTab`/`showPhotos`/`showMap` -- because `data-model.md` lists
+   * `tab` among the page's state. Nothing production ever called any of it: `SameYearPhotos` holds
+   * its own `mapChosen`, and that is what drives the screen, which T030 settled on purpose and
+   * wrote down (FR-029 does not name `tab`, the survival it does owe holds anyway because that
+   * component stays mounted, and Generations' own `YearMedia.js` keeps the same choice locally).
+   *
+   * <p>Two implementations of one documented row, one of them dead, is a trap rather than a
+   * safety net, so the dead one is gone -- which finishes T030's decision rather than reversing
+   * it. What is pinned here is that it stays gone; the behaviour that actually works is pinned in
+   * `SameYearPhotos.test.js`, where the state that drives it lives.</p>
+   */
+  it('holds no `tab` and hands out no way to set one', () => {
     const place = mount({ columns: THREE });
+    const held = place.ref.current;
 
-    run(place, 'showMap');
-    expect(place.ref.current.tab).toBe(SAME_YEAR_TABS.MAP);
-
-    run(place, 'showPhotos');
-    expect(place.ref.current.tab).toBe(SAME_YEAR_TABS.PHOTOS);
-
-    run(place, 'setTab', 'globe');
-    expect(place.ref.current.tab).toBe(SAME_YEAR_TABS.PHOTOS);
-
-    run(place, 'setTab', SAME_YEAR_TABS.MAP);
-    expect(place.ref.current.tab).toBe(SAME_YEAR_TABS.MAP);
-  });
-
-  it('survives a month and a year change -- the choice of view is the reader\'s', () => {
-    const place = mount({ columns: THREE });
-    run(place, 'openYear', 2019);
-    run(place, 'showMap');
-
-    run(place, 'pickMonth', 3);
-    run(place, 'openYear', 2018);
-    expect(place.ref.current.tab).toBe(SAME_YEAR_TABS.MAP);
+    expect(held.tab).toBeUndefined();
+    expect(held.setTab).toBeUndefined();
+    expect(held.showPhotos).toBeUndefined();
+    expect(held.showMap).toBeUndefined();
   });
 });
 
@@ -698,11 +704,15 @@ describe('useSameYearPlace -- dismissed picks, by dismiss key (FR-020)', () => {
     run(place, 'openYear', 2019);
 
     run(place, 'dismiss', 'dk-1', 'e1');
-    expect(place.ref.current.isDismissed('dk-1')).toBe(true);
+    // Read off the map itself, which is what `SameYearList` is handed and what it reads -- the
+    // `isDismissed(key)` accessor that used to sit beside it was called by nothing and is gone
+    // (fix round 1, final review, Minor 7).
+    expect(place.ref.current.dismissed.has('dk-1')).toBe(true);
     expect(place.ref.current.dismissed.get('dk-1')).toBe('e1');
+    expect(place.ref.current.isDismissed).toBeUndefined();
 
     run(place, 'restore', 'dk-1');
-    expect(place.ref.current.isDismissed('dk-1')).toBe(false);
+    expect(place.ref.current.dismissed.has('dk-1')).toBe(false);
     expect(place.ref.current.dismissed.size).toBe(0);
   });
 
@@ -793,9 +803,8 @@ describe('useSameYearPlace -- FR-029: nothing is reset by a re-render', () => {
     run(place, 'pickMonth', 6);
     run(place, 'showOnlyPerson', 1);
     run(place, 'showAllForPerson', 1, 6);
-    run(place, 'openMemory', 'e1');
+    run(place, 'toggleMemory', 'e1');
     run(place, 'selectPhoto', 1, 'b');
-    run(place, 'showMap');
     run(place, 'dismiss', 'dk-1', 'e9');
     run(place, 'setScrollOffset', 'years', 140);
     run(place, 'setScrollOffset', 'year', 260);
@@ -814,7 +823,6 @@ describe('useSameYearPlace -- FR-029: nothing is reset by a re-render', () => {
     expect(after.showAllFor).toBe(before.showAllFor);
     expect(after.openEntryId).toBe(before.openEntryId);
     expect(after.selection).toBe(before.selection);
-    expect(after.tab).toBe(before.tab);
     expect(after.dismissed).toBe(before.dismissed);
     expect(after.scroll).toEqual({ years: 140, year: 260 });
   });

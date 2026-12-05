@@ -736,6 +736,15 @@ const SameYear = forwardRef(function SameYear({
         onStepPhoto={place.stepPhoto}
         onSelectPhoto={place.selectPhoto}
         onFocusColumn={place.focusColumn}
+        // Fix round 1 (final review, Important): FR-010's "the selection survives a month change",
+        // which until now nothing applied. `useSameYearPlace`'s `reconcilePhotos` and T004's
+        // `reconcileSelection` were built, documented and tested and called from no production
+        // code at all, so a stored selection key went on naming a photo of the period before --
+        // invisible, because every *read* of it falls back on its own, except for the one that
+        // steps: the first ‹ or › after a year or month change moved nothing on screen.
+        // `SameYearPhotos` is what calls this, with the photos it has already worked out for the
+        // period (see its own `onReconcile`), rather than this page computing them a second time.
+        onReconcile={place.reconcilePhotos}
         // T027 (FR-017): a tap landing in one of the dimmed rows makes *that* person the one
         // shown alone -- the same `only` and the same transition the face in the list sets, so
         // the undimmed row and the list beneath it can never name two different people.

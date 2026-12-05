@@ -45,10 +45,20 @@
  * <h3>What it holds, and what it deliberately does not</h3>
  * <p>
  * Exactly `data-model.md`'s rows that belong to Same Year: `chosen`, `year`, `month`, `only`,
- * `showAllFor`, `openEntryId`, `selection`, `tab`, `dismissed` and the two scroll offsets. Three
+ * `showAllFor`, `openEntryId`, `selection`, `dismissed` and the two scroll offsets. Four
  * rows of that table are <b>not</b> here, each for its own reason:
  * </p>
  * <ul>
+ *   <li><b>`tab`</b> (`photos` or `map`) is `SameYearPhotos`' own `useState`, and that is the
+ *   whole of it. T030 settled this deliberately -- FR-029's list of what must survive does not
+ *   name it, the survival it does owe holds anyway because that component stays mounted, and
+ *   Generations' own `YearMedia.js` keeps the same choice locally -- and recorded that
+ *   `data-model.md`'s row owes a one-line correction rather than the behaviour changing.
+ *   <b>This file implemented it as well</b>, as a `tab` field, a `setTab` case and three
+ *   accessors, and nothing ever called any of them: the screen was driven entirely by the
+ *   component's own copy. Fix round 1 (final review, Minor 7) removed the unused half, which
+ *   finishes T030's decision rather than reversing it -- two sources of truth for one documented
+ *   row is a trap for whoever touches this next, and the dead one is the trap.</li>
  *   <li><b>`mode`</b> (`generations` or `sameYear`) is the switch between the two sides, above both
  *   of them -- `TimelineScreen` owns it, and owning it here would make Same Year the thing that
  *   decides whether Same Year is on screen.</li>
@@ -156,12 +166,16 @@
  *   `{ month }`, which is how FR-022's "picking a month of another year MUST open that year and
  *   then that month" arrives.</li>
  *   <li><b>A year change closes the open memory and the full list, empties the dismissals and
- *   starts the year's list at the top; it keeps `only`, the selection and `tab`.</b> The first four
+ *   starts the year's list at the top; it keeps `only` and the selection.</b> The first four
  *   belong to the year that was open (033's `HighlightList` clears its own `dismissedByKey` on a
  *   year change for the same reason, and an `openEntryId` from another year has no row to open
- *   under). The last three are the reader's own standing choices -- who they are reading, whose
- *   photo is large and Photos or Map -- and FR-024 asks for a different year, not a different
- *   reader. {@link reconcileSelection} is what makes a kept selection fit the new year's photos.</li>
+ *   under). The last two are the reader's own standing choices -- who they are reading, and whose
+ *   photo is large -- and FR-024 asks for a different year, not a different
+ *   reader. {@link reconcileSelection} is what makes a kept selection fit the new year's photos,
+ *   and since fix round 1 (final review, Important) it is actually <b>called</b>:
+ *   {@link reconcilePhotos} is reported from `SameYearPhotos`, which is the one place that knows
+ *   which photos the new period holds. Before that it was built, documented, tested and dead, and
+ *   the price was the first ‹ or › after any year or month change moving nothing on screen.</li>
  *   <li><b>Going back to the list of years clears the month.</b> A month belongs to the year it was
  *   picked of, and FR-004's list of years is not limited by one; re-opening the year then gets
  *   FR-024's safe default, its whole year. <b>The year's scroll offset is the one thing ‹ Years does
@@ -206,9 +220,6 @@ import {
   toggleChosen,
 } from './sameYearModel';
 
-/** `data-model.md`'s `tab`: "`photos` or `map`" (FR-008's **Photos | Map**). */
-export const SAME_YEAR_TABS = Object.freeze({ PHOTOS: 'photos', MAP: 'map' });
-
 /** The two scroll offsets of that table's last row: "the list of years and the year's list". */
 export const SAME_YEAR_SCROLLS = Object.freeze({ YEARS: 'years', YEAR: 'year' });
 
@@ -248,7 +259,6 @@ function initialPlace() {
     showAllFor: null,
     openEntryId: null,
     selection: EMPTY_SELECTION,
-    tab: SAME_YEAR_TABS.PHOTOS,
     dismissed: new Map(),
   };
 }
@@ -380,14 +390,6 @@ function reducer(state, action) {
       const selection = action.selection || state.selection;
       if (month === state.month && selection === state.selection) return state;
       return { ...state, month, selection };
-    }
-
-    case 'setTab': {
-      const tab = action.tab === SAME_YEAR_TABS.MAP || action.tab === SAME_YEAR_TABS.PHOTOS
-        ? action.tab
-        : null;
-      if (tab === null || tab === state.tab) return state;
-      return { ...state, tab };
     }
 
     case 'dismiss': {
@@ -591,16 +593,14 @@ export function useSameYearPlace(options) {
   // The one open memory (FR-019).
   // -------------------------------------------------------------------------------------------
 
-  const openMemory = useCallback((entryId) => {
-    dispatch({ type: 'openMemory', entryId, toggle: false });
-  }, []);
-
+  // Fix round 1 (final review, Minor 7): there was an `openMemory(entryId)` and a `closeMemory()`
+  // here as well, each a one-line wrapper on this same reducer case, and neither was ever called by
+  // anything but their own tests. The page opens and closes a memory by exactly one route -- a tap
+  // on the row, which is a toggle (FR-019's "one at a time", and tapping the open one closes it) --
+  // so `toggleMemory` is the whole of what this state needs, and two more names for the same
+  // transition were only ever three places for it to drift.
   const toggleMemory = useCallback((entryId) => {
     dispatch({ type: 'openMemory', entryId, toggle: true });
-  }, []);
-
-  const closeMemory = useCallback(() => {
-    dispatch({ type: 'openMemory', entryId: null, toggle: false });
   }, []);
 
   // -------------------------------------------------------------------------------------------
@@ -656,18 +656,8 @@ export function useSameYearPlace(options) {
   }, []);
 
   // -------------------------------------------------------------------------------------------
-  // Photos | Map (FR-008, FR-012).
+  // Photos | Map (FR-008, FR-012) -- deliberately NOT here. See this file's header.
   // -------------------------------------------------------------------------------------------
-
-  const setTab = useCallback((tab) => {
-    dispatch({ type: 'setTab', tab });
-  }, []);
-  const showPhotos = useCallback(() => {
-    dispatch({ type: 'setTab', tab: SAME_YEAR_TABS.PHOTOS });
-  }, []);
-  const showMap = useCallback(() => {
-    dispatch({ type: 'setTab', tab: SAME_YEAR_TABS.MAP });
-  }, []);
 
   // -------------------------------------------------------------------------------------------
   // Dismissed picks, by dismiss key (FR-020).
@@ -679,7 +669,11 @@ export function useSameYearPlace(options) {
   const restore = useCallback((key) => {
     dispatch({ type: 'restore', key });
   }, []);
-  const isDismissed = useCallback((key) => state.dismissed.has(key), [state.dismissed]);
+  // Fix round 1 (final review, Minor 7): an `isDismissed(key)` lived here too, called by nothing.
+  // `SameYearList` is handed the `dismissed` map itself and reads it directly -- which it must, since
+  // FR-020 makes it draw a placeholder for *every* row whose key is in the map, so it iterates the
+  // map rather than asking about one key at a time. A second way to ask the same question is just a
+  // second thing to keep in step with the first.
 
   // -------------------------------------------------------------------------------------------
   // Scroll offsets (FR-029).
@@ -714,8 +708,6 @@ export function useSameYearPlace(options) {
     /** `{ keys, largeColumn }` -- per person the chosen photo, and whose photo is large. What
      * `selectedMedia`, `mediaByColumn` and the T004 selection functions take. */
     selection: state.selection,
-    /** `photos` or `map` ({@link SAME_YEAR_TABS}). */
-    tab: state.tab,
     /** `Map<dismissKey, entryId|null>` -- the picks dismissed on this page (FR-020). */
     dismissed: state.dismissed,
     /** `{ years, year }`, live: the two scroll offsets. The same object as `scrollRef.current`,
@@ -770,10 +762,9 @@ export function useSameYearPlace(options) {
     backToHighlights,
 
     // --- the one open memory (FR-019) ---------------------------------------------------------
-    openMemory,
-    /** The same, but a tap on the memory already open closes it. */
+    /** A tapped row opens its memory, and a tap on the one already open closes it. The only
+     * route the page has, and so the only one handed out (fix round 1, Minor 7). */
     toggleMemory,
-    closeMemory,
 
     // --- the selection (FR-010 to FR-012, FR-018) ---------------------------------------------
     stepPhoto,
@@ -782,19 +773,13 @@ export function useSameYearPlace(options) {
     reconcilePhotos,
     applyRowTap,
 
-    // --- Photos | Map -------------------------------------------------------------------------
-    setTab,
-    showPhotos,
-    showMap,
-
     // --- dismissed picks (FR-020) -------------------------------------------------------------
     dismiss,
     restore,
-    isDismissed,
 
     // --- scroll offsets (FR-029) --------------------------------------------------------------
     setScrollOffset,
   };
 }
 
-export default { useSameYearPlace, SAME_YEAR_TABS, SAME_YEAR_SCROLLS, SAME_YEAR_VIEW };
+export default { useSameYearPlace, SAME_YEAR_SCROLLS, SAME_YEAR_VIEW };

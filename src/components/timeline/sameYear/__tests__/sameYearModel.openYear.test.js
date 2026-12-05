@@ -381,11 +381,29 @@ describe('stepSelection (FR-010: ‹ › move within one person and wrap at the 
     expect(stepSelection(before, 1, [], 1)).toBe(before);
   });
 
-  it('lands on the first item when the selected one is not in the list', () => {
+  // Fix round 1 (final review, Important): this used to land *on* the first item, which is the
+  // very item `selectedMedia` is already drawing for the same stale key -- so the first press
+  // after a year or month change moved nothing on screen. It now steps *from* there.
+  it('steps from the item on screen when the selected one is not in the list', () => {
     const after = stepSelection({ keys: { 1: 'gone' }, largeColumn: 1 }, 1, items, 1);
-    expect(after.keys[1]).toBe('k1');
+    expect(after.keys[1]).toBe('k2');
     const back = stepSelection({ keys: { 1: 'gone' }, largeColumn: 1 }, 1, items, -1);
-    expect(back.keys[1]).toBe('k1');
+    expect(back.keys[1]).toBe('k3');
+  });
+
+  it('agrees with `selectedMedia` about where a stale key is being drawn', () => {
+    // The two fallbacks are the pair that produced the dead first press: `selectedMedia` shows
+    // index 0 for a key that matches nothing, so a step of 1 from it must be index 1 -- which is
+    // what a step from an *honest* key at index 0 gives. Pinned together so they cannot drift.
+    const stale = { keys: { 1: 'gone' }, largeColumn: 1 };
+    expect(selectedMedia(stale, 1, items).index).toBe(0);
+    expect(stepSelection(stale, 1, items, 1).keys[1])
+      .toBe(stepSelection({ keys: { 1: 'k1' }, largeColumn: 1 }, 1, items, 1).keys[1]);
+  });
+
+  it('corrects a stale key on a single-item period rather than leaving it stale', () => {
+    const after = stepSelection({ keys: { 1: 'gone' }, largeColumn: 1 }, 1, [{ key: 'only' }], 1);
+    expect(after.keys[1]).toBe('only');
   });
 });
 

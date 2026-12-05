@@ -25,7 +25,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { SameYearMapShape, mapPlaces } from './sameYearModel';
-import { timelineMapApproximateAreaText } from '../timelineWording';
+import { timelineMapApproximateAreaText, timelineShortName } from '../timelineWording';
 
 /** The same height the native map takes, so a caller reserves the same room either way --
  * compared with the native file's own constant by a test. */
@@ -64,11 +64,14 @@ export default function SameYearMap({
       && place.mediaKeys.includes(currentKey),
   ) || null;
 
+  // Fix round 1 (final review, Minor 3): whose it is, said the way T030 says it everywhere else --
+  // "You" for the reader, their recorded name for anybody else. Both lines here are read by a
+  // person, and this file draws no `Avatar`, so there is no place in it for the raw name at all.
   const currentLine = current
-    ? [current.person?.name, current.name].filter(Boolean).join(' · ')
+    ? [timelineShortName(current.person), current.name].filter(Boolean).join(' · ')
     : '';
   const currentArea = current && current.shape === SameYearMapShape.AREA
-    ? timelineMapApproximateAreaText(current.person?.name || '')
+    ? timelineMapApproximateAreaText(timelineShortName(current.person))
     : '';
 
   return (
