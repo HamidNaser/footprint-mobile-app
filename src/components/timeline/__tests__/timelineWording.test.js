@@ -24,7 +24,10 @@ const FORBIDDEN = [
 
 /** Argument tuples every exported function is called with -- the web test's own tuples, plus
  * the string/number shapes `homeScreenWording.test.js` already exercises for this repo's
- * functions, so every ported and every new function sees the same spread. */
+ * functions, so every ported and every new function sees the same spread. `2` and `3` are
+ * added for 036's `timelineShowAllChosenText`, whose only non-empty outputs are at those two
+ * counts (one and two chosen stay silent -- FR-017 offers the way back only once a face has been
+ * tapped down from two or three). */
 const SAMPLE_ARGS = [
   [],
   [undefined],
@@ -33,6 +36,8 @@ const SAMPLE_ARGS = [
   [{}],
   [0],
   [1],
+  [2],
+  [3],
   [9],
   [12],
   [2019],
@@ -288,5 +293,100 @@ describe('the phone-only additions this task names', () => {
     // to mean "unknown". A real year can never be 0, so this must read the same as a missing one.
     expect(wording.timelineGatewayFromYearText(0)).toBe('');
     expect(wording.timelineGatewayFromYearText(0)).toBe(wording.timelineGatewayFromYearText(null));
+  });
+});
+
+describe('Same year\'s own additions (036 T002) -- quoted strings exactly, drafts just present', () => {
+  it('names the Generations/Same year switch exactly as FR-001 quotes it', () => {
+    expect(wording.TIMELINE_GENERATIONS_TAB_TEXT).toBe('Generations');
+    expect(wording.TIMELINE_SAME_YEAR_TAB_TEXT).toBe('Same year');
+  });
+
+  it('offers the whole year from the Month view, exactly as FR-022 quotes it', () => {
+    expect(wording.timelineWholeOfYearText(2019)).toBe('The whole of 2019');
+    expect(wording.timelineWholeOfYearText(null)).toBe('');
+    expect(wording.timelineWholeOfYearText('2019')).toBe('');
+  });
+
+  it('words a picked month\'s own heading, exactly as FR-023 quotes it', () => {
+    expect(wording.timelineMonthYearHeadingText(6, 2019)).toBe('June 2019');
+    expect(wording.timelineMonthYearHeadingText(0, 2019)).toBe('');
+    expect(wording.timelineMonthYearHeadingText(13, 2019)).toBe('');
+    expect(wording.timelineMonthYearHeadingText(6, null)).toBe('');
+  });
+
+  it('names the way back to the whole year, exactly as FR-023 quotes it', () => {
+    expect(wording.TIMELINE_SEE_WHOLE_YEAR_TEXT).toBe('See whole year');
+  });
+
+  it('says a period has nothing saved, exactly as FR-026 quotes it', () => {
+    expect(wording.timelineNothingSavedText('June 2019')).toBe('Nothing saved for June 2019');
+    expect(wording.timelineNothingSavedText('')).toBe('');
+    expect(wording.timelineNothingSavedText(2019)).toBe('');
+  });
+
+  it('says a person is not born yet, exactly as FR-026 quotes it', () => {
+    expect(wording.TIMELINE_NOT_BORN_YET_TEXT).toBe('Not born yet');
+  });
+
+  it('says the year a person died, exactly as FR-026 quotes it', () => {
+    expect(wording.timelineDiedInYearText(2019)).toBe('Died in 2019');
+    expect(wording.timelineDiedInYearText(null)).toBe('');
+  });
+
+  it('says a person\'s own fetch failed, exactly as FR-026 quotes it as one phrase', () => {
+    expect(wording.TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT).toBe("Couldn't load · Try again");
+  });
+
+  it('says a person\'s own fetch is still loading (draft)', () => {
+    expect(typeof wording.TIMELINE_SAME_YEAR_LOADING_TEXT).toBe('string');
+    expect(wording.TIMELINE_SAME_YEAR_LOADING_TEXT.length).toBeGreaterThan(0);
+  });
+
+  it('says a person\'s row has no photos or videos for the period (draft)', () => {
+    expect(typeof wording.TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT).toBe('string');
+    expect(wording.TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT.length).toBeGreaterThan(0);
+  });
+
+  it('says there is nothing yet, exactly as FR-027 quotes it', () => {
+    expect(wording.TIMELINE_SAME_YEAR_NOTHING_YET_TEXT).toBe('There is nothing yet');
+  });
+
+  it('words a person\'s own count line, exactly as FR-014 quotes it', () => {
+    expect(wording.timelineMemoriesCountLineText('Sami', 2)).toBe('Sami: 2 memories →');
+    expect(wording.timelineMemoriesCountLineText('', 2)).toBe('');
+    expect(wording.timelineMemoriesCountLineText('Sami', 0)).toBe('');
+  });
+
+  it('words a person\'s own "and N more" offer, exactly as FR-016 quotes it', () => {
+    expect(wording.timelineSameYearAndMoreText('Sami', 2)).toBe('Sami: and 2 more');
+    expect(wording.timelineSameYearAndMoreText('Sami', 0)).toBe('');
+  });
+
+  it('names the way back to everyone chosen, exactly as FR-017 quotes it for three, and drafts two', () => {
+    expect(wording.timelineShowAllChosenText(3)).toBe('Show all three');
+    expect(typeof wording.timelineShowAllChosenText(2)).toBe('string');
+    expect(wording.timelineShowAllChosenText(2).length).toBeGreaterThan(0);
+    expect(wording.timelineShowAllChosenText(1)).toBe('');
+  });
+
+  it('notes that at least one person stays selected, as FR-003 requires saying (draft wording)', () => {
+    expect(typeof wording.TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT).toBe('string');
+    expect(wording.TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT.length).toBeGreaterThan(0);
+  });
+
+  it('names the Photos/Map switch, exactly as FR-008 quotes it', () => {
+    expect(wording.TIMELINE_PHOTOS_TAB_TEXT).toBe('Photos');
+    expect(wording.TIMELINE_MAP_TAB_TEXT).toBe('Map');
+  });
+
+  it('marks a roughly known place as an area on the map (draft)', () => {
+    expect(typeof wording.TIMELINE_MAP_APPROXIMATE_AREA_TEXT).toBe('string');
+    expect(wording.TIMELINE_MAP_APPROXIMATE_AREA_TEXT.length).toBeGreaterThan(0);
+  });
+
+  it('reuses the existing "Back to highlights" and "Sometime in <year>" exports rather than duplicating them (FR-016, FR-015)', () => {
+    expect(wording.TIMELINE_BACK_TO_HIGHLIGHTS_TEXT).toBe('Back to highlights');
+    expect(wording.timelineSometimeInYearText(2019)).toBe('Sometime in 2019');
   });
 });

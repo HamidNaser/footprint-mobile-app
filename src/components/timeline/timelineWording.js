@@ -300,3 +300,131 @@ export function timelineGatewayFromYearText(birthYear) {
   if (!Number.isInteger(birthYear) || birthYear <= 0) return '';
   return `from ${birthYear}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// 036 T002: Same year's own additions. Strings spec.md quotes (FR-003, FR-012, FR-014, FR-016,
+// FR-022, FR-023, FR-026, FR-027) are reproduced verbatim below and must not drift from it;
+// everything else here is draft text in the same tone, left unquoted by spec.md on purpose
+// (`Wording quoted in this spec binds; other wording in the prototype is draft.`).
+// ---------------------------------------------------------------------------------------------
+
+/** The switch atop the Timeline tab's list of years (FR-001: "Generations · Same year"). */
+export const TIMELINE_GENERATIONS_TAB_TEXT = 'Generations';
+export const TIMELINE_SAME_YEAR_TAB_TEXT = 'Same year';
+
+/**
+ * The Month view's own offer to open the year it is showing whole (FR-022, quoted exactly).
+ * Distinct from {@link timelineAllOfYearText}'s "← All of <year>", which is the trip media
+ * page's own left-page heading, not this calendar option.
+ */
+export function timelineWholeOfYearText(year) {
+  if (!Number.isInteger(year)) return '';
+  return `The whole of ${year}`;
+}
+
+const SAME_YEAR_MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/** The picked month's own heading, e.g. "June 2019" (FR-023, quoted exactly). `month` is 1-12. */
+export function timelineMonthYearHeadingText(month, year) {
+  if (!Number.isInteger(month) || month < 1 || month > 12) return '';
+  if (!Number.isInteger(year)) return '';
+  return `${SAME_YEAR_MONTH_NAMES[month - 1]} ${year}`;
+}
+
+/** The way from a picked month back to the whole year (FR-023, quoted exactly). */
+export const TIMELINE_SEE_WHOLE_YEAR_TEXT = 'See whole year';
+
+/**
+ * A person's part of the year, for a period in which they simply have nothing saved
+ * (FR-026, quoted exactly: "Nothing saved for <period>"). `period` is already worded, e.g.
+ * "June 2019" ({@link timelineMonthYearHeadingText}) or a year.
+ */
+export function timelineNothingSavedText(period) {
+  if (!period || typeof period !== 'string') return '';
+  return `Nothing saved for ${period}`;
+}
+
+/** A person's part of a year before their birth year -- no age shown alongside it
+ * (FR-026, quoted exactly). */
+export const TIMELINE_NOT_BORN_YET_TEXT = 'Not born yet';
+
+/** A person's part of a year after the year they died, with nothing of theirs dated that year
+ * (FR-026, quoted exactly: "Died in <year>"). */
+export function timelineDiedInYearText(year) {
+  if (!Number.isInteger(year)) return '';
+  return `Died in ${year}`;
+}
+
+/**
+ * A person's card, row or part of the list when their own fetch failed (FR-026, quoted exactly
+ * as one phrase, unlike {@link TIMELINE_MEMORY_LOAD_ERROR_TEXT} + {@link TIMELINE_RETRY_BUTTON_TEXT},
+ * which this feature's own card/row combines into a single line instead of two controls).
+ */
+export const TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT = "Couldn't load · Try again";
+
+/** Draft: a person's card, row or part of the list while their own fetch is still in flight
+ * (FR-026/FR-027 -- a loading person must never be drawn as empty). */
+export const TIMELINE_SAME_YEAR_LOADING_TEXT = 'Loading…';
+
+/** Draft: a person's row for a period in which they have memories but no photo or video at all
+ * (FR-026's "Someone with memories but no photos or videos in the period MUST have their row
+ * say so", FR-018's "A row with no photos ... says there are none"). */
+export const TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT = 'No photos or videos for this period.';
+
+/** "There is nothing yet", said only once every chosen person has loaded and every one of them
+ * has nothing at all (FR-027, quoted exactly) -- never shown while any of them is still loading
+ * or failed, which would read as a false "nothing" (sharing/loading fails closed). */
+export const TIMELINE_SAME_YEAR_NOTHING_YET_TEXT = 'There is nothing yet';
+
+/**
+ * The count line for a month, or {@link timelineSometimeInYearText}'s year-only group, in which
+ * a person has memories but no highlight (FR-014, quoted exactly: "Sami: 2 memories →").
+ */
+export function timelineMemoriesCountLineText(name, count) {
+  if (!name || typeof name !== 'string') return '';
+  if (!Number.isInteger(count) || count <= 0) return '';
+  return `${name}: ${count} memories →`;
+}
+
+/**
+ * The offer to see one person's full year beyond what is already shown (FR-016, quoted
+ * exactly: "<name>: and N more"). Distinct from the ported {@link timelineMoreMemoriesText},
+ * which words the web's own single "and N more memories" line below the highlights, not this
+ * per-person line. The list it opens carries {@link TIMELINE_BACK_TO_HIGHLIGHTS_TEXT}, already
+ * exported above (FR-016: "That list MUST be as on a person's own year page").
+ */
+export function timelineSameYearAndMoreText(name, count) {
+  if (!name || typeof name !== 'string') return '';
+  if (!Number.isInteger(count) || count <= 0) return '';
+  return `${name}: and ${count} more`;
+}
+
+/**
+ * The way back to everyone chosen, after tapping one face down to just that person (FR-017,
+ * quoted exactly for three: "Show all three"; `count` 2 draft-words "the equivalent for two
+ * chosen" the same spec sentence leaves unquoted).
+ */
+export function timelineShowAllChosenText(count) {
+  if (!Number.isInteger(count)) return '';
+  if (count === 3) return 'Show all three';
+  if (count === 2) return 'Show both';
+  return '';
+}
+
+/** Draft: the note beside a lone chosen face on Same year, saying why tapping it again does
+ * nothing (FR-003: "the last chosen person MUST stay chosen, with a note saying at least one
+ * stays selected"). */
+export const TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT = 'At least one person stays selected.';
+
+/** The year page's own switch between the photo strip and the shared map (FR-008, quoted
+ * exactly: "Photos | Map"). */
+export const TIMELINE_PHOTOS_TAB_TEXT = 'Photos';
+export const TIMELINE_MAP_TAB_TEXT = 'Map';
+
+/** Draft: the map's own mark for a place the viewer may only see roughly, never a precise pin
+ * (FR-012: "show a roughly known place as an area"). Whose place it is is said by the pin's own
+ * face mark (FR-012's separate "say whose each place is"), not repeated in this label. */
+export const TIMELINE_MAP_APPROXIMATE_AREA_TEXT = 'Approximate area';
