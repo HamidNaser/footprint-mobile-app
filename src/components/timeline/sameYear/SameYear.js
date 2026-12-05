@@ -46,8 +46,17 @@
  * Everything the reader has done on this side lives in `useSameYearPlace`'s `useReducer` and in
  * this file's own `windowStart`, so all of it survives exactly as long as this component stays
  * mounted and no longer. `TimelineScreen.js` is what guarantees that (see its own header, "036
- * T012"): it mounts this on first use and from then on only hides it. Nothing here persists
- * anything, and nothing here restores anything -- research R11: "Nothing is written to disk."
+ * T012"): it mounts this on first use and from then on only hides it. <b>Nothing here persists
+ * anything</b> -- research R11: "Nothing is written to disk."
+ * </p>
+ * <p>
+ * The one thing this file does re-apply is the years list's own <i>native</i> scroll offset, when
+ * this pane comes back into view (the `visible` prop, and the effect beside `restoredRef` below).
+ * That is not persistence and not a restore of any state: the offset has been in memory all along,
+ * in `useSameYearPlace`'s `scrollRef`. It exists because a `display: 'none'` pane is laid out at
+ * zero size, and whether the native list keeps its scroll position across that is the one part of
+ * FR-029 that cannot be settled without a device -- so it is re-applied either way. See the
+ * effect's own comment.
  * </p>
  *
  * <h3>What this file deliberately does not hold</h3>
@@ -84,10 +93,11 @@
  * </p>
  */
 
-import React, { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 
 import PeopleRail from '../PeopleRail';
+import { TIMELINE_TRAVEL_HEADING_STYLE } from '../timelineStyles';
 import {
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
@@ -98,13 +108,19 @@ import SameYearYears from './SameYearYears';
 import { useSameYearData } from './useSameYearData';
 import { SAME_YEAR_SCROLLS, useSameYearPlace } from './useSameYearPlace';
 
-const MUTED = '#8AA0BC';
-
 /** One shared empty array for the very first render's `columns`, so the ref's initial value is a
  * stable identity rather than a fresh array per mount. */
 const NO_COLUMNS = Object.freeze([]);
 
-const SameYear = forwardRef(function SameYear(_props, ref) {
+/**
+ * @param {object} props
+ * @param {boolean} [props.visible] whether this side is the one on screen -- `TimelineScreen.js`'s
+ * own `tabMode`, handed down rather than decided here (see this file's header, "What this file
+ * deliberately does not hold"). It changes nothing about what is drawn; its only use is the scroll
+ * restore below, which has to know when this pane comes back into view. Defaults to `true`, so a
+ * caller that never passes it behaves exactly as before.
+ */
+const SameYear = forwardRef(function SameYear({ visible = true }, ref) {
   // `data-model.md`'s `window` row for this side -- see this file's header for why it is held
   // here and not inside either hook.
   const [windowStart, setWindowStart] = useState(0);
@@ -157,12 +173,16 @@ const SameYear = forwardRef(function SameYear(_props, ref) {
   // ---------------------------------------------------------------------------------------------
 
   const yearsListRef = useRef(null);
-  // Whether this list has had its one restore since it last mounted -- the same "once per mount"
-  // rule, and for the same reason, as `TimelineScreen.js`'s own `yearsRestoredRef`:
-  // `onContentSizeChange` fires every time the content resizes, and restoring on each of those
-  // would fight a reader already scrolling. The list stays mounted across a Generations round trip
-  // (so there is nothing to restore then); it does remount when the list goes to and from one of
-  // `SameYearYears`' message states.
+  // Whether this list's one restore is still owing -- the same "once per occasion" rule, and for
+  // the same reason, as `TimelineScreen.js`'s own `yearsRestoredRef`: `onContentSizeChange` fires
+  // every time the content resizes (including while rows are still arriving), and restoring on
+  // every one of those would fight a reader already scrolling. `false` means "the next
+  // content-size-change should restore from `scrollRef.current`".
+  //
+  // Two occasions clear it. The list really does remount when it goes to or from one of
+  // `SameYearYears`' message states (loading / nothing yet / failed), which is the original one.
+  // And since fix round 1 (review Important 1) **this pane being hidden** clears it too -- see
+  // the effect below.
   const restoredRef = useRef(false);
 
   const handleScroll = useCallback((event) => {
@@ -176,6 +196,37 @@ const SameYear = forwardRef(function SameYear(_props, ref) {
     // A fresh list with nothing ever scrolled is already at the top: no pointless native call.
     if (offset > 0) yearsListRef.current?.scrollToOffset({ offset, animated: false });
   }, [scrollRef]);
+
+  // ---------------------------------------------------------------------------------------------
+  // Fix round 1 (review Important 1, FR-029): the safety net for a pane hidden with
+  // `display: 'none'`.
+  // ---------------------------------------------------------------------------------------------
+  // This component is never unmounted for a switch (that is the whole of the mount-hide design),
+  // so React keeps every piece of state and `scrollRef` keeps the offset -- but React Native's own
+  // Yoga layout gives a `display: 'none'` node zero size and does not lay its children out at all,
+  // and whether the `FlatList` underneath keeps its *native* scroll offset across that cannot be
+  // settled without a device. If it does not, the offset is still correctly stored and nothing
+  // would ever re-apply it: the one-shot restore above was spent on the first mount, long before
+  // the reader switched away.
+  //
+  // So two cheap things, both exactly no-ops if the native offset survives on its own:
+  //  * going hidden clears the one-shot flag, so the first content-size-change after this pane
+  //    comes back restores again (a re-layout from zero size is itself a content-size change);
+  //  * coming back re-applies the stored offset directly, for the case where coming back changes
+  //    no content size at all. The flag is deliberately **not** set by this path: the effect runs
+  //    around the commit, which may be before the native list has a size to scroll within, so the
+  //    content-size-change restore has to stay available behind it.
+  // Restoring to the stored offset can never fight the reader, because `handleScroll` keeps it
+  // continuously up to date -- it is wherever they last were, which while hidden is wherever they
+  // left off.
+  useEffect(() => {
+    if (!visible) {
+      restoredRef.current = false;
+      return;
+    }
+    const offset = scrollRef.current.years;
+    if (offset > 0) yearsListRef.current?.scrollToOffset({ offset, animated: false });
+  }, [visible, scrollRef]);
 
   return (
     <View style={styles.root} testID="same-year">
@@ -201,7 +252,10 @@ const SameYear = forwardRef(function SameYear(_props, ref) {
         // FR-033's, which is Generations' own rule.
       />
 
-      <Text style={styles.travelHeading}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
+      {/* The same heading `TimelineScreen.js` draws above Generations' own list of years -- the
+          approved `years` state carries it on this side too. Shared from `timelineStyles.js`
+          rather than copied, so the two sides cannot drift apart (fix round 1, review Minor). */}
+      <Text style={TIMELINE_TRAVEL_HEADING_STYLE}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
 
       <SameYearYears
         ref={yearsListRef}
@@ -225,16 +279,4 @@ export default SameYear;
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  // The same heading `TimelineScreen.js` draws above Generations' own list of years -- the
-  // approved `years` state carries it on this side too.
-  travelHeading: {
-    color: MUTED,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    paddingHorizontal: 18,
-    marginTop: 14,
-    marginBottom: 4,
-  },
 });

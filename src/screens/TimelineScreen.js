@@ -459,8 +459,18 @@
  *   panes stay rendered, and the one not showing gets `display: 'none'` -- plus
  *   `pointerEvents="none"` and `accessibilityElementsHidden`, so "hidden" means hidden to touch
  *   and to a screen reader as well, not merely invisible. React keeps both subtrees and their
- *   state; the native views keep their scroll offsets.</li>
+ *   state.</li>
  * </ul>
+ * <p>
+ * <b>The native scroll offsets are the one part of this that cannot be proved here</b> (036 T012
+ * fix round 1, review Important 1). Yoga lays a `display: 'none'` node out at zero size and does
+ * not lay its children out at all, so whether a `FlatList` inside the hidden pane keeps its own
+ * native offset needs a device to answer. Both offsets are still *stored* throughout (`scrollRef`
+ * is untouched by a switch, since nothing unmounts), so the fix is to re-apply them when a pane
+ * comes back into view rather than only once per mount -- see the effect beside
+ * `handleHighlightsContentSizeChange`, and `SameYear.js`'s own equivalent. It costs nothing if the
+ * native offset survives on its own, and saves FR-029 if it does not.
+ * </p>
  * <p>
  * Generations' own side is unchanged by this, including its early `view === 'years'` split --
  * that split is now a choice of which body goes <i>inside</i> its pane rather than a choice of
@@ -534,6 +544,7 @@ import ShowAllList from '../components/timeline/ShowAllList';
 import JumpToYear from '../components/timeline/JumpToYear';
 import SameYear from '../components/timeline/sameYear/SameYear';
 import { momentsFromHighlights } from '../components/timeline/timelineModel';
+import { TIMELINE_TRAVEL_HEADING_STYLE } from '../components/timeline/timelineStyles';
 import {
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
   TIMELINE_HIGHLIGHTS_HEADING_TEXT,
@@ -1089,6 +1100,47 @@ export default function TimelineScreen({ navigation } = {}) {
     }
   }, []);
 
+  // 036 T012: which side is showing. Declared here, above the effect below, rather than down with
+  // the panes it also styles -- an effect's dependency list is read during the render that calls
+  // it, so a `const` declared further down would still be in its temporal dead zone.
+  const showingSameYear = tabMode === TIMELINE_MODES.SAME_YEAR;
+
+  // 036 T012 fix round 1 (review Important 1, FR-029): the safety net for a pane hidden with
+  // `display: 'none'`. Nothing here unmounts for a switch, so React keeps every piece of state and
+  // `scrollRef` keeps both offsets -- but Yoga lays a `display: 'none'` node out at zero size and
+  // does not lay its children out at all, and whether the native `FlatList`/`ScrollView`
+  // underneath keeps its *own* scroll offset across that cannot be settled without a device. If it
+  // does not, the offset is still correctly stored and nothing would ever re-apply it: the
+  // once-per-mount guards above were spent long before the reader switched sides. So on the way
+  // out both guards are cleared (the first content-size-change after this side comes back restores
+  // again -- a re-layout from zero size is itself a content-size change), and on the way back in
+  // the stored offsets are re-applied directly, for the case where coming back changes no content
+  // size at all. The guards are deliberately *not* set by the second path: this effect runs around
+  // the commit, possibly before the native view has a size to scroll within, so the
+  // content-size-change restore has to stay available behind it. Both paths are exact no-ops if
+  // the native offsets survive on their own, and neither can fight the reader: the handlers above
+  // keep `scrollRef` continuously up to date, so the stored value is wherever they last were.
+  // `SameYear.js` has the same net for its own list, driven by the `visible` prop below.
+  //
+  // The open year's own highlights `ScrollView` is handled here too, though today it cannot
+  // actually be reached: the switch is only drawn while the side on screen is on a list of years
+  // (`showingModeSwitch`), so Generations can only be hidden from its years list, never from a
+  // year page. It is written anyway rather than left as a gap for whoever draws the switch
+  // somewhere else -- and the `scrollRef.current.year > 0` guard makes it a no-op meanwhile.
+  useEffect(() => {
+    if (showingSameYear) {
+      yearsRestoredRef.current = false;
+      yearHighlightsRestoredRef.current = false;
+      return;
+    }
+    if (scrollRef.current.years > 0) {
+      yearsListRef.current?.scrollToOffset({ offset: scrollRef.current.years, animated: false });
+    }
+    if (scrollRef.current.year > 0) {
+      highlightsScrollRef.current?.scrollTo({ y: scrollRef.current.year, animated: false });
+    }
+  }, [showingSameYear]);
+
   // 033 T016 (FR-021): "Open in Journal" -- `MemoryPanel`'s own button (gated there, to the
   // viewer's own memories, via `isOwnMemory`; nothing here re-checks that). A pure navigation
   // call per `contracts/journal-open.md` -- it reads and sets none of this screen's own state,
@@ -1196,7 +1248,7 @@ export default function TimelineScreen({ navigation } = {}) {
   // 036 T012: both sides are drawn into panes of one screen, and switching between them changes a
   // style rather than the tree (see this file's own header). `generationsBody` is 033's own two
   // views, unchanged -- what used to be two `return`s is now a choice of what goes in the pane.
-  const showingSameYear = tabMode === TIMELINE_MODES.SAME_YEAR;
+  // (`showingSameYear` itself is declared further up, beside the effect that also reads it.)
   // The brand and the switch belong to a list of years (FR-001), so Generations' year page keeps
   // its own `YearHeader` and nothing above it, exactly as 033 drew it. Same year has no year page
   // yet (T019 builds it), so it is always on its list; when T019 lands, this will need Same year's
@@ -1227,7 +1279,9 @@ export default function TimelineScreen({ navigation } = {}) {
           // scrolled their column off the row (036 T010 fix round 1, Important 3).
           captionPerson={captionPerson}
         />
-        <Text style={styles.travelHeading}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
+        {/* Shared with Same year's own copy of this heading, from `timelineStyles.js`, rather
+            than written out twice (fix round 1, review Minor). */}
+        <Text style={TIMELINE_TRAVEL_HEADING_STYLE}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
         <YearList
           ref={yearsListRef}
           status={overviewStatus}
@@ -1420,7 +1474,10 @@ export default function TimelineScreen({ navigation } = {}) {
           accessibilityElementsHidden={!showingSameYear}
           importantForAccessibility={showingSameYear ? 'auto' : 'no-hide-descendants'}
         >
-          <SameYear ref={sameYearRef} />
+          {/* `visible` is told, never asked: Same year decides nothing about whether Same year is
+              on screen. Its only use there is the same `display: 'none'` scroll safety net the
+              effect above applies to this side (fix round 1, review Important 1). */}
+          <SameYear ref={sameYearRef} visible={showingSameYear} />
         </View>
       )}
     </SafeAreaView>
@@ -1430,16 +1487,8 @@ export default function TimelineScreen({ navigation } = {}) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: BG },
   brand: { color: TEXT, fontSize: 24, fontWeight: '800', paddingHorizontal: 18, paddingTop: 12 },
-  travelHeading: {
-    color: MUTED,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    paddingHorizontal: 18,
-    marginTop: 14,
-    marginBottom: 4,
-  },
+  // `travelHeading` used to live here; it is now `TIMELINE_TRAVEL_HEADING_STYLE` in
+  // `components/timeline/timelineStyles.js`, shared with `sameYear/SameYear.js`.
   // 036 T012: one pane per side, both always rendered once Same year has been used. `display:
   // 'none'` takes the hidden one out of the layout entirely while leaving it mounted, which is
   // what FR-029 turns on.

@@ -71,7 +71,7 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { FlatList, Text } from 'react-native';
 
 import { getLifeline, getLifelineChain, getLifelineYear } from '../../api/LifelineApi';
 import TimelineScreen from '../TimelineScreen';
@@ -217,6 +217,27 @@ function sameYearRows(root) {
 
 /** Which people an overview read was asked for since the last `mockClear`. */
 const overviewsRead = () => getLifeline.mock.calls.map(([personId]) => personId ?? 'me');
+
+/** Each side's own list of years, as a test node. */
+const generationsYearsList = (root) => nodeFor(root, 'year-list');
+const sameYearYearsList = (root) => nodeFor(root, 'same-year-years');
+
+/** Simulates a native list reporting a scroll offset -- the same `nativeEvent.contentOffset`
+ * shape a real `onScroll` carries. `react-test-renderer` never fires these itself (there is no
+ * native layout pass under Jest), exactly as `TimelineScreen.scroll.test.js` already notes. */
+function reportScroll(node, y) {
+  act(() => {
+    node.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y } } });
+  });
+}
+
+/** Simulates a native list reporting its content size -- fired whenever its content changes,
+ * including right after being laid out again from zero size. */
+function reportContentSize(node) {
+  act(() => {
+    node.props.onContentSizeChange?.(390, 1200);
+  });
+}
 
 async function goToSameYear(tree) {
   await press(tree.root, 'timeline-mode-same-year');
@@ -450,6 +471,119 @@ describe('036 T012 (FR-029, SC-005): each side keeps its own place across the sw
     // Generations is untouched by Same year's own choosing, and vice versa.
     expect(chosenColumns(generations(tree))).toEqual([1]);
     expect(has(generations(tree), 'year-row-2018')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// FR-029, fix round 1 (review Important 1): the scroll offset of a list inside a hidden pane.
+// ---------------------------------------------------------------------------------------------
+
+describe('036 T012 (FR-029): each side\'s list scroll survives being hidden and shown again', () => {
+  // Why these tests exist at all: a `display: 'none'` pane is laid out at zero size and its
+  // children are not laid out, so whether the *native* `FlatList` keeps its own scroll offset
+  // across a switch needs a real device to answer. What can be pinned here is the safety net --
+  // that the stored offset is re-applied every time a pane comes back into view, and not merely
+  // once on the mount that happened long before the reader ever switched. Both sides store the
+  // offset correctly either way (nothing unmounts); the bug this guards against is nobody ever
+  // re-applying it.
+  //
+  // `FlatList.prototype.scrollToOffset` is spied on the way `TimelineScreen.scroll.test.js`
+  // already spies on it. Both sides' lists share that prototype, so each test scrolls only one
+  // side and leaves the other at 0, where the restore is skipped entirely -- the offset in the
+  // assertion is therefore unambiguously the side under test.
+
+  it('re-applies Same year\'s own list offset every time that pane comes back into view', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+    await goToSameYear(tree);
+
+    // This mount's own one restore, spent with nothing scrolled yet: a no-op, as it should be.
+    reportContentSize(sameYearYearsList(tree.root));
+    expect(scrollToOffset).not.toHaveBeenCalled();
+
+    reportScroll(sameYearYearsList(tree.root), 320);
+    await goToGenerations(tree);
+    scrollToOffset.mockClear();
+    await goToSameYear(tree);
+
+    // Coming back re-applies the stored offset directly...
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 320, animated: false });
+
+    // ...and the one-shot guard was cleared on the way out, so the first content-size-change after
+    // the pane is laid out again restores as well. That second path is the one that matters if
+    // `display: 'none'` really does drop the native offset: the list comes back from zero size,
+    // which is itself a content-size change.
+    scrollToOffset.mockClear();
+    reportContentSize(sameYearYearsList(tree.root));
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 320, animated: false });
+
+    // Still only once per return, though: more rows settling must never fight a reader who has
+    // already started scrolling somewhere else.
+    scrollToOffset.mockClear();
+    reportContentSize(sameYearYearsList(tree.root));
+    expect(scrollToOffset).not.toHaveBeenCalled();
+
+    scrollToOffset.mockRestore();
+  });
+
+  it('re-applies Generations\' years list offset every time that pane comes back into view', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+
+    reportContentSize(generationsYearsList(tree.root)); // this mount's one restore, nothing scrolled
+    expect(scrollToOffset).not.toHaveBeenCalled();
+
+    reportScroll(generationsYearsList(tree.root), 240);
+    await goToSameYear(tree);
+    scrollToOffset.mockClear();
+    await goToGenerations(tree);
+
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false });
+
+    scrollToOffset.mockClear();
+    reportContentSize(generationsYearsList(tree.root));
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false });
+
+    scrollToOffset.mockClear();
+    reportContentSize(generationsYearsList(tree.root));
+    expect(scrollToOffset).not.toHaveBeenCalled();
+
+    scrollToOffset.mockRestore();
+  });
+
+  it('scrolls nothing at all when a side comes back with nothing ever scrolled', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+
+    await goToSameYear(tree);
+    await goToGenerations(tree);
+    await goToSameYear(tree);
+
+    // A list already at the top is restored by doing nothing -- no pointless native scroll-to-zero
+    // on every switch, on either side.
+    expect(scrollToOffset).not.toHaveBeenCalled();
+    scrollToOffset.mockRestore();
+  });
+
+  it('keeps each side\'s stored offset to itself across a switch', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+
+    reportScroll(generationsYearsList(tree.root), 240);
+    await goToSameYear(tree);
+    reportContentSize(sameYearYearsList(tree.root));
+    reportScroll(sameYearYearsList(tree.root), 320);
+
+    scrollToOffset.mockClear();
+    await goToGenerations(tree);
+    // Generations' own 240, never Same year's 320.
+    expect(scrollToOffset.mock.calls.map(([arg]) => arg.offset)).toEqual([240]);
+
+    scrollToOffset.mockClear();
+    await goToSameYear(tree);
+    expect(scrollToOffset.mock.calls.map(([arg]) => arg.offset)).toEqual([320]);
+
+    scrollToOffset.mockRestore();
   });
 });
 
