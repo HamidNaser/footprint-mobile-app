@@ -3,6 +3,15 @@
  * list of years below it (FR-002, FR-003, FR-004, FR-029).
  *
  * <p>
+ * <b>036 T019</b> added the second of its two views: the open year page -- {@link SameYearHeader}
+ * (T018), {@link SameYearPhotos} (T014) and {@link SameYearList} (T017), with the list scrolling
+ * beneath a header and photos that stay (FR-006, FR-007, FR-008), the way back to everyone chosen,
+ * and the year's own scroll offset kept beside the list of years' (FR-029). Still all wiring: the
+ * only things this file decides are which of the two views is drawn, which of the list's two modes
+ * is drawn ({@link sameYearFullListOpen}), and when a stored scroll offset is re-applied.
+ * </p>
+ *
+ * <p>
  * It is the first file that puts `sy/`'s three non-visual pieces together with its two visual
  * ones. Everything it does is wiring; it decides almost nothing of its own:
  * </p>
@@ -70,16 +79,25 @@
  *   copy here could disagree with the line actually read.</li>
  * </ul>
  *
- * <h3>⚠ The open year (FR-006) is wired, but T019 is what draws it</h3>
+ * <h3>The open year (FR-006): both taps land on the same page</h3>
  * <p>
- * `onOpenYear` and `onOpenCard` are wired to T007's `openYear`/`openCard` now, because that is the
- * contract `SameYearYears` was built against and T019 inherits it unchanged. Until T019 lands
- * there is <b>no year page to draw</b>, so the list of years stays on screen while a year is open
- * -- and `openCard`'s `only` collapses that list to the tapped person, with nothing yet offering
- * the way back (`closeYear`, which clears `only`, is the ‹ Years control the year page carries).
- * That is this task's one visible intermediate state, named here rather than papered over: the
- * alternative, passing `only={null}` to the list, would make this file disagree with the rest of
- * the screen about who is shown -- which is precisely what T011's own `only` prop exists to stop.
+ * `onOpenYear` and `onOpenCard` were wired to T007's `openYear`/`openCard` by T012, because that
+ * is the contract `SameYearYears` was built against, and T019 inherits them unchanged. The
+ * difference between the two taps is `only`, and `only` alone: a tapped year opens the page for the
+ * chosen people, a tapped card opens the very same page with `only` naming that person, which
+ * `shownColumns` collapses `data.shown` to. <b>T012's own cross-task flag was that the second of
+ * those had no way back</b>; it is this file's `showEveryoneText` control, below.
+ * </p>
+ * <p>
+ * <b>FR-007 is held by construction, not enforced here.</b> "The choice of people MUST apply to
+ * everything on the year page" is true because every piece of the page is given
+ * `useSameYearData`'s own `shown`/`byColumn`/`reads` -- each of which is already
+ * `shownColumns(columns, chosen, only)`-shaped -- and because `useSameYearData` only <i>reads</i>
+ * the open year for shown columns in the first place. Nothing on this page filters anybody a second
+ * time, which is what stops two parts of it disagreeing about who is on screen. The one documented
+ * exception is T027's dimmed photo rows, which draw from `chosen` with `only` naming the undimmed
+ * one (`useSameYearPlace.js`'s own judgment call) -- that is a change inside `SameYearPhotos`, not
+ * a different set of people handed to it.
  * </p>
  *
  * <h3>The refresh handle</h3>
@@ -94,7 +112,7 @@
  */
 
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 
 import PeopleRail from '../PeopleRail';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../timelineStyles';
@@ -103,14 +121,25 @@ import {
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
   TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT,
+  timelineShowAllChosenText,
 } from '../timelineWording';
+import SameYearHeader from './SameYearHeader';
+import SameYearList, { sameYearFullListOpen } from './SameYearList';
+import SameYearPhotos from './SameYearPhotos';
 import SameYearYears from './SameYearYears';
+import { listedYears } from './sameYearModel';
 import { useSameYearData } from './useSameYearData';
-import { SAME_YEAR_SCROLLS, useSameYearPlace } from './useSameYearPlace';
+import { SAME_YEAR_SCROLLS, SAME_YEAR_VIEW, useSameYearPlace } from './useSameYearPlace';
 
 /** One shared empty array for the very first render's `columns`, so the ref's initial value is a
  * stable identity rather than a fresh array per mount. */
 const NO_COLUMNS = Object.freeze([]);
+
+/** The tab's own link colour, as `SameYearHeader.js`, `ShowAllList.js` and `HighlightList.js`
+ * already write it. */
+const LINK = '#4361ee';
+
+const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
 /**
  * @param {object} props
@@ -119,8 +148,14 @@ const NO_COLUMNS = Object.freeze([]);
  * deliberately does not hold"). It changes nothing about what is drawn; its only use is the scroll
  * restore below, which has to know when this pane comes back into view. Defaults to `true`, so a
  * caller that never passes it behaves exactly as before.
+ * @param {(view: string) => void} [props.onViewChange] told which of the two views this side is on
+ * ({@link SAME_YEAR_VIEW}: `years` or `year`) whenever it changes. T012's own cross-task flag:
+ * `TimelineScreen.js` draws the brand and the **Generations · Same year** switch only above a list
+ * of years (FR-001), and before T019 it could assume Same year was always on one. It is reported
+ * <i>up</i> rather than read down for the reason the header gives about `mode`: which pane is on
+ * screen is `TimelineScreen`'s to decide, and which view this pane is on is this side's to decide.
  */
-const SameYear = forwardRef(function SameYear({ visible = true }, ref) {
+const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, ref) {
   // `data-model.md`'s `window` row for this side -- see this file's header for why it is held
   // here and not inside either hook.
   const [windowStart, setWindowStart] = useState(0);
@@ -145,6 +180,14 @@ const SameYear = forwardRef(function SameYear({ visible = true }, ref) {
   const { toggleColumn, isLastChosen, setScrollOffset, scrollRef } = place;
 
   useImperativeHandle(ref, () => ({ refresh: data.refresh }), [data.refresh]);
+
+  /** Which of the two views this side is on, told to whoever mounted it (see `onViewChange`).
+   * `place.view` is derived from `place.year`, never held, so this cannot drift from what is
+   * actually drawn below. */
+  const onYearPage = place.view === SAME_YEAR_VIEW.YEAR;
+  useEffect(() => {
+    onViewChange?.(place.view);
+  }, [place.view, onViewChange]);
 
   // ---------------------------------------------------------------------------------------------
   // The people rail (FR-002, FR-003).
@@ -208,6 +251,147 @@ const SameYear = forwardRef(function SameYear({ visible = true }, ref) {
   }, [scrollRef]);
 
   // ---------------------------------------------------------------------------------------------
+  // T019: the open year page (FR-006, FR-007, FR-008).
+  // ---------------------------------------------------------------------------------------------
+
+  /** Every year a shown person has something in -- `listedYears`' own answer, over exactly the
+   * reads `SameYearYears` builds its own list from (`useSameYearData().reads`, the shown people's,
+   * in column order). The header is given the array rather than a resolved previous/next pair
+   * because `SameYearHeader.js`'s own header says so: it steps by the very two functions T007's
+   * `stepYear` steps by, which is what makes a drawn arrow and a taken step the same rule. */
+  const years = listedYears(data.reads);
+
+  /**
+   * Everything {@link SameYearList} is given, as one object -- and the very same object handed to
+   * {@link sameYearFullListOpen}, so the branch below and the component inside it can never
+   * disagree about which of the two list modes is open.
+   *
+   * <p>
+   * <b>Why the page has to branch at all</b> (T017's own cross-task flag, and that file's "No
+   * scroller of its own"): the month-grouped highlights are plain content of whatever height their
+   * rows come to, and the page scrolls them -- but a person's open full list is `ShowAllList`,
+   * which brings its own `FlatList`. A `FlatList` inside a `ScrollView` of the same orientation is
+   * both a React Native warning and, worse, a silently blank region, because a `flex: 1` child
+   * measured inside an auto-height scroll content view comes out zero-height. So the two are
+   * <b>sibling branches</b>: a `ScrollView` for the highlights, a plain bounded `View` for the full
+   * list -- exactly as `TimelineScreen.js` already splits Generations' own highlights `ScrollView`
+   * from its `styles.flexFill` `View` around `ShowAllList`, and for exactly the same reason.
+   * </p>
+   */
+  const listProps = {
+    // FR-007: `shownColumns`' own answer, which already has `chosen` and `only` applied -- so the
+    // photos, the list and (T021) the calendar are scoped by construction rather than each
+    // re-deciding who is on screen. Nothing here filters anything.
+    shown: data.shown,
+    byColumn: data.byColumn,
+    overviewByColumn: data.overviewByColumn,
+    statusByColumn: data.statusByColumn,
+    year: place.year,
+    month: place.month,
+    selection: place.selection,
+    showAllFor: place.showAllFor,
+    onShowAllForPerson: place.showAllForPerson,
+    onBackToHighlights: place.backToHighlights,
+    onRowTap: place.applyRowTap,
+    onRetryPerson: data.retryPerson,
+    // No `authorOf`: nothing on this side reads a gallery item's `author` (the owner's face and
+    // name come from the column's own person), and `galleryItemsFromMoments` leaves it `null`
+    // without one. T029's map is the first thing that might want it.
+  };
+  const fullListOpen = sameYearFullListOpen(listProps);
+
+  /**
+   * FR-006's "a way back to everyone chosen", which is also FR-017's **Show all three** -- one
+   * state (`only`) reached from two places, so one control for both (T007's own judgment call).
+   *
+   * <p>
+   * <b>This is the resolution of T012's cross-task flag.</b> Tapping a card already opened the year
+   * showing only that person, and until this page existed nothing offered the way back: the only
+   * recovery was to untap and re-tap that person's face on the rail, which no reader would
+   * discover. T027 wires the <i>other</i> route into the same state (a tapped face beside a listed
+   * memory) and inherits this control unchanged rather than drawing a second one.
+   * </p>
+   *
+   * <p>
+   * The words are T002's, by how many people are chosen -- "Show all three", "Show both", and
+   * <i>nothing at all</i> for one, which is the right answer: with a single person chosen, showing
+   * "everyone chosen" is showing the same one person, so there is no way back to offer.
+   * </p>
+   */
+  const showEveryoneText = place.only === null ? '' : timelineShowAllChosenText(
+    data.columns.reduce(
+      (count, person, column) => (person && place.chosen[column] ? count + 1 : count),
+      0,
+    ),
+  );
+
+  // The year's own list, and its own place in it -- `data-model.md`'s second scroll offset ("the
+  // list of years and the year's list"). Everything below follows, step for step, the pattern T012
+  // built and hardened over two fix rounds for the list of years above: a one-shot restore on a
+  // content-size change, a scroll report discarded while this pane is hidden, the one-shot flag
+  // cleared on the way out and the stored offset re-applied on the way back in.
+  const yearScrollRef = useRef(null);
+  const yearRestoredRef = useRef(false);
+
+  const handleYearScroll = useCallback((event) => {
+    if (!visible) return;
+    setScrollOffset(SAME_YEAR_SCROLLS.YEAR, event?.nativeEvent?.contentOffset?.y);
+  }, [visible, setScrollOffset]);
+
+  const handleYearContentSizeChange = useCallback(() => {
+    if (yearRestoredRef.current) return;
+    yearRestoredRef.current = true;
+    const offset = scrollRef.current.year;
+    if (offset > 0) yearScrollRef.current?.scrollTo({ y: offset, animated: false });
+  }, [scrollRef]);
+
+  // ---------------------------------------------------------------------------------------------
+  // Each list is owed its restore again whenever it is not the one on screen.
+  // ---------------------------------------------------------------------------------------------
+  // The two views are branches, so opening a year really does unmount the list of years, and
+  // opening one person's full list really does unmount the year's own scroller. A list that mounts
+  // fresh is at the top whatever the stored offset says, and the one-shot flags above were spent
+  // on the mount before -- so each is cleared for as long as its own list is away, and the first
+  // content-size change after it comes back restores from `scrollRef` again. This is the same
+  // signal, for the same reason, as `TimelineScreen.js`'s own effect on `highlightsYear.status`
+  // ("`status` leaving `READY` means the `ScrollView` is about to disappear ... so the next time it
+  // reappears must restore again") and as its `backToYears`, which clears the years guard by hand.
+  const yearsListDrawn = !onYearPage;
+  const yearListDrawn = onYearPage && !fullListOpen;
+
+  useEffect(() => {
+    if (!yearsListDrawn) restoredRef.current = false;
+  }, [yearsListDrawn]);
+
+  useEffect(() => {
+    if (!yearListDrawn) yearRestoredRef.current = false;
+  }, [yearListDrawn]);
+
+  // FR-024 and FR-029 together: a genuinely different year's list starts at the top, where the one
+  // left keeps its place. T007's `noteYearChange` has already zeroed the stored offset by the time
+  // this runs -- what is missing is the *native* scroll, because stepping ‹ › changes neither
+  // branch and so never unmounts this `ScrollView`, which leaves the reader part-way down a list
+  // belonging to the year before. The same direct call, for the same reason, as
+  // `TimelineScreen.js`'s own `chooseDepth` ("this call can arrive while it is already on screen").
+  // Guarded on the stored offset still being 0, so the one case T007 deliberately keeps -- ‹ Years
+  // and straight back into the same year -- is left to the restore above and never dragged to the
+  // top. The ref holds the year only for as long as the page is actually drawn, so a year reached
+  // by going back to the list of years and opening another one is left alone too: that scroller has
+  // just mounted, and a freshly mounted one is at the top already -- no pointless native call, the
+  // same rule the restores above follow.
+  const drawnYearRef = useRef(null);
+  useEffect(() => {
+    if (!onYearPage) {
+      drawnYearRef.current = null;
+      return;
+    }
+    const previous = drawnYearRef.current;
+    drawnYearRef.current = place.year;
+    if (previous === null || previous === place.year) return;
+    if (scrollRef.current.year === 0) yearScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [onYearPage, place.year, scrollRef]);
+
+  // ---------------------------------------------------------------------------------------------
   // Fix round 1 (review Important 1, FR-029): the safety net for a pane hidden with
   // `display: 'none'`.
   // ---------------------------------------------------------------------------------------------
@@ -230,17 +414,107 @@ const SameYear = forwardRef(function SameYear({ visible = true }, ref) {
   // to date for as long as this pane is visible -- it is wherever they last were, which while
   // hidden is wherever they left off. And since fix round 2 `handleScroll` ignores anything
   // reported while hidden, so a clamped-to-zero report cannot erase it before this runs.
+  //
+  // T019 applies the same net to the year's own list, the second of `data-model.md`'s two offsets.
+  // Only one of the two lists is mounted at a time, so the other ref is `null` here and its line
+  // is a no-op -- which is why both are written out rather than branched on.
   useEffect(() => {
     if (!visible) {
       restoredRef.current = false;
+      yearRestoredRef.current = false;
       return;
     }
-    const offset = scrollRef.current.years;
-    if (offset > 0) yearsListRef.current?.scrollToOffset({ offset, animated: false });
+    const { years: yearsOffset, year: yearOffset } = scrollRef.current;
+    if (yearsOffset > 0) yearsListRef.current?.scrollToOffset({ offset: yearsOffset, animated: false });
+    if (yearOffset > 0) yearScrollRef.current?.scrollTo({ y: yearOffset, animated: false });
   }, [visible, scrollRef]);
 
-  return (
-    <View style={styles.root} testID="same-year">
+  // ---------------------------------------------------------------------------------------------
+  // The two views (FR-004's list of years, FR-008's year page), as branches of one mounted side.
+  // ---------------------------------------------------------------------------------------------
+  // Branches, not panes: everything the reader has done is in `useSameYearPlace`'s reducer and in
+  // this file's own refs, none of which a branch touches -- the mount-once-hide rule FR-029 needs
+  // is about this *component*, which `TimelineScreen.js` keeps mounted, not about what it draws.
+  // Generations splits its own two views exactly here, the same way (`generationsBody`).
+
+  const body = onYearPage ? (
+    <>
+      <SameYearHeader
+        year={place.year}
+        // The raw list, for the reason `SameYearHeader.js` gives -- its arrows resolve the year
+        // stepped to with the same two functions `openYear`'s own caller would.
+        years={years}
+        onBackToYears={place.closeYear}
+        // Handed the year landed on, so nothing is re-derived here: `openYear` is the one route
+        // every year change goes through (FR-024's "a different year opens on its whole year").
+        onPreviousYear={place.openYear}
+        onNextYear={place.openYear}
+        // No `onOpenCalendar` yet, deliberately: the calendar is T020/T021, and this feature's own
+        // rule is "nothing listening means nothing tappable" -- a handler that did nothing would
+        // leave the year drawn as a button that swallows the touch and reads as broken (the exact
+        // trap `SameYearYears.js` documents, and T011's fix round 1 closed). Without it the year
+        // is a plain `Text` in a `View`, which is `SameYearHeader.js`'s own documented answer for
+        // the case. T021 is what opens its `SameYearCalendar` from here (FR-021).
+      />
+
+      <SameYearPhotos
+        // The same four reads the list below is given, from the same place -- FR-007 holds because
+        // both are handed `useSameYearData`'s own already-scoped answer, never a set of people
+        // either one worked out for itself.
+        shown={data.shown}
+        byColumn={data.byColumn}
+        overviewByColumn={data.overviewByColumn}
+        statusByColumn={data.statusByColumn}
+        year={place.year}
+        month={place.month}
+        selection={place.selection}
+        // FR-019's shrink. Nothing opens a memory until T025, so this is `false` throughout
+        // today; it is wired now because the flag is the photo area's own prop and the page is
+        // what knows a memory is open.
+        memoryOpen={place.openEntryId !== null}
+        onStepPhoto={place.stepPhoto}
+        onSelectPhoto={place.selectPhoto}
+        onFocusColumn={place.focusColumn}
+        onRetryPerson={data.retryPerson}
+      />
+
+      {/* FR-006's way back to everyone chosen -- see `showEveryoneText` above. */}
+      {!!showEveryoneText && (
+        <TouchableOpacity
+          style={styles.showEveryone}
+          onPress={place.showEveryoneChosen}
+          accessibilityRole="button"
+          accessibilityLabel={showEveryoneText}
+          hitSlop={HIT_SLOP}
+          testID="same-year-show-everyone"
+        >
+          <Text style={styles.showEveryoneText}>{showEveryoneText}</Text>
+        </TouchableOpacity>
+      )}
+
+      {/* FR-008: "the list beneath, which scrolls while the rest stays" -- the header and the
+          photos above are outside both branches, so only the list moves. The two branches are
+          `sameYearFullListOpen`'s own answer; see `listProps` for why they cannot share one
+          scroller. */}
+      {fullListOpen ? (
+        <View style={styles.yearFill} testID="same-year-year-fill">
+          <SameYearList {...listProps} />
+        </View>
+      ) : (
+        <ScrollView
+          ref={yearScrollRef}
+          style={styles.yearScroll}
+          onScroll={handleYearScroll}
+          scrollEventThrottle={16}
+          onContentSizeChange={handleYearContentSizeChange}
+          testID="same-year-year-scroll"
+        >
+          <SameYearList {...listProps} />
+        </ScrollView>
+      )}
+    </>
+  ) : (
+    <>
       <PeopleRail
         steps={data.line.steps}
         path={data.line.path}
@@ -282,6 +556,12 @@ const SameYear = forwardRef(function SameYear({ visible = true }, ref) {
         onScroll={handleScroll}
         onContentSizeChange={handleContentSizeChange}
       />
+    </>
+  );
+
+  return (
+    <View style={styles.root} testID="same-year">
+      {body}
     </View>
   );
 });
@@ -290,4 +570,12 @@ export default SameYear;
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  // The year page's own two list branches. `flex: 1` on both, so each fills what is left under the
+  // header and the photos -- and, in the full-list branch, so `ShowAllList`'s own `FlatList` has a
+  // bounded parent to fill rather than an auto-height one to collapse inside.
+  yearScroll: { flex: 1 },
+  yearFill: { flex: 1 },
+  // FR-006's way back, between the photo rows it undoes the collapsing of and the list below.
+  showEveryone: { alignSelf: 'flex-start', paddingHorizontal: 16, paddingVertical: 8 },
+  showEveryoneText: { color: LINK, fontSize: 14, fontWeight: '600' },
 });

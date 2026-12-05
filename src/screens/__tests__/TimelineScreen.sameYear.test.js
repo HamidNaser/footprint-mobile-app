@@ -47,6 +47,15 @@ jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),
   getLifelineChain: jest.fn(() => Promise.resolve(null)),
   getLifelineYear: jest.fn(),
+  // 036 T019: the year page renders the real `MomentRow`/`TripRow`/`ShowAllList`, which import
+  // these at module load. Never called by any test here (nothing writes), but a module mock
+  // replaces the whole module, so leaving them out would hand those files `undefined`.
+  setTimelineMark: jest.fn(),
+  clearTimelineMark: jest.fn(),
+  hideTrip: jest.fn(),
+  unhideTrip: jest.fn(),
+  dismissCandidate: jest.fn(),
+  restoreCandidate: jest.fn(),
 }));
 jest.mock('../../api/JournalApi', () => ({
   JournalApi: { getEntry: jest.fn() },
@@ -71,16 +80,23 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { FlatList, Text } from 'react-native';
+import { FlatList, ScrollView, Text } from 'react-native';
 
 import { getLifeline, getLifelineChain, getLifelineYear } from '../../api/LifelineApi';
 import TimelineScreen from '../TimelineScreen';
+// 036 T019: one test renders this side on its own, to hand it the `visible` prop the screen
+// cannot currently reach while a year is open -- see that test's own comment.
+import SameYear from '../../components/timeline/sameYear/SameYear';
 import {
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
+  TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
   TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
   TIMELINE_GENERATIONS_TAB_TEXT,
+  TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT,
   TIMELINE_SAME_YEAR_TAB_TEXT,
+  timelineShowAllChosenText,
+  timelineWholeOfYearText,
 } from '../../components/timeline/timelineWording';
 
 // ---------------------------------------------------------------------------------------------
@@ -123,6 +139,106 @@ const HIGHLIGHTS_YEAR = {
 };
 
 // ---------------------------------------------------------------------------------------------
+// 036 T019 -- one year all three of them have something in, so a year page can be opened for
+// everybody at once (User Story 2 Scenario 1). Each person's memory is titled with their own
+// name, so "whose row, whose photo, whose memory is this?" is answerable from the words alone --
+// which is the whole of FR-007's assertion.
+// ---------------------------------------------------------------------------------------------
+
+const SHARED_YEAR = 2019;
+
+const photoItem = (id) => ({
+  id,
+  url: `https://x.test/${id}.jpg`,
+  thumbnailUrl: `https://x.test/${id}-t.jpg`,
+  kind: 'photo',
+});
+
+const MEMORY_OF = {
+  p1: {
+    entryId: 'm-p1',
+    title: 'Maria in March',
+    date: '2019-03-04',
+    datePrecision: 'day',
+    media: [photoItem('m-p1-a'), photoItem('m-p1-b')],
+  },
+  p2: {
+    entryId: 'm-p2',
+    title: 'Karim in June',
+    date: '2019-06-11',
+    datePrecision: 'day',
+    media: [photoItem('m-p2-a')],
+  },
+  p4: {
+    entryId: 'm-p4',
+    title: 'Khaled in October',
+    date: '2019-10-20',
+    datePrecision: 'day',
+    media: [photoItem('m-p4-a')],
+  },
+};
+
+/** Karim alone has memories beyond his highlights, so exactly one "and N more" offer is drawn --
+ * which makes "whose full list opened?" unambiguous. */
+const KARIM_EXTRA = {
+  entryId: 'm-p2-x',
+  title: 'Karim in August',
+  date: '2019-08-02',
+  datePrecision: 'day',
+  media: [photoItem('m-p2-x')],
+};
+const MORE_OF = { p1: 0, p2: 1, p4: 0 };
+
+const SHARED_YEAR_ROW = {
+  year: SHARED_YEAR,
+  momentCount: 2,
+  isBirthYear: false,
+  previewMedia: [{ id: `shared-${SHARED_YEAR}`, thumbnailUrl: 'https://x.test/a.jpg' }],
+  milestones: [],
+};
+
+/** The same overview as above, with {@link SHARED_YEAR} added to whoever has not got it already. */
+function overviewWithSharedYear(personId) {
+  const base = overviewFor(personId);
+  if (base.years.some((row) => row.year === SHARED_YEAR)) return base;
+  return { ...base, years: [SHARED_YEAR_ROW, ...base.years] };
+}
+
+/** Switches both endpoints over to the shared-year world above. Called inside a test, after the
+ * default `beforeEach` mocks, so the tests that are about the list of years keep their own
+ * one-year-each line (where "whose year is this?" is answerable from the year number alone). */
+function withSharedYear() {
+  getLifeline.mockImplementation(
+    (personId) => Promise.resolve(overviewWithSharedYear(personId ?? null)),
+  );
+  getLifelineYear.mockImplementation((personId, year, options = {}) => {
+    const key = personId ?? 'p1'; // `null` is the reader, who is Maria
+    const memory = MEMORY_OF[key];
+    if (year !== SHARED_YEAR || !memory) {
+      return Promise.resolve(
+        options.view === 'all' ? { moments: [], hiddenTrips: [] } : HIGHLIGHTS_YEAR,
+      );
+    }
+    if (options.view === 'all') {
+      return Promise.resolve({
+        moments: key === 'p2' ? [memory, KARIM_EXTRA] : [memory],
+        hiddenTrips: [],
+      });
+    }
+    return Promise.resolve({
+      highlights: [{
+        kind: 'moment',
+        moment: memory,
+        reason: { kind: 'starred', dismissKey: `${key}-starred` },
+      }],
+      moreCount: MORE_OF[key],
+      caption: null,
+      gateway: [],
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
 // Helpers.
 // ---------------------------------------------------------------------------------------------
 
@@ -155,6 +271,26 @@ function fakeNavigation() {
   };
 }
 
+/**
+ * Every tree a test has mounted, so {@link afterEach} can take them down again.
+ *
+ * <p>
+ * 036 T019: without this, a tree left mounted goes on answering `VirtualizedList`'s own timers and
+ * any late promise during the <i>next</i> test -- and since both sides' lists share the
+ * `FlatList`/`ScrollView` prototypes, a spy installed by that next test records the old tree's
+ * scrolls as though they were its own. Found while writing T019's scroll tests, which passed when
+ * run alone and failed in the suite for exactly that reason. Unmounting closes most of it; a timer
+ * already queued cannot be cancelled from here, so the one test that counts <i>zero</i> calls also
+ * clears its spy immediately before doing so (see its own comment).
+ * </p>
+ */
+const mounted = [];
+
+function keep(tree) {
+  mounted.push(tree);
+  return tree;
+}
+
 async function mount(navigation) {
   let tree;
   await act(async () => {
@@ -162,7 +298,7 @@ async function mount(navigation) {
   });
   await flush();
   await flush();
-  return tree;
+  return keep(tree);
 }
 
 const nodeFor = (root, testID) => root.findAllByProps({ testID })[0] || null;
@@ -239,6 +375,21 @@ function reportContentSize(node) {
   });
 }
 
+/** Same year's own year page: the `ScrollView` the memory list scrolls in (036 T019). */
+const sameYearYearScroll = (root) => nodeFor(root, 'same-year-year-scroll');
+
+/** Every ancestor's type, nearest first -- for asserting what a node is drawn *inside*, which is
+ * what the highlights-versus-full-list split is actually about (T017's own cross-task flag). */
+function ancestorTypes(node) {
+  const types = [];
+  let parent = node.parent;
+  while (parent) {
+    types.push(parent.type);
+    parent = parent.parent;
+  }
+  return types;
+}
+
 async function goToSameYear(tree) {
   await press(tree.root, 'timeline-mode-same-year');
 }
@@ -259,6 +410,14 @@ beforeEach(() => {
   getLifelineYear.mockImplementation((_personId, _year, options = {}) => Promise.resolve(
     options.view === 'all' ? { moments: [], hiddenTrips: [] } : HIGHLIGHTS_YEAR,
   ));
+});
+
+afterEach(() => {
+  // See `mounted` above: a tree left standing keeps scrolling other tests' spies.
+  act(() => {
+    mounted.forEach((tree) => tree.unmount());
+  });
+  mounted.length = 0;
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -695,5 +854,401 @@ describe('036 T012: the tab regaining focus re-reads the side that is showing', 
 
     expect(overviewsRead()).toEqual([]);
     expect(has(generations(tree), 'year-row-2019')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 036 T019: the open year page -- header, photos and the list scrolling beneath (FR-006, FR-007,
+// FR-008, FR-029).
+//
+// What these pin that no component test can: a year opened from the list and a year opened from
+// one card land on the *same* page, built out of T018's header, T014's photos and T017's list,
+// with the chosen people applying to all three at once. The two cross-task flags the ledger left
+// for this task are pinned here as behaviour rather than as shape:
+//   * T012's flag -- a tapped card collapsed the page to one person with no way back. The way
+//     back is asserted to be on screen, to say the right words for three and for two, and to
+//     actually return.
+//   * T017's flag -- `sameYearFullListOpen` must branch the two list modes as siblings, because
+//     `ShowAllList` brings its own `FlatList` and a `FlatList` inside a same-orientation
+//     `ScrollView` renders blank. That is asserted structurally (what each list is drawn
+//     *inside*), which is the only form the failure actually has.
+// ---------------------------------------------------------------------------------------------
+
+/** Same year, with every person having {@link SHARED_YEAR}, still on its list of years. */
+async function mountOnSameYear() {
+  withSharedYear();
+  const tree = await mount();
+  await goToSameYear(tree);
+  await flush();
+  return tree;
+}
+
+/** Opens the shared year from the row itself (FR-006's "Tapping a year"). */
+async function openTheYear(tree) {
+  await press(sameYear(tree), `same-year-row-${SHARED_YEAR}`);
+  await flush();
+  await flush();
+}
+
+/** Opens the shared year from one person's card (FR-006's "Tapping a card"). */
+async function openTheCard(tree, column) {
+  await press(sameYear(tree), `same-year-${SHARED_YEAR}-tap-${column}`);
+  await flush();
+  await flush();
+}
+
+describe('036 T019 (FR-006, FR-008): a year opened from the list of years', () => {
+  it('draws the header, the photos and the list, for every chosen person', async () => {
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+    const pane = sameYear(tree);
+
+    // FR-008's own parts, in order: "Years" back, the year with the two arrows, the photo area,
+    // the shown period, and the list.
+    // `toContain`: the back control draws its own arrow glyph beside the word.
+    expect(textsIn(nodeFor(pane, 'same-year-header-back')))
+      .toContain(TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT);
+    expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toEqual([String(SHARED_YEAR)]);
+    expect(has(pane, 'same-year-photos')).toBe(true);
+    expect(has(pane, 'same-year-list')).toBe(true);
+
+    // A row per chosen person (User Story 2 Scenario 1), and the shown period beneath them.
+    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-1')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-2')).toBe(true);
+    expect(textsIn(nodeFor(pane, 'same-year-photos-period')))
+      .toEqual([timelineWholeOfYearText(SHARED_YEAR)]);
+
+    // All three people's memories are in the list, each one owned by its own person.
+    const list = nodeFor(pane, 'same-year-list');
+    expect(shows(list, /Maria in March/)).toBe(true);
+    expect(shows(list, /Karim in June/)).toBe(true);
+    expect(shows(list, /Khaled in October/)).toBe(true);
+
+    // ...and the list of years it was opened from has given the page its place.
+    expect(has(pane, 'same-year-years')).toBe(false);
+  });
+
+  it('takes the brand and the Generations/Same year switch off the year page (T012 flag)', async () => {
+    const tree = await mountOnSameYear();
+    expect(has(tree.root, 'timeline-mode-switch')).toBe(true);
+
+    await openTheYear(tree);
+
+    // FR-001: the switch belongs to a list of years. Same year must report its own view up for
+    // this to hold -- otherwise the switch is drawn over the new year page.
+    expect(has(tree.root, 'timeline-mode-switch')).toBe(false);
+
+    await press(sameYear(tree), 'same-year-header-back');
+    expect(has(tree.root, 'timeline-mode-switch')).toBe(true);
+  });
+
+  it('goes back to the list of years, with the chosen people as they were', async () => {
+    const tree = await mountOnSameYear();
+    await press(sameYear(tree), 'people-rail-face-p4'); // leave the grandfather out
+    await openTheYear(tree);
+
+    await press(sameYear(tree), 'same-year-header-back');
+
+    const pane = sameYear(tree);
+    expect(has(pane, 'same-year-years')).toBe(true);
+    expect(has(pane, 'same-year-photos')).toBe(false);
+    expect(chosenColumns(pane)).toEqual([0, 1]);
+  });
+
+  it('steps back to the nearest year with something, and offers nothing past the newest', async () => {
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+    getLifelineYear.mockClear();
+
+    // 2019 is the newest year anybody shown has anything in, so the forward arrow goes nowhere.
+    expect(nodeFor(sameYear(tree), 'same-year-header-next').props.accessibilityState)
+      .toEqual({ disabled: true });
+
+    await press(sameYear(tree), 'same-year-header-previous');
+    await flush();
+
+    // Karim's 2018 is the nearest year before it -- `previousYearWithSomething`'s own answer.
+    expect(textsIn(nodeFor(sameYear(tree), 'same-year-header-year'))).toEqual(['2018']);
+    expect(getLifelineYear).toHaveBeenCalledWith('p2', 2018, { view: 'highlights' });
+  });
+
+  it('does not draw a dead calendar button before the calendar exists (T021)', async () => {
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+
+    // "Nothing listening means nothing tappable" -- a Touchable with a no-op onPress swallows
+    // the touch and reads as a broken control, which this feature refuses everywhere else
+    // (`SameYearYears.js`'s own card, T011's fix round 1). T021 wires it for real.
+    expect(nodeFor(sameYear(tree), 'same-year-header-year').props.onPress).toBeUndefined();
+  });
+});
+
+describe('036 T019 (FR-006, User Story 1 Scenario 5): a year opened from one card', () => {
+  it('opens showing only that person, with the way back to everyone chosen', async () => {
+    const tree = await mountOnSameYear();
+    await openTheCard(tree, 1); // Karim's own card
+
+    const pane = sameYear(tree);
+    // The same page, so the header is there...
+    expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toEqual([String(SHARED_YEAR)]);
+    // ...showing him alone: his row and his memory, and nobody else's.
+    expect(has(pane, 'same-year-photos-row-1')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-0')).toBe(false);
+    expect(has(pane, 'same-year-photos-row-2')).toBe(false);
+    const list = nodeFor(pane, 'same-year-list');
+    expect(shows(list, /Karim in June/)).toBe(true);
+    expect(shows(list, /Maria in March/)).toBe(false);
+    expect(shows(list, /Khaled in October/)).toBe(false);
+
+    // T012's flag: the way back is on screen and says so (FR-006, FR-017).
+    expect(textsIn(nodeFor(pane, 'same-year-show-everyone')))
+      .toEqual([timelineShowAllChosenText(3)]);
+  });
+
+  it('returns to the three, and then offers no way back it has no need for', async () => {
+    const tree = await mountOnSameYear();
+    await openTheCard(tree, 1);
+
+    await press(sameYear(tree), 'same-year-show-everyone');
+
+    const pane = sameYear(tree);
+    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-1')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-2')).toBe(true);
+    expect(shows(nodeFor(pane, 'same-year-list'), /Maria in March/)).toBe(true);
+    // Nothing is collapsed any more, so there is nothing to go back from.
+    expect(has(pane, 'same-year-show-everyone')).toBe(false);
+  });
+
+  it('says "Show both" when two are chosen, not "Show all three"', async () => {
+    const tree = await mountOnSameYear();
+    await press(sameYear(tree), 'people-rail-face-p4'); // two chosen
+    await openTheCard(tree, 1);
+
+    expect(textsIn(nodeFor(sameYear(tree), 'same-year-show-everyone')))
+      .toEqual([timelineShowAllChosenText(2)]);
+    expect(timelineShowAllChosenText(2)).toBe('Show both');
+  });
+
+  it('opens from the list with nobody shown alone, so there is no way back to offer', async () => {
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+
+    expect(has(sameYear(tree), 'same-year-show-everyone')).toBe(false);
+  });
+
+  it('leaves nobody shown alone after going back to the years and in again (FR-004)', async () => {
+    const tree = await mountOnSameYear();
+    await openTheCard(tree, 1);
+    await press(sameYear(tree), 'same-year-header-back');
+
+    // `closeYear` clears `only`, so the list of years is the chosen people's again...
+    expect(sameYearRows(sameYear(tree))).toEqual([2019, 2018, 2015]);
+    await openTheYear(tree);
+    // ...and the year re-opened from it is everybody's.
+    expect(has(sameYear(tree), 'same-year-photos-row-0')).toBe(true);
+    expect(has(sameYear(tree), 'same-year-show-everyone')).toBe(false);
+  });
+});
+
+describe('036 T019 (FR-007): the chosen people apply to the whole year page', () => {
+  it('opens for the two chosen only -- rows, photos and memories (Scenario 4)', async () => {
+    const tree = await mountOnSameYear();
+    await press(sameYear(tree), 'people-rail-face-p2'); // the father left out
+    await openTheYear(tree);
+
+    const pane = sameYear(tree);
+    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-2')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-1')).toBe(false);
+
+    const list = nodeFor(pane, 'same-year-list');
+    expect(shows(list, /Maria in March/)).toBe(true);
+    expect(shows(list, /Khaled in October/)).toBe(true);
+    expect(shows(list, /Karim in June/)).toBe(false);
+
+    // Nothing of his was even read for the open year -- the page is scoped at the read, not
+    // merely at the draw (FR-007, and the waste T012's flag named).
+    expect(getLifelineYear.mock.calls.map(([personId]) => personId ?? 'me'))
+      .not.toContain('p2');
+  });
+});
+
+describe('036 T019 (FR-008, T017 flag): the list scrolls while the rest stays', () => {
+  it('scrolls the list alone -- the header and the photos are outside the scroller', async () => {
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+    const pane = sameYear(tree);
+
+    const scroll = sameYearYearScroll(pane);
+    expect(scroll).not.toBeNull();
+    // The list is inside it...
+    expect(scroll.findAllByProps({ testID: 'same-year-list' }).length).toBeGreaterThan(0);
+    // ...and nothing else on the page is (FR-008: "the list beneath, which scrolls while the
+    // rest stays").
+    expect(scroll.findAllByProps({ testID: 'same-year-photos' })).toEqual([]);
+    expect(scroll.findAllByProps({ testID: 'same-year-header-back' })).toEqual([]);
+  });
+
+  it('draws the open full list as a sibling branch, never a FlatList inside a ScrollView', async () => {
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+
+    // Karim's own "and N more" (FR-016).
+    await press(sameYear(tree), 'same-year-list-more-1');
+    await flush();
+    const pane = sameYear(tree);
+
+    expect(has(pane, 'same-year-list-show-all')).toBe(true);
+    // The scrolling branch is gone entirely rather than wrapping the full list: this is the
+    // whole of T017's cross-task flag.
+    expect(sameYearYearScroll(pane)).toBeNull();
+    expect(has(pane, 'same-year-year-fill')).toBe(true);
+
+    // And structurally: `ShowAllList`'s own `FlatList` has no `ScrollView` above it, which is
+    // what would measure it to zero height and draw the list blank.
+    const inner = nodeFor(pane, 'same-year-list-show-all').findAllByType(FlatList)[0];
+    expect(inner).toBeDefined();
+    expect(ancestorTypes(inner)).not.toContain(ScrollView);
+
+    // The header and the photos stay: a full list is still the same year page.
+    expect(has(pane, 'same-year-photos')).toBe(true);
+    expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toEqual([String(SHARED_YEAR)]);
+  });
+
+  it('comes back to the scrolling highlights from Back to highlights', async () => {
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+    await press(sameYear(tree), 'same-year-list-more-1');
+    await flush();
+
+    expect(shows(nodeFor(sameYear(tree), 'same-year-list'),
+      new RegExp(TIMELINE_BACK_TO_HIGHLIGHTS_TEXT))).toBe(true);
+
+    await press(sameYear(tree), 'show-all-back');
+
+    const pane = sameYear(tree);
+    expect(has(pane, 'same-year-list-show-all')).toBe(false);
+    expect(sameYearYearScroll(pane)).not.toBeNull();
+    expect(shows(nodeFor(pane, 'same-year-list'), /Maria in March/)).toBe(true);
+  });
+});
+
+describe('036 T019 (FR-029): the year\'s own list keeps its place, and so does the list of years', () => {
+  // ⚠ Why this one test renders `SameYear` on its own instead of driving the whole screen.
+  //
+  // A pane is only ever hidden by the Generations · Same year switch, and FR-001 draws that switch
+  // above a list of years only -- so a reader cannot switch sides while a year is open at all: the
+  // way off the year page is "Years", which closes it first. That is exactly what
+  // `TimelineScreen.js` already records about Generations' own year page ("though today it cannot
+  // actually be reached ... It is written anyway rather than left as a gap for whoever draws the
+  // switch somewhere else"), and the net is kept here for the same reason and at the same cost:
+  // nothing, while the offset is 0 or the native scroller keeps its own place.
+  //
+  // `visible` is a told prop, so handing it to `SameYear` directly -- which is all
+  // `TimelineScreen` itself does with it -- is the one honest way to pin the mechanism. The test
+  // above ("takes the brand and the switch off the year page") is what pins the reason the screen
+  // route does not exist.
+  it('re-applies the year list offset when its own pane comes back into view', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    withSharedYear();
+    let tree;
+    await act(async () => { tree = keep(create(<SameYear visible />)); });
+    await flush();
+    await flush();
+    await press(tree.root, `same-year-row-${SHARED_YEAR}`);
+    await flush();
+    await flush();
+
+    // This mount's own one restore, spent with nothing scrolled yet: a no-op, as it should be.
+    // ⚠ The spy is cleared immediately before this: `ScrollView.prototype` is shared with every
+    // `FlatList` in the process, and `VirtualizedList`'s own timers can land a scroll of their own
+    // between two `await`s here (see `mounted` above, which takes the trees down but cannot cancel
+    // a timer already queued). Everything from the clear to the assertion is synchronous, so what
+    // is counted is only what that one step caused.
+    scrollTo.mockClear();
+    reportContentSize(sameYearYearScroll(tree.root));
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    reportScroll(sameYearYearScroll(tree.root), 420);
+    await act(async () => { tree.update(<SameYear visible={false} />); });
+    // The platform clamping the hidden, zero-sized scroller back to the top is discarded, not
+    // stored -- T012's fix round 2 guard, for this second offset.
+    reportScroll(sameYearYearScroll(tree.root), 0);
+
+    scrollTo.mockClear();
+    await act(async () => { tree.update(<SameYear visible />); });
+
+    // The same two paths T012 built for the list of years: re-applied directly on coming back...
+    expect(scrollTo).toHaveBeenCalledWith({ y: 420, animated: false });
+
+    // ...and again on the first content-size change after the pane is laid out again, which is
+    // the path that matters if `display: 'none'` really does drop the native offset.
+    scrollTo.mockClear();
+    reportContentSize(sameYearYearScroll(tree.root));
+    expect(scrollTo).toHaveBeenCalledWith({ y: 420, animated: false });
+
+    // Still only once per return: more rows settling must never fight a reader already scrolling.
+    scrollTo.mockClear();
+    reportContentSize(sameYearYearScroll(tree.root));
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    scrollTo.mockRestore();
+  });
+
+  it('restores the list of years where the reader left it, after a year was opened and left', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mountOnSameYear();
+
+    reportContentSize(sameYearYearsList(tree.root)); // this mount's one restore, nothing scrolled
+    expect(scrollToOffset).not.toHaveBeenCalled();
+
+    reportScroll(sameYearYearsList(tree.root), 320);
+    await openTheYear(tree);
+    // The list of years is not on screen at all now -- it is owed its restore again.
+    expect(sameYearYearsList(tree.root)).toBeNull();
+
+    scrollToOffset.mockClear();
+    await press(sameYear(tree), 'same-year-header-back');
+    reportContentSize(sameYearYearsList(tree.root));
+
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 320, animated: false });
+    scrollToOffset.mockRestore();
+  });
+
+  it('keeps the year list\'s place through the years list and straight back into the same year', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+
+    reportScroll(sameYearYearScroll(tree.root), 420);
+    await press(sameYear(tree), 'same-year-header-back');
+    scrollTo.mockClear();
+    await openTheYear(tree);
+    reportContentSize(sameYearYearScroll(tree.root));
+
+    // T007's own rule: "changes" is measured against the last year *opened*, so going back to
+    // the list and straight into the same year is not a year change and keeps the place.
+    expect(scrollTo).toHaveBeenCalledWith({ y: 420, animated: false });
+    scrollTo.mockRestore();
+  });
+
+  it('starts a genuinely different year at the top, with the scroller never unmounting', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+
+    reportScroll(sameYearYearScroll(tree.root), 420);
+    scrollTo.mockClear();
+
+    await press(sameYear(tree), 'same-year-header-previous'); // 2018: another year entirely
+    await flush();
+
+    // FR-024/FR-029: another year's list starts at the top. T007 zeroes the stored offset; this
+    // is the native scroller, which a step between years never unmounts, so nothing else would
+    // move it.
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+    scrollTo.mockRestore();
   });
 });

@@ -543,6 +543,7 @@ import HighlightList from '../components/timeline/HighlightList';
 import ShowAllList from '../components/timeline/ShowAllList';
 import JumpToYear from '../components/timeline/JumpToYear';
 import SameYear from '../components/timeline/sameYear/SameYear';
+import { SAME_YEAR_VIEW } from '../components/timeline/sameYear/useSameYearPlace';
 import { momentsFromHighlights } from '../components/timeline/timelineModel';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../components/timeline/timelineStyles';
 import {
@@ -691,6 +692,12 @@ export default function TimelineScreen({ navigation } = {}) {
   // would unmount the subtree -- and losing everything `useSameYearPlace` holds with it (FR-029;
   // see this file's own header, "036 T012").
   const [sameYearUsed, setSameYearUsed] = useState(false);
+  // 036 T019 (T012's own cross-task flag): which view Same year is on, as `SameYear.js` reports it
+  // (`useSameYearPlace().view`). Only the brand and the switch below read it: FR-001 puts both
+  // above a list of years, and before T019 Same year had no year page to be on. It is never read
+  // *down* into `SameYear` -- which view that side is on is that side's own to decide, the mirror
+  // of `tabMode`, which is this screen's.
+  const [sameYearView, setSameYearView] = useState(SAME_YEAR_VIEW.YEARS);
   // Same year's own `refresh` (research R8), handed up by `SameYear.js`. `null` until it is
   // mounted, which is the right answer for a focus with nothing cached to re-read.
   const sameYearRef = useRef(null);
@@ -1264,10 +1271,14 @@ export default function TimelineScreen({ navigation } = {}) {
   // views, unchanged -- what used to be two `return`s is now a choice of what goes in the pane.
   // (`showingSameYear` itself is declared further up, beside the effect that also reads it.)
   // The brand and the switch belong to a list of years (FR-001), so Generations' year page keeps
-  // its own `YearHeader` and nothing above it, exactly as 033 drew it. Same year has no year page
-  // yet (T019 builds it), so it is always on its list; when T019 lands, this will need Same year's
-  // own view ( `useSameYearPlace().view`) reported up here the same way.
-  const showingModeSwitch = showingSameYear || view === 'years';
+  // its own `YearHeader` and nothing above it, exactly as 033 drew it. 036 T019 gave Same year a
+  // year page of its own, so each side is asked about its own view: Generations' `view` while
+  // Generations is showing, and `sameYearView` -- which `SameYear` reports up as it changes --
+  // while Same year is. Reading only `showingSameYear` here, as this did until T019, would draw
+  // the brand and the switch over Same year's new year page.
+  const showingModeSwitch = showingSameYear
+    ? sameYearView === SAME_YEAR_VIEW.YEARS
+    : view === 'years';
 
   const generationsBody = view === 'years' ? (
       <>
@@ -1491,7 +1502,14 @@ export default function TimelineScreen({ navigation } = {}) {
           {/* `visible` is told, never asked: Same year decides nothing about whether Same year is
               on screen. Its only use there is the same `display: 'none'` scroll safety net the
               effect above applies to this side (fix round 1, review Important 1). */}
-          <SameYear ref={sameYearRef} visible={showingSameYear} />
+          {/* `onViewChange` is 036 T019: Same year tells this screen which of its own two views
+              it is on, for the brand and the switch above (FR-001). `setSameYearView` is a
+              `useState` setter, so it is stable and the effect behind it never re-subscribes. */}
+          <SameYear
+            ref={sameYearRef}
+            visible={showingSameYear}
+            onViewChange={setSameYearView}
+          />
         </View>
       )}
     </SafeAreaView>
