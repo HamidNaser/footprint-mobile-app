@@ -55,29 +55,55 @@
  * `(reason.kind === 'gathering' || reason.kind === 'trip') && reason.dismissKey`). So neither is
  * stripped here, and neither could be re-introduced here: this file passes the plain read to the
  * component that already behaves that way, exactly as a person's own year page does, and passes
- * no `isOwnTimeline`/`hiddenTrips` either, so the owner's "Hidden trips" section (033 T019) is not
- * part of it. `sameYearModel.js`'s own header sets out the same reasoning for the model half.
+ * no `isOwnTimeline`/`hiddenTrips` <b>to `ShowAllList`</b> either, so the owner's "Hidden trips"
+ * section (033 T019) is not part of it. (The month-grouped rows above are the other branch
+ * entirely, and they <i>do</i> carry each row owner's own `isOwnTimeline` -- see the next section;
+ * nothing is shared between the two branches.) `sameYearModel.js`'s own header sets out the same
+ * reasoning for the model half.
+ * </p>
+ *
+ * <h3>Whose row it is, is answered per row -- never once for the whole list</h3>
+ * <p>
+ * `MomentRow` and `TripRow` both draw a control that depends on whose Timeline they are in: a
+ * trip row is "Hide" on its owner's own and "Not for me" on anybody else's
+ * (`TripRow.js`'s own `isOwnTimeline ? ... : ...`, unconditional -- there is no "neither"), and a
+ * memory row with a gathering or trip `reason` carries "Not for me" on anybody else's
+ * (`MomentRow.js`'s own `dismissEligible = !isOwnTimeline && ...`). Both default to
+ * `isOwnTimeline = false`, i.e. "a stranger's".
+ * </p>
+ * <p>
+ * <b>Same Year lists three people's rows in one list, so a single file-wide answer is wrong by
+ * construction</b> -- which is the one place this file must differ from `HighlightList.js`, where
+ * `isOwnTimeline` is a prop pinned to `true` when omitted (033 T017's own fix round: "nothing said
+ * → assume it's mine" is the safe default, never "nothing said → assume it's a stranger's") and
+ * `TimelineScreen.js` supplies the real answer for the one person that page is showing. Here each
+ * row's own owner carries it: `listGroups` puts the person on every row it emits, and that person
+ * is `shownColumns`' own `person`, with the overview's `isSelf` and `personId` on it.
+ * </p>
+ * <p>
+ * So `isOwnTimeline={item.person?.isSelf !== false}` -- the same "assume it's mine unless the data
+ * actually says otherwise" default, applied per row -- and `personId={item.person?.personId ??
+ * null}`, which is the "the Timeline's own personId" the dismiss call's body requires
+ * (`contracts/lifeline-trips-and-dismissal.md`, 029). That is what the approved prototype's
+ * `relative-actions` state asks for: <i>"Star and Hide on own rows, Not for me on a relative's."</i>
+ * `LifeEventRow` is given neither -- it takes no props but its `event` and has no controls at all
+ * (FR-011).
  * </p>
  *
  * <h3>What is deliberately not here</h3>
  * <ul>
- *   <li><b>Dismissal -- "Not for me", its Undo and `DismissedPlaceholder`.</b> `tasks.md` puts it
- *   on T026 ("keep dismissed picks for the page and draw `DismissedPlaceholder` for every row with
- *   that dismiss key, restored by its Undo"), with T007's `dismissed`/`dismiss`/`restore` already
- *   waiting for it. So no row here is given `personId`, `onDismissed` or `onRestored`, which is
- *   the same "not wired through yet" boundary `HighlightList.js` itself kept between 033 T009 and
- *   T018.
- *   <p>
- *   ⚠ <b>One consequence worth stating rather than discovering later: `TripRow` draws its own
- *   "Not for me" whenever its highlight carries a trip `reason` with a `dismissKey`</b>, which is
- *   the row's own behaviour and cannot be switched off from outside it. Until T025 hands each
- *   person's rows their `personId`, a trip row tapped here would call `dismissCandidate(key,
- *   null)` -- a write that fails and says "Couldn't save. Try again" on the row rather than
- *   dismissing anything. `HighlightList.js` has exactly the same shape (its `personId` defaults to
- *   `null` too, and `TimelineScreen.js` is what supplies one); T025/T026 are where Same Year's own
- *   `personId` and the page-wide dismissal arrive.</p></li>
+ *   <li><b>The page-wide dismissal state -- `DismissedPlaceholder` for a row that left the fetch
+ *   entirely, and its Undo.</b> `tasks.md` puts it on T026 ("keep dismissed picks for the page and
+ *   draw `DismissedPlaceholder` for every row with that dismiss key, restored by its Undo"), with
+ *   T007's `dismissed`/`dismiss`/`restore` already waiting for it. So no row here is given
+ *   `onDismissed`/`onRestored` and this file keeps no dismissed-key map of its own: a dismissed row
+ *   shows its own placeholder (`MomentRow`/`TripRow` each hold one) and nothing survives the row
+ *   leaving a refetch until T026. `onAfterWrite` is likewise not wired, so a successful Hide or
+ *   "Not for me" does not refetch the page by itself -- T025/T026 own that.</li>
  *   <li><b>Opening a memory in place</b> (`MemoryPanel`, FR-019) is T025, which is also where a
- *   row gains `currentUserId`/`isOwnTimeline` and its own star/Hide.</li>
+ *   row gains `currentUserId` -- and so where a memory row's own star/Hide appears, that pair being
+ *   gated on who <i>wrote</i> the memory (`MomentRow.js`'s `showOwnControls`), a different question
+ *   from the `isOwnTimeline` above.</li>
  *   <li><b>"show above" on a month heading</b>, and scrolling the list to a picked month, is T022
  *   (FR-023) -- the prototype's own headings carry it, and it is named on that task's line, not on
  *   this one's.</li>
@@ -110,9 +136,24 @@
  *   <li><b>Nothing listening means nothing tappable</b>, as everywhere else in this feature: a
  *   failed person's own words are a plain `Text` with no `onRetryPerson` wired, never a
  *   `Touchable` that swallows the touch and does nothing.</li>
- *   <li><b>No scroller of its own.</b> The page scrolls (T019), and T022 is what scrolls it to a
- *   month -- the same boundary `SameYearPhotos.js` keeps. `ShowAllList` brings its own `FlatList`,
- *   which is that component's own long-standing choice (033 T010).</li>
+ *   <li><b>No scroller of its own -- and ⚠ the page MUST branch around the two modes, not wrap
+ *   this one component in one `ScrollView`.</b> In the month-grouped view this is plain content of
+ *   whatever height its rows come to, and the page scrolls it (T019; T022 is what scrolls it to a
+ *   month -- the same boundary `SameYearPhotos.js` keeps). But <b>when a person's full list is open
+ *   this renders `ShowAllList`, which brings its own `FlatList`</b> (that component's own
+ *   long-standing choice, 033 T010), and a `FlatList` inside a `ScrollView` of the same orientation
+ *   is both a React Native warning ("VirtualizedLists should never be nested") and, worse, a
+ *   silently blank region: a `flex: 1` child measured inside an auto-height scroll content view
+ *   comes out zero-height.
+ *   <p>
+ *   `TimelineScreen.js` already keeps exactly these two as sibling branches at screen level for
+ *   Generations -- a `ScrollView` for highlights, a plain `<View style={flexFill}>` for Show all --
+ *   and Same Year's page must do the same. {@link sameYearFullListOpen} is exported for precisely
+ *   that: given the same props this component is given, it answers whether the full list is open
+ *   right now, so the page can pick its wrapper without reaching into `personFullList` itself (and
+ *   without the wrong shortcut of testing `showAllFor != null`, which is still "open" for a person
+ *   who is no longer shown, where `personFullList` already returns `null`). This file's own root
+ *   takes `flex: 1` in that branch so a bounded parent is filled rather than collapsed.</p></li>
  * </ul>
  */
 
@@ -204,6 +245,45 @@ function describePerson(entry, input) {
   };
 }
 
+/** The shown people this component will actually draw -- the one filter both it and
+ * {@link sameYearFullListOpen} apply, so the page's branch and this component's own branch can
+ * never disagree about who is shown. */
+function shownEntries(shown) {
+  return (Array.isArray(shown) ? shown : []).filter(
+    (entry) => entry && Number.isInteger(entry.column),
+  );
+}
+
+/**
+ * Whether one person's full list (FR-016) is open right now, for the page that wraps this
+ * component -- `true` exactly when {@link SameYearList} would render `ShowAllList` instead of the
+ * month-grouped view.
+ *
+ * <p>
+ * <b>Why this is exported at all:</b> `ShowAllList` brings its own `FlatList`, so the two modes
+ * need different wrappers from the page -- a scroller for the month groups, a plain bounded `View`
+ * for the full list -- exactly as `TimelineScreen.js` already branches between them for
+ * Generations. See this file's header ("No scroller of its own") for what goes wrong when they
+ * share one `ScrollView`.
+ * </p>
+ *
+ * <p>
+ * It is `personFullList`'s own answer, not a reading of `showAllFor`: a `showAllFor` naming a
+ * person who is no longer among the shown people is <i>not</i> an open list (FR-007), and that is
+ * T004's rule to state, never the page's.
+ * </p>
+ *
+ * @param {object} [props] the same `shown`/`byColumn`/`year`/`showAllFor` given to
+ *   {@link SameYearList}; extra props are ignored, so the page can pass its whole object.
+ * @returns {boolean}
+ */
+export function sameYearFullListOpen(props) {
+  const { shown, byColumn, year, showAllFor } = props || {};
+  return personFullList({
+    shown: shownEntries(shown), byColumn, year, showAllFor,
+  }) !== null;
+}
+
 /** Whose a listed item is, with their face -- FR-013's "each with its owner's face and name", and
  * SC-001. Drawn with no handler of its own: tapping it to show one person alone is T027. */
 function Owner({ who, testID }) {
@@ -258,12 +338,7 @@ export default function SameYearList({
   onRetryPerson,
   style,
 }) {
-  const shownList = useMemo(
-    () => (Array.isArray(shown) ? shown : []).filter(
-      (entry) => entry && Number.isInteger(entry.column),
-    ),
-    [shown],
-  );
+  const shownList = useMemo(() => shownEntries(shown), [shown]);
 
   /** FR-016: the one person's full list, when one is open -- `null` otherwise, and `null` too for
    * a person who is no longer among the shown people, which `personFullList` already decides. */
@@ -307,7 +382,11 @@ export default function SameYearList({
 
   if (fullList) {
     return (
-      <View style={[styles.container, style]} testID="same-year-list">
+      // `flex: 1` on the root here, and only here: `ShowAllList` fills what it is given, so a
+      // bounded parent must be filled rather than collapsed to its content's height. The page is
+      // what provides that bounded, non-scrolling parent -- see this file's header and
+      // {@link sameYearFullListOpen}.
+      <View style={[styles.container, styles.containerFull, style]} testID="same-year-list">
         <View style={styles.showAll} testID="same-year-list-show-all">
           <ShowAllList
             person={fullList.person}
@@ -328,12 +407,21 @@ export default function SameYearList({
   const renderRow = (item) => {
     const highlight = item.highlight;
 
+    // Whose row this is, answered per row and never once for the list -- see this file's header.
+    // `isSelf !== false` is "assume it's mine unless the data actually says otherwise", the same
+    // direction `HighlightList.js` pins for its own prop; `personId` is the dismiss call's own
+    // required "the Timeline's own personId".
+    const isOwnTimeline = item.person?.isSelf !== false;
+    const personId = item.person?.personId ?? null;
+
     if (highlight?.kind === 'moment') {
       return (
         <MomentRow
           moment={highlight.moment}
           reason={highlight.reason}
           onPress={() => handleRowTap(item)}
+          isOwnTimeline={isOwnTimeline}
+          personId={personId}
         />
       );
     }
@@ -343,6 +431,8 @@ export default function SameYearList({
         <TripRow
           highlight={highlight}
           onPress={() => handleRowTap(item)}
+          isOwnTimeline={isOwnTimeline}
+          personId={personId}
         />
       );
     }
@@ -469,6 +559,10 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     paddingHorizontal: 16,
+  },
+  // The open-full-list branch only -- see the comment at its own `return`.
+  containerFull: {
+    flex: 1,
   },
   showAll: {
     flex: 1,

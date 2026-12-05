@@ -52,9 +52,10 @@ jest.mock('../../../media/AudioPlayer', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { FlatList, Text } from 'react-native';
+import { FlatList, StyleSheet, Text } from 'react-native';
 
-import SameYearList from '../SameYearList';
+import SameYearList, { sameYearFullListOpen } from '../SameYearList';
+import { dismissCandidate } from '../../../../api/LifelineApi';
 import Avatar from '../../../Avatar';
 import MomentRow, { reasonChipText } from '../../MomentRow';
 import TripRow from '../../TripRow';
@@ -130,6 +131,10 @@ const S2 = memory('s2', '2019-06-23', [photo('s2a')], 'Fishing at Aqaba');
 const S1 = memory('s1', '2019-08-05', [photo('s1a')], 'New shop sign');
 const S3 = memory('s3', '2019-08-20', [], 'A long phone call');
 const S_TRIP_REASON = { kind: 'trip', dismissKey: 'trip-aqaba' };
+// The one reason shape that makes a *memory* row dismissable (`MomentRow.js`'s own
+// `dismissEligible`): a gathering, or a "Trip"-reason memory, with a dismiss key.
+const S_GATHERING_REASON = { kind: 'gathering', dismissKey: 's1-gathering' };
+const N_GATHERING_REASON = { kind: 'gathering', dismissKey: 'n1-gathering' };
 
 // --- Yusuf (column 2): a year-precision highlight (the `sometime` state), a declared life event
 // in March, and a December memory with no highlight.
@@ -222,6 +227,22 @@ const press = (tree, testID) => {
   });
 };
 
+/** The one pressable with this `testID` *inside* one node -- Same Year draws three people's rows
+ * at once, so a row control's own `testID` ("trip-row-hide", "moment-row-not-for-me") is not
+ * unique across the whole tree the way it is on a person's own year page. */
+const pressableIn = (node, testID) =>
+  node.findAll(
+    (n) => n.props?.testID === testID && typeof n.props?.onPress === 'function',
+    { deep: false },
+  )[0];
+
+/** A control whose handler writes: `MomentRow`/`TripRow` both `await` the API call. */
+const pressAsync = async (node) => {
+  await act(async () => {
+    await node.props.onPress();
+  });
+};
+
 const texts = (treeOrNode) => {
   const root = treeOrNode?.root || treeOrNode;
   if (!root) return [];
@@ -257,6 +278,27 @@ const groupsOf = (props) =>
   listGroups({ shown: props.shown, byColumn: props.byColumn, year: props.year });
 
 const itemsOf = (props) => groupsOf(props).flatMap((group) => group.items);
+
+/** One listed item's own wrapper, which is where that row and its controls live. */
+const wrapperFor = (tree, item) => byTestID(tree, `same-year-list-item-${item.key}`);
+
+/** The row component drawn for one listed item, whichever of the three kinds it is. */
+const rowFor = (tree, item) => {
+  const wrapper = wrapperFor(tree, item);
+  return wrapper.findAllByType(MomentRow)[0]
+    || wrapper.findAllByType(TripRow)[0]
+    || wrapper.findAllByType(LifeEventRow)[0];
+};
+
+const highlightsOf = (props) => itemsOf(props).filter((item) => item.type === 'highlight');
+
+const itemWithMoment = (props, entryId) =>
+  highlightsOf(props).find((item) => item.highlight?.moment?.entryId === entryId);
+
+const itemWithTripIn = (props, column) =>
+  highlightsOf(props).find(
+    (item) => item.column === column && item.highlight?.event?.type === 'trip',
+  );
 
 /** `ShowAllList` rendered inside this component, as a composite node (so its props can be read). */
 const showAll = (tree) => tree.root.findAllByType(ShowAllList)[0];
@@ -640,14 +682,149 @@ describe('tapping a row (FR-018)', () => {
   });
 });
 
-describe('dismissal is not this task\'s (T026)', () => {
-  it('wires no dismissal into its rows and draws no placeholder of its own', () => {
+describe("whose row it is, answered per row (fix round 1)", () => {
+  it("gives every row its own owner's `isOwnTimeline`/`personId`, never one answer for the list", () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const highlights = highlightsOf(props);
+    expect(highlights.length).toBeGreaterThan(3);
+
+    // The fixture is only worth anything if it actually spans both answers.
+    expect(highlights.some((item) => item.person.isSelf === true)).toBe(true);
+    expect(highlights.some((item) => item.person.isSelf === false)).toBe(true);
+
+    for (const item of highlights) {
+      const row = rowFor(tree, item);
+      expect(row).toBeTruthy();
+
+      if (row.type === LifeEventRow) {
+        // FR-011: "A life event has no picture and no controls" -- it takes neither prop.
+        expect(row.props.isOwnTimeline).toBeUndefined();
+        expect(row.props.personId).toBeUndefined();
+        continue;
+      }
+
+      expect(row.props.isOwnTimeline).toBe(item.person.isSelf !== false);
+      expect(row.props.personId).toBe(item.person.personId);
+    }
+  });
+
+  it("a person whose data says nothing about `isSelf` is assumed to be the reader, never a stranger", () => {
+    // The direction `HighlightList.js` pins for its own prop: "nothing said -> assume it's mine".
+    const props = baseProps();
+    const unknown = { personId: 'p9', name: 'Rami', avatar: null, birthYear: 1970 };
+    expect(unknown.isSelf).toBeUndefined();
+    props.shown = [at(0, unknown)];
+    props.byColumn = { 0: props.byColumn[0] };
+    const tree = render(props);
+
+    const row = rowFor(tree, itemWithMoment(props, 'n1'));
+    expect(row.props.isOwnTimeline).toBe(true);
+    expect(row.props.personId).toBe('p9');
+  });
+
+  it("draws Hide on the reader's own trip row and \"Not for me\" on a relative's", () => {
+    const props = baseProps();
+    props.byColumn = {
+      ...props.byColumn,
+      0: {
+        ...props.byColumn[0],
+        highlights: [{
+          event: { type: 'trip', title: 'Amman', date: '2019-01-08', precision: 'day' },
+          tripMembers: [N1],
+          reason: { kind: 'trip', dismissKey: 'trip-amman' },
+        }],
+      },
+    };
+    const tree = render(props);
+
+    // Nadia is `isSelf: true`; Sami is not.
+    const own = wrapperFor(tree, itemWithTripIn(props, 0));
+    expect(pressableIn(own, 'trip-row-hide')).toBeTruthy();
+    expect(pressableIn(own, 'trip-row-not-for-me')).toBeUndefined();
+
+    const relative = wrapperFor(tree, itemWithTripIn(props, 1));
+    expect(pressableIn(relative, 'trip-row-not-for-me')).toBeTruthy();
+    expect(pressableIn(relative, 'trip-row-hide')).toBeUndefined();
+  });
+
+  it("a relative's trip row dismisses against that person's own id, not `null`", async () => {
+    dismissCandidate.mockResolvedValue({});
+    const props = baseProps();
+    const tree = render(props);
+
+    const item = itemWithTripIn(props, 1);
+    await pressAsync(pressableIn(wrapperFor(tree, item), 'trip-row-not-for-me'));
+
+    expect(dismissCandidate).toHaveBeenCalledWith(S_TRIP_REASON.dismissKey, SAMI.personId);
+    // ... and the write landed, so the row shows the dismissal rather than "Couldn't save".
+    const after = wrapperFor(tree, item);
+    expect(after.findAll(
+      (n) => n.props?.testID === 'trip-row-dismissed', { deep: false },
+    )).toHaveLength(1);
+    expect(after.findAll((n) => n.props?.testID === 'trip-row-dismiss-error')).toHaveLength(0);
+  });
+
+  it("a gathering-reason memory row on a relative dismisses against that person's own id", async () => {
+    // `MomentRow`'s own dismiss gate, which no other test here reaches: a memory highlight with a
+    // gathering (or "Trip") reason and a dismiss key, shown to anybody but its owner.
+    dismissCandidate.mockResolvedValue({});
+    const props = baseProps();
+    props.byColumn = {
+      ...props.byColumn,
+      1: {
+        ...props.byColumn[1],
+        highlights: [{ kind: 'moment', moment: S1, reason: S_GATHERING_REASON }],
+      },
+    };
+    const tree = render(props);
+
+    const item = itemWithMoment(props, 's1');
+    expect(item.person.isSelf).toBe(false);
+    const wrapper = wrapperFor(tree, item);
+    expect(rowFor(tree, item).props.isOwnTimeline).toBe(false);
+
+    const control = pressableIn(wrapper, 'moment-row-not-for-me');
+    expect(control).toBeTruthy();
+    expect(texts(control)).toContain(TIMELINE_NOT_FOR_ME_TEXT);
+
+    await pressAsync(control);
+    expect(dismissCandidate).toHaveBeenCalledWith(S_GATHERING_REASON.dismissKey, SAMI.personId);
+    expect(wrapperFor(tree, item).findAll(
+      (n) => n.props?.testID === 'moment-row-dismiss-error',
+    )).toHaveLength(0);
+  });
+
+  it("the same gathering-reason memory on the reader's own row offers no \"Not for me\" at all", () => {
+    const props = baseProps();
+    props.byColumn = {
+      ...props.byColumn,
+      0: {
+        ...props.byColumn[0],
+        highlights: [{ kind: 'moment', moment: N1, reason: N_GATHERING_REASON }],
+      },
+    };
+    const tree = render(props);
+
+    const item = itemWithMoment(props, 'n1');
+    expect(item.person.isSelf).toBe(true);
+    const wrapper = wrapperFor(tree, item);
+    expect(rowFor(tree, item).props.isOwnTimeline).toBe(true);
+    expect(pressableIn(wrapper, 'moment-row-not-for-me')).toBeUndefined();
+    expect(texts(wrapper)).not.toContain(TIMELINE_NOT_FOR_ME_TEXT);
+    expect(dismissCandidate).not.toHaveBeenCalled();
+  });
+});
+
+describe('the page-wide dismissal state is not this task\'s (T026)', () => {
+  it('wires no dismissal tracking into its rows and draws no placeholder of its own', () => {
     const tree = render(baseProps());
 
     for (const row of [...tree.root.findAllByType(MomentRow), ...tree.root.findAllByType(TripRow)]) {
       expect(row.props.onDismissed ?? null).toBeNull();
       expect(row.props.onRestored ?? null).toBeNull();
-      expect(row.props.personId ?? null).toBeNull();
+      expect(row.props.onAfterWrite ?? null).toBeNull();
     }
 
     // The page-wide dismissal tracking (T007's own `dismissed`, and the placeholder for a row
@@ -657,13 +834,54 @@ describe('dismissal is not this task\'s (T026)', () => {
     )).toHaveLength(0);
   });
 
-  it('shows no star, Hide or "hidden from highlights" badge -- those are T025\'s', () => {
+  it('shows no star, Hide or "hidden from highlights" badge on a memory row -- those are T025\'s', () => {
     const tree = render(baseProps());
+    // A memory row's own star/Hide is gated on who *wrote* the memory
+    // (`MomentRow.js`'s `showOwnControls`), which needs the `currentUserId` T025 brings -- a
+    // different question from the `isOwnTimeline` above.
     for (const row of tree.root.findAllByType(MomentRow)) {
       expect(row.props.currentUserId ?? null).toBeNull();
-      expect(row.props.isOwnTimeline ?? false).toBe(false);
     }
     expect(tree.root.findAll((n) => n.props?.testID === 'moment-row-star')).toHaveLength(0);
     expect(tree.root.findAll((n) => n.props?.testID === 'moment-row-hide')).toHaveLength(0);
+  });
+});
+
+describe('`sameYearFullListOpen`, so the page can branch around `ShowAllList` (fix round 1)', () => {
+  const componentOpened = (props) => render(props).root.findAllByType(ShowAllList).length > 0;
+
+  it('agrees with the component, in every case the component itself branches on', () => {
+    const closed = baseProps();
+    expect(sameYearFullListOpen(closed)).toBe(false);
+    expect(componentOpened(closed)).toBe(false);
+
+    const open = baseProps({ showAllFor: { column: 1, month: 8 } });
+    expect(sameYearFullListOpen(open)).toBe(true);
+    expect(componentOpened(open)).toBe(true);
+  });
+
+  it('is `false` for a `showAllFor` naming somebody no longer shown -- `personFullList`\'s own rule', () => {
+    // FR-007: the choice of people applies to everything. `showAllFor != null` would be the wrong
+    // shortcut here, and it is exactly the one the page must not take.
+    const props = baseProps({ showAllFor: { column: 7, month: null } });
+    expect(props.showAllFor).not.toBeNull();
+    expect(personFullList({
+      shown: props.shown, byColumn: props.byColumn, year: props.year, showAllFor: props.showAllFor,
+    })).toBeNull();
+
+    expect(sameYearFullListOpen(props)).toBe(false);
+    expect(componentOpened(props)).toBe(false);
+  });
+
+  it('fills a bounded parent in the open branch, rather than collapsing to nothing', () => {
+    // `ShowAllList` brings its own `FlatList`; the page gives it a non-scrolling parent (the same
+    // branch `TimelineScreen.js` already keeps for Generations), and this root must fill it.
+    const open = render(baseProps({ showAllFor: { column: 1, month: 8 } }));
+    expect(StyleSheet.flatten(byTestID(open, 'same-year-list').props.style).flex).toBe(1);
+
+    // The month-grouped branch is the opposite: plain content for the page to scroll.
+    const closed = render(baseProps());
+    expect(StyleSheet.flatten(byTestID(closed, 'same-year-list').props.style).flex)
+      .toBeUndefined();
   });
 });
