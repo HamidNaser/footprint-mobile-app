@@ -55,7 +55,13 @@ import { act, create } from 'react-test-renderer';
 import { FlatList, StyleSheet, Text } from 'react-native';
 
 import SameYearList, { sameYearFullListOpen, sameYearOpenMemoryShown } from '../SameYearList';
-import { dismissCandidate, hideTrip, setTimelineMark } from '../../../../api/LifelineApi';
+import { useSameYearPlace } from '../useSameYearPlace';
+import {
+  dismissCandidate,
+  hideTrip,
+  restoreCandidate,
+  setTimelineMark,
+} from '../../../../api/LifelineApi';
 import { JournalApi } from '../../../../api/JournalApi';
 import Avatar from '../../../Avatar';
 import MomentRow, { reasonChipText } from '../../MomentRow';
@@ -75,6 +81,7 @@ import {
 } from '../sameYearModel';
 import {
   TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
+  TIMELINE_CAPTION_SAVE_ERROR_TEXT,
   TIMELINE_HIDDEN_TRIPS_HEADING_TEXT,
   TIMELINE_MEMORY_LOAD_ERROR_TEXT,
   TIMELINE_MEMORY_UNAVAILABLE_TEXT,
@@ -85,6 +92,7 @@ import {
   TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
   TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT,
   TIMELINE_SHOW_MONTH_ABOVE_TEXT,
+  TIMELINE_UNDO_TEXT,
 } from '../../timelineWording';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -223,6 +231,38 @@ const update = (tree, props) => {
   act(() => {
     tree.update(<SameYearList {...props} />);
   });
+};
+
+/**
+ * 036 T026 (FR-020): the list with the <b>page's own</b> dismissed picks behind it, wired exactly
+ * as `SameYear.js` wires them -- `useSameYearPlace`'s own `dismissed`/`dismiss`/`restore` (T007).
+ *
+ * <p>
+ * Delegate-and-verify, the same rule as the rest of this file: the state machine that decides what
+ * being dismissed <i>means</i> is T007's (a first dismissal of a key wins, a repeat changes
+ * nothing, an Undo deletes the key), and nothing here restates it. What {@link renderPage} makes
+ * testable is the half that is this component's: a pick dismissed on one row reaching every other
+ * row that shows the same pick, and no further.
+ * </p>
+ */
+function Page({ listProps }) {
+  const place = useSameYearPlace({ columns: [] });
+  return (
+    <SameYearList
+      {...listProps}
+      dismissed={place.dismissed}
+      onDismissed={place.dismiss}
+      onRestored={place.restore}
+    />
+  );
+}
+
+const renderPage = (props) => {
+  let tree;
+  act(() => {
+    tree = create(<Page listProps={props} />);
+  });
+  return tree;
 };
 
 /** The same two, for a render that opens a memory: `MemoryPanel` fetches on mount, so its own
@@ -858,20 +898,32 @@ describe("whose row it is, answered per row (fix round 1)", () => {
   });
 });
 
-describe('the page-wide dismissal state is not this task\'s (T026)', () => {
-  it('wires no dismissal tracking into its rows and draws no placeholder of its own', () => {
-    const tree = render(baseProps());
+describe('036 T026: the page is told about a dismissal, and keeps no dismissed state of its own', () => {
+  it('wires `onDismissed`/`onRestored` into every memory row and every trip row', () => {
+    // T025 left these unwired on purpose (the page-wide `dismissed` was T026's); now that the
+    // page holds the state, every row must report to it -- a row that reported to nobody could
+    // only ever dismiss itself, which is the half of FR-020 this task exists for.
+    const onDismissed = jest.fn();
+    const onRestored = jest.fn();
+    const tree = render(baseProps({ onDismissed, onRestored, onToggleMemory: jest.fn() }));
 
-    for (const row of [...tree.root.findAllByType(MomentRow), ...tree.root.findAllByType(TripRow)]) {
-      expect(row.props.onDismissed ?? null).toBeNull();
-      expect(row.props.onRestored ?? null).toBeNull();
+    const rows = [...tree.root.findAllByType(MomentRow), ...tree.root.findAllByType(TripRow)];
+    expect(rows.length).toBeGreaterThan(3);
+    for (const row of rows) {
+      expect(typeof row.props.onDismissed).toBe('function');
+      expect(typeof row.props.onRestored).toBe('function');
     }
+  });
 
-    // The page-wide dismissal tracking (T007's own `dismissed`, and the placeholder for a row
-    // that left the fetch entirely) is T026's: nothing here keeps one or draws one.
+  it('draws no placeholder at all while the page has dismissed nothing', () => {
+    // The state is the page's (T007's `dismissed`), never this component's: given none, nothing
+    // is dismissed, whatever a row's own local state might have been.
+    const tree = render(baseProps({ onToggleMemory: jest.fn() }));
+
     expect(tree.root.findAll(
       (n) => n.props?.testID === 'highlight-list-dismissed-placeholder',
     )).toHaveLength(0);
+    expect(byTestID(tree, 'same-year-list-dismissed')).toBeUndefined();
   });
 
   it('shows no star or Hide on a memory row when nobody is reading (no `currentUserId`)', () => {
@@ -1418,44 +1470,260 @@ describe('036 T025 (FR-020, User Story 6 Scenario 2): own controls follow who is
   });
 });
 
-describe('036 T025 (FR-020): "Not for me" changes nobody else\'s rows', () => {
-  it("dismisses one pick on one person's row, leaving every other person's row as it was", async () => {
-    dismissCandidate.mockResolvedValue({});
-    const props = baseProps({ currentUserId: VIEWER_ID, onToggleMemory: jest.fn() });
-    const tree = render(props);
+// ---------------------------------------------------------------------------------------------
+// 036 T025/T026 (FR-020): "A 'Not for me' or its Undo MUST apply to every row on the page showing
+// the same pick, and change nobody else's view."
+//
+// The requirement has two halves that pull against each other, and a single fixture holds both:
+// **three relatives' rows, two of them showing one and the same pick and the third showing a
+// different one.** Dismissing the first must carry to the second (the half T026 builds) and must
+// not touch the third (the half T025 pinned, and which T026 could break by scoping a shared pick
+// too broadly).
+//
+// ⚠ T025's own version of this file asserted that the *other* person's row did **not** move,
+// because at that point there was no page-wide dismissal state at all and a dismissal could only
+// ever reach the row it was tapped on. That assertion is inverted here -- it was the statement of
+// a boundary, not of the rule -- and its vacuity guard (two different columns, one dismiss key)
+// is kept and extended with the third row, which is what now carries "and no further".
+// ---------------------------------------------------------------------------------------------
 
-    const dismissed = itemWithTripIn(props, 1);
-    await pressAsync(pressableIn(wrapperFor(tree, dismissed), 'trip-row-not-for-me'));
-
-    expect(dismissCandidate).toHaveBeenCalledTimes(1);
-    expect(dismissCandidate).toHaveBeenCalledWith(S_TRIP_REASON.dismissKey, SAMI.personId);
-
-    // Nobody else's row moved: every other listed item is still its normal row, with no
-    // placeholder and no Undo of its own. (Carrying one dismissal to *every* row on the page
-    // showing that same pick is the other half of FR-020, and is T026's page-wide `dismissed`.)
-    for (const item of highlightsOf(props)) {
-      if (item.key === dismissed.key) continue;
-      expect(wrapperFor(tree, item).findAll(
-        (n) => n.props?.testID === 'trip-row-dismissed'
-          || n.props?.testID === 'moment-row-dismissed',
-      )).toHaveLength(0);
-    }
-  });
-
-  // -------------------------------------------------------------------------------------------
-  // Fix round 1 (review Important 2): the same pick, on two different people's rows.
-  //
-  // ⚠ The test above passes today for a reason that has nothing to do with the rule: **no two
-  // rows of `threePeople()` share a dismiss key**, so "every other row is unchanged" is true of
-  // rows that could not have changed anyway. T026's whole job is to carry one dismissal to every
-  // row on the page showing the *same* pick (FR-020) -- and the bug that job can introduce is
-  // doing it too broadly, across people it must not touch. That bug would leave the test above
-  // green. This is the fixture it needs: one `dismissKey`, two people, and the assertion that
-  // dismissing one leaves the *other person's* row exactly as it was.
-  // -------------------------------------------------------------------------------------------
-
+describe('036 T025/T026 (FR-020): a dismissal reaches every row showing that pick, and no other', () => {
   /** One pick two of the people on screen were both offered -- `MomentRow`'s own dismissable
    * shape (a gathering with a key) on a relative's row, twice, with the very same key. */
+  const SHARED_PICK = { kind: 'gathering', dismissKey: 'shared-eid-lunch' };
+
+  /** A second, unrelated guess, on a third row -- a relative's again, so it carries its own "Not
+   * for me" and could have moved, which is what makes "it did not" worth asserting. */
+  const OTHER_PICK = { kind: 'gathering', dismissKey: 'other-gathering' };
+
+  /**
+   * Sami's row and one of Yusuf's show {@link SHARED_PICK}; Yusuf's other row shows
+   * {@link OTHER_PICK}. Two people, two keys, three rows.
+   */
+  const samePickOnTwoPeople = () => {
+    const props = baseProps({ currentUserId: VIEWER_ID, onToggleMemory: jest.fn() });
+    props.byColumn = {
+      ...props.byColumn,
+      1: {
+        ...props.byColumn[1],
+        highlights: [{ kind: 'moment', moment: S1, reason: SHARED_PICK }],
+      },
+      2: {
+        ...props.byColumn[2],
+        highlights: [
+          { kind: 'moment', moment: Y3, reason: SHARED_PICK },
+          { kind: 'moment', moment: Y1, reason: OTHER_PICK },
+        ],
+      },
+    };
+    return props;
+  };
+
+  /** The three rows the fixture is built around, with the guards that stop every test below from
+   * passing for a reason that has nothing to do with the rule. */
+  const threeRows = (props) => {
+    const tapped = itemWithMoment(props, 's1');
+    const sharing = itemWithMoment(props, 'y3');
+    const unrelated = itemWithMoment(props, 'y1');
+
+    // Two different people's rows, one dismiss key between them...
+    expect(tapped.column).not.toBe(sharing.column);
+    expect(tapped.highlight.reason.dismissKey).toBe(sharing.highlight.reason.dismissKey);
+    // ...and a third row, on one of those same people, showing a different pick.
+    expect(unrelated.column).toBe(sharing.column);
+    expect(unrelated.highlight.reason.dismissKey)
+      .not.toBe(tapped.highlight.reason.dismissKey);
+
+    return { tapped, sharing, unrelated };
+  };
+
+  /** The page's own placeholders under a node -- outermost only, so the composite `View` and the
+   * host element it renders to count once (the same `{ deep: false }` every other finder here
+   * uses). */
+  const placeholdersIn = (node) =>
+    node.findAll(
+      (n) => n.props?.testID === 'highlight-list-dismissed-placeholder', { deep: false },
+    );
+
+  /** A row that is showing the page's own "Not for me · Undo" in its place. */
+  const expectDismissed = (tree, item) => {
+    const wrapper = wrapperFor(tree, item);
+    expect(placeholdersIn(wrapper)).toHaveLength(1);
+    expect(texts(wrapper)).toContain(TIMELINE_NOT_FOR_ME_TEXT);
+    expect(pressableIn(wrapper, 'highlight-list-dismissed-undo')).toBeTruthy();
+    // The row itself is gone from its place, which is what "in its place" means.
+    expect(wrapper.findAllByType(MomentRow)).toHaveLength(0);
+    expect(wrapper.findAllByType(TripRow)).toHaveLength(0);
+  };
+
+  /** A row that is exactly as it was: its own row, its own "Not for me", no placeholder. */
+  const expectUntouched = (tree, item) => {
+    const wrapper = wrapperFor(tree, item);
+    expect(placeholdersIn(wrapper)).toHaveLength(0);
+    expect(wrapper.findAll((n) => n.props?.testID === 'moment-row-dismissed')).toHaveLength(0);
+    expect(wrapper.findAll((n) => n.props?.testID === 'trip-row-dismissed')).toHaveLength(0);
+    expect(pressableIn(wrapper, 'moment-row-not-for-me')).toBeTruthy();
+  };
+
+  it('draws the placeholder on exactly the rows showing a dismissed pick', () => {
+    // The rendering rule on its own, with the page's state handed in rather than tapped into
+    // being: every row with that key, whatever column it is in -- and no other row.
+    const props = samePickOnTwoPeople();
+    const { tapped, sharing, unrelated } = threeRows(props);
+    props.dismissed = new Map([[SHARED_PICK.dismissKey, 's1']]);
+
+    const tree = render(props);
+
+    expectDismissed(tree, tapped);
+    expectDismissed(tree, sharing);
+    expectUntouched(tree, unrelated);
+    // Two rows show the pick, so it is already represented twice -- nothing is appended for it.
+    expect(byTestID(tree, 'same-year-list-dismissed')).toBeUndefined();
+    expect(placeholdersIn(tree.root)).toHaveLength(2);
+  });
+
+  it("carries a dismissal made on one person's row to the other person's row showing that pick", async () => {
+    dismissCandidate.mockResolvedValue({});
+    const props = samePickOnTwoPeople();
+    const { tapped, sharing, unrelated } = threeRows(props);
+
+    const tree = renderPage(props);
+    await pressAsync(pressableIn(wrapperFor(tree, tapped), 'moment-row-not-for-me'));
+
+    // One write, against the person whose row was tapped -- never a second one for the other's.
+    expect(dismissCandidate).toHaveBeenCalledTimes(1);
+    expect(dismissCandidate).toHaveBeenCalledWith(SHARED_PICK.dismissKey, SAMI.personId);
+
+    // FR-020, the half T026 builds: both rows showing that pick now say "Not for me", each with
+    // its own Undo -- in another person's column, with nothing tapped there.
+    expectDismissed(tree, tapped);
+    expectDismissed(tree, sharing);
+
+    // FR-020, the half T025 pinned: a row showing a *different* pick is exactly as it was.
+    expectUntouched(tree, unrelated);
+  });
+
+  it("restores every row sharing the key -- from the row that was never tapped", async () => {
+    // The Undo is taken on the *other* person's row, which is the strongest form of "its Undo
+    // applies to every row showing the same pick": the row that owns the local state of the
+    // dismissal is not the row being undone.
+    dismissCandidate.mockResolvedValue({});
+    restoreCandidate.mockResolvedValue({});
+    const props = samePickOnTwoPeople();
+    const { tapped, sharing, unrelated } = threeRows(props);
+
+    const tree = renderPage(props);
+    await pressAsync(pressableIn(wrapperFor(tree, tapped), 'moment-row-not-for-me'));
+    expectDismissed(tree, sharing);
+
+    await pressAsync(pressableIn(wrapperFor(tree, sharing), 'highlight-list-dismissed-undo'));
+
+    expect(restoreCandidate).toHaveBeenCalledTimes(1);
+    expect(restoreCandidate).toHaveBeenCalledWith(SHARED_PICK.dismissKey);
+
+    // Both rows are back, each offering "Not for me" again, and nothing is left dismissed.
+    expectUntouched(tree, tapped);
+    expectUntouched(tree, sharing);
+    expectUntouched(tree, unrelated);
+    expect(placeholdersIn(tree.root)).toHaveLength(0);
+  });
+
+  it('a trip row dismissed on a relative goes to the placeholder, and comes back from it', async () => {
+    // The other dismissable row (`TripRow`), and the case `029`'s own contract says always leaves
+    // the fetch: the page's state is what holds the Undo once it does.
+    dismissCandidate.mockResolvedValue({});
+    restoreCandidate.mockResolvedValue({});
+    const props = baseProps({ currentUserId: VIEWER_ID, onToggleMemory: jest.fn() });
+    const trip = itemWithTripIn(props, 1);
+
+    const tree = renderPage(props);
+    await pressAsync(pressableIn(wrapperFor(tree, trip), 'trip-row-not-for-me'));
+
+    expect(dismissCandidate).toHaveBeenCalledWith(S_TRIP_REASON.dismissKey, SAMI.personId);
+    expect(placeholdersIn(wrapperFor(tree, trip))).toHaveLength(1);
+    // No other row on the page shows that pick, so no other row moved.
+    expect(placeholdersIn(tree.root)).toHaveLength(1);
+
+    await pressAsync(pressableIn(wrapperFor(tree, trip), 'highlight-list-dismissed-undo'));
+
+    expect(restoreCandidate).toHaveBeenCalledWith(S_TRIP_REASON.dismissKey);
+    expect(wrapperFor(tree, trip).findAllByType(TripRow)).toHaveLength(1);
+    expect(placeholdersIn(tree.root)).toHaveLength(0);
+  });
+
+  it('keeps the Undo on the page once the dismissed pick has left every column\'s own fetch', async () => {
+    // The second layer `HighlightList.js` keeps for one person, generalised to three: a pick no
+    // row shows any more (a dismissed trip, after the re-read) still carries its Undo, appended
+    // after the rows rather than spliced back into a place it no longer has.
+    restoreCandidate.mockResolvedValue({});
+    const onRestored = jest.fn();
+    const onAfterWrite = jest.fn();
+    const props = baseProps({
+      dismissed: new Map([['gone-pick', null]]),
+      onRestored,
+      onAfterWrite,
+      onToggleMemory: jest.fn(),
+    });
+    expect(highlightsOf(props).some(
+      (item) => item.highlight?.reason?.dismissKey === 'gone-pick',
+    )).toBe(false);
+
+    const tree = render(props);
+    const appended = byTestID(tree, 'same-year-list-dismissed');
+    expect(appended).toBeTruthy();
+    expect(placeholdersIn(appended)).toHaveLength(1);
+    expect(texts(appended)).toContain(TIMELINE_UNDO_TEXT);
+
+    await pressAsync(pressableIn(appended, 'highlight-list-dismissed-undo'));
+
+    expect(restoreCandidate).toHaveBeenCalledWith('gone-pick');
+    expect(onRestored).toHaveBeenCalledWith('gone-pick');
+    // The Undo is a write like any other, so the page re-reads (research R7).
+    expect(onAfterWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws no placeholder at all inside a person\'s open full list (FR-016)', () => {
+    // FR-016: a relative's own full list carries "no reason labels and no 'Not for me'" -- so a
+    // dismissal of the page's is not drawn there either, whether or not a row would have shown it.
+    const props = baseProps({
+      showAllFor: { column: 1, month: null },
+      dismissed: new Map([[S_GATHERING_REASON.dismissKey, 's1'], ['gone-pick', null]]),
+      onToggleMemory: jest.fn(),
+    });
+    const tree = render(props);
+
+    expect(showAll(tree)).toBeTruthy();
+    expect(placeholdersIn(tree.root)).toHaveLength(0);
+    expect(byTestID(tree, 'same-year-list-dismissed')).toBeUndefined();
+    expect(texts(tree)).not.toContain(TIMELINE_NOT_FOR_ME_TEXT);
+  });
+
+  it('the open memory is no longer shown once its own row has gone to a placeholder', async () => {
+    // Fix round 1's rule, which this task could have broken: the page's half-height large photo
+    // follows the panel that is actually drawn (`sameYearOpenMemoryShown`), and a row replaced by
+    // a placeholder draws none. Dismissing *Sami's* row is what takes Yusuf's open memory away.
+    const props = samePickOnTwoPeople();
+    props.openEntryId = 'y3';
+    expect(sameYearOpenMemoryShown(props)).toBe(true);
+
+    const dismissedProps = { ...props, dismissed: new Map([[SHARED_PICK.dismissKey, 's1']]) };
+    expect(sameYearOpenMemoryShown(dismissedProps)).toBe(false);
+
+    // ...and the component agrees: no panel is on screen for it.
+    const tree = await renderAsync(dismissedProps);
+    expect(tree.root.findAll(
+      (n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('memory-panel-'),
+    )).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 036 T026 (FR-028): "A star, Hide, 'Not for me' or Undo that fails MUST say so and leave the row
+// as it was" -- which on a page with three people's rows on it means the failure must not leave
+// *some* rows changed and others not. Nothing is recorded page-wide until the write lands.
+// ---------------------------------------------------------------------------------------------
+
+describe('036 T026 (FR-028): a dismissal that fails says so and leaves every row as it was', () => {
   const SHARED_PICK = { kind: 'gathering', dismissKey: 'shared-eid-lunch' };
 
   const samePickOnTwoPeople = () => {
@@ -1474,40 +1742,82 @@ describe('036 T025 (FR-020): "Not for me" changes nobody else\'s rows', () => {
     return props;
   };
 
-  it("leaves the other person's row alone when the two show the same pick (T026's boundary)", async () => {
+  it('says "Couldn\'t save. Try again" on the row, and dismisses no row anywhere', async () => {
+    dismissCandidate.mockRejectedValue(new Error('offline'));
+    const props = samePickOnTwoPeople();
+    const tapped = itemWithMoment(props, 's1');
+    const sharing = itemWithMoment(props, 'y3');
+
+    const tree = renderPage(props);
+    await pressAsync(pressableIn(wrapperFor(tree, tapped), 'moment-row-not-for-me'));
+
+    // The prototype's own `save-error` state: said on the row that was tapped.
+    const wrapper = wrapperFor(tree, tapped);
+    expect(wrapper.findAll((n) => n.props?.testID === 'moment-row-dismiss-error'))
+      .not.toHaveLength(0);
+    expect(texts(wrapper)).toContain(TIMELINE_CAPTION_SAVE_ERROR_TEXT);
+
+    // The row is as it was -- still its own row, still offering "Not for me" to try again.
+    expect(wrapper.findAllByType(MomentRow)).toHaveLength(1);
+    expect(pressableIn(wrapper, 'moment-row-not-for-me')).toBeTruthy();
+
+    // And nothing partial: the row sharing the pick is untouched, because nothing was recorded
+    // for the page at all. A failure that updated some rows and not others is the one shape this
+    // page could fail in that a one-person list could not.
+    expect(tree.root.findAll(
+      (n) => n.props?.testID === 'highlight-list-dismissed-placeholder',
+    )).toHaveLength(0);
+    expect(wrapperFor(tree, sharing).findAllByType(MomentRow)).toHaveLength(1);
+    expect(pressableIn(wrapperFor(tree, sharing), 'moment-row-not-for-me')).toBeTruthy();
+  });
+
+  it('says so on an Undo that fails, and leaves every dismissed row dismissed', async () => {
+    dismissCandidate.mockResolvedValue({});
+    restoreCandidate.mockRejectedValue(new Error('offline'));
+    const props = samePickOnTwoPeople();
+    const tapped = itemWithMoment(props, 's1');
+    const sharing = itemWithMoment(props, 'y3');
+
+    const tree = renderPage(props);
+    await pressAsync(pressableIn(wrapperFor(tree, tapped), 'moment-row-not-for-me'));
+    await pressAsync(pressableIn(wrapperFor(tree, sharing), 'highlight-list-dismissed-undo'));
+
+    const wrapper = wrapperFor(tree, sharing);
+    expect(wrapper.findAll((n) => n.props?.testID === 'highlight-list-dismissed-error'))
+      .not.toHaveLength(0);
+    expect(texts(wrapper)).toContain(TIMELINE_CAPTION_SAVE_ERROR_TEXT);
+
+    // Both rows are still dismissed -- an Undo that did not land restores nothing, here or on the
+    // other person's row, and the Undo is still there to be tried again.
+    expect(tree.root.findAll(
+      (n) => n.props?.testID === 'highlight-list-dismissed-placeholder', { deep: false },
+    )).toHaveLength(2);
+    expect(pressableIn(wrapper, 'highlight-list-dismissed-undo')).toBeTruthy();
+    expect(pressableIn(wrapperFor(tree, tapped), 'highlight-list-dismissed-undo')).toBeTruthy();
+  });
+
+  it('re-reads the page once a dismissal lands, and not when one fails', async () => {
+    // research R7: the refetch (and with it the announcement to the Generations side) is owed by a
+    // write that *succeeded*, never by one that did not.
+    const onAfterWrite = jest.fn();
     dismissCandidate.mockResolvedValue({});
     const props = samePickOnTwoPeople();
-    const samis = itemWithMoment(props, 's1');
-    const yusufs = itemWithMoment(props, 'y3');
+    props.onAfterWrite = onAfterWrite;
+    const tapped = itemWithMoment(props, 's1');
 
-    // The guard that stops this passing vacuously, which is the whole point of the fixture: two
-    // different people's rows, one dismiss key between them.
-    expect(samis.column).not.toBe(yusufs.column);
-    expect(samis.highlight.reason.dismissKey)
-      .toBe(yusufs.highlight.reason.dismissKey);
+    const tree = renderPage(props);
+    await pressAsync(pressableIn(wrapperFor(tree, tapped), 'moment-row-not-for-me'));
+    expect(onAfterWrite).toHaveBeenCalledTimes(1);
 
-    const tree = render(props);
-    await pressAsync(pressableIn(wrapperFor(tree, samis), 'moment-row-not-for-me'));
+    // The Undo is a write too, and it re-reads as well.
+    restoreCandidate.mockResolvedValue({});
+    await pressAsync(pressableIn(wrapperFor(tree, tapped), 'highlight-list-dismissed-undo'));
+    expect(onAfterWrite).toHaveBeenCalledTimes(2);
 
-    // One write, against the person whose row was tapped -- never the other's.
-    expect(dismissCandidate).toHaveBeenCalledTimes(1);
-    expect(dismissCandidate).toHaveBeenCalledWith(SHARED_PICK.dismissKey, SAMI.personId);
-
-    // Sami's row took it: the placeholder, with its own Undo.
-    const tapped = wrapperFor(tree, samis);
-    expect(tapped.findAll(
-      (n) => n.props?.testID === 'moment-row-dismissed', { deep: false },
-    )).toHaveLength(1);
-    expect(pressableIn(tapped, 'moment-row-undo')).toBeTruthy();
-
-    // Yusuf's row shows the *same* pick and did not move: no placeholder, no Undo of its own, and
-    // its own "Not for me" still there to be tapped on its own behalf. (Carrying the dismissal to
-    // it is T026's page-wide `dismissed` -- and when T026 lands, this is the assertion that says
-    // it went no further than the page it was asked for.)
-    const other = wrapperFor(tree, yusufs);
-    expect(other.findAll((n) => n.props?.testID === 'moment-row-dismissed')).toHaveLength(0);
-    expect(pressableIn(other, 'moment-row-undo')).toBeUndefined();
-    expect(pressableIn(other, 'moment-row-not-for-me')).toBeTruthy();
+    // A failure asks for nothing.
+    dismissCandidate.mockRejectedValue(new Error('offline'));
+    await pressAsync(pressableIn(wrapperFor(tree, tapped), 'moment-row-not-for-me'));
+    expect(onAfterWrite).toHaveBeenCalledTimes(2);
   });
 });
 

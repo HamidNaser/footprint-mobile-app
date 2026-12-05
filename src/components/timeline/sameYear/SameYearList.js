@@ -145,17 +145,61 @@
  * alone.
  * </p>
  *
+ * <h3>036 T026: one dismissal, every row showing that pick (FR-020, FR-028)</h3>
+ * <p>
+ * FR-020's second half -- "A 'Not for me' or its Undo MUST apply to every row on the page showing
+ * the same pick, and change nobody else's view" -- is the one piece of dismissal behaviour that
+ * cannot live in a row, and `research.md` R7 says why: <b>the server keeps a dismissal by viewer
+ * and pick, not by person</b> ("so one dismissal covers every row showing that pick"), while "a
+ * row only knows about itself". Its decision is the shape built here: <i>"Same Year keeps the
+ * page's dismissed picks and draws the placeholder for every row with that key."</i>
+ * </p>
+ * <ul>
+ *   <li><b>The state is the page's, never this file's.</b> `dismissed` is T007's own
+ *   `Map<dismissKey, entryId|null>` (`useSameYearPlace`), handed in as a prop, with `onDismissed`/
+ *   `onRestored` its two transitions -- so a year change empties it where it is held (T007), and
+ *   this component holds nothing that could disagree with it. That is the one difference from
+ *   `HighlightList.js`, which keeps the identical map in its own `useState`: a person's own year
+ *   page has one list and nothing else to tell, where Same Year's page has three columns' rows and
+ *   a hook that already owns "what the reader has done".</li>
+ *   <li><b>Every row showing that pick is replaced by {@link DismissedPlaceholder}</b> -- the
+ *   T016-extracted component, so both sides draw the same words with the same two calls
+ *   (`restoreCandidate`, then `onAfterWrite`). Replaced <i>including the row that was tapped</i>,
+ *   which is deliberate: `MomentRow`/`TripRow` each hold a local `isDismissed` of their own that
+ *   nothing outside them can clear, so leaving the tapped row to its own placeholder would mean an
+ *   Undo taken on <i>another</i> row restored every row but that one. One source of truth for the
+ *   whole page is what makes "its Undo applies to every row showing the same pick" true in both
+ *   directions. The rows still report through `onDismissed`/`onRestored` (that is how the page
+ *   learns at all) and still keep their own placeholder for the instant before the page's state
+ *   lands.</li>
+ *   <li><b>A dismissed pick no row shows any more is appended after the rows</b>, with its Undo --
+ *   the second layer `HighlightList.js` keeps for one person, generalised to three columns. A
+ *   dismissed trip always reaches this state (`contracts/lifeline-trips-and-dismissal.md`: it
+ *   leaves the highlights outright), and so does a memory whose only reason was the dismissed
+ *   gathering. <b>Judgment call:</b> `HighlightList.js` appends only for a key whose item is
+ *   <i>gone</i>, leaving a memory still present under another reason to its own row's inline Undo
+ *   (`MomentRow`'s `showInlineUndo`) -- which cannot work here, the row having been remounted
+ *   fresh. So the rule here is the simpler and stricter one: <b>a dismissed key with no drawn row
+ *   showing it is appended, always</b>, so the Undo is never lost, at the cost of sitting under
+ *   the rows rather than beside the memory's own. The web's own fix-round note already settled
+ *   that appending "is sufficient for FR-027's 'in its place'" (`029`, `spec.md`'s "Changes during
+ *   build").</li>
+ *   <li><b>A declared life event is never replaced</b>, whatever its reason carries: it has no
+ *   "Not for me" to have been dismissed (FR-011 -- "no picture and no controls").</li>
+ *   <li><b>Nothing is drawn in a person's open full list.</b> FR-016 gives that list "no reason
+ *   labels and no 'Not for me'", and a placeholder appended there would be exactly the "Not for
+ *   me" it withholds. The full-list branch returns before any of this.</li>
+ *   <li><b>FR-028 needs no code here.</b> "A star, Hide, 'Not for me' or Undo that fails MUST say
+ *   so and leave the row as it was": a row calls `onDismissed` only <i>after</i> its own
+ *   `dismissCandidate` resolves (`MomentRow.js`/`TripRow.js`), and `DismissedPlaceholder` calls
+ *   `onRestored` only after `restoreCandidate` resolves, each saying
+ *   {@link TIMELINE_CAPTION_SAVE_ERROR_TEXT} on its own failure. So a failed write records nothing
+ *   for the page, which is what stops the one failure shape a three-column page has and a
+ *   one-person list does not: <i>some</i> rows showing the pick changed and the rest not.</li>
+ * </ul>
+ *
  * <h3>What is deliberately not here</h3>
  * <ul>
- *   <li><b>The page-wide dismissal state -- `DismissedPlaceholder` for a row that left the fetch
- *   entirely, and its Undo.</b> `tasks.md` puts it on T026 ("keep dismissed picks for the page and
- *   draw `DismissedPlaceholder` for every row with that dismiss key, restored by its Undo"), with
- *   T007's `dismissed`/`dismiss`/`restore` already waiting for it. So no row here is given
- *   `onDismissed`/`onRestored` and this file keeps no dismissed-key map of its own: a dismissed row
- *   shows its own placeholder (`MomentRow`/`TripRow` each hold one), and the second half of
- *   FR-020 -- the <i>same</i> pick dismissed on every row of the page that shows it -- waits for
- *   T026. What T025 does close is the refetch: `onAfterWrite` is wired, so a dismissal (like a
- *   star or a Hide) brings the page current instead of leaving it stale.</li>
  *   <li><b>Scrolling the list to a picked month is the page's</b> (T022, FR-023), not this
  *   component's -- it has no scroller of its own (see "No scroller of its own" below). What T022
  *   added here is the two halves it cannot do from outside: the <b>"show above" affordance on every
@@ -216,6 +260,7 @@ import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import Avatar from '../../Avatar';
+import DismissedPlaceholder from '../DismissedPlaceholder';
 import LifeEventRow from '../LifeEventRow';
 import MomentRow from '../MomentRow';
 import ShowAllList from '../ShowAllList';
@@ -318,6 +363,35 @@ function shownEntries(shown) {
   );
 }
 
+/** T026: no dismissals at all, as the same empty `Map` every render -- so a page that holds none
+ * (or a caller that passes none) costs no new identity below. */
+const NO_DISMISSALS = new Map();
+
+/** T026: the page's own dismissed picks, defensively (`dismissed` is T007's `Map`; anything else
+ * is read as "nothing is dismissed" rather than thrown over). */
+function dismissedKeys(dismissed) {
+  return dismissed instanceof Map ? dismissed : NO_DISMISSALS;
+}
+
+/**
+ * T026: the pick a listed item's row <i>shows</i>, as the dismiss key it would be dismissed under
+ * -- or `null` for a row that shows no pick that could be dismissed.
+ *
+ * <p>
+ * It is the row components' own reading of the same field, not a second one: `MomentRow`'s dismiss
+ * calls `dismissCandidate(reason.dismissKey, personId)` and `TripRow`'s does the same with the
+ * trip's own key, which is `highlight.reason.dismissKey` there too. A declared life event is
+ * excluded because it has no controls at all (FR-011), so it has nothing that could have been
+ * dismissed, whatever its `reason` happens to carry.
+ * </p>
+ */
+function pickShownBy(highlight) {
+  const key = highlight?.reason?.dismissKey || null;
+  if (!key) return null;
+  const dismissable = highlight?.kind === 'moment' || highlight?.event?.type === 'trip';
+  return dismissable ? key : null;
+}
+
 /**
  * Whether one person's full list (FR-016) is open right now, for the page that wraps this
  * component -- `true` exactly when {@link SameYearList} would render `ShowAllList` instead of the
@@ -385,9 +459,10 @@ export function sameYearFullListOpen(props) {
  *   nothing.
  */
 export function sameYearOpenMemoryShown(props) {
-  const { shown, byColumn, year, showAllFor, openEntryId } = props || {};
+  const { shown, byColumn, year, showAllFor, openEntryId, dismissed } = props || {};
   if (!openEntryId) return false;
   const entries = shownEntries(shown);
+  const dismissals = dismissedKeys(dismissed);
 
   // Exactly the branch that is actually drawn, and never the other: a month-grouped row is not on
   // screen while a full list is open, and the full list's rows are not on screen while it is not.
@@ -400,12 +475,18 @@ export function sameYearOpenMemoryShown(props) {
 
   // The month-grouped view: a panel is `MomentRow`'s, so only a memory *highlight* can be the open
   // one. A count line names memories that have no row of their own until their list is opened.
+  //
+  // T026 adds the third route to a held id with no panel under it (the other two are at this
+  // function's own header): a row showing a pick the page has dismissed is replaced by
+  // `DismissedPlaceholder`, which draws no panel -- and that can be done from *another person's*
+  // row, so no transition on this memory's own row could have cleared the id either.
   return listGroups({ shown: entries, byColumn, year }).some((group) => (
     Array.isArray(group.items) ? group.items : []
   ).some(
     (item) => item?.type === 'highlight'
       && item.highlight?.kind === 'moment'
-      && item.highlight.moment?.entryId === openEntryId,
+      && item.highlight.moment?.entryId === openEntryId
+      && !dismissals.has(pickShownBy(item.highlight)),
   ));
 }
 
@@ -543,6 +624,17 @@ function Owner({ who, testID }) {
  *   `MemoryPanel`, which draws "Open in Journal" on the reader's own memories only. Navigation is
  *   the page's -- Same year's call is `TimelineScreen.js`'s own `openInJournal`, handed down
  *   unchanged, so both sides of the tab navigate identically and come back to the same place.
+ * @param {Map<string, string|null>} [props.dismissed] T026, FR-020: the picks dismissed on this
+ *   page, by dismiss key -- T007's own `dismissed`, held by the page and never here. Every row
+ *   showing one of these keys is drawn as `DismissedPlaceholder` instead, whichever person's
+ *   column it is in, and a key no drawn row shows is appended after the rows with its own Undo.
+ *   Omitted means nothing is dismissed.
+ * @param {(dismissKey: string, entryId: string|null) => void} [props.onDismissed] T026: a row
+ *   reporting that its own "Not for me" write <i>landed</i> -- T007's `dismiss`. Forwarded to every
+ *   memory row and every trip row.
+ * @param {(dismissKey: string) => void} [props.onRestored] T026: an Undo that landed, from a row or
+ *   from one of this list's own placeholders -- T007's `restore`, which clears that key for the
+ *   whole page and so restores every row showing it.
  * @param {() => void} [props.onAfterWrite] T025: called by a row once a star, Hide, trip-Hide,
  *   dismissal or Undo write succeeds, so the page can re-read (T017's own open flag). Forwarded
  *   to every memory row, every trip row and the full list, exactly as `HighlightList.js` does.
@@ -569,6 +661,9 @@ export default function SameYearList({
   currentUserId = null,
   onOpenInJournal,
   onAfterWrite,
+  dismissed,
+  onDismissed,
+  onRestored,
   style,
 }) {
   const shownList = useMemo(() => shownEntries(shown), [shown]);
@@ -613,6 +708,35 @@ export default function SameYearList({
     const answer = tapRow({ selection, row, byColumn, month, authorOf });
     onRowTap?.(answer, row);
   }, [selection, byColumn, month, authorOf, onRowTap]);
+
+  // -------------------------------------------------------------------------------------------
+  // T026 (FR-020): the page's dismissed picks, applied to every row that shows one.
+  // -------------------------------------------------------------------------------------------
+
+  /** The page's own map, read through one helper so an absent or malformed prop is "nothing is
+   * dismissed" rather than a crash in the middle of a list. */
+  const dismissals = dismissedKeys(dismissed);
+
+  /** A row telling the page its own write landed. Wrapped rather than passed through, so a row is
+   * always given a function (`DismissedPlaceholder` calls `onRestored` unconditionally, as it does
+   * in `HighlightList.js`, where it is likewise always given one). */
+  const handleDismissed = useCallback((dismissKey, entryId) => {
+    onDismissed?.(dismissKey, entryId ?? null);
+  }, [onDismissed]);
+
+  const handleRestored = useCallback((dismissKey) => {
+    onRestored?.(dismissKey);
+  }, [onRestored]);
+
+  /** One dismissed pick, in the place of the row that showed it -- the same component, the same
+   * words and the same two calls `HighlightList.js` draws for its own list (T016). */
+  const renderDismissed = (dismissKey) => (
+    <DismissedPlaceholder
+      dismissKey={dismissKey}
+      onRestored={handleRestored}
+      onAfterWrite={onAfterWrite}
+    />
+  );
 
   // -------------------------------------------------------------------------------------------
   // FR-016: one person's own year, plain -- see this file's header for why nothing is stripped.
@@ -662,6 +786,13 @@ export default function SameYearList({
   const renderRow = (item) => {
     const highlight = item.highlight;
 
+    // T026 (FR-020): this row shows a pick the reader has already said is not for them, so it is
+    // the placeholder in its place -- whichever person's column it is in, and whether or not the
+    // dismissal was tapped on this row. See this file's T026 section for why the tapped row is
+    // replaced too, rather than left to its own local placeholder.
+    const shownPick = pickShownBy(highlight);
+    if (shownPick && dismissals.has(shownPick)) return renderDismissed(shownPick);
+
     // Whose row this is, answered per row and never once for the list -- see this file's header.
     // `isSelf !== false` is "assume it's mine unless the data actually says otherwise", the same
     // direction `HighlightList.js` pins for its own prop; `personId` is the dismiss call's own
@@ -683,6 +814,10 @@ export default function SameYearList({
           // header). A row with no entry id of its own can never be the open one.
           expanded={!!entryId && openEntryId === entryId}
           onToggleExpand={onToggleMemory}
+          // T026 (FR-020): this row reports its own landed dismissal/Undo to the page, which is
+          // how a pick dismissed here reaches every other row showing it.
+          onDismissed={handleDismissed}
+          onRestored={handleRestored}
           // T025 (FR-020): the reader, for this row's own star/Hide and for the panel's "Open in
           // Journal" -- both answered from who wrote the memory, never from whose row it is.
           currentUserId={currentUserId}
@@ -702,6 +837,10 @@ export default function SameYearList({
           // T025: a trip is not one memory, so it carries no expand control and no panel -- only
           // the refetch its own Hide/"Not for me" owes the page (T017's own flag).
           onAfterWrite={onAfterWrite}
+          // T026 (FR-020): a dismissed trip always leaves the fetch, so the page's own state is
+          // the only thing that can still be holding its Undo a moment later.
+          onDismissed={handleDismissed}
+          onRestored={handleRestored}
         />
       );
     }
@@ -710,6 +849,21 @@ export default function SameYearList({
     // `HighlightList.js` gives (see this file's judgment calls).
     return <LifeEventRow event={highlight?.event} />;
   };
+
+  /**
+   * T026 (FR-020, `029` FR-027): dismissed picks that no row drawn above shows any more -- a
+   * dismissed trip (which always leaves the highlights) and a memory whose only reason was the
+   * dismissed gathering. Their Undo would vanish with their rows, so it is kept here, appended
+   * after the rows and before the "and N more" offers, exactly as `HighlightList.js` appends its
+   * own. See this file's T026 section for the one way this rule is stricter than that list's.
+   */
+  const drawnPicks = new Set();
+  groups.forEach((group) => (Array.isArray(group.items) ? group.items : []).forEach((item) => {
+    if (item?.type !== 'highlight') return;
+    const pick = pickShownBy(item.highlight);
+    if (pick) drawnPicks.add(pick);
+  }));
+  const missingDismissed = [...dismissals.keys()].filter((key) => !drawnPicks.has(key));
 
   return (
     <View style={[styles.container, style]} testID="same-year-list">
@@ -819,6 +973,19 @@ export default function SameYearList({
           })}
         </View>
       ))}
+
+      {/* T026 (FR-020): the dismissals whose own rows this fetch no longer carries, so that their
+          Undo is still on the page. One section, never one per column: a dismissal belongs to the
+          pick and to the reader, not to a person (research R7). */}
+      {missingDismissed.length > 0 && (
+        <View style={styles.group} testID="same-year-list-dismissed">
+          {missingDismissed.map((dismissKey) => (
+            <View key={`same-year-list-dismissed-${dismissKey}`}>
+              {renderDismissed(dismissKey)}
+            </View>
+          ))}
+        </View>
+      )}
 
       {/* FR-016: "<name>: and N more", one per person who has any, in column order. */}
       {offers.map((offer) => (

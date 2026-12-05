@@ -174,10 +174,14 @@
  *   years' own offset, the one FR-029's "going back to the list" is actually about, is never
  *   touched by any of this.</li>
  *   <li><b>`dismissed` is `Map<dismissKey, entryId|null>`</b>, the same shape (and the same
- *   `prev`-identity contract) as `HighlightList.js`'s own `dismissedByKey`, so T026 can hand
- *   this straight to the shared rows. It is held here rather than in a list because FR-020 binds
- *   it: "A 'Not for me' or its Undo MUST apply to every row on the page showing the same pick" --
- *   and Same Year's page has three people's lists on it.</li>
+ *   `prev`-identity contract) as `HighlightList.js`'s own `dismissedByKey`. It is held here rather
+ *   than in a list because FR-020 binds it: "A 'Not for me' or its Undo MUST apply to every row on
+ *   the page showing the same pick" -- and Same Year's page has three people's lists on it.
+ *   <b>T026 wired it</b>: `SameYear.js` hands this map, {@link dismiss} and {@link restore} to
+ *   `SameYearList`, which draws `DismissedPlaceholder` in place of <i>every</i> row whose
+ *   `reason.dismissKey` is in it, in whichever column, and appends one for a key no row shows any
+ *   more. A row reports only once its own write has landed, so a failed "Not for me" records
+ *   nothing here and no row moves (FR-028).</li>
  * </ul>
  */
 

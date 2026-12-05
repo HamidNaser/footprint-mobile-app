@@ -82,7 +82,13 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { FlatList, ScrollView, Text } from 'react-native';
 
-import { getLifeline, getLifelineChain, getLifelineYear } from '../../api/LifelineApi';
+import {
+  dismissCandidate,
+  getLifeline,
+  getLifelineChain,
+  getLifelineYear,
+  setTimelineMark,
+} from '../../api/LifelineApi';
 // 036 T025: one test opens a memory in place, on both sides, and `MemoryPanel` reads the entry.
 import { JournalApi } from '../../api/JournalApi';
 import TimelineScreen from '../TimelineScreen';
@@ -1461,5 +1467,264 @@ describe('036 T025 (FR-029, SC-005): Open in Journal, from both sides of the tab
       expect(Boolean(controlIn(wrapper, 'moment-row-star'))).toBe(own);
       expect(Boolean(controlIn(wrapper, 'moment-row-hide'))).toBe(own);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 036 T026 (FR-020, research R7): writes, across both sides of the tab.
+//
+// R7 names the problem this describe exists for: "Generations and Same Year each cache years. A
+// write in one would leave the other stale. **Decision:** a small in-app notice
+// (`tl/timelineChanges.js`): every successful write announces itself, and both caches refetch what
+// they hold." Each half is pinned on its own side already -- `useTimelineData.test.js` and
+// `useSameYearData.test.js` both pin "an announcement re-reads what I hold", and
+// `TimelineScreen.memory.test.js` / `SameYear.memory.test.js` each pin their own side announcing.
+// What is pinned nowhere is the join: that a write made on one side of this one screen actually
+// reaches the other side's cache, in **both** directions.
+//
+// Each test below is written as the reader meets it -- a write, a switch, the year opened again --
+// and each has a counterpart that does everything except the write, so neither can pass merely
+// because re-opening a year always re-reads. The two sides are kept on **different years** so no
+// read is ambiguous about whose cache it belongs to.
+// ---------------------------------------------------------------------------------------------
+
+describe('036 T026 (research R7): a write on one side is not left stale on the other', () => {
+  /** Maria's own quiet year, opened on Generations alone -- Same year's page never reads it, and
+   * the Generations side never reads the shared year. */
+  const QUIET_YEAR = 2011;
+
+  /** The one guess Karim and Khaled were both offered: one gathering, one dismiss key, two of the
+   * three people on screen (FR-020's "every row on the page showing the same pick"). Maria's own
+   * row is picked for a different reason, so it is the row that must not move. */
+  const GATHERING = { kind: 'gathering', peopleCount: 3, dismissKey: 'eid-lunch-2019' };
+
+  /** What each read answers with, so a test can change what the *next* read would say and then
+   * tell a fresh read from a cached one by the words on screen alone. */
+  let titles;
+
+  const quietYearRow = {
+    year: QUIET_YEAR,
+    momentCount: 1,
+    isBirthYear: false,
+    previewMedia: [{ id: `shared-${QUIET_YEAR}`, thumbnailUrl: 'https://x.test/q.jpg' }],
+    milestones: [],
+  };
+
+  const mariaQuietMemory = () => ({
+    entryId: 'm-p1-2011',
+    title: titles.quiet,
+    date: '2011-05-02',
+    datePrecision: 'day',
+    media: [photoItem('m-p1-2011-a')],
+    // The reader's own, so it carries the star one of these tests writes with.
+    authorId: 'viewer-1',
+  });
+
+  /** Maria has the shared year *and* her own quiet one; the other two have the shared year only. */
+  function overviewForBothSides(personId) {
+    const base = overviewWithSharedYear(personId);
+    if (base.person.personId !== 'p1') return base;
+    return { ...base, years: [...base.years, quietYearRow] };
+  }
+
+  function bothSides() {
+    titles = {
+      quiet: 'Maria in 2011',
+      p1: 'Maria in March',
+      p2: 'Karim in June',
+      p4: 'Khaled in October',
+    };
+    getLifeline.mockImplementation(
+      (personId) => Promise.resolve(overviewForBothSides(personId ?? null)),
+    );
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      if (year === QUIET_YEAR && key === 'p1') {
+        const memory = mariaQuietMemory();
+        if (options.view === 'all') return Promise.resolve({ moments: [memory], hiddenTrips: [] });
+        return Promise.resolve({
+          highlights: [{
+            kind: 'moment', moment: memory, reason: { kind: 'starred', dismissKey: 'm-p1-2011-s' },
+          }],
+          moreCount: 0,
+          caption: null,
+          gateway: [],
+        });
+      }
+      if (year !== SHARED_YEAR || !MEMORY_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all' ? { moments: [], hiddenTrips: [] } : HIGHLIGHTS_YEAR,
+        );
+      }
+      const memory = { ...MEMORY_OF[key], title: titles[key] };
+      if (options.view === 'all') return Promise.resolve({ moments: [memory], hiddenTrips: [] });
+      return Promise.resolve({
+        highlights: [{
+          kind: 'moment',
+          moment: memory,
+          // Maria's own row is picked as starred; the two relatives' rows are the *same* gathering.
+          reason: key === 'p1' ? { kind: 'starred', dismissKey: 'p1-starred' } : GATHERING,
+        }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+  }
+
+  const rowWrappers = (pane) => pane.findAll(
+    (n) => n.props?.testID === 'moment-row-wrapper', { deep: false },
+  );
+
+  const rowFor = (pane, title) => rowWrappers(pane).find(
+    (wrapper) => textsIn(wrapper).some((t) => t.includes(title)),
+  );
+
+  const controlIn = (wrapper, testID) => wrapper.findAll(
+    (n) => n.props?.testID === testID && typeof n.props?.onPress === 'function',
+    { deep: false },
+  )[0];
+
+  async function pressNode(found) {
+    if (!found) throw new Error('no such control');
+    await act(async () => { await found.props.onPress(); });
+    await flush();
+    await flush();
+  }
+
+  /** Opens Maria's quiet year on Generations, then comes back to her list of years -- which is
+   * where the switch is drawn, and so the only place either side can be left from. */
+  async function cacheGenerationsQuietYear(tree) {
+    await press(generations(tree), `year-row-${QUIET_YEAR}`);
+    await flush();
+    expect(shows(generations(tree), /Maria in 2011/)).toBe(true);
+    await press(generations(tree), 'year-header-back');
+    await flush();
+  }
+
+  async function cacheSameYearSharedYear(tree) {
+    await goToSameYear(tree);
+    await flush();
+    await openTheYear(tree);
+    expect(shows(sameYear(tree), /Karim in June/)).toBe(true);
+  }
+
+  beforeEach(() => {
+    dismissCandidate.mockReset();
+    dismissCandidate.mockResolvedValue({});
+    setTimelineMark.mockReset();
+    setTimelineMark.mockResolvedValue({});
+  });
+
+  it('carries a "Not for me" taken on Same year into Generations\' own cached year', async () => {
+    bothSides();
+    const tree = await mount();
+
+    // Generations holds Maria's quiet year; Same year holds the shared year, for all three.
+    await cacheGenerationsQuietYear(tree);
+    await cacheSameYearSharedYear(tree);
+
+    // What the *next* read of Maria's quiet year would answer, which a cache cannot know.
+    titles.quiet = 'Maria in 2011, read again';
+
+    // The write: one gathering guess, dismissed on Karim's row.
+    await pressNode(controlIn(rowFor(sameYear(tree), 'Karim in June'), 'moment-row-not-for-me'));
+    expect(dismissCandidate).toHaveBeenCalledWith(GATHERING.dismissKey, 'p2');
+
+    // T026 on the assembled screen (FR-020): both rows showing that one pick say "Not for me"
+    // with Undo, and the row picked for another reason is untouched.
+    expect(sameYear(tree).findAll(
+      (n) => n.props?.testID === 'highlight-list-dismissed-placeholder', { deep: false },
+    )).toHaveLength(2);
+    expect(rowFor(sameYear(tree), 'Karim in June')).toBeUndefined();
+    expect(rowFor(sameYear(tree), 'Khaled in October')).toBeUndefined();
+    expect(rowFor(sameYear(tree), 'Maria in March')).toBeTruthy();
+
+    // ...and the other side of the tab: back to Same year's list of years, over to Generations,
+    // into the very year it had already read. It must not be served the answer from before the
+    // write.
+    await press(sameYear(tree), 'same-year-header-back');
+    await flush();
+    await goToGenerations(tree);
+    await flush();
+    await press(generations(tree), `year-row-${QUIET_YEAR}`);
+    await flush();
+
+    expect(shows(generations(tree), /Maria in 2011, read again/)).toBe(true);
+  });
+
+  it('serves Generations\' cached year unchanged when no write happened (the counterpart)', async () => {
+    // Everything the test above does except the write -- so that its evidence is the write and not
+    // the round trip. `useTimelineData.js` caches by person+year+view and a cache hit costs no read
+    // at all, so the words from before are exactly what comes back.
+    bothSides();
+    const tree = await mount();
+    await cacheGenerationsQuietYear(tree);
+    await cacheSameYearSharedYear(tree);
+
+    titles.quiet = 'Maria in 2011, read again';
+
+    await press(sameYear(tree), 'same-year-header-back');
+    await flush();
+    await goToGenerations(tree);
+    await flush();
+    await press(generations(tree), `year-row-${QUIET_YEAR}`);
+    await flush();
+
+    expect(shows(generations(tree), /Maria in 2011, read again/)).toBe(false);
+    expect(shows(generations(tree), /Maria in 2011/)).toBe(true);
+  });
+
+  it('carries a star taken on Generations into Same year\'s own cached year', async () => {
+    // The same join, the other way round: Same year holds three people's reads of the shared year,
+    // and a write made on Generations' own page must leave none of them serving the state before
+    // it. The words that change are a *relative's*, which only Same year ever reads.
+    bothSides();
+    const tree = await mount();
+
+    await cacheSameYearSharedYear(tree);
+    await press(sameYear(tree), 'same-year-header-back');
+    await flush();
+    await goToGenerations(tree);
+    await flush();
+    await press(generations(tree), `year-row-${QUIET_YEAR}`);
+    await flush();
+
+    titles.p2 = 'Karim in June, read again';
+
+    await pressNode(controlIn(rowFor(generations(tree), 'Maria in 2011'), 'moment-row-star'));
+    expect(setTimelineMark).toHaveBeenCalledWith('m-p1-2011', 'starred');
+
+    await press(generations(tree), 'year-header-back');
+    await flush();
+    await goToSameYear(tree);
+    await flush();
+    await openTheYear(tree);
+
+    expect(shows(sameYear(tree), /Karim in June, read again/)).toBe(true);
+  });
+
+  it('serves Same year\'s cached year unchanged when no write happened (the counterpart)', async () => {
+    bothSides();
+    const tree = await mount();
+
+    await cacheSameYearSharedYear(tree);
+    await press(sameYear(tree), 'same-year-header-back');
+    await flush();
+    await goToGenerations(tree);
+    await flush();
+    await press(generations(tree), `year-row-${QUIET_YEAR}`);
+    await flush();
+
+    titles.p2 = 'Karim in June, read again';
+
+    await press(generations(tree), 'year-header-back');
+    await flush();
+    await goToSameYear(tree);
+    await flush();
+    await openTheYear(tree);
+
+    expect(shows(sameYear(tree), /Karim in June, read again/)).toBe(false);
+    expect(shows(sameYear(tree), /Karim in June/)).toBe(true);
   });
 });

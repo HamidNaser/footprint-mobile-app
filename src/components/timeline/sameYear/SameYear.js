@@ -410,6 +410,15 @@ const SameYear = forwardRef(function SameYear({
     currentUserId,
     onOpenInJournal,
     onAfterWrite: refreshAfterWrite,
+    // T026 (FR-020): the picks dismissed on this page, by dismiss key, and the two transitions
+    // that change them -- all three T007's own. Held here rather than in the list because the
+    // requirement is page-wide: "A 'Not for me' or its Undo MUST apply to every row on the page
+    // showing the same pick, and change nobody else's view", and this page draws three people's
+    // rows (research R7: the server keeps a dismissal by viewer and pick, never by person). A row
+    // reports only once its own write has landed, so a failure records nothing here (FR-028).
+    dismissed: place.dismissed,
+    onDismissed: place.dismiss,
+    onRestored: place.restore,
     // No `authorOf`: nothing on this side reads a gallery item's `author` (the owner's face and
     // name come from the column's own person), and `galleryItemsFromMoments` leaves it `null`
     // without one. T029's map is the first thing that might want it.
@@ -429,7 +438,11 @@ const SameYear = forwardRef(function SameYear({
    * {@link refreshAfterWrite}'s re-read can bring the open memory's row back missing (hiding the
    * memory that is open is the plain case). Either way `MomentRow` simply draws no panel, because
    * no row matches -- while the photo above stayed at half height with nothing under it, and
-   * nothing but opening and closing a second memory to put it back.
+   * nothing but opening and closing a second memory to put it back. <b>T026 adds a third route</b>
+   * to the same place, which is why that fix is asked the whole `listProps` object rather than a
+   * chosen few of its fields: a row showing a pick the page has dismissed is drawn as
+   * `DismissedPlaceholder` and so draws no panel -- and the dismissal can be taken on <i>another
+   * person's</i> row, so no transition on this memory's own row could have cleared the id.
    * </p>
    * <p>
    * {@link sameYearOpenMemoryShown} answers it from what the list actually draws, given the very
