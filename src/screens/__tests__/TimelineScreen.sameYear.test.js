@@ -992,10 +992,18 @@ describe('036 T019 (FR-006, User Story 1 Scenario 5): a year opened from one car
     const pane = sameYear(tree);
     // The same page, so the header is there...
     expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toEqual([String(SHARED_YEAR)]);
-    // ...showing him alone: his row and his memory, and nobody else's.
+    // ...showing him alone: his row is there, and his memory is the only memory listed.
     expect(has(pane, 'same-year-photos-row-1')).toBe(true);
-    expect(has(pane, 'same-year-photos-row-0')).toBe(false);
-    expect(has(pane, 'same-year-photos-row-2')).toBe(false);
+    // ⚠ Deliberately *not* asserted here: that the other two chosen people's photo rows are
+    // absent. They are, today -- `SameYearPhotos` is handed `data.shown`, which has `only`
+    // applied -- but that is interim, not the requirement. **FR-017 asks for the other chosen
+    // rows dimmed, not removed**, and `useSameYearPlace.js` records the resolution (the photo
+    // rows draw from `chosen`, with `only` naming the undimmed one). **T027 is the task that
+    // makes that change**, so pinning "the other rows are gone" here would pin the half T027
+    // inverts, and leave whoever builds it choosing between reverting a passing test and
+    // "fixing" it to keep two contradictory things true. What FR-006 actually requires of this
+    // route -- his row, and the list and reads limited to him -- is what is asserted, and none
+    // of it changes under T027.
     const list = nodeFor(pane, 'same-year-list');
     expect(shows(list, /Karim in June/)).toBe(true);
     expect(shows(list, /Maria in March/)).toBe(false);
@@ -1215,6 +1223,51 @@ describe('036 T019 (FR-029): the year\'s own list keeps its place, and so does t
 
     expect(scrollToOffset).toHaveBeenCalledWith({ offset: 320, animated: false });
     scrollToOffset.mockRestore();
+  });
+
+  // Fix round 1 (review Important 2): the *other* half of `yearListDrawn`.
+  //
+  // The guard is `onYearPage && !fullListOpen`, and the two halves cover two different ways the
+  // year's own `ScrollView` is unmounted while the reader is still on Same year: leaving the year
+  // page entirely (the `onYearPage` half, pinned by the test above), and opening one person's
+  // "and N more" full list -- which replaces the whole scrolling branch with `ShowAllList`'s own
+  // bounded `View`, so the `ScrollView` goes too. Only the first half had a test, and dropping the
+  // `!fullListOpen` half (`if (!onYearPage) yearRestoredRef.current = false;`) left every other
+  // test in this file passing while this exact FR-029 case broke: the one-shot flag would still be
+  // spent from before the full list opened, so the freshly mounted scroller -- which is at the top,
+  // whatever `scrollRef` still correctly holds -- would never be restored, and a reader who had
+  // read down a long year, looked at somebody's full list and come back would be dumped at the top.
+  it('restores the year list after one person\'s full list was opened and left (FR-029)', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const tree = await mountOnSameYear();
+    await openTheYear(tree);
+
+    // Spend this mount's own one-shot restore first, with nothing scrolled yet -- otherwise the
+    // restore asserted below could be that same unspent one-shot rather than the guard clearing
+    // it, and the test would pass with the `!fullListOpen` half deleted.
+    // ⚠ The spy is cleared immediately before, and everything to the assertion is synchronous:
+    // `ScrollView.prototype` is shared with every `FlatList` in the process (see the test above).
+    scrollTo.mockClear();
+    reportContentSize(sameYearYearScroll(tree.root));
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    reportScroll(sameYearYearScroll(tree.root), 480);
+
+    // Karim's own "and N more" (FR-016): the scrolling branch is replaced, not wrapped.
+    await press(sameYear(tree), 'same-year-list-more-1');
+    await flush();
+    expect(sameYearYearScroll(tree.root)).toBeNull();
+
+    // Back to highlights brings a *freshly mounted* scroller, at the top however the stored offset
+    // reads -- so the first content-size change it reports must restore again. `visible` never
+    // changed here, so the hidden-to-visible net is not what answers this: the one-shot guard being
+    // cleared while the full list was open is the only thing that can.
+    await press(sameYear(tree), 'show-all-back');
+    scrollTo.mockClear();
+    reportContentSize(sameYearYearScroll(tree.root));
+
+    expect(scrollTo).toHaveBeenCalledWith({ y: 480, animated: false });
+    scrollTo.mockRestore();
   });
 
   it('keeps the year list\'s place through the years list and straight back into the same year', async () => {
