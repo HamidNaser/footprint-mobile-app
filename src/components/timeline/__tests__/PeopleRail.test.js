@@ -9,6 +9,17 @@
  * father/mother switch between every pair of faces with both halves always drawn (dimmed and
  * unpressable rather than removed when a parent is not recorded, or when switching itself is
  * unavailable -- the chain-fallback case `useTimelineData.js`'s `useLifelineChain` degrades to).
+ *
+ * <p>
+ * <b>036 T008 reworks the arrangement</b> (FR-002, FR-003, FR-033, research R4): three equal
+ * columns joined by a line, the father/mother switch <i>between</i> two faces rather than after
+ * each one, a `chosen` set kept by column (one on Generations, any number on Same year), a ring
+ * and a tick on every chosen face and the rest dimmed, the name and life years below the row only
+ * when asked for, a window that can be controlled from outside, and the "at least one stays
+ * selected" note passed in. Everything above that this rework does not contradict is still
+ * asserted here unchanged; the three tests the new arrangement does contradict say so where they
+ * stand.
+ * </p>
  */
 
 import React from 'react';
@@ -24,11 +35,17 @@ function avatars(tree) {
   return tree.root.findAll((node) => node.type && node.type.displayName === 'Avatar');
 }
 
-function texts(tree) {
-  return tree.root.findAllByType(Text).map((node) => {
+/** Every `Text` under one node, as plain strings. */
+function textsIn(instance) {
+  if (!instance) return [];
+  return instance.findAllByType(Text).map((node) => {
     const children = Array.isArray(node.props.children) ? node.props.children.flat(3) : [node.props.children];
     return children.filter((c) => typeof c === 'string' || typeof c === 'number').join('');
   });
+}
+
+function texts(tree) {
+  return textsIn(tree.root);
 }
 
 const shows = (tree, pattern) => texts(tree).some((t) => pattern.test(t));
@@ -36,6 +53,32 @@ const shows = (tree, pattern) => texts(tree).some((t) => pattern.test(t));
 function byTestId(tree, testID) {
   const matches = tree.root.findAllByProps({ testID });
   return matches.length ? matches[0] : null;
+}
+
+/** Every column of the row, in column order -- the three equal places 036 T008 draws. */
+function columns(tree) {
+  const found = [];
+  for (let column = 0; ; column += 1) {
+    const node = byTestId(tree, `people-rail-column-${column}`);
+    if (!node) return found;
+    found.push(node);
+  }
+}
+
+/** Which columns carry the chosen marking (the tick), in column order. */
+function tickedColumns(tree) {
+  return columns(tree)
+    .map((node, column) => (byTestId(tree, `people-rail-tick-${column}`) ? column : null))
+    .filter((column) => column !== null);
+}
+
+/** A style prop flattened to one object, whether it is one style, an array or a nested array. */
+function flatStyle(node) {
+  const flatten = (style) => {
+    if (Array.isArray(style)) return style.reduce((acc, one) => ({ ...acc, ...flatten(one) }), {});
+    return style || {};
+  };
+  return flatten(node.props.style);
 }
 
 const person = (personId, overrides = {}) => ({ personId, name: personId, avatar: null, ...overrides });
@@ -125,16 +168,18 @@ describe('older/newer navigation', () => {
 });
 
 describe('FR-002: the father/mother choice between generations', () => {
-  it('renders a switch between each visible pair, including one more generation back than is shown yet', async () => {
+  it('renders a switch between each visible pair of faces, and none after the last of them', async () => {
     const steps = fiveGenerationSteps();
     const tree = await mount({ steps, path: [], canSwitch: true, selectedPersonId: 'p1' });
 
     expect(byTestId(tree, 'people-rail-switch-0')).toBeTruthy(); // between p1 and p2
     expect(byTestId(tree, 'people-rail-switch-1')).toBeTruthy(); // between p2 and p3
-    // p3 is the last visible face, but there IS a generation above it (p4) in the chain, so its
-    // own switch is still offered -- the web's own `hasNext` reads the full chain, not the
-    // visible window, so a line can be chosen before paging "older" ever reveals it.
-    expect(byTestId(tree, 'people-rail-switch-2')).toBeTruthy();
+    // 036 T008 (FR-002): the switch is "on it **between** two faces". p3 is the last visible
+    // face, so its own switch has no right-hand place on screen to fill and is not drawn -- the
+    // one assertion of 033's own version of this test that the new arrangement contradicts
+    // (it required a trailing switch, for a generation not shown yet). p4's line is chosen from
+    // the switch that appears between p3 and p4 once the window has stepped back to them.
+    expect(byTestId(tree, 'people-rail-switch-2')).toBeNull();
   });
 
   it('never renders a switch below the very last generation in the whole chain', async () => {
@@ -216,11 +261,13 @@ describe('selecting a person', () => {
 
   it('names the selected person below the row, "You" for the viewer\'s own step', async () => {
     const steps = fiveGenerationSteps();
-    const tree = await mount({ steps, path: [], canSwitch: true, selectedPersonId: 'p1' });
-    expect(shows(tree, /^You$/)).toBe(true);
+    // 036 T008: the line below the row is now asked for (`showLifeYears`) rather than always
+    // drawn -- Generations wants it (FR-033), Same year's own prototype states have no such line.
+    const tree = await mount({ steps, path: [], canSwitch: true, selectedPersonId: 'p1', showLifeYears: true });
+    expect(textsIn(byTestId(tree, 'people-rail-caption')).join(' ')).toMatch(/^You/);
 
-    const treeOther = await mount({ steps, path: [], canSwitch: true, selectedPersonId: 'p2' });
-    expect(shows(treeOther, /^Karim$/)).toBe(true);
+    const treeOther = await mount({ steps, path: [], canSwitch: true, selectedPersonId: 'p2', showLifeYears: true });
+    expect(textsIn(byTestId(treeOther, 'people-rail-caption')).join(' ')).toMatch(/^Karim/);
   });
 
   it('gives the viewer\'s own avatar their real initial, not "Y" from the "You" caption', async () => {
@@ -231,7 +278,228 @@ describe('selecting a person', () => {
     expect(selfAvatar.props.name).toBe('Maria');
     expect(selfAvatar.props.name).not.toBe('You');
 
-    // The caption below the row still says "You" for the viewer's own step.
+    // The name under the viewer's own face still says "You".
     expect(shows(tree, /^You$/)).toBe(true);
+  });
+});
+
+// =================================================================================================
+// 036 T008 (FR-002, FR-003, FR-033, research R4): the reworked arrangement.
+// =================================================================================================
+
+/** A three-generation line with life years, for the columns and the caption. */
+function threeWithYears() {
+  return [
+    { person: person('p1', { isSelf: true, name: 'Nadia', birthYear: 1992 }), father: { name: 'Karim' }, mother: { name: 'Lina' } },
+    { person: person('p2', { name: 'Sami', birthYear: 1940, deathYear: 2019 }), father: { name: 'Yousef' }, mother: { name: 'Hana' } },
+    { person: person('p3', { name: 'Yusuf', birthYear: 1910 }), father: null, mother: null },
+  ];
+}
+
+describe('FR-002: three equal columns joined by a line', () => {
+  it('draws one column per visible person, each taking an equal share of the row', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [true, false, false] });
+
+    const found = columns(tree);
+    expect(found).toHaveLength(3);
+    found.forEach((column) => expect(flatStyle(column).flex).toBe(1));
+  });
+
+  it('joins the faces with a line', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [true, false, false] });
+    expect(byTestId(tree, 'people-rail-line')).toBeTruthy();
+  });
+
+  it('puts each switch between two faces, in the gap it belongs to', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [true, false, false] });
+
+    // One switch per gap between two drawn faces, and nothing beyond the last face.
+    expect(byTestId(tree, 'people-rail-switch-0')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-switch-1')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-switch-2')).toBeNull();
+
+    // It chooses which parent of the LEFT-hand person takes the right-hand place: the switch in
+    // the first gap offers p1's own parents, the one in the second gap offers p2's.
+    expect(byTestId(tree, 'people-rail-mother-0').props.accessibilityLabel).toMatch(/Lina/);
+    expect(byTestId(tree, 'people-rail-mother-1').props.accessibilityLabel).toMatch(/Hana/);
+  });
+
+  it('draws only the columns that exist when the line is shorter than three people', async () => {
+    const steps = threeWithYears().slice(0, 2);
+    const tree = await mount({ steps, path: [], canSwitch: true, chosen: [true, false] });
+
+    expect(columns(tree)).toHaveLength(2);
+    expect(byTestId(tree, 'people-rail-face-p1')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-face-p2')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-switch-0')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-switch-1')).toBeNull();
+  });
+
+  it('draws a column with nobody in it as an empty place, with no face and no crash', async () => {
+    const steps = threeWithYears();
+    steps[2] = { person: null, father: null, mother: null };
+    const tree = await mount({ steps, path: [], canSwitch: true, chosen: [true, false, false] });
+
+    expect(columns(tree)).toHaveLength(3);
+    expect(byTestId(tree, 'people-rail-empty-2')).toBeTruthy();
+    expect(avatars(tree)).toHaveLength(2);
+  });
+});
+
+describe('SC-008: no tap on a face ever removes another face from the row', () => {
+  it('keeps every face where it was when one is tapped, and calls back with its column', async () => {
+    const steps = threeWithYears();
+    const onTapFace = jest.fn();
+    const tree = await mount({ steps, path: [], canSwitch: true, chosen: [true, false, false], onTapFace });
+
+    await act(async () => { byTestId(tree, 'people-rail-face-p2').props.onPress(); });
+
+    expect(onTapFace).toHaveBeenCalledWith(1, steps[1].person, 1);
+    // The row did not restart from the tapped person: all three faces are still here, in order.
+    expect(byTestId(tree, 'people-rail-face-p1')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-face-p2')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-face-p3')).toBeTruthy();
+    expect(columns(tree)).toHaveLength(3);
+  });
+
+  it('reports the column and the depth separately once the window has moved', async () => {
+    const steps = fiveGenerationSteps();
+    const onTapFace = jest.fn();
+    const tree = await mount({ steps, path: [], canSwitch: true, chosen: [true, false, false], onTapFace });
+
+    await act(async () => { byTestId(tree, 'people-rail-older').props.onPress(); }); // p2, p3, p4
+    await act(async () => { byTestId(tree, 'people-rail-face-p3').props.onPress(); });
+
+    // Column 1 of the row, depth 2 of the line.
+    expect(onTapFace).toHaveBeenCalledWith(1, steps[2].person, 2);
+  });
+});
+
+describe('FR-003/FR-033: the chosen columns, a ring and a tick, the rest dimmed', () => {
+  it('marks exactly the one chosen column on Generations and dims the others', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [false, true, false] });
+
+    expect(tickedColumns(tree)).toEqual([1]);
+    expect(byTestId(tree, 'people-rail-face-p2').props.accessibilityState).toMatchObject({ selected: true });
+    expect(byTestId(tree, 'people-rail-face-p1').props.accessibilityState).toMatchObject({ selected: false });
+    expect(flatStyle(byTestId(tree, 'people-rail-ring-1')).borderColor).not.toBe('transparent');
+    expect(flatStyle(byTestId(tree, 'people-rail-ring-0')).opacity).toBeLessThan(1);
+  });
+
+  it('marks any subset on Same year -- this component enforces nothing about how many', async () => {
+    const steps = threeWithYears();
+
+    const two = await mount({ steps, path: [], canSwitch: true, chosen: [true, false, true] });
+    expect(tickedColumns(two)).toEqual([0, 2]);
+
+    const all = await mount({ steps, path: [], canSwitch: true, chosen: [true, true, true] });
+    expect(tickedColumns(all)).toEqual([0, 1, 2]);
+
+    const one = await mount({ steps, path: [], canSwitch: true, chosen: [false, false, true] });
+    expect(tickedColumns(one)).toEqual([2]);
+  });
+
+  it('falls back to the selected person when no chosen set is given (033\'s own caller)', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, selectedPersonId: 'p3' });
+    expect(tickedColumns(tree)).toEqual([2]);
+  });
+
+  it('dims nobody while nobody at all is chosen', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [false, false, false] });
+
+    expect(tickedColumns(tree)).toEqual([]);
+    columns(tree).forEach((_node, column) => {
+      expect(flatStyle(byTestId(tree, `people-rail-ring-${column}`)).opacity).toBe(1);
+    });
+  });
+});
+
+describe('FR-033/R12: the name and life years below the row, only when asked for', () => {
+  it('says nothing below the row unless it is asked for', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [true, true, true] });
+    expect(byTestId(tree, 'people-rail-caption')).toBeNull();
+  });
+
+  it('names the chosen person and their life years when it is', async () => {
+    const tree = await mount({
+      steps: threeWithYears(), path: [], canSwitch: true, chosen: [true, false, false], showLifeYears: true,
+    });
+    expect(textsIn(byTestId(tree, 'people-rail-caption')).join(' ')).toMatch(/You\s+1992 – present/);
+  });
+
+  it('shows "1940 – 2019" for a person with a death year (research R12)', async () => {
+    const tree = await mount({
+      steps: threeWithYears(), path: [], canSwitch: true, chosen: [false, true, false], showLifeYears: true,
+    });
+    expect(textsIn(byTestId(tree, 'people-rail-caption')).join(' ')).toMatch(/Sami\s+1940 – 2019/);
+  });
+});
+
+describe('FR-003: the at-least-one note is passed in, never decided here', () => {
+  it('says nothing when no note is given', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [false, false, true] });
+    expect(byTestId(tree, 'people-rail-note')).toBeNull();
+  });
+
+  it('shows exactly the note it is given', async () => {
+    const tree = await mount({
+      steps: threeWithYears(),
+      path: [],
+      canSwitch: true,
+      chosen: [false, false, true],
+      note: 'At least one person stays selected.',
+    });
+    expect(textsIn(byTestId(tree, 'people-rail-note')).join(' ')).toBe('At least one person stays selected.');
+  });
+});
+
+describe('a window that can be controlled', () => {
+  it('shows the window it is given, and never moves it by itself', async () => {
+    const steps = fiveGenerationSteps();
+    const onWindowChange = jest.fn();
+    const tree = await mount({ steps, path: [], canSwitch: true, window: 1, onWindowChange, chosen: [true, false, false] });
+
+    expect(byTestId(tree, 'people-rail-face-p2')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-face-p3')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-face-p4')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-face-p1')).toBeNull();
+
+    await act(async () => { byTestId(tree, 'people-rail-older').props.onPress(); });
+
+    // The holder is told; the row itself stays exactly where it was told to be.
+    expect(onWindowChange).toHaveBeenCalledWith(2);
+    expect(byTestId(tree, 'people-rail-face-p2')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-face-p5')).toBeNull();
+  });
+
+  it('clamps a window pointing past a line that got shorter, rather than showing nothing', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, window: 9 });
+
+    expect(columns(tree)).toHaveLength(3);
+    expect(byTestId(tree, 'people-rail-face-p1')).toBeTruthy();
+  });
+
+  it('keeps its own window, and still reports it, when none is given', async () => {
+    const steps = fiveGenerationSteps();
+    const onWindowChange = jest.fn();
+    const tree = await mount({ steps, path: [], canSwitch: true, onWindowChange, selectedPersonId: 'p1' });
+
+    await act(async () => { byTestId(tree, 'people-rail-older').props.onPress(); });
+
+    expect(onWindowChange).toHaveBeenCalledWith(1);
+    expect(byTestId(tree, 'people-rail-face-p4')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-face-p1')).toBeNull();
+  });
+});
+
+describe('the heading', () => {
+  it('says "Whose story" by default, and whatever it is given otherwise', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true });
+    expect(shows(tree, new RegExp(TIMELINE_WHOSE_STORY_HEADING_TEXT))).toBe(true);
+
+    const other = await mount({
+      steps: threeWithYears(), path: [], canSwitch: true, heading: 'Whose story · tap to choose',
+    });
+    expect(shows(other, /^Whose story · tap to choose$/)).toBe(true);
   });
 });

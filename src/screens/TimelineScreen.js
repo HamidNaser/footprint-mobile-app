@@ -813,6 +813,12 @@ export default function TimelineScreen({ navigation } = {}) {
           selectedPersonId={selectedPersonId}
           onSelectPerson={(p) => selectPerson(p?.isSelf ? null : (p?.personId ?? null))}
           onChoose={chain.choose}
+          // 036 T008 reworked the rail to draw each face's own name always and the chosen
+          // person's name *and life years* below the row only when asked for (FR-033, which is
+          // Generations' own rule -- Same year's states carry no such line). This is Generations,
+          // so it asks for it; everything else about this call site is unchanged, and the
+          // chosen-by-column set FR-033's "exactly one chosen" really wants arrives with T010.
+          showLifeYears
         />
         <Text style={styles.travelHeading}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
         <YearList
