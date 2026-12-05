@@ -432,6 +432,16 @@ export function timelineShowAllChosenText(count) {
 }
 
 /**
+ * Draft (036 T027): what tapping the face beside a listed memory does (FR-017: "Tapping the face
+ * beside a listed memory MUST show only that person"), said to a screen reader as the face's own
+ * hint rather than folded into its label -- the same shape
+ * {@link TIMELINE_FACE_OPENS_YEARS_HINT_TEXT} below keeps for the people rail's faces, so the two
+ * faces on one page announce their two different meanings the same way. The way back is
+ * {@link timelineShowAllChosenText}, which is drawn as words and needs no hint.
+ */
+export const TIMELINE_SHOW_ONLY_PERSON_HINT_TEXT = 'Shows only this person';
+
+/**
  * Draft: what tapping a face on the people rail does, said to a screen reader as the face's own
  * hint rather than folded into its label (`PeopleRail.js`'s `faceHint`). This is Generations'
  * meaning of a tap -- it opens that person's years (FR-033) -- and it is the rail's own default,

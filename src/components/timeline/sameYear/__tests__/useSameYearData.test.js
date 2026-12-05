@@ -283,16 +283,72 @@ describe('the open year: two reads per person', () => {
     expect(probe.ref.current.byColumn[0].moments).toHaveLength(1);
   });
 
-  it('reads only the shown people s year, per FR-007', async () => {
+  it('reads only the chosen people s year, per FR-007', async () => {
+    overviewsBy(THREE_PEOPLE);
+    yearsBy(ALL_SIX_YEARS);
+    const { ref } = mount(useSameYearData, {
+      openYear: 2019,
+      chosen: [true, true, false],
+    });
+    await flush();
+
+    expect(getLifelineYear).toHaveBeenCalledTimes(4);
+    expect(yearCalls('me', 2019, 'highlights')).toBe(1);
+    expect(yearCalls('p2', 2019, 'highlights')).toBe(1);
+    expect(yearCalls('p3', 2019, 'highlights')).toBe(0);
+    expect(yearCalls('p3', 2019, 'all')).toBe(0);
+    expect(ref.current.shown.map((entry) => entry.column)).toEqual([0, 1]);
+  });
+
+  /**
+   * 036 T027 (FR-017) -- <b>this replaces "reads only the *shown* people's year", which pinned
+   * the half T027 inverts.</b>
+   *
+   * <p>
+   * While one person is shown alone, `shown` is that one person and the list, the large photo and
+   * the map are limited to them -- but the photo rows draw a row per <i>chosen</i> person with the
+   * others dimmed, "each still carrying its own photos and its own count" (the approved
+   * `one-person` state). A dimmed row whose year was never read has nothing to draw and, through
+   * the card-tap route where no read of theirs was ever started, says "Loading…" for ever. So the
+   * read set is the chosen people, not the shown ones; `shown` itself is unchanged, and a person
+   * who is actually left out is still never read, which is what the FR-007 test above keeps.
+   * </p>
+   */
+  it('reads every chosen person s year while one of them is shown alone (FR-017)', async () => {
     overviewsBy(THREE_PEOPLE);
     yearsBy(ALL_SIX_YEARS);
     const { ref } = mount(useSameYearData, { openYear: 2019, only: 1 });
     await flush();
 
-    expect(getLifelineYear).toHaveBeenCalledTimes(2);
-    expect(yearCalls('p2', 2019, 'highlights')).toBe(1);
-    expect(yearCalls('me', 2019, 'highlights')).toBe(0);
+    // The one person shown alone is who the list and the large photo are limited to...
     expect(ref.current.shown.map((entry) => entry.column)).toEqual([1]);
+    // ...while the rows are drawn for all three, so all three were read.
+    expect(ref.current.chosenPeople.map((entry) => entry.column)).toEqual([0, 1, 2]);
+    expect(getLifelineYear).toHaveBeenCalledTimes(6);
+    expect(yearCalls('p2', 2019, 'highlights')).toBe(1);
+    expect(yearCalls('me', 2019, 'highlights')).toBe(1);
+    expect(yearCalls('p3', 2019, 'all')).toBe(1);
+    // ...and each of them has content to draw in their row, not an empty entry (FR-027).
+    for (const column of [0, 1, 2]) {
+      expect(ref.current.statusByColumn[column]).toBe(SameYearStatus.READY);
+      expect(ref.current.byColumn[column].moments).toBeDefined();
+    }
+  });
+
+  it('still never reads the year of a person who is left out, whoever is shown alone', async () => {
+    overviewsBy(THREE_PEOPLE);
+    yearsBy(ALL_SIX_YEARS);
+    const { ref } = mount(useSameYearData, {
+      openYear: 2019,
+      chosen: [true, false, true],
+      only: 0,
+    });
+    await flush();
+
+    expect(ref.current.chosenPeople.map((entry) => entry.column)).toEqual([0, 2]);
+    expect(getLifelineYear).toHaveBeenCalledTimes(4);
+    expect(yearCalls('p2', 2019, 'highlights')).toBe(0);
+    expect(yearCalls('p2', 2019, 'all')).toBe(0);
   });
 
   it('moves one person s one view without disturbing the others', async () => {

@@ -225,6 +225,44 @@ export function shownPeople(columns, chosen, only) {
   return shownColumns(columns, chosen, only).map((entry) => entry.person);
 }
 
+/**
+ * 036 T027 -- <b>the other reading of `only`</b>: every <i>chosen</i> person, each with their
+ * column, whoever is being shown alone.
+ *
+ * <p>
+ * `only` means two different things to two different parts of the year page, and
+ * `useSameYearPlace.js`'s own judgment call states both. The list, the large photo and the map
+ * <b>collapse</b> to the one person -- that is {@link shownColumns}, and it is FR-017's "list and
+ * photos limited to that person". The <b>photo rows do not</b>: FR-017 and User Story 6 Scenario 4
+ * say "the other <i>chosen</i> rows are dimmed", and a dimmed row is still a drawn row, so there
+ * has to be an answer that `only` does not collapse. This is that answer; `only` then names the
+ * single row that is <i>not</i> dimmed, and `null` means none is.
+ * </p>
+ *
+ * <p>
+ * It is `shownColumns(columns, chosen, null)` -- the same chosen-people rule, FR-003's floor and
+ * all -- with one fail-safe of its own: a person shown alone who is somehow <b>not</b> chosen is
+ * drawn anyway, in their own column. No tap that exists can produce that state (only a chosen
+ * person has a card or a face to tap, and leaving the person shown alone out of the chosen set
+ * clears `only`), and refusing it here means the rows can never come out with no undimmed row
+ * among them.
+ * </p>
+ *
+ * @param {Array<object|null>} columns
+ * @param {Array<boolean>} chosen
+ * @param {number|null} only
+ * @returns {Array<{column: number, person: object}>} in column order
+ */
+export function chosenColumns(columns, chosen, only) {
+  const picked = shownColumns(columns, chosen, null);
+
+  const onlyPerson = personAt(columns, only);
+  if (!onlyPerson || picked.some((entry) => entry.column === only)) return picked;
+
+  return [...picked, { column: only, person: onlyPerson }]
+    .sort((left, right) => left.column - right.column);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Choosing (FR-003): all chosen at first, the last chosen person stays chosen, none chosen means
 // all chosen again.

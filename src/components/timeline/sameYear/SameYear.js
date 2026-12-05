@@ -392,6 +392,10 @@ const SameYear = forwardRef(function SameYear({
     selection: place.selection,
     showAllFor: place.showAllFor,
     onShowAllForPerson: place.showAllForPerson,
+    // T027 (FR-017): "Tapping the face beside a listed memory MUST show only that person." The
+    // same `only` field a tapped card sets (FR-006), so `showEveryoneText` below is the way back
+    // from this route too -- one control for one state, never a second one.
+    onShowOnlyPerson: place.showOnlyPerson,
     onBackToHighlights: place.backToHighlights,
     onRowTap: place.applyRowTap,
     onRetryPerson: data.retryPerson,
@@ -709,6 +713,13 @@ const SameYear = forwardRef(function SameYear({
         // both are handed `useSameYearData`'s own already-scoped answer, never a set of people
         // either one worked out for itself.
         shown={data.shown}
+        // T027 (FR-017): the rows are the *chosen* people, which `only` does not collapse -- the
+        // one place on this page where `only` is read the second way (`chosenColumns`). `shown`
+        // above is still what the large photo is limited to. Both come from `useSameYearData`,
+        // which computes them from one set of columns, so the two can never name two different
+        // families.
+        chosen={data.chosenPeople}
+        only={place.only}
         byColumn={data.byColumn}
         overviewByColumn={data.overviewByColumn}
         statusByColumn={data.statusByColumn}
@@ -725,6 +736,10 @@ const SameYear = forwardRef(function SameYear({
         onStepPhoto={place.stepPhoto}
         onSelectPhoto={place.selectPhoto}
         onFocusColumn={place.focusColumn}
+        // T027 (FR-017): a tap landing in one of the dimmed rows makes *that* person the one
+        // shown alone -- the same `only` and the same transition the face in the list sets, so
+        // the undimmed row and the list beneath it can never name two different people.
+        onShowOnlyPerson={place.showOnlyPerson}
         onRetryPerson={data.retryPerson}
         // T022, FR-023's **See whole year**. It is drawn in the photo area's own footer, beside
         // the period it undoes ("June 2019"), because that is where the approved `month` state

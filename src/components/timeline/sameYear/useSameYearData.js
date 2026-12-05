@@ -113,11 +113,17 @@
  *   closed)", and this is the loop-free reading of them. It is deliberately strong: a 404 from
  *   one view of one year costs that person their list of years too, until a retry or a refresh.
  *   Fail closed is the side the rule errs on.</li>
- *   <li><b>Overviews are read for every column, year reads only for the shown people.</b> R2
- *   scopes the year reads to "each chosen person, open year only"; the overviews drive the cards,
- *   the calendar and the list of years, which FR-029 keeps in place for a person who is only
- *   temporarily left out, so leaving them out of a read would make choosing them again a reload.
- *   Three overviews is also what R1 counts on for the calendar's own counts.</li>
+ *   <li><b>Overviews are read for every column, year reads for the chosen people.</b> R2 scopes
+ *   the year reads to "each chosen person, open year only" -- <b>chosen</b>, which since 036 T027
+ *   is deliberately not the same set as "shown": while one person is shown alone (FR-006's card,
+ *   FR-017's face) `shownColumns` collapses to them, but the photo rows still draw a row per
+ *   chosen person with the others dimmed, each with their own photos and count. So the read set is
+ *   {@link chosenColumns}', not `shown`'s -- see {@link chosenPeople} below. A person who is
+ *   actually <i>left out</i> is still never read for the year, which is FR-007 at the read rather
+ *   than merely at the draw. The overviews drive the cards, the calendar and the list of years,
+ *   which FR-029 keeps in place for a person who is only temporarily left out, so leaving them out
+ *   of a read would make choosing them again a reload. Three overviews is also what R1 counts on
+ *   for the calendar's own counts.</li>
  *   <li><b>No `path` travels with a Same Year read.</b> Generations sends one (its "At my age"
  *   needs the server to know which line it walked); here every column is already a concrete
  *   `personId`, and `contracts/server-reads.md` lists these two reads without one. The chain's
@@ -141,7 +147,12 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { getLifeline, getLifelineYear } from '../../../api/LifelineApi';
 import { subscribeToTimelineChanges, unsubscribeFromTimelineChanges } from '../timelineChanges';
 import { useLifelineChain } from '../useTimelineData';
-import { SameYearStatus, combineStatus, shownColumns } from './sameYearModel';
+import {
+  SameYearStatus,
+  chosenColumns,
+  combineStatus,
+  shownColumns,
+} from './sameYearModel';
 
 /** The two views of one year a person's year page is made of (research R2). */
 export const SAME_YEAR_VIEWS = Object.freeze(['highlights', 'all']);
@@ -295,7 +306,26 @@ export function useSameYearData(options) {
   columnKeysRef.current = columnKeys;
 
   const shown = shownColumns(columns, chosen, only);
-  const shownSet = new Set(shown.map((entry) => entry.column));
+  /**
+   * 036 T027 (FR-017) -- <b>the year is read for every chosen person, not only for the one shown
+   * alone.</b>
+   *
+   * <p>
+   * `shownColumns` collapses to one person while `only` is set, and the list, the large photo and
+   * the map are limited to them. The <b>photo rows are not</b>: FR-017 asks for "the other rows
+   * dimmed", and the approved `one-person` state draws each dimmed row with its own photos and its
+   * own count -- which this hook has to have read for them. Reading only the shown person's year
+   * would leave those rows with an empty `byColumn` entry, and (worse, through the card-tap route
+   * of FR-006, where no read of theirs was ever started) saying "Loading…" for ever.
+   * </p>
+   * <p>
+   * FR-007 is untouched by this: a person <i>left out</i> is still never read -- the set is
+   * {@link chosenColumns}' own, which is the chosen people and nobody else. With nobody shown
+   * alone it is `shown` itself.
+   * </p>
+   */
+  const chosenPeople = only === null ? shown : chosenColumns(columns, chosen, only);
+  const readSet = new Set(chosenPeople.map((entry) => entry.column));
   const year = Number.isInteger(openYear) ? openYear : null;
 
   // -------------------------------------------------------------------------------------------
@@ -320,7 +350,7 @@ export function useSameYearData(options) {
       personKey,
       () => getLifeline(personKey === ME ? null : personKey),
     );
-    if (year === null || !shownSet.has(column)) return;
+    if (year === null || !readSet.has(column)) return;
     SAME_YEAR_VIEWS.forEach((view) => {
       want(
         yearKey(personKey, year, view),
@@ -574,7 +604,7 @@ export function useSameYearData(options) {
     const parts = [overviewRead.status];
     let highlights = null;
     let all = null;
-    if (year !== null && shownSet.has(column)) {
+    if (year !== null && readSet.has(column)) {
       highlights = yearReadFor(column, year, 'highlights');
       all = yearReadFor(column, year, 'all');
       parts.push(highlights.status, all.status);
@@ -636,8 +666,16 @@ export function useSameYearData(options) {
     /** The window actually used, after clamping, and the furthest back it can go. */
     windowStart: start,
     maxWindow,
-    /** `shownColumns`' own answer: who is on screen, each with their column (FR-007). */
+    /** `shownColumns`' own answer: who is on screen, each with their column (FR-007). While one
+     * person is shown alone this is that one person -- the list, the large photo and the map are
+     * limited to them (FR-017). */
     shown,
+    /** 036 T027 (FR-017): `chosenColumns`' own answer -- every <b>chosen</b> person, in the same
+     * shape as {@link shown} and collapsed by nothing. It is what `SameYearPhotos` draws its rows
+     * from, so that showing one person dims the others' rows instead of removing them, and it is
+     * the set whose year this hook reads. The same array as `shown` whenever nobody is shown
+     * alone. */
+    chosenPeople,
     /** The reader's own overview -- `GET /lifeline`. R3: if this failed, the line cannot be
      * determined and the screen says so with "Try again". */
     readerOverview,

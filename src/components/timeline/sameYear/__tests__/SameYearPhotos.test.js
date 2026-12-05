@@ -828,3 +828,157 @@ describe('nothing listening, and nothing to draw', () => {
       .toEqual(nadia.map((item) => sameYearMediaKey(item)));
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 036 T027 (FR-017, User Story 6 Scenario 4): one person shown alone.
+//
+// The whole of what is pinned here is the difference between the two readings of `only` that
+// `useSameYearPlace.js` states: the list, the photos and the map collapse to the one person, and
+// **the photo rows do not** -- "the other rows MUST be dimmed", and a dimmed row is a drawn row
+// that still carries that person's own photos. It is asserted as a property over every column in
+// turn, because the bug it replaces (rows collapsed to one) is invisible in an example that
+// happens to name the surviving column.
+// ---------------------------------------------------------------------------------------------
+
+/** The three people as `chosenColumns` hands them out -- every chosen person, in column order,
+ * whoever is being shown alone. */
+const everyoneChosen = () => [at(0, NADIA), at(1, SAMI), at(2, YUSUF)];
+
+/** What `shownColumns` collapses to while one person is shown alone: that person, alone. */
+const aloneShown = (only) => [everyoneChosen()[only]];
+
+const rowOpacity = (tree, column) => {
+  const row = byTestID(tree, `same-year-photos-row-${column}`);
+  const flat = StyleSheet.flatten(row?.props?.style) || {};
+  return flat.opacity === undefined ? 1 : flat.opacity;
+};
+
+const dimmedColumns = (tree) => [0, 1, 2].filter((column) => rowOpacity(tree, column) < 1);
+
+const onePersonProps = (only, overrides) => baseProps({
+  // Exactly what `SameYear.js` hands down: `shown` already has `only` applied, `chosen` has not.
+  shown: aloneShown(only),
+  chosen: everyoneChosen(),
+  only,
+  ...overrides,
+});
+
+describe('036 T027 (FR-017): the other chosen rows are dimmed, never removed', () => {
+  it('draws a row for every chosen person whoever is shown alone, dimming exactly the others', () => {
+    for (const only of [0, 1, 2]) {
+      const tree = render(onePersonProps(only));
+
+      for (const column of [0, 1, 2]) {
+        expect(byTestID(tree, `same-year-photos-row-${column}`)).toBeDefined();
+      }
+      expect(dimmedColumns(tree)).toEqual([0, 1, 2].filter((column) => column !== only));
+      expect(rowOpacity(tree, only)).toBe(1);
+    }
+  });
+
+  it('leaves a dimmed row its own photos, its own name and its own count', () => {
+    const props = onePersonProps(1);
+    const tree = render(props);
+
+    // Nadia's row is dimmed and still carries every one of her photos, in her own order.
+    expect(rowTiles(tree, 0)).toHaveLength(itemsOf(props, 0).length);
+    expect(rowTiles(tree, 0).length).toBeGreaterThan(0);
+    const words = texts(byTestID(tree, 'same-year-photos-row-0')).join(' | ');
+    expect(words).toContain('Nadia');
+    expect(words).toContain('2 memories');
+  });
+
+  it('says which row is the one shown alone, for a reader who cannot see the dimming', () => {
+    const tree = render(onePersonProps(2));
+
+    expect(pressable(tree, 'same-year-photos-face-2').props.accessibilityState)
+      .toEqual({ selected: true });
+    expect(pressable(tree, 'same-year-photos-face-0').props.accessibilityState)
+      .toEqual({ selected: false });
+    // ...and nothing is announced as selected while nobody is shown alone.
+    const everyone = render(baseProps({ chosen: everyoneChosen(), only: null }));
+    expect(pressable(everyone, 'same-year-photos-face-0').props.accessibilityState)
+      .toBeUndefined();
+  });
+
+  it('dims nobody while nobody is shown alone', () => {
+    const tree = render(baseProps({ chosen: everyoneChosen(), only: null }));
+
+    expect(dimmedColumns(tree)).toEqual([]);
+  });
+
+  it('draws the rows it is given when no chosen list is passed at all', () => {
+    // The prop is optional, so a caller that knows nothing of `only` (and every test above) still
+    // gets a row per shown person.
+    const tree = render(baseProps({ shown: [at(0, NADIA), at(1, SAMI)] }));
+
+    expect(byTestID(tree, 'same-year-photos-row-0')).toBeDefined();
+    expect(byTestID(tree, 'same-year-photos-row-1')).toBeDefined();
+    expect(byTestID(tree, 'same-year-photos-row-2')).toBeUndefined();
+  });
+
+  it('keeps the large photo the shown person\'s, not a dimmed person\'s held one', () => {
+    // FR-017's "the photos limited to that person": Nadia was the large one, and Sami is now the
+    // one shown alone, so the large photo is his -- dimmed rows are drawn, never made large.
+    const tree = render(onePersonProps(1, {
+      selection: { keys: {}, largeColumn: 0 },
+    }));
+
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Sami');
+  });
+
+  it('is the held large person again once everyone chosen is back', () => {
+    const tree = render(baseProps({
+      chosen: everyoneChosen(),
+      only: null,
+      selection: { keys: {}, largeColumn: 0 },
+    }));
+
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Nadia');
+  });
+});
+
+describe('036 T027: a dimmed row is still live -- tapping one moves who is shown alone', () => {
+  it('reports the tapped face as the person to show alone, and focuses them', () => {
+    const onShowOnlyPerson = jest.fn();
+    const onFocusColumn = jest.fn();
+    const tree = render(onePersonProps(1, { onShowOnlyPerson, onFocusColumn }));
+
+    press(tree, 'same-year-photos-face-2');
+
+    expect(onShowOnlyPerson).toHaveBeenCalledWith(2);
+    expect(onFocusColumn).toHaveBeenCalledWith(2, []);
+  });
+
+  it('reports a tapped tile of a dimmed row the same way', () => {
+    const onShowOnlyPerson = jest.fn();
+    const onSelectPhoto = jest.fn();
+    const props = onePersonProps(1, { onShowOnlyPerson, onSelectPhoto });
+    const tree = render(props);
+
+    act(() => {
+      rowTiles(tree, 0)[1].props.onPress();
+    });
+
+    expect(onShowOnlyPerson).toHaveBeenCalledWith(0);
+    expect(onSelectPhoto).toHaveBeenCalledWith(0, itemsOf(props, 0)[1].key);
+  });
+
+  it('moves nobody when the undimmed row is the one tapped', () => {
+    const onShowOnlyPerson = jest.fn();
+    const tree = render(onePersonProps(1, { onShowOnlyPerson }));
+
+    press(tree, 'same-year-photos-face-1');
+
+    expect(onShowOnlyPerson).not.toHaveBeenCalled();
+  });
+
+  it('moves nobody while nobody is shown alone', () => {
+    const onShowOnlyPerson = jest.fn();
+    const tree = render(baseProps({ chosen: everyoneChosen(), only: null, onShowOnlyPerson }));
+
+    press(tree, 'same-year-photos-face-2');
+
+    expect(onShowOnlyPerson).not.toHaveBeenCalled();
+  });
+});

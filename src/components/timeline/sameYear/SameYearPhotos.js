@@ -113,6 +113,16 @@
  *   <li><b>Nothing listening means nothing tappable</b>, as everywhere else in this feature -- but
  *   the controls that are drawn are drawn regardless, since a page wired by T019 always has them.
  *   A press with no handler is a no-op rather than a crash.</li>
+ *   <li><b>036 T027: the rows are drawn from `chosen`, the large photo from `shown`.</b> While one
+ *   person is shown alone (FR-006's card, FR-017's face beside a listed memory -- one `only`
+ *   field), the page around this file collapses to that person and so does the large photo here,
+ *   but the <b>rows do not</b>: FR-017 asks for "the other rows dimmed", and a dimmed row is a
+ *   drawn row. The two readings of `only` are `sameYearModel.js`'s {@link shownColumns} and
+ *   {@link chosenColumns}; this component is given both and must read the right one for each half
+ *   of what it draws, which is why `shown` and `chosen` are separate props rather than one list.
+ *   A dimmed row keeps everything but its brightness -- its photos, its name, its count and its
+ *   taps -- and tapping into one makes <i>that</i> person the one shown alone, so the undimmed row
+ *   and the list below can never name two different people.</li>
  *   <li><b>Photos | Map is not here yet.</b> FR-008 names it on this page, and tasks.md puts it
  *   explicitly on T029 ("add **Photos | Map** to `sy/SameYearPhotos.js`"), together with the map
  *   it switches to. The footer below leaves it the room the prototype gives it.</li>
@@ -399,7 +409,14 @@ function RowWords({ words, column, onRetry }) {
  *
  * @param {object} props
  * @param {Array<{column: number, person: object}>} [props.shown] who is on screen, in column
- *   order -- `sameYearModel.shownColumns`' own answer (FR-007).
+ *   order -- `sameYearModel.shownColumns`' own answer (FR-007). It is what the <b>large photo</b>
+ *   is limited to, which while one person is shown alone is that person (FR-017).
+ * @param {Array<{column: number, person: object}>} [props.chosen] 036 T027 (FR-017): every
+ *   <b>chosen</b> person, in column order -- `sameYearModel.chosenColumns`' own answer, which
+ *   `only` does not collapse. It is what the <b>rows</b> are drawn from; omit it and the rows are
+ *   drawn from `shown`, which is the same set whenever nobody is shown alone.
+ * @param {number|null} [props.only] 036 T027 (FR-017): the one column shown alone, or `null`. The
+ *   single row it names is the one that is <i>not</i> dimmed; every other row is.
  * @param {Array<object>|object} [props.byColumn] `useSameYearData().byColumn`.
  * @param {Object<number, object>} [props.overviewByColumn] `useSameYearData().overviewByColumn` --
  *   where the birth and death years and the year's own row come from.
@@ -416,6 +433,9 @@ function RowWords({ words, column, onRetry }) {
  *   tapped tile, and the photo the full-screen viewer was closed on.
  * @param {(column: number, items: Array<object>) => object} [props.onFocusColumn] T007's
  *   `focusColumn` -- a tapped face or name.
+ * @param {(column: number) => void} [props.onShowOnlyPerson] 036 T027 (FR-017): T007's
+ *   `showOnlyPerson`. Called only for a tap landing in a <b>dimmed</b> row while somebody is shown
+ *   alone -- see "A dimmed row is still live" in this file's judgment calls.
  * @param {(column: number) => void} [props.onRetryPerson] "Couldn't load · Try again" on a row.
  * @param {() => void} [props.onSeeWholeYear] 036 T022 (FR-023): **See whole year**, beside the
  *   picked month in the footer -- T007's `seeWholeYear`. Drawn only while a month is picked, and
@@ -425,6 +445,8 @@ function RowWords({ words, column, onRetry }) {
  */
 export default function SameYearPhotos({
   shown,
+  chosen,
+  only = null,
   byColumn,
   overviewByColumn,
   statusByColumn,
@@ -436,6 +458,7 @@ export default function SameYearPhotos({
   onStepPhoto,
   onSelectPhoto,
   onFocusColumn,
+  onShowOnlyPerson,
   onRetryPerson,
   onSeeWholeYear,
   style,
@@ -474,21 +497,68 @@ export default function SameYearPhotos({
     [shown],
   );
 
-  // FR-009's own order, for everybody at once, from T004 -- never recomputed here.
-  const media = useMemo(
-    () => mediaByColumn({ shown: shownList, byColumn, month: period, authorOf }),
-    [shownList, byColumn, period, authorOf],
+  /**
+   * 036 T027 (FR-017) -- <b>the people this draws a row for: every chosen person, not the people
+   * `shownColumns` has collapsed to.</b>
+   *
+   * <p>
+   * This is the one place in the whole feature where `only` is read the second way
+   * (`sameYearModel.js`'s {@link chosenColumns}, and `useSameYearPlace.js`'s own judgment call).
+   * FR-017 and User Story 6 Scenario 4 are explicit that showing one person <i>dims</i> the other
+   * chosen rows -- "the other rows MUST be dimmed" -- and a dimmed row is a drawn row, so rows
+   * drawn from {@link shownList} would leave nothing to dim. The approved `one-person` state shows
+   * exactly that: three rows, the one person's bright and the other two faded, each still carrying
+   * its own photos and its own count.
+   * </p>
+   * <p>
+   * Everything <i>else</i> on the page does collapse, and must: the large photo here, and the list
+   * and the map outside this file, are all given {@link shownList} -- FR-017's "list and photos
+   * limited to that person".
+   * </p>
+   * <p>
+   * The prop is optional, so a caller that knows nothing of `only` (and every test of this
+   * component written before T027) still gets a row per shown person -- which is the same set
+   * whenever nobody is shown alone.
+   * </p>
+   */
+  const rowList = useMemo(
+    () => {
+      const given = (Array.isArray(chosen) ? chosen : []).filter(
+        (entry) => entry && Number.isInteger(entry.column),
+      );
+      return given.length > 0 ? given : shownList;
+    },
+    [chosen, shownList],
   );
 
-  const rows = shownList.map((entry) => describeRow(entry, {
+  /** The one row that is <b>not</b> dimmed, or `null` for "none is" -- `only`, read only where it
+   * actually names a row this draws, so a stray value dims nobody rather than dimming everybody. */
+  const undimmed = Number.isInteger(only) && rowList.some((entry) => entry.column === only)
+    ? only
+    : null;
+
+  // FR-009's own order, for everybody at once, from T004 -- never recomputed here. Over the *rows*,
+  // so that a dimmed row keeps its own photos (FR-017) rather than being drawn empty.
+  const media = useMemo(
+    () => mediaByColumn({ shown: rowList, byColumn, month: period, authorOf }),
+    [rowList, byColumn, period, authorOf],
+  );
+
+  const rows = rowList.map((entry) => describeRow(entry, {
     byColumn, media, overviewByColumn, statusByColumn, year, month: period, gapPeriod, selection,
   }));
 
   // FR-010's "At first it MUST be the reader's ...", which is `firstLargeColumn`'s own answer.
-  // A held `largeColumn` wins for as long as that person is shown -- `mediaByColumn` gives an
-  // entry for exactly the shown columns, which is the same test `reconcileSelection` makes.
+  // A held `largeColumn` wins for as long as that person is **shown** -- which since T027 is a
+  // narrower test than "`media` has an entry for them": `media` now covers every row, dimmed ones
+  // included, and the large photo may never belong to a dimmed person (FR-017 limits the photos to
+  // the one shown alone). It is the same test `reconcileSelection` makes, which reads `shown`.
+  const shownSet = useMemo(
+    () => new Set(shownList.map((entry) => entry.column)),
+    [shownList],
+  );
   const held = selection?.largeColumn;
-  const largeColumn = Number.isInteger(held) && media[held] !== undefined
+  const largeColumn = Number.isInteger(held) && shownSet.has(held) && media[held] !== undefined
     ? held
     : firstLargeColumn(shownList, media);
   const largeRow = rows.find((row) => row.column === largeColumn) || null;
@@ -554,6 +624,44 @@ export default function SameYearPhotos({
     if (!largeRow || largeRow.items.length === 0) return;
     onStepPhoto?.(largeColumn, largeRow.items, step);
   };
+
+  /**
+   * 036 T027 -- <b>a dimmed row is still live</b>, and tapping into one moves who is shown alone.
+   *
+   * <p>
+   * The approved `one-person` state makes every row's own face and every tile a control whether or
+   * not that row is dimmed, and a tap in a dimmed row sets that person as the one shown alone
+   * (`phone.html`'s own `person`/`photo` actions: `if (S.only) S.only = k`). That is the only
+   * reading that stays consistent: FR-010 says a tapped face "MUST make the large photo theirs",
+   * and while somebody is shown alone the large photo is <i>theirs</i> -- so a tap that moved the
+   * large photo to a dimmed person without moving `only` would leave the page showing one person's
+   * list under another person's photo.
+   * </p>
+   * <p>
+   * It is the same `only` field and the same transition either route sets (FR-006's card,
+   * FR-017's face in the list), so the **Show all three** control the page already draws is the
+   * way back from this one too. With nobody shown alone there is nothing to move, and with no
+   * `onShowOnlyPerson` given nothing happens -- the tap is still reported as a focus, exactly as
+   * before T027.
+   * </p>
+   */
+  const moveOnlyTo = useCallback((column) => {
+    if (undimmed === null || column === undimmed) return;
+    onShowOnlyPerson?.(column);
+  }, [undimmed, onShowOnlyPerson]);
+
+  const focusRow = useCallback((column, items) => {
+    moveOnlyTo(column);
+    onFocusColumn?.(column, items);
+  }, [moveOnlyTo, onFocusColumn]);
+
+  /** A tapped tile, through the same move. `useCallback` because this is {@link RowTile}'s own
+   * `onPress` and that component is `React.memo`'d -- a fresh identity every render would re-render
+   * every tile of every row. */
+  const selectRowPhoto = useCallback((column, key) => {
+    moveOnlyTo(column);
+    onSelectPhoto?.(column, key);
+  }, [moveOnlyTo, onSelectPhoto]);
 
   const canStep = current.count > 1;
   const captionLine = current.item
@@ -640,16 +748,29 @@ export default function SameYearPhotos({
       {rows.map((row) => (
         <View
           key={`same-year-photos-row-${row.column}`}
-          style={styles.row}
+          // 036 T027 (FR-017): "the other rows MUST be dimmed" -- dimmed, and nothing else: the
+          // row keeps its place, its photos, its name and its count. The amount is the one this
+          // app already dims a face that is not chosen by (`PeopleRail.js`'s own `ringDimmed`),
+          // which is the approved prototype's own `.dim` as well.
+          style={[styles.row, undimmed !== null && row.column !== undimmed && styles.rowDimmed]}
           testID={`same-year-photos-row-${row.column}`}
         >
           {/* FR-010: "Tapping a face or name in a row MUST make the large photo theirs, or say
-              why they have none." One control, because the two are one tap. */}
+              why they have none." One control, because the two are one tap. T027 adds the second
+              half for a dimmed row: it also becomes the person shown alone (`focusRow`). */}
           <TouchableOpacity
             style={styles.rowWho}
-            onPress={() => onFocusColumn?.(row.column, row.items)}
+            onPress={() => focusRow(row.column, row.items)}
             accessibilityRole="button"
             accessibilityLabel={[row.name, row.subtitle, row.words].filter(Boolean).join(', ')}
+            // T027: the dimming is the only thing that says which person is being shown alone,
+            // and an opacity says nothing to a screen reader. Said exactly while somebody *is*
+            // shown alone, so an undimmed page announces no selection at all rather than three
+            // unselected rows. `selected` is the same word `PeopleRail.js` uses for its own
+            // chosen faces, which is the nearest thing this app already has.
+            accessibilityState={
+              undimmed === null ? undefined : { selected: row.column === undimmed }
+            }
             testID={`same-year-photos-face-${row.column}`}
           >
             <Avatar src={row.avatar} name={row.name} size={ROW_FACE_SIZE} />
@@ -680,7 +801,7 @@ export default function SameYearPhotos({
                   column={row.column}
                   index={index}
                   selected={item.key === row.selectedKey}
-                  onPress={onSelectPhoto}
+                  onPress={selectRowPhoto}
                 />
               )}
             />
@@ -836,6 +957,12 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 6,
+  },
+  // T027 (FR-017): the one row that is not the person shown alone. `PeopleRail.js` dims a face
+  // that is not chosen by exactly this much, and says the same thing about it -- "dimmed, not
+  // removed, and still tappable" -- which is what the approved `one-person` state draws too.
+  rowDimmed: {
+    opacity: 0.35,
   },
   rowWho: {
     flexDirection: 'row',

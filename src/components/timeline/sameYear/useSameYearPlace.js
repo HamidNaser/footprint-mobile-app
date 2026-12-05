@@ -120,7 +120,10 @@
  *   {@link showEveryoneChosen}, which clears `only` and nothing else -- `chosen` was never touched
  *   on the way in, so the set it returns to is exactly the set that was chosen before.</li>
  *   <li><b>⚠ `only` is not "draw one row": FR-017's dimmed rows are drawn from `chosen`, not from
- *   `shownColumns`.</b> The two readings of `only` are different, and T027 needs the second one.
+ *   `shownColumns`.</b> The two readings of `only` are different, and T027 built the second one as
+ *   `sameYearModel.js`'s {@link chosenColumns} -- handed out by `useSameYearData` as
+ *   `chosenPeople`, drawn by `SameYearPhotos`' rows, and read for, so a dimmed row has its own
+ *   photos to show.
  *   <ul>
  *     <li>The <b>list, the photos and the map</b> do collapse to the one person:
  *     `shownColumns(columns, chosen, only)` answers with exactly that one column while `only` is
@@ -130,7 +133,8 @@
  *     `shownColumns` having answered with one column leaves nothing to dim. So <b>draw a row per
  *     column of `chosen`</b> (the hook's own already-normalised `chosen`, not the raw state), and
  *     use `only` to say which single one of them is <i>not</i> dimmed. `only === null` is "none
- *     dimmed".</li>
+ *     dimmed". T027 built it this way, and a dimmed row is live: a tap in one makes that person
+ *     the one shown alone, through {@link showOnlyPerson} again.</li>
  *   </ul>
  *   Both values are handed out for exactly this reason: nothing further is held, but the renderer
  *   must read the right one of the two.</li>

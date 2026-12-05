@@ -206,8 +206,12 @@
  *   month heading</b>, and <b>`onMonthLayout`</b>, each group reporting its own top so the page has
  *   somewhere to scroll to. Both are described at {@link MonthHeading} and at the groups' own
  *   `onLayout`; neither picks a month or scrolls anything.</li>
- *   <li><b>Tapping the face beside a listed memory to show one person</b> is T027 (FR-017). The
- *   face is drawn here, with no handler on it, for that task to wire.</li>
+ *   <li><b>The dimming of the other people's photo rows</b> (FR-017) is not here and cannot be:
+ *   this list <i>does</i> narrow to the person shown alone -- it is handed `shownColumns`' own
+ *   answer, which collapses to that one column -- while the <b>photo rows above it</b> keep a row
+ *   per chosen person with the others dimmed. The two readings of `only` are stated at
+ *   `sameYearModel.js`'s {@link chosenColumns}; `SameYearPhotos.js` is where the dimming is drawn.
+ *   What belongs here is the tap that starts it, {@link Owner}'s own, wired by T027.</li>
  * </ul>
  *
  * <h3>Judgment calls</h3>
@@ -268,6 +272,7 @@ import TripRow from '../TripRow';
 import {
   TIMELINE_MONTH_SHOWN_ABOVE_TEXT,
   TIMELINE_SHOW_MONTH_ABOVE_TEXT,
+  TIMELINE_SHOW_ONLY_PERSON_HINT_TEXT,
 } from '../timelineWording';
 import {
   SameYearGapKind,
@@ -564,14 +569,53 @@ function MonthHeading({ group, picked, onTap }) {
   );
 }
 
-/** Whose a listed item is, with their face -- FR-013's "each with its owner's face and name", and
- * SC-001. Drawn with no handler of its own: tapping it to show one person alone is T027. */
-function Owner({ who, testID }) {
+/**
+ * Whose a listed item is, with their face -- FR-013's "each with its owner's face and name", and
+ * SC-001.
+ *
+ * <p>
+ * <b>036 T027 (FR-017) made it a control</b>: "Tapping the face beside a listed memory MUST show
+ * only that person." The tap reports the row's <i>own</i> column and decides nothing -- T007's
+ * `showOnlyPerson` is the transition, and it is the very same `only` field a tapped card on the
+ * list of years sets (FR-006), so both routes land on one state and share one way back.
+ * </p>
+ * <p>
+ * With nobody listening it stays the plain `View` T017 drew: "nothing listening means nothing
+ * tappable", the rule this whole file keeps, and a face that swallowed the touch and did nothing
+ * would be worse than one that is simply a face.
+ * </p>
+ */
+function Owner({ who, column, testID, onShowOnlyPerson }) {
+  const name = who?.name || '';
+  const face = (
+    <>
+      <Avatar src={who?.avatar} name={name} size={OWNER_FACE_SIZE} />
+      <Text style={styles.ownerName} numberOfLines={1}>{name}</Text>
+    </>
+  );
+
+  if (typeof onShowOnlyPerson !== 'function' || !Number.isInteger(column)) {
+    return (
+      <View style={styles.owner} testID={testID} accessible accessibilityLabel={name}>
+        {face}
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.owner} testID={testID} accessible accessibilityLabel={who?.name || ''}>
-      <Avatar src={who?.avatar} name={who?.name || ''} size={OWNER_FACE_SIZE} />
-      <Text style={styles.ownerName} numberOfLines={1}>{who?.name || ''}</Text>
-    </View>
+    <TouchableOpacity
+      style={styles.owner}
+      onPress={() => onShowOnlyPerson(column)}
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      // What the tap does, as the face's own hint -- never folded into the label, which is whose
+      // face this is (the same split `PeopleRail.js` keeps for its own faces).
+      accessibilityHint={TIMELINE_SHOW_ONLY_PERSON_HINT_TEXT}
+      hitSlop={HIT_SLOP}
+      testID={testID}
+    >
+      {face}
+    </TouchableOpacity>
   );
 }
 
@@ -596,6 +640,9 @@ function Owner({ who, testID }) {
  *   {@link tapRow}.
  * @param {(column: number, month?: number|'sometime') => void} [props.onShowAllForPerson] T007's
  *   `showAllForPerson` -- an "and N more" offer (no month) or a count line (its own group).
+ * @param {(column: number) => void} [props.onShowOnlyPerson] T027, FR-017: a tapped face beside a
+ *   listed memory -- T007's `showOnlyPerson`, which sets the one `only` field a tapped card sets
+ *   too (FR-006). Absent means no face is tappable at all (the face itself is still drawn, FR-013).
  * @param {() => void} [props.onBackToHighlights] T007's `backToHighlights`.
  * @param {(answer: object, row: object) => void} [props.onRowTap] T007's `applyRowTap`, given
  *   {@link tapRow}'s whole answer (FR-018). The second argument is the row that was tapped, for a
@@ -651,6 +698,7 @@ export default function SameYearList({
   showAllFor,
   authorOf,
   onShowAllForPerson,
+  onShowOnlyPerson,
   onBackToHighlights,
   onRowTap,
   onTapMonthHeading,
@@ -966,7 +1014,14 @@ export default function SameYearList({
                 style={styles.item}
                 testID={`same-year-list-item-${item.key}`}
               >
-                <Owner who={who} testID={`same-year-list-owner-${item.key}`} />
+                <Owner
+                  who={who}
+                  // T027 (FR-017): the row's own column, so a face in a list of three people's
+                  // rows can only ever show the person it is actually beside.
+                  column={item.column}
+                  onShowOnlyPerson={onShowOnlyPerson}
+                  testID={`same-year-list-owner-${item.key}`}
+                />
                 <View style={styles.itemBody}>{renderRow(item)}</View>
               </View>
             );

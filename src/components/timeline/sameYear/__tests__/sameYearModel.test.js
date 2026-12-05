@@ -25,6 +25,7 @@ import {
   SameYearGapKind,
   shownColumns,
   shownPeople,
+  chosenColumns,
   initialChosen,
   normalizeChosen,
   isLastChosenPerson,
@@ -129,6 +130,67 @@ describe('shownColumns / shownPeople', () => {
     expect(shownPeople([], [], null)).toEqual([]);
     expect(shownPeople(null, null, null)).toEqual([]);
     expect(shownPeople([null, null, null], [true, true, true], null)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 036 T027 (FR-017): the *other* reading of `only`. The list, the photos and the map collapse to
+// the one person ({@link shownColumns} above); the photo rows do not -- "the other rows MUST be
+// dimmed", and a dimmed row is still a drawn row.
+// ---------------------------------------------------------------------------------------------
+
+describe('chosenColumns (FR-017: the photo rows are drawn from chosen, never collapsed)', () => {
+  const ALL = [
+    { column: 0, person: NADIA },
+    { column: 1, person: SAMI },
+    { column: 2, person: HANA },
+  ];
+
+  it('answers the same chosen people whoever is shown alone -- a property, not an example', () => {
+    expect(chosenColumns(THREE, [true, true, true], null)).toEqual(ALL);
+    for (const only of [0, 1, 2]) {
+      expect(chosenColumns(THREE, [true, true, true], only)).toEqual(ALL);
+    }
+  });
+
+  it('is exactly `shownColumns` while nobody is shown alone', () => {
+    for (const chosen of [[true, true, true], [true, false, true], [false, false, true]]) {
+      expect(chosenColumns(THREE, chosen, null)).toEqual(shownColumns(THREE, chosen, null));
+    }
+  });
+
+  it('leaves out a column that is not chosen, shown alone or not (FR-007)', () => {
+    expect(chosenColumns(THREE, [true, false, true], 2)).toEqual([
+      { column: 0, person: NADIA },
+      { column: 2, person: HANA },
+    ]);
+  });
+
+  it('still draws the person shown alone if they are somehow not chosen, in their own column', () => {
+    // An impossible state through the taps that exist (only a chosen person has a card or a face
+    // to tap), refused here rather than left to produce rows with no undimmed one among them.
+    expect(chosenColumns(THREE, [true, false, false], 1)).toEqual([
+      { column: 0, person: NADIA },
+      { column: 1, person: SAMI },
+    ]);
+  });
+
+  it('ignores an `only` naming a column with nobody in it', () => {
+    const twoOfThree = [NADIA, SAMI, null];
+    expect(chosenColumns(twoOfThree, [true, true, true], 2)).toEqual([
+      { column: 0, person: NADIA },
+      { column: 1, person: SAMI },
+    ]);
+  });
+
+  it('falls back to everyone who is there when nothing is chosen (FR-003)', () => {
+    expect(chosenColumns(THREE, [false, false, false], 1)).toEqual(ALL);
+    expect(chosenColumns(THREE, null, 1)).toEqual(ALL);
+  });
+
+  it('says nobody when there is nobody', () => {
+    expect(chosenColumns([], [], null)).toEqual([]);
+    expect(chosenColumns(null, null, 0)).toEqual([]);
   });
 });
 

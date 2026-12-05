@@ -1018,16 +1018,14 @@ describe('036 T019 (FR-006, User Story 1 Scenario 5): a year opened from one car
     expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toContain(String(SHARED_YEAR));
     // ...showing him alone: his row is there, and his memory is the only memory listed.
     expect(has(pane, 'same-year-photos-row-1')).toBe(true);
-    // ⚠ Deliberately *not* asserted here: that the other two chosen people's photo rows are
-    // absent. They are, today -- `SameYearPhotos` is handed `data.shown`, which has `only`
-    // applied -- but that is interim, not the requirement. **FR-017 asks for the other chosen
-    // rows dimmed, not removed**, and `useSameYearPlace.js` records the resolution (the photo
-    // rows draw from `chosen`, with `only` naming the undimmed one). **T027 is the task that
-    // makes that change**, so pinning "the other rows are gone" here would pin the half T027
-    // inverts, and leave whoever builds it choosing between reverting a passing test and
-    // "fixing" it to keep two contradictory things true. What FR-006 actually requires of this
-    // route -- his row, and the list and reads limited to him -- is what is asserted, and none
-    // of it changes under T027.
+    // 036 T027 has since landed, and with it the half this test deliberately left unasserted:
+    // the other two chosen people's rows are **dimmed, not removed** (FR-017 -- one `only` field,
+    // so the card-tap route gets the dimming the face-tap route asks for). The property itself,
+    // over every column and both routes into `only`, is
+    // `sy/__tests__/SameYear.onePerson.test.js`'s; what is pinned here is only that the screen
+    // route still reaches it.
+    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-2')).toBe(true);
     const list = nodeFor(pane, 'same-year-list');
     expect(shows(list, /Karim in June/)).toBe(true);
     expect(shows(list, /Maria in March/)).toBe(false);

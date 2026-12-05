@@ -92,6 +92,7 @@ import {
   TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
   TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT,
   TIMELINE_SHOW_MONTH_ABOVE_TEXT,
+  TIMELINE_SHOW_ONLY_PERSON_HINT_TEXT,
   TIMELINE_UNDO_TEXT,
 } from '../../timelineWording';
 
@@ -1936,5 +1937,63 @@ describe("036 T025: `onAfterWrite`, so a write that lands is not left stale (T01
 
     expect(setTimelineMark).toHaveBeenCalledWith('n1', 'starred');
     expect(onAfterWrite).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 036 T027 (FR-017, User Story 6 Scenario 4): "Tapping the face beside a listed memory MUST show
+// only that person."
+//
+// T017 drew the face with no handler on it and left the wiring here by name. What this pins is
+// the half that belongs to this component: every listed item's own face is a control, it reports
+// **its own column** (three people's rows are in one list, so a face reporting the wrong one
+// would show the wrong person alone), and with nobody listening it is not a control at all -- the
+// same "nothing listening means nothing tappable" rule the rest of this file keeps.
+// ---------------------------------------------------------------------------------------------
+
+describe('036 T027 (FR-017): the face beside a listed memory shows only that person', () => {
+  const ownerIn = (tree, item) => pressable(tree, `same-year-list-owner-${item.key}`);
+
+  it('reports the tapped item\'s own column, for every listed item of every person', () => {
+    const onShowOnlyPerson = jest.fn();
+    const props = baseProps({ onShowOnlyPerson });
+    const tree = render(props);
+
+    const items = itemsOf(props).filter((item) => item.type === 'highlight');
+    expect(items.length).toBeGreaterThan(2);
+    // All three people have at least one listed item, so this is a real per-row check rather than
+    // one person's rows asserted three times.
+    expect(new Set(items.map((item) => item.column)).size).toBe(3);
+
+    for (const item of items) {
+      onShowOnlyPerson.mockClear();
+      press(tree, `same-year-list-owner-${item.key}`);
+      expect(onShowOnlyPerson).toHaveBeenCalledWith(item.column);
+    }
+  });
+
+  it('says whose face it is, as a button', () => {
+    const props = baseProps({ onShowOnlyPerson: jest.fn() });
+    const tree = render(props);
+    const item = itemsOf(props).find((entry) => entry.type === 'highlight' && entry.column === 1);
+
+    const face = ownerIn(tree, item);
+    expect(face.props.accessibilityRole).toBe('button');
+    expect(face.props.accessibilityLabel).toContain('Sami');
+    expect(face.props.accessibilityHint).toBe(TIMELINE_SHOW_ONLY_PERSON_HINT_TEXT);
+  });
+
+  it('is not a control at all with nobody listening', () => {
+    const props = baseProps();
+    const tree = render(props);
+    const item = itemsOf(props).find(
+      (entry) => entry.type === 'highlight' && entry.column === 0,
+    );
+
+    expect(ownerIn(tree, item)).toBeUndefined();
+    // ...but the face and the name are still drawn beside the row (FR-013, SC-001).
+    const owner = byTestID(tree, `same-year-list-owner-${item.key}`);
+    expect(owner).toBeDefined();
+    expect(texts(owner).join(' ')).toContain('Nadia');
   });
 });
