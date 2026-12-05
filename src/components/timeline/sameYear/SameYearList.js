@@ -869,9 +869,9 @@ export default function SameYearList({
     const personId = item.person?.personId ?? null;
 
     // 036 T030 (FR-013, SC-001): whose row this is, drawn first on the row's own meta line --
-    // "You · 8 Jan · Amman". Taken from `people`' own entry, the same `describeGap` answer the
-    // face in the gutter is drawn from, so the face and the name beside it can never name two
-    // different people. Generations passes none and its rows are unchanged (FR-031).
+    // "You · 8 Jan · Amman". Taken from this column's own `describePerson` entry -- the very one
+    // the face in the gutter is drawn from -- so the face and the name beside it can never name
+    // two different people. Generations passes none and its rows are unchanged (FR-031).
     const ownerName = whoAt(item.column)?.label || '';
 
     if (highlight?.kind === 'moment') {
@@ -927,9 +927,10 @@ export default function SameYearList({
   };
 
   /**
-   * T026 (FR-020, `029` FR-027): dismissed picks that no row drawn above shows any more -- a
+   * T026 (FR-020, `029` FR-027): what every drawn row accounts for -- the pick it shows, and, for
+   * a memory, the entry it is. {@link missingDismissed} below is what the two are read for: a
    * dismissed trip (which always leaves the highlights) and a memory whose only reason was the
-   * dismissed gathering. Their Undo would vanish with their rows, so it is kept here, appended
+   * dismissed gathering have an Undo that would vanish with their rows, so it is kept, appended
    * after the rows and before the "and N more" offers, exactly as `HighlightList.js` appends its
    * own. See this file's T026 section for the one way this rule is stricter than that list's.
    */
