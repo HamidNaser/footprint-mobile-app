@@ -107,7 +107,11 @@
  * <ul>
  *   <li><b>A failed card's tap is a retry</b>, not an open: its only words are "Couldn't load ·
  *   Try again", and opening a year for a person whose reads failed would contradict them. It calls
- *   `onRetryPerson(column)`, shaped for T006's `retryPerson`, which takes a column index.</li>
+ *   `onRetryPerson(column)`, shaped for T006's `retryPerson`, which takes a column index. <b>Only
+ *   where that callback was actually given</b>: with no retry to run, the card is drawn bare like a
+ *   loading one, because a `Touchable` whose `onPress` does nothing still <i>swallows</i> the
+ *   touch -- which would leave a card saying "Try again" that neither retries nor opens nor falls
+ *   through to the year. Nothing at all is the one answer worse than the wrong one.</li>
  *   <li><b>A loading card has no tap of its own</b> -- nothing is known about that person yet --
  *   so a tap on it falls through to the row and opens the year for the chosen people, which is
  *   FR-006's other half rather than nothing at all.</li>
@@ -295,6 +299,27 @@ const SameYearRow = React.memo(function SameYearRow({
             />
           ) : null;
 
+          // What a tap on this card does -- or `null`, in which case the card is drawn *bare*
+          // and the tap falls through to the row's own `onOpenYear`. A `Touchable` whose
+          // `onPress` does nothing is not the same as no `Touchable`: it swallows the touch, so
+          // the row never sees it either, and the card becomes inert.
+          //   - a loading card: nothing is known about that person yet, so there is nothing of
+          //     theirs to open -- falling through to the year for the chosen people is FR-006's
+          //     other half rather than nothing at all;
+          //   - a failed card with no `onRetryPerson` given: there is no retry to run, and a
+          //     wrapper that swallows the tap would leave a card reading "Couldn't load · Try
+          //     again" that does literally nothing. Falling through to the year is the better
+          //     of the two.
+          const onTap = (() => {
+            if (card.kind === SameYearGapKind.LOADING) return null;
+            if (card.kind === SameYearGapKind.FAILED) {
+              return typeof onRetryPerson === 'function'
+                ? () => onRetryPerson(card.column)
+                : null;
+            }
+            return () => onOpenCard?.(year, card.column);
+          })();
+
           return (
             <View
               // The slot, always drawn and always the one size, is what keeps the other cards
@@ -303,16 +328,11 @@ const SameYearRow = React.memo(function SameYearRow({
               style={styles.slot}
               testID={`same-year-${year}-slot-${card.column}`}
             >
-              {/* A loading card has no tap of its own: nothing is known about that person yet,
-                  so a tap falls through to the row and opens the year for the chosen people. */}
-              {drawn && card.kind === SameYearGapKind.LOADING && drawn}
-              {drawn && card.kind !== SameYearGapKind.LOADING && (
+              {drawn && !onTap && drawn}
+              {drawn && !!onTap && (
                 <TouchableOpacity
                   activeOpacity={0.8}
-                  onPress={() => {
-                    if (card.kind === SameYearGapKind.FAILED) onRetryPerson?.(card.column);
-                    else onOpenCard?.(year, card.column);
-                  }}
+                  onPress={onTap}
                   accessibilityRole="button"
                   accessibilityLabel={cardLabel(card, year)}
                   testID={`same-year-${year}-tap-${card.column}`}

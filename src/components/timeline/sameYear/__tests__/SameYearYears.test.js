@@ -480,6 +480,38 @@ describe('SameYearYears -- taps (FR-006)', () => {
     expect(onOpenCard).not.toHaveBeenCalled();
   });
 
+  it("a failed card with no onRetryPerson given falls through to the row rather than going inert", async () => {
+    // The trap this pins: wrapping the card in a `Touchable` whose `onPress` calls an absent
+    // callback does not "do nothing harmlessly" -- the wrapper *swallows* the touch, so the row's
+    // own `onOpenYear` never runs either and the card is completely inert. With no retry to run
+    // the card must therefore be drawn bare, exactly as a loading one is.
+    const onOpenYear = jest.fn();
+    const onOpenCard = jest.fn();
+    const tree = await mount({
+      overviewByColumn: { ...threeReady(), 1: failedRead() },
+      onOpenYear,
+      onOpenCard,
+      // onRetryPerson deliberately not given.
+    });
+
+    // The card itself is still drawn, and still says so.
+    expect(card(tree, 2019, 1)).toBeDefined();
+    expect(texts(card(tree, 2019, 1))).toContain(TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT);
+    // ...but nothing wraps it, so there is nothing to swallow the tap.
+    expect(pressable(tree, 'same-year-2019-tap-1')).toBeUndefined();
+
+    // The tap therefore reaches the row, which opens the year for the chosen people.
+    await act(async () => {
+      pressable(tree, 'same-year-row-2019').props.onPress();
+    });
+    expect(onOpenYear).toHaveBeenCalledWith(2019);
+    expect(onOpenCard).not.toHaveBeenCalled();
+
+    // The other two people's cards are untouched and still tappable in their own right.
+    expect(pressable(tree, 'same-year-2019-tap-0')).toBeDefined();
+    expect(pressable(tree, 'same-year-2019-tap-2')).toBeDefined();
+  });
+
   it('a card still loading offers no tap of its own, so the row still opens the year', async () => {
     const onOpenCard = jest.fn();
     const tree = await mount({
