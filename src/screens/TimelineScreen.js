@@ -433,6 +433,67 @@
  * wrong person's years is worse than showing the same person's again.
  * </p>
  *
+ * <h3>036 T012: the **Generations · Same year** switch, and Same year mounted once then hidden</h3>
+ * <p>
+ * FR-001: "The Timeline tab MUST carry a switch **Generations · Same year** at the top of its list
+ * of years. Same age MUST NOT be offered. The tab MUST still open on Generations with the reader's
+ * own years." `tabMode` below is `data-model.md`'s own `mode` row (`generations` at start),
+ * <b>renamed only because 033's `mode` (`highlights`/`all`) already has the name in this file</b>.
+ * The switch is drawn once, above both sides, and only while the side on screen is showing a list
+ * of years -- Generations' own year page carries `YearHeader` instead, as it always has.
+ * </p>
+ * <p>
+ * <b>Same year is mounted on first use and from then on only hidden.</b> This is research R11's
+ * own decision ("`SameYear` is mounted on first use and then only hidden, so each side keeps its
+ * state and scroll (FR-029). Nothing is written to disk"), and it is what every piece of state
+ * `useSameYearPlace` holds depends on -- that hook deliberately contains no persistence and no
+ * restore code, so an unmount loses the reader's place outright. Two things implement it, and
+ * both are needed:
+ * </p>
+ * <ul>
+ *   <li><b>`sameYearUsed` only ever goes from `false` to `true`.</b> Nothing sets it back, so the
+ *   `{sameYearUsed && ...}` below is a one-way gate rather than a condition that tracks the mode
+ *   -- `{tabMode === 'sameYear' && <SameYear/>}` would unmount the subtree on every switch back
+ *   to Generations, which is the failure this is written to avoid.</li>
+ *   <li><b>Switching sides changes a style, not the tree.</b> Each side sits in its own pane, both
+ *   panes stay rendered, and the one not showing gets `display: 'none'` -- plus
+ *   `pointerEvents="none"` and `accessibilityElementsHidden`, so "hidden" means hidden to touch
+ *   and to a screen reader as well, not merely invisible. React keeps both subtrees and their
+ *   state; the native views keep their scroll offsets.</li>
+ * </ul>
+ * <p>
+ * Generations' own side is unchanged by this, including its early `view === 'years'` split --
+ * that split is now a choice of which body goes <i>inside</i> its pane rather than a choice of
+ * which screen to return, so a Same year that is mounted is not torn down by Generations opening
+ * a year either.
+ * </p>
+ * <p>
+ * <b>Each side keeps its own everything.</b> Generations' chosen depth, window, open year and
+ * scroll are this file's own state; Same year's chosen people, window, open year and scroll are
+ * `SameYear.js`'s. Neither switch touches the other's, because the switch touches nothing but
+ * `tabMode`.
+ * </p>
+ * <p>
+ * <b>Refresh when the tab regains focus</b> (research R8). `navigation.addListener('focus', ...)`
+ * is this repo's existing way of noticing it (`EventDetailScreen.js`), used here rather than
+ * `useFocusEffect` because that hook throws outside a navigation container and this screen is
+ * mounted bare by every one of its own tests. What a focus does depends on which side is showing:
+ * </p>
+ * <ul>
+ *   <li><b>Same year</b>: `useSameYearData().refresh()`, reached through `sameYearRef`. It is
+ *   quiet by construction -- a key with a ready answer keeps serving it while the re-read is in
+ *   flight -- which is exactly what R8 asks for ("quietly re-read the line's overviews and the
+ *   open year, keeping the place").</li>
+ *   <li><b>Generations</b>: the open year's own reads, through `dropAndRefetchYear`, which has
+ *   been equally quiet since the C2/I1 fix above. <b>Judgment call: its list of years is
+ *   deliberately not re-read.</b> The only reload `useTimelineOverview` offers sets its status
+ *   back to `loading` first, which unmounts `YearList` and loses the reader's scroll position --
+ *   and FR-029 requires that position survive a tab switch. A quiet overview re-read does not
+ *   exist yet; adding one is worth its own task, and until it does, leaving the list alone is the
+ *   half of the trade that does not break a requirement. 033 did not re-read on focus at all, so
+ *   nothing regresses.</li>
+ * </ul>
+ *
  * <h3>033 T026: `Gateway` (FR-017, FR-022) -- completes User Story 5</h3>
  * <p>
  * `Gateway` is rendered below `HighlightList`, inside the same highlights `ScrollView`, handed
@@ -471,6 +532,7 @@ import YearMedia from '../components/timeline/YearMedia';
 import HighlightList from '../components/timeline/HighlightList';
 import ShowAllList from '../components/timeline/ShowAllList';
 import JumpToYear from '../components/timeline/JumpToYear';
+import SameYear from '../components/timeline/sameYear/SameYear';
 import { momentsFromHighlights } from '../components/timeline/timelineModel';
 import {
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
@@ -478,6 +540,8 @@ import {
   TIMELINE_YEAR_LOAD_ERROR_TEXT,
   TIMELINE_RETRY_BUTTON_TEXT,
   TIMELINE_REFRESHING_TEXT,
+  TIMELINE_GENERATIONS_TAB_TEXT,
+  TIMELINE_SAME_YEAR_TAB_TEXT,
   timelineAllOfYearText,
 } from '../components/timeline/timelineWording';
 
@@ -531,6 +595,47 @@ function depthOnLine(steps, wanted) {
   return 0;
 }
 
+/**
+ * 036 T012: `data-model.md`'s `mode` row -- the two sides of the Timeline tab. FR-001 names
+ * exactly these two and says "Same age MUST NOT be offered", so there is deliberately no third
+ * member here for one to be added to by accident.
+ */
+export const TIMELINE_MODES = Object.freeze({ GENERATIONS: 'generations', SAME_YEAR: 'sameYear' });
+
+/** The order they are offered in, which is the order FR-001 names them: "Generations · Same year". */
+const MODE_OPTIONS = Object.freeze([
+  { mode: TIMELINE_MODES.GENERATIONS, text: TIMELINE_GENERATIONS_TAB_TEXT, testID: 'timeline-mode-generations' },
+  { mode: TIMELINE_MODES.SAME_YEAR, text: TIMELINE_SAME_YEAR_TAB_TEXT, testID: 'timeline-mode-same-year' },
+]);
+
+/**
+ * 036 T012 (FR-001): the **Generations · Same year** switch at the top of the tab. Presentational
+ * -- it reports which side was asked for and decides nothing, in particular nothing about
+ * mounting (see this file's own header, "036 T012").
+ */
+function ModeSwitch({ mode, onChange }) {
+  return (
+    <View style={styles.modeSwitch} testID="timeline-mode-switch">
+      {MODE_OPTIONS.map((option) => {
+        const selected = mode === option.mode;
+        return (
+          <TouchableOpacity
+            key={option.mode}
+            testID={option.testID}
+            style={[styles.modeOption, selected && styles.modeOptionSelected]}
+            onPress={() => onChange?.(option.mode)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}
+            accessibilityLabel={option.text}
+          >
+            <Text style={[styles.modeText, selected && styles.modeTextSelected]}>{option.text}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
 /** The year page's own "couldn't load this year" + "Try again" (FR-021/FR-026 on the web;
  * prototype state `year-error`) -- shared between the highlights read and the `all` read, since
  * it is one fact ("this read failed") rendered the same way wherever it happens. */
@@ -566,6 +671,18 @@ export default function TimelineScreen({ navigation } = {}) {
   // the fallback `useLifelineChain` already knows how to use -- never a relative's, which restarts
   // at them (see this file's own header, "036 T010").
   const [readerLineage, setReaderLineage] = useState([]);
+
+  // 036 T012: `data-model.md`'s `mode` row -- `generations` (at start) or `sameYear` (FR-001).
+  // Named `tabMode` only because 033's `mode` (highlights/all) below already holds the name.
+  const [tabMode, setTabMode] = useState(TIMELINE_MODES.GENERATIONS);
+  // Whether Same year has ever been asked for. One-way: nothing sets it back to false, which is
+  // what makes the `{sameYearUsed && ...}` below a mount-once gate rather than a condition that
+  // would unmount the subtree -- and losing everything `useSameYearPlace` holds with it (FR-029;
+  // see this file's own header, "036 T012").
+  const [sameYearUsed, setSameYearUsed] = useState(false);
+  // Same year's own `refresh` (research R8), handed up by `SameYear.js`. `null` until it is
+  // mounted, which is the right answer for a focus with nothing cached to re-read.
+  const sameYearRef = useRef(null);
 
   // view: 'years' | 'year' (FR-001: starts on 'years').
   const [view, setView] = useState('years');
@@ -994,6 +1111,44 @@ export default function TimelineScreen({ navigation } = {}) {
     announceTimelineChange();
   }, []);
 
+  // 036 T012 (FR-001): the switch. It sets `tabMode` and -- the first time Same year is asked for,
+  // and only then -- marks it used, which is what mounts it. Nothing else happens: each side's own
+  // place is its own state, and touching any of it here is exactly what FR-029 forbids.
+  const chooseMode = useCallback((next) => {
+    if (next === TIMELINE_MODES.SAME_YEAR) setSameYearUsed(true);
+    setTabMode(next);
+  }, []);
+
+  // 036 T012 (research R8): the tab regaining focus re-reads the side that is showing. Held in a
+  // ref so the listener below can be subscribed once per `navigation` rather than re-subscribed on
+  // every render -- `highlightsYear`/`allYear` are fresh objects each time, so a plain dependency
+  // list would tear the listener down and rebuild it continuously.
+  const refreshOnFocus = useCallback(() => {
+    if (tabMode === TIMELINE_MODES.SAME_YEAR) {
+      sameYearRef.current?.refresh?.();
+      return;
+    }
+    // Generations. Only the open year, quietly (`dropAndRefetchYear` keeps the ready answer on
+    // screen); its list of years is deliberately left alone -- see this file's own header,
+    // "036 T012", for why a reload there would break FR-029.
+    if (view !== 'year' || !Number.isInteger(year)) return;
+    highlightsYear.dropAndRefetchYear(year);
+    if (mode === 'all') allYear.dropAndRefetchYear(year);
+  }, [tabMode, view, year, mode, highlightsYear, allYear]);
+
+  const refreshOnFocusRef = useRef(refreshOnFocus);
+  refreshOnFocusRef.current = refreshOnFocus;
+
+  useEffect(() => {
+    // `EventDetailScreen.js`'s own pattern. Optional throughout: this screen is mounted bare by
+    // its own tests, with no navigation object or a stub one, and a focus that never fires is
+    // simply a screen that is never re-read.
+    const unsubscribe = navigation?.addListener?.('focus', () => refreshOnFocusRef.current?.());
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [navigation]);
+
   // FR-019's "that memory's photos" -- looked up in whichever list is actually on screen
   // (highlights' own moments, or Show all's), never a second read invented for the panel.
   const openMoments = useMemo(() => {
@@ -1030,10 +1185,26 @@ export default function TimelineScreen({ navigation } = {}) {
     });
   }
 
-  if (view === 'years') {
-    return (
-      <SafeAreaView style={styles.root} edges={['top']}>
-        <Text style={styles.brand}>Timeline</Text>
+  // The open year's own content. Read here rather than inside the `view === 'year'` body below,
+  // because 036 T012 turned that body from its own `return` into an expression (and a `const`
+  // cannot be declared inside one). Every one is `undefined` while no year is open, which is what
+  // the `status === READY` gate below already means it never reaches a child as.
+  const highlights = highlightsYear.yearData?.highlights;
+  const moreCount = highlightsYear.yearData?.moreCount;
+  const caption = highlightsYear.yearData?.caption;
+
+  // 036 T012: both sides are drawn into panes of one screen, and switching between them changes a
+  // style rather than the tree (see this file's own header). `generationsBody` is 033's own two
+  // views, unchanged -- what used to be two `return`s is now a choice of what goes in the pane.
+  const showingSameYear = tabMode === TIMELINE_MODES.SAME_YEAR;
+  // The brand and the switch belong to a list of years (FR-001), so Generations' year page keeps
+  // its own `YearHeader` and nothing above it, exactly as 033 drew it. Same year has no year page
+  // yet (T019 builds it), so it is always on its list; when T019 lands, this will need Same year's
+  // own view ( `useSameYearPlace().view`) reported up here the same way.
+  const showingModeSwitch = showingSameYear || view === 'years';
+
+  const generationsBody = view === 'years' ? (
+      <>
         <PeopleRail
           steps={steps}
           path={chain.path}
@@ -1071,153 +1242,185 @@ export default function TimelineScreen({ navigation } = {}) {
           onScroll={handleYearsScroll}
           onContentSizeChange={handleYearsContentSizeChange}
         />
-      </SafeAreaView>
-    );
-  }
-
-  // view === 'year'
-  const highlights = highlightsYear.yearData?.highlights;
-  const moreCount = highlightsYear.yearData?.moreCount;
-  const caption = highlightsYear.yearData?.caption;
-
-  return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      <View style={styles.headerWrap}>
-        <YearHeader
-          person={person}
-          year={year}
-          listedYears={listedYears}
-          onBack={backToYears}
-          onPrevYear={openYear}
-          onNextYear={openYear}
-          onTapYear={openJump}
-        />
-      </View>
-
-      <JumpToYear
-        visible={jumpOpen}
-        years={listedYearRows}
-        currentYear={year}
-        onSelectYear={jumpToYear}
-        onDismiss={closeJump}
-      />
-
-      {highlightsYear.status === TimelineLoadStatus.LOADING && (
-        <View style={styles.centered} testID="year-loading">
-          <ActivityIndicator color={PRIMARY} size="large" />
-        </View>
-      )}
-
-      {highlightsYear.status === TimelineLoadStatus.FAILED && (
-        <YearLoadError onRetry={() => highlightsYear.dropAndRefetchYear(year)} />
-      )}
-
-      {highlightsYear.status === TimelineLoadStatus.READY && (
-        <View style={styles.flexFill}>
-          {/* Fix (C2/I1): a write-triggered refresh keeps this whole subtree mounted (see this
-              file's own header, "Fix (final whole-branch review, C2/I1)") -- this is the one
-              visible sign of it, shown beside the existing content rather than in place of it.
-              `allYear.isRefreshing` is included because the same `mode === 'all'` write (star/
-              Hide in Show all) refreshes both views at once (`refreshAfterWrite`), and this line
-              sits above both bodies. */}
-          {(highlightsYear.isRefreshing || allYear.isRefreshing) && (
-            <Text style={styles.refreshingText} testID="year-refreshing-indicator">
-              {TIMELINE_REFRESHING_TEXT}
-            </Text>
-          )}
-
-          {/* FR-019: the caption is hidden while a memory is open, same as the shrunk photo
-              area below -- both fall back to their normal form the moment `openEntryId`
-              clears, with no "restore" code of their own (see this file's own header). */}
-          {mode === 'highlights' && !openEntryId && (
-            <YearCaption
-              caption={caption}
-              year={year}
-              isOwnTimeline={person ? Boolean(person.isSelf) : true}
-              onAfterWrite={refreshAfterWrite}
-            />
-          )}
-
-          <YearMedia
-            highlights={highlights}
-            focus={
-              openEntryId
-                ? { moments: openMoments, small: true }
-                : (focus ? { moments: focus.moments, label: timelineAllOfYearText(year), onClear: clearFocus } : null)
-            }
+      </>
+  ) : (
+      // view === 'year'
+      <>
+        <View style={styles.headerWrap}>
+          <YearHeader
+            person={person}
+            year={year}
+            listedYears={listedYears}
+            onBack={backToYears}
+            onPrevYear={openYear}
+            onNextYear={openYear}
+            onTapYear={openJump}
           />
+        </View>
 
-          {/* 033 T025 (FR-005): the sideways swipe's own `PanResponder` is attached here, on the
-              list region only -- never on the outer `View` above that also carries
-              `YearCaption`/`YearMedia`, so the photo strip's own touches are structurally
-              outside it (see this file's own header, "033 T025"). */}
-          <View style={styles.swipeRegion} testID="year-swipe-region" {...panResponderRef.current.panHandlers}>
-            {mode === 'highlights' ? (
-              <ScrollView
-                ref={highlightsScrollRef}
-                style={styles.scroll}
-                onScroll={handleHighlightsScroll}
-                scrollEventThrottle={16}
-                onContentSizeChange={handleHighlightsContentSizeChange}
-                testID="year-highlights-scroll"
-              >
-                <View style={styles.sectionHeadingRow}>
-                  <Text style={styles.sectionHeading}>{TIMELINE_HIGHLIGHTS_HEADING_TEXT}</Text>
-                  <Text style={styles.sectionCount}>{(highlights || []).length}</Text>
-                </View>
-                <HighlightList
-                  highlights={highlights}
-                  moreCount={moreCount}
-                  year={year}
-                  onShowAll={showAll}
-                  onFocusMoment={focusMoment}
-                  focusedKey={focus?.key ?? null}
-                  onToggleExpand={toggleMemory}
-                  expandedEntryId={openEntryId}
-                  currentUserId={authUser?.id}
-                  onRowLayout={handleRowLayout}
-                  onOpenInJournal={openInJournal}
-                  onAfterWrite={refreshAfterWrite}
-                  isOwnTimeline={person ? Boolean(person.isSelf) : true}
-                  personId={person?.personId ?? null}
-                />
+        <JumpToYear
+          visible={jumpOpen}
+          years={listedYearRows}
+          currentYear={year}
+          onSelectYear={jumpToYear}
+          onDismiss={closeJump}
+        />
 
-                {/* 033 T026 (FR-017): below the highlights, at the start of a life only --
-                    `Gateway` itself renders nothing when `yearData.gateway` is empty (every
-                    other year). Highlights-only, same as the web (see `Gateway.js`'s own
-                    header) -- the `mode === 'all'` branch below never reaches here. */}
-                <Gateway gateway={highlightsYear.yearData?.gateway} onSelectParent={crossIntoParent} />
-              </ScrollView>
-            ) : (
-              <View style={styles.flexFill}>
-                {allYear.status === TimelineLoadStatus.LOADING && (
-                  <View style={styles.centered} testID="show-all-loading">
-                    <ActivityIndicator color={PRIMARY} size="large" />
+        {highlightsYear.status === TimelineLoadStatus.LOADING && (
+          <View style={styles.centered} testID="year-loading">
+            <ActivityIndicator color={PRIMARY} size="large" />
+          </View>
+        )}
+
+        {highlightsYear.status === TimelineLoadStatus.FAILED && (
+          <YearLoadError onRetry={() => highlightsYear.dropAndRefetchYear(year)} />
+        )}
+
+        {highlightsYear.status === TimelineLoadStatus.READY && (
+          <View style={styles.flexFill}>
+            {/* Fix (C2/I1): a write-triggered refresh keeps this whole subtree mounted (see this
+                file's own header, "Fix (final whole-branch review, C2/I1)") -- this is the one
+                visible sign of it, shown beside the existing content rather than in place of it.
+                `allYear.isRefreshing` is included because the same `mode === 'all'` write (star/
+                Hide in Show all) refreshes both views at once (`refreshAfterWrite`), and this line
+                sits above both bodies. */}
+            {(highlightsYear.isRefreshing || allYear.isRefreshing) && (
+              <Text style={styles.refreshingText} testID="year-refreshing-indicator">
+                {TIMELINE_REFRESHING_TEXT}
+              </Text>
+            )}
+
+            {/* FR-019: the caption is hidden while a memory is open, same as the shrunk photo
+                area below -- both fall back to their normal form the moment `openEntryId`
+                clears, with no "restore" code of their own (see this file's own header). */}
+            {mode === 'highlights' && !openEntryId && (
+              <YearCaption
+                caption={caption}
+                year={year}
+                isOwnTimeline={person ? Boolean(person.isSelf) : true}
+                onAfterWrite={refreshAfterWrite}
+              />
+            )}
+
+            <YearMedia
+              highlights={highlights}
+              focus={
+                openEntryId
+                  ? { moments: openMoments, small: true }
+                  : (focus ? { moments: focus.moments, label: timelineAllOfYearText(year), onClear: clearFocus } : null)
+              }
+            />
+
+            {/* 033 T025 (FR-005): the sideways swipe's own `PanResponder` is attached here, on the
+                list region only -- never on the outer `View` above that also carries
+                `YearCaption`/`YearMedia`, so the photo strip's own touches are structurally
+                outside it (see this file's own header, "033 T025"). */}
+            <View style={styles.swipeRegion} testID="year-swipe-region" {...panResponderRef.current.panHandlers}>
+              {mode === 'highlights' ? (
+                <ScrollView
+                  ref={highlightsScrollRef}
+                  style={styles.scroll}
+                  onScroll={handleHighlightsScroll}
+                  scrollEventThrottle={16}
+                  onContentSizeChange={handleHighlightsContentSizeChange}
+                  testID="year-highlights-scroll"
+                >
+                  <View style={styles.sectionHeadingRow}>
+                    <Text style={styles.sectionHeading}>{TIMELINE_HIGHLIGHTS_HEADING_TEXT}</Text>
+                    <Text style={styles.sectionCount}>{(highlights || []).length}</Text>
                   </View>
-                )}
-
-                {allYear.status === TimelineLoadStatus.FAILED && (
-                  <YearLoadError onRetry={() => allYear.dropAndRefetchYear(year)} />
-                )}
-
-                {allYear.status === TimelineLoadStatus.READY && (
-                  <ShowAllList
-                    person={person}
+                  <HighlightList
+                    highlights={highlights}
+                    moreCount={moreCount}
                     year={year}
-                    moments={allYear.yearData?.moments}
-                    onBack={backToHighlights}
+                    onShowAll={showAll}
+                    onFocusMoment={focusMoment}
+                    focusedKey={focus?.key ?? null}
                     onToggleExpand={toggleMemory}
                     expandedEntryId={openEntryId}
                     currentUserId={authUser?.id}
+                    onRowLayout={handleRowLayout}
                     onOpenInJournal={openInJournal}
                     onAfterWrite={refreshAfterWrite}
                     isOwnTimeline={person ? Boolean(person.isSelf) : true}
-                    hiddenTrips={allYear.yearData?.hiddenTrips}
+                    personId={person?.personId ?? null}
                   />
-                )}
-              </View>
-            )}
+
+                  {/* 033 T026 (FR-017): below the highlights, at the start of a life only --
+                      `Gateway` itself renders nothing when `yearData.gateway` is empty (every
+                      other year). Highlights-only, same as the web (see `Gateway.js`'s own
+                      header) -- the `mode === 'all'` branch below never reaches here. */}
+                  <Gateway gateway={highlightsYear.yearData?.gateway} onSelectParent={crossIntoParent} />
+                </ScrollView>
+              ) : (
+                <View style={styles.flexFill}>
+                  {allYear.status === TimelineLoadStatus.LOADING && (
+                    <View style={styles.centered} testID="show-all-loading">
+                      <ActivityIndicator color={PRIMARY} size="large" />
+                    </View>
+                  )}
+
+                  {allYear.status === TimelineLoadStatus.FAILED && (
+                    <YearLoadError onRetry={() => allYear.dropAndRefetchYear(year)} />
+                  )}
+
+                  {allYear.status === TimelineLoadStatus.READY && (
+                    <ShowAllList
+                      person={person}
+                      year={year}
+                      moments={allYear.yearData?.moments}
+                      onBack={backToHighlights}
+                      onToggleExpand={toggleMemory}
+                      expandedEntryId={openEntryId}
+                      currentUserId={authUser?.id}
+                      onOpenInJournal={openInJournal}
+                      onAfterWrite={refreshAfterWrite}
+                      isOwnTimeline={person ? Boolean(person.isSelf) : true}
+                      hiddenTrips={allYear.yearData?.hiddenTrips}
+                    />
+                  )}
+                </View>
+              )}
+            </View>
           </View>
+        )}
+      </>
+  );
+
+  return (
+    <SafeAreaView style={styles.root} edges={['top']}>
+      {showingModeSwitch && (
+        <>
+          <Text style={styles.brand}>Timeline</Text>
+          {/* FR-001: "Generations · Same year", and nothing else. Drawn once, above both panes,
+              so the two sides can never disagree about which one is showing. */}
+          <ModeSwitch mode={tabMode} onChange={chooseMode} />
+        </>
+      )}
+
+      {/* 036 T012 (FR-029): two panes, both kept, one hidden. `display: 'none'` -- never a
+          conditional render -- is what keeps each side's state, its lists and their scroll
+          offsets alive while the other side is being read (see this file's own header). */}
+      <View
+        testID="timeline-generations-pane"
+        style={[styles.pane, showingSameYear && styles.hiddenPane]}
+        pointerEvents={showingSameYear ? 'none' : 'auto'}
+        accessibilityElementsHidden={showingSameYear}
+        importantForAccessibility={showingSameYear ? 'no-hide-descendants' : 'auto'}
+      >
+        {generationsBody}
+      </View>
+
+      {/* Mounted on first use and never unmounted again: `sameYearUsed` is one-way. */}
+      {sameYearUsed && (
+        <View
+          testID="timeline-same-year-pane"
+          style={[styles.pane, !showingSameYear && styles.hiddenPane]}
+          pointerEvents={showingSameYear ? 'auto' : 'none'}
+          accessibilityElementsHidden={!showingSameYear}
+          importantForAccessibility={showingSameYear ? 'auto' : 'no-hide-descendants'}
+        >
+          <SameYear ref={sameYearRef} />
         </View>
       )}
     </SafeAreaView>
@@ -1237,6 +1440,23 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 4,
   },
+  // 036 T012: one pane per side, both always rendered once Same year has been used. `display:
+  // 'none'` takes the hidden one out of the layout entirely while leaving it mounted, which is
+  // what FR-029 turns on.
+  pane: { flex: 1 },
+  hiddenPane: { display: 'none' },
+  modeSwitch: {
+    flexDirection: 'row',
+    marginHorizontal: 18,
+    marginTop: 12,
+    padding: 3,
+    borderRadius: 10,
+    backgroundColor: '#16263f',
+  },
+  modeOption: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  modeOptionSelected: { backgroundColor: PRIMARY },
+  modeText: { color: MUTED, fontSize: 13, fontWeight: '700' },
+  modeTextSelected: { color: '#fff' },
   headerWrap: { paddingHorizontal: 18, paddingTop: 8 },
   flexFill: { flex: 1, paddingHorizontal: 18 },
   scroll: { flex: 1, paddingHorizontal: 18 },

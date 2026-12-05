@@ -424,6 +424,21 @@ export function timelineShowAllChosenText(count) {
  */
 export const TIMELINE_FACE_OPENS_YEARS_HINT_TEXT = "Opens this person's years";
 
+/**
+ * Draft: Same year's own answer to the hint above -- what tapping a face means there (FR-003:
+ * "tapping a face MUST choose or leave out that person"). 036 T008 flagged this for its callers:
+ * the rail defaults to Generations' meaning, which would tell a screen reader that a tap opens
+ * somebody's years when on Same year it does nothing of the kind.
+ */
+export const TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT = 'Chooses or leaves out this person';
+
+/**
+ * Draft: Same year's own heading above the people rail, where the row is a set of people to
+ * choose from rather than one life to follow (the approved `years` / `years-one` prototype
+ * states). Generations keeps {@link TIMELINE_WHOSE_STORY_HEADING_TEXT}, the rail's own default.
+ */
+export const TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT = 'Whose story · Tap to choose';
+
 /** Draft: the note beside a lone chosen face on Same year, saying why tapping it again does
  * nothing (FR-003: "the last chosen person MUST stay chosen, with a note saying at least one
  * stays selected"). */
