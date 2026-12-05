@@ -463,6 +463,37 @@ describe('FR-033/R12: the name and life years below the row, only when asked for
     });
     expect(textsIn(byTestId(tree, 'people-rail-caption')).join(' ')).toMatch(/Sami\s+1940 – 2019/);
   });
+
+  // 036 T010 fix round 1 (code review, Important 3): a caller holding the window can name somebody
+  // this component cannot see. The defect: a generation arrow can scroll the chosen column off the
+  // row (which it must -- an arrow never changes whose years are shown), and the caption then fell
+  // back to naming the first face on the row while the years listed underneath still belonged to
+  // the person actually chosen. Nobody ringed is honest; the wrong name is not.
+  it('names the caption person it is given, even with nobody on the row chosen', async () => {
+    const offTheRow = person('p9', { name: 'Amina', birthYear: 1915, deathYear: 1998 });
+    const tree = await mount({
+      steps: threeWithYears(),
+      path: [],
+      canSwitch: true,
+      chosen: [false, false, false], // the chosen column is not in the window at all
+      showLifeYears: true,
+      captionPerson: offTheRow,
+    });
+    expect(tickedColumns(tree)).toEqual([]);
+    expect(textsIn(byTestId(tree, 'people-rail-caption')).join(' ')).toMatch(/Amina\s+1915 – 1998/);
+  });
+
+  it('takes an explicit null caption person as "nobody", not as "work it out yourself"', async () => {
+    const tree = await mount({
+      steps: threeWithYears(),
+      path: [],
+      canSwitch: true,
+      chosen: [true, false, false],
+      showLifeYears: true,
+      captionPerson: null,
+    });
+    expect(byTestId(tree, 'people-rail-caption')).toBeNull();
+  });
 });
 
 describe('FR-003: the at-least-one note is passed in, never decided here', () => {

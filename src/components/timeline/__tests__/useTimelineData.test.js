@@ -202,6 +202,73 @@ describe('useLifelineChain', () => {
     expect(getLifelineChain).toHaveBeenLastCalledWith('me', []);
   });
 
+  // -------------------------------------------------------------------------------------------
+  // 036 T010 fix round 1 (code review, Critical): `choose(depth, parent)` pads its OWN path.
+  // -------------------------------------------------------------------------------------------
+  //
+  // The defect: this hook's `path` state starts `[]` and only grows as switches are pressed left
+  // to right, while the *server's* resolved path is always one shorter than the line is long
+  // (`LifelineService.GetChainAsync` appends one entry per step that has a next). So
+  // `choose(2, 'mother')` on an untouched line used to send `['mother']` -- a choice made at
+  // depth 0, about the reader's own mother rather than the great-grandmother asked for, which
+  // dropped the two people in between off the row. Reachable from a `PeopleRail` switch on any
+  // line of four or more after one press of the "older" arrow, and from `TimelineScreen`'s own
+  // FR-035 gateway case; fixed here, once, for both.
+  //
+  // The padding copies the server's resolved path for the steps below `depth`, which is exactly
+  // the line already on screen. Where there is none to copy it uses the father, which is the
+  // backend's own default for an unchosen step (`LifelineService.Choose`: `preferred ?? father ??
+  // mother`, so an explicit "father" at a step with no father recorded resolves the same way an
+  // unchosen one does).
+
+  it('choose() pads its own path up to the chosen depth, copying the server\'s resolved path', async () => {
+    getLifelineChain.mockImplementation(() => Promise.resolve({
+      // A *resolved* answer, not an echo of the request: one entry per step that has a next,
+      // which is what the real endpoint always sends for a four-deep line.
+      steps: [],
+      path: ['father', 'father', 'father'],
+    }));
+    const { ref } = mount(({ personId, lineage }) => useLifelineChain(personId, lineage), { personId: 'me', lineage: LINEAGE });
+    await flush();
+    expect(getLifelineChain).toHaveBeenLastCalledWith('me', []);
+
+    // Nothing switched yet, so the internal path is still empty -- the case that used to send
+    // `['mother']` and ask about the wrong person entirely.
+    act(() => { ref.current.choose(2, 'mother'); });
+    await flush();
+
+    expect(getLifelineChain).toHaveBeenLastCalledWith('me', ['father', 'father', 'mother']);
+  });
+
+  it('choose() keeps a resolved step that was actually the mother when padding past it', async () => {
+    getLifelineChain.mockImplementation(() => Promise.resolve({
+      // The father was never recorded at the first step, so the backend walked the mother and
+      // says so in its resolved path. Padding must copy that, not overwrite her with a father.
+      steps: [],
+      path: ['mother', 'father', 'father'],
+    }));
+    const { ref } = mount(({ personId, lineage }) => useLifelineChain(personId, lineage), { personId: 'me', lineage: LINEAGE });
+    await flush();
+
+    act(() => { ref.current.choose(2, 'mother'); });
+    await flush();
+
+    expect(getLifelineChain).toHaveBeenLastCalledWith('me', ['mother', 'father', 'mother']);
+  });
+
+  it('choose() pads with the father when there is no resolved path to copy', async () => {
+    // No usable chain at all: `path` is the hook's own, so there is nothing to copy and the
+    // backend's own default for an unchosen step is what gets written.
+    getLifelineChain.mockResolvedValue(null);
+    const { ref } = mount(({ personId, lineage }) => useLifelineChain(personId, lineage), { personId: 'me', lineage: LINEAGE });
+    await flush();
+
+    act(() => { ref.current.choose(2, 'mother'); });
+    await flush();
+
+    expect(getLifelineChain).toHaveBeenLastCalledWith('me', ['father', 'father', 'mother']);
+  });
+
   it('a personId change resets the chosen path', async () => {
     getLifelineChain.mockImplementation((id, path) => Promise.resolve({ steps: [], path }));
     const { ref, rerender } = mount(

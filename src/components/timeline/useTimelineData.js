@@ -164,6 +164,14 @@ function stepsFromLineage(lineage) {
   return (lineage || []).map((person) => ({ person, father: null, mother: null }));
 }
 
+/** The branch a step nobody has chosen is walked down. Deliberately the same literal
+ * `PeopleRail.FATHER` carries -- the string the `path` query travels as -- written out here rather
+ * than imported, because a hook reaching into a component for a constant ties the two together for
+ * good. It matches the backend's own default (`LifelineService.Choose`: `preferred ?? father ??
+ * mother`), so writing it at a step where no father is recorded resolves exactly the way leaving
+ * that step unchosen does. */
+const DEFAULT_BRANCH = 'father';
+
 /**
  * The line of ancestors above somebody, and the choice at each step -- a port of the web's
  * `useLifelineChain` (see file header for exactly how it degrades, and why that is by design,
@@ -214,8 +222,45 @@ export function useLifelineChain(personId, lineage) {
 
   const steps = chainState.chain?.steps ?? stepsFromLineage(lineage);
 
+  // The path as the backend actually walked it, kept where `choose` can read it at the moment it
+  // runs. Written during render, the same way `previousPersonIdRef` above is -- it is a cache of a
+  // rendered value, not state, and nothing re-renders because of it.
+  const resolvedPath = chainState.chain?.path ?? path;
+  const resolvedPathRef = useRef(resolvedPath);
+  resolvedPathRef.current = resolvedPath;
+
+  /**
+   * A parent chosen at one step of the line: the choices below `depth` are kept, everything above
+   * it is discarded (it described a different family), and `parent` becomes the choice at `depth`.
+   *
+   * <p>
+   * <b>Fix (036 T010 code review, Critical): this pads its own path up to `depth` first.</b> The
+   * path state starts empty and only grows as switches are pressed, newest generation first, while
+   * the backend's resolved path is always one entry shorter than the line is long -- so
+   * `['x'].slice(0, 2)` is still one long, and appending to it landed the choice at depth 1 rather
+   * than 2. The symptom was the one 036 T010 exists to fix, relocated: the line came back rebuilt
+   * from a different person, so the generations in between vanished from the row. It was reachable
+   * from a plain `PeopleRail` switch (any line of four or more, after one press of the "older"
+   * arrow) as well as from `TimelineScreen`'s own FR-035 gateway case, which is why the padding
+   * lives here rather than in either caller.
+   * </p>
+   * <p>
+   * What it pads <i>with</i>: the backend's own resolved path for those steps, which is precisely
+   * the line already on screen -- including a step it walked down the mother because no father was
+   * recorded. Only where there is no resolved entry to copy does it fall back to
+   * {@link DEFAULT_BRANCH}.
+   * </p>
+   */
   const choose = useCallback((depth, parent) => {
-    setPath((previous) => [...previous.slice(0, depth), parent]);
+    setPath((previous) => {
+      const resolved = resolvedPathRef.current || [];
+      const next = [];
+      for (let place = 0; place < depth; place += 1) {
+        next.push(previous[place] ?? resolved[place] ?? DEFAULT_BRANCH);
+      }
+      next.push(parent);
+      return next;
+    });
   }, []);
 
   const reset = useCallback(() => setPath([]), []);
@@ -224,7 +269,7 @@ export function useLifelineChain(personId, lineage) {
     /** One entry per generation, each carrying whichever parents are recorded. */
     steps,
     /** The path as the backend actually walked it, which is not always what was asked. */
-    path: chainState.chain?.path ?? path,
+    path: resolvedPath,
     /**
      * Whether there is genuinely a choice to offer: false while loading, false with no usable
      * chain (not deployed, no such person, or a thrown error) -- all three mean the same thing to

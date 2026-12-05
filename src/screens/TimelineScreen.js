@@ -379,8 +379,12 @@
  * </p>
  * <p>
  * <b>The reader's own lineage is captured, not re-fetched</b> -- `readerLineage` is set from the
- * overview whenever the overview on screen <em>is</em> the reader's own (`chosenPersonId === null`,
- * which is how the screen loads), so the chain's fallback costs no extra request. This is a
+ * overview whenever the overview on screen <em>is</em> the reader's own -- nobody but the reader
+ * chosen (`chosenPersonId === null`, which is how the screen loads) <em>and</em> the overview
+ * itself saying it is theirs (`overview.person.isSelf`; <b>fix, code review, Important 2</b>: the
+ * first test alone passed in the one commit where the chosen depth had returned to 0 but the
+ * relative's overview had not yet been replaced, which latched that relative's restarting lineage
+ * as the reader's). So the chain's fallback costs no extra request. This is a
  * verbatim port of the web's own fix for the same defect (`foot-print-web`
  * `TimelinePage.jsx`'s `readerLineage`: "Captured while nobody is selected, which is how the screen
  * loads, so it costs no extra request"). <b>Judgment call:</b> a <em>relative's</em> overview
@@ -406,11 +410,14 @@
  * and Same year each keep their own"), held here rather than inside `PeopleRail` because FR-035
  * needs to move it (below). Moving it never changes the chosen depth -- an arrow is for looking
  * further back, and changing who is chosen is a tap's job (FR-033) and would fire a fresh overview
- * and year read nobody asked for. <b>Named limitation:</b> on a line deeper than the window, the
- * chosen place can therefore be scrolled off the row, and `PeopleRail` then rings nobody and names
- * the first face on the row instead (its own documented "nobody chosen" fallback). Flagged rather
- * than hidden: a line of three or fewer -- which has no generation arrows at all -- cannot reach
- * it.
+ * and year read nobody asked for. On a line deeper than the window the chosen place can therefore
+ * be scrolled off the row, and `PeopleRail` rings and dims nobody -- correctly: none of the three
+ * faces on screen is the chosen one. <b>Fix (code review, Important 3):</b> the caption below the
+ * row is the one part of that which must not follow the window, because it names a person rather
+ * than marking a column, and the years listed underneath still belong to whoever is chosen -- it
+ * used to name the first face on the row, which said the wrong person's name over the right
+ * person's years. It is now handed `captionPerson` explicitly, so it names whoever is actually
+ * chosen whether their column is on screen or not.
  * </p>
  * <p>
  * <b>FR-035, a parent offered on a year page</b> (`crossIntoParent` below): "Choosing a parent's
@@ -638,13 +645,27 @@ export default function TimelineScreen({ navigation } = {}) {
   const { status: overviewStatus, overview, error: overviewError, reload: reloadOverview } =
     useTimelineOverview(chosenPersonId);
 
-  // 036 T010: the reader's own lineage, kept for the chain's fallback. Captured only while the
-  // overview on screen is the reader's own -- which is how the screen loads, so it costs no extra
+  // 036 T010: the reader's own lineage, kept for the chain's fallback. Captured only from the
+  // reader's *own* overview -- which is the one the screen loads with, so it costs no extra
   // request (the web's own fix for this defect does exactly this; see this file's own header).
   // Setting the same array again is a no-op in React, so an overview that has not changed does not
   // re-render through here.
+  //
+  // Fix (036 T010 code review, Important 2): the guard used to be `chosenPersonId === null` alone
+  // -- "nobody but the reader is chosen" -- which is not the same thing as "this overview is the
+  // reader's". When the chosen depth returns to 0, `useTimelineOverview`'s own effect and this one
+  // commit in the same flush, and this one still sees the *previous* (relative's) overview in its
+  // closure. A relative's overview carries a lineage that restarts at them, so that one tick
+  // latched `[thatRelative]` as the reader's line -- and in the degraded path, which is the only
+  // thing `readerLineage` is for, that collapses the whole row to that one person. Normally the
+  // reader's own overview lands a moment later and overwrites it, but if that read fails the
+  // status stays `failed`, nothing ever overwrites it, and the row stays wrong for good. So the
+  // capture asks the overview itself whose it is: `person.isSelf` is the backend's own
+  // `depth == 0` on the requested person (`LifelineService.ToPerson`), true on `GET /lifeline`
+  // and false on `GET /lifeline/{relative}`.
   useEffect(() => {
     if (chosenPersonId !== null) return;
+    if (overview?.person?.isSelf !== true) return;
     const lineage = overview?.lineage;
     if (Array.isArray(lineage) && lineage.length > 0) setReaderLineage(lineage);
   }, [chosenPersonId, overview]);
@@ -707,6 +728,13 @@ export default function TimelineScreen({ navigation } = {}) {
     () => Array.from({ length: VISIBLE }, (_, column) => railWindowStart + column === depth),
     [railWindowStart, depth],
   );
+  // Fix (036 T010 code review, Important 3): whose name and life years the row's caption carries.
+  // `chosenPerson` above is deliberately null at depth 0 (the reader is addressed as `null`, not by
+  // their own id), and the caption needs the person regardless -- and needs them even when the
+  // window has scrolled their column off the row, which `chosenByColumn` alone cannot say. Without
+  // this, one press of the "older" arrow on a line of four left the caption naming the first face
+  // on the row while the years underneath still belonged to the person actually chosen.
+  const captionPerson = steps[depth]?.person || null;
 
   // The years the prev/next arrows, and "Jump to a year" (033 T024), may land on -- FR-003's own
   // "a year with nothing in it is never listed" applies here exactly as it does to `YearList`'s
@@ -793,12 +821,18 @@ export default function TimelineScreen({ navigation } = {}) {
       if (branch && chain.canSwitch) {
         // Not on the line yet (the mother, while the father's line is the one walked): set the
         // switch at the chosen person's own place, which is what puts this parent in the place
-        // beyond it. `useLifelineChain.choose(place, parent)` truncates the path at `place` and
-        // appends, so a path shorter than `depth` would land the choice at the wrong step: the
-        // steps in between are filled in first with what the row already draws for them (father,
-        // `PeopleRail`'s own default for an unchosen step). Each `choose` is a functional state
-        // update, so the whole run composes in one pass.
-        for (let place = path.length; place < depth; place += 1) chain.choose(place, FATHER);
+        // beyond it.
+        //
+        // Fix (036 T010 code review, Critical): this used to fill the steps in between itself,
+        // with a loop counting up from `path.length`. `path` is `chain.path` -- the path the
+        // *server* resolved, which is always one entry shorter than the line is long -- while the
+        // short array `choose` actually appends to is the hook's own. So the loop compared against
+        // the wrong array, never ran at all against the real endpoint, and the choice landed at
+        // the wrong depth: a mother offered above the grandfather asked the server for the
+        // reader's mother instead, and the two generations in between vanished from the row --
+        // this task's own defect, relocated. The padding now lives in `useLifelineChain.choose`
+        // itself, where it can see its own path (and where it also fixes the same thing reachable
+        // from a plain `PeopleRail` switch); see that function's own comment.
         chain.choose(depth, branch);
         nextDepth = depth + 1;
       } else {
@@ -811,7 +845,9 @@ export default function TimelineScreen({ navigation } = {}) {
 
     bringDepthIntoView(nextDepth);
     chooseDepth(nextDepth);
-  }, [steps, path, depth, chain, bringDepthIntoView, chooseDepth]);
+    // `path` is deliberately not a dependency any more: nothing here reads it now that the
+    // padding has moved into `useLifelineChain.choose` (above).
+  }, [steps, depth, chain, bringDepthIntoView, chooseDepth]);
 
   const openYear = useCallback((nextYear) => {
     setYear(nextYear);
@@ -1016,6 +1052,9 @@ export default function TimelineScreen({ navigation } = {}) {
           // Generations' own rule -- Same year's states carry no such line). This is Generations,
           // so it asks for it.
           showLifeYears
+          // ...and names the person actually chosen, whether or not a generation arrow has
+          // scrolled their column off the row (036 T010 fix round 1, Important 3).
+          captionPerson={captionPerson}
         />
         <Text style={styles.travelHeading}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
         <YearList

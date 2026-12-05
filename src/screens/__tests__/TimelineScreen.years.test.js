@@ -459,7 +459,10 @@ describe('033 T023: PeopleRail, above YearList, driving person/path (FR-002)', (
     expect(shows(tree, /^You$/)).toBe(true);
   });
 
-  it('tapping a relative\'s face switches personId: a new overview is fetched and the years list changes', async () => {
+  // 036 T010 renamed this: it used to say "switches personId", which was 033's own mechanism and
+  // is gone -- a tap now moves the chosen *depth* in the reader's own line (research R14). What it
+  // asserts was always about what a reader sees, and is unchanged.
+  it('tapping a relative\'s face shows their years: a new overview is fetched and the years list changes', async () => {
     getLifeline.mockImplementation((personId) => Promise.resolve(personId === 'p2' ? OVERVIEW_FOR_FATHER : OVERVIEW_WITH_FATHER));
     mockYearCalls();
 

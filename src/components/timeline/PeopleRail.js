@@ -70,6 +70,16 @@
  * clamped the same way `useSameYearData` clamps it, so a window left pointing past a line that got
  * shorter shows the last three rather than nothing.
  * </p>
+ * <p>
+ * <b>A controlled window can hold somebody chosen off the row</b> -- a generation arrow moves the
+ * window and must never move whose years are shown, so on a long line the chosen column can leave
+ * the three on screen. The ring, the tick and the dimming are per column and simply go, which is
+ * honest: none of the three faces on the row is the chosen one. The <b>caption is not</b>, because
+ * it names a person rather than marking a column, and naming the first face on the row while the
+ * years underneath belong to somebody else is worse than naming nobody. So a caller holding the
+ * window passes `captionPerson` and the caption follows the choice, not the window (036 T010 fix
+ * round 1, Important 3).
+ * </p>
  *
  * <h3>Kept from 033, deliberately</h3>
  * <ul>
@@ -231,6 +241,14 @@ function percent(fraction) {
  *   it asks for.
  * @param {boolean} [showLifeYears] draw the chosen person's name and life years below the row
  *   (FR-033, Generations). Same year's own states have no such line.
+ * @param {object|null} [captionPerson] whose name and life years the line below the row carries,
+ *   when the caller knows and this component cannot. <b>Fix (036 T010 code review, Important
+ *   3):</b> the chosen depth can be scrolled off the window by a generation arrow, and the caption
+ *   then fell back to naming the first face on the row -- while the years listed underneath still
+ *   belonged to the person actually chosen, so the row named the wrong person rather than merely
+ *   nobody. Pass this and the caption names whoever is actually chosen whether or not their column
+ *   is on screen; omit it (Same year, 033's own caller) and it is worked out from `chosen` as
+ *   before. `null` is a value, meaning "nobody": only `undefined` falls back.
  * @param {string} [note] the "at least one person stays selected" note to draw below the row, or
  *   empty for none (FR-003). Whether it applies is `isLastChosenPerson`'s answer, upstream.
  * @param {string} [heading] the row's own heading.
@@ -254,6 +272,7 @@ export default function PeopleRail({
   window: windowProp,
   onWindowChange,
   showLifeYears = false,
+  captionPerson,
   note = '',
   heading = TIMELINE_WHOSE_STORY_HEADING_TEXT,
   faceHint = TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
@@ -297,14 +316,18 @@ export default function PeopleRail({
   };
   const anyChosen = shown.some((step, column) => isChosenColumn(column, step.person));
 
-  // Whose name and life years the line below the row carries: the first chosen person, or -- with
-  // nobody chosen (a line still loading, a caller with no selection yet) -- the first on the row,
-  // which is what 033 already named rather than leaving the line blank.
-  const captionPerson = (
-    shown.find((step, column) => isChosenColumn(column, step.person))?.person
-    || shown[0]?.person
-    || null
-  );
+  // Whose name and life years the line below the row carries. The caller's own answer wins when it
+  // gives one (`captionPerson`) -- it is the only one that can name somebody the window has
+  // scrolled off the row (036 T010 fix round 1, Important 3). Otherwise: the first chosen person,
+  // or -- with nobody chosen (a line still loading, a caller with no selection yet) -- the first on
+  // the row, which is what 033 already named rather than leaving the line blank.
+  const namedInCaption = captionPerson !== undefined
+    ? captionPerson
+    : (
+      shown.find((step, column) => isChosenColumn(column, step.person))?.person
+      || shown[0]?.person
+      || null
+    );
 
   // The line joins the faces, so it starts and ends on the first and last face's own centre -- not
   // on an empty place's. With every place filled that is half a column in from each end, as
@@ -446,11 +469,11 @@ export default function PeopleRail({
 
       {/* FR-033: "Their name and life years stay below the row" -- Generations only, which is why
           it is asked for rather than always drawn. Each face carries its own name above. */}
-      {showLifeYears && captionPerson && (
+      {showLifeYears && namedInCaption && (
         <View style={styles.caption} testID="people-rail-caption">
-          <Text style={styles.captionName}>{shortName(captionPerson)}</Text>
-          {!!lifespan(captionPerson) && (
-            <Text style={styles.captionYears}>{lifespan(captionPerson)}</Text>
+          <Text style={styles.captionName}>{shortName(namedInCaption)}</Text>
+          {!!lifespan(namedInCaption) && (
+            <Text style={styles.captionYears}>{lifespan(namedInCaption)}</Text>
           )}
         </View>
       )}
