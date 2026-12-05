@@ -10,6 +10,7 @@
 import { API_CONFIG } from '../config/api.config';
 
 export const MIN_QUERY_LENGTH = 2;
+export const MAX_QUERY_LENGTH = 100; // the Hub answers 400 above this
 const DEFAULT_LIMIT = 8;
 
 const BASE = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/places/search`;
@@ -17,7 +18,7 @@ const BASE = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/places/search`
 /** @returns {Promise<{unavailable: boolean, places: {key:string,name:string,region:string,country:string,countryCode:string}[]}>} */
 export async function searchPlaces(text, accessToken, limit = DEFAULT_LIMIT) {
   const q = (text ?? '').trim();
-  if (q.length < MIN_QUERY_LENGTH) return { unavailable: false, places: [] };
+  if (q.length < MIN_QUERY_LENGTH || q.length > MAX_QUERY_LENGTH) return { unavailable: false, places: [] };
   try {
     const response = await fetch(`${BASE}?q=${encodeURIComponent(q)}&limit=${limit}`, {
       headers: {

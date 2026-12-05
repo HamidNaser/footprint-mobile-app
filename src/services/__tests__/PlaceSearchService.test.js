@@ -40,6 +40,11 @@ describe('searchPlaces', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it('does not call the Hub over 100 characters, and is not "unavailable"', async () => {
+    expect(await searchPlaces(` ${'a'.repeat(101)} `, 'tok')).toEqual({ unavailable: false, places: [] });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('503 places_not_loaded is unavailable', async () => {
     global.fetch.mockResolvedValue(reply(503, { code: 'places_not_loaded' }));
     expect(await searchPlaces('amman', 'tok')).toEqual({ unavailable: true, places: [] });

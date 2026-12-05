@@ -108,3 +108,13 @@ it('keeps a typed trailing space when the parent echoes the trimmed value back',
   act(() => { tree.update(<PlaceSearchField label="x" value={{ placeKey: null, text: 'Ain' }} onChange={onChange} accessToken="tok" />); });
   expect(tree.root.findByType(TextInput).props.value).toBe('Ain ');
 });
+
+it('does not search a query over 100 characters, and keeps the typed text', async () => {
+  searchPlaces.mockResolvedValue({ unavailable: false, places: [] });
+  mount();
+  const long = 'a'.repeat(101);
+  act(() => { tree.root.findByType(TextInput).props.onChangeText(long); });
+  await act(async () => { jest.advanceTimersByTime(SEARCH_DEBOUNCE_MS + 10); });
+  expect(searchPlaces).not.toHaveBeenCalled();
+  expect(tree.root.findByType(TextInput).props.value).toBe(long);
+});

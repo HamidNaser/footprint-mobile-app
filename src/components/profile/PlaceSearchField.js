@@ -10,7 +10,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
-import { searchPlaces, placeDisplay, MIN_QUERY_LENGTH } from '../../services/PlaceSearchService';
+import { searchPlaces, placeDisplay, MIN_QUERY_LENGTH, MAX_QUERY_LENGTH } from '../../services/PlaceSearchService';
 
 export const SEARCH_DEBOUNCE_MS = 300;
 export const PLACES_UNAVAILABLE_TEXT = "The list of places isn't available right now. What you type is kept.";
@@ -39,7 +39,7 @@ export default function PlaceSearchField({ label, placeholder, value, onChange, 
     latest.current += 1;
     const trimmed = next.trim();
     onChange(trimmed ? { placeKey: null, text: trimmed } : null);
-    if (trimmed.length < MIN_QUERY_LENGTH) return;
+    if (trimmed.length < MIN_QUERY_LENGTH || trimmed.length > MAX_QUERY_LENGTH) return;
     const mine = latest.current;
     timer.current = setTimeout(async () => {
       const result = await searchPlaces(trimmed, accessToken);
