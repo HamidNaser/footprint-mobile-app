@@ -88,10 +88,24 @@
  * `monthCounts` is told apart from a month that is genuinely empty. Read that section's own banner
  * before changing anything in it.
  * </p>
+ *
+ * <h3>036 T028: the shared map -- whose places, where they coincide, and which are areas</h3>
+ * <p>
+ * The last section of this file is the whole of FR-012 as data: one entry per shown person per
+ * place among their photos of the shown period ({@link mapPlaces}), and whether there is any map
+ * to choose at all ({@link mapHasPlaces}). It draws nothing -- `sy/SameYearMap.js` (T029) is what
+ * turns an entry into a face, a circle and a tap -- and it takes no new input either: the same
+ * `shown` and the same photos of the shown period {@link mediaByColumn} already hands out. Read
+ * that section's own banner before changing anything in it.
+ * </p>
  */
 
 import { monthKey } from '../../../utils/calendarModel';
-import { galleryItemsFromMoments, groupByMonthWithSometime } from '../timelineModel';
+import {
+  galleryItemsFromMoments,
+  groupByMonthWithSometime,
+  mapPinsFromGallery,
+} from '../timelineModel';
 import {
   timelineNothingSavedText,
   timelineDiedInYearText,
@@ -1810,4 +1824,224 @@ export function calendarPeriodOpen(input, period) {
     if (monthHasSomething(row, month, read ? moments : null)) return true;
     return monthsUnknown(row, read);
   });
+}
+
+// =============================================================================================
+// The shared map (T028). FR-012, and User Story 5's Scenarios 3 and 4.
+// =============================================================================================
+//
+// FR-012, in full, because every rule below is one clause of it:
+//
+//   "Map MUST take the large photo's place and show one map of the chosen people's places for the
+//    shown period. It MUST say whose each place is, keep every person visible where places
+//    coincide, show a roughly known place as an area, and show no hidden place. Tapping a face
+//    MUST make that person's photo from there the shown one. With no places there MUST be no map
+//    to choose."
+//
+// Four things this section deliberately does *not* decide, each with its reason:
+//
+//   - **It does not decide which photos are in the shown period.** That is {@link mediaByColumn}
+//     (T004), which is already the one place the period is applied to everybody, and already the
+//     one place a civil date is read (this file's header). {@link mapPlaces} takes its answer --
+//     or builds it with the very same function when a caller hands over `byColumn` and a month
+//     instead -- so the map and the photo rows can never disagree about which photos are in the
+//     period, nor about the `sameYearMediaKey` that names one.
+//
+//   - **It does not decide what a place is, nor whether it can be plotted.** That is
+//     `mapPinsFromGallery` (033 T003), called an item at a time for exactly the reason
+//     {@link mediaItemsOfMemory} calls `galleryItemsFromMoments` an item at a time: to reuse the
+//     rule rather than copy it. It is where the key format, the fallback to a memory's own place
+//     (via `galleryItemsFromMoments`) and the "no numeric lat/lng means nothing to plot" test
+//     live, and borrowing it is what makes FR-012's **"show no hidden place"** automatic -- a
+//     private place arrives as a *name with null coordinates* ("Private: the name still says
+//     where, and there is no point to plot", `LifelineService`), which that function already
+//     declines to pin, and so does this.
+//
+//   - **It does not decide how wide a rough place's area is.** `LifelineLocationResponse` carries
+//     `IsApproximate` and no precision in metres -- the server coarsens the point and keeps the
+//     grid size to itself -- so a radius computed here would be a number this app invented about
+//     somebody's privacy. Every entry says which of two {@link SameYearMapShape}s it is and stops
+//     there; how big T029 draws an area is T029's own presentation choice.
+//
+//   - **It does not decide which people are on the map.** That is `shownColumns` -- the
+//     *collapsed* set -- and the choice matters, so it is stated rather than left implicit.
+//     FR-012 says "the chosen people's places", which is what `shownColumns` answers for every
+//     part of this page (FR-007); and FR-017 settles the one case where the two readings of `only`
+//     differ, in as many words: **"the other rows MUST be dimmed and the map limited to that
+//     person"**. So the map collapses, exactly as the list and the large photo do, and T027's
+//     {@link chosenColumns} -- the uncollapsed set -- is for the photo *rows* alone, which have to
+//     keep drawing a dimmed row. `SameYearPhotos.js` builds its `media` over the rows, dimmed
+//     people included, so {@link mapPlaces} iterates `shown` and reads `media` by column rather
+//     than the other way round: handing it that same row-wide map cannot leak a dimmed person's
+//     place onto it.
+
+/** How FR-012's "show a roughly known place as an area" reaches T029: the two shapes a map entry
+ * can be, named once here so that the component switches on a value rather than on a bare
+ * boolean. `AREA` is a coarsened point (`LifelineLocationResponse.IsApproximate`), which research
+ * R10 draws as "a circle with the person's face, labelled as an area"; `PIN` is a point the viewer
+ * may see exactly. */
+export const SameYearMapShape = Object.freeze({ PIN: 'pin', AREA: 'area' });
+
+/**
+ * How far apart, in screen points, two people's markers at the very same place are drawn --
+ * FR-012's "keep every person visible where places coincide", and research R10's reason for it:
+ * "One marker for each person at each place, shifted sideways when places coincide, because a
+ * marker on iPhone is a single touch target."
+ *
+ * <p>
+ * <b>Points, not degrees.</b> The shift is a marker offset on the screen (`react-native-maps`'
+ * own `centerOffset`), so it is the same shift at every zoom -- two faces cannot merge back into
+ * one touch target as the map is zoomed out, which a coordinate shift would allow. It also means
+ * the entry's own `lat`/`lng` is never touched: no marker is ever drawn at a point the data does
+ * not claim, which is the same discipline `YearMap.js` keeps ("draws every coordinate exactly as
+ * it arrived, never a rounded or re-geocoded point").
+ * </p>
+ *
+ * <p>
+ * 28 is chosen against a face marker a little wider than that, so two faces overlap slightly and
+ * three still fit within a thumb's width of the place -- no spec gives a figure, and T029 is the
+ * file that knows how wide a face actually is, so it may want a different one. It is a whole
+ * number so that a two-person pair's own half-steps stay whole points too.
+ * </p>
+ */
+export const SAME_YEAR_MAP_OFFSET_STEP = 28;
+
+/** One gallery item's own place, or `null` when there is nothing to plot -- `mapPinsFromGallery`
+ * (033 T003) asked about a single item, for the reason this section's banner gives. */
+function placeOfItem(item) {
+  const [pin] = mapPinsFromGallery([item]);
+  return pin || null;
+}
+
+/** The photos and videos of the shown period, by column: the caller's own, when it already has
+ * {@link mediaByColumn}'s answer (`SameYearPhotos.js` builds one per render and the map must read
+ * the very same items and keys), or that same function's answer built from `byColumn` and a month
+ * for a caller that has not. Never a second idea of what the shown period is. */
+function mapMediaOf(input) {
+  const { shown, media, byColumn, month, authorOf } = input || {};
+  if (media && typeof media === 'object') return media;
+  return mediaByColumn({ shown, byColumn, month, authorOf });
+}
+
+/**
+ * FR-012's map, as data: <b>one entry per shown person per place</b> among their photos and videos
+ * of the shown period.
+ *
+ * <p>
+ * <b>Per person per place, never merged.</b> Two people photographed at the same place are two
+ * entries sharing one `placeKey`, because FR-012 requires the map to "say whose each place is" and
+ * to "keep every person visible where places coincide" -- a merged entry could do neither. This is
+ * the one way this function differs in kind from `mapPinsFromGallery`, which merges one gallery's
+ * items down to one pin per coordinate and knows no owner.
+ * </p>
+ *
+ * <p>
+ * <b>Where entries coincide they are shifted sideways</b>, by `offsetIndex` steps of
+ * {@link SAME_YEAR_MAP_OFFSET_STEP} about the place's own point: the shifts are symmetric, so the
+ * group of faces stays centred on the real coordinate rather than drifting off it as more people
+ * are added. A place only one person has is shifted by nothing at all.
+ * </p>
+ *
+ * <p>
+ * <b>Order</b> is column order, and within one person the order each place first appears in their
+ * own photos -- which is {@link personMedia}'s order, FR-009's "January to December, year-only
+ * memories last". So `item` and `mediaKey`, which are what FR-012's "that person's photo from
+ * there" means, are that person's <i>first</i> photo from there in the order the large photo's
+ * ‹ › will move through, and `mediaKeys` is every one of them, for T029 to mark the place the shown
+ * photo belongs to.
+ * </p>
+ *
+ * @param {object} [input]
+ * @param {Array<{column: number, person: object}>} [input.shown] {@link shownColumns}' own answer
+ *   -- the collapsed set, per FR-017; see this section's banner
+ * @param {Object<number, Array<object>>} [input.media] {@link mediaByColumn}'s own answer. Entries
+ *   for a column nobody is shown in are ignored, so the page's row-wide map is safe to pass.
+ * @param {Array<object>|object} [input.byColumn] read only when `media` is not given
+ * @param {number|null} [input.month] the picked month, or `null` for the whole year -- likewise
+ * @param {(moment: object) => object|null} [input.authorOf] likewise
+ * @returns {Array<{key: string, column: number, person: object, placeKey: string, name: string,
+ *   lat: number, lng: number, approximate: boolean, shape: string, offsetIndex: number,
+ *   offsetCount: number, offset: {x: number, y: number}, item: object, mediaKey: string|null,
+ *   mediaKeys: Array<string>, count: number}>}
+ */
+export function mapPlaces(input) {
+  const { shown } = input || {};
+  const media = mapMediaOf(input);
+
+  // One pass, in column order, collecting each person's places in the order their own photos
+  // reach them. `groups` keeps the entries' own order; `together` is the same entries indexed by
+  // place, which is what the offsets below are counted within.
+  const groups = [];
+  const together = new Map();
+
+  for (const entry of Array.isArray(shown) ? shown : []) {
+    if (!entry || !Number.isInteger(entry.column)) continue;
+    const items = Array.isArray(media?.[entry.column]) ? media[entry.column] : [];
+
+    const mine = new Map();
+    for (const item of items) {
+      const pin = placeOfItem(item);
+      if (!pin) continue;
+
+      const found = mine.get(pin.key);
+      if (found) {
+        found.items.push(item);
+        continue;
+      }
+
+      const group = { column: entry.column, person: entry.person, pin, items: [item] };
+      mine.set(pin.key, group);
+      groups.push(group);
+      const peers = together.get(pin.key);
+      if (peers) peers.push(group);
+      else together.set(pin.key, [group]);
+    }
+  }
+
+  return groups.map((group) => {
+    const { column, person, pin, items } = group;
+    const peers = together.get(pin.key);
+    const offsetIndex = peers.indexOf(group);
+    const offsetCount = peers.length;
+
+    return {
+      key: `${column}::${pin.key}`,
+      column,
+      person,
+      placeKey: pin.key,
+      name: pin.name,
+      lat: pin.lat,
+      lng: pin.lng,
+      approximate: pin.approximate,
+      shape: pin.approximate ? SameYearMapShape.AREA : SameYearMapShape.PIN,
+      offsetIndex,
+      offsetCount,
+      offset: {
+        x: (offsetIndex - ((offsetCount - 1) / 2)) * SAME_YEAR_MAP_OFFSET_STEP,
+        y: 0,
+      },
+      item: items[0],
+      mediaKey: items[0]?.key ?? null,
+      mediaKeys: items.map((item) => item.key),
+      count: items.length,
+    };
+  });
+}
+
+/**
+ * FR-012's last sentence, and User Story 5's Scenario 4 ("Given no place for the shown period,
+ * Then there is no map to choose"): whether there is anything to put on a map at all, so that
+ * T029 can leave **Map** out of the Photos | Map choice rather than offering an empty map.
+ *
+ * <p>
+ * It is {@link mapPlaces}' own answer and nothing else, deliberately: the offer and the map must
+ * not be able to disagree, and a cheaper test of its own -- "does anybody have a photo with a
+ * location" -- is exactly the kind of second rule that would drift from it. A period whose every
+ * place is hidden or absent is a period with no map, which is the case this exists for.
+ * </p>
+ *
+ * @param {object} [input] {@link mapPlaces}' own input
+ */
+export function mapHasPlaces(input) {
+  return mapPlaces(input).length > 0;
 }
