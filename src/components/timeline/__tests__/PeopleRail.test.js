@@ -26,7 +26,10 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { Text, TouchableOpacity } from 'react-native';
 import PeopleRail, { FATHER, MOTHER } from '../PeopleRail';
-import { TIMELINE_WHOSE_STORY_HEADING_TEXT } from '../timelineWording';
+import {
+  TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
+  TIMELINE_WHOSE_STORY_HEADING_TEXT,
+} from '../timelineWording';
 
 /** The rendered `Avatar` instances, in tree order -- found by `displayName` rather than by
  * identity against the imported component, since react-test-renderer reports a memoized
@@ -324,15 +327,42 @@ describe('FR-002: three equal columns joined by a line', () => {
     expect(byTestId(tree, 'people-rail-mother-1').props.accessibilityLabel).toMatch(/Hana/);
   });
 
-  it('draws only the columns that exist when the line is shorter than three people', async () => {
+  it('pads a line shorter than three people out to three places, the places past it empty', async () => {
     const steps = threeWithYears().slice(0, 2);
-    const tree = await mount({ steps, path: [], canSwitch: true, chosen: [true, false] });
+    const tree = await mount({ steps, path: [], canSwitch: true, chosen: [true, false, false] });
 
-    expect(columns(tree)).toHaveLength(2);
+    // Fix (review round 1, Important 1): `useSameYearData` (T006) pads its own `columns` to the
+    // window's full width with `null` past the end of a short line, and T011 draws one year-card
+    // column per entry of that array -- so a two-person line drawn as two columns would put two
+    // faces over three cards. Three places of one size (FR-034), the third one empty.
+    expect(columns(tree)).toHaveLength(3);
     expect(byTestId(tree, 'people-rail-face-p1')).toBeTruthy();
     expect(byTestId(tree, 'people-rail-face-p2')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-empty-2')).toBeTruthy();
+    expect(avatars(tree)).toHaveLength(2);
+
+    // A switch still sits between two faces only -- never between the last face and an empty place.
     expect(byTestId(tree, 'people-rail-switch-0')).toBeTruthy();
     expect(byTestId(tree, 'people-rail-switch-1')).toBeNull();
+  });
+
+  it('pads a one-person line out to three places too, with no switch at all', async () => {
+    const steps = threeWithYears().slice(0, 1);
+    const tree = await mount({ steps, path: [], canSwitch: true, chosen: [true, false, false] });
+
+    expect(columns(tree)).toHaveLength(3);
+    expect(byTestId(tree, 'people-rail-face-p1')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-empty-1')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-empty-2')).toBeTruthy();
+    expect(byTestId(tree, 'people-rail-switch-0')).toBeNull();
+  });
+
+  it('pads to whatever width it is asked for, not always three', async () => {
+    const steps = threeWithYears().slice(0, 1);
+    const tree = await mount({ steps, path: [], canSwitch: true, chosen: [true, false], visible: 2 });
+
+    expect(columns(tree)).toHaveLength(2);
+    expect(byTestId(tree, 'people-rail-empty-1')).toBeTruthy();
   });
 
   it('draws a column with nobody in it as an empty place, with no face and no crash', async () => {
@@ -489,6 +519,39 @@ describe('a window that can be controlled', () => {
     expect(onWindowChange).toHaveBeenCalledWith(1);
     expect(byTestId(tree, 'people-rail-face-p4')).toBeTruthy();
     expect(byTestId(tree, 'people-rail-face-p1')).toBeNull();
+  });
+});
+
+describe('a screen reader is told what tapping a face does', () => {
+  // Fix (review round 1, Important 2): 033's label said "Show <name>'s timeline", which carried
+  // both the name and the consequence of a tap. T008 split them -- the label is the name, the
+  // consequence is the `accessibilityHint` -- and nothing filled the hint in, so a face announced
+  // only "Nadia, button". These two tests pin that it always says something.
+  it('announces the hint it is given, on every face', async () => {
+    const tree = await mount({
+      steps: threeWithYears(),
+      path: [],
+      canSwitch: true,
+      chosen: [true, false, false],
+      faceHint: 'Chooses or leaves out this person',
+    });
+
+    ['p1', 'p2', 'p3'].forEach((personId) => {
+      expect(byTestId(tree, `people-rail-face-${personId}`).props.accessibilityHint)
+        .toBe('Chooses or leaves out this person');
+    });
+  });
+
+  it('says a tap opens that person\'s years when no hint is given (Generations, the shipping caller)', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [true, false, false] });
+
+    const hint = byTestId(tree, 'people-rail-face-p2').props.accessibilityHint;
+    expect(hint).toBe(TIMELINE_FACE_OPENS_YEARS_HINT_TEXT);
+    expect(hint.trim().length).toBeGreaterThan(0);
+    // The label stays the name alone (plus ", chosen"), which is where the hint's own words must
+    // not be repeated.
+    expect(byTestId(tree, 'people-rail-face-p2').props.accessibilityLabel).toBe('Sami');
+    expect(byTestId(tree, 'people-rail-face-p1').props.accessibilityLabel).toBe('You, chosen');
   });
 });
 

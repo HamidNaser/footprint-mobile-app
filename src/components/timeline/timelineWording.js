@@ -414,6 +414,16 @@ export function timelineShowAllChosenText(count) {
   return '';
 }
 
+/**
+ * Draft: what tapping a face on the people rail does, said to a screen reader as the face's own
+ * hint rather than folded into its label (`PeopleRail.js`'s `faceHint`). This is Generations'
+ * meaning of a tap -- it opens that person's years (FR-033) -- and it is the rail's own default,
+ * the same way {@link TIMELINE_WHOSE_STORY_HEADING_TEXT} is its default heading, so a caller that
+ * passes nothing still announces something. Same year, where a tap chooses or leaves out a person
+ * instead (FR-003), passes its own hint.
+ */
+export const TIMELINE_FACE_OPENS_YEARS_HINT_TEXT = "Opens this person's years";
+
 /** Draft: the note beside a lone chosen face on Same year, saying why tapping it again does
  * nothing (FR-003: "the last chosen person MUST stay chosen, with a note saying at least one
  * stays selected"). */

@@ -18,7 +18,9 @@
  *   <li><b>Three equal columns, not a row that can shrink.</b> Each column is `flex: 1` of the
  *   space between the two generation steps, so a face never moves sideways because a name got
  *   longer or a switch appeared. FR-034's "three places of one size" below the row lines up with
- *   them.</li>
+ *   them. A line with fewer people in it than that is <b>padded out with empty places</b> rather
+ *   than drawn narrow -- the same convention `useSameYearData` (T006) pads its own `columns` with,
+ *   so the faces above and the year-cards below always have the same number of columns.</li>
  *   <li><b>The switch sits between two faces, never after the last one.</b> FR-002: "A line MUST
  *   join the faces, with the mother or father switch on it <b>between</b> two faces; it chooses
  *   which parent of the left-hand person takes the right-hand place, and the places beyond follow
@@ -91,7 +93,10 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import Avatar from '../Avatar';
-import { TIMELINE_WHOSE_STORY_HEADING_TEXT } from './timelineWording';
+import {
+  TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
+  TIMELINE_WHOSE_STORY_HEADING_TEXT,
+} from './timelineWording';
 
 /** One step per generation -- the same literal strings `LifelineApi.js`'s `path` travels as
  * (`path=father,mother`), and the web's own `useLifelineChain.js` exports under these names. */
@@ -199,7 +204,8 @@ function percent(fraction) {
  * @param {Array<{person: object|null, father: object|null, mother: object|null}>} steps one entry
  *   per generation, newest first -- `useLifelineChain`'s own `steps` (real chain, or the
  *   overview's own lineage with no alternatives while switching is unavailable). A step with no
- *   `person` draws an empty place, so a line shorter than the window never leaves a hole.
+ *   `person` draws an empty place, and a line shorter than the window is padded out with such
+ *   places, so the row is always as many columns wide as the window is.
  * @param {string[]} path the path as `useLifelineChain` currently has it chosen, one `FATHER`/
  *   `MOTHER` per generation already switched.
  * @param {boolean} canSwitch whether there is genuinely a choice to offer at all -- false while
@@ -228,7 +234,12 @@ function percent(fraction) {
  * @param {string} [note] the "at least one person stays selected" note to draw below the row, or
  *   empty for none (FR-003). Whether it applies is `isLastChosenPerson`'s answer, upstream.
  * @param {string} [heading] the row's own heading.
- * @param {string} [faceHint] what tapping a face does, for a screen reader.
+ * @param {string} [faceHint] what tapping a face does, for a screen reader -- the face's
+ *   `accessibilityHint`, which is where a screen reader expects the <i>consequence</i> of a tap
+ *   rather than in its label. Defaults to Generations' own meaning of a tap (it opens that
+ *   person's years, FR-033), the same way `heading` defaults to Generations' heading, so a caller
+ *   that passes nothing still announces something. <b>Same year must pass its own</b>: there a tap
+ *   chooses or leaves out a person (FR-003), which the default would word wrongly.
  * @param {number} [visible] how many columns the window is wide.
  */
 export default function PeopleRail({
@@ -245,7 +256,7 @@ export default function PeopleRail({
   showLifeYears = false,
   note = '',
   heading = TIMELINE_WHOSE_STORY_HEADING_TEXT,
-  faceHint,
+  faceHint = TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
   visible = VISIBLE,
 }) {
   const [ownStart, setOwnStart] = useState(0);
@@ -257,7 +268,18 @@ export default function PeopleRail({
   const isControlled = Number.isInteger(windowProp);
   const asked = isControlled ? windowProp : ownStart;
   const start = Math.min(Math.max(0, asked), maxStart);
-  const shown = steps.slice(start, start + width);
+  // The window is always `width` places wide, padded with empty ones past the end of a line
+  // shorter than it -- exactly the convention `useSameYearData` (T006) uses for its own
+  // `columns`, which it pads to the same width with `null`, and which `normalizeChosen` (T003)
+  // therefore always answers `width` booleans for. T011 draws one year-card column per entry of
+  // that padded array, so padding here is what keeps the faces above and the cards below lined up
+  // (FR-002's "three people", FR-034's "three places of one size") on a two-person line.
+  const inWindow = steps.slice(start, start + width);
+  const shown = inWindow.length >= width
+    ? inWindow
+    : inWindow.concat(
+      Array.from({ length: width - inWindow.length }, () => ({ person: null })),
+    );
   const columnCount = shown.length;
 
   const moveWindow = (next) => {
@@ -284,7 +306,17 @@ export default function PeopleRail({
     || null
   );
 
-  const lineInset = percent(0.5 / columnCount);
+  // The line joins the faces, so it starts and ends on the first and last face's own centre -- not
+  // on an empty place's. With every place filled that is half a column in from each end, as
+  // before; with the line padded out it stops at the last real face rather than dangling into the
+  // empty places beyond it.
+  const faceColumns = shown
+    .map((step, column) => (step.person ? column : -1))
+    .filter((column) => column >= 0);
+  const firstFace = faceColumns.length ? faceColumns[0] : 0;
+  const lastFace = faceColumns.length ? faceColumns[faceColumns.length - 1] : columnCount - 1;
+  const lineLeft = percent((firstFace + 0.5) / columnCount);
+  const lineRight = percent((columnCount - lastFace - 0.5) / columnCount);
 
   return (
     <View testID="people-rail">
@@ -313,7 +345,7 @@ export default function PeopleRail({
           <View
             testID="people-rail-line"
             pointerEvents="none"
-            style={[styles.line, { left: lineInset, right: lineInset }]}
+            style={[styles.line, { left: lineLeft, right: lineRight }]}
           />
 
           {shown.map((step, column) => {
@@ -377,6 +409,9 @@ export default function PeopleRail({
               between them so that the columns stay equal whatever the switch is doing. */}
           {shown.slice(0, Math.max(0, columnCount - 1)).map((step, column) => {
             const depth = start + column;
+            // Between two faces, and only between two faces (FR-002): an empty place has nobody
+            // to be anybody's parent, and nobody for a parent to be placed beside.
+            if (!step.person || !shown[column + 1]?.person) return null;
             return (
               <GenerationSwitch
                 key={`switch-${depth}`}
