@@ -444,6 +444,15 @@ export const TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT = 'Whose story · Tap to c
  * stays selected"). */
 export const TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT = 'At least one person stays selected.';
 
+/**
+ * The year page's own way back to the list of years (FR-008, which quotes the control as
+ * "**‹ Years**"). Only the word is wording: the "‹" is the back glyph `SameYearHeader.js` draws
+ * beside it from the app's own icons -- the same `arrow-back` `YearHeader.js` already draws for
+ * Generations, kept distinct from the year arrows' own chevrons (prototype states `year`,
+ * `year-two`, `month`).
+ */
+export const TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT = 'Years';
+
 /** The year page's own switch between the photo strip and the shared map (FR-008, quoted
  * exactly: "Photos | Map"). */
 export const TIMELINE_PHOTOS_TAB_TEXT = 'Photos';
