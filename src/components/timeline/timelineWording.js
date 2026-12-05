@@ -338,6 +338,23 @@ export function timelineMonthYearHeadingText(month, year) {
 export const TIMELINE_SEE_WHOLE_YEAR_TEXT = 'See whole year';
 
 /**
+ * 036 T022 -- what a month heading in Same year's list offers (FR-023's "Picking a month, from the
+ * calendar or <b>a month heading</b>, MUST scroll the list to it and limit the large photo, rows and
+ * map to it").
+ *
+ * <p>
+ * Draft text, not quoted by `spec.md`: the words themselves are the approved prototype's, where
+ * every month heading carries "show above" and the picked one reads "shown above" (the prototype's
+ * own `<small>` beside the month's name). They say what the tap does in terms of what the reader
+ * sees -- the photos, the rows and the map are literally above the list -- rather than naming a
+ * mechanism, and the picked one is a statement of where things already are, which is also the way
+ * back (tapping it again restores the whole year).
+ * </p>
+ */
+export const TIMELINE_SHOW_MONTH_ABOVE_TEXT = 'show above';
+export const TIMELINE_MONTH_SHOWN_ABOVE_TEXT = 'shown above';
+
+/**
  * A person's part of the year, for a period in which they simply have nothing saved
  * (FR-026, quoted exactly: "Nothing saved for <period>"). `period` is already worded, e.g.
  * "June 2019" ({@link timelineMonthYearHeadingText}) or a year.

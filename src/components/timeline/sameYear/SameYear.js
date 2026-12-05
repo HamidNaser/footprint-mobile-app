@@ -12,6 +12,20 @@
  * </p>
  *
  * <p>
+ * <b>036 T022</b> added the months and the years to that page, and is wiring again: T021's
+ * {@link SameYearCalendar} mounted and taken down (FR-021, FR-022 -- the sheet reports a pick and
+ * never closes itself, so this page must), FR-023's <b>See whole year</b> handed to the photo
+ * area, which draws it beside the "June 2019" it undoes, the month headings' taps carried through
+ * to T007's `tapMonthHeading`, the
+ * picked month's own <b>scroll</b> of the list, and FR-024's sideways swipe on the list region,
+ * which shares 033's gesture rule through `tl/timelineSwipe.js`. The three things it decides for
+ * itself are all mechanism rather than rule: whether the sheet is up, where each month group sits
+ * (measured, from the list's own `onMonthLayout`), and that a month whose place is not known yet is
+ * owed its scroll until it is. <b>Which month or year a tap means is never decided here</b> --
+ * every one of them is one of `useSameYearPlace`'s transitions, called with what was tapped.
+ * </p>
+ *
+ * <p>
  * It is the first file that puts `sy/`'s three non-visual pieces together with its two visual
  * ones. Everything it does is wiring; it decides almost nothing of its own:
  * </p>
@@ -112,10 +126,11 @@
  */
 
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, PanResponder, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 
 import PeopleRail from '../PeopleRail';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../timelineStyles';
+import { yearSwipePanConfig } from '../timelineSwipe';
 import {
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
@@ -123,6 +138,7 @@ import {
   TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT,
   timelineShowAllChosenText,
 } from '../timelineWording';
+import SameYearCalendar from './SameYearCalendar';
 import SameYearHeader from './SameYearHeader';
 import SameYearList, { sameYearFullListOpen } from './SameYearList';
 import SameYearPhotos from './SameYearPhotos';
@@ -261,6 +277,57 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
    * `stepYear` steps by, which is what makes a drawn arrow and a taken step the same rule. */
   const years = listedYears(data.reads);
 
+  // ---------------------------------------------------------------------------------------------
+  // T022: the year's own scroller, and FR-023's "MUST scroll the list to it".
+  // ---------------------------------------------------------------------------------------------
+  // Declared here, above `listProps`, because the list is handed `handleMonthLayout` and the whole
+  // mechanism is one piece. The rest of what this ref is for -- the stored offset, the one-shot
+  // restores -- is further down, where T019 left it.
+  const yearScrollRef = useRef(null);
+
+  /**
+   * Where each of the list's groups sits, as it is laid out -- `SameYearList`'s own
+   * `onMonthLayout`, keyed by `listGroups`' group key.
+   *
+   * <p>
+   * The list has no scroller of its own and this page has no idea how tall three people's
+   * January is, so neither half can scroll to a month alone: the list reports, this page scrolls.
+   * A `Map` in a ref rather than state, for the reason `TimelineScreen.js`'s own `rowTops` is one:
+   * a layout report must never cause a render.
+   * </p>
+   */
+  const monthTopsRef = useRef(new Map());
+  /** The year `monthTopsRef` was measured in. Another year is another list of groups, so its
+   * offsets are not merely stale, they belong to different months. */
+  const monthTopsYearRef = useRef(null);
+  /** A month whose scroll is owed because its place was not known when it was picked -- paid by
+   * the next layout report for it, and `null` once paid.
+   *
+   * <p>This is what makes FR-022's "picking a month of another year MUST open that year and then
+   * that month" land as a <i>scrolled</i> list: that pick changes the year, so the list it must
+   * scroll has not been laid out yet at the moment of the pick -- there is nothing to scroll to
+   * until its groups report themselves. The same ref also covers the ordinary case of a month far
+   * enough down a list that it has never been on screen.</p>
+   */
+  const monthOwedRef = useRef(null);
+
+  /** Scrolls the list to one group, if its place is known. Never animated away from the reader's
+   * own gesture: this only ever runs because they picked that month. */
+  const scrollListToMonth = useCallback((key) => {
+    const top = monthTopsRef.current.get(key);
+    if (typeof top !== 'number') return;
+    monthOwedRef.current = null;
+    yearScrollRef.current?.scrollTo({ y: Math.max(0, top), animated: true });
+  }, []);
+
+  const handleMonthLayout = useCallback((key, y) => {
+    monthTopsRef.current.set(key, y);
+    // Only ever the month actually waiting for its scroll: every other report is just a
+    // measurement being kept for later, and scrolling on one would drag a reader who is already
+    // somewhere else in the list.
+    if (monthOwedRef.current === key) scrollListToMonth(key);
+  }, [scrollListToMonth]);
+
   /**
    * Everything {@link SameYearList} is given, as one object -- and the very same object handed to
    * {@link sameYearFullListOpen}, so the branch below and the component inside it can never
@@ -294,6 +361,10 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
     onBackToHighlights: place.backToHighlights,
     onRowTap: place.applyRowTap,
     onRetryPerson: data.retryPerson,
+    // T022 (FR-023): a tapped month heading, and each group reporting its own place so this page
+    // can scroll to the picked one. Both are declared below.
+    onTapMonthHeading: place.tapMonthHeading,
+    onMonthLayout: handleMonthLayout,
     // No `authorOf`: nothing on this side reads a gallery item's `author` (the owner's face and
     // name come from the column's own person), and `galleryItemsFromMoments` leaves it `null`
     // without one. T029's map is the first thing that might want it.
@@ -330,7 +401,6 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
   // built and hardened over two fix rounds for the list of years above: a one-shot restore on a
   // content-size change, a scroll report discarded while this pane is hidden, the one-shot flag
   // cleared on the way out and the stored offset re-applied on the way back in.
-  const yearScrollRef = useRef(null);
   const yearRestoredRef = useRef(false);
 
   const handleYearScroll = useCallback((event) => {
@@ -392,6 +462,99 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
   }, [onYearPage, place.year, scrollRef]);
 
   // ---------------------------------------------------------------------------------------------
+  // T022, FR-023: "Picking a month ... MUST scroll the list to it."
+  // ---------------------------------------------------------------------------------------------
+  // Declared *after* the year-change effect above, deliberately, and the order is the requirement:
+  // a month of another year picked in the calendar (FR-022) changes both at once, and the year
+  // change wants the top of the list while the month wants the month -- the month is the later
+  // word, and the one the reader asked for by name. The owed-scroll ref is what actually settles
+  // it, since the new year's groups have not been laid out yet at this point: the scroll is paid
+  // by the first layout report for that month, long after the scroll-to-top.
+  //
+  // Keyed on `place.month` rather than driven from the tap handlers, so that every route to a
+  // picked month scrolls -- the calendar, a month heading, and FR-018's row tap, which moves the
+  // shown month as part of selecting a photo. One place, like `openYear` is one place for a year.
+  useEffect(() => {
+    if (monthTopsYearRef.current !== place.year) {
+      monthTopsYearRef.current = place.year;
+      monthTopsRef.current = new Map();
+    }
+    if (place.month === null) {
+      monthOwedRef.current = null;
+      return;
+    }
+    monthOwedRef.current = place.month;
+    scrollListToMonth(place.month);
+  }, [place.year, place.month, scrollListToMonth]);
+
+  // ---------------------------------------------------------------------------------------------
+  // T022, FR-021: the calendar the year opens.
+  // ---------------------------------------------------------------------------------------------
+  // Whether the sheet is up is this page's own, and nothing else's: `CalendarSheetBody`'s contract
+  // is that "a pick calls `onPick` and nothing else", so **whoever renders it must stop rendering
+  // it** -- `SameYearCalendar.js`'s own header says so by name, and its tests pin the half that
+  // belongs to it. It is plain `useState` and not part of `useSameYearPlace`'s reducer because it
+  // is not a place in the data: `data-model.md` has no row for it, and a reader who leaves the
+  // Timeline tab with the sheet up has not chosen anything to come back to.
+  const [calendarOpen, setCalendarOpen] = useState(false);
+
+  const openCalendar = useCallback(() => setCalendarOpen(true), []);
+  const closeCalendar = useCallback(() => setCalendarOpen(false), []);
+
+  // Leaving the year closes it. Without this the flag would survive ‹ Years, and the next year
+  // opened would come up with a calendar nobody asked for. (The branch below also simply does not
+  // draw it off the year page, so this is about the state, not about what is on screen.)
+  useEffect(() => {
+    if (!onYearPage) setCalendarOpen(false);
+  }, [onYearPage]);
+
+  /** A period picked in the calendar: T007's own `openYear`, which is the single route every year
+   * change takes (FR-024), and then the sheet comes down. */
+  const openYearFromCalendar = useCallback((year, opts) => {
+    place.openYear(year, opts);
+    setCalendarOpen(false);
+    // `place.openYear` is a stable callback (T007 builds every transition with `[]` deps), so this
+    // is stable too -- but it is read off a fresh `place` object each render, hence the dependency.
+  }, [place.openYear]);
+
+  /** "The whole of <year>" for the year already open -- `openYear` deliberately cannot do it, for
+   * the reason `SameYearCalendar.js`'s header gives, so T007's `seeWholeYear` is handed over
+   * beside it and that component picks between the two. */
+  const seeWholeYearFromCalendar = useCallback(() => {
+    place.seeWholeYear();
+    setCalendarOpen(false);
+  }, [place.seeWholeYear]);
+
+  // ---------------------------------------------------------------------------------------------
+  // T022, FR-024: the sideways swipe on the list.
+  // ---------------------------------------------------------------------------------------------
+  // The gesture rule is `tl/timelineSwipe.js`'s, shared with Generations' own swipe (033 T025) --
+  // moved there by this task so that the two sides of one tab cannot come to feel different. What
+  // is this page's own is where it lands: T007's `goToPreviousYear`/`goToNextYear`, which step by
+  // `previousYearWithSomething`/`nextYearWithSomething` -- the very two functions the header's ‹ ›
+  // step by, which is what makes "the arrow is disabled" and "the swipe does nothing" the same
+  // answer. FR-024's "a different year opens on its whole year" needs nothing here either: every
+  // route goes through `openYear`, and `stepYear` passes no month.
+  //
+  // Built **once** and never rebuilt, with its two values read through refs at release time. That
+  // is `DateSwipeContainer.js`'s own `guardsRef` technique taken one step further, and the reason
+  // is `PanResponder`'s: its handlers are plain closures, so a responder rebuilt on every render
+  // would read a stale `years` the moment a sibling state update re-renders this page mid-gesture.
+  // Where `TimelineScreen.js` rebuilds on a guard string, here nothing needs rebuilding at all --
+  // the transitions are stable by T007's construction and `years` is a ref read.
+  const yearsRef = useRef(years);
+  yearsRef.current = years;
+  const stepRef = useRef(null);
+  stepRef.current = place;
+  const swipeRef = useRef(null);
+  if (swipeRef.current === null) {
+    swipeRef.current = PanResponder.create(yearSwipePanConfig({
+      onPrevious: () => stepRef.current.goToPreviousYear(yearsRef.current),
+      onNext: () => stepRef.current.goToNextYear(yearsRef.current),
+    }));
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Fix round 1 (review Important 1, FR-029): the safety net for a pane hidden with
   // `display: 'none'`.
   // ---------------------------------------------------------------------------------------------
@@ -449,12 +612,11 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
         // every year change goes through (FR-024's "a different year opens on its whole year").
         onPreviousYear={place.openYear}
         onNextYear={place.openYear}
-        // No `onOpenCalendar` yet, deliberately: the calendar is T020/T021, and this feature's own
-        // rule is "nothing listening means nothing tappable" -- a handler that did nothing would
-        // leave the year drawn as a button that swallows the touch and reads as broken (the exact
-        // trap `SameYearYears.js` documents, and T011's fix round 1 closed). Without it the year
-        // is a plain `Text` in a `View`, which is `SameYearHeader.js`'s own documented answer for
-        // the case. T021 is what opens its `SameYearCalendar` from here (FR-021).
+        // FR-021: "Tapping the year MUST open the Journal's calendar sheet." T019 deliberately
+        // left this unwired, because until T021 there was no sheet to open and a handler that did
+        // nothing would have left the year drawn as a button that swallows the touch. T022 is
+        // where it becomes real; the sheet itself is at the end of this branch.
+        onOpenCalendar={openCalendar}
       />
 
       <SameYearPhotos
@@ -476,6 +638,13 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
         onSelectPhoto={place.selectPhoto}
         onFocusColumn={place.focusColumn}
         onRetryPerson={data.retryPerson}
+        // T022, FR-023's **See whole year**. It is drawn in the photo area's own footer, beside
+        // the period it undoes ("June 2019"), because that is where the approved `month` state
+        // puts it -- and that footer was already the row that period sits in. `SameYearPhotos`
+        // draws it only while a month is actually picked. The page's other way back is the picked
+        // month's own heading in the list, tapped again, which is `tapMonthHeading` rather than
+        // this move because that one heading has to serve as both halves.
+        onSeeWholeYear={place.seeWholeYear}
       />
 
       {/* FR-006's way back to everyone chosen -- see `showEveryoneText` above. */}
@@ -496,22 +665,50 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
           photos above are outside both branches, so only the list moves. The two branches are
           `sameYearFullListOpen`'s own answer; see `listProps` for why they cannot share one
           scroller. */}
-      {fullListOpen ? (
-        <View style={styles.yearFill} testID="same-year-year-fill">
-          <SameYearList {...listProps} />
-        </View>
-      ) : (
-        <ScrollView
-          ref={yearScrollRef}
-          style={styles.yearScroll}
-          onScroll={handleYearScroll}
-          scrollEventThrottle={16}
-          onContentSizeChange={handleYearContentSizeChange}
-          testID="same-year-year-scroll"
-        >
-          <SameYearList {...listProps} />
-        </ScrollView>
-      )}
+      {/* T022 (FR-024): the sideways swipe's own `PanResponder`, on the list region only -- never
+          on the whole page, which also carries the header and the photo area above it. Attached
+          here rather than inside either branch so the photo area's own touches (its ‹ ›, its
+          tiles, full screen) are structurally siblings of the swipe rather than descendants of
+          it, exactly as `TimelineScreen.js` attaches Generations' own. */}
+      <View
+        style={styles.swipeRegion}
+        testID="same-year-swipe-region"
+        {...swipeRef.current.panHandlers}
+      >
+        {fullListOpen ? (
+          <View style={styles.yearFill} testID="same-year-year-fill">
+            <SameYearList {...listProps} />
+          </View>
+        ) : (
+          <ScrollView
+            ref={yearScrollRef}
+            style={styles.yearScroll}
+            onScroll={handleYearScroll}
+            scrollEventThrottle={16}
+            onContentSizeChange={handleYearContentSizeChange}
+            testID="same-year-year-scroll"
+          >
+            <SameYearList {...listProps} />
+          </ScrollView>
+        )}
+      </View>
+
+      {/* FR-021, FR-022: the Journal's own calendar sheet, opened by the year above. It reports a
+          pick and never closes itself (`CalendarSheetBody`'s contract), so every handler here
+          takes it down -- see `openYearFromCalendar` and `seeWholeYearFromCalendar`. It is given
+          the same already-scoped reads as the photos and the list, so FR-007 holds by
+          construction here too. */}
+      <SameYearCalendar
+        visible={calendarOpen}
+        shown={data.shown}
+        overviewByColumn={data.overviewByColumn}
+        byColumn={data.byColumn}
+        year={place.year}
+        month={place.month}
+        onOpenYear={openYearFromCalendar}
+        onSeeWholeYear={seeWholeYearFromCalendar}
+        onClose={closeCalendar}
+      />
     </>
   ) : (
     <>
@@ -575,6 +772,10 @@ const styles = StyleSheet.create({
   // bounded parent to fill rather than an auto-height one to collapse inside.
   yearScroll: { flex: 1 },
   yearFill: { flex: 1 },
+  // T022: the swipe region wraps whichever of the two list branches is drawn, and must therefore
+  // fill what is left under the header and the photos for either of them -- the `flex: 1` the
+  // branches themselves carry would otherwise be measured inside a content-height parent.
+  swipeRegion: { flex: 1 },
   // FR-006's way back, between the photo rows it undoes the collapsing of and the list below.
   showEveryone: { alignSelf: 'flex-start', paddingHorizontal: 16, paddingVertical: 8 },
   showEveryoneText: { color: LINK, fontSize: 14, fontWeight: '600' },

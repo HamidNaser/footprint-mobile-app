@@ -136,6 +136,7 @@ import { VideoThumbnail } from '../../media/VideoThumbnail';
 import { FullScreenMediaViewer } from '../../journal/FullScreenMediaViewer';
 import { formatMomentDate, groupByMonthWithSometime } from '../timelineModel';
 import {
+  TIMELINE_SEE_WHOLE_YEAR_TEXT,
   timelineMonthYearHeadingText,
   timelineWholeOfYearText,
 } from '../timelineWording';
@@ -402,6 +403,10 @@ function RowWords({ words, column, onRetry }) {
  * @param {(column: number, items: Array<object>) => object} [props.onFocusColumn] T007's
  *   `focusColumn` -- a tapped face or name.
  * @param {(column: number) => void} [props.onRetryPerson] "Couldn't load · Try again" on a row.
+ * @param {() => void} [props.onSeeWholeYear] 036 T022 (FR-023): **See whole year**, beside the
+ *   picked month in the footer -- T007's `seeWholeYear`. Drawn only while a month is picked, and
+ *   only when this is given. The page's other way back from a month is the picked month's own
+ *   heading in `SameYearList.js`, tapped again.
  * @param {object} [props.style] merged onto the root view.
  */
 export default function SameYearPhotos({
@@ -418,6 +423,7 @@ export default function SameYearPhotos({
   onSelectPhoto,
   onFocusColumn,
   onRetryPerson,
+  onSeeWholeYear,
   style,
 }) {
   const period = pickedMonth(month);
@@ -671,6 +677,28 @@ export default function SameYearPhotos({
 
       <View style={styles.footer}>
         <Text style={styles.period} testID="same-year-photos-period">{periodText}</Text>
+
+        {/* 036 T022 (FR-023): "**See whole year**, or tapping the picked month's heading again,
+            MUST restore the whole year." It belongs on this line and not on one of its own --
+            the approved `month` state puts it immediately beside "June 2019", which is the
+            period it undoes, and this footer was already the row that period sits in.
+
+            It is drawn only while a month is actually picked (there is nothing to restore from a
+            whole year), and only when somebody is listening -- "nothing listening means nothing
+            tappable", the same rule this file's own retry words and `SameYearHeader.js`'s year
+            follow. The move itself is T007's `seeWholeYear`; nothing is decided here. */}
+        {period !== null && typeof onSeeWholeYear === 'function' && (
+          <TouchableOpacity
+            style={styles.seeWholeYear}
+            onPress={() => onSeeWholeYear()}
+            accessibilityRole="button"
+            accessibilityLabel={TIMELINE_SEE_WHOLE_YEAR_TEXT}
+            hitSlop={HIT_SLOP}
+            testID="same-year-see-whole-year"
+          >
+            <Text style={styles.seeWholeYearText}>{TIMELINE_SEE_WHOLE_YEAR_TEXT}</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <FullScreenMediaViewer
@@ -838,5 +866,14 @@ const styles = StyleSheet.create({
   period: {
     color: MUTED,
     fontSize: 13,
+  },
+  // T022: beside the period it undoes, as the approved `month` state places it.
+  seeWholeYear: {
+    paddingVertical: 2,
+  },
+  seeWholeYearText: {
+    color: PRIMARY,
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

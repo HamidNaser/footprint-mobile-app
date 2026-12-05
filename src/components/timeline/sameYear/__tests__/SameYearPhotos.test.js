@@ -69,6 +69,7 @@ import {
   TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT,
   TIMELINE_SAME_YEAR_LOADING_TEXT,
   TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+  TIMELINE_SEE_WHOLE_YEAR_TEXT,
   timelineDiedInYearText,
   timelineMonthYearHeadingText,
   timelineNothingSavedText,
@@ -699,6 +700,34 @@ describe('the shown period (FR-008)', () => {
   it('says the month when one is picked', () => {
     const tree = render(baseProps({ month: 6 }));
 
+    expect(texts(byTestID(tree, 'same-year-photos-period')))
+      .toContain(timelineMonthYearHeadingText(6, YEAR));
+  });
+
+  // 036 T022 (FR-023): "**See whole year** ... MUST restore the whole year." It lives on this
+  // line rather than on one of its own because the approved `month` state puts it immediately
+  // beside the period it undoes, and that period is this footer's. The move itself is T007's;
+  // what is pinned here is that it is drawn exactly when there is something to restore from, and
+  // that -- as everywhere else in this feature -- nothing listening means nothing tappable.
+  it('offers See whole year beside a picked month, and nowhere else (T022)', () => {
+    const onSeeWholeYear = jest.fn();
+
+    const whole = render(baseProps({ month: null, onSeeWholeYear }));
+    expect(pressable(whole, 'same-year-see-whole-year')).toBeUndefined();
+
+    const picked = render(baseProps({ month: 6, onSeeWholeYear }));
+    const control = pressable(picked, 'same-year-see-whole-year');
+    expect(texts(control)).toContain(TIMELINE_SEE_WHOLE_YEAR_TEXT);
+
+    press(picked, 'same-year-see-whole-year');
+    expect(onSeeWholeYear).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws no dead See whole year when nothing is listening (T022)', () => {
+    const tree = render(baseProps({ month: 6 }));
+
+    expect(byTestID(tree, 'same-year-see-whole-year')).toBeUndefined();
+    // ...and the period itself is still said, so this is about the control and not about the row.
     expect(texts(byTestID(tree, 'same-year-photos-period')))
       .toContain(timelineMonthYearHeadingText(6, YEAR));
   });

@@ -104,9 +104,12 @@
  *   row gains `currentUserId` -- and so where a memory row's own star/Hide appears, that pair being
  *   gated on who <i>wrote</i> the memory (`MomentRow.js`'s `showOwnControls`), a different question
  *   from the `isOwnTimeline` above.</li>
- *   <li><b>"show above" on a month heading</b>, and scrolling the list to a picked month, is T022
- *   (FR-023) -- the prototype's own headings carry it, and it is named on that task's line, not on
- *   this one's.</li>
+ *   <li><b>Scrolling the list to a picked month is the page's</b> (T022, FR-023), not this
+ *   component's -- it has no scroller of its own (see "No scroller of its own" below). What T022
+ *   added here is the two halves it cannot do from outside: the <b>"show above" affordance on every
+ *   month heading</b>, and <b>`onMonthLayout`</b>, each group reporting its own top so the page has
+ *   somewhere to scroll to. Both are described at {@link MonthHeading} and at the groups' own
+ *   `onLayout`; neither picks a month or scrolls anything.</li>
  *   <li><b>Tapping the face beside a listed memory to show one person</b> is T027 (FR-017). The
  *   face is drawn here, with no handler on it, for that task to wire.</li>
  * </ul>
@@ -166,12 +169,17 @@ import MomentRow from '../MomentRow';
 import ShowAllList from '../ShowAllList';
 import TripRow from '../TripRow';
 import {
+  TIMELINE_MONTH_SHOWN_ABOVE_TEXT,
+  TIMELINE_SHOW_MONTH_ABOVE_TEXT,
+} from '../timelineWording';
+import {
   SameYearGapKind,
   SameYearStatus,
   andMoreOffers,
   gapWording,
   listGroups,
   personFullList,
+  pickedMonth,
   tapRow,
   yearHasSomething,
 } from './sameYearModel';
@@ -179,6 +187,10 @@ import {
 const MUTED = '#8AA0BC';
 const HEADING = '#d8a657';
 const LINK = '#4361ee';
+
+/** The approved prototype's own dot beside the month whose memories are the ones shown above --
+ * arrangement, not wording (`timelineWording.js` holds the words). */
+const PICKED_MARKER = '●';
 
 const OWNER_FACE_SIZE = 28;
 const GAP_FACE_SIZE = 24;
@@ -284,6 +296,80 @@ export function sameYearFullListOpen(props) {
   }) !== null;
 }
 
+/**
+ * 036 T022 -- one group's heading, with FR-023's own way of picking that month.
+ *
+ * <p>
+ * Three states, and the difference between them is the whole of what this draws:
+ * </p>
+ * <ul>
+ *   <li><b>A month, not picked</b> -- the month's name and "show above", tappable. The words are
+ *   the approved prototype's and say what the reader will see: the large photo, the rows and the
+ *   map are literally above this list, and the tap limits them to this month.</li>
+ *   <li><b>A month, picked</b> -- the same heading reading "shown above", marked as the selected
+ *   one, and <b>still tappable</b>: FR-023 makes that same heading the way back ("tapping the
+ *   picked month's heading again MUST restore the whole year"). Which of the two a tap means is
+ *   T007's {@link tapMonthHeading} to decide, never this component's -- it reports the month and
+ *   nothing else, exactly as every other control in this file reports a tap.</li>
+ *   <li><b>"Sometime in {year}"</b> -- a plain heading, with no affordance at all. It is no month,
+ *   so there is nothing it could limit the photos to; the prototype draws it plain, and T007's own
+ *   comment agrees ("a heading that is not a month at all limits nothing"). Drawing it as a button
+ *   that silently restored the whole year would be the swallowed touch this feature refuses
+ *   everywhere else.</li>
+ * </ul>
+ * <p>
+ * And with no `onTap` given at all, every heading is plain -- "nothing listening means nothing
+ * tappable", the same rule `SameYearHeader.js`'s year and `SameYearYears.js`'s cards follow.
+ * </p>
+ */
+function MonthHeading({ group, picked, onTap }) {
+  const label = (
+    <Text style={styles.heading} testID={`same-year-list-heading-${group.key}`}>
+      {group.label}
+    </Text>
+  );
+
+  const isMonth = pickedMonth(group.key) !== null;
+  if (!isMonth || typeof onTap !== 'function') return label;
+
+  const words = picked ? TIMELINE_MONTH_SHOWN_ABOVE_TEXT : TIMELINE_SHOW_MONTH_ABOVE_TEXT;
+
+  return (
+    <TouchableOpacity
+      style={styles.headingRow}
+      onPress={() => onTap(group.key)}
+      accessibilityRole="button"
+      // The month, then what tapping it does or has already done -- the same shape
+      // `SameYearHeader.js` gives its own year control, so a screen reader announces both without
+      // a second visible string.
+      accessibilityLabel={`${group.label}, ${words}`}
+      accessibilityState={{ selected: !!picked }}
+      hitSlop={HIT_SLOP}
+      testID={`same-year-list-month-${group.key}`}
+    >
+      {label}
+      {/* The affordance is one child of the row, so the month's name stays hard left and this
+          stays hard right whatever is inside it. */}
+      <View style={styles.above}>
+        {/* The prototype's own dot beside the month being shown. Kept as its own node rather than
+            folded into the words, so that the words stay exactly `timelineWording.js`'s -- a glyph
+            inside a string is a glyph a screen reader reads out. */}
+        {!!picked && (
+          <Text style={styles.shownMarker} testID={`same-year-list-above-marker-${group.key}`}>
+            {PICKED_MARKER}
+          </Text>
+        )}
+        <Text
+          style={[styles.showAbove, picked && styles.shownAbove]}
+          testID={`same-year-list-above-${group.key}`}
+        >
+          {words}
+        </Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
 /** Whose a listed item is, with their face -- FR-013's "each with its owner's face and name", and
  * SC-001. Drawn with no handler of its own: tapping it to show one person alone is T027. */
 function Owner({ who, testID }) {
@@ -305,8 +391,9 @@ function Owner({ who, testID }) {
  * @param {Object<number, object>} [props.overviewByColumn] `useSameYearData().overviewByColumn`.
  * @param {Object<number, string>} [props.statusByColumn] one combined status per column.
  * @param {number} [props.year] the open year.
- * @param {number|null} [props.month] the picked month 1-12, or `null` for the whole year. Read
- *   only by {@link tapRow} -- the list itself always shows the whole year (FR-023).
+ * @param {number|null} [props.month] the picked month 1-12, or `null` for the whole year. Read by
+ *   {@link tapRow}, and by the month headings, which say which of them is the one shown above --
+ *   never to filter: the list itself always shows the whole year (FR-023).
  * @param {{keys?: object, largeColumn?: number|null}} [props.selection] T007's own selection,
  *   handed to {@link tapRow}.
  * @param {{column: number, month?: number|'sometime'}|null} [props.showAllFor] T007's own
@@ -319,6 +406,12 @@ function Owner({ who, testID }) {
  * @param {(answer: object, row: object) => void} [props.onRowTap] T007's `applyRowTap`, given
  *   {@link tapRow}'s whole answer (FR-018). The second argument is the row that was tapped, for a
  *   caller that wants it; `applyRowTap` ignores it.
+ * @param {(month: number) => void} [props.onTapMonthHeading] T022: a tapped month heading --
+ *   T007's `tapMonthHeading`, which picks that month or, on the one already picked, restores the
+ *   whole year (FR-023). Absent means no heading is tappable at all.
+ * @param {(key: number|string, y: number) => void} [props.onMonthLayout] T022: where each group
+ *   sits in this list, as it is laid out -- for the page to scroll to a picked month (FR-023).
+ *   `key` is `listGroups`' own group key (1-12, or {@link SOMETIME}).
  * @param {(column: number) => void} [props.onRetryPerson] "Couldn't load · Try again".
  * @param {object} [props.style] merged onto the root view.
  */
@@ -335,10 +428,17 @@ export default function SameYearList({
   onShowAllForPerson,
   onBackToHighlights,
   onRowTap,
+  onTapMonthHeading,
+  onMonthLayout,
   onRetryPerson,
   style,
 }) {
   const shownList = useMemo(() => shownEntries(shown), [shown]);
+
+  /** Which month, if any, is the one the photos, rows and map above this list are limited to --
+   * `pickedMonth`'s own answer, so a stray value is "the whole year" here exactly as it is
+   * everywhere else, and no heading is ever marked as shown when nothing is. */
+  const picked = pickedMonth(month);
 
   /** FR-016: the one person's full list, when one is open -- `null` otherwise, and `null` too for
    * a person who is no longer among the shown people, which `personFullList` already decides. */
@@ -496,10 +596,24 @@ export default function SameYearList({
       })}
 
       {groups.map((group) => (
-        <View key={`same-year-list-group-${group.key}`} style={styles.group}>
-          <Text style={styles.heading} testID={`same-year-list-heading-${group.key}`}>
-            {group.label}
-          </Text>
+        <View
+          key={`same-year-list-group-${group.key}`}
+          style={styles.group}
+          testID={`same-year-list-group-${group.key}`}
+          // FR-023's "MUST scroll the list to it": where this group actually sits is only knowable
+          // once it is laid out, and only the page can scroll (this component has no scroller of
+          // its own -- see its header). So each group reports its own top and nothing more; the
+          // page holds them and does the scrolling. `y` is relative to this list's own root, which
+          // is the page scroller's only content child, so it is already the offset to scroll to.
+          onLayout={onMonthLayout
+            ? (event) => onMonthLayout(group.key, event?.nativeEvent?.layout?.y ?? 0)
+            : undefined}
+        >
+          <MonthHeading
+            group={group}
+            picked={picked === group.key}
+            onTap={onTapMonthHeading}
+          />
 
           {group.items.map((item) => {
             const who = whoAt(item.column);
@@ -577,6 +691,34 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginTop: 16,
     marginBottom: 2,
+  },
+  // T022: the month's name on the left and its own "show above" on the right of one line, as the
+  // approved `month` state draws every month heading.
+  headingRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  above: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  showAbove: {
+    color: MUTED,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  // The month actually shown above is stated in the link colour, as the current choice elsewhere
+  // on this side (`SameYearHeader.js`, the calendar's own picked period).
+  shownAbove: {
+    color: LINK,
+  },
+  shownMarker: {
+    color: LINK,
+    fontSize: 9,
   },
   item: {
     flexDirection: 'row',

@@ -314,22 +314,18 @@
  * gives: it would fight iOS's own edge swipe-back.
  * </p>
  * <p>
- * <b>Judgment call: the claim threshold.</b> Neither `spec.md` nor `plan.md` names a pixel
- * value. `isClearlyHorizontalDrag` below borrows `DateSwipeContainer.js`'s own claim check
- * (`dx > 10`, i.e. a minimum travel before a gesture is even considered) but tightens the
- * horizontal-dominance test from "`abs(dx) > abs(dy)`" to "`abs(dx) > abs(dy) * 1.5`" --
- * `DateSwipeContainer`'s own list is a day's worth of entries, short and rarely the whole
- * screen; this one is `HighlightList`/`ShowAllList`, routinely taller than the screen, so an
- * accidental claim costs more (a scroll the finger meant to be vertical silently changes the
- * year instead) and is worth guarding a little harder against a merely-diagonal drag.
+ * ⚠ <b>036 T022 moved the rule itself out of this file</b>, to
+ * `components/timeline/timelineSwipe.js`, so that Same year's own list swipes exactly the same way
+ * (FR-024). `isClearlyHorizontalDrag`, the three thresholds and the claim-early/commit-late shape
+ * are all there now, unchanged -- read that file's header for the two judgment calls (the claim
+ * threshold, and claiming early while committing late) in full, since they are the reason the
+ * numbers are what they are. The move is behaviour-preserving, and
+ * `__tests__/TimelineScreen.moving.test.js` passing with no edit at all is what says so.
  * </p>
  * <p>
- * <b>Judgment call: claim early, commit late.</b> `onMoveShouldSetPanResponder` claims the
- * gesture the moment it is clearly horizontal (so it does not lose the responder race to the
- * list's own native vertical scroll by waiting too long), but `onPanResponderRelease` only
- * actually calls `openYear` once the released gesture also travelled `SWIPE_STEP_MIN_DISTANCE`
- * (60px) -- a claimed drag that is let go almost immediately (a touch that wobbled a few pixels
- * sideways before the finger lifted) changes nothing.
+ * What is still this file's own is <b>which year is the neighbour</b>, resolved at release time by
+ * `neighboursOf`: `yearSwipePanConfig`'s two callbacks take no direction and no year, deliberately,
+ * because Generations and Same year answer "which year is next?" by genuinely different rules.
  * </p>
  * <p>
  * <b>Direction, and reusing `YearHeader.js`'s own neighbour-finding.</b> A leftward swipe
@@ -546,6 +542,9 @@ import SameYear from '../components/timeline/sameYear/SameYear';
 import { SAME_YEAR_VIEW } from '../components/timeline/sameYear/useSameYearPlace';
 import { momentsFromHighlights } from '../components/timeline/timelineModel';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../components/timeline/timelineStyles';
+// 036 T022: 033 T025's own swipe rule, moved out of this file so Same year's list swipes the same
+// way -- see `timelineSwipe.js`'s own header, and this file's "033 T025" section.
+import { yearSwipePanConfig } from '../components/timeline/timelineSwipe';
 import {
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
   TIMELINE_HIGHLIGHTS_HEADING_TEXT,
@@ -566,27 +565,6 @@ const MUTED = '#8AA0BC';
  * the row is not pinned to the very edge of the screen. See this file's own header,
  * "033 T014: `openEntryId`", for the approximation this offset is already part of. */
 const ROW_SCROLL_TOP_PADDING = 16;
-
-// 033 T025 (FR-005): the sideways swipe -- see this file's own header, "033 T025", for why these
-// two thresholds are judgment calls and where they come from.
-/** Minimum horizontal travel, in px, before a drag is even considered -- `DateSwipeContainer.js`'s
- * own claim check uses the same number. */
-const SWIPE_CLAIM_MIN_DISTANCE = 10;
-/** How far horizontal travel must exceed vertical travel before a drag is claimed as the swipe,
- * rather than a vertical (or diagonal) scroll of the list underneath. */
-const SWIPE_CLAIM_HORIZONTAL_MARGIN = 1.5;
-/** How far a released gesture must have travelled, beyond the claim threshold above, before it
- * actually changes the year -- "claim early, commit late" (see this file's own header). */
-const SWIPE_STEP_MIN_DISTANCE = 60;
-
-/** Whether `gestureState` is a clearly horizontal drag -- the one rule both the claim
- * (`onMoveShouldSetPanResponder`) and the release (`onPanResponderRelease`) checks share, so
- * they can never disagree about what counts as "sideways". */
-function isClearlyHorizontalDrag(gestureState) {
-  const dx = Math.abs(gestureState?.dx ?? 0);
-  const dy = Math.abs(gestureState?.dy ?? 0);
-  return dx > SWIPE_CLAIM_MIN_DISTANCE && dx > dy * SWIPE_CLAIM_HORIZONTAL_MARGIN;
-}
 
 /**
  * 036 T010 (`data-model.md`'s `depth` row, FR-033's own edge case): the chosen place resolved
@@ -1242,20 +1220,22 @@ export default function TimelineScreen({ navigation } = {}) {
   const panResponderRef = useRef(null);
   if (swipeGuardRef.current !== swipeGuard) {
     swipeGuardRef.current = swipeGuard;
-    panResponderRef.current = PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_evt, gestureState) => isClearlyHorizontalDrag(gestureState),
-      onPanResponderRelease: (_evt, gestureState) => {
-        if (!isClearlyHorizontalDrag(gestureState)) return;
-        if (Math.abs(gestureState.dx) < SWIPE_STEP_MIN_DISTANCE) return;
-        const { previousYear, nextYear } = neighboursOf(year, listedYears);
-        if (gestureState.dx < 0) {
-          if (nextYear != null) openYear(nextYear);
-        } else if (previousYear != null) {
-          openYear(previousYear);
-        }
+    // 036 T022: the claim rule, the three thresholds and the claim-early/commit-late shape are now
+    // `tl/timelineSwipe.js`'s, shared with Same year's own swipe -- moved there unchanged, which is
+    // why `__tests__/TimelineScreen.moving.test.js` passes with no edit. What stays here is the one
+    // thing that is Generations' own: *which* year is the neighbour, resolved at release by
+    // `YearHeader.neighboursOf` (see this file's own header, "033 T025", for why that rule rather
+    // than Same year's).
+    panResponderRef.current = PanResponder.create(yearSwipePanConfig({
+      onNext: () => {
+        const { nextYear } = neighboursOf(year, listedYears);
+        if (nextYear != null) openYear(nextYear);
       },
-    });
+      onPrevious: () => {
+        const { previousYear } = neighboursOf(year, listedYears);
+        if (previousYear != null) openYear(previousYear);
+      },
+    }));
   }
 
   // The open year's own content. Read here rather than inside the `view === 'year'` body below,

@@ -74,8 +74,10 @@ import {
 } from '../sameYearModel';
 import {
   TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
+  TIMELINE_MONTH_SHOWN_ABOVE_TEXT,
   TIMELINE_NOT_FOR_ME_TEXT,
   TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+  TIMELINE_SHOW_MONTH_ABOVE_TEXT,
 } from '../../timelineWording';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -883,5 +885,140 @@ describe('`sameYearFullListOpen`, so the page can branch around `ShowAllList` (f
     const closed = render(baseProps());
     expect(StyleSheet.flatten(byTestID(closed, 'same-year-list').props.style).flex)
       .toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 036 T022 (FR-023): the month headings carry "show above", and the picked one "shown above".
+//
+// What these pin that the model cannot: `useSameYearPlace.tapMonthHeading` (T007) already holds
+// the whole rule -- pick it, or restore the whole year when it is the one already picked -- so
+// nothing here re-decides anything. What is pinned is that the affordance exists on every month
+// heading, says which of the two things it is, reports the tap, and that **the list itself keeps
+// the whole year** whatever month is picked, which is the half of FR-023 a list is able to get
+// wrong on its own.
+// ---------------------------------------------------------------------------------------------
+
+describe('036 T022 (FR-023): a month heading is the way to show that month above', () => {
+  const monthKeysOf = (props) =>
+    groupsOf(props).map((group) => group.key).filter((key) => key !== SOMETIME);
+
+  it('puts a tappable "show above" on every month heading, and on no other heading', () => {
+    const props = baseProps({ onTapMonthHeading: jest.fn() });
+    const tree = render(props);
+
+    for (const key of monthKeysOf(props)) {
+      expect(pressable(tree, `same-year-list-month-${key}`)).toBeDefined();
+      expect(wordsOf(byTestID(tree, `same-year-list-above-${key}`)))
+        .toBe(TIMELINE_SHOW_MONTH_ABOVE_TEXT);
+    }
+
+    // "Sometime in {year}" is no month, so there is nothing it could show above -- the approved
+    // prototype draws it as a plain heading, and "nothing listening means nothing tappable".
+    expect(groupsOf(props).some((group) => group.key === SOMETIME)).toBe(true);
+    expect(pressable(tree, `same-year-list-month-${SOMETIME}`)).toBeUndefined();
+    expect(byTestID(tree, `same-year-list-above-${SOMETIME}`)).toBeUndefined();
+  });
+
+  it('reports the tapped month up, and decides nothing itself', () => {
+    const onTapMonthHeading = jest.fn();
+    const props = baseProps({ onTapMonthHeading });
+    const tree = render(props);
+    const month = monthKeysOf(props)[1];
+
+    press(tree, `same-year-list-month-${month}`);
+
+    expect(onTapMonthHeading).toHaveBeenCalledTimes(1);
+    expect(onTapMonthHeading).toHaveBeenCalledWith(month);
+  });
+
+  it('the picked month\'s heading reads "shown above" -- and only that one does', () => {
+    const props = baseProps();
+    const months = monthKeysOf(props);
+    const picked = months[0];
+    const tree = render(baseProps({ month: picked, onTapMonthHeading: jest.fn() }));
+
+    expect(wordsOf(byTestID(tree, `same-year-list-above-${picked}`)))
+      .toBe(TIMELINE_MONTH_SHOWN_ABOVE_TEXT);
+    for (const other of months.filter((key) => key !== picked)) {
+      expect(wordsOf(byTestID(tree, `same-year-list-above-${other}`)))
+        .toBe(TIMELINE_SHOW_MONTH_ABOVE_TEXT);
+    }
+  });
+
+  it('tells a screen reader which heading is the month already shown', () => {
+    const props = baseProps();
+    const months = monthKeysOf(props);
+    const picked = months[0];
+    const tree = render(baseProps({ month: picked, onTapMonthHeading: jest.fn() }));
+
+    const pickedHeading = pressable(tree, `same-year-list-month-${picked}`);
+    expect(pickedHeading.props.accessibilityState).toEqual({ selected: true });
+    expect(pickedHeading.props.accessibilityLabel)
+      .toContain(TIMELINE_MONTH_SHOWN_ABOVE_TEXT);
+
+    const other = pressable(tree, `same-year-list-month-${months[1]}`);
+    expect(other.props.accessibilityState).toEqual({ selected: false });
+    expect(other.props.accessibilityLabel).toContain(TIMELINE_SHOW_MONTH_ABOVE_TEXT);
+  });
+
+  it('the picked heading is still tappable -- it is the way back to the whole year', () => {
+    const onTapMonthHeading = jest.fn();
+    const props = baseProps();
+    const picked = monthKeysOf(props)[0];
+    const tree = render(baseProps({ month: picked, onTapMonthHeading }));
+
+    press(tree, `same-year-list-month-${picked}`);
+
+    // The same call as any other heading: T007's `tapMonthHeading` is what knows that the month
+    // already picked means "restore the whole year", and this component must not decide it.
+    expect(onTapMonthHeading).toHaveBeenCalledWith(picked);
+  });
+
+  it('keeps the whole year listed while a month is picked (FR-023)', () => {
+    const props = baseProps();
+    const whole = render(props);
+    const picked = monthKeysOf(props)[0];
+    const narrowed = render(baseProps({ month: picked, onTapMonthHeading: jest.fn() }));
+
+    const headingsOf = (tree) => allStarting(tree, 'same-year-list-heading-')
+      .map((node) => node.props.testID);
+    // Every group, every row: a picked month limits the photos, the rows and the map above this
+    // list, and nothing in the list itself.
+    expect(headingsOf(narrowed)).toEqual(headingsOf(whole));
+    expect(allStarting(narrowed, 'same-year-list-item-').map((n) => n.props.testID))
+      .toEqual(allStarting(whole, 'same-year-list-item-').map((n) => n.props.testID));
+  });
+
+  it('draws plain headings with nothing listening, rather than dead buttons', () => {
+    // The same rule as everywhere else in this feature (`SameYearYears.js`'s own card): a
+    // `Touchable` whose handler does nothing swallows the touch and reads as broken.
+    const props = baseProps();
+    const tree = render({ ...props, onTapMonthHeading: undefined });
+
+    for (const key of monthKeysOf(props)) {
+      expect(pressable(tree, `same-year-list-month-${key}`)).toBeUndefined();
+      expect(byTestID(tree, `same-year-list-above-${key}`)).toBeUndefined();
+      // ...and the heading's own words are still there, unchanged.
+      expect(byTestID(tree, `same-year-list-heading-${key}`)).toBeDefined();
+    }
+  });
+
+  it('reports every group\'s own place in the list, so the page can scroll to a month', () => {
+    const onMonthLayout = jest.fn();
+    const props = baseProps({ onTapMonthHeading: jest.fn(), onMonthLayout });
+    const tree = render(props);
+
+    // `onLayout` is the only thing that knows where a group actually sits: react-test-renderer
+    // never fires it (there is no native layout pass under Jest), so it is called directly here --
+    // the same way `TimelineScreen.sameYear.test.js` reports a scroll and a content size.
+    const groups = allStarting(tree, 'same-year-list-group-');
+    expect(groups.length).toBe(groupsOf(props).length);
+
+    act(() => {
+      groups[2].props.onLayout({ nativeEvent: { layout: { y: 540, height: 120 } } });
+    });
+
+    expect(onMonthLayout).toHaveBeenCalledWith(groupsOf(props)[2].key, 540);
   });
 });

@@ -908,7 +908,9 @@ describe('036 T019 (FR-006, FR-008): a year opened from the list of years', () =
     // `toContain`: the back control draws its own arrow glyph beside the word.
     expect(textsIn(nodeFor(pane, 'same-year-header-back')))
       .toContain(TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT);
-    expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toEqual([String(SHARED_YEAR)]);
+    // `toContain`: since 036 T022 wired the calendar (FR-021), the year carries a chevron of its
+    // own beside the number -- `SameYearHeader.js` draws it exactly when the year is tappable.
+    expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toContain(String(SHARED_YEAR));
     expect(has(pane, 'same-year-photos')).toBe(true);
     expect(has(pane, 'same-year-list')).toBe(true);
 
@@ -969,18 +971,28 @@ describe('036 T019 (FR-006, FR-008): a year opened from the list of years', () =
     await flush();
 
     // Karim's 2018 is the nearest year before it -- `previousYearWithSomething`'s own answer.
-    expect(textsIn(nodeFor(sameYear(tree), 'same-year-header-year'))).toEqual(['2018']);
+    expect(textsIn(nodeFor(sameYear(tree), 'same-year-header-year'))).toContain('2018');
     expect(getLifelineYear).toHaveBeenCalledWith('p2', 2018, { view: 'highlights' });
   });
 
-  it('does not draw a dead calendar button before the calendar exists (T021)', async () => {
+  // 036 T022 replaced T019's own "does not draw a dead calendar button before the calendar
+  // exists" with its opposite, which is what that test was waiting for: the calendar is wired now
+  // (FR-021), so the year is a real control rather than deliberately none. The rule it was
+  // guarding -- "nothing listening means nothing tappable" -- is unchanged and still pinned, by
+  // `SameYearHeader.test.js` for a header given no `onOpenCalendar` at all.
+  it('makes the year a real control that opens the calendar (FR-021, T022)', async () => {
     const tree = await mountOnSameYear();
     await openTheYear(tree);
 
-    // "Nothing listening means nothing tappable" -- a Touchable with a no-op onPress swallows
-    // the touch and reads as a broken control, which this feature refuses everywhere else
-    // (`SameYearYears.js`'s own card, T011's fix round 1). T021 wires it for real.
-    expect(nodeFor(sameYear(tree), 'same-year-header-year').props.onPress).toBeUndefined();
+    const year = nodeFor(sameYear(tree), 'same-year-header-year');
+    expect(typeof year.props.onPress).toBe('function');
+
+    await press(sameYear(tree), 'same-year-header-year');
+
+    // The Journal's own sheet, on the Month view of the year being read. What it offers, and every
+    // way out of it, is `sy/__tests__/SameYear.months.test.js`'s and `SameYearCalendar.test.js`'s;
+    // what is pinned here is that the screen route to it exists at all.
+    expect(has(sameYear(tree), 'calendar-sheet')).toBe(true);
   });
 });
 
@@ -991,7 +1003,7 @@ describe('036 T019 (FR-006, User Story 1 Scenario 5): a year opened from one car
 
     const pane = sameYear(tree);
     // The same page, so the header is there...
-    expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toEqual([String(SHARED_YEAR)]);
+    expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toContain(String(SHARED_YEAR));
     // ...showing him alone: his row is there, and his memory is the only memory listed.
     expect(has(pane, 'same-year-photos-row-1')).toBe(true);
     // ⚠ Deliberately *not* asserted here: that the other two chosen people's photo rows are
@@ -1122,7 +1134,7 @@ describe('036 T019 (FR-008, T017 flag): the list scrolls while the rest stays', 
 
     // The header and the photos stay: a full list is still the same year page.
     expect(has(pane, 'same-year-photos')).toBe(true);
-    expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toEqual([String(SHARED_YEAR)]);
+    expect(textsIn(nodeFor(pane, 'same-year-header-year'))).toContain(String(SHARED_YEAR));
   });
 
   it('comes back to the scrolling highlights from Back to highlights', async () => {
