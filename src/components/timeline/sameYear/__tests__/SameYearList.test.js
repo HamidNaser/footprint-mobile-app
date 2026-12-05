@@ -1,0 +1,669 @@
+/**
+ * 036 T017 -- `sy/SameYearList.js`: the memory list under Same year's photo area. Highlights
+ * under month headings January to December with "Sometime in {year}" last, each wrapped with its
+ * owner's face and name; a count line for a group in which a person has memories and no
+ * highlight; "<name>: and N more" opening that person's own full list, plain, with "Back to
+ * highlights"; each person's loading, failed and gap parts; and what tapping a row does
+ * (FR-013 to FR-016, FR-018, FR-026).
+ *
+ * <p>
+ * Every test here is <b>delegate-and-verify</b>: the expected answer is computed by calling
+ * T003/T004's own function ({@link listGroups}, {@link andMoreOffers}, {@link personFullList},
+ * {@link tapRow}, {@link gapWording}) and compared with what the component drew or reported. That
+ * is deliberate, and it is the whole point of the suite: this component must <i>render</i> those
+ * answers, never re-decide grouping, highlight selection, "beyond those shown" or what a tap does.
+ * A test that restated the rule here would pass against a second implementation of it, which is
+ * exactly the thing these tests exist to prevent.
+ * </p>
+ *
+ * <p>
+ * The rows themselves (`MomentRow`, `TripRow`, `LifeEventRow`) and `ShowAllList` are rendered for
+ * real, never stubbed -- FR-016's "no reason labels and no 'Not for me'" is a property of what the
+ * real `ShowAllList` is handed, and a stub could not show it. Their own leaf dependencies
+ * (`DerivativeImage`, `LifelineApi`, `JournalApi`, `AudioPlayer`, `isOwnMemory`) are mocked
+ * exactly as `ShowAllList.test.js` and `HighlightList.test.js` already mock them.
+ * </p>
+ */
+
+jest.mock('../../../media/DerivativeImage', () => {
+  const R = require('react');
+  return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };
+});
+jest.mock('../../../../api/LifelineApi', () => ({
+  setTimelineMark: jest.fn(),
+  clearTimelineMark: jest.fn(),
+  hideTrip: jest.fn(),
+  unhideTrip: jest.fn(),
+  dismissCandidate: jest.fn(),
+  restoreCandidate: jest.fn(),
+}));
+jest.mock('../../../../api/JournalApi', () => ({
+  JournalApi: { getEntry: jest.fn() },
+}));
+jest.mock('../../../journal/JournalEntryCard', () => ({
+  __esModule: true,
+  isOwnMemory: (entry, currentUserId) =>
+    !!currentUserId && (entry?.userId === currentUserId || entry?.authorId === currentUserId),
+}));
+jest.mock('../../../media/AudioPlayer', () => {
+  const R = require('react');
+  return { __esModule: true, AudioPlayer: (props) => R.createElement('AudioPlayer', props) };
+});
+
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+import { FlatList, Text } from 'react-native';
+
+import SameYearList from '../SameYearList';
+import Avatar from '../../../Avatar';
+import MomentRow, { reasonChipText } from '../../MomentRow';
+import TripRow from '../../TripRow';
+import LifeEventRow from '../../LifeEventRow';
+import ShowAllList from '../../ShowAllList';
+import {
+  EMPTY_SELECTION,
+  SOMETIME,
+  SameYearStatus,
+  andMoreOffers,
+  gapWording,
+  listGroups,
+  personFullList,
+  personMedia,
+  tapRow,
+} from '../sameYearModel';
+import {
+  TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
+  TIMELINE_NOT_FOR_ME_TEXT,
+  TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+} from '../../timelineWording';
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+// ---------------------------------------------------------------------------------------------
+// Fixtures -- the shapes `useSameYearData` (T006) and `useSameYearPlace` (T007) actually hand out.
+// ---------------------------------------------------------------------------------------------
+
+const YEAR = 2019;
+
+const person = (id, name, extra) => ({
+  personId: id, name, avatar: null, isSelf: false, ...extra,
+});
+
+const NADIA = person('p1', 'Nadia', { isSelf: true, birthYear: 1992 });
+const SAMI = person('p2', 'Sami', { birthYear: 1963 });
+const YUSUF = person('p3', 'Yusuf', { birthYear: 1936 });
+
+const photo = (id) => ({ id, url: `https://cdn/${id}.jpg`, kind: 'photo' });
+
+const memory = (entryId, date, mediaItems, title, datePrecision) => ({
+  entryId,
+  title,
+  date,
+  datePrecision: datePrecision || 'day',
+  media: mediaItems,
+});
+
+/** One shown person, as `shownColumns` hands them out. */
+const at = (column, who) => ({ column, person: who });
+
+/** One column's ready overview read, the shape `useSameYearData().overviewByColumn` holds. */
+const ready = (who, years) => ({
+  status: SameYearStatus.READY,
+  overview: { person: who, years },
+  error: null,
+});
+
+const yearRow = (year, momentCount) => ({
+  year, momentCount, previewMedia: [], isBirthYear: false, milestones: [],
+});
+
+// --- Nadia (column 0): a starred January highlight, an October memory with no highlight of its
+// own, and a December highlight with no photos at all.
+const N1 = memory('n1', '2019-01-08', [photo('n1a'), photo('n1b')], 'New Year breakfast');
+const N2 = memory('n2', '2019-10-04', [photo('n2a')], 'Sorting the photos');
+const N3 = memory('n3', '2019-12-02', [], 'First winter in the flat');
+const N1_REASON = { kind: 'starred', dismissKey: 'n1-starred' };
+
+// --- Sami (column 1): a June trip highlight, and two August memories with no highlight -- the
+// approved `quiet-month` state's own "Sami: 2 memories ->".
+const S2 = memory('s2', '2019-06-23', [photo('s2a')], 'Fishing at Aqaba');
+const S1 = memory('s1', '2019-08-05', [photo('s1a')], 'New shop sign');
+const S3 = memory('s3', '2019-08-20', [], 'A long phone call');
+const S_TRIP_REASON = { kind: 'trip', dismissKey: 'trip-aqaba' };
+
+// --- Yusuf (column 2): a year-precision highlight (the `sometime` state), a declared life event
+// in March, and a December memory with no highlight.
+const Y1 = memory('y1', '2019-01-01', [photo('y1a')], 'The year the shop was painted', 'year');
+const Y3 = memory('y3', '2019-12-30', [photo('y3a')], 'Old photos sorted');
+const Y_EVENT = { type: 'life_event', title: 'Moved house', date: '2019-03-05', precision: 'day' };
+
+function threePeople() {
+  return {
+    shown: [at(0, NADIA), at(1, SAMI), at(2, YUSUF)],
+    byColumn: {
+      0: {
+        highlights: [
+          { kind: 'moment', moment: N1, reason: N1_REASON },
+          { kind: 'moment', moment: N3, reason: { kind: 'story', dismissKey: 'n3-story' } },
+        ],
+        moreCount: 1,
+        moments: [N1, N2, N3],
+      },
+      1: {
+        highlights: [
+          {
+            event: { type: 'trip', title: 'Aqaba', date: '2019-06-23', precision: 'day' },
+            tripMembers: [S2],
+            reason: S_TRIP_REASON,
+          },
+        ],
+        moreCount: 2,
+        moments: [S2, S1, S3],
+      },
+      2: {
+        highlights: [
+          { kind: 'moment', moment: Y1, reason: { kind: 'first_visit', dismissKey: 'y1-first' } },
+          { event: Y_EVENT, reason: { kind: 'life_event' } },
+        ],
+        moreCount: 1,
+        moments: [Y1, Y3],
+      },
+    },
+    overviewByColumn: {
+      0: ready(NADIA, [yearRow(YEAR, 3)]),
+      1: ready(SAMI, [yearRow(YEAR, 3)]),
+      2: ready(YUSUF, [yearRow(YEAR, 2)]),
+    },
+    statusByColumn: {
+      0: SameYearStatus.READY, 1: SameYearStatus.READY, 2: SameYearStatus.READY,
+    },
+  };
+}
+
+const baseProps = (overrides) => ({
+  ...threePeople(),
+  year: YEAR,
+  month: null,
+  selection: EMPTY_SELECTION,
+  showAllFor: null,
+  ...overrides,
+});
+
+const render = (props) => {
+  let tree;
+  act(() => {
+    tree = create(<SameYearList {...props} />);
+  });
+  return tree;
+};
+
+const update = (tree, props) => {
+  act(() => {
+    tree.update(<SameYearList {...props} />);
+  });
+};
+
+// ---------------------------------------------------------------------------------------------
+// Helpers -- the same ones `SameYearPhotos.test.js` (T014) uses, for the same reasons.
+// ---------------------------------------------------------------------------------------------
+
+const byTestID = (tree, testID) =>
+  tree.root.findAll((n) => n.props?.testID === testID, { deep: false })[0];
+
+const pressable = (tree, testID) =>
+  tree.root.findAll(
+    (n) => n.props?.testID === testID && typeof n.props?.onPress === 'function',
+    { deep: false },
+  )[0];
+
+const press = (tree, testID) => {
+  act(() => {
+    pressable(tree, testID).props.onPress();
+  });
+};
+
+const texts = (treeOrNode) => {
+  const root = treeOrNode?.root || treeOrNode;
+  if (!root) return [];
+  return root
+    .findAll((n) => n.type === Text || n.type === 'Text')
+    .map((node) => {
+      const children = Array.isArray(node.props.children)
+        ? node.props.children.flat(3)
+        : [node.props.children];
+      return children.filter((c) => typeof c === 'string' || typeof c === 'number').join('');
+    })
+    .filter((word) => word !== '');
+};
+
+/** The words of one node, once -- `texts` collects both the composite `Text` and the host element
+ * it renders to, so the same string appears twice and only the first is wanted here. */
+const wordsOf = (node) => texts(node)[0];
+
+/** The rendered `Avatar` instances under a node, found by `displayName` the way
+ * `PeopleRail.test.js`/`SameYearPhotos.test.js` already find them -- `Avatar` is a `memo`, which
+ * `findByType` does not match. */
+const avatars = (node) => node.findAll((n) => n.type && n.type.displayName === 'Avatar');
+
+/** Every node whose own `testID` starts with a prefix, outermost only, in render order. */
+const allStarting = (tree, prefix) =>
+  tree.root.findAll(
+    (n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith(prefix),
+    { deep: false },
+  );
+
+/** T004's own answer for a fixture -- what the component must be drawing. */
+const groupsOf = (props) =>
+  listGroups({ shown: props.shown, byColumn: props.byColumn, year: props.year });
+
+const itemsOf = (props) => groupsOf(props).flatMap((group) => group.items);
+
+/** `ShowAllList` rendered inside this component, as a composite node (so its props can be read). */
+const showAll = (tree) => tree.root.findAllByType(ShowAllList)[0];
+
+// A `FlatList` in react-test-renderer has no scrollable host behind it; `ShowAllList`'s own
+// `initialGroupKey` effect (T015) calls `scrollToIndex` on mount, so it is stood down here the
+// same way `ShowAllList.test.js`/`JournalScreen.calendar.test.js` stand it down.
+let scrollSpy;
+beforeEach(() => {
+  scrollSpy = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+});
+afterEach(() => {
+  scrollSpy.mockRestore();
+  jest.clearAllMocks();
+});
+
+// ---------------------------------------------------------------------------------------------
+
+describe('highlights under month headings, January to December (FR-013, FR-015)', () => {
+  it('draws exactly `listGroups`\' own groups, in its own order, with its own labels', () => {
+    const props = baseProps();
+    const expected = groupsOf(props);
+    const tree = render(props);
+
+    const headings = allStarting(tree, 'same-year-list-heading-');
+    expect(headings.map((node) => node.props.testID))
+      .toEqual(expected.map((group) => `same-year-list-heading-${group.key}`));
+    expect(headings.map((node) => wordsOf(node)))
+      .toEqual(expected.map((group) => group.label));
+
+    // The fixture is only worth anything if it actually spans the year and ends at "Sometime".
+    expect(expected[0].label).toBe('January');
+    expect(expected[expected.length - 1].key).toBe(SOMETIME);
+  });
+
+  it('wraps every listed highlight with its owner\'s face and name (FR-013, SC-001)', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const highlights = itemsOf(props).filter((item) => item.type === 'highlight');
+    expect(highlights.length).toBeGreaterThan(3);
+
+    for (const item of highlights) {
+      const owner = byTestID(tree, `same-year-list-owner-${item.key}`);
+      expect(owner).toBeTruthy();
+      expect(avatars(owner)[0].props.name).toBe(item.person.name);
+      expect(texts(owner)).toContain(item.person.name);
+    }
+  });
+
+  it('dispatches each highlight to its own row kind, as `HighlightList` does', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    expect(tree.root.findAllByType(MomentRow).map((row) => row.props.moment.entryId))
+      .toEqual(['n1', 'n3', 'y1']);
+    expect(tree.root.findAllByType(TripRow)).toHaveLength(1);
+    expect(tree.root.findAllByType(TripRow)[0].props.highlight.event.title).toBe('Aqaba');
+    expect(tree.root.findAllByType(LifeEventRow)).toHaveLength(1);
+    expect(tree.root.findAllByType(LifeEventRow)[0].props.event).toBe(Y_EVENT);
+  });
+
+  it('keeps the highlights\' own reason labels -- which is what the full list must not have', () => {
+    const tree = render(baseProps());
+    expect(texts(tree)).toContain(reasonChipText(N1_REASON));
+  });
+});
+
+describe('count lines (FR-014)', () => {
+  it('draws the count line `listGroups` produced, with that person\'s face', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const counts = itemsOf(props).filter((item) => item.type === 'count');
+    // The approved `quiet-month` state: August is Sami's, with no highlight of his in it.
+    expect(counts.map((item) => item.text)).toContain('Sami: 2 memories →');
+
+    for (const item of counts) {
+      const node = byTestID(tree, `same-year-list-count-${item.column}-${item.monthKey}`);
+      expect(node).toBeTruthy();
+      expect(texts(node)).toContain(item.text);
+      expect(avatars(node)[0].props.name).toBe(item.person.name);
+    }
+  });
+
+  it('opens that person\'s full list at that month', () => {
+    const onShowAllForPerson = jest.fn();
+    const props = baseProps({ onShowAllForPerson });
+    const tree = render(props);
+
+    const august = itemsOf(props).find(
+      (item) => item.type === 'count' && item.column === 1 && item.monthKey === 8,
+    );
+    expect(august).toBeTruthy();
+
+    press(tree, `same-year-list-count-1-8`);
+    expect(onShowAllForPerson).toHaveBeenCalledWith(1, 8);
+  });
+
+  it('opens a "Sometime in {year}" count line at that group, never at a month', () => {
+    const onShowAllForPerson = jest.fn();
+    // Sami gains a year-only memory and still has no highlight there.
+    const props = baseProps({ onShowAllForPerson });
+    props.byColumn[1] = {
+      ...props.byColumn[1],
+      moments: [...props.byColumn[1].moments, memory('s4', '2019-01-01', [], 'Some year', 'year')],
+    };
+    const tree = render(props);
+
+    press(tree, `same-year-list-count-1-${SOMETIME}`);
+    expect(onShowAllForPerson).toHaveBeenCalledWith(1, SOMETIME);
+  });
+});
+
+describe('"<name>: and N more", and the plain list it opens (FR-016)', () => {
+  it('offers exactly `andMoreOffers`\' own lines', () => {
+    const props = baseProps();
+    const offers = andMoreOffers({ shown: props.shown, byColumn: props.byColumn });
+    expect(offers).toHaveLength(3);
+
+    const tree = render(props);
+    const lines = allStarting(tree, 'same-year-list-more-');
+    expect(lines.map((node) => node.props.testID))
+      .toEqual(offers.map((offer) => `same-year-list-more-${offer.column}`));
+    expect(lines.map((node) => wordsOf(node)))
+      .toEqual(offers.map((offer) => offer.text));
+  });
+
+  it('opens that person\'s full list, from the top', () => {
+    const onShowAllForPerson = jest.fn();
+    const tree = render(baseProps({ onShowAllForPerson }));
+
+    press(tree, 'same-year-list-more-2');
+    expect(onShowAllForPerson).toHaveBeenCalledWith(2);
+  });
+
+  it('hands `ShowAllList` exactly `personFullList`\'s own answer', () => {
+    const props = baseProps({ showAllFor: { column: 1, month: 8 } });
+    const full = personFullList({
+      shown: props.shown, byColumn: props.byColumn, year: props.year, showAllFor: props.showAllFor,
+    });
+    const tree = render(props);
+
+    const list = showAll(tree);
+    expect(list).toBeTruthy();
+    expect(list.props.moments).toBe(full.moments);
+    expect(list.props.person).toBe(full.person);
+    expect(list.props.year).toBe(full.year);
+    expect(list.props.initialGroupKey).toBe(full.startKey);
+    expect(texts(tree)).toContain(TIMELINE_BACK_TO_HIGHLIGHTS_TEXT);
+  });
+
+  it('that list is plain: no reason labels and no "Not for me" (FR-016)', () => {
+    const props = baseProps({ showAllFor: { column: 1, month: null } });
+    const tree = render(props);
+    const list = showAll(tree);
+
+    // The property, not an example: what is handed over is the `view=all` read's own array,
+    // by identity -- nothing wrapped in a `kind`/`event`/`reason`/`tripMembers` highlight shape,
+    // which is the only shape that can carry a reason label or "Not for me" at all.
+    expect(list.props.moments).toBe(props.byColumn[1].moments);
+    for (const moment of list.props.moments) {
+      expect(moment).not.toHaveProperty('reason');
+      expect(moment).not.toHaveProperty('kind');
+      expect(moment).not.toHaveProperty('event');
+      expect(moment).not.toHaveProperty('tripMembers');
+    }
+    // ... and the owner's "Hidden trips" section is not part of this list either.
+    expect(list.props.isOwnTimeline).toBeFalsy();
+    expect(list.props.hiddenTrips).toBeFalsy();
+
+    // Every row it actually drew carries no reason, so no chip and no "Not for me" exist to draw.
+    const rows = tree.root.findAllByType(MomentRow);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.props.reason).toBeNull();
+    expect(tree.root.findAllByType(TripRow)).toHaveLength(0);
+
+    const words = texts(tree);
+    expect(words).not.toContain(TIMELINE_NOT_FOR_ME_TEXT);
+    expect(words).not.toContain(reasonChipText(S_TRIP_REASON));
+    expect(words).not.toContain(reasonChipText(N1_REASON));
+  });
+
+  it('the month-grouped highlights are not drawn while a full list is open', () => {
+    const tree = render(baseProps({ showAllFor: { column: 1, month: null } }));
+    expect(allStarting(tree, 'same-year-list-heading-')).toHaveLength(0);
+    expect(allStarting(tree, 'same-year-list-more-')).toHaveLength(0);
+  });
+
+  it('"Back to highlights" reports, and returns to the month-grouped view', () => {
+    const onBackToHighlights = jest.fn();
+    const open = baseProps({ showAllFor: { column: 1, month: 8 }, onBackToHighlights });
+    const tree = render(open);
+
+    act(() => {
+      showAll(tree).props.onBack();
+    });
+    expect(onBackToHighlights).toHaveBeenCalled();
+
+    // T007's `backToHighlights` clears `showAllFor`; drawn again without it, the month groups
+    // are back exactly as they were.
+    const closed = baseProps({ onBackToHighlights });
+    update(tree, closed);
+    expect(tree.root.findAllByType(ShowAllList)).toHaveLength(0);
+    expect(allStarting(tree, 'same-year-list-heading-').map((n) => wordsOf(n)))
+      .toEqual(groupsOf(closed).map((group) => group.label));
+  });
+});
+
+describe("each person's loading, failed and gap parts (FR-026, FR-027)", () => {
+  const quiet = (overrides) => baseProps({
+    byColumn: { 0: {}, 1: {}, 2: {} },
+    overviewByColumn: {
+      0: { status: SameYearStatus.LOADING, overview: null },
+      1: { status: SameYearStatus.FAILED, overview: null },
+      2: ready(YUSUF, [yearRow(YEAR, 0)]),
+    },
+    statusByColumn: {
+      0: SameYearStatus.LOADING, 1: SameYearStatus.FAILED, 2: SameYearStatus.READY,
+    },
+    ...overrides,
+  });
+
+  it('says `gapWording`\'s own words, per person, beside their face', () => {
+    const props = quiet();
+    const tree = render(props);
+
+    const expected = [
+      gapWording({ status: SameYearStatus.LOADING, hasSomething: false, year: YEAR }),
+      gapWording({ status: SameYearStatus.FAILED, hasSomething: false, year: YEAR }),
+      gapWording({
+        status: SameYearStatus.READY, hasSomething: false, birthYear: 1936, year: YEAR,
+      }),
+    ];
+
+    for (const column of [0, 1, 2]) {
+      const node = byTestID(tree, `same-year-list-gap-${column}`);
+      expect(node).toBeTruthy();
+      expect(texts(node)).toContain(expected[column].text);
+      expect(avatars(node)[0].props.name).toBe(props.shown[column].person.name);
+    }
+  });
+
+  it('says "Not born yet" for a year before the birth year, with no age', () => {
+    const props = quiet();
+    props.shown = [at(0, person('p4', 'Dana', { birthYear: 2024 }))];
+    props.statusByColumn = { 0: SameYearStatus.READY };
+    props.overviewByColumn = { 0: ready(person('p4', 'Dana', { birthYear: 2024 }), []) };
+    const tree = render(props);
+
+    const expected = gapWording({
+      status: SameYearStatus.READY, hasSomething: false, birthYear: 2024, year: YEAR,
+    });
+    expect(texts(byTestID(tree, 'same-year-list-gap-0'))).toContain(expected.text);
+    expect(texts(tree).join(' ')).not.toMatch(/age/i);
+  });
+
+  it('puts "Died in {year}" beside what a person does have, never instead of it (FR-005)', () => {
+    const props = baseProps();
+    const gone = person('p3', 'Yusuf', { birthYear: 1936, deathYear: 2010 });
+    props.shown = [at(0, NADIA), at(1, SAMI), at(2, gone)];
+    props.overviewByColumn = { ...props.overviewByColumn, 2: ready(gone, [yearRow(YEAR, 2)]) };
+    const tree = render(props);
+
+    const expected = gapWording({
+      status: SameYearStatus.READY, hasSomething: true, deathYear: 2010, year: YEAR,
+    });
+    expect(expected.diedNote).not.toBe('');
+    expect(texts(byTestID(tree, 'same-year-list-died-2'))).toContain(expected.diedNote);
+    // Their memories are still listed (spec Edge Cases: something dated after a death shows).
+    expect(tree.root.findAllByType(MomentRow).map((row) => row.props.moment.entryId))
+      .toContain('y1');
+  });
+
+  it('a failed person\'s own words retry that person, and nothing else does', () => {
+    const onRetryPerson = jest.fn();
+    const tree = render(quiet({ onRetryPerson }));
+
+    expect(pressable(tree, 'same-year-list-retry-0')).toBeUndefined();
+    press(tree, 'same-year-list-retry-1');
+    expect(onRetryPerson).toHaveBeenCalledWith(1);
+
+    // Wired or not, a person's own words are found the same way.
+    expect(wordsOf(byTestID(tree, 'same-year-list-words-1')))
+      .toBe(gapWording({ status: SameYearStatus.FAILED, year: YEAR }).text);
+    expect(byTestID(render(quiet()), 'same-year-list-words-1')).toBeTruthy();
+  });
+
+  it('nothing is tappable where nothing is listening', () => {
+    const tree = render(quiet());
+    expect(pressable(tree, 'same-year-list-retry-1')).toBeUndefined();
+    expect(byTestID(tree, 'same-year-list-gap-1')).toBeTruthy();
+  });
+});
+
+describe('tapping a row (FR-018)', () => {
+  const tapMomentRow = (tree, entryId) => {
+    const row = tree.root.findAllByType(MomentRow)
+      .find((node) => node.props.moment?.entryId === entryId);
+    act(() => {
+      row.props.onPress();
+    });
+  };
+
+  it('hands on `tapRow`\'s own whole answer -- nothing decided here', () => {
+    const onRowTap = jest.fn();
+    const props = baseProps({ onRowTap });
+    const tree = render(props);
+
+    tapMomentRow(tree, 'n1');
+
+    const tapped = itemsOf(props).find((item) => item.highlight?.moment?.entryId === 'n1');
+    expect(tapped).toBeTruthy();
+    expect(onRowTap).toHaveBeenCalledTimes(1);
+    expect(onRowTap.mock.calls[0][0]).toEqual(tapRow({
+      selection: props.selection,
+      row: tapped,
+      byColumn: props.byColumn,
+      month: props.month,
+    }));
+  });
+
+  it('selects the row\'s own first photo (FR-018)', () => {
+    const onRowTap = jest.fn();
+    const props = baseProps({ onRowTap });
+    const tree = render(props);
+
+    tapMomentRow(tree, 'n1');
+
+    const first = personMedia({ moments: [N1] })[0];
+    const answer = onRowTap.mock.calls[0][0];
+    expect(answer.key).toBe(first.key);
+    expect(answer.selection.keys[0]).toBe(first.key);
+    expect(answer.selection.largeColumn).toBe(0);
+  });
+
+  it('changes the shown month when the row is in another one', () => {
+    const onRowTap = jest.fn();
+    const props = baseProps({ onRowTap, month: 1 });
+    const tree = render(props);
+
+    // Sami's trip began in June, with January picked.
+    const trip = tree.root.findAllByType(TripRow)[0];
+    act(() => {
+      trip.props.onPress();
+    });
+
+    expect(onRowTap.mock.calls[0][0].month).toBe(6);
+  });
+
+  it('a year-only row returns to the whole year', () => {
+    const onRowTap = jest.fn();
+    const tree = render(baseProps({ onRowTap, month: 1 }));
+
+    tapMomentRow(tree, 'y1');
+    expect(onRowTap.mock.calls[0][0].month).toBeNull();
+  });
+
+  it('a row with no photos makes its owner current and says there are none', () => {
+    const onRowTap = jest.fn();
+    const tree = render(baseProps({ onRowTap }));
+
+    tapMomentRow(tree, 'n3');
+    const answer = onRowTap.mock.calls[0][0];
+    expect(answer.rowHasPhotos).toBe(false);
+    expect(answer.noPhotosNote).toBe(TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT);
+    expect(answer.selection.largeColumn).toBe(0);
+  });
+
+  it('a declared life event is tappable by nothing, exactly as in `HighlightList`', () => {
+    const onRowTap = jest.fn();
+    const tree = render(baseProps({ onRowTap }));
+    const event = tree.root.findAllByType(LifeEventRow)[0];
+    expect(event.props.onPress).toBeUndefined();
+    expect(onRowTap).not.toHaveBeenCalled();
+  });
+
+  it('with nothing listening, a tap is a no-op rather than a crash', () => {
+    const tree = render(baseProps());
+    expect(() => tapMomentRow(tree, 'n1')).not.toThrow();
+  });
+});
+
+describe('dismissal is not this task\'s (T026)', () => {
+  it('wires no dismissal into its rows and draws no placeholder of its own', () => {
+    const tree = render(baseProps());
+
+    for (const row of [...tree.root.findAllByType(MomentRow), ...tree.root.findAllByType(TripRow)]) {
+      expect(row.props.onDismissed ?? null).toBeNull();
+      expect(row.props.onRestored ?? null).toBeNull();
+      expect(row.props.personId ?? null).toBeNull();
+    }
+
+    // The page-wide dismissal tracking (T007's own `dismissed`, and the placeholder for a row
+    // that left the fetch entirely) is T026's: nothing here keeps one or draws one.
+    expect(tree.root.findAll(
+      (n) => n.props?.testID === 'highlight-list-dismissed-placeholder',
+    )).toHaveLength(0);
+  });
+
+  it('shows no star, Hide or "hidden from highlights" badge -- those are T025\'s', () => {
+    const tree = render(baseProps());
+    for (const row of tree.root.findAllByType(MomentRow)) {
+      expect(row.props.currentUserId ?? null).toBeNull();
+      expect(row.props.isOwnTimeline ?? false).toBe(false);
+    }
+    expect(tree.root.findAll((n) => n.props?.testID === 'moment-row-star')).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.props?.testID === 'moment-row-hide')).toHaveLength(0);
+  });
+});
