@@ -262,7 +262,7 @@ function memoryCount(moments, year, month) {
  */
 function describeRow(entry, input) {
   const { column, person } = entry;
-  const { byColumn, media, overviewByColumn, statusByColumn, year, month, periodText } = input;
+  const { byColumn, media, overviewByColumn, statusByColumn, year, month, gapPeriod } = input;
 
   const read = (overviewByColumn && overviewByColumn[column]) || LOADING_READ;
   // The overview's own person first -- `data-model.md` makes the overview the source of the birth
@@ -293,7 +293,9 @@ function describeRow(entry, input) {
     birthYear: firstKnownYear(fromOverview?.birthYear, person?.birthYear),
     deathYear: firstKnownYear(fromOverview?.deathYear, person?.deathYear),
     year,
-    period: periodText,
+    // 036 T023: the period FR-026's sentence names, which is **not** the footer's own phrase --
+    // see `gapPeriod` at the call site.
+    period: gapPeriod,
   });
 
   const name = person?.name || fromOverview?.name || '';
@@ -315,11 +317,23 @@ function describeRow(entry, input) {
     words: gap.text || gap.noPhotosNote || '',
     subtitle: [
       ageText(firstKnownYear(fromOverview?.birthYear, person?.birthYear), year),
-      // The count only once that person is actually ready. A person still loading, or one whose
-      // read failed, has no count to give -- and "0 memories" beside "Loading…" is exactly the
-      // "drawn as empty" FR-027 forbids. A ready person who simply has none does say "0
-      // memories", which is what the approved `no-photos` state shows.
-      status === SameYearStatus.READY ? memoriesText(count) : '',
+      // The count only once that person is actually ready, and never for a person who was not
+      // born yet. A person still loading, or one whose read failed, has no count to give -- and
+      // "0 memories" beside "Loading…" is exactly the "drawn as empty" FR-027 forbids. A person
+      // who was not born is the sharper case of the same thing: "Nadia · 0 memories · Not born
+      // yet" is SC-004's "shown as having done nothing" in so many words, about somebody who did
+      // not exist to do anything (036 T023, found by the whole-screen sweep). The approved
+      // `not-born` state draws no count beside such a person at all -- `phone.html`'s own
+      // `sub()` answers "Not born yet" and nothing else for it, where for every other gap it
+      // answers the age and the count.
+      //
+      // Every *other* ready person does still say "0 memories", including one who has died:
+      // the approved `died` state draws "82 · 0" beside "Died in 2019", and the `no-photos`
+      // state draws "0 memories" for a person with nothing that month. Only step 4 is excepted,
+      // because only step 4 is about somebody who was not there.
+      status === SameYearStatus.READY && gap.kind !== SameYearGapKind.NOT_BORN
+        ? memoriesText(count)
+        : '',
     ].filter(Boolean).join(' · '),
   };
 }
@@ -427,9 +441,31 @@ export default function SameYearPhotos({
   style,
 }) {
   const period = pickedMonth(month);
+  /** The footer's own line: "June 2019", or "The whole of 2019" for a year shown whole. */
   const periodText = period === null
     ? timelineWholeOfYearText(year)
     : timelineMonthYearHeadingText(period, year);
+  /**
+   * 036 T023 -- the period **FR-026's own sentence** names, which is deliberately not the footer's
+   * phrase above.
+   *
+   * <p>
+   * "Nothing saved for <period>" takes the period as a person would say it: "June 2019" for a
+   * picked month, and the bare year for a year shown whole. Handing it {@link periodText}
+   * produced "Nothing saved for The whole of 2019" -- the footer's own way of offering a whole
+   * year, smuggled into a different sentence -- and, worse, disagreed with
+   * `SameYearList.js`'s gap for the very same person and the very same year, which passes no
+   * period at all and so says "Nothing saved for 2019". The approved prototype words it the bare
+   * way (`phone.html`'s own `when()`: `S.month ? MN[S.month]+' '+S.year : ''+S.year`).
+   * </p>
+   *
+   * <p>
+   * The year is passed as a <i>number</i>, which `gapWording` words as the year itself -- rather
+   * than as `String(year)` here, so that the one rule for "a period with no month in it" stays in
+   * `gapWording` and is not copied into this file.
+   * </p>
+   */
+  const gapPeriod = period === null ? year : periodText;
 
   const shownList = useMemo(
     () => (Array.isArray(shown) ? shown : []).filter(
@@ -445,7 +481,7 @@ export default function SameYearPhotos({
   );
 
   const rows = shownList.map((entry) => describeRow(entry, {
-    byColumn, media, overviewByColumn, statusByColumn, year, month: period, periodText, selection,
+    byColumn, media, overviewByColumn, statusByColumn, year, month: period, gapPeriod, selection,
   }));
 
   // FR-010's "At first it MUST be the reader's ...", which is `firstLargeColumn`'s own answer.
