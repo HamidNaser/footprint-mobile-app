@@ -248,6 +248,13 @@
  *
  * <h3>033 T23: `PeopleRail` (FR-002) -- person switching, for real</h3>
  * <p>
+ * <b>Superseded by 036 T010 (below), and kept for the history.</b> `personId` state, `selectPerson`
+ * and `selectedPersonId` are gone: the line is now always the reader's and a tap moves a chosen
+ * <em>depth</em> in it. What this section describes -- the reset cascade a person change runs, and
+ * the collapse of the viewer's own face to "the signed-in viewer" -- is unchanged; only what is
+ * tapped to cause it has moved.
+ * </p>
+ * <p>
  * `path` is no longer a local, never-set `useState([])`: it is now `useLifelineChain`'s own
  * `path` (`chain.path`), the same hook `PeopleRail` itself reads `steps`/`canSwitch` from and
  * calls `choose` through. `chain` is created from this screen's own `personId` and the
@@ -348,6 +355,77 @@
  * decision functions directly with synthetic gesture state, not a simulated finger.
  * </p>
  *
+ * <h3>036 T010 (FR-002, FR-033, FR-035, research R14): the line is the reader's, and Generations
+ * keeps a chosen <b>depth</b> in it</h3>
+ * <p>
+ * <b>The defect this replaces.</b> Until this task, a face tapped in `PeopleRail` set this
+ * screen's own `personId` state, and that same `personId` was handed to `useLifelineChain` -- which
+ * asks the server for the line <em>above whoever it is asked about</em>. So tapping your father
+ * rebuilt the row as father and grandfather and you dropped off the row you had just tapped in;
+ * tapping the grandfather left one face where there had been three. Every tap removed the people
+ * below the one it chose. Research R14 states it exactly: "`TS` passes the tapped person as
+ * `personId` to `useLifelineChain`, and the server builds the line from that person upward, so
+ * everyone younger leaves the row."
+ * </p>
+ * <p>
+ * <b>The fix, R14's own:</b> `useLifelineChain(null, readerLineage)` -- <b>always the reader,
+ * never the tapped person</b>, the same call `useSameYearData` (036 T006) already makes for Same
+ * year's side. What a tap changes instead is `chosenDepth`: which <em>place</em> of that one line
+ * is chosen (`data-model.md`'s own `depth` row: "the one chosen place in the line; 0, the reader,
+ * at start"). The person standing there supplies `personId` for the overview and the year reads,
+ * and the path handed to their year reads is the part of the path above them (`path.slice(depth)`,
+ * R14). Nothing a tap does touches `steps`, so no face can move or leave (FR-002's "All faces MUST
+ * stay on the row whatever is tapped", SC-008).
+ * </p>
+ * <p>
+ * <b>The reader's own lineage is captured, not re-fetched</b> -- `readerLineage` is set from the
+ * overview whenever the overview on screen <em>is</em> the reader's own (`chosenPersonId === null`,
+ * which is how the screen loads), so the chain's fallback costs no extra request. This is a
+ * verbatim port of the web's own fix for the same defect (`foot-print-web`
+ * `TimelinePage.jsx`'s `readerLineage`: "Captured while nobody is selected, which is how the screen
+ * loads, so it costs no extra request"). <b>Judgment call:</b> a <em>relative's</em> overview
+ * carries a lineage that restarts at them, so feeding the chain whichever overview is on screen
+ * would restart the row even with the chain endpoint unavailable -- the capture is what keeps the
+ * degraded path rooted at the reader too.
+ * </p>
+ * <p>
+ * <b>A switch keeps the depth</b> (FR-033's "Choosing another parent for the chosen person's place
+ * MUST show the new person's years"): `chosenDepth` is an index into the line, and a switch only
+ * changes <em>who</em> stands at that index, so the newly switched-in person is shown with no
+ * extra wiring. <b>The edge case</b> -- "a switch on Generations leaves the chosen place with
+ * nobody (the new line is shorter)" -- is `depthOnLine` below: the chosen place is resolved
+ * against the line as it is now, stepping back towards the reader to the deepest place that still
+ * has a person. <b>Judgment call: it is derived, not stored.</b> `chosenDepth` keeps what was
+ * actually chosen and the effective `depth` is computed from it every render, so the chosen place
+ * can never point at nobody even for one render (no effect to race, no "fix it afterwards" state
+ * update), and switching back to a longer line returns to the place that was chosen rather than
+ * leaving the reader stranded one step up.
+ * </p>
+ * <p>
+ * <b>The window is this screen's own</b> (`data-model.md`: "`lineage` and `window` ... Generations
+ * and Same year each keep their own"), held here rather than inside `PeopleRail` because FR-035
+ * needs to move it (below). Moving it never changes the chosen depth -- an arrow is for looking
+ * further back, and changing who is chosen is a tap's job (FR-033) and would fire a fresh overview
+ * and year read nobody asked for. <b>Named limitation:</b> on a line deeper than the window, the
+ * chosen place can therefore be scrolled off the row, and `PeopleRail` then rings nobody and names
+ * the first face on the row instead (its own documented "nobody chosen" fallback). Flagged rather
+ * than hidden: a line of three or fewer -- which has no generation arrows at all -- cannot reach
+ * it.
+ * </p>
+ * <p>
+ * <b>FR-035, a parent offered on a year page</b> (`crossIntoParent` below): "Choosing a parent's
+ * life offered on a year page MUST make that parent the chosen face in the same row." A parent
+ * already standing on the line is simply chosen where they are -- no path is re-walked, so no
+ * deeper choice is discarded. One who is not (the mother, while the father's line is the one
+ * walked) is brought onto it by setting the switch at the chosen person's own depth and choosing
+ * the place beyond it, and the window is moved only as far as it must be for that place to be on
+ * the row. <b>Judgment call:</b> with switching unavailable (`canSwitch` false -- the chain not
+ * deployed, or a thrown error; see `useTimelineData.js`'s own degrade) a parent who is not already
+ * on the line cannot be placed on it, and the chosen place is left where it is rather than
+ * pointing it at whoever the fallback lineage happens to hold at the next depth -- showing the
+ * wrong person's years is worse than showing the same person's again.
+ * </p>
+ *
  * <h3>033 T026: `Gateway` (FR-017, FR-022) -- completes User Story 5</h3>
  * <p>
  * `Gateway` is rendered below `HighlightList`, inside the same highlights `ScrollView`, handed
@@ -358,7 +436,9 @@
  * </p>
  * <p>
  * <b>Choosing a parent (`crossIntoParent`) reuses `selectPerson`</b> -- the exact cascade
- * `PeopleRail`'s own face tap already runs (033 T23) -- rather than a second reset path. One
+ * `PeopleRail`'s own face tap already runs (033 T23) -- rather than a second reset path. (036 T010
+ * keeps exactly this arrangement, with `chooseDepth` in `selectPerson`'s place and the rest of the
+ * paragraph still true of it; what FR-035 adds on top is below.) One
  * line was added to `selectPerson` itself for this: `setView('years')`. A no-op for `PeopleRail`
  * (it only ever renders already on `view === 'years'`), but load-bearing for `Gateway`, whose own
  * caller is on `view === 'year'`: without it, `year` resets to `null` while `view` stays `'year'`,
@@ -375,7 +455,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { useTimelineOverview, useTimelineYear, useLifelineChain, TimelineLoadStatus } from '../components/timeline/useTimelineData';
 import { announceTimelineChange } from '../components/timeline/timelineChanges';
-import PeopleRail from '../components/timeline/PeopleRail';
+import PeopleRail, { FATHER, MOTHER, VISIBLE } from '../components/timeline/PeopleRail';
 import Gateway from '../components/timeline/Gateway';
 import YearList from '../components/timeline/YearList';
 import YearHeader, { neighboursOf } from '../components/timeline/YearHeader';
@@ -425,6 +505,25 @@ function isClearlyHorizontalDrag(gestureState) {
   return dx > SWIPE_CLAIM_MIN_DISTANCE && dx > dy * SWIPE_CLAIM_HORIZONTAL_MARGIN;
 }
 
+/**
+ * 036 T010 (`data-model.md`'s `depth` row, FR-033's own edge case): the chosen place resolved
+ * against the line as it actually is now -- `wanted` while somebody stands there, and otherwise
+ * "the deepest place below it that has a person", stepping back towards the reader. 0, the reader,
+ * is always the answer of last resort: a line with nobody on it at all (still loading, or a chain
+ * and a lineage that both came back empty) has no other place to be.
+ *
+ * <p>See this file's own header, "036 T010", for why this is derived every render rather than
+ * written back into state.</p>
+ */
+function depthOnLine(steps, wanted) {
+  const line = Array.isArray(steps) ? steps : [];
+  const asked = Number.isInteger(wanted) && wanted > 0 ? wanted : 0;
+  for (let place = Math.min(asked, line.length - 1); place > 0; place -= 1) {
+    if (line[place]?.person) return place;
+  }
+  return 0;
+}
+
 /** The year page's own "couldn't load this year" + "Try again" (FR-021/FR-026 on the web;
  * prototype state `year-error`) -- shared between the highlights read and the `all` read, since
  * it is one fact ("this read failed") rendered the same way wherever it happens. */
@@ -446,11 +545,20 @@ function YearLoadError({ onRetry }) {
 
 export default function TimelineScreen({ navigation } = {}) {
   // --- data-model.md's own state table -----------------------------------------------------
-  // person: whose life -- `null` for the viewer's own self, a relative's `personId` once
-  // `PeopleRail` (033 T23) sets it. `path`, the generation line, is no longer held here: it is
-  // `useLifelineChain`'s own state (see this file's own header, "033 T23"), read below as
-  // `chain.path` once `overview` exists to build the hook's `lineage` argument from.
-  const [personId, setPersonId] = useState(null);
+  // depth (Generations): "the one chosen place in the line; 0, the reader, at start". 036 T010
+  // (research R14) replaces 033's own `personId` state with it -- whose life is on screen is now
+  // *derived* from which place of the reader's own line is chosen, which is what stops a tap
+  // rebuilding the line from the tapped person (see this file's own header, "036 T010").
+  // `chosenDepth` is what was chosen; `depth` below is that resolved against the line as it is now.
+  const [chosenDepth, setChosenDepth] = useState(0);
+  // window: which step of the line the leftmost column is -- data-model.md's own `window` row
+  // ("Generations and Same year each keep their own"), held here rather than inside `PeopleRail`
+  // because FR-035 has to move it (`bringDepthIntoView` below).
+  const [windowStart, setWindowStart] = useState(0);
+  // The reader's own lineage, captured from their own overview while it is the one on screen, as
+  // the fallback `useLifelineChain` already knows how to use -- never a relative's, which restarts
+  // at them (see this file's own header, "036 T010").
+  const [readerLineage, setReaderLineage] = useState([]);
 
   // view: 'years' | 'year' (FR-001: starts on 'years').
   const [view, setView] = useState('years');
@@ -507,21 +615,50 @@ export default function TimelineScreen({ navigation } = {}) {
   const yearHighlightsRestoredRef = useRef(false);
   const yearsListRef = useRef(null);
 
-  const { status: overviewStatus, overview, error: overviewError, reload: reloadOverview } =
-    useTimelineOverview(personId);
-
-  // 033 T23: the generation line -- `chain.path` replaces the old, never-set local `path` state
-  // (see this file's own header). `overview?.lineage` is `undefined` until the overview is
-  // ready, which `useLifelineChain`'s own fallback already treats as "no lineage yet" (an empty
-  // `steps`), not an error.
-  const chain = useLifelineChain(personId, overview?.lineage);
+  // 033 T23 / 036 T010: the generation line -- `chain.path` replaces the old, never-set local
+  // `path` state (see this file's own header). Rooted at the reader (`null`), always and
+  // whatever is tapped: that one argument is research R14's own fix for the faces that used to
+  // disappear, and it is the same call `useSameYearData` makes for Same year's side. An empty
+  // `readerLineage` (nothing fetched yet) is what `useLifelineChain`'s own fallback already
+  // treats as "no lineage yet" (an empty `steps`), not an error.
+  const chain = useLifelineChain(null, readerLineage);
   const { path } = chain;
+  const steps = chain.steps || [];
+
+  // 036 T010: the chosen place, and whose life that makes this. `depth` is never left pointing at
+  // nobody (`depthOnLine`, FR-033's own edge case), and depth 0 is the reader themselves, who is
+  // always addressed as `null` -- "the signed-in viewer" (FR-001), never their own id, exactly as
+  // 033's own `selectPerson` collapsed `isSelf` to `null`.
+  const depth = depthOnLine(steps, chosenDepth);
+  const chosenPerson = depth > 0 ? (steps[depth]?.person || null) : null;
+  const chosenPersonId = chosenPerson && !chosenPerson.isSelf
+    ? (chosenPerson.personId ?? null)
+    : null;
+
+  const { status: overviewStatus, overview, error: overviewError, reload: reloadOverview } =
+    useTimelineOverview(chosenPersonId);
+
+  // 036 T010: the reader's own lineage, kept for the chain's fallback. Captured only while the
+  // overview on screen is the reader's own -- which is how the screen loads, so it costs no extra
+  // request (the web's own fix for this defect does exactly this; see this file's own header).
+  // Setting the same array again is a no-op in React, so an overview that has not changed does not
+  // re-render through here.
+  useEffect(() => {
+    if (chosenPersonId !== null) return;
+    const lineage = overview?.lineage;
+    if (Array.isArray(lineage) && lineage.length > 0) setReaderLineage(lineage);
+  }, [chosenPersonId, overview]);
+
+  // 036 T010 (research R14): "the path passed to their year reads is the part of the path above
+  // them" -- the choices made at this person's own place and beyond, never the whole path, which
+  // also carries the choices that led *down* to them from the reader.
+  const pathAbove = useMemo(() => path.slice(depth), [path, depth]);
 
   // The highlights view of the open year -- fetched whenever a year is open, regardless of
   // `mode` (see this file's own header: the photo area always reads from this one).
-  const highlightsYear = useTimelineYear(personId, view === 'year' ? year : null, {
+  const highlightsYear = useTimelineYear(chosenPersonId, view === 'year' ? year : null, {
     view: 'highlights',
-    path,
+    path: pathAbove,
   });
 
   // Fix (033 scroll follow-up, code review): the highlights `ScrollView` is only mounted while
@@ -547,18 +684,29 @@ export default function TimelineScreen({ navigation } = {}) {
 
   // The `all` view -- fetched only once Show all is actually open (see this file's own header
   // for why `year` itself, not a third hook argument, is what gates this).
-  const allYear = useTimelineYear(personId, mode === 'all' ? year : null, {
+  const allYear = useTimelineYear(chosenPersonId, mode === 'all' ? year : null, {
     view: 'all',
-    path,
+    path: pathAbove,
   });
 
   const person = overview?.person || null;
-  // Whoever `PeopleRail` should mark as selected: this screen's own `personId` once a relative
-  // has been chosen, else the overview's own resolved self (never a hard-coded guess at the
-  // viewer's id) -- the same `personId ?? person?.personId` the web's own `TimelinePage.jsx`
-  // reads (there `?? readerLineage[0]?.personId ?? person?.personId`; this screen has no second
-  // lineage source to fall further back to).
-  const selectedPersonId = personId ?? person?.personId ?? null;
+
+  // 036 T010: the window as `PeopleRail` will actually draw it. It clamps the same way itself (and
+  // the same way `useSameYearData` does -- the one arithmetic now written in three places, worth
+  // consolidating one day), so clamping here and handing it the result is what lets this screen
+  // work out which *column* the chosen depth is standing in: a line that got shorter can leave a
+  // stored window pointing past its end.
+  const railWindowStart = Math.min(
+    Math.max(0, windowStart),
+    Math.max(0, steps.length - VISIBLE),
+  );
+  // FR-033's "exactly one person MUST be chosen", in the shape `PeopleRail` takes it: one boolean
+  // per column. The chosen depth scrolled off the row leaves every one of them false, which the
+  // rail draws as nobody ringed and nobody dimmed (see this file's own header for that limitation).
+  const chosenByColumn = useMemo(
+    () => Array.from({ length: VISIBLE }, (_, column) => railWindowStart + column === depth),
+    [railWindowStart, depth],
+  );
 
   // The years the prev/next arrows, and "Jump to a year" (033 T024), may land on -- FR-003's own
   // "a year with nothing in it is never listed" applies here exactly as it does to `YearList`'s
@@ -572,14 +720,15 @@ export default function TimelineScreen({ navigation } = {}) {
   );
   const listedYears = useMemo(() => listedYearRows.map((row) => row.year), [listedYearRows]);
 
-  // 033 T23 (FR-002, data-model.md): a face tapped in `PeopleRail` -- runs the full "person
-  // changes" reset cascade data-model.md's table chains from that one row (year; then mode,
-  // which resets on year change; then focus/openEntryId, which reset on mode change; then
-  // scroll, whose own row names "person changes" directly). `view` is left alone: `PeopleRail`
-  // only ever renders on the years list, so there is no open year page a person switch could
-  // leave stranded (see this file's own header, "033 T23").
-  const selectPerson = useCallback((nextPersonId) => {
-    setPersonId(nextPersonId);
+  // 033 T23 (FR-002, data-model.md), reworked by 036 T010: a face tapped in `PeopleRail` -- the
+  // chosen *place* moves (never the line, never the window: FR-033's "without moving or removing
+  // any face"), and the full "person changes" reset cascade data-model.md's table chains from that
+  // one row runs (year; then mode, which resets on year change; then focus/openEntryId, which
+  // reset on mode change; then scroll, whose own row names "person changes" directly). `view` is
+  // set to 'years' for `Gateway`'s own caller only; it is already that for `PeopleRail`'s (see
+  // below, and this file's own header, "033 T23").
+  const chooseDepth = useCallback((nextDepth) => {
+    setChosenDepth(nextDepth);
     setYear(null);
     setMode('highlights');
     setFocus(null);
@@ -608,18 +757,61 @@ export default function TimelineScreen({ navigation } = {}) {
     setView('years');
   }, []);
 
-  // 033 T026 (FR-017, FR-022): a parent chosen in `Gateway` -- the same person-change cascade
-  // `PeopleRail`'s own face tap already runs (`selectPerson`), reused rather than duplicated.
-  // `Gateway` itself carries no reset logic of its own; see its own file header.
-  //
-  // `parent?.isSelf ? null : ...` is the exact same collapse `PeopleRail`'s own `onSelectPerson`
-  // already does above: `Gateway`'s own list carries the same `LifelinePersonResponse` shape a
-  // chain step does (`IsSelf` included), so the signed-in viewer can in principle appear as a
-  // gateway branch too (looking at one's own child's "start of a life", where the viewer is the
-  // recorded parent) -- the same person must collapse to the same `null`, not a second id for it.
+  // 036 T010 (FR-035): the window moved only as far as it must be for one place to be on the row
+  // -- a place nearer the reader than the row starts brings the row back to it, one past the end
+  // brings the row forward so it is the last of the three, and a place already on the row moves
+  // nothing. The whole point of FR-035 is that the offered parent becomes visible without the row
+  // being rebuilt, so this is a window move and nothing else.
+  const bringDepthIntoView = useCallback((targetDepth) => {
+    if (targetDepth < railWindowStart) setWindowStart(targetDepth);
+    else if (targetDepth > railWindowStart + VISIBLE - 1) setWindowStart(targetDepth - VISIBLE + 1);
+  }, [railWindowStart]);
+
+  // 033 T026 (FR-017, FR-022) and 036 T010 (FR-035, User Story 7 Scenario 6): a parent chosen in
+  // `Gateway`. "Choosing a parent's life offered on a year page MUST make that parent the chosen
+  // face in the same row" -- the same row, so nothing here re-roots the line; it moves the chosen
+  // place (and, only if it has to, the window) and runs the very cascade `PeopleRail`'s own face
+  // tap runs (`chooseDepth`), reused rather than duplicated. `Gateway` itself carries no reset
+  // logic of its own; see its own file header. See this file's own header, "036 T010", for the
+  // three cases below and the judgment call on the third.
   const crossIntoParent = useCallback((parent) => {
-    selectPerson(parent?.isSelf ? null : (parent?.personId ?? null));
-  }, [selectPerson]);
+    const parentId = parent?.personId ?? null;
+    // Already standing on the line (the switch beside the chosen person already points at them,
+    // or they are the reader themselves -- `Gateway` can offer the viewer, looking at one's own
+    // child's "start of a life"): choose them where they are, re-walking nothing, so no deeper
+    // choice already made is discarded. Their own place is also what collapses the viewer to
+    // "the signed-in viewer" (depth 0) rather than their own id, the same way a face tap does.
+    const placeOnLine = parentId
+      ? steps.findIndex((step) => step.person?.personId === parentId)
+      : -1;
+    let nextDepth = placeOnLine;
+
+    if (placeOnLine < 0) {
+      const branch = parent?.relationship === MOTHER
+        ? MOTHER
+        : (parent?.relationship === FATHER ? FATHER : null);
+      if (branch && chain.canSwitch) {
+        // Not on the line yet (the mother, while the father's line is the one walked): set the
+        // switch at the chosen person's own place, which is what puts this parent in the place
+        // beyond it. `useLifelineChain.choose(place, parent)` truncates the path at `place` and
+        // appends, so a path shorter than `depth` would land the choice at the wrong step: the
+        // steps in between are filled in first with what the row already draws for them (father,
+        // `PeopleRail`'s own default for an unchosen step). Each `choose` is a functional state
+        // update, so the whole run composes in one pass.
+        for (let place = path.length; place < depth; place += 1) chain.choose(place, FATHER);
+        chain.choose(depth, branch);
+        nextDepth = depth + 1;
+      } else {
+        // Switching is unavailable, so this parent cannot be put on the line at all: the chosen
+        // place stays where it is rather than pointing at whoever the fallback lineage happens to
+        // hold one step up (see this file's own header for why that is the safer half).
+        nextDepth = depth;
+      }
+    }
+
+    bringDepthIntoView(nextDepth);
+    chooseDepth(nextDepth);
+  }, [steps, path, depth, chain, bringDepthIntoView, chooseDepth]);
 
   const openYear = useCallback((nextYear) => {
     setYear(nextYear);
@@ -807,17 +999,22 @@ export default function TimelineScreen({ navigation } = {}) {
       <SafeAreaView style={styles.root} edges={['top']}>
         <Text style={styles.brand}>Timeline</Text>
         <PeopleRail
-          steps={chain.steps}
+          steps={steps}
           path={chain.path}
           canSwitch={chain.canSwitch}
-          selectedPersonId={selectedPersonId}
-          onSelectPerson={(p) => selectPerson(p?.isSelf ? null : (p?.personId ?? null))}
+          // 036 T010: chosen by column, FR-033's "exactly one" -- never `selectedPersonId`/
+          // `onSelectPerson` any more, which were 033's way of saying "whose life is on screen" and
+          // were the route by which a tap re-rooted the line (research R14). `onTapFace` reports
+          // the *place* that was tapped, and that is all that moves.
+          chosen={chosenByColumn}
+          onTapFace={(_column, _person, tappedDepth) => chooseDepth(tappedDepth)}
           onChoose={chain.choose}
+          window={railWindowStart}
+          onWindowChange={setWindowStart}
           // 036 T008 reworked the rail to draw each face's own name always and the chosen
           // person's name *and life years* below the row only when asked for (FR-033, which is
           // Generations' own rule -- Same year's states carry no such line). This is Generations,
-          // so it asks for it; everything else about this call site is unchanged, and the
-          // chosen-by-column set FR-033's "exactly one chosen" really wants arrives with T010.
+          // so it asks for it.
           showLifeYears
         />
         <Text style={styles.travelHeading}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
@@ -825,6 +1022,10 @@ export default function TimelineScreen({ navigation } = {}) {
           ref={yearsListRef}
           status={overviewStatus}
           years={overview?.years}
+          // 036 T009's own cross-task flag (FR-034): "The first place MUST carry the person's face
+          // mark ... also when the year has no picture". `YearList` draws it from this, and without
+          // it falls back to no mark at all -- deliberately, since it never invents one.
+          person={person}
           error={overviewError}
           onRetry={reloadOverview}
           onSelectYear={openYear}
