@@ -585,6 +585,63 @@ describe('036 T012 (FR-029): each side\'s list scroll survives being hidden and 
 
     scrollToOffset.mockRestore();
   });
+
+  // Fix round 2 (review): the one way the safety net above could be silently defeated. Yoga lays a
+  // `display: 'none'` node out at zero size and does not lay its children out at all, so the
+  // hidden list's content size can collapse to nothing; a platform that then clamps its
+  // `contentOffset` to 0 reports that as an ordinary `onScroll` with `y: 0` -- **while hidden**. A
+  // handler that stored it unconditionally would overwrite the reader's real offset with zero
+  // before the restore above ever got to use it, and every test above would still pass, because
+  // the restore itself is working perfectly: it would simply be restoring 0.
+  //
+  // These two tests pin the guard directly, one per side: a scroll reported while a pane is hidden
+  // is discarded, so what comes back is still the offset the reader left behind.
+
+  it('ignores a scroll reported while Same year is hidden, keeping the offset the reader left', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+    await goToSameYear(tree);
+
+    reportScroll(sameYearYearsList(tree.root), 320);
+    await goToGenerations(tree);
+    expect(hidden(sameYear(tree))).toBe(true);
+
+    // The platform clamping the hidden, zero-sized list back to the top.
+    reportScroll(sameYearYearsList(tree.root), 0);
+
+    scrollToOffset.mockClear();
+    await goToSameYear(tree);
+    // 320, not 0: the clamp report was discarded rather than stored.
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 320, animated: false });
+
+    // And the content-size-change path behind it restores the same value, not 0.
+    scrollToOffset.mockClear();
+    reportContentSize(sameYearYearsList(tree.root));
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 320, animated: false });
+
+    scrollToOffset.mockRestore();
+  });
+
+  it('ignores a scroll reported while Generations is hidden, keeping the offset the reader left', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+
+    reportScroll(generationsYearsList(tree.root), 240);
+    await goToSameYear(tree);
+    expect(hidden(generations(tree))).toBe(true);
+
+    reportScroll(generationsYearsList(tree.root), 0);
+
+    scrollToOffset.mockClear();
+    await goToGenerations(tree);
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false });
+
+    scrollToOffset.mockClear();
+    reportContentSize(generationsYearsList(tree.root));
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false });
+
+    scrollToOffset.mockRestore();
+  });
 });
 
 // ---------------------------------------------------------------------------------------------

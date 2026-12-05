@@ -1066,12 +1066,27 @@ export default function TimelineScreen({ navigation } = {}) {
     rowOffsetsRef.current[entryId] = y;
   }, []);
 
+  // 036 T012: which side is showing. Declared here, above the scroll handlers and the effect that
+  // both read it, rather than down with the panes it also styles -- a `const` declared further
+  // down would still be in its temporal dead zone when a handler's dependency list is built.
+  const showingSameYear = tabMode === TIMELINE_MODES.SAME_YEAR;
+
   // 033 scroll follow-up (FR-022): the years list's own `onScroll`/`onContentSizeChange` -- see
   // `scrollRef`'s own comment above for why a ref, not state, and why "once per mount" is the
   // right amount of restoring.
+  //
+  // 036 T012 fix round 2 (review): **a scroll reported while this side is hidden is discarded.**
+  // Without that guard this handler is what would defeat the restore below. Yoga lays a
+  // `display: 'none'` node out at zero size and does not lay its children out at all, so the
+  // hidden `FlatList`'s content size can collapse; a platform that then clamps `contentOffset` to
+  // 0 emits an `onScroll` with `y: 0` **while hidden**, and an unconditional write would overwrite
+  // the real stored offset with zero -- erasing it before the hidden-to-visible restore ever ran.
+  // The guard costs nothing: while this side is hidden the reader cannot scroll it, so every
+  // report arriving then is the platform's, not theirs, and none of them is worth keeping.
   const handleYearsScroll = useCallback((e) => {
+    if (showingSameYear) return;
     scrollRef.current.years = e.nativeEvent.contentOffset.y;
-  }, []);
+  }, [showingSameYear]);
 
   const handleYearsContentSizeChange = useCallback(() => {
     if (yearsRestoredRef.current) return;
@@ -1087,9 +1102,11 @@ export default function TimelineScreen({ navigation } = {}) {
   // is the same ref `toggleMemory` already scrolls by a measured row offset; this is a second,
   // independent use of it (restoring the year's own remembered offset once per mount, rather
   // than scrolling to a specific row).
+  // Fix round 2 guards this the same way, and for the same reason, as `handleYearsScroll` above.
   const handleHighlightsScroll = useCallback((e) => {
+    if (showingSameYear) return;
     scrollRef.current.year = e.nativeEvent.contentOffset.y;
-  }, []);
+  }, [showingSameYear]);
 
   const handleHighlightsContentSizeChange = useCallback(() => {
     if (yearHighlightsRestoredRef.current) return;
@@ -1099,11 +1116,6 @@ export default function TimelineScreen({ navigation } = {}) {
       highlightsScrollRef.current?.scrollTo({ y: scrollRef.current.year, animated: false });
     }
   }, []);
-
-  // 036 T012: which side is showing. Declared here, above the effect below, rather than down with
-  // the panes it also styles -- an effect's dependency list is read during the render that calls
-  // it, so a `const` declared further down would still be in its temporal dead zone.
-  const showingSameYear = tabMode === TIMELINE_MODES.SAME_YEAR;
 
   // 036 T012 fix round 1 (review Important 1, FR-029): the safety net for a pane hidden with
   // `display: 'none'`. Nothing here unmounts for a switch, so React keeps every piece of state and
@@ -1119,7 +1131,9 @@ export default function TimelineScreen({ navigation } = {}) {
   // the commit, possibly before the native view has a size to scroll within, so the
   // content-size-change restore has to stay available behind it. Both paths are exact no-ops if
   // the native offsets survive on their own, and neither can fight the reader: the handlers above
-  // keep `scrollRef` continuously up to date, so the stored value is wherever they last were.
+  // keep `scrollRef` up to date for as long as this side is the visible one, so the stored value
+  // is wherever the reader last was -- and since fix round 2 those handlers ignore anything
+  // reported while this side is hidden, so a clamped-to-zero report cannot erase it first.
   // `SameYear.js` has the same net for its own list, driven by the `visible` prop below.
   //
   // The open year's own highlights `ScrollView` is handled here too, though today it cannot

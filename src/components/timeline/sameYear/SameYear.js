@@ -185,9 +185,19 @@ const SameYear = forwardRef(function SameYear({ visible = true }, ref) {
   // the effect below.
   const restoredRef = useRef(false);
 
+  // Fix round 2 (review): **a scroll reported while this pane is hidden is discarded.** Without
+  // this guard, this handler is what would defeat the restore below. Yoga lays a `display: 'none'`
+  // node out at zero size and does not lay its children out at all, so the hidden list's content
+  // size can collapse; a platform that then clamps `contentOffset` to 0 emits an `onScroll` with
+  // `y: 0` **while hidden**, and an unconditional write would overwrite the stored offset with
+  // zero -- erasing the real value before the hidden-to-visible restore ever got to use it, which
+  // would make the whole of fix round 1 a no-op in exactly the case it was built for. The guard
+  // costs nothing: while this pane is hidden the reader cannot scroll it, so every report arriving
+  // then is the platform's rather than theirs, and none of them is worth keeping.
   const handleScroll = useCallback((event) => {
+    if (!visible) return;
     setScrollOffset(SAME_YEAR_SCROLLS.YEARS, event?.nativeEvent?.contentOffset?.y);
-  }, [setScrollOffset]);
+  }, [visible, setScrollOffset]);
 
   const handleContentSizeChange = useCallback(() => {
     if (restoredRef.current) return;
@@ -216,9 +226,10 @@ const SameYear = forwardRef(function SameYear({ visible = true }, ref) {
   //    no content size at all. The flag is deliberately **not** set by this path: the effect runs
   //    around the commit, which may be before the native list has a size to scroll within, so the
   //    content-size-change restore has to stay available behind it.
-  // Restoring to the stored offset can never fight the reader, because `handleScroll` keeps it
-  // continuously up to date -- it is wherever they last were, which while hidden is wherever they
-  // left off.
+  // Restoring to the stored offset can never fight the reader, because `handleScroll` keeps it up
+  // to date for as long as this pane is visible -- it is wherever they last were, which while
+  // hidden is wherever they left off. And since fix round 2 `handleScroll` ignores anything
+  // reported while hidden, so a clamped-to-zero report cannot erase it before this runs.
   useEffect(() => {
     if (!visible) {
       restoredRef.current = false;
