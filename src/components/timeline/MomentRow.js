@@ -185,6 +185,11 @@ export function momentText(moment) {
 export default function MomentRow({
   moment,
   reason = null,
+  // 036 T030 (FR-013, SC-001): whose row this is, drawn on the meta line after the reason chip
+  // and before the date -- "You · 8 Jan", "Sami · 13 Jan" -- for a list that mixes several
+  // people's rows. Same year passes it; a person's own year page passes nothing and the row is
+  // exactly what it was (FR-031, SC-007), since there every row is that one person's.
+  ownerName = '',
   focused = false,
   onPress,
   expanded = false,
@@ -371,6 +376,11 @@ export default function MomentRow({
           {showOwnControls && effectiveMark === 'hidden' && (
             <Text style={styles.hiddenBadge} testID="moment-row-hidden-badge">
               {TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT}
+            </Text>
+          )}
+          {!!ownerName && (
+            <Text style={styles.owner} numberOfLines={1} testID="moment-row-owner">
+              {ownerName}
             </Text>
           )}
           {!!when && <Text style={styles.when}>{when}</Text>}
@@ -601,6 +611,15 @@ const styles = StyleSheet.create({
   when: {
     color: '#8AA0BC',
     fontSize: 12,
+  },
+  // 036 T030: whose row this is, on a list that mixes several people's. Not `flex`, and truncated
+  // rather than wrapping, so the date beside it keeps its room however long a name is.
+  owner: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    fontWeight: '600',
+    maxWidth: 120,
+    flexShrink: 1,
   },
   hiddenBadge: {
     color: '#8AA0BC',

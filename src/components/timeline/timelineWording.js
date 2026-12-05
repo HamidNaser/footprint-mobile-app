@@ -399,11 +399,19 @@ export const TIMELINE_SAME_YEAR_NOTHING_YET_TEXT = 'There is nothing yet';
 /**
  * The count line for a month, or {@link timelineSometimeInYearText}'s year-only group, in which
  * a person has memories but no highlight (FR-014, quoted exactly: "Sami: 2 memories →").
+ *
+ * <p>
+ * <b>036 T030:</b> one memory is "1 memory", not "1 memories". FR-014 quotes the plural form
+ * only, and the approved `quiet-month` state draws both ("Sami: 2 memories →" beside "Yusuf: 1
+ * memory →"), so the singular is settled by the picture rather than invented here. It is the same
+ * singular/plural pair {@link timelineMoreMemoriesText} and `SameYearYears.js`'s own card label
+ * already keep.
+ * </p>
  */
 export function timelineMemoriesCountLineText(name, count) {
   if (!name || typeof name !== 'string') return '';
   if (!Number.isInteger(count) || count <= 0) return '';
-  return `${name}: ${count} memories →`;
+  return `${name}: ${count} ${count === 1 ? 'memory' : 'memories'} →`;
 }
 
 /**
@@ -511,4 +519,47 @@ export const TIMELINE_MAP_APPROXIMATE_AREA_TEXT = 'Approximate area';
 export function timelineMapApproximateAreaText(name) {
   const who = typeof name === 'string' ? name.trim() : '';
   return who ? `${who} · about here` : TIMELINE_MAP_APPROXIMATE_AREA_TEXT;
+}
+
+/**
+ * 036 T030 -- <b>a person's own real name</b>, stripped of a defensive "Generation · Name" prefix
+ * some lineage sources carry; never the viewer's "You" label, even when `person.isSelf`.
+ *
+ * <p>
+ * This is what an `Avatar`'s `name` prop must always receive: `Avatar.js`'s `initialsFor` takes
+ * its initial from whatever string it is given, and "You" is not anybody's name -- it produced a
+ * "Y" initial on the viewer's own avatar until this was split out from {@link timelineShortName}.
+ * </p>
+ *
+ * <p>
+ * <b>Why it lives in the wording module.</b> It was written in `PeopleRail.js` (033 T023, ported
+ * from the web's own `LineageRail.jsx`), which still exports both under their original names so
+ * `Gateway.js` and that file's own tests are untouched. T030 moved the definitions here because
+ * `sameYear/sameYearModel.js` -- which words the count lines and the "and N more" offers -- is a
+ * deliberately pure module that imports no React at all, and a second copy of the rule in it is
+ * exactly how two surfaces of one page end up calling the same person two different things.
+ * </p>
+ */
+export function timelineRealName(person) {
+  if (!person) return '';
+  return String(person.name || '').replace(/^.*·\s*/, '');
+}
+
+/**
+ * 036 T030 -- <b>"You" for the signed-in reader, their real name for anybody else</b> (the web's
+ * own `shortName`). For display text -- captions, row labels, count lines, what a screen reader
+ * is told -- and never for an `Avatar`'s `name` prop; use {@link timelineRealName} there.
+ *
+ * <p>
+ * Every approved prototype state of 036 that names the reader names them "You": the year page's
+ * rows ("You 27 · 7"), each listed memory's own line ("You · 8 Jan · Amman"), the full-screen
+ * photo's caption, the quiet-month count line ("You: 2 memories →"), the "and N more" offer and
+ * the people rail. `isSelf` is read strictly -- an unknown `isSelf` falls back to the real name
+ * rather than calling a relative "You", which is the fail-safe direction for a label whose whole
+ * job is saying whose something is (SC-001).
+ * </p>
+ */
+export function timelineShortName(person) {
+  if (!person) return '';
+  return person.isSelf ? 'You' : timelineRealName(person);
 }

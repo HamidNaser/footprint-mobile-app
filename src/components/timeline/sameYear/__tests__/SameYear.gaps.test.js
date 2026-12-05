@@ -909,7 +909,9 @@ describe('036 T023 (FR-026, prototype `no-photos`): nobody with a photo', () => 
     // ...and the large area says why, in the words FR-026 binds, rather than being an empty box
     // with no explanation. The area still belongs to somebody, and says whose it is (SC-001).
     expect(textOf(tree, 'same-year-photos-caption')).toBe(TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT);
-    expect(textOf(tree, 'same-year-photos-owner')).toMatch(/Nadia/);
+    // 036 T030: Nadia is the reader, so the badge says "You" -- the approved `no-photos` state's
+    // own badge. "N" beside it is her avatar's initial, which still comes from her real name.
+    expect(textOf(tree, 'same-year-photos-owner')).toMatch(/You/);
   });
 
   it('says so on every row that has memories and no photos, and lists the memories', async () => {

@@ -533,7 +533,14 @@ describe('whose photo is large at first (FR-010)', () => {
 
     const media = mediaByColumn({ shown: props.shown, byColumn: props.byColumn, month: null });
     expect(firstLargeColumn(props.shown, media)).toBe(0);
-    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Nadia');
+    // 036 T030: the badge names the reader "You", as the approved `year` state draws it -- and
+    // the face beside it still takes her own recorded name, which is where its initial comes
+    // from ("You" would make it a "Y"). The two must not drift into one.
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('You');
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).not.toContain('Nadia');
+    const face = byTestID(tree, 'same-year-photos-owner')
+      .findAll((n) => n.type && n.type.displayName === 'Avatar')[0];
+    expect(face.props.name).toBe('Nadia');
   });
 
   it('falls to the first chosen person who has one when the reader has none', () => {
@@ -572,7 +579,7 @@ describe('whose photo is large at first (FR-010)', () => {
     const tree = render(props);
 
     const large = byTestID(tree, 'same-year-photos-large');
-    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Nadia');
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('You');
     expect(texts(large)).toContain(TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT);
     expect(byTestID(tree, 'same-year-photos-position')).toBeUndefined();
     expect(pressable(tree, 'same-year-photos-next')).toBeUndefined();
@@ -644,7 +651,12 @@ describe('full screen, over one person\'s photos only (FR-011)', () => {
 
     const viewer = viewerStub(tree);
     const caption = viewer.props.captionOf(viewer.props.media[0]);
-    expect(caption).toContain('Nadia');
+    // 036 T030: the approved `photo` state's own caption, which reads "You · 8 Jan · Amman" --
+    // the reader by their label, and no year, which the page it was opened from already said.
+    expect(caption).toContain('You');
+    expect(caption).not.toContain('Nadia');
+    expect(caption).toContain('8 Jan');
+    expect(caption).not.toContain('8 Jan 2019');
   });
 
   it('closing leaves the photo last viewed as the large photo', () => {
@@ -796,7 +808,12 @@ describe('a row says whose it is (FR-009, SC-001)', () => {
 
     const words = texts(byTestID(tree, 'same-year-photos-caption')).join(' | ');
     expect(words).toContain('New Year breakfast');
-    expect(words).toContain('8 Jan 2019');
+    // 036 T030: "New Year breakfast · 8 Jan", as the approved `year` state draws it. The year is
+    // already the largest thing on the page (the header) and is in the footer besides, so the
+    // caption does not repeat it. A date of a *different* year would still carry one -- see
+    // `captionDateText`'s own tests.
+    expect(words).toContain('8 Jan');
+    expect(words).not.toContain('2019');
   });
 });
 
@@ -887,7 +904,8 @@ describe('036 T027 (FR-017): the other chosen rows are dimmed, never removed', (
     expect(rowTiles(tree, 0)).toHaveLength(itemsOf(props, 0).length);
     expect(rowTiles(tree, 0).length).toBeGreaterThan(0);
     const words = texts(byTestID(tree, 'same-year-photos-row-0')).join(' | ');
-    expect(words).toContain('Nadia');
+    // 036 T030: the reader's own row says "You", the approved `year` state's own row label.
+    expect(words).toContain('You');
     expect(words).toContain('2 memories');
   });
 
@@ -937,7 +955,7 @@ describe('036 T027 (FR-017): the other chosen rows are dimmed, never removed', (
       selection: { keys: {}, largeColumn: 0 },
     }));
 
-    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Nadia');
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('You');
   });
 });
 

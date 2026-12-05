@@ -273,6 +273,8 @@ import {
   TIMELINE_MONTH_SHOWN_ABOVE_TEXT,
   TIMELINE_SHOW_MONTH_ABOVE_TEXT,
   TIMELINE_SHOW_ONLY_PERSON_HINT_TEXT,
+  timelineRealName,
+  timelineShortName,
 } from '../timelineWording';
 import {
   SameYearGapKind,
@@ -287,6 +289,7 @@ import {
 } from './sameYearModel';
 
 const MUTED = '#8AA0BC';
+const TEXT = '#E8EEF7';
 const HEADING = '#d8a657';
 const LINK = '#4361ee';
 
@@ -344,10 +347,16 @@ function describePerson(entry, input) {
   // overview did, what that read itself holds.
   const hasSomething = yearHasSomething(yearRow) || moments.length > 0 || highlights.length > 0;
 
+  // 036 T030: the two names this feature keeps apart -- `name` for an `Avatar`'s own initial,
+  // `label` ("You" for the reader) for everything a person is actually shown or told. See
+  // `timelineWording.js`.
+  const whose = { isSelf: person?.isSelf ?? fromOverview?.isSelf, name: person?.name || fromOverview?.name || '' };
+
   return {
     column,
     person,
-    name: person?.name || fromOverview?.name || '',
+    name: timelineRealName(whose),
+    label: timelineShortName(whose),
     avatar: person?.avatar ?? fromOverview?.avatar ?? null,
     gap: gapWording({
       status,
@@ -570,8 +579,7 @@ function MonthHeading({ group, picked, onTap }) {
 }
 
 /**
- * Whose a listed item is, with their face -- FR-013's "each with its owner's face and name", and
- * SC-001.
+ * Whose a listed item is -- FR-013's "each with its owner's face and name", and SC-001.
  *
  * <p>
  * <b>036 T027 (FR-017) made it a control</b>: "Tapping the face beside a listed memory MUST show
@@ -584,19 +592,31 @@ function MonthHeading({ group, picked, onTap }) {
  * tappable", the rule this whole file keeps, and a face that swallowed the touch and did nothing
  * would be worse than one that is simply a face.
  * </p>
+ *
+ * <h3>036 T030: the face here, the name in the row</h3>
+ * <p>
+ * T017 drew the name <i>under</i> the face in this gutter, flagging the arrangement for T030 as a
+ * genuine difference from the prototype rather than a styling one. It is: every approved state
+ * that lists a memory puts the owner's name <b>first on the row's own second line</b>, beside the
+ * date and the place and after the reason chip -- "You · 8 Jan · Amman", "Sami · 13 Jan · Zarqa",
+ * "Yusuf · 2019 · Salt" -- with nothing but the face in the gutter. FR-013's "face and name" is
+ * satisfied either way; which of the two it is, is exactly what the prototype settles.
+ * </p>
+ * <p>
+ * So the name moved into `MomentRow`/`TripRow`/`LifeEventRow`'s own meta line, through an optional
+ * `ownerName` prop those three now take. It is <b>additive</b>: Generations' own year page passes
+ * none and draws exactly what it drew before (FR-031, SC-007), because there one page is one
+ * person and naming them on every row would say nothing. It is also the only place the name could
+ * go without being duplicated -- drawn here as well, every row would say "You" twice.
+ * </p>
  */
 function Owner({ who, column, testID, onShowOnlyPerson }) {
-  const name = who?.name || '';
-  const face = (
-    <>
-      <Avatar src={who?.avatar} name={name} size={OWNER_FACE_SIZE} />
-      <Text style={styles.ownerName} numberOfLines={1}>{name}</Text>
-    </>
-  );
+  const label = who?.label || '';
+  const face = <Avatar src={who?.avatar} name={who?.name || ''} size={OWNER_FACE_SIZE} />;
 
   if (typeof onShowOnlyPerson !== 'function' || !Number.isInteger(column)) {
     return (
-      <View style={styles.owner} testID={testID} accessible accessibilityLabel={name}>
+      <View style={styles.owner} testID={testID} accessible accessibilityLabel={label}>
         {face}
       </View>
     );
@@ -607,7 +627,7 @@ function Owner({ who, column, testID, onShowOnlyPerson }) {
       style={styles.owner}
       onPress={() => onShowOnlyPerson(column)}
       accessibilityRole="button"
-      accessibilityLabel={name}
+      accessibilityLabel={label}
       // What the tap does, as the face's own hint -- never folded into the label, which is whose
       // face this is (the same split `PeopleRail.js` keeps for its own faces).
       accessibilityHint={TIMELINE_SHOW_ONLY_PERSON_HINT_TEXT}
@@ -848,12 +868,19 @@ export default function SameYearList({
     const isOwnTimeline = item.person?.isSelf !== false;
     const personId = item.person?.personId ?? null;
 
+    // 036 T030 (FR-013, SC-001): whose row this is, drawn first on the row's own meta line --
+    // "You · 8 Jan · Amman". Taken from `people`' own entry, the same `describeGap` answer the
+    // face in the gutter is drawn from, so the face and the name beside it can never name two
+    // different people. Generations passes none and its rows are unchanged (FR-031).
+    const ownerName = whoAt(item.column)?.label || '';
+
     if (highlight?.kind === 'moment') {
       const entryId = highlight.moment?.entryId;
       return (
         <MomentRow
           moment={highlight.moment}
           reason={highlight.reason}
+          ownerName={ownerName}
           onPress={() => handleRowTap(item)}
           isOwnTimeline={isOwnTimeline}
           personId={personId}
@@ -879,6 +906,7 @@ export default function SameYearList({
       return (
         <TripRow
           highlight={highlight}
+          ownerName={ownerName}
           onPress={() => handleRowTap(item)}
           isOwnTimeline={isOwnTimeline}
           personId={personId}
@@ -895,7 +923,7 @@ export default function SameYearList({
 
     // A declared life event: no memories of its own, so nothing to tap -- the same answer
     // `HighlightList.js` gives (see this file's judgment calls).
-    return <LifeEventRow event={highlight?.event} />;
+    return <LifeEventRow event={highlight?.event} ownerName={ownerName} />;
   };
 
   /**
@@ -906,12 +934,45 @@ export default function SameYearList({
    * own. See this file's T026 section for the one way this rule is stricter than that list's.
    */
   const drawnPicks = new Set();
+  const drawnEntries = new Set();
   groups.forEach((group) => (Array.isArray(group.items) ? group.items : []).forEach((item) => {
     if (item?.type !== 'highlight') return;
     const pick = pickShownBy(item.highlight);
     if (pick) drawnPicks.add(pick);
+    // 036 T030: see `missingDismissed` below -- a dismissed memory is followed by its entry, not
+    // only by the pick it was dismissed under, which can change between fetches.
+    if (item.highlight?.kind === 'moment' && item.highlight.moment?.entryId) {
+      drawnEntries.add(item.highlight.moment.entryId);
+    }
   }));
-  const missingDismissed = [...dismissals.keys()].filter((key) => !drawnPicks.has(key));
+
+  /**
+   * 036 T030 (FR-020: "MUST behave as on a person's own year page") -- <b>a dismissed memory is
+   * followed by its own entry id, a dismissed trip by its key.</b>
+   *
+   * <p>
+   * T026 appended a placeholder for any dismissed key no drawn row still <i>shows</i>. That is
+   * right for a trip, which always leaves the highlights once dismissed and has no entry id of
+   * its own. It is wrong for a memory that the next fetch picks again under a different reason:
+   * the row comes back, draws normally under its new pick -- and a second, orphaned "Not for me ·
+   * Undo" was appended at the bottom of the list for the old one, for a memory the reader can see
+   * listed perfectly well a few lines above.
+   * </p>
+   *
+   * <p>
+   * `HighlightList.js` -- a person's own year page, which FR-020 binds this list to -- has never
+   * had that: its `isHighlightStillPresent` follows a moment "by its own `entryId` (present even
+   * if the reason that re-picked it has changed)" and a trip by its `dismissKey`, ported from the
+   * web's own released `LifelineYearPage.jsx`. The page's `dismissed` state here is already the
+   * same `Map<dismissKey, entryId|null>` that file keeps, so this is the same rule read off the
+   * same data, not a new one. The Undo itself is not lost: the row that came back carries its own.
+   * </p>
+   */
+  const missingDismissed = [...dismissals.entries()]
+    .filter(([key, entryId]) => (entryId != null
+      ? !drawnEntries.has(entryId)
+      : !drawnPicks.has(key)))
+    .map(([key]) => key);
 
   return (
     <View style={[styles.container, style]} testID="same-year-list">
@@ -921,46 +982,63 @@ export default function SameYearList({
       {people.map((who) => {
         if (!who.gap.text && !who.gap.diedNote) return null;
         const failed = who.gap.kind === SameYearGapKind.FAILED;
-        // The words themselves keep one testID whether or not a retry is wired to them, so a
-        // caller reading this person's part never has to know which of the two it got -- the same
-        // split `SameYearPhotos.js` keeps between its own `-words-` and `-retry-`.
-        const words = who.gap.text ? (
-          <Text
-            style={styles.gapText}
-            numberOfLines={2}
-            testID={`same-year-list-words-${who.column}`}
-          >
-            {who.gap.text}
-          </Text>
-        ) : null;
+
+        /**
+         * 036 T030, SC-001 ("a reader can say whose it is without tapping"): <b>the gap line
+         * names the person</b>, it does not leave a bare face to be recognised.
+         *
+         * <p>
+         * Every approved state that draws one draws the name: `not-born` has "You · Not born
+         * yet" above "Sami · Not born yet", `failed` has "Sami · Couldn't load · Try again",
+         * `loading` has "Sami · Loading…", and `died`/`died-dated` have "Hana · Died in 2019".
+         * Until T030 this line was the face and the words alone -- which on a three-person page
+         * asks a reader to tell three unlabelled 24-point faces apart to know whose year failed
+         * to load, and tells a screen reader (which sees no face at all) nothing but the words.
+         * </p>
+         *
+         * <p>
+         * The name is its own `Text` beside the words rather than concatenated into them, so the
+         * words stay exactly `gapWording`'s -- the same split `SameYearList`'s month heading
+         * already keeps between its own dot and `timelineWording.js`'s phrase, and the reason
+         * the retry words keep their own testID whether or not a retry is wired to them.
+         * </p>
+         */
+        const named = (text, testID) => (
+          <>
+            <Avatar src={who.avatar} name={who.name} size={GAP_FACE_SIZE} />
+            <Text style={styles.gapName} numberOfLines={1}>{who.label}</Text>
+            <Text style={styles.gapText} numberOfLines={2} testID={testID}>
+              {text}
+            </Text>
+          </>
+        );
+
+        // "Died in {year}" is `gapWording`'s `diedNote` for a person who *has* something that
+        // year (the approved `died-dated` state) and its `text` for one who has not (`died`).
+        // The two are drawn by one line, so that a death is said the same way either side of
+        // that boundary -- before T030 the note alone was drawn, with no face and no name.
+        const note = who.gap.text || who.gap.diedNote;
+        const noteTestID = who.gap.text
+          ? `same-year-list-words-${who.column}`
+          : `same-year-list-died-${who.column}`;
 
         return (
           <View key={`same-year-list-person-${who.column}`} style={styles.gapRow}>
-            {!!who.gap.text && (
-              failed && typeof onRetryPerson === 'function' ? (
-                <TouchableOpacity
-                  style={styles.gap}
-                  onPress={() => onRetryPerson(who.column)}
-                  accessibilityRole="button"
-                  accessibilityLabel={[who.name, who.gap.text].filter(Boolean).join(', ')}
-                  hitSlop={HIT_SLOP}
-                  testID={`same-year-list-retry-${who.column}`}
-                >
-                  <Avatar src={who.avatar} name={who.name} size={GAP_FACE_SIZE} />
-                  {words}
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.gap} testID={`same-year-list-gap-${who.column}`}>
-                  <Avatar src={who.avatar} name={who.name} size={GAP_FACE_SIZE} />
-                  {words}
-                </View>
-              )
-            )}
-
-            {!!who.gap.diedNote && (
-              <Text style={styles.gapNote} testID={`same-year-list-died-${who.column}`}>
-                {who.gap.diedNote}
-              </Text>
+            {failed && typeof onRetryPerson === 'function' ? (
+              <TouchableOpacity
+                style={styles.gap}
+                onPress={() => onRetryPerson(who.column)}
+                accessibilityRole="button"
+                accessibilityLabel={[who.label, who.gap.text].filter(Boolean).join(', ')}
+                hitSlop={HIT_SLOP}
+                testID={`same-year-list-retry-${who.column}`}
+              >
+                {named(note, noteTestID)}
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.gap} testID={`same-year-list-gap-${who.column}`}>
+                {named(note, noteTestID)}
+              </View>
             )}
           </View>
         );
@@ -1002,6 +1080,8 @@ export default function SameYearList({
                   accessibilityLabel={item.text}
                   testID={`same-year-list-count-${item.column}-${item.monthKey}`}
                 >
+                  {/* The count line already names the person ("You: 2 memories →", FR-014), so
+                      the face beside it takes the recorded name only, for its own initial. */}
                   <Avatar src={who?.avatar} name={who?.name || ''} size={GAP_FACE_SIZE} />
                   <Text style={styles.countText} numberOfLines={1}>{item.text}</Text>
                 </TouchableOpacity>
@@ -1116,17 +1196,12 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 10,
   },
+  // 036 T030: the face alone now, no name under it -- so the gutter is the face's own width plus
+  // a little, rather than wide enough for a name that is no longer here.
   owner: {
-    width: 56,
+    width: 36,
     alignItems: 'center',
     paddingTop: 12,
-  },
-  ownerName: {
-    color: MUTED,
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 2,
-    textAlign: 'center',
   },
   itemBody: {
     flex: 1,
@@ -1151,17 +1226,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  // Whose part of the year this is (036 T030). Not `flex`, so a long name never squeezes the
+  // words that say *what* happened down to nothing; `numberOfLines={1}` truncates it instead.
+  gapName: {
+    color: TEXT,
+    fontSize: 13,
+    fontWeight: '600',
+    maxWidth: 120,
+    flexShrink: 1,
+  },
   gapText: {
     flex: 1,
     color: MUTED,
     fontSize: 13,
     fontStyle: 'italic',
-  },
-  gapNote: {
-    color: MUTED,
-    fontSize: 11,
-    marginTop: 2,
-    marginLeft: GAP_FACE_SIZE + 10,
   },
   more: {
     paddingVertical: 8,

@@ -23,6 +23,7 @@ const RealDate = global.Date;
 
 import {
   EMPTY_SELECTION,
+  captionDateText,
   sameYearMediaKey,
   personMedia,
   mediaByColumn,
@@ -45,6 +46,9 @@ import {
   timelineSameYearAndMoreText,
   timelineSometimeInYearText,
 } from '../../timelineWording';
+// 036 T030: `captionDateText` is defined as "what a person's own year page says, minus the open
+// year", so its tests state the page's own answer first and show what was taken off it.
+import { formatMomentDate } from '../../timelineModel';
 
 const ORIGINAL_TZ = process.env.TZ;
 process.env.TZ = 'America/Los_Angeles';
@@ -404,6 +408,40 @@ describe('selectedMedia', () => {
   });
 });
 
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * 036 T030 (FR-011, prototype `year` and `photo`): the large photo's and the full-screen
+ * viewer's own caption dates, without the year the page is already shouting.
+ */
+describe('captionDateText', () => {
+  it('drops the open year from a day-precision date -- "8 Jan", not "8 Jan 2019"', () => {
+    expect(formatMomentDate('2019-01-08', 'day')).toBe('8 Jan 2019');
+    expect(captionDateText('2019-01-08', 'day', YEAR)).toBe('8 Jan');
+  });
+
+  it('drops it from a month-precision date too', () => {
+    expect(captionDateText('2019-06-01', 'month', YEAR)).toBe('June');
+  });
+
+  it('leaves a year-precision date alone -- the year *is* the date there', () => {
+    // The approved `sometime` state reads "Yusuf · 2019 · Salt": removing the year would leave
+    // the caption with no date at all.
+    expect(captionDateText('2019-01-01', 'year', YEAR)).toBe('2019');
+  });
+
+  it('keeps the year of a date that is not the open year', () => {
+    // Unreachable from the shown period today, and deliberately safe anyway: a caption that
+    // silently claimed to be in the open year would be worse than a redundant one.
+    expect(captionDateText('2018-01-08', 'day', YEAR)).toBe('8 Jan 2018');
+  });
+
+  it('words nothing it cannot word, and needs no year to be given', () => {
+    expect(captionDateText(null, 'day', YEAR)).toBe('');
+    expect(captionDateText('2019-01-08', 'day', null)).toBe('8 Jan 2019');
+  });
+});
+
 describe('selectMedia and focusPerson (FR-010: tapping a face or name)', () => {
   const items = [{ key: 'k1' }, { key: 'k2' }];
 
@@ -561,6 +599,22 @@ describe('listGroups (FR-013, FR-014, FR-015)', () => {
     expect(count.monthKey).toBe(2);
   });
 
+  // 036 T030: the approved `quiet-month` state draws "You: 2 memories →" beside "Sami: 2
+  // memories →" and "Yusuf: 1 memory →" -- the reader by their label, and the singular said
+  // singly.
+  it('names the reader "You" on a count line, and says "1 memory" for one', () => {
+    const groups = listGroups({
+      shown: ALL_SHOWN,
+      year: YEAR,
+      byColumn: {
+        0: { highlights: [], moments: [memory('n-aug', '2019-08-03', [photo('na')])] },
+      },
+    });
+    const august = groups.find((group) => group.key === 8);
+    expect(august.items[0].text).toBe('You: 1 memory →');
+    expect(august.items[0].text).not.toContain('Nadia');
+  });
+
   it('gives no count line to a person who does have a highlight in that group', () => {
     const groups = listGroups({
       shown: ALL_SHOWN,
@@ -671,6 +725,13 @@ describe('andMoreOffers (FR-016)', () => {
 
   it('offers nothing when every memory is already shown', () => {
     expect(andMoreOffers({ shown: ALL_SHOWN, byColumn: { 0: { moreCount: 0 } } })).toEqual([]);
+  });
+
+  // 036 T030: the approved `sometime` state reads "You: and 2 more →" above "Sami: and 2 more →".
+  it('names the reader "You", never their own recorded name', () => {
+    const offers = andMoreOffers({ shown: ALL_SHOWN, byColumn: { 0: { moreCount: 2 } } });
+    expect(offers[0].text).toBe(timelineSameYearAndMoreText('You', 2));
+    expect(offers[0].text).not.toContain('Nadia');
   });
 
   it('derives the count from the same highlight boundary when the server sent none', () => {

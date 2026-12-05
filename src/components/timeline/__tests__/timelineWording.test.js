@@ -45,6 +45,12 @@ const SAMPLE_ARGS = [
   ['Nadia', 9],
   [9, 2019],
   [2019, 'Nadia'],
+  // 036 T030: a person, for `timelineRealName`/`timelineShortName`, which take one rather than a
+  // bare string -- without these the sweep would see them produce nothing at all and could not
+  // tell "says a forbidden word" from "was never swept". Both the reader and somebody else, so
+  // the "You" branch and the real-name branch are each actually visited.
+  [{ name: 'Nadia', isSelf: true }],
+  [{ name: 'Sami', isSelf: false }],
 ];
 
 const isPlainObject = (value) => Boolean(value)
@@ -356,6 +362,30 @@ describe('Same year\'s own additions (036 T002) -- quoted strings exactly, draft
     expect(wording.timelineMemoriesCountLineText('Sami', 2)).toBe('Sami: 2 memories →');
     expect(wording.timelineMemoriesCountLineText('', 2)).toBe('');
     expect(wording.timelineMemoriesCountLineText('Sami', 0)).toBe('');
+  });
+
+  // 036 T030: the approved `quiet-month` state draws "Yusuf: 1 memory →" in the same list as
+  // "Sami: 2 memories →". FR-014 quotes only the plural, so the singular comes from the picture.
+  it('says "1 memory", never "1 memories" (prototype `quiet-month`)', () => {
+    expect(wording.timelineMemoriesCountLineText('Yusuf', 1)).toBe('Yusuf: 1 memory →');
+    expect(wording.timelineMemoriesCountLineText('Yusuf', 2)).toBe('Yusuf: 2 memories →');
+  });
+
+  // 036 T030: one rule for what the reader is called, reachable from the pure model as well as
+  // from the components (see the module's own note on why it lives here).
+  it('calls the reader "You" and everybody else by their own name', () => {
+    expect(wording.timelineShortName({ name: 'Nadia', isSelf: true })).toBe('You');
+    expect(wording.timelineShortName({ name: 'Sami', isSelf: false })).toBe('Sami');
+    // An unknown `isSelf` is somebody else, never "You" -- the fail-safe direction for a label
+    // whose whole job is saying whose something is (SC-001).
+    expect(wording.timelineShortName({ name: 'Sami' })).toBe('Sami');
+    expect(wording.timelineShortName(null)).toBe('');
+  });
+
+  it('gives an avatar the real name, never "You", and strips a "Generation · " prefix', () => {
+    expect(wording.timelineRealName({ name: 'Nadia', isSelf: true })).toBe('Nadia');
+    expect(wording.timelineRealName({ name: 'Grandfather · Yusuf' })).toBe('Yusuf');
+    expect(wording.timelineRealName(null)).toBe('');
   });
 
   it('words a person\'s own "and N more" offer, exactly as FR-016 quotes it', () => {

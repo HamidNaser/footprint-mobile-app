@@ -143,6 +143,8 @@ import {
   TIMELINE_RETRY_BUTTON_TEXT,
   TIMELINE_SAME_YEAR_NOTHING_YET_TEXT,
   TIMELINE_YEARS_LOAD_ERROR_TEXT,
+  timelineRealName,
+  timelineShortName,
 } from '../timelineWording';
 import {
   SameYearGapKind,
@@ -194,13 +196,19 @@ function personInfo(entry, overviewByColumn) {
     if (Number.isInteger(row?.year)) rowsByYear.set(row.year, row);
   }
 
+  // 036 T030: the same two names every Same year surface now keeps apart -- `label` is what a
+  // reader (or a screen reader) is told, so the reader's own cards announce "You"; the face takes
+  // the recorded name, which is where its initial comes from. See `timelineWording.js`.
+  const whose = { isSelf: person?.isSelf ?? fromOverview?.isSelf, name: person?.name || fromOverview?.name || '' };
+
   return {
     column,
     read,
     status: read.status || SameYearStatus.LOADING,
-    name: person?.name || fromOverview?.name || '',
+    name: timelineRealName(whose),
+    label: timelineShortName(whose),
     face: {
-      name: person?.name || fromOverview?.name || '',
+      name: timelineRealName(whose),
       avatar: person?.avatar ?? fromOverview?.avatar ?? null,
     },
     birthYear: firstKnownYear(fromOverview?.birthYear, person?.birthYear),
@@ -233,6 +241,7 @@ function cardOf(info, year) {
     shown: true,
     kind: gap.kind,
     name: info.name,
+    label: info.label,
     // A picture, a face mark and a count belong to a card that holds something. A gap card is a
     // bare box: there is no year of theirs to mark or to count (prototype state `years-gaps`).
     media: isContent ? (pictures[0] || null) : null,
@@ -256,7 +265,9 @@ function emptyCard(column) {
 
 /** What a card says to a screen reader: whose it is, which year, and its own state. */
 function cardLabel(card, year) {
-  const parts = [card.name, String(year)];
+  // 036 T030: whose it is, as the reader is told it everywhere else on this side -- "You, 2019,
+  // 7 memories" for their own card, never their own recorded name read back at them.
+  const parts = [card.label, String(year)];
   if (card.words) parts.push(card.words);
   else if (Number.isInteger(card.count) && card.count > 0) {
     parts.push(`${card.count} ${card.count === 1 ? 'memory' : 'memories'}`);

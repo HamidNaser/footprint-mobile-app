@@ -452,6 +452,20 @@ describe('SameYearYears -- taps (FR-006)', () => {
     expect(onOpenYear).toHaveBeenCalledWith(2019);
   });
 
+  // 036 T030: the cards carry no visible name (the rail above does), so this label is the whole
+  // of what a reader who cannot see them is told about whose card they are on -- and it names
+  // the reader the way every other surface of this feature now does.
+  it('tells a screen reader whose card it is, the reader as "You"', async () => {
+    const tree = await mount({ onOpenCard: jest.fn() });
+
+    expect(pressable(tree, 'same-year-2019-tap-0').props.accessibilityLabel)
+      .toMatch(/^You, 2019/);
+    expect(pressable(tree, 'same-year-2019-tap-0').props.accessibilityLabel)
+      .not.toContain('Nadia');
+    expect(pressable(tree, 'same-year-2019-tap-2').props.accessibilityLabel)
+      .toMatch(/^Yusuf, 2019/);
+  });
+
   it('tapping one card reports the year and that card\'s own column through onOpenCard', async () => {
     const onOpenCard = jest.fn();
     const onOpenYear = jest.fn();

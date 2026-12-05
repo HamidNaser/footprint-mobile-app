@@ -102,6 +102,7 @@
 
 import { monthKey } from '../../../utils/calendarModel';
 import {
+  formatMomentDate,
   galleryItemsFromMoments,
   groupByMonthWithSometime,
   mapPinsFromGallery,
@@ -111,6 +112,7 @@ import {
   timelineDiedInYearText,
   timelineMemoriesCountLineText,
   timelineSameYearAndMoreText,
+  timelineShortName,
   TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
   TIMELINE_NOT_BORN_YET_TEXT,
   TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT,
@@ -1091,6 +1093,41 @@ export function selectedMedia(selection, column, items) {
 }
 
 /**
+ * 036 T030 -- <b>a photo caption's date, without the year the page already says.</b>
+ *
+ * <p>
+ * `timelineModel.formatMomentDate` -- which a person's own year page uses, unchanged, and must
+ * keep using (FR-031) -- words a day-precision date as "8 Jan 2019". On Same year the year is
+ * already in 26-point type at the top of the page and again in the footer ("The whole of 2019"),
+ * and both approved states that show a caption word it without one: the `year` state's large
+ * photo reads "New Year breakfast · 8 Jan", and the full-screen `photo` state reads "You · 8 Jan
+ * · Amman". So this drops the open year, and only the open year, from the end of the formatted
+ * date.
+ * </p>
+ *
+ * <p>
+ * <b>It drops nothing else.</b> A year-precision memory's date <i>is</i> the year -- the approved
+ * `sometime` state reads "Yusuf · 2019 · Salt" -- so it is left exactly as it is; a date from some
+ * other year (which the shown period cannot produce today, but a future caller might) keeps its
+ * year, because a date that silently claimed to be in the open year would be worse than a
+ * redundant one. Only a trailing " {year}" that matches is removed, never a year appearing
+ * anywhere else in the text.
+ * </p>
+ *
+ * @param {string} dateValue the stored civil date
+ * @param {string} datePrecision `'day'`, `'month'` or `'year'`
+ * @param {number} year the open year
+ * @returns {string} "8 Jan", "January", "2019", or `''` for a date that cannot be worded
+ */
+export function captionDateText(dateValue, datePrecision, year) {
+  const full = formatMomentDate(dateValue, datePrecision);
+  if (!full || !Number.isInteger(year)) return full;
+  if (datePrecision === 'year') return full;
+  const suffix = ` ${year}`;
+  return full.endsWith(suffix) ? full.slice(0, -suffix.length) : full;
+}
+
+/**
  * FR-010: "‹ › on the large photo MUST move within one person's photos and wrap at the ends."
  *
  * <p>
@@ -1300,7 +1337,11 @@ export function listGroups(input) {
           column,
           person,
           count: group.items.length,
-          text: timelineMemoriesCountLineText(person?.name, group.items.length),
+          // 036 T030: the reader is "You", never their own recorded name -- the approved
+          // `quiet-month` state draws "You: 2 memories →" beside "Sami: 2 memories →". One rule
+          // for the whole feature (`timelineShortName`), so no two lines of one page can disagree
+          // about what to call the person reading it.
+          text: timelineMemoriesCountLineText(timelineShortName(person), group.items.length),
           monthKey: group.key,
         },
       });
@@ -1376,7 +1417,8 @@ export function andMoreOffers(input) {
     if (!entry || !Number.isInteger(entry.column)) continue;
     const count = beyondHighlightsCount(dataAt(byColumn, entry.column));
     if (!Number.isInteger(count) || count <= 0) continue;
-    const text = timelineSameYearAndMoreText(entry.person?.name, count);
+    // 036 T030: "You: and 2 more →" for the reader, as the approved `sometime` state draws it.
+    const text = timelineSameYearAndMoreText(timelineShortName(entry.person), count);
     if (!text) continue;
     offers.push({ column: entry.column, person: entry.person, count, text });
   }

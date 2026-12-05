@@ -101,6 +101,11 @@ export function firstTripPhoto(tripMembers) {
 
 export default function TripRow({
   highlight,
+  // 036 T030 (FR-013, SC-001): whose row this is, drawn on the meta line after the "Trip" chip
+  // and before the date -- "Trip · You · 9 Jun" -- for a list that mixes several people's rows.
+  // Same year passes it; a person's own year page passes nothing and the row is exactly what it
+  // was (FR-031, SC-007). See `MomentRow.js`, which takes the same prop for the same reason.
+  ownerName = '',
   focused = false,
   onPress,
   // 033 T017 (FR-013): whose Timeline this is -- see this file's own header for why Hide is
@@ -234,6 +239,11 @@ export default function TripRow({
           <View style={styles.chip}>
             <Text style={styles.chipText}>{TIMELINE_REASON_CHIP_LABELS.trip}</Text>
           </View>
+          {!!ownerName && (
+            <Text style={styles.owner} numberOfLines={1} testID="trip-row-owner">
+              {ownerName}
+            </Text>
+          )}
           {!!when && <Text style={styles.when}>{when}</Text>}
         </View>
       </View>
@@ -377,6 +387,15 @@ const styles = StyleSheet.create({
   when: {
     color: '#8AA0BC',
     fontSize: 12,
+  },
+  // 036 T030: whose row this is, on a list that mixes several people's. Not `flex`, and truncated
+  // rather than wrapping, so the date beside it keeps its room however long a name is.
+  owner: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    fontWeight: '600',
+    maxWidth: 120,
+    flexShrink: 1,
   },
   controlsRow: {
     flexDirection: 'row',

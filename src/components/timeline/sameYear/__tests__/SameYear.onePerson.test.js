@@ -347,7 +347,9 @@ describe('036 T027 (FR-017, User Story 6 Scenario 4): tapping the face beside a 
     for (const column of [0, 2]) {
       expect(hasStrip(tree, column)).toBe(true);
       const words = textsIn(node(tree, `same-year-photos-row-${column}`)).join(' | ');
-      expect(words).toMatch(column === 0 ? /Maria/ : /Khaled/);
+      // 036 T030: Maria is the reader, and the approved states label the reader "You"; Khaled is
+      // somebody else and keeps his own name.
+      expect(words).toMatch(column === 0 ? /You/ : /Khaled/);
       expect(words).toContain('1 memory');
     }
   });

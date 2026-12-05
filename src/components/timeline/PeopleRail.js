@@ -106,6 +106,8 @@ import Avatar from '../Avatar';
 import {
   TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
   TIMELINE_WHOSE_STORY_HEADING_TEXT,
+  timelineRealName,
+  timelineShortName,
 } from './timelineWording';
 
 /** One step per generation -- the same literal strings `LifelineApi.js`'s `path` travels as
@@ -131,23 +133,22 @@ const SWITCH_WIDTH = 26;
  * be offset by to sit centred on the line rather than hanging off it. */
 const SWITCH_HEIGHT = 44;
 
-/** The person's own real name, stripped of a defensive "Generation · Name" prefix some lineage
- * sources carry -- never the viewer's "You" label, even when `person.isSelf`. This is what an
- * avatar's `name` prop must always receive: `Avatar.js`'s `initialsFor` takes its initial from
- * whatever string it is given, and "You" is not anybody's name -- it produced a "Y" initial on
- * the viewer's own avatar until this was split out from `shortName`. */
-export function realName(person) {
-  if (!person) return '';
-  return String(person.name || '').replace(/^.*·\s*/, '');
-}
-
-/** "You" for the signed-in viewer's own step, their real name otherwise -- the web's own
- * `shortName`. For display text (captions, labels) only -- never for an `Avatar`'s `name` prop;
- * use `realName` there instead. `Gateway.js` imports this. */
-export function shortName(person) {
-  if (!person) return '';
-  return person.isSelf ? 'You' : realName(person);
-}
+/**
+ * The person's own real name, and "You" for the signed-in viewer's own step -- <b>036 T030 moved
+ * the definitions into `timelineWording.js`</b> and left these two names exactly where they were.
+ *
+ * <p>
+ * Why: Same year words the reader as "You" in six more places than this row (the year page's own
+ * rows, each listed memory's line, the large photo's badge, the full-screen caption, the count
+ * lines and the "and N more" offers), and one of those -- `sameYear/sameYearModel.js` -- is a
+ * deliberately pure module that imports no React. It cannot import this file, so the rule moved
+ * somewhere both can reach rather than being written a second time. Nothing about the behaviour
+ * changed, `Gateway.js`'s own `import { shortName } from './PeopleRail'` still resolves, and this
+ * file's tests still exercise the same two names.
+ * </p>
+ */
+export const realName = timelineRealName;
+export const shortName = timelineShortName;
 
 /** "1992 – present", or "1940 – 2019" once the server sends a death year (research R12). The
  * backend writes a literal `0` for an unknown year, which `!person?.birthYear` reads as unknown. */

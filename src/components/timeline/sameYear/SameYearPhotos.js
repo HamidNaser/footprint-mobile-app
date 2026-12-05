@@ -159,18 +159,21 @@ import Avatar from '../../Avatar';
 import DerivativeImage from '../../media/DerivativeImage';
 import { VideoThumbnail } from '../../media/VideoThumbnail';
 import { FullScreenMediaViewer } from '../../journal/FullScreenMediaViewer';
-import { formatMomentDate, groupByMonthWithSometime } from '../timelineModel';
+import { groupByMonthWithSometime } from '../timelineModel';
 import {
   TIMELINE_MAP_TAB_TEXT,
   TIMELINE_PHOTOS_TAB_TEXT,
   TIMELINE_SEE_WHOLE_YEAR_TEXT,
   timelineMonthYearHeadingText,
+  timelineRealName,
+  timelineShortName,
   timelineWholeOfYearText,
 } from '../timelineWording';
 import SameYearMap from './SameYearMap';
 import {
   SameYearGapKind,
   SameYearStatus,
+  captionDateText,
   firstLargeColumn,
   gapWording,
   mapHasPlaces,
@@ -327,12 +330,23 @@ function describeRow(entry, input) {
     period: gapPeriod,
   });
 
-  const name = person?.name || fromOverview?.name || '';
+  // 036 T030 -- <b>two names, deliberately</b>. `name` is the person's own recorded name and is
+  // what an `Avatar` must be given (it takes its initial from the string it is handed, and "You"
+  // is nobody's initial). `label` is what a reader is shown and what a screen reader is told:
+  // "You" for the reader, their real name for anybody else, as every approved state that names
+  // the reader draws it ("You 27 · 7" on the row, "You" on the large photo's badge, "You · 8 Jan
+  // · Amman" in the full-screen caption). The overview's own person is read for `isSelf` as well
+  // as for the name, in the same order, so a row whose column person has not landed yet is still
+  // labelled from whatever has.
+  const whose = { isSelf: person?.isSelf ?? fromOverview?.isSelf, name: person?.name || fromOverview?.name || '' };
+  const name = timelineRealName(whose);
+  const label = timelineShortName(whose);
 
   return {
     column,
     person,
     name,
+    label,
     avatar: person?.avatar ?? fromOverview?.avatar ?? null,
     items,
     gap,
@@ -606,6 +620,29 @@ export default function SameYearPhotos({
   /** FR-012: "With no places there MUST be no map to choose." */
   const hasMap = useMemo(() => mapHasPlaces(mapInput), [mapInput]);
 
+  /**
+   * <b>036 T030 settled where this lives, and it is here.</b> `data-model.md` lists `tab`
+   * (`photos` or `map`) among the page's own state, which would make it `useSameYearPlace`'s; it
+   * is this component's `useState` instead, and that is deliberate rather than an oversight.
+   *
+   * <p>
+   * FR-029 names what must survive -- "each side's family line, the person chosen on Generations,
+   * the chosen people, the year, month, person shown alone or 'and N more', open memory and
+   * scroll position" -- and `tab` is not in that list. The one survival it does owe (a switch to
+   * Generations and back, and a Journal round trip) holds anyway, because this whole component
+   * stays mounted through both; T029 verified that. What it does <i>not</i> survive is closing
+   * the year and opening it again, which resets the choice to Photos -- the same thing
+   * Generations' own `YearMedia.js` does with its own local mode, so the two sides of the tab
+   * behave alike rather than one of them being special.
+   * </p>
+   *
+   * <p>
+   * Moving it into the page state would have been a behaviour change, at the last task of the
+   * build, for a row of a table no requirement stands behind. The table is what should move:
+   * `data-model.md`'s `tab` row owes a one-line correction saying it is the photo area's own and
+   * resets with the year, which `sskit-verify`'s doc-sync is where that belongs.
+   * </p>
+   */
   const [mapChosen, setMapChosen] = useState(false);
   /** The choice, with the offer applied: a map that no longer has anything on it is not shown,
    * whatever was last chosen -- a derived value rather than an effect, so there is no render in
@@ -657,12 +694,15 @@ export default function SameYearPhotos({
   const captionOf = useCallback((item) => {
     if (!item) return null;
     const whose = [
-      largeRow?.name,
-      formatMomentDate(item.date, item.datePrecision),
+      // 036 T030: "You" for the reader -- the approved `photo` state's own caption reads
+      // "You · 8 Jan · Amman", and without the year, which the page header already carries
+      // (`captionDateText`).
+      largeRow?.label,
+      captionDateText(item.date, item.datePrecision, year),
       item.location?.name,
     ].filter(Boolean).join(' · ');
     return [item.caption, whose].filter(Boolean).join(' · ') || null;
-  }, [largeRow?.name]);
+  }, [largeRow?.label, year]);
 
   // ------------------------------------------------------------------------------------------
 
@@ -710,8 +750,10 @@ export default function SameYearPhotos({
   }, [moveOnlyTo, onSelectPhoto]);
 
   const canStep = current.count > 1;
+  // 036 T030: "New Year breakfast · 8 Jan", not "... 8 Jan 2019" -- the approved `year` state's
+  // own caption, with the year left to the header above it (`captionDateText`).
   const captionLine = current.item
-    ? [current.item.caption, formatMomentDate(current.item.date, current.item.datePrecision)]
+    ? [current.item.caption, captionDateText(current.item.date, current.item.datePrecision, year)]
       .filter(Boolean).join(' · ')
     : (largeRow?.words || '');
 
@@ -737,7 +779,7 @@ export default function SameYearPhotos({
               onPress={openViewer}
               style={styles.largeTile}
               accessibilityRole="button"
-              accessibilityLabel={`Open full screen, ${largeRow?.name || ''}`}
+              accessibilityLabel={`Open full screen, ${largeRow?.label || ''}`}
               testID="same-year-photos-current"
             >
               {isVideo ? (
@@ -760,8 +802,11 @@ export default function SameYearPhotos({
           {/* Whose photo this is -- FR-008's "with its owner's face and name", and SC-001. */}
           {!!largeRow && (
             <View style={styles.owner} testID="same-year-photos-owner" pointerEvents="none">
+              {/* 036 T030: the face takes the person's own recorded name (its initial comes from
+                  that string); the words beside it take the reader's own label -- the approved
+                  `year` state's badge reads "You". */}
               <Avatar src={largeRow.avatar} name={largeRow.name} size={OWNER_FACE_SIZE} />
-              <Text style={styles.ownerName} numberOfLines={1}>{largeRow.name}</Text>
+              <Text style={styles.ownerName} numberOfLines={1}>{largeRow.label}</Text>
             </View>
           )}
 
@@ -822,7 +867,7 @@ export default function SameYearPhotos({
             style={styles.rowWho}
             onPress={() => focusRow(row.column, row.items)}
             accessibilityRole="button"
-            accessibilityLabel={[row.name, row.subtitle, row.words].filter(Boolean).join(', ')}
+            accessibilityLabel={[row.label, row.subtitle, row.words].filter(Boolean).join(', ')}
             // T027: the dimming is the only thing that says which person is being shown alone,
             // and an opacity says nothing to a screen reader. Said exactly while somebody *is*
             // shown alone, so an undimmed page announces no selection at all rather than three
@@ -835,7 +880,7 @@ export default function SameYearPhotos({
           >
             <Avatar src={row.avatar} name={row.name} size={ROW_FACE_SIZE} />
             <View style={styles.rowWhoWords}>
-              <Text style={styles.rowName} numberOfLines={1}>{row.name}</Text>
+              <Text style={styles.rowName} numberOfLines={1}>{row.label}</Text>
               {!!row.subtitle && (
                 <Text style={styles.rowSubtitle} numberOfLines={1}>{row.subtitle}</Text>
               )}

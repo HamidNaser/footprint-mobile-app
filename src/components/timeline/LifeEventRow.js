@@ -11,6 +11,15 @@
  * to report, the same way the web's inline row hardcodes
  * `TIMELINE_REASON_CHIP_LABELS.lifeEvent` rather than calling `reasonChipText`.
  * </p>
+ *
+ * <h3>036 T030: `ownerName`, for a list of more than one person</h3>
+ * <p>
+ * On a person's own year page every row is that one person's, so naming them on each would say
+ * nothing -- and nothing is what this row draws when no `ownerName` is given, which is the only
+ * thing Generations ever passes (FR-031, SC-007: that page is unchanged). Same year's list mixes
+ * three people's rows together, and its approved states put the owner's name <b>first on this
+ * meta line</b>, after the chip and before the date: "Life event · You · 4 Mar".
+ * </p>
  */
 
 import React from 'react';
@@ -18,7 +27,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { formatMomentDate } from './timelineModel';
 import { TIMELINE_REASON_CHIP_LABELS } from './timelineWording';
 
-export default function LifeEventRow({ event }) {
+export default function LifeEventRow({ event, ownerName = '' }) {
   const safeEvent = event || {};
   const when = formatMomentDate(safeEvent.date, safeEvent.precision);
 
@@ -29,6 +38,11 @@ export default function LifeEventRow({ event }) {
         <View style={styles.chip}>
           <Text style={styles.chipText}>{TIMELINE_REASON_CHIP_LABELS.lifeEvent}</Text>
         </View>
+        {!!ownerName && (
+          <Text style={styles.owner} numberOfLines={1} testID="life-event-row-owner">
+            {ownerName}
+          </Text>
+        )}
         {!!when && <Text style={styles.when}>{when}</Text>}
       </View>
     </View>
@@ -64,5 +78,14 @@ const styles = StyleSheet.create({
   when: {
     color: '#8AA0BC',
     fontSize: 12,
+  },
+  // 036 T030: whose row this is, on a list that mixes several people's. Not `flex`, and truncated
+  // rather than wrapping, so the date beside it keeps its room however long a name is.
+  owner: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    fontWeight: '600',
+    maxWidth: 120,
+    flexShrink: 1,
   },
 });

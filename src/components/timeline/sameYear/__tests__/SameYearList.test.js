@@ -416,7 +416,19 @@ describe('highlights under month headings, January to December (FR-013, FR-015)'
     expect(expected[expected.length - 1].key).toBe(SOMETIME);
   });
 
-  it('wraps every listed highlight with its owner\'s face and name (FR-013, SC-001)', () => {
+  /**
+   * 036 T030: the face in the gutter, the name on the row's own meta line.
+   *
+   * <p>
+   * T017 drew both in the gutter and flagged the arrangement for this task; every approved state
+   * that lists a memory puts the owner's name first on the second line of the row itself ("You ·
+   * 8 Jan · Amman", "Sami · 13 Jan · Zarqa"), with nothing but the face beside it. These two
+   * tests replace the one that pinned the old arrangement -- the rule being guarded (FR-013's
+   * "each with its owner's face and name", SC-001) is now covered by both halves rather than
+   * one, and the second half additionally pins that the name is *not* drawn twice.
+   * </p>
+   */
+  it('gives every listed highlight its owner\'s face, by their real name (FR-013)', () => {
     const props = baseProps();
     const tree = render(props);
 
@@ -426,9 +438,40 @@ describe('highlights under month headings, January to December (FR-013, FR-015)'
     for (const item of highlights) {
       const owner = byTestID(tree, `same-year-list-owner-${item.key}`);
       expect(owner).toBeTruthy();
+      // The avatar always takes the recorded name -- "You" would give the reader a "Y" initial.
       expect(avatars(owner)[0].props.name).toBe(item.person.name);
-      expect(texts(owner)).toContain(item.person.name);
+      // ...and the name itself is no longer under the face; it is on the row (next test). The
+      // only words in the gutter are the avatar's own initials.
+      expect(texts(owner).join(' ')).not.toContain(item.person.name);
+      expect(texts(owner).join(' ')).not.toContain('You');
     }
+  });
+
+  it('names the owner on the row itself, the reader as "You" (FR-013, SC-001)', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const named = (column) => (column === 0 ? 'You' : props.shown[column].person.name);
+
+    const moments = itemsOf(props)
+      .filter((item) => item.type === 'highlight' && item.highlight?.kind === 'moment');
+    expect(moments.length).toBeGreaterThan(1);
+    for (const item of moments) {
+      const row = tree.root.findAllByType(MomentRow)
+        .find((node) => node.props.moment?.entryId === item.highlight.moment.entryId);
+      expect(row.props.ownerName).toBe(named(item.column));
+      // Really drawn, not merely handed down: the row puts it on its own meta line.
+      expect(texts(row).join(' | ')).toContain(named(item.column));
+    }
+
+    // Every row kind carries it, not only a memory's -- a trip and a declared life event sit in
+    // the same mixed list and have the same question to answer.
+    const trip = tree.root.findAllByType(TripRow)[0];
+    expect(trip.props.ownerName).toBe(named(1));
+    expect(texts(trip).join(' | ')).toContain(named(1));
+    const event = tree.root.findAllByType(LifeEventRow)[0];
+    expect(event.props.ownerName).toBe(named(2));
+    expect(texts(event).join(' | ')).toContain(named(2));
   });
 
   it('dispatches each highlight to its own row kind, as `HighlightList` does', () => {
@@ -622,6 +665,62 @@ describe("each person's loading, failed and gap parts (FR-026, FR-027)", () => {
       expect(texts(node)).toContain(expected[column].text);
       expect(avatars(node)[0].props.name).toBe(props.shown[column].person.name);
     }
+  });
+
+  /**
+   * 036 T030 (SC-001: "a reader can say whose it is without tapping").
+   *
+   * <p>
+   * T017 drew this line as a face and the words alone and flagged it for this task as thinner
+   * than SC-001 asks. It is: on a three-person page it asks a reader to tell three unlabelled
+   * 24-point faces apart to know whose year failed to load, and it tells a screen reader -- which
+   * sees no face at all -- nothing but "Couldn't load · Try again". Every approved state that
+   * draws one names the person: "You · Not born yet", "Sami · Couldn't load · Try again", "Sami ·
+   * Loading…", "Hana · Died in 2019".
+   * </p>
+   */
+  it('names the person on their own gap line, the reader as "You" (SC-001)', () => {
+    const props = quiet();
+    const tree = render(props);
+
+    for (const column of [0, 1, 2]) {
+      const words = texts(byTestID(tree, `same-year-list-gap-${column}`)).join(' | ');
+      expect(words).toContain(column === 0 ? 'You' : props.shown[column].person.name);
+    }
+    // Nadia is the reader, so her line says "You" and not her recorded name -- the avatar's own
+    // initial still comes from that name, which is a different prop.
+    expect(texts(byTestID(tree, 'same-year-list-gap-0')).join(' | ')).not.toContain('Nadia');
+  });
+
+  it('names the person on a failed line, which is the retry control itself', () => {
+    const tree = render(quiet({ onRetryPerson: jest.fn() }));
+    const retry = pressable(tree, 'same-year-list-retry-1');
+
+    expect(texts(retry).join(' | ')).toContain('Sami');
+    // ...and says both to a screen reader, which cannot see either.
+    expect(retry.props.accessibilityLabel).toContain('Sami');
+    expect(retry.props.accessibilityLabel)
+      .toContain(gapWording({ status: SameYearStatus.FAILED, year: YEAR }).text);
+  });
+
+  it('names the person beside "Died in {year}" on a year they do have something in', () => {
+    // The `died-dated` state's own line reads "Hana · Died in 2019" with her face beside it --
+    // the same line as every other gap, not a bare note with nothing to say whose it is.
+    const props = baseProps();
+    const gone = person('p3', 'Hana', { birthYear: 1936, deathYear: 2010 });
+    props.shown = [at(0, NADIA), at(1, SAMI), at(2, gone)];
+    props.overviewByColumn = { ...props.overviewByColumn, 2: ready(gone, [yearRow(YEAR, 2)]) };
+    const tree = render(props);
+
+    const line = byTestID(tree, 'same-year-list-gap-2');
+    expect(line).toBeTruthy();
+    expect(texts(line).join(' | ')).toContain('Hana');
+    expect(texts(line)).toContain(
+      gapWording({
+        status: SameYearStatus.READY, hasSomething: true, deathYear: 2010, year: YEAR,
+      }).diedNote,
+    );
+    expect(avatars(line)[0].props.name).toBe('Hana');
   });
 
   it('says "Not born yet" for a year before the birth year, with no age', () => {
@@ -1683,6 +1782,51 @@ describe('036 T025/T026 (FR-020): a dismissal reaches every row showing that pic
     expect(onAfterWrite).toHaveBeenCalledTimes(1);
   });
 
+  /**
+   * 036 T030 (FR-020: "MUST behave as on a person's own year page").
+   *
+   * <p>
+   * T026 appended its placeholder for any dismissed key no drawn row still <i>shows</i>. A
+   * memory that the next fetch picks again under a <b>different</b> reason comes back and draws
+   * normally -- so the reader could see the memory listed under February and, at the very bottom
+   * of the page, a second orphaned "Not for me · Undo" for the same thing. `HighlightList.js`
+   * (and the web's released `LifelineYearPage.jsx` it is ported from) has never had that: it
+   * follows a dismissed memory by its own `entryId`, "present even if the reason that re-picked
+   * it has changed". The fixture below is exactly that case: the dismissal is tracked against
+   * `n1`, whose row is drawn under a reason carrying a different dismiss key.
+   * </p>
+   */
+  it('appends no second Undo for a memory re-picked under another reason (FR-020)', () => {
+    const props = baseProps({ onToggleMemory: jest.fn() });
+    // Nadia's January row is drawn, under `n1-starred` -- a different key from the one dismissed.
+    const drawn = highlightsOf(props)
+      .find((item) => item.highlight?.moment?.entryId === 'n1');
+    expect(drawn).toBeTruthy();
+    expect(drawn.highlight.reason.dismissKey).toBe(N1_REASON.dismissKey);
+
+    const tree = render({
+      ...props,
+      dismissed: new Map([['n1-gathering', 'n1']]),
+    });
+
+    // The row itself is there, as a row, and there is no orphan appended below the list.
+    expect(tree.root.findAllByType(MomentRow).map((row) => row.props.moment?.entryId))
+      .toContain('n1');
+    expect(byTestID(tree, 'same-year-list-dismissed')).toBeUndefined();
+  });
+
+  it('still appends a dismissed trip\'s Undo, which has no entry to come back as', () => {
+    // The other half of the same rule, and the reason it is not simply "drop every dismissal
+    // whose row came back": a trip has no `entryId` of its own (`TripRow` reports `null`), so it
+    // is followed by its key, exactly as it was before.
+    const props = baseProps({
+      dismissed: new Map([['gone-trip', null]]),
+      onToggleMemory: jest.fn(),
+    });
+    const tree = render(props);
+    expect(byTestID(tree, 'same-year-list-dismissed')).toBeTruthy();
+  });
+
   it('draws no placeholder at all inside a person\'s open full list (FR-016)', () => {
     // FR-016: a relative's own full list carries "no reason labels and no 'Not for me'" -- so a
     // dismissal of the page's is not drawn there either, whether or not a row would have shown it.
@@ -1991,9 +2135,16 @@ describe('036 T027 (FR-017): the face beside a listed memory shows only that per
     );
 
     expect(ownerIn(tree, item)).toBeUndefined();
-    // ...but the face and the name are still drawn beside the row (FR-013, SC-001).
+    // ...but the face is still drawn beside the row, and the row still names its owner
+    // (FR-013, SC-001). 036 T030 moved the name from under the face into the row's own meta
+    // line, which is where every approved state puts it -- so the gutter is the face alone and
+    // the name is found on the row. Nadia is the reader, so it reads "You".
     const owner = byTestID(tree, `same-year-list-owner-${item.key}`);
     expect(owner).toBeDefined();
-    expect(texts(owner).join(' ')).toContain('Nadia');
+    expect(owner.findAll((n) => n.type && n.type.displayName === 'Avatar')[0].props.name)
+      .toBe('Nadia');
+    const row = tree.root.findAllByType(MomentRow)
+      .find((node) => node.props.moment?.entryId === item.highlight.moment.entryId);
+    expect(row.props.ownerName).toBe('You');
   });
 });
