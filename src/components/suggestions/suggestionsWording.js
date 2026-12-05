@@ -74,3 +74,9 @@ export function cardKindLine(kind, relationship) {
   if (kind === 'family' && hasWord(relationship)) return `Family · ${mayBeRelationship(relationship)}`;
   return capitalise(mayBeKind(kind));
 }
+
+/* ------------------------------------------------------ Profile -> Suggestions (T029, FR-033) */
+
+/** The Profile section that explains suggestions. There is no switch: everyone can be suggested (FR-024). */
+export const PROFILE_SUGGESTIONS_TITLE = 'Suggestions';
+export const PROFILE_SUGGESTIONS_EXPLANATION_TEXT = "FootPrint suggests possible relatives and friends. It never shows anyone details you've hidden.";

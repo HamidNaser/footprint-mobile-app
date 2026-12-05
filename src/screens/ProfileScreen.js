@@ -18,6 +18,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import ProfileService from '../services/ProfileService';
 import { pickEditableProfileFields } from '../utils/profileFields';
+import {
+  PROFILE_SUGGESTIONS_TITLE,
+  PROFILE_SUGGESTIONS_EXPLANATION_TEXT,
+} from '../components/suggestions/suggestionsWording';
 
 // ==================== SECTION COMPONENTS ====================
 
@@ -516,6 +520,14 @@ export default function ProfileScreen({ navigation }) {
               value={user?.phoneNumber}
               onEdit={() => openEditModal('general', user)}
             />
+          </View>
+        </View>
+
+        {/* Suggestions: explanation only, no switch (037 FR-024, FR-033) */}
+        <View style={styles.section}>
+          <SectionHeader title={PROFILE_SUGGESTIONS_TITLE} editable={false} />
+          <View style={styles.sectionContent}>
+            <Text style={styles.bioText}>{PROFILE_SUGGESTIONS_EXPLANATION_TEXT}</Text>
           </View>
         </View>
 
