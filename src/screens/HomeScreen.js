@@ -75,6 +75,12 @@
  * moves the page (FR-011a); `useHomeEvents` refilters the events in the same render, so the new
  * chip's event days are the `extraDays` the move is judged against.
  *
+ * ## Suggestions (037 FR-027)
+ *
+ * Suggestions renders `SuggestionsView` -- the cards, Not now, No and Maybe later -- in place of
+ * the chips and the page. A server with suggestions switched off keeps today's coming-soon note.
+ * Following stays "coming soon".
+ *
  * Every line this screen words itself comes from `homeScreenWording.js`. The shared pieces word
  * their own: `FacesRow` its "Showing ..." label, `HomeEventLine` its 'Untitled event', and the
  * date bar its own label.
@@ -111,11 +117,13 @@ import HomeFilterBar from '../components/home/HomeFilterBar';
 import HomeChips from '../components/home/HomeChips';
 import HomeEventLine from '../components/home/HomeEventLine';
 import { FacesRow } from '../components/journal/FacesRow';
+import SuggestionsView from '../components/suggestions/SuggestionsView';
 import {
   HOME_CALENDAR_ERROR_TEXT,
   HOME_CONNECTIONS_ERROR_TEXT,
   HOME_EVENTS_ERROR_TEXT,
   HOME_RETRY_BUTTON_TEXT,
+  HOME_SUGGESTIONS_OFF_TEXT,
   HOME_TODAY_EMPTY_TEXT,
   homeCappedNoteFor,
   homeComingSoonLine,
@@ -507,6 +515,9 @@ export default function HomeScreen({ navigation }) {
   /** Dismissed with nothing chosen: the page is left exactly as it was. */
   const closeCalendar = useCallback(() => setShowCalendarSheet(false), []);
 
+  /** Suggestions' empty invitation: Profile, where a missing detail can be added (037 FR-029). */
+  const openProfile = useCallback(() => navigation.navigate('Profile'), [navigation]);
+
   // -------------------------------------------------------------------------
   // What the body shows
   // -------------------------------------------------------------------------
@@ -532,6 +543,16 @@ export default function HomeScreen({ navigation }) {
   };
 
   const renderBody = () => {
+    if (view === 'suggestions') {
+      // 037 FR-027: the real list. A server with the setting off keeps today's note.
+      return (
+        <SuggestionsView
+          accessToken={accessToken}
+          offContent={<Note text={HOME_SUGGESTIONS_OFF_TEXT} testID="home-coming-soon" />}
+          onAddDetail={openProfile}
+        />
+      );
+    }
     if (view !== 'foryou') {
       return <Note text={homeComingSoonLine(view)} testID="home-coming-soon" />;
     }

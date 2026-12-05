@@ -24,14 +24,20 @@ export const HOME_CHIP_LABELS = {
   favorites: '★ Favorites',
 };
 
-/** What Suggestions and Following say, and nothing else (FR-003). */
+/**
+ * What Following says, and nothing else (FR-003). Since 037 T025 Suggestions shows the real
+ * list (`SuggestionsView`) and says this only when the server has suggestions switched off.
+ */
 export const HOME_COMING_SOON_TEXT = 'Coming soon';
 
-/** "Following is coming soon." for a view the person chose; empty for anything else. */
+/** "Following is coming soon." for a view the person chose; empty for For You or anything else. */
 export const homeComingSoonLine = (view) => {
-  const label = typeof view === 'string' ? HOME_VIEW_LABELS[view] : undefined;
+  const label = typeof view === 'string' && view !== 'foryou' ? HOME_VIEW_LABELS[view] : undefined;
   return label ? `${label} is coming soon.` : '';
 };
+
+/** Suggestions with the server's setting off (037: 404 `suggestions_not_available`): today's note. */
+export const HOME_SUGGESTIONS_OFF_TEXT = homeComingSoonLine('suggestions');
 
 /* ------------------------------------------------------------------ the page */
 

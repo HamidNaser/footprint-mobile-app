@@ -41,3 +41,36 @@ export function familyReasoningText(relationship, via) {
   if (!hasWord(relationship)) return base;
   return typeof via === 'string' && via.trim() ? `${base}, through ${via.trim()}` : base;
 }
+
+/* ------------------------------------------------------ the view and the cards (T025) */
+
+/** The switch above the lists: Suggestions | Maybe later. */
+export const SUGGESTIONS_TAB_TEXT = 'Suggestions';
+
+/** Under the switch, on each list. */
+export const SUGGESTIONS_INTRO_TEXT = 'People who may be your family or friends. Only you see this.';
+export const MAYBE_LATER_INTRO_TEXT = 'People you said "Not now" to.';
+export const MAYBE_LATER_EMPTY_TEXT = 'Nobody here right now.';
+
+/** The answers on a card (FR-016). Maybe later offers Yes and No only (FR-018). */
+export const SUGGESTION_YES_TEXT = 'Yes';
+export const SUGGESTION_NOT_NOW_TEXT = 'Not now';
+export const SUGGESTION_NO_TEXT = 'No';
+
+/** A list that could not be read: a failure, never an empty list (fails closed). */
+export const SUGGESTIONS_ERROR_TEXT = "Couldn't load suggestions";
+export const SUGGESTIONS_RETRY_TEXT = 'Try again';
+
+/** An answer that could not be saved: the card is put back and this is said. */
+export const SUGGESTION_ANSWER_FAILED_TEXT = "Couldn't save your answer — try again";
+
+const capitalise = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+
+/**
+ * The line under a card's name: "Family · may be your sibling" when the server named a family
+ * relationship; otherwise "May be family" / "May be a friend".
+ */
+export function cardKindLine(kind, relationship) {
+  if (kind === 'family' && hasWord(relationship)) return `Family · ${mayBeRelationship(relationship)}`;
+  return capitalise(mayBeKind(kind));
+}

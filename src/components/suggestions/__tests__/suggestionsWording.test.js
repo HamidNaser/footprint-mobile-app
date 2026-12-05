@@ -118,3 +118,28 @@ describe('card text', () => {
     expect(wording.SUGGESTIONS_EMPTY_INVITE_TEXT.toLowerCase()).toContain('if you like');
   });
 });
+
+describe('the card and view lines (037 T025)', () => {
+  it('a family card with a known relationship says Family · may be your …', () => {
+    expect(wording.cardKindLine('family', 'sibling')).toBe('Family · may be your sibling');
+  });
+  it('otherwise the kind alone, as a possibility', () => {
+    expect(wording.cardKindLine('family', null)).toBe('May be family');
+    expect(wording.cardKindLine('family', 'cousin')).toBe('May be family');
+    expect(wording.cardKindLine('friend', null)).toBe('May be a friend');
+    expect(wording.cardKindLine('friend', 'sibling')).toBe('May be a friend');
+    expect(wording.cardKindLine('other', null)).toBe('May know you');
+  });
+  it('the three answers', () => {
+    expect(wording.SUGGESTION_YES_TEXT).toBe('Yes');
+    expect(wording.SUGGESTION_NOT_NOW_TEXT).toBe('Not now');
+    expect(wording.SUGGESTION_NO_TEXT).toBe('No');
+  });
+  it('the switch, intro, failure and empty lines exist', () => {
+    expect(wording.SUGGESTIONS_TAB_TEXT).toBe('Suggestions');
+    [
+      'SUGGESTIONS_INTRO_TEXT', 'MAYBE_LATER_INTRO_TEXT', 'MAYBE_LATER_EMPTY_TEXT',
+      'SUGGESTIONS_ERROR_TEXT', 'SUGGESTION_ANSWER_FAILED_TEXT', 'SUGGESTIONS_RETRY_TEXT',
+    ].forEach((name) => expect(typeof wording[name]).toBe('string'));
+  });
+});

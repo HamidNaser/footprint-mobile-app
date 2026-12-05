@@ -1,0 +1,253 @@
+/**
+ * SuggestionsView -- Home's Suggestions tab on the phone (037 FR-027): people who may be family
+ * or a friend, with Maybe later beside them (FR-018).
+ *
+ * Top to bottom: Suggestions | Maybe later; a line saying what the list is; the cards. Each list
+ * is asked for when it is opened, and only then (FR-028: pull-only).
+ *
+ * - **Not now** takes the card off the main list at once and tells the server; the card is in
+ *   Maybe later the next time that list is opened (and at once, if it is already loaded).
+ * - **No** takes the card off whichever list it is on, at once (FR-017).
+ * - An answer the server did not take puts the card back where it was and says so -- never a
+ *   silent loss.
+ * - **Yes** is handed to `onYes(suggestion)`. Until T035 adds the send-request sheet nothing passes
+ *   it, so Yes does nothing yet and nothing is sent.
+ * - **Fails closed:** a list that cannot be read is a failure with Try again, never an empty list.
+ * - **Off:** a server with the setting off (`{ off: true }`) shows `offContent` -- Home passes its
+ *   coming-soon note -- and nothing else.
+ * - **Nobody:** the empty line and the invitation to add a missing detail, which opens
+ *   `onAddDetail` when given (FR-029: invited, never required).
+ *
+ * Every line comes from `suggestionsWording.js`.
+ */
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { getSuggestions, later, dismiss } from '../../services/SuggestionsService';
+import SuggestionCard from './SuggestionCard';
+import MaybeLaterList from './MaybeLaterList';
+import {
+  MAYBE_LATER_TEXT,
+  SUGGESTION_ANSWER_FAILED_TEXT,
+  SUGGESTIONS_EMPTY_INVITE_TEXT,
+  SUGGESTIONS_EMPTY_TEXT,
+  SUGGESTIONS_ERROR_TEXT,
+  SUGGESTIONS_INTRO_TEXT,
+  SUGGESTIONS_RETRY_TEXT,
+  SUGGESTIONS_TAB_TEXT,
+} from './suggestionsWording';
+
+const PRIMARY_COLOR = '#4361ee';
+const TEXT_MUTED = '#64748b';
+
+const LISTS = [
+  { key: 'main', label: SUGGESTIONS_TAB_TEXT },
+  { key: 'later', label: MAYBE_LATER_TEXT },
+];
+
+const NOT_LOADED = { status: 'idle', items: [] };
+
+const without = (items, id) => items.filter((s) => s.userId !== id);
+
+/** Put a card back at `index`, unless a reload already brought it back. */
+const restore = (items, suggestion, index) => {
+  if (items.some((s) => s.userId === suggestion.userId)) return items;
+  const at = Math.min(Math.max(index, 0), items.length);
+  return [...items.slice(0, at), suggestion, ...items.slice(at)];
+};
+
+export default function SuggestionsView({ accessToken, offContent = null, onYes, onAddDetail }) {
+  const [tab, setTab] = useState('main');
+  const [lists, setLists] = useState({ main: NOT_LOADED, later: NOT_LOADED });
+  const [off, setOff] = useState(false);
+  /** True once the server has answered anything but off: until then, no switch is drawn. */
+  const [answered, setAnswered] = useState(false);
+  const [answerFailed, setAnswerFailed] = useState(false);
+
+  const mounted = useRef(true);
+  const requests = useRef({ main: 0, later: 0 });
+  useEffect(() => () => { mounted.current = false; }, []);
+
+  const setList = useCallback((list, update) => {
+    setLists((prev) => ({ ...prev, [list]: update(prev[list]) }));
+  }, []);
+
+  const load = useCallback(async (list) => {
+    requests.current[list] += 1;
+    const ticket = requests.current[list];
+    setList(list, (prev) => ({ ...prev, status: 'loading' }));
+    try {
+      const result = await getSuggestions(list, accessToken);
+      if (!mounted.current || ticket !== requests.current[list]) return;
+      if (result.off) {
+        setOff(true);
+        return;
+      }
+      setAnswered(true);
+      setList(list, () => ({ status: 'ready', items: result.suggestions }));
+    } catch {
+      if (!mounted.current || ticket !== requests.current[list]) return;
+      setAnswered(true);
+      setList(list, () => ({ status: 'failed', items: [] }));
+    }
+  }, [accessToken, setList]);
+
+  useEffect(() => {
+    setAnswerFailed(false);
+    load(tab);
+  }, [tab, load]);
+
+  /** Take the card off `list` at once; put it back, and say so, if the server did not take it. */
+  const answer = useCallback(async (list, suggestion, send) => {
+    const index = lists[list].items.findIndex((s) => s.userId === suggestion.userId);
+    setAnswerFailed(false);
+    setList(list, (prev) => ({ ...prev, items: without(prev.items, suggestion.userId) }));
+    try {
+      const result = await send(suggestion.userId, accessToken);
+      if (!mounted.current) return;
+      if (result?.off) {
+        setOff(true);
+        return;
+      }
+      if (send === later) {
+        setList('later', (prev) => (prev.status === 'ready'
+          ? { ...prev, items: restore(prev.items, suggestion, 0) }
+          : prev));
+      }
+    } catch {
+      if (!mounted.current) return;
+      setList(list, (prev) => ({ ...prev, items: restore(prev.items, suggestion, index) }));
+      setAnswerFailed(true);
+    }
+  }, [accessToken, lists, setList]);
+
+  const notNow = useCallback((s) => answer('main', s, later), [answer]);
+  const noFromMain = useCallback((s) => answer('main', s, dismiss), [answer]);
+  const noFromLater = useCallback((s) => answer('later', s, dismiss), [answer]);
+  // T035 wires Yes to the send-request sheet through `onYes`; until then it is inert.
+  const yes = useCallback((s) => onYes?.(s), [onYes]);
+
+  if (off) return offContent;
+
+  if (!answered) {
+    return (
+      <View style={styles.centred}>
+        <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+      </View>
+    );
+  }
+
+  const current = lists[tab];
+
+  const renderList = () => {
+    if (current.status === 'failed') {
+      return (
+        <View style={styles.box} testID="suggestions-failure">
+          <Text style={styles.boxText}>{SUGGESTIONS_ERROR_TEXT}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={() => load(tab)} accessibilityRole="button">
+            <Text style={styles.retryText}>{SUGGESTIONS_RETRY_TEXT}</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    if (current.status !== 'ready') {
+      return (
+        <View style={styles.centred}>
+          <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+        </View>
+      );
+    }
+    if (tab === 'later') {
+      return <MaybeLaterList suggestions={current.items} onYes={yes} onNo={noFromLater} />;
+    }
+    if (current.items.length === 0) {
+      return (
+        <>
+          <Text style={styles.empty} testID="suggestions-empty">{SUGGESTIONS_EMPTY_TEXT}</Text>
+          {onAddDetail ? (
+            <TouchableOpacity
+              style={styles.box}
+              onPress={onAddDetail}
+              accessibilityRole="link"
+              testID="suggestions-empty-invite"
+            >
+              <Text style={styles.inviteText}>{SUGGESTIONS_EMPTY_INVITE_TEXT}</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.box} testID="suggestions-empty-invite">
+              <Text style={styles.boxText}>{SUGGESTIONS_EMPTY_INVITE_TEXT}</Text>
+            </View>
+          )}
+        </>
+      );
+    }
+    return (
+      <>
+        <Text style={styles.intro}>{SUGGESTIONS_INTRO_TEXT}</Text>
+        {current.items.map((s) => (
+          <SuggestionCard key={s.userId} suggestion={s} onYes={yes} onNotNow={notNow} onNo={noFromMain} />
+        ))}
+      </>
+    );
+  };
+
+  return (
+    <View style={styles.container} testID="suggestions-view">
+      <View style={styles.switchRow}>
+        {LISTS.map(({ key, label }) => {
+          const selected = key === tab;
+          return (
+            <TouchableOpacity
+              key={key}
+              style={[styles.switchItem, selected && styles.switchItemSelected]}
+              onPress={() => setTab(key)}
+              accessibilityRole="button"
+              accessibilityState={{ selected }}
+              testID={`suggestions-tab-${key}`}
+            >
+              <Text style={[styles.switchLabel, selected && styles.switchLabelSelected]}>{label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      {answerFailed && (
+        <Text style={styles.answerFailed} testID="suggestions-answer-failed">{SUGGESTION_ANSWER_FAILED_TEXT}</Text>
+      )}
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {renderList()}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  switchRow: { flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 8, gap: 8 },
+  switchItem: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#F2F2F7',
+  },
+  switchItemSelected: { backgroundColor: '#007AFF' },
+  switchLabel: { fontSize: 14, fontWeight: '600', color: '#3C3C43' },
+  switchLabelSelected: { color: '#fff' },
+  answerFailed: { fontSize: 13, color: '#dc2626', paddingHorizontal: 16, paddingVertical: 4 },
+  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, flexGrow: 1 },
+  intro: { fontSize: 14, color: TEXT_MUTED, marginBottom: 12 },
+  empty: { fontSize: 15, color: TEXT_MUTED, textAlign: 'center', paddingVertical: 24 },
+  centred: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 60 },
+  box: { padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+  boxText: { fontSize: 15, color: '#333', marginBottom: 12 },
+  inviteText: { fontSize: 15, color: PRIMARY_COLOR },
+  retryButton: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: PRIMARY_COLOR,
+  },
+  retryText: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR },
+});
