@@ -738,7 +738,6 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
             <ModalInput label="First Name" value={formData.firstName} onChange={(v) => updateField('firstName', v)} />
             <ModalInput label="Last Name" value={formData.lastName} onChange={(v) => updateField('lastName', v)} />
             <ModalInput label="Name (Arabic)" value={formData.nameArabic} onChange={(v) => updateField('nameArabic', v)} />
-            <ModalInput label="Phone Number" value={formData.phoneNumber} onChange={(v) => updateField('phoneNumber', v)} keyboardType="phone-pad" />
             <PlaceSearchField
               label="Where were you born"
               placeholder="Optional"
@@ -755,6 +754,7 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
               accessToken={accessToken}
               testID="profile-family-origin-place"
             />
+            <ModalInput label="Phone Number" value={formData.phoneNumber} onChange={(v) => updateField('phoneNumber', v)} keyboardType="phone-pad" />
           </>
         );
       case 'bio':
