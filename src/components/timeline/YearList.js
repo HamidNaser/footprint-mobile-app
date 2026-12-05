@@ -53,6 +53,29 @@
  * loading/error/empty early returns below, since there is no list to scroll there; the screen
  * guards every call with `?.` for exactly that reason.
  * </p>
+ *
+ * <h3>036 T009 (FR-034, research R15): three places a row, in the one look both lists wear</h3>
+ * <p>
+ * The owner settled on 2026-12-04 that Generations and Same year draw a year the same way, and
+ * FR-034 binds it: "Each year on Generations MUST have three places of one size, the size of a
+ * Same year card. Pictures fill them from the left and never grow; a place with no picture MUST
+ * show an empty box. The first place MUST carry the person's face mark and the year's memory
+ * count, also when the year has no picture."
+ * </p>
+ * <p>
+ * So a row is no longer "as many tiles as there are pictures, each taking a share of the width".
+ * It is always `YEAR_PLACES_PER_ROW` places of the one size (`YearCard.js`), pictures filling
+ * them from the left and the rest left as empty boxes. <b>What changed is only what a row looks
+ * like.</b> The loading, failed and empty states, the newest-first order, the FR-003 filter and
+ * the row tap are all untouched -- this component still calls `onSelectYear(year)` and navigates
+ * nothing itself.
+ * </p>
+ * <p>
+ * <b>`person` is new, and optional.</b> The face mark is the person whose years these are, which
+ * this component had no reason to know until now; `TimelineScreen` has it as
+ * `overview.person`. Where it is not given, the first place is drawn with its count and no mark
+ * -- never a mark invented from nothing, which `Avatar.js` would otherwise render as a "?".
+ * </p>
  */
 
 import React, { forwardRef, useMemo } from 'react';
@@ -64,8 +87,11 @@ import {
   FlatList,
   ActivityIndicator,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import DerivativeImage from '../media/DerivativeImage';
+import YearCard, {
+  YearCircle,
+  YEAR_PLACES_PER_ROW,
+  YEAR_ROW_GAP,
+} from './YearCard';
 import { TimelineLoadStatus } from './useTimelineData';
 import {
   TIMELINE_YEARS_EMPTY_TEXT,
@@ -74,7 +100,6 @@ import {
 } from './timelineWording';
 
 const PRIMARY = '#4361ee';
-const MAX_PICTURES = 3;
 
 /** Newest first, years with nothing visible dropped (FR-003). A defensive sort/filter, not a
  * trust that the server already did either. */
@@ -85,8 +110,16 @@ function visibleYearsNewestFirst(years) {
     .sort((a, b) => b.year - a.year);
 }
 
-const YearRow = React.memo(function YearRow({ row, onSelectYear }) {
-  const pictures = (row.previewMedia || []).slice(0, MAX_PICTURES);
+/** The three places of one row: this year's pictures from the left, empty boxes after them
+ * (FR-034). Always `YEAR_PLACES_PER_ROW` long, however many pictures there are -- a year with
+ * four preview items still shows three, and a year with none still shows three places. */
+function placesOf(row) {
+  const pictures = row.previewMedia || [];
+  return Array.from({ length: YEAR_PLACES_PER_ROW }, (_, index) => pictures[index] || null);
+}
+
+const YearRow = React.memo(function YearRow({ row, position, face, onSelectYear }) {
+  const places = placesOf(row);
   const memoryWord = row.momentCount === 1 ? 'memory' : 'memories';
 
   return (
@@ -98,33 +131,25 @@ const YearRow = React.memo(function YearRow({ row, onSelectYear }) {
       accessibilityLabel={`${row.year}, ${row.momentCount} ${memoryWord}`}
       testID={`year-row-${row.year}`}
     >
-      <View style={styles.badge}>
-        <Text style={styles.badgeText}>{row.year}</Text>
-      </View>
+      <YearCircle year={row.year} position={position} testID={`year-${row.year}-circle`} />
 
-      <View style={styles.pictures}>
-        {pictures.length === 0 ? (
-          <View style={styles.pictureSlot} />
-        ) : (
-          pictures.map((item, index) => (
-            <View key={item?.id || index} style={styles.pictureSlot}>
-              <DerivativeImage
-                media={item}
-                style={styles.picture}
-                testID={`year-${row.year}-picture-${index}`}
-              />
-            </View>
-          ))
-        )}
-        {/* Unconditional: FR-003 requires every listed year to show its count regardless of
-            whether it has any preview pictures (e.g. a year of text-only entries has
-            momentCount > 0 but an empty previewMedia). Previously this badge was nested inside
-            the `pictures.map` branch and tied to `index === 0`, so it silently disappeared
-            whenever a year had no pictures at all. */}
-        <View style={styles.countBadge} testID={`year-${row.year}-count`}>
-          <Ionicons name="images-outline" size={12} color="#fff" />
-          <Text style={styles.countText}>{row.momentCount}</Text>
-        </View>
+      <View style={styles.places}>
+        {places.map((item, index) => (
+          <YearCard
+            // Index, not the media id: a place's identity here is its place on the row, and an
+            // empty one has no id to key by at all.
+            key={`${row.year}-place-${index}`}
+            media={item}
+            // FR-034: the face mark and the count ride the first place and only the first,
+            // with or without a picture there -- a year of text-only memories still says
+            // whose it is and how many (FR-003, which this must not quietly undo).
+            face={index === 0 ? face : null}
+            count={index === 0 ? row.momentCount : null}
+            testID={`year-${row.year}-place-${index}`}
+            pictureTestID={`year-${row.year}-picture-${index}`}
+            countTestID={index === 0 ? `year-${row.year}-count` : undefined}
+          />
+        ))}
       </View>
     </TouchableOpacity>
   );
@@ -133,6 +158,7 @@ const YearRow = React.memo(function YearRow({ row, onSelectYear }) {
 const YearList = forwardRef(function YearList({
   status = TimelineLoadStatus.LOADING,
   years,
+  person,
   error, // eslint-disable-line no-unused-vars -- accepted for callers that want the shape symmetric with the hook; not yet rendered (no per-error detail text drafted for this screen).
   onRetry,
   onSelectYear,
@@ -140,6 +166,12 @@ const YearList = forwardRef(function YearList({
   onContentSizeChange,
 }, ref) {
   const rows = useMemo(() => visibleYearsNewestFirst(years), [years]);
+  // One object for the whole list rather than one per row, so `YearRow`'s own `React.memo` is
+  // not defeated by a fresh `face` on every render.
+  const face = useMemo(
+    () => (person ? { name: person.name, avatar: person.avatar } : null),
+    [person],
+  );
 
   if (status === TimelineLoadStatus.FAILED) {
     return (
@@ -180,7 +212,11 @@ const YearList = forwardRef(function YearList({
       ref={ref}
       data={rows}
       keyExtractor={(row) => String(row.year)}
-      renderItem={({ item }) => <YearRow row={item} onSelectYear={onSelectYear} />}
+      renderItem={({ item, index }) => (
+        // `index` is the row's place in the list, newest first -- which is what the year
+        // circle takes its colour from (FR-034, "in several circle colours as pictured").
+        <YearRow row={item} position={index} face={face} onSelectYear={onSelectYear} />
+      )}
       contentContainerStyle={styles.list}
       showsVerticalScrollIndicator={false}
       onScroll={onScroll}
@@ -202,56 +238,15 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: 10,
+    alignItems: 'center',
+    gap: YEAR_ROW_GAP,
     marginBottom: 12,
   },
-  badge: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: PRIMARY,
-  },
-  badgeText: {
-    color: '#fff',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  pictures: {
-    flex: 1,
+  // The three places sit side by side at their own size; nothing here stretches them, which is
+  // the whole of FR-034's "never grow".
+  places: {
     flexDirection: 'row',
-    gap: 6,
-    position: 'relative',
-  },
-  pictureSlot: {
-    flex: 1,
-    aspectRatio: 1,
-    borderRadius: 10,
-    overflow: 'hidden',
-    backgroundColor: '#1b2638',
-  },
-  picture: {
-    width: '100%',
-    height: '100%',
-  },
-  countBadge: {
-    position: 'absolute',
-    left: 6,
-    bottom: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  countText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '700',
+    gap: YEAR_ROW_GAP,
   },
   message: {
     flex: 1,
