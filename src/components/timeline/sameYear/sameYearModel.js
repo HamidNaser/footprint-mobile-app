@@ -37,11 +37,55 @@
  *   Both shapes are read because `useTimelineOverview` (033) returns the second and
  *   `useSameYearData` (T006) will hold the first.</li>
  * </ul>
+ *
+ * <h3>036 T004: the open year -- photos, selection, month groups, "and N more", row taps</h3>
+ * <p>
+ * The second half of this file (everything below the "The open year" banner) is the rest of
+ * `data-model.md`: one person's photos and videos for the shown period (FR-009), the per-person
+ * selection the ‹ › arrows move and a month change must not throw away (FR-010), the month groups
+ * of "Where a listed item sits" with their count lines (FR-013 to FR-015), the per-person
+ * "and N more" list (FR-016) and what tapping a row does (FR-018). It adds a second per-person
+ * input beside the overview:
+ * </p>
+ * <ul>
+ *   <li><b>`byColumn`</b> -- one entry per column (an array or an object keyed by column index),
+ *   each `{ highlights, moreCount, moments }`: `view=highlights`' own picks and its
+ *   `moreCount`, and `view=all`'s own `moments`, exactly as the two reads
+ *   (`contracts/server-reads.md`) deliver them. `useSameYearData` (T006) is what will assemble
+ *   it; an absent or part-filled entry is tolerated everywhere, because a person's two reads land
+ *   at different times.</li>
+ * </ul>
+ * <p>
+ * <b>Which memories are highlights is not decided here</b>, and must not be: FR-013 binds it --
+ * "Which memories are highlights MUST be the same as on a person's own year page" -- and on that
+ * page it is the server's own pick, fetched with `view=highlights` and rendered "exactly as given"
+ * with "no network call, no sorting, no grouping" of the client's own (`HighlightList.js`, 033 T009,
+ * which quotes `029`'s `LifelineYearPage.jsx` for the same rule). So `listGroups` places the
+ * server's own `highlights` array and never re-picks it, and {@link andMoreOffers} prefers the
+ * server's own `moreCount` -- "visible MEMORIES in the year that are not among the highlights"
+ * (`026` `contracts/lifeline-highlights.md`) -- so that "beyond those shown" means exactly what it
+ * means on a person's own year page.
+ * </p>
+ * <p>
+ * <b>And the full list behind "and N more" is deliberately the plain one.</b> FR-016: "That list
+ * MUST be as on a person's own year page: no reason labels and no 'Not for me' there." On that page
+ * the list is `ShowAllList.js` (033 T010), which takes `view=all`'s own `moments` -- "ordinary
+ * memories, already flattened out of any trip they belong to" -- and renders each through
+ * `MomentRow` with `reason={null}`, never the `kind`/`event`/`reason` highlight wrapper and never
+ * `TripRow`, which is the only row that carries "Not for me". {@link personFullList} therefore
+ * hands on those same plain moments and nothing else: the two properties FR-016 names are not
+ * re-implemented here, they are what you get by passing `view=all`'s moments to the component that
+ * already behaves that way.
+ * </p>
  */
 
+import { galleryItemsFromMoments, groupByMonthWithSometime } from '../timelineModel';
 import {
   timelineNothingSavedText,
   timelineDiedInYearText,
+  timelineMemoriesCountLineText,
+  timelineSameYearAndMoreText,
+  TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
   TIMELINE_NOT_BORN_YET_TEXT,
   TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT,
   TIMELINE_SAME_YEAR_LOADING_TEXT,
@@ -79,10 +123,15 @@ export const SameYearGapKind = Object.freeze({
 const MONTHS_IN_YEAR = 12;
 
 /**
- * The calendar year and month (1-12) a stored civil date falls in, read by regex -- never
+ * The calendar year, month (1-12) and day a stored civil date falls in, read by regex -- never
  * through a `Date`, for the reason this file's header explains. `null` for anything that is not
  * a `YYYY-MM-DD` (or a full ISO instant, whose date half is the civil day it was stored for), so
  * a malformed value is left out of every period rather than guessed into one.
+ *
+ * <p>
+ * `day` is T004's own addition, for ordering a person's photos within a month (FR-009) -- the
+ * same single match the month already came out of, rather than a second date regex in this file.
+ * </p>
  */
 function civilYearMonthOf(dateValue) {
   if (typeof dateValue !== 'string') return null;
@@ -90,7 +139,7 @@ function civilYearMonthOf(dateValue) {
   if (!match) return null;
   const month = Number(match[2]);
   if (month < 1 || month > MONTHS_IN_YEAR) return null;
-  return { year: Number(match[1]), month };
+  return { year: Number(match[1]), month, day: Number(match[3]) };
 }
 
 /** A year the backend actually knows: its `BirthYear`/`DeathYear` are plain ints and write the
@@ -586,4 +635,839 @@ export function gapWording(input) {
     SameYearGapKind.NOTHING_SAVED,
     nothingSaved || TIMELINE_SAME_YEAR_NOTHING_YET_TEXT,
   );
+}
+
+// =============================================================================================
+// The open year (T004). FR-009, FR-010, FR-013 to FR-016, FR-018.
+// =============================================================================================
+
+/** `groupByMonthWithSometime`'s own key for the "Sometime in {year}" group -- that function's
+ * contract, named here so that this file's placement rule and its grouping can never disagree
+ * about the one group that is not a month. */
+const SOMETIME = 'sometime';
+
+/** The one entry of `byColumn` a column has, or an empty one -- an array and an object keyed by
+ * column index are both read the same way, and a person whose two reads have not both landed yet
+ * is simply a person with fewer fields (see this file's header). */
+function dataAt(byColumn, column) {
+  return (byColumn && byColumn[column]) || {};
+}
+
+/** A picked month, or `null` for the whole year. Anything that is not 1-12 is the whole year:
+ * FR-023's month is only ever one of twelve, and a stray value must not empty the page. */
+function pickedMonth(month) {
+  return Number.isInteger(month) && month >= 1 && month <= MONTHS_IN_YEAR ? month : null;
+}
+
+/**
+ * Which group of `data-model.md`'s "Where a listed item sits" a stored date belongs to: the month
+ * number 1-12, or {@link SOMETIME}.
+ *
+ * <p>
+ * Year precision is {@link SOMETIME} by FR-015 ("A memory dated only to the year MUST be under
+ * 'Sometime in <year>' and in no month"), and so is a date that cannot be read at all -- it is not
+ * known to be in any month, and guessing it into one would move a memory to a month it never had.
+ * The month is read out of the date itself and the year is not consulted, which is exactly what
+ * `groupByMonthWithSometime` (033 T003) already does for a person's own year page: a trip that
+ * began on 30 December is listed under December, the month it began.
+ * </p>
+ */
+function groupKeyOf(dateValue, datePrecision) {
+  if (!datedToAMonth(datePrecision)) return SOMETIME;
+  const when = civilYearMonthOf(dateValue);
+  return when === null ? SOMETIME : when.month;
+}
+
+/**
+ * How a stored date sorts within its group: `yyyymmdd` as one number, and the largest possible
+ * number for a year-only or unreadable date, which is what puts those last (FR-009: "from January
+ * to December, year-only memories last").
+ */
+function daySortKey(dateValue, datePrecision) {
+  if (!datedToAMonth(datePrecision)) return Number.MAX_SAFE_INTEGER;
+  const when = civilYearMonthOf(dateValue);
+  if (when === null) return Number.MAX_SAFE_INTEGER;
+  return (when.year * 10000) + (when.month * 100) + when.day;
+}
+
+// ---------------------------------------------------------------------------------------------
+// FR-009: a person's photos and videos for the shown period.
+// ---------------------------------------------------------------------------------------------
+
+/** FR-009 says "every photo and video", and T004's own brief says no voice notes: a recording is
+ * a `kind: 'audio'` media item (`MediaApi.js`'s own `AUDIO`), and the photo row has nothing to
+ * draw for one. An allowlist rather than a deny-list, so a kind this app has never seen cannot
+ * appear in the photo row either -- `galleryItemsFromMoments` already defaults a missing kind to
+ * `'photo'`, so the older, stills-only entries are unaffected. */
+const SHOWN_MEDIA_KINDS = ['photo', 'video'];
+
+/**
+ * One photo or video's own identity, stable across periods -- what the per-person selection is
+ * kept as (FR-010: "Each row MUST keep its own selection", and a month change keeps the selected
+ * item when the new period still holds it).
+ *
+ * <p>
+ * The memory it belongs to, then the item's own id; its url where the server sent no id, and its
+ * position within its own memory where it has neither. <b>Never the item's position in the
+ * period's list</b>, which is the whole point: that position changes with the period, and a key
+ * built from it could not survive the month change FR-010 requires it to survive.
+ * </p>
+ */
+export function sameYearMediaKey(item) {
+  if (!item) return null;
+  const own = item.id
+    || item.url
+    || (Number.isInteger(item.mediaIndex) ? `#${item.mediaIndex}` : '#?');
+  return `${item.entryId || '?'}::${own}`;
+}
+
+/**
+ * One memory's own photos and videos, in the order they are stored on it.
+ *
+ * <p>
+ * <b>Why this calls `galleryItemsFromMoments` once per media item.</b> That function (033 T003) is
+ * where the shape of a gallery item lives -- its place (the item's own, falling back to the
+ * memory's), its caption, its date and precision, its entry, its author -- and it already bridges
+ * the older, stills-only `photos` field, bare strings included. It is reused here rather than
+ * copied, so that a field added to a gallery item later reaches Same Year too. But it sorts the
+ * items it is given photo-before-video-before-audio <i>across the whole gallery</i>, and T004's own
+ * brief requires the opposite within a memory: "items within a memory kept in their stored order".
+ * Handing it one item at a time is what keeps both -- there is nothing for its sort to reorder --
+ * and it is why the loop below rebuilds the one-item memory in whichever of the two fields the
+ * original used.
+ * </p>
+ */
+function mediaItemsOfMemory(memory, authorOf) {
+  const hasMedia = Array.isArray(memory?.media) && memory.media.length > 0;
+  const stored = hasMedia ? memory.media : (Array.isArray(memory?.photos) ? memory.photos : []);
+
+  const items = [];
+  stored.forEach((raw, mediaIndex) => {
+    const oneOnly = hasMedia
+      ? { ...memory, media: [raw] }
+      : { ...memory, media: undefined, photos: [raw] };
+    const [item] = galleryItemsFromMoments([oneOnly], authorOf);
+    if (!item) return;
+    if (!SHOWN_MEDIA_KINDS.includes(item.kind)) return;
+    items.push({ ...item, mediaIndex, key: sameYearMediaKey({ ...item, mediaIndex }) });
+  });
+  return items;
+}
+
+/**
+ * FR-009: "every photo and video of the shown period that the viewer may see, from January to
+ * December, year-only memories last" -- one person's, in the one order the large photo's ‹ ›
+ * (FR-010), its position line and the full-screen viewer (FR-011) all read.
+ *
+ * <p>
+ * Memories are ordered by their stored civil date, with year-only ones (and any date that cannot
+ * be read at all) last; the items within one memory stay in their stored order; and a voice note
+ * is not a photo or a video, so it is not here ({@link SHOWN_MEDIA_KINDS}).
+ * </p>
+ *
+ * <p>
+ * <b>FR-030 needs nothing re-checked here.</b> `moments` is `view=all`'s own answer, which the
+ * server has already filtered to what this viewer may see -- the same reason
+ * {@link yearHasSomething} re-checks nothing about the overview's `momentCount`. What this
+ * function must not do is invent an item the read did not contain, and it does not.
+ * </p>
+ *
+ * <p>
+ * <b>No open year is taken, and none is re-checked.</b> `moments` is one year's own read, and the
+ * list's own grouping reads a month out of a date without consulting the year ({@link groupKeyOf});
+ * a year filter here and not there would let the photo row and the list disagree about the same
+ * memory, which is worse than either rule on its own.
+ * </p>
+ *
+ * @param {object} [input]
+ * @param {Array<object>} [input.moments] that person's memories of the open year (`view=all`)
+ * @param {number|null} [input.month] the picked month 1-12, or `null`/absent for the whole year.
+ *   A picked month holds no year-only memory at all (FR-015).
+ * @param {(moment: object) => object|null} [input.authorOf] forwarded to
+ *   `galleryItemsFromMoments`, for a gallery that mixes several people's memories
+ * @returns {Array<object>} gallery items, each with its own `key` ({@link sameYearMediaKey})
+ */
+export function personMedia(input) {
+  const { moments, month, authorOf } = input || {};
+  const wanted = pickedMonth(month);
+
+  const ordered = (Array.isArray(moments) ? moments : [])
+    .map((memory, order) => ({
+      memory,
+      order,
+      group: groupKeyOf(memory?.date, memory?.datePrecision),
+      day: daySortKey(memory?.date, memory?.datePrecision),
+    }))
+    .filter((entry) => (wanted === null ? true : entry.group === wanted))
+    // `order` is the explicit tie-break rather than a reliance on the engine's sort being stable:
+    // two memories of the same day keep the order the read delivered them in.
+    .sort((a, b) => (a.day - b.day) || (a.order - b.order));
+
+  const items = [];
+  for (const entry of ordered) items.push(...mediaItemsOfMemory(entry.memory, authorOf));
+  return items;
+}
+
+/**
+ * {@link personMedia} for every shown person at once, keyed by column -- what the large photo
+ * (FR-008), the rows (FR-009) and the selection (FR-010) all read, and the one place the shown
+ * period is applied to everybody.
+ *
+ * <p>
+ * A column that is not shown gets no entry at all, rather than an empty one: FR-007 makes the
+ * choice of people apply to everything on the page, and an empty list and "not shown" are
+ * different things to {@link reconcileSelection}, which leaves a person it was given no items for
+ * exactly as it found them.
+ * </p>
+ *
+ * @param {object} [input]
+ * @param {Array<{column: number, person: object}>} [input.shown] {@link shownColumns}' own answer
+ * @param {Array<object>|object} [input.byColumn] see this file's header
+ * @param {number|null} [input.month] the picked month, or `null` for the whole year
+ * @param {(moment: object) => object|null} [input.authorOf]
+ * @returns {Object<number, Array<object>>}
+ */
+export function mediaByColumn(input) {
+  const { shown, byColumn, month, authorOf } = input || {};
+  const out = {};
+  for (const entry of Array.isArray(shown) ? shown : []) {
+    if (!entry || !Number.isInteger(entry.column)) continue;
+    out[entry.column] = personMedia({
+      moments: dataAt(byColumn, entry.column).moments,
+      month,
+      authorOf,
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// FR-010: the per-person selection, and whose photo is large (data-model.md's `selection`).
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * `data-model.md`'s `selection`: "per person, the chosen photo; and whose photo is large".
+ * `keys` is one {@link sameYearMediaKey} per column (`null` for a person with nothing to show),
+ * which is FR-010's "Each row MUST keep its own selection"; `largeColumn` is whose photo the one
+ * large photo is.
+ */
+export const EMPTY_SELECTION = Object.freeze({ keys: Object.freeze({}), largeColumn: null });
+
+/** The selection as an object, for a caller that has none yet. */
+function asSelection(selection) {
+  return selection && typeof selection === 'object' ? selection : EMPTY_SELECTION;
+}
+
+/** The key one column has selected, or `null`. */
+function keyAt(selection, column) {
+  const keys = asSelection(selection).keys;
+  const value = keys ? keys[column] : null;
+  return value === undefined ? null : value;
+}
+
+/** A selection with one column's key changed, everything else untouched. */
+function withKey(selection, column, key, largeColumn) {
+  const base = asSelection(selection);
+  return {
+    keys: { ...(base.keys || {}), [column]: key === undefined ? null : key },
+    largeColumn: largeColumn === undefined ? (base.largeColumn ?? null) : largeColumn,
+  };
+}
+
+/**
+ * FR-010: "At first it MUST be the reader's, or, if the reader has none or is not chosen, the
+ * first chosen person's who has one." Which column owns the one large photo.
+ *
+ * <p>
+ * The reader is the person the overview marks `isSelf` (the same flag `timelineModel.js`'s own
+ * `yearHeaderLine` reads), not column 0 -- Same year's columns are a family line, and a window
+ * moved further back may not hold the reader at all.
+ * </p>
+ *
+ * <p>
+ * <b>With nobody holding a photo it is still the first shown column</b>, not nothing: FR-026
+ * requires somebody's row to say there are none ("Someone with memories but no photos or videos in
+ * the period MUST have their row say so"), and FR-018 is explicit that a person with no photos can
+ * be the current one ("A row with no photos makes its owner current and says there are none") --
+ * so the large photo's place belongs to somebody, who says it is empty. `null` only when nobody is
+ * shown at all.
+ * </p>
+ *
+ * @param {Array<{column: number, person: object}>} shown in column order ({@link shownColumns})
+ * @param {Object<number, Array<object>>} media {@link mediaByColumn}'s own answer
+ * @returns {number|null}
+ */
+export function firstLargeColumn(shown, media) {
+  const entries = (Array.isArray(shown) ? shown : []).filter(
+    (entry) => entry && Number.isInteger(entry.column),
+  );
+  if (entries.length === 0) return null;
+
+  const hasPhoto = (column) => (
+    media && Array.isArray(media[column]) ? media[column].length : 0
+  ) > 0;
+
+  const reader = entries.find((entry) => entry.person?.isSelf === true);
+  if (reader && hasPhoto(reader.column)) return reader.column;
+
+  const anyone = entries.find((entry) => hasPhoto(entry.column));
+  return anyone ? anyone.column : entries[0].column;
+}
+
+/**
+ * The selection made to fit the period now on screen -- FR-010's "survives a month change", read
+ * the one way that sentence can be read safely: <b>each person keeps the item they had selected
+ * when the new period still holds it, and falls back to their own first item when it does not.</b>
+ *
+ * <p>
+ * Three deliberate choices:
+ * </p>
+ * <ul>
+ *   <li><b>A column this was given no items for is left exactly as it was.</b> That is a person
+ *   who is not shown right now ({@link mediaByColumn} gives no entry for one), and FR-029 keeps
+ *   their place for when they are chosen again -- told apart from a person who is shown and simply
+ *   has nothing this period, who ends up with `null`.</li>
+ *   <li><b>The large person stays the large person</b> for as long as they are shown, even when
+ *   the new period holds no photo of theirs: the alternative is the page handing the large photo to
+ *   somebody else because a month was picked, which nobody asked for. Their part of the page says
+ *   there are none instead (FR-026), the same thing FR-018 already does for a row with no photos.
+ *   Only a large person who is no longer shown at all hands it on, to
+ *   {@link firstLargeColumn}.</li>
+ *   <li><b>The selection it was given is returned unchanged, by identity, when nothing needed
+ *   changing</b> -- the same contract {@link normalizeChosen} already keeps, so a caller setting
+ *   this from an effect settles instead of setting a fresh object on every render.</li>
+ * </ul>
+ *
+ * @param {{keys?: object, largeColumn?: number|null}|null} selection
+ * @param {Array<{column: number, person: object}>} shown {@link shownColumns}' own answer
+ * @param {Object<number, Array<object>>} media {@link mediaByColumn}'s own answer
+ */
+export function reconcileSelection(selection, shown, media) {
+  const base = asSelection(selection);
+  const keys = { ...(base.keys || {}) };
+  const byColumn = media || {};
+  let changed = false;
+
+  for (const column of Object.keys(byColumn)) {
+    const items = Array.isArray(byColumn[column]) ? byColumn[column] : [];
+    const current = keyAt(base, column);
+    const stillThere = current !== null && items.some((item) => item?.key === current);
+    const next = stillThere ? current : (items.length > 0 ? items[0].key : null);
+    if (next !== current) {
+      keys[column] = next;
+      changed = true;
+    }
+  }
+
+  const stillShown = new Set(
+    (Array.isArray(shown) ? shown : [])
+      .filter((entry) => entry && Number.isInteger(entry.column))
+      .map((entry) => entry.column),
+  );
+  let largeColumn = Number.isInteger(base.largeColumn) ? base.largeColumn : null;
+  if (largeColumn === null || !stillShown.has(largeColumn)) {
+    const next = firstLargeColumn(shown, byColumn);
+    if (next !== largeColumn) {
+      largeColumn = next;
+      changed = true;
+    }
+  }
+
+  if (!changed && selection && typeof selection === 'object') return selection;
+  return { keys, largeColumn };
+}
+
+/**
+ * What one person's part of the photo area is showing: the selected item, its position within that
+ * person's own photos and how many there are (FR-008's "position and ‹ ›").
+ *
+ * <p>
+ * A selection that no longer matches anything falls back to the first item rather than to nothing,
+ * so a stale key can never leave the large photo blank -- the same fallback
+ * {@link reconcileSelection} would apply, applied again at the point of reading so that the two
+ * can never disagree for a render.
+ * </p>
+ *
+ * @returns {{index: number, item: object|null, key: string|null, count: number}} `index` is -1 and
+ *   `item` null only for a person with no photos or videos in the period at all.
+ */
+export function selectedMedia(selection, column, items) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return { index: -1, item: null, key: null, count: 0 };
+
+  const current = keyAt(selection, column);
+  const found = list.findIndex((item) => item?.key === current);
+  const index = found < 0 ? 0 : found;
+  return { index, item: list[index], key: list[index]?.key ?? null, count: list.length };
+}
+
+/**
+ * FR-010: "‹ › on the large photo MUST move within one person's photos and wrap at the ends."
+ *
+ * <p>
+ * One column's own list, one step at a time, round the ends in both directions. It never changes
+ * whose photo is large and never touches anybody else's selection: the arrows belong to the large
+ * photo, and the large photo already belongs to a person. A selection that matches nothing lands
+ * on that person's first item -- there is nowhere to step from, so the step has nothing to add.
+ * </p>
+ *
+ * @param {object} selection
+ * @param {number} column whose photos the arrows are moving through
+ * @param {Array<object>} items that person's own photos and videos for the period
+ * @param {number} step `1` for ›, `-1` for ‹
+ */
+export function stepSelection(selection, column, items, step) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return asSelection(selection);
+
+  const current = keyAt(selection, column);
+  const found = list.findIndex((item) => item?.key === current);
+  const move = Number.isInteger(step) ? step : 0;
+  const index = found < 0
+    ? 0
+    : ((((found + move) % list.length) + list.length) % list.length);
+
+  const next = list[index]?.key ?? null;
+  if (next === current) return asSelection(selection);
+  return withKey(selection, column, next);
+}
+
+/**
+ * One named photo or video becomes its owner's selected one, and its owner the large one -- the
+ * single move behind tapping a map pin (FR-012: "Tapping a face MUST make that person's photo from
+ * there the shown one"), closing the full-screen viewer (FR-011: "Closing MUST leave the photo
+ * last viewed as the large photo") and {@link tapRow}'s own selection of a row's first photo
+ * (FR-018).
+ */
+export function selectMedia(selection, column, key) {
+  return withKey(selection, column, key ?? null, column);
+}
+
+/**
+ * FR-010: "Tapping a face or name in a row MUST make the large photo theirs, or say why they have
+ * none."
+ *
+ * <p>
+ * Theirs means their own selection, kept when the period still holds it and their first item
+ * otherwise -- the same rule {@link reconcileSelection} applies, so a face tapped twice does not
+ * move the photo on. A person with no photos or videos in the period still becomes the large one
+ * (FR-026 needs somebody's part of the page to say there are none) and `noPhotosNote` is what says
+ * so, T002's own wording rather than a second phrase invented here.
+ * </p>
+ *
+ * @returns {{selection: object, hasPhotos: boolean, noPhotosNote: string}}
+ */
+export function focusPerson(selection, column, items) {
+  const list = Array.isArray(items) ? items : [];
+  const current = keyAt(selection, column);
+  const stillThere = current !== null && list.some((item) => item?.key === current);
+  const key = stillThere ? current : (list.length > 0 ? list[0].key : null);
+
+  return {
+    selection: withKey(selection, column, key, column),
+    hasPhotos: list.length > 0,
+    noPhotosNote: list.length > 0 ? '' : TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// FR-013 to FR-015: the memory list's month groups -- data-model.md's "Where a listed item sits".
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Where one highlight sits, as its own stored date and precision: a memory's own date, and an
+ * event's own (`data-model.md`: a life event under "its date's month", a trip under "the month it
+ * starts", which is the trip event's own date). The three kinds are told apart exactly as
+ * `HighlightList.js` and `momentsFromHighlights` already tell them apart -- `kind === 'moment'`
+ * first, then the event -- rather than on a second reading of the same shape.
+ */
+function highlightPlacement(highlight) {
+  if (highlight?.kind === 'moment' && highlight.moment) {
+    return {
+      date: highlight.moment.date ?? null,
+      datePrecision: highlight.moment.datePrecision || 'day',
+    };
+  }
+  const event = highlight?.event || {};
+  return { date: event.date ?? null, datePrecision: event.precision || 'day' };
+}
+
+/**
+ * One listed highlight's key. `highlightKey` in `HighlightList.js` (033 T011) is the same fallback
+ * chain -- the memory's entry, then the reason's dismiss key, then the position -- and cannot be
+ * imported here, since that file is a React component and this module pulls in no React (see this
+ * file's header). The column is prefixed because Same Year lists three people's highlights in one
+ * list, where two people's positional fallbacks would otherwise collide on `h-0`.
+ */
+function listRowKey(column, highlight, index) {
+  const own = highlight?.moment?.entryId || highlight?.reason?.dismissKey || `h-${index}`;
+  return `${column}::${own}`;
+}
+
+/** A placement-only date for a count line, which has no date of its own: the first of the month it
+ * belongs to, read by `groupByMonthWithSometime` for its month and nothing else. The row itself
+ * carries no date, so this never reaches a screen. */
+function firstOfMonth(year, month) {
+  const safeYear = String(Number.isInteger(year) ? year : 2000).padStart(4, '0');
+  return `${safeYear}-${String(month).padStart(2, '0')}-01`;
+}
+
+/**
+ * The memory list (FR-013 to FR-015): every shown person's highlights under month headings,
+ * January to December, with "Sometime in {year}" last, and a count line wherever a person has
+ * memories in a group and no highlight of their own in it.
+ *
+ * <p>
+ * <b>The grouping is `groupByMonthWithSometime` (033 T003), not a second one.</b> Both halves go
+ * through it: the rows themselves, and -- per person -- that person's own memories, whose groups
+ * are what the count lines count. That is deliberate: a count line must name exactly as many
+ * memories as the list it opens will show ({@link personFullList} groups the same memories with the
+ * same function), and the month headings must be the same headings, in the same order, with the
+ * same "Sometime in {year}" label as a person's own year page.
+ * </p>
+ *
+ * <p>
+ * <b>Order within a group</b> is `data-model.md`'s: "Within a month, items are in date order; on
+ * the same date, in column order." Count lines come after the highlights of their group, and in
+ * column order among themselves -- they have no date of their own to be ordered by, and a quiet
+ * group has nothing else in it anyway (FR-014's own prototype state is exactly that).
+ * </p>
+ *
+ * <p>
+ * Two edges worth stating, because they pull in opposite directions and both are deliberate:
+ * </p>
+ * <ul>
+ *   <li><b>A highlight whose date cannot be read is kept</b>, under "Sometime in {year}"
+ *   ({@link groupKeyOf}) -- the server picked it, and dropping the row would hide a memory
+ *   altogether.</li>
+ *   <li><b>A memory whose date cannot be read is counted nowhere</b>, because
+ *   `groupByMonthWithSometime` leaves it out of every group -- which is what keeps a count line
+ *   equal to the list it opens, and is what a person's own year page already does with it.</li>
+ * </ul>
+ *
+ * @param {object} [input]
+ * @param {Array<{column: number, person: object}>} [input.shown] {@link shownColumns}' own answer
+ * @param {Array<object>|object} [input.byColumn] see this file's header
+ * @param {number} [input.year] the open year, for the "Sometime in {year}" label
+ * @returns {Array<{key: number|'sometime', label: string, items: Array<object>}>} each item either
+ *   `{type: 'highlight', key, column, person, highlight, date, datePrecision, monthKey}` or
+ *   `{type: 'count', key, column, person, count, text, monthKey}`
+ */
+export function listGroups(input) {
+  const { shown, byColumn, year } = input || {};
+  const carriers = [];
+
+  for (const entry of Array.isArray(shown) ? shown : []) {
+    if (!entry || !Number.isInteger(entry.column)) continue;
+    const { column, person } = entry;
+    const data = dataAt(byColumn, column);
+
+    const withHighlight = new Set();
+    (Array.isArray(data.highlights) ? data.highlights : []).forEach((highlight, index) => {
+      const { date, datePrecision } = highlightPlacement(highlight);
+      const group = groupKeyOf(date, datePrecision);
+      withHighlight.add(group);
+      carriers.push({
+        // What `groupByMonthWithSometime` reads. A date it could not place is carried at year
+        // precision, so that it lands in "Sometime in {year}" instead of being dropped; the row
+        // below keeps the date exactly as it was stored.
+        date,
+        datePrecision: group === SOMETIME ? 'year' : datePrecision,
+        rank: 0,
+        day: daySortKey(date, datePrecision),
+        column,
+        order: index,
+        row: {
+          type: 'highlight',
+          key: listRowKey(column, highlight, index),
+          column,
+          person,
+          highlight,
+          date,
+          datePrecision,
+          monthKey: group,
+        },
+      });
+    });
+
+    const memoryGroups = groupByMonthWithSometime(
+      Array.isArray(data.moments) ? data.moments : [],
+      year,
+    );
+    for (const group of memoryGroups) {
+      if (group.items.length === 0) continue;
+      if (withHighlight.has(group.key)) continue;
+      const isSometime = group.key === SOMETIME;
+      carriers.push({
+        date: firstOfMonth(year, isSometime ? 1 : group.key),
+        datePrecision: isSometime ? 'year' : 'month',
+        rank: 1,
+        day: Number.MAX_SAFE_INTEGER,
+        column,
+        order: 0,
+        row: {
+          type: 'count',
+          key: `count::${column}::${group.key}`,
+          column,
+          person,
+          count: group.items.length,
+          text: timelineMemoriesCountLineText(person?.name, group.items.length),
+          monthKey: group.key,
+        },
+      });
+    }
+  }
+
+  carriers.sort((a, b) => (a.rank - b.rank)
+    || (a.day - b.day)
+    || (a.column - b.column)
+    || (a.order - b.order));
+
+  return groupByMonthWithSometime(carriers, year).map((group) => ({
+    key: group.key,
+    label: group.label,
+    items: group.items.map((carrier) => carrier.row),
+  }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// FR-016: "<name>: and N more", and the full list it opens.
+// ---------------------------------------------------------------------------------------------
+
+/** Every memory one person's highlights already account for, by entry: a memory highlight's own
+ * entry, and every memory of a trip highlight -- `026`'s own `moreCount` counts a trip's memories
+ * as among the highlights, and so does this. */
+function entriesAmongHighlights(highlights) {
+  const ids = new Set();
+  for (const highlight of Array.isArray(highlights) ? highlights : []) {
+    if (highlight?.kind === 'moment' && highlight.moment?.entryId) {
+      ids.add(highlight.moment.entryId);
+    }
+    for (const member of Array.isArray(highlight?.tripMembers) ? highlight.tripMembers : []) {
+      if (member?.entryId) ids.add(member.entryId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * How many of one person's memories of the year are beyond those the list shows.
+ *
+ * <p>
+ * The server's own `moreCount` first, because FR-013 ties this feature's idea of a highlight to a
+ * person's own year page's, and that number is the same page's: "visible MEMORIES in the year that
+ * are not among the highlights" (`026` `contracts/lifeline-highlights.md`). It is null on the
+ * `all` read and on an older server, so there is a fallback -- derived from the very same boundary,
+ * the `highlights` array itself, never from a second idea of what deserves to be a highlight.
+ * </p>
+ */
+function beyondHighlightsCount(data) {
+  if (Number.isInteger(data?.moreCount)) return data.moreCount;
+
+  const moments = Array.isArray(data?.moments) ? data.moments : [];
+  if (moments.length === 0) return 0;
+  const shownAlready = entriesAmongHighlights(data?.highlights);
+  return moments.filter((memory) => !(memory?.entryId && shownAlready.has(memory.entryId))).length;
+}
+
+/**
+ * FR-016: "For each person with memories beyond those shown, the list MUST offer '<name>: and N
+ * more'." One offer per shown person who has any, in column order, worded by T002.
+ *
+ * @param {object} [input]
+ * @param {Array<{column: number, person: object}>} [input.shown]
+ * @param {Array<object>|object} [input.byColumn]
+ * @returns {Array<{column: number, person: object, count: number, text: string}>}
+ */
+export function andMoreOffers(input) {
+  const { shown, byColumn } = input || {};
+  const offers = [];
+
+  for (const entry of Array.isArray(shown) ? shown : []) {
+    if (!entry || !Number.isInteger(entry.column)) continue;
+    const count = beyondHighlightsCount(dataAt(byColumn, entry.column));
+    if (!Number.isInteger(count) || count <= 0) continue;
+    const text = timelineSameYearAndMoreText(entry.person?.name, count);
+    if (!text) continue;
+    offers.push({ column: entry.column, person: entry.person, count, text });
+  }
+
+  return offers;
+}
+
+/**
+ * FR-016's own list: "all of that person's memories of the year by month, with Back to
+ * highlights", for the one person `showAllFor` names (`data-model.md`'s "the column whose full list
+ * is open, with a starting month").
+ *
+ * <p>
+ * <b>What it hands on is the plain `view=all` memories</b>, grouped by the same
+ * `groupByMonthWithSometime` a person's own year page groups them with -- which is the whole of
+ * FR-016's "as on a person's own year page: no reason labels and no 'Not for me' there". See this
+ * file's header for why that is a property of handing `ShowAllList.js` what it already takes,
+ * rather than anything this module has to strip.
+ * </p>
+ *
+ * <p>
+ * The list is always the whole year, never the picked month, which is FR-023's "the list MUST keep
+ * the whole year"; the starting month only says where to open it -- the group a count line named
+ * (FR-014: "a count line ... that opens their full list there"). A month with nothing in it, and no
+ * month at all, open at the top.
+ * </p>
+ *
+ * @param {object} [input]
+ * @param {Array<{column: number, person: object}>} [input.shown]
+ * @param {Array<object>|object} [input.byColumn]
+ * @param {number} [input.year]
+ * @param {{column: number, month?: number|'sometime'}|null} [input.showAllFor]
+ * @returns {{column: number, person: object, year: number|null, moments: Array<object>,
+ *   groups: Array<object>, startKey: number|'sometime'|null, startIndex: number|null,
+ *   backText: string}|null} `null` when no full list is open, or when the person whose list it is
+ *   is no longer among the shown people (FR-007: the choice of people applies to everything).
+ */
+export function personFullList(input) {
+  const { shown, byColumn, year, showAllFor } = input || {};
+  const column = showAllFor?.column;
+  if (!Number.isInteger(column)) return null;
+
+  const entry = (Array.isArray(shown) ? shown : []).find(
+    (candidate) => candidate && candidate.column === column,
+  );
+  if (!entry) return null;
+
+  const data = dataAt(byColumn, column);
+  const moments = Array.isArray(data.moments) ? data.moments : [];
+  const groups = groupByMonthWithSometime(moments, year);
+
+  const asked = showAllFor.month;
+  const startKey = asked === SOMETIME || pickedMonth(asked) !== null ? asked : null;
+  let startIndex = null;
+  if (startKey !== null) {
+    const found = groups.findIndex((group) => group.key === startKey);
+    startIndex = found < 0 ? null : found;
+  }
+
+  return {
+    column,
+    person: entry.person,
+    year: Number.isInteger(year) ? year : null,
+    moments,
+    groups,
+    startKey,
+    startIndex,
+    backText: TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// FR-018: tapping a memory's or a trip's row.
+// ---------------------------------------------------------------------------------------------
+
+/** One listed row's own photos and videos, in this module's own order ({@link personMedia}): a
+ * memory highlight's own, and every memory of a trip highlight. A declared life event has none,
+ * the same reason `momentsFromHighlights` skips it. */
+function rowMedia(highlight, authorOf) {
+  if (highlight?.kind === 'moment' && highlight.moment) {
+    return personMedia({ moments: [highlight.moment], authorOf });
+  }
+  return personMedia({
+    moments: Array.isArray(highlight?.tripMembers) ? highlight.tripMembers : [],
+    authorOf,
+  });
+}
+
+/**
+ * FR-018: "Tapping a memory's or trip's row MUST make its first photo its owner's shown photo,
+ * keeping all of the period's photos, and changing the shown month if needed. A year-only row
+ * returns to the whole year. A row with no photos makes its owner current and says there are
+ * none."
+ *
+ * <p>
+ * All four sentences, in one answer, because they are one move:
+ * </p>
+ * <ul>
+ *   <li><b>the shown month</b> -- the row's own group ({@link groupKeyOf}): a year-only row returns
+ *   to the whole year; a row in another month changes to that month, but <i>only while a month is
+ *   picked at all</i>, since the whole year already holds the row's photos and there is nothing to
+ *   change;</li>
+ *   <li><b>the period's photos</b> -- all of its owner's, for the period that results, never just
+ *   the tapped row's: "keeping all of the period's photos";</li>
+ *   <li><b>the shown photo</b> -- the row's own first photo or video, in the same order the large
+ *   photo's ‹ › will move through ({@link personMedia}), as long as the resulting period holds it;
+ *   a trip's is the first of its own memories'. <b>Deliberately not `TripRow.js`'s own
+ *   `firstTripPhoto`</b>, which is `galleryItemsFromMoments`' photo-before-video answer: FR-009's
+ *   order is what the large photo and its position line show here, so "its first photo" is the
+ *   first one shown, not the first still;</li>
+ *   <li><b>a row with no photos</b> -- a declared life event, or a memory with nothing but text or
+ *   a recording -- still makes its owner the large one, with `noPhotosNote` saying there are none,
+ *   and leaves that owner's own selection where it was rather than dropping it.</li>
+ * </ul>
+ *
+ * @param {object} [input]
+ * @param {object} [input.selection] the selection now ({@link EMPTY_SELECTION})
+ * @param {{column: number, highlight: object}} [input.row] the tapped row -- {@link listGroups}'
+ *   own `highlight` row, or anything carrying the same `column` and `highlight`
+ * @param {Array<object>|object} [input.byColumn]
+ * @param {number|null} [input.month] the picked month now, or `null` for the whole year
+ * @param {(moment: object) => object|null} [input.authorOf]
+ * @returns {{selection: object, month: number|null, items: Array<object>, key: string|null,
+ *   rowHasPhotos: boolean, noPhotosNote: string}} `month` is the period to show now, `items` its
+ *   owner's photos and videos for it, `key` the one now selected.
+ */
+export function tapRow(input) {
+  const { selection, row, byColumn, month, authorOf } = input || {};
+  const highlight = row?.highlight || null;
+  const column = Number.isInteger(row?.column) ? row.column : null;
+
+  if (!highlight || column === null) {
+    return {
+      selection: asSelection(selection),
+      month: pickedMonth(month),
+      items: [],
+      key: null,
+      rowHasPhotos: false,
+      noPhotosNote: '',
+    };
+  }
+
+  const { date, datePrecision } = highlightPlacement(highlight);
+  const group = groupKeyOf(date, datePrecision);
+  const picked = pickedMonth(month);
+  let nextMonth = picked;
+  if (group === SOMETIME) nextMonth = null;
+  else if (picked !== null && picked !== group) nextMonth = group;
+
+  const items = personMedia({
+    moments: dataAt(byColumn, column).moments,
+    month: nextMonth,
+    authorOf,
+  });
+  const ownItems = rowMedia(highlight, authorOf);
+  const rowHasPhotos = ownItems.length > 0;
+
+  // The row's own first photo, as long as the period that results actually holds it -- a trip has
+  // just moved the month to the one it started in, which need not hold any of its own memories.
+  const inPeriod = new Set(items.map((item) => item.key));
+  const first = ownItems.find((item) => inPeriod.has(item.key)) || null;
+
+  if (first) {
+    return {
+      selection: selectMedia(selection, column, first.key),
+      month: nextMonth,
+      items,
+      key: first.key,
+      rowHasPhotos,
+      noPhotosNote: '',
+    };
+  }
+
+  const focused = focusPerson(selection, column, items);
+  return {
+    selection: focused.selection,
+    month: nextMonth,
+    items,
+    key: keyAt(focused.selection, column),
+    rowHasPhotos,
+    noPhotosNote: rowHasPhotos ? '' : TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+  };
 }
