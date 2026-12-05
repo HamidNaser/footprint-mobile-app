@@ -219,6 +219,23 @@ describe('useSameYearPlace -- opening a year (FR-006, FR-024)', () => {
     expect(place.ref.current.month).toBe(7);
   });
 
+  it('a month of the year already open just changes the month (FR-022)', () => {
+    const place = mount({ columns: THREE });
+    run(place, 'openYear', 2019);
+    run(place, 'pickMonth', 7);
+    run(place, 'openMemory', 'e1');
+    run(place, 'showAllForPerson', 1, 7);
+    const showAllFor = place.ref.current.showAllFor;
+
+    // The calendar picking March of the year that is already open: FR-024's year change did not
+    // happen, so nothing that belongs to the open year is thrown away with it.
+    run(place, 'openYear', 2019, { month: 3 });
+    expect(place.ref.current.year).toBe(2019);
+    expect(place.ref.current.month).toBe(3);
+    expect(place.ref.current.openEntryId).toBe('e1');
+    expect(place.ref.current.showAllFor).toBe(showAllFor);
+  });
+
   it('a year that is not a year is ignored rather than closing the year', () => {
     const place = mount({ columns: THREE });
     run(place, 'openYear', 2019);
@@ -242,6 +259,29 @@ describe('useSameYearPlace -- opening a year (FR-006, FR-024)', () => {
     expect(place.ref.current.scroll.year).toBe(0);
     // The list of years is where it was -- FR-029 keeps that place for the way back.
     expect(place.ref.current.scroll.years).toBe(140);
+  });
+
+  it('a year change keeps `only` -- one person alone is the reader\'s own standing choice', () => {
+    const place = mount({ columns: THREE });
+    run(place, 'openCard', 2019, 1);
+    expect(place.ref.current.only).toBe(1);
+
+    run(place, 'openYear', 2018);
+    expect(place.ref.current.year).toBe(2018);
+    expect(place.ref.current.only).toBe(1);
+    expect(shownColumns(THREE, place.ref.current.chosen, place.ref.current.only))
+      .toEqual([{ column: 1, person: MUM }]);
+  });
+
+  it('a year change keeps the selection, for `reconcileSelection` to fit to the new year', () => {
+    const place = mount({ columns: THREE });
+    run(place, 'openYear', 2019);
+    run(place, 'selectPhoto', 1, 'b');
+    const selection = place.ref.current.selection;
+
+    run(place, 'openYear', 2018);
+    expect(place.ref.current.selection).toBe(selection);
+    expect(place.ref.current.selection.largeColumn).toBe(1);
   });
 
   it('‹ Years closes the year and leaves the chosen people as they were', () => {
@@ -707,6 +747,41 @@ describe('useSameYearPlace -- scroll offsets (FR-029)', () => {
     run(place, 'setScrollOffset', 'years', 'down');
     run(place, 'setScrollOffset', 'sideways', 40);
     expect(place.ref.current.scroll).toEqual({ years: 120, year: 0 });
+  });
+
+  it('‹ Years and straight back into the same year lands where it was (FR-029)', () => {
+    const place = mount({ columns: THREE });
+    run(place, 'openYear', 2019);
+    run(place, 'setScrollOffset', 'years', 140);
+    run(place, 'setScrollOffset', 'year', 320);
+
+    // `closeYear` sets `year` to `null`, so a reset measured against the *open* year would count
+    // this round trip as a year change. 033 does not: re-opening the same year restores it.
+    run(place, 'closeYear');
+    run(place, 'openYear', 2019);
+    expect(place.ref.current.scroll).toEqual({ years: 140, year: 320 });
+  });
+
+  it('‹ Years and into a different year still starts that year at the top', () => {
+    const place = mount({ columns: THREE });
+    run(place, 'openYear', 2019);
+    run(place, 'setScrollOffset', 'years', 140);
+    run(place, 'setScrollOffset', 'year', 320);
+
+    run(place, 'closeYear');
+    run(place, 'openYear', 2018);
+    expect(place.ref.current.scroll).toEqual({ years: 140, year: 0 });
+  });
+
+  it('a card re-opening the same year keeps the year\'s place too (FR-006)', () => {
+    const place = mount({ columns: THREE });
+    run(place, 'openYear', 2019);
+    run(place, 'setScrollOffset', 'year', 260);
+
+    run(place, 'closeYear');
+    run(place, 'openCard', 2019, 1);
+    expect(place.ref.current.only).toBe(1);
+    expect(place.ref.current.scroll.year).toBe(260);
   });
 });
 

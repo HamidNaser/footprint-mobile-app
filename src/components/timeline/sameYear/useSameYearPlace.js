@@ -7,8 +7,39 @@
  * It is the third of `sy/`'s three non-visual files and the only one that <i>decides</i> anything:
  * `sameYearModel.js` (T003/T004) holds the rules as pure functions, `useSameYearData.js` (T006)
  * holds the reads, and this holds the one thing neither of them may -- what the reader has done so
- * far. Nothing here fetches, and nothing here draws: `SameYear.js` (T011) mounts it once and hands
+ * far. Nothing here fetches, and nothing here draws: `SameYear.js` (T012) mounts it once and hands
  * `window`, `chosen`, `only` and `year` down to `useSameYearData`, which is <i>told</i> all four.
+ * </p>
+ *
+ * <h3>⚠ How T012 wires the two hooks: `columns` comes back through a ref, one render behind</h3>
+ * <p>
+ * Read as a pair, the two hooks look circular, and T012 should not have to discover that for
+ * itself. This hook takes `columns` and hands out `chosen`/`only`/`year`; `useSameYearData` takes
+ * `chosen`/`only`/`openYear` and <b>derives `columns` itself</b> (from `line` and `window`). So
+ * neither can be called first on a fresh render and be given the other's finished answer.
+ * </p>
+ * <p>
+ * <b>The wiring that resolves it, and the one T012 must use:</b> call `useSameYearPlace` first with
+ * the <i>previous</i> render's `columns`, held in a ref that the holder writes after
+ * `useSameYearData` has run:
+ * </p>
+ * <pre>
+ *   const columnsRef = useRef([]);                                  // the holder's own ref
+ *   const place = useSameYearPlace({ columns: columnsRef.current }); // last render's columns
+ *   const data  = useSameYearData({ window, chosen: place.chosen, only: place.only,
+ *                                   openYear: place.year, ... });
+ *   columnsRef.current = data.columns;                              // during render, for the next
+ * </pre>
+ * <p>
+ * The one-render lag is benign, and deliberately so. `columns` changes only when the line or the
+ * window changes -- never on a tap -- so a tap is always applied against the columns the reader was
+ * looking at when they tapped. And both places this hook reads `columns` fail safe on a
+ * one-render-stale array: {@link normalizeChosen} re-answers every render, so a column that has just
+ * gained or lost a person is corrected on the very next one (which the new `columns` itself
+ * triggers), and {@link holdsPerson} refusing a column that is stale-empty means a tap does nothing
+ * rather than storing an `only` pointing at nobody. What must <b>not</b> be done is to close the
+ * loop with an effect that writes `columns` into state: that is the reset-while-mounted failure
+ * FR-029 forbids (below).
  * </p>
  *
  * <h3>What it holds, and what it deliberately does not</h3>
@@ -24,7 +55,7 @@
  *   <li><b>`lineage`</b> is `useLifelineChain`'s own (033 T005), reached through
  *   `useSameYearData().line` -- a second copy here could disagree with the line actually read.</li>
  *   <li><b>`window`</b> -- which three steps of the line are the columns -- is `PeopleRail`'s own
- *   (T009/T010), shared with Generations' rail and passed into `useSameYearData` beside `chosen`.
+ *   (T008), shared with Generations' rail and passed into `useSameYearData` beside `chosen`.
  *   It is held by whoever mounts this hook, which is the same component and therefore the same
  *   lifetime; FR-029 keeps it for exactly the same reason this file's own state is kept (R11,
  *   below).</li>
@@ -88,6 +119,26 @@
  *   FR-017's "Show all three, or the equivalent for two chosen" are likewise one move,
  *   {@link showEveryoneChosen}, which clears `only` and nothing else -- `chosen` was never touched
  *   on the way in, so the set it returns to is exactly the set that was chosen before.</li>
+ *   <li><b>⚠ `only` is not "draw one row": FR-017's dimmed rows are drawn from `chosen`, not from
+ *   `shownColumns`.</b> The two readings of `only` are different, and T027 needs the second one.
+ *   <ul>
+ *     <li>The <b>list, the photos and the map</b> do collapse to the one person:
+ *     `shownColumns(columns, chosen, only)` answers with exactly that one column while `only` is
+ *     set, which is FR-017's "the map limited to that person" and the limited list.</li>
+ *     <li>The <b>photo rows</b> do not. FR-017 and US6-4 say "the other <i>chosen</i> rows are
+ *     dimmed", and T027 says "other photo rows dimmed" -- a dimmed row is still a drawn row, and
+ *     `shownColumns` having answered with one column leaves nothing to dim. So <b>draw a row per
+ *     column of `chosen`</b> (the hook's own already-normalised `chosen`, not the raw state), and
+ *     use `only` to say which single one of them is <i>not</i> dimmed. `only === null` is "none
+ *     dimmed".</li>
+ *   </ul>
+ *   Both values are handed out for exactly this reason: nothing further is held, but the renderer
+ *   must read the right one of the two.</li>
+ *   <li><b>‹ Years clears `only` -- a requirement, not a judgment.</b> FR-004's list of years shows
+ *   a card per chosen person, and `shownColumns` would collapse that to a single column for as long
+ *   as `only` survived the close. So {@link closeYear} clears it, and the list of years is always
+ *   the chosen people's. (The way back <i>within</i> an open year is {@link showEveryoneChosen},
+ *   which is the same clearing without leaving the year.)</li>
  *   <li><b>Leaving the person shown alone out of the chosen people clears `only`.</b> Otherwise a
  *   face tapped off in the rail would stay the one person on screen (`shownColumns` reads `only`
  *   first), which is a state no tap asked for. The reverse is deliberately not done: a `showAllFor`
@@ -109,15 +160,21 @@
  *   reader. {@link reconcileSelection} is what makes a kept selection fit the new year's photos.</li>
  *   <li><b>Going back to the list of years clears the month.</b> A month belongs to the year it was
  *   picked of, and FR-004's list of years is not limited by one; re-opening the year then gets
- *   FR-024's safe default, its whole year. ‹ Years is a year change like any other, so re-opening
- *   the year also starts its list at the top -- <b>a judgment, since `data-model.md` states no
- *   reset rule for the scroll offsets at all</b> (033's own table resets them only "when person
- *   changes", and `TimelineScreen.js` accordingly keeps the year's offset across a year-to-year
- *   move). A year opening part-way down a list belonging to the year before it is the worse of the
- *   two, and the list of years' own offset -- the one FR-029's "going back to the list" is actually
- *   about -- is never touched by any of this.</li>
+ *   FR-024's safe default, its whole year. <b>The year's scroll offset is the one thing ‹ Years does
+ *   not take with it</b>: it is reset when the year actually <i>changes</i>, and "changes" is
+ *   measured against the last year that was <i>opened</i> ({@link noteYearChange}), never against
+ *   `state.year` -- which passes through `null` on every close, and would make ‹ Years and straight
+ *   back into the same year count as a year change and lose the reader's place. That matches 033,
+ *   whose `useTimelineYear` holds no cache entry for a closed year at all and so restores the stored
+ *   offset when the same year is drawn again. A <i>genuinely</i> different year does start at the
+ *   top -- <b>a judgment, since `data-model.md` states no reset rule for the scroll offsets at
+ *   all</b> (033's own table resets them only "when person changes", and `TimelineScreen.js`
+ *   accordingly keeps the year's offset across a year-to-year move) -- because a year opening
+ *   part-way down a list belonging to the year before it is the worse of the two. The list of
+ *   years' own offset, the one FR-029's "going back to the list" is actually about, is never
+ *   touched by any of this.</li>
  *   <li><b>`dismissed` is `Map<dismissKey, entryId|null>`</b>, the same shape (and the same
- *   `prev`-identity contract) as `HighlightList.js`'s own `dismissedByKey`, so T019/T020 can hand
+ *   `prev`-identity contract) as `HighlightList.js`'s own `dismissedByKey`, so T026 can hand
  *   this straight to the shared rows. It is held here rather than in a list because FR-020 binds
  *   it: "A 'Not for me' or its Undo MUST apply to every row on the page showing the same pick" --
  *   and Same Year's page has three people's lists on it.</li>
@@ -411,12 +468,27 @@ export function useSameYearPlace(options) {
   // The open year, and moving between years (FR-006, FR-022, FR-024).
   // -------------------------------------------------------------------------------------------
 
+  /** The last year that was <i>opened</i>, which is not the same as the year that is open: a close
+   * sets `state.year` to `null` and leaves this alone. It is what {@link noteYearChange} compares
+   * against, so that ‹ Years and straight back into the same year is not counted as a year change.
+   */
+  const lastOpenedYearRef = useRef(null);
+
   /** Resets the open year's own scroll offset when the year actually changes -- a different year's
-   * list starts at the top, where the one left stays where it was for as long as it is open
-   * (FR-029). The list of years' offset is never touched here: it is the place ‹ Years returns to.
+   * list starts at the top, where the one left stays where it was (FR-029). The list of years'
+   * offset is never touched here: it is the place ‹ Years returns to.
+   *
+   * <p>Measured against the last year <b>opened</b>, never against `state.year`. ‹ Years sets
+   * `state.year` to `null`, so comparing with it would make going back to the list of years and
+   * straight into the same year a year change, and throw away an offset the reader is about to
+   * return to -- where 033 keeps it (its `useTimelineYear` holds no cache entry for a closed year,
+   * so the stored offset is restored when that year is drawn again). A genuinely different year
+   * still resets, which is the part of the rule that is wanted.</p>
    */
   const noteYearChange = useCallback((year) => {
-    if (Number.isInteger(year) && stateRef.current.year === year) return;
+    if (!Number.isInteger(year)) return;
+    if (lastOpenedYearRef.current === year) return;
+    lastOpenedYearRef.current = year;
     scrollRef.current.year = 0;
   }, []);
 
