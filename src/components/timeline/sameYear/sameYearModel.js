@@ -77,8 +77,20 @@
  * re-implemented here, they are what you get by passing `view=all`'s moments to the component that
  * already behaves that way.
  * </p>
+ *
+ * <h3>036 T021: the calendar -- the counts, and what may be picked</h3>
+ * <p>
+ * The last section of this file is the rest of `data-model.md`'s "Calendar and arrows": the counts
+ * the Journal's calendar sheet is given ({@link calendarCounts}) and which of its periods may be
+ * picked with no count on them ({@link calendarPeriodOpen}), for FR-021, FR-022 and FR-027. It
+ * takes no new input -- the same `shown`, the same `byColumn`, and the overview reads
+ * `useSameYearData` already hands out -- and it is where `035-same-year-web`'s not-yet-shipped
+ * `monthCounts` is told apart from a month that is genuinely empty. Read that section's own banner
+ * before changing anything in it.
+ * </p>
  */
 
+import { monthKey } from '../../../utils/calendarModel';
 import { galleryItemsFromMoments, groupByMonthWithSometime } from '../timelineModel';
 import {
   timelineNothingSavedText,
@@ -1514,4 +1526,250 @@ export function tapRow(input) {
     rowHasPhotos,
     noPhotosNote: (!rowHasPhotos || items.length === 0) ? TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT : '',
   };
+}
+
+// =============================================================================================
+// The calendar (T021). `data-model.md`'s "Calendar and arrows", FR-021, FR-022, FR-027.
+// =============================================================================================
+//
+// `data-model.md` states three sentences, and the first is already above:
+//
+//   - "A year is listed, and reached by ‹ ›, when a shown person with a ready overview has
+//     something in it."           -> {@link listedYears}, unchanged. Nothing here repeats it.
+//   - "Calendar counts are memories only, summed over the shown people with a ready overview."
+//                                 -> {@link calendarCounts}
+//   - "A period is pickable without a count when it holds only life events, when any shown person
+//     is loading or failed, or when a month is unknown (no `monthCounts` and the year not read)."
+//                                 -> {@link calendarPeriodOpen}
+//
+// ⚠ **`monthCounts` is not there yet, and that is the normal case rather than an edge case.**
+// It arrives with the sibling feature `035-same-year-web`, which has not shipped, so *every* year
+// row in production today lacks it. `contracts/server-reads.md` says what that must look like --
+// "months of unread years are unknown, not faded" -- and `035`'s own `contracts/lifeline-api.md`
+// says it again from the server's side: "Optional. A client that gets a row without it must treat
+// the months as unknown, not empty."
+//
+// **The signal is the absence of twelve integers on the year row.** `undefined`, `null` and an
+// array of the wrong length all read the same way, deliberately: a client cannot tell a field the
+// server omitted from one it sent as null, and a shorter array is a row this app does not
+// understand. The test for it is written once, in {@link countedMonths}, and read by both
+// functions below, so the count and the fading can never disagree about which rows are legible.
+//
+// **What is *not* unknown** is a row whose own `momentCount` is `0`: `monthCounts` counts "the
+// same viewer-visible moments as `momentCount`", so a year with none has none in any month. Those
+// months stay faded, which is what keeps a life-event-only year from offering twelve empty months.
+
+/** One column's overview read out of `useSameYearData().overviewByColumn`. */
+function overviewReadAt(overviewByColumn, column) {
+  return (overviewByColumn && overviewByColumn[column]) || null;
+}
+
+/** A ready overview's year rows, by year. An unready read has none -- not an empty year, which is
+ * the distinction FR-027 turns on; {@link calendarPeople} carries `ready` beside it. */
+function overviewRowsByYear(read) {
+  const rows = new Map();
+  if (read?.status !== SameYearStatus.READY) return rows;
+  for (const row of yearRowsOf(read)) {
+    if (Number.isInteger(row?.year)) rows.set(row.year, row);
+  }
+  return rows;
+}
+
+/**
+ * The shown people the calendar is built from: their column, whether their overview is ready, and
+ * their own year rows.
+ *
+ * <p>
+ * <b>The status read here is the overview's own, not the person's combined status</b> -- a
+ * judgment, and the reason is that the calendar is built out of overviews and nothing else. A
+ * person whose overview is ready has a complete, final answer about which <i>years</i> they have
+ * something in, even while the open year's own two reads are still in flight; treating them as
+ * loading would unfade all twelve years of the Year view every time a year is opened, for no
+ * information gained. The one thing their unfinished year read does cost is month-level knowledge
+ * without `monthCounts`, and that is covered exactly where it belongs, by
+ * {@link calendarPeriodOpen}'s "not read" clause, rather than by unfading the whole calendar.
+ * </p>
+ */
+function calendarPeople(input) {
+  const { shown, overviewByColumn } = input || {};
+  return (Array.isArray(shown) ? shown : [])
+    .filter((entry) => entry && Number.isInteger(entry.column))
+    .map((entry) => {
+      const read = overviewReadAt(overviewByColumn, entry.column);
+      return {
+        column: entry.column,
+        ready: read?.status === SameYearStatus.READY,
+        rows: overviewRowsByYear(read),
+      };
+    });
+}
+
+/**
+ * Whether one year row's twelve months can be counted at all -- the one legibility test, read by
+ * both functions below (see this section's own note).
+ *
+ * <p>
+ * A row that is not there at all answers `true`: that person has nothing in that year, so they
+ * contribute `0` to each of its months and need no `monthCounts` to say so. So does a row whose
+ * `momentCount` is `0`, for the same reason.
+ * </p>
+ */
+function countedMonths(row) {
+  if (!row) return true;
+  const counts = row.monthCounts;
+  if (Array.isArray(counts) && counts.length === MONTHS_IN_YEAR) return true;
+  return Number.isInteger(row.momentCount) && row.momentCount === 0;
+}
+
+/** One row's own count for one month, or `0` where it has none to give. */
+function monthCountOfRow(row, month) {
+  const counts = row?.monthCounts;
+  if (!Array.isArray(counts) || counts.length !== MONTHS_IN_YEAR) return 0;
+  const count = counts[month - 1];
+  return Number.isInteger(count) && count > 0 ? count : 0;
+}
+
+/**
+ * `data-model.md`: "Calendar counts are memories only, summed over the shown people with a ready
+ * overview" -- as the Journal calendar sheet's own `index` prop, so that Same Year borrows that
+ * calendar rather than growing a second one (FR-021, research R9).
+ *
+ * <p>
+ * <b>Memories only</b>: a year's count is the overview's `momentCount` and a month's is `035`'s
+ * `monthCounts`, neither of which counts a life event. A year holding nothing but a "Born" is
+ * therefore pickable with no number on it ({@link calendarPeriodOpen}), which is exactly FR-021's
+ * "a period holding only life events can be picked and shows no count".
+ * </p>
+ *
+ * <p>
+ * <b>Over the ready people only</b>, which the rule states and which is a partial sum while
+ * somebody is loading. That is deliberate and safe <i>because</i> {@link calendarPeriodOpen} fades
+ * nothing at all in that state: the calendar is never drawing "2" over a month while claiming the
+ * months beside it are empty. The alternative -- withholding every count until everybody has
+ * landed -- would blank a calendar that is mostly knowable.
+ * </p>
+ *
+ * <p>
+ * <b>A year's months are counted only when every shown ready person's row for it is legible</b>
+ * ({@link countedMonths}). A partial month sum is the one number here that would be actively
+ * wrong: with `035` deployed for one row and not another, June would say "1" over a June holding
+ * five, and nothing on the screen would say so. No count at all is honest, and the month is
+ * unfaded and pickable anyway, because the same missing field makes it unknown.
+ * </p>
+ *
+ * @param {object} [input]
+ * @param {Array<{column: number, person: object}>} [input.shown] {@link shownColumns}' own answer
+ * @param {Object<number, {status: string, overview?: object}>} [input.overviewByColumn]
+ *   `useSameYearData().overviewByColumn`
+ * @returns {{days: Map, months: Map, years: Map}} the sheet's own index shape. `days` is always
+ *   empty: Same Year offers no Date view, and a day count is not a thing this feature knows.
+ */
+export function calendarCounts(input) {
+  const people = calendarPeople(input).filter((person) => person.ready);
+  const years = new Map();
+  const months = new Map();
+
+  const everyYear = new Set();
+  for (const person of people) {
+    for (const [year, row] of person.rows) {
+      everyYear.add(year);
+      const count = Number.isInteger(row?.momentCount) ? row.momentCount : 0;
+      if (count > 0) years.set(String(year), (years.get(String(year)) || 0) + count);
+    }
+  }
+
+  for (const year of everyYear) {
+    if (!people.every((person) => countedMonths(person.rows.get(year)))) continue;
+    for (let month = 1; month <= MONTHS_IN_YEAR; month += 1) {
+      let total = 0;
+      for (const person of people) total += monthCountOfRow(person.rows.get(year), month);
+      if (total > 0) months.set(monthKey(year, month), total);
+    }
+  }
+
+  return { days: new Map(), months, years };
+}
+
+/**
+ * Whether one month of a year is <b>unknown</b> for one person -- "no `monthCounts` and the year
+ * not read". Not "known to be empty", which is the whole distinction {@link monthHasSomething}'s
+ * own note makes: that function answers `false` for both, and telling them apart is this file's
+ * calendar's job, because only it knows whether the year was fetched.
+ *
+ * @param {object|null} row that person's overview row for the year, or `null`/absent
+ * @param {boolean} read whether that person's memories for that year are in hand
+ */
+function monthsUnknown(row, read) {
+  if (countedMonths(row)) return false;
+  return !read;
+}
+
+/**
+ * FR-021's permissive half, as the sheet's own `isOpen(period)`: <b>"a period holding only life
+ * events can be picked and shows no count"</b>, and <b>"while a chosen person is loading or has
+ * failed, a period with nothing known is not faded"</b> -- plus the contract's "months of unread
+ * years are unknown, not faded".
+ *
+ * <p>
+ * It answers `true` for a period with a count as well, so it is a complete answer to "can this be
+ * picked" and the month footer's own question ("when that year has something") can be asked of it
+ * too. The sheet reads it as `count > 0 || isOpen(period)`, so the overlap costs nothing and the
+ * one direction that would be wrong -- closing a period the counts say has memories in it -- is
+ * impossible from here by construction.
+ * </p>
+ *
+ * <p>
+ * The order of the three clauses is the point, and the first one outranks everything:
+ * </p>
+ * <ol>
+ *   <li><b>Anybody shown whose overview is not ready, and nobody shown at all</b>: nothing is
+ *   known to be empty, so nothing is faded. FR-027 -- "A failed or still-loading person MUST NOT
+ *   be drawn as empty anywhere: the list of years, the year page or the calendar." Checked before
+ *   any row is read, because a cached row for one person is not evidence about another.</li>
+ *   <li><b>A year</b>: {@link yearHasSomething} for any shown ready person -- their `momentCount`
+ *   or a life event dated in it. A ready overview's years are complete, so a year it does not
+ *   mention is genuinely empty and is faded.</li>
+ *   <li><b>A month</b>: {@link monthHasSomething} for any shown ready person -- their
+ *   `monthCounts`, a life event in that month, or (for the open year, the only year whose memories
+ *   are in hand) one of their own memories dated in it -- or else the month is
+ *   {@link monthsUnknown} for somebody, which is the degraded case `035` will remove.</li>
+ * </ol>
+ *
+ * @param {object} [input] {@link calendarCounts}' own input, plus:
+ * @param {Array<object>|object} [input.byColumn] `useSameYearData().byColumn` -- only the open
+ *   year's memories are in it, and only for a person whose whole read is ready
+ * @param {number|null} [input.year] the open year, the one year `byColumn` is about
+ * @param {{kind: string, year: number, month?: number}} period the sheet's own period object
+ */
+export function calendarPeriodOpen(input, period) {
+  const { byColumn, year: openYear } = input || {};
+  const people = calendarPeople(input);
+
+  // 1. FR-027, before anything is read: a person whose overview has not landed, or has failed,
+  // may have something in any period at all, so no period is known to be empty.
+  if (people.length === 0) return true;
+  if (people.some((person) => !person.ready)) return true;
+
+  const periodYear = Number.isInteger(period?.year) ? period.year : null;
+  if (periodYear === null) return false;
+
+  // 2. A year. Asks nothing about months: `momentCount` is not the optional field.
+  if (period.kind === 'year') {
+    return people.some((person) => yearHasSomething(person.rows.get(periodYear)));
+  }
+
+  // 3. A month. `day` is never asked about -- Same Year offers no Date view, and `extraDays` is
+  // already the sheet's own day-level version of this question.
+  if (period.kind !== 'month') return false;
+  const month = pickedMonth(period.month);
+  if (month === null) return false;
+
+  const isOpenYear = Number.isInteger(openYear) && periodYear === openYear;
+  return people.some((person) => {
+    const row = person.rows.get(periodYear);
+    const moments = isOpenYear ? dataAt(byColumn, person.column).moments : null;
+    const read = Array.isArray(moments);
+    if (monthHasSomething(row, month, read ? moments : null)) return true;
+    return monthsUnknown(row, read);
+  });
 }
