@@ -280,54 +280,49 @@ const SameYearRow = React.memo(function SameYearRow({
       <YearCircle year={year} position={position} testID={`same-year-${year}-circle`} />
 
       <View style={styles.slots}>
-        {cards.map((card) => (
-          <View
-            // The slot, always drawn and always the one size, is what keeps the other cards
-            // where they were when somebody is left out (FR-004).
-            key={`${year}-slot-${card.column}`}
-            style={styles.slot}
-            testID={`same-year-${year}-slot-${card.column}`}
-          >
-            {card.shown && (
-              // A loading card has no tap of its own: nothing is known about that person yet, so
-              // a tap falls through to the row and opens the year for the chosen people.
-              card.kind === SameYearGapKind.LOADING
-                ? (
-                  <YearCard
-                    media={card.media}
-                    face={card.face}
-                    count={card.count}
-                    words={card.words}
-                    testID={`same-year-${year}-card-${card.column}`}
-                    pictureTestID={`same-year-${year}-picture-${card.column}`}
-                    countTestID={`same-year-${year}-count-${card.column}`}
-                  />
-                )
-                : (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      if (card.kind === SameYearGapKind.FAILED) onRetryPerson?.(card.column);
-                      else onOpenCard?.(year, card.column);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={cardLabel(card, year)}
-                    testID={`same-year-${year}-tap-${card.column}`}
-                  >
-                    <YearCard
-                      media={card.media}
-                      face={card.face}
-                      count={card.count}
-                      words={card.words}
-                      testID={`same-year-${year}-card-${card.column}`}
-                      pictureTestID={`same-year-${year}-picture-${card.column}`}
-                      countTestID={`same-year-${year}-count-${card.column}`}
-                    />
-                  </TouchableOpacity>
-                )
-            )}
-          </View>
-        ))}
+        {cards.map((card) => {
+          // One card, written once: a tapped card and an untappable one must be the same card,
+          // and two copies of this prop list would be two cards to keep in step.
+          const drawn = card.shown ? (
+            <YearCard
+              media={card.media}
+              face={card.face}
+              count={card.count}
+              words={card.words}
+              testID={`same-year-${year}-card-${card.column}`}
+              pictureTestID={`same-year-${year}-picture-${card.column}`}
+              countTestID={`same-year-${year}-count-${card.column}`}
+            />
+          ) : null;
+
+          return (
+            <View
+              // The slot, always drawn and always the one size, is what keeps the other cards
+              // where they were when somebody is left out (FR-004).
+              key={`${year}-slot-${card.column}`}
+              style={styles.slot}
+              testID={`same-year-${year}-slot-${card.column}`}
+            >
+              {/* A loading card has no tap of its own: nothing is known about that person yet,
+                  so a tap falls through to the row and opens the year for the chosen people. */}
+              {drawn && card.kind === SameYearGapKind.LOADING && drawn}
+              {drawn && card.kind !== SameYearGapKind.LOADING && (
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    if (card.kind === SameYearGapKind.FAILED) onRetryPerson?.(card.column);
+                    else onOpenCard?.(year, card.column);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={cardLabel(card, year)}
+                  testID={`same-year-${year}-tap-${card.column}`}
+                >
+                  {drawn}
+                </TouchableOpacity>
+              )}
+            </View>
+          );
+        })}
       </View>
     </TouchableOpacity>
   );
