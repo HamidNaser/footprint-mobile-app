@@ -124,8 +124,16 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
           ? { ...prev, items: restore(prev.items, suggestion, 0) }
           : prev));
       }
-    } catch {
+    } catch (err) {
       if (!mounted.current) return;
+      if (FINAL_ANSWERS.has(err?.code)) {
+        // Final: the person can no longer be suggested, so the card stays gone from both lists.
+        setLists((prev) => ({
+          main: { ...prev.main, items: without(prev.main.items, suggestion.userId) },
+          later: { ...prev.later, items: without(prev.later.items, suggestion.userId) },
+        }));
+        return;
+      }
       setList(list, (prev) => ({ ...prev, items: restore(prev.items, suggestion, index) }));
       setAnswerFailed(true);
     }

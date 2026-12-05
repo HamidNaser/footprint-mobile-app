@@ -247,6 +247,17 @@ describe('No (FR-017, US1 scenario 4)', () => {
     expect(names(tree)).toEqual(['Yusuf Haddad', 'Omar Haddad', 'Rami Saleh']);
     expect(shows(tree, SUGGESTION_ANSWER_FAILED_TEXT)).toBe(true);
   });
+
+  it.each([
+    ['Not now', later, SUGGESTION_NOT_NOW_TEXT],
+    ['No', dismiss, SUGGESTION_NO_TEXT],
+  ])('404 not_suggestable on %s is final: the card is gone and no error shows', async (_label, fn, text) => {
+    fn.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 404, code: 'not_suggestable' }));
+    const tree = await mount();
+    await press(pressableIn(cardFor(tree, 'Omar Haddad'), text));
+    expect(names(tree)).toEqual(['Yusuf Haddad', 'Rami Saleh']);
+    expect(shows(tree, SUGGESTION_ANSWER_FAILED_TEXT)).toBe(false);
+  });
 });
 
 describe('Maybe later', () => {
