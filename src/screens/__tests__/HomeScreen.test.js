@@ -126,6 +126,13 @@ jest.mock('../../services/HomeService', () => {
   };
 });
 
+/** 037 T025: Suggestions asks the server; on by default here, `{ off: true }` per test. */
+jest.mock('../../services/SuggestionsService', () => ({
+  getSuggestions: jest.fn(async () => ({ off: false, suggestions: [] })),
+  later: jest.fn(),
+  dismiss: jest.fn(),
+}));
+
 jest.mock('../../api', () => ({
   EventsApi: { getEvents: jest.fn() },
 }));
@@ -180,6 +187,8 @@ import { JournalDateBar } from '../../components/journal/JournalDateBar';
 import { getConnections, getFavourites, ConnectionsUnavailableError } from '../../services/HomeService';
 import { EventsApi } from '../../api';
 import { usePeopleCalendar } from '../../hooks/usePeopleCalendar';
+import { getSuggestions } from '../../services/SuggestionsService';
+import SuggestionsView from '../../components/suggestions/SuggestionsView';
 import { buildRows } from '../../utils/calendarModel';
 import {
   HOME_CALENDAR_ERROR_TEXT,
@@ -410,23 +419,44 @@ describe('the parts of Home', () => {
     expect(list.findAllByType(JournalDateBar)).toHaveLength(0);
   });
 
-  it('opens on For You; Suggestions and Following say they are coming soon and show nothing else (FR-003)', async () => {
+  it('opens on For You; Suggestions shows the suggestions; Following says it is coming soon (FR-003, 037 FR-027)', async () => {
     setCalendar({ entries: [memory('m1', 'me')] });
-    const tree = await mount();
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
     expect(cardIds(tree)).toEqual(['m1']);
+    expect(tree.root.findAllByType(SuggestionsView)).toHaveLength(0);
 
     await press(byTestId(tree, 'home-view-suggestions')[0]);
-    expect(shows(tree, /coming soon/i)).toBe(true);
+    expect(tree.root.findAllByType(SuggestionsView)).toHaveLength(1);
+    expect(getSuggestions).toHaveBeenCalledWith('main', 'token-1');
+    expect(shows(tree, /coming soon/i)).toBe(false);
     expect(cardIds(tree)).toEqual([]);
     expect(tree.root.findAllByType(JournalDateBar)).toHaveLength(0);
     expect(byTestId(tree, 'home-chip-all')).toHaveLength(0);
 
+    // The empty invitation opens Profile, where the missing detail is added (FR-029).
+    await press(byTestId(tree, 'suggestions-empty-invite')[0]);
+    expect(navigation.navigate).toHaveBeenCalledWith('Profile');
+
     await press(byTestId(tree, 'home-view-following')[0]);
     expect(shows(tree, 'Following is coming soon.')).toBe(true);
+    expect(tree.root.findAllByType(SuggestionsView)).toHaveLength(0);
     expect(cardIds(tree)).toEqual([]);
 
     await press(byTestId(tree, 'home-view-foryou')[0]);
     expect(cardIds(tree)).toEqual(['m1']);
+  });
+
+  it('with suggestions switched off on the server, Suggestions keeps its coming-soon note (037)', async () => {
+    getSuggestions.mockResolvedValueOnce({ off: true, suggestions: [] });
+    setCalendar({ entries: [memory('m1', 'me')] });
+    const tree = await mount();
+
+    await press(byTestId(tree, 'home-view-suggestions')[0]);
+    expect(shows(tree, 'Suggestions is coming soon.')).toBe(true);
+    expect(byTestId(tree, 'home-coming-soon').length).toBeGreaterThan(0);
+    expect(cardIds(tree)).toEqual([]);
+    expect(byTestId(tree, 'home-chip-all')).toHaveLength(0);
   });
 });
 

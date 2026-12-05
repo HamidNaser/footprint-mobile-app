@@ -1,4 +1,8 @@
-/** 028 T012 -- HomeFilterBar: For You · Suggestions · Following (FR-003). */
+/**
+ * 028 T012 -- HomeFilterBar: For You · Suggestions · Following (FR-003).
+ * 037 T025: Suggestions is a real view now (Home renders SuggestionsView); the bar itself is
+ * unchanged -- it only names and selects the three views, and none is labelled "coming soon".
+ */
 import React from 'react';
 import { Text, TouchableOpacity } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
@@ -30,6 +34,16 @@ describe('HomeFilterBar', () => {
   it('marks the value it is given as selected', async () => {
     const tree = await render({ value: 'following' });
     expect(buttons(tree).map((b) => b.props.accessibilityState.selected)).toEqual([false, false, true]);
+  });
+
+  it('labels no view as coming soon (037: Suggestions is real; Following says so on Home, not here)', async () => {
+    const tree = await render();
+    buttons(tree).map(label).forEach((text) => expect(text).not.toMatch(/soon/i));
+  });
+
+  it('marks Suggestions as selected when Home is showing it', async () => {
+    const tree = await render({ value: 'suggestions' });
+    expect(buttons(tree).map((b) => b.props.accessibilityState.selected)).toEqual([false, true, false]);
   });
 
   it('calls onChange with the tapped view', async () => {

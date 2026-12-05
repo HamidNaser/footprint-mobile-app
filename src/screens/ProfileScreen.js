@@ -18,6 +18,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import ProfileService from '../services/ProfileService';
 import { pickEditableProfileFields } from '../utils/profileFields';
+import PlaceSearchField from '../components/profile/PlaceSearchField';
+import {
+  PROFILE_SUGGESTIONS_TITLE,
+  PROFILE_SUGGESTIONS_EXPLANATION_TEXT,
+} from '../components/suggestions/suggestionsWording';
 
 // ==================== SECTION COMPONENTS ====================
 
@@ -283,7 +288,7 @@ export default function ProfileScreen({ navigation }) {
       // Only the fields the editor owns. It is opened with the whole user object, and
       // sending that back posts `_etag`, `id`, `email` and the education, employment and
       // address arrays along with the name -- fields the server does not accept.
-      await updateProfile(pickEditableProfileFields(data));
+      await updateProfile(pickEditableProfileFields(data, editModalData));
       closeEditModal();
       showAlert('Success', 'Profile updated successfully');
     } catch (err) {
@@ -512,10 +517,28 @@ export default function ProfileScreen({ navigation }) {
               onEdit={() => openEditModal('general', user)}
             />
             <EditableField
+              label="Where were you born"
+              value={user?.birthPlace?.text}
+              onEdit={() => openEditModal('general', user)}
+            />
+            <EditableField
+              label="Where your family comes from"
+              value={user?.familyOriginPlace?.text}
+              onEdit={() => openEditModal('general', user)}
+            />
+            <EditableField
               label="Phone"
               value={user?.phoneNumber}
               onEdit={() => openEditModal('general', user)}
             />
+          </View>
+        </View>
+
+        {/* Suggestions: explanation only, no switch (037 FR-024, FR-033) */}
+        <View style={styles.section}>
+          <SectionHeader title={PROFILE_SUGGESTIONS_TITLE} editable={false} />
+          <View style={styles.sectionContent}>
+            <Text style={styles.bioText}>{PROFILE_SUGGESTIONS_EXPLANATION_TEXT}</Text>
           </View>
         </View>
 
@@ -667,6 +690,7 @@ export default function ProfileScreen({ navigation }) {
           }
         }}
         isSaving={isSaving}
+        accessToken={accessToken}
       />
     </SafeAreaView>
   );
@@ -674,7 +698,7 @@ export default function ProfileScreen({ navigation }) {
 
 // ==================== EDIT MODAL COMPONENT ====================
 
-const EditModal = ({ visible, type, data, onClose, onSave, isSaving }) => {
+const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken }) => {
   const [formData, setFormData] = useState({});
 
   useEffect(() => {
@@ -714,6 +738,22 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving }) => {
             <ModalInput label="First Name" value={formData.firstName} onChange={(v) => updateField('firstName', v)} />
             <ModalInput label="Last Name" value={formData.lastName} onChange={(v) => updateField('lastName', v)} />
             <ModalInput label="Name (Arabic)" value={formData.nameArabic} onChange={(v) => updateField('nameArabic', v)} />
+            <PlaceSearchField
+              label="Where were you born"
+              placeholder="Optional"
+              value={formData.birthPlace}
+              onChange={(v) => updateField('birthPlace', v)}
+              accessToken={accessToken}
+              testID="profile-birth-place"
+            />
+            <PlaceSearchField
+              label="Where your family comes from"
+              placeholder="Optional"
+              value={formData.familyOriginPlace}
+              onChange={(v) => updateField('familyOriginPlace', v)}
+              accessToken={accessToken}
+              testID="profile-family-origin-place"
+            />
             <ModalInput label="Phone Number" value={formData.phoneNumber} onChange={(v) => updateField('phoneNumber', v)} keyboardType="phone-pad" />
           </>
         );
@@ -778,7 +818,7 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving }) => {
             <Text style={styles.modalCancelText}>Cancel</Text>
           </TouchableOpacity>
           <Text style={styles.modalTitle}>{getTitle()}</Text>
-          <TouchableOpacity onPress={handleSave} disabled={isSaving} style={styles.modalHeaderButton}>
+          <TouchableOpacity testID="profile-edit-save" onPress={handleSave} disabled={isSaving} style={styles.modalHeaderButton}>
             {isSaving ? (
               <ActivityIndicator size="small" color="#007AFF" />
             ) : (
