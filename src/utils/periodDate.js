@@ -79,6 +79,20 @@ export function monthName(month) {
 }
 
 /**
+ * The 3-letter abbreviation of a month, 1 for January -- "Jan", "Feb", ... Derived from
+ * {@link monthName}'s own twelve-word list rather than a second copy of it (033 T009, the
+ * Timeline highlight rows' short day/month/year date, e.g. "14 Apr 2019" -- the same short
+ * form the web's `formatMomentDate` shows).
+ *
+ * @param {number|string} month 1-12, as a number or as the `'04'` a date key carries
+ * @returns {string} empty for a month that is not one -- never a guess, as {@link monthName}.
+ */
+export function monthNameShort(month) {
+  const name = monthName(month);
+  return name ? name.slice(0, 3) : '';
+}
+
+/**
  * How many days a civil month has, leap years included.
  *
  * Exported for the same reason as `monthName`: this is the whole leap rule, including the

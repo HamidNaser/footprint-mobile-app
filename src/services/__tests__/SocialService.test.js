@@ -224,3 +224,32 @@ describe('adaptEntry sets serverUpdatedAt from the server\'s updatedAt', () => {
     expect(entryWith([]).updatedAt).toBeNull();
   });
 });
+
+// 032 T041 -- a friend's profile now arrives with only id, name and photo (FR-027, SC-007, US7).
+describe('adaptFriend with sections withheld (032 T041)', () => {
+  const { adaptFriend } = require('../SocialService');
+  const link = { id: 'link1', friend: { id: 'u1', firstName: 'Manal', lastName: 'Ahmad' } };
+
+  it('gives no location, birthday, education or work for a profile of id, name and photo only', () => {
+    const card = adaptFriend(link, { id: 'u1', firstName: 'Manal', lastName: 'Ahmad', avatarUrl: 'm.png' });
+    expect(card).toEqual({
+      id: 'u1', name: 'Manal Ahmad', avatar: 'm.png',
+      location: null, birthday: null, education: null, work: null,
+    });
+  });
+
+  it('turns an object location into "City, Country"', () => {
+    const card = adaptFriend(link, { location: { city: 'Amman', country: 'Jordan' } });
+    expect(card.location).toBe('Amman, Jordan');
+  });
+
+  it('turns an object location with one part into just that part, and an empty one into null', () => {
+    expect(adaptFriend(link, { location: { city: 'Amman' } }).location).toBe('Amman');
+    expect(adaptFriend(link, { location: {} }).location).toBeNull();
+    expect(adaptFriend(link, { location: '   ' }).location).toBeNull();
+  });
+
+  it('keeps a string location as it is', () => {
+    expect(adaptFriend(link, { location: 'Amman, Jordan' }).location).toBe('Amman, Jordan');
+  });
+});

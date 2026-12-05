@@ -1,681 +1,990 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  Image,
-  TouchableOpacity,
-  StyleSheet,
-  ActivityIndicator,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { getTimelineCandidates, getLifeline, getLifelineYear } from '../api/LifelineApi';
+/**
+ * TimelineScreen -- the "Timeline" tab. 033 T011: the container that wires together T005-T010
+ * (`useTimelineData.js`, `YearList.js`, `YearHeader.js`, `YearCaption.js`, `YearMedia.js`,
+ * `HighlightList.js`/`MomentRow.js`/`TripRow.js`/`LifeEventRow.js`, `ShowAllList.js`) and
+ * completes User Story 1: open the tab, tap a year, compare the caption and highlights with the
+ * web.
+ *
+ * <p>
+ * <b>This is a wholesale rewrite, not a patch.</b> The previous file built an invented "STORY /
+ * AXIS / MEDIA" screen (suggestion cards, an audio bar, a world-events line, an at-my-age block,
+ * a five-year node axis, a plain photo grid, a "Your Nth year" header) that FR-028 now names and
+ * removes outright. None of it is reachable from here any more.
+ * </p>
+ *
+ * <h3>FR-001: opens on the viewer's own years</h3>
+ * <p>
+ * `view` starts `'years'`, `personId` starts `null` (the signed-in viewer) -- there is no code
+ * path that lands anywhere else on mount.
+ * </p>
+ *
+ * <h3>FR-016: Show all keeps the photo area on top, with the caption hidden</h3>
+ * <p>
+ * `YearMedia` is rendered once, above the `mode`-dependent body, and always reads the
+ * <em>highlights</em> view's own data -- never Show all's `moments` -- exactly as the web's
+ * `TimelinePage.jsx` keeps its left page fed from the highlights detail regardless of which view
+ * the right page shows ("the left page's own list always comes from the highlights detail").
+ * `YearCaption` is only rendered in `mode === 'highlights'`.
+ * </p>
+ *
+ * <h3>FR-023: loading is shown as loading</h3>
+ * <p>
+ * `YearList` already renders its own loading/failed/empty states from `status`. For the year
+ * page, this file gates every child that depends on a fetch (`YearCaption`, `YearMedia`, the
+ * highlights/Show all body) behind `TimelineLoadStatus` itself -- nothing here ever hands a
+ * loading or failed read's `yearData` to a child as if it had arrived.
+ * </p>
+ *
+ * <h3>Judgment call: two `useTimelineYear` calls, one gated by `year === null`</h3>
+ * <p>
+ * The photo area needs the highlights view's data regardless of `mode`, and Show all needs the
+ * `all` view's data only once it is open. Hooks cannot be called conditionally, so the `all` read
+ * is always mounted but is handed `year` only when `mode === 'all'` (`null` otherwise) -- which
+ * `useTimelineYear`'s own fetch effect already treats as "nothing to fetch for this key right
+ * now" (see its own file header). Opening a year never fetches the `all` view nobody asked for;
+ * opening Show all fetches it once and the cache (by person+year+view) makes flipping back and
+ * forth after that free.
+ * </p>
+ *
+ * <h3>Judgment call: "and N more memories" is the only way into Show all</h3>
+ * <p>
+ * `HighlightList.js` is extended (additively, this task) with an optional `onShowAll`, mirroring
+ * the web's own `LifelineYearPage.jsx`, which wraps the same offer in a button rather than
+ * offering a second, separate "Show all" control. There is deliberately no second entry point
+ * invented here: FR-008 on the web gates Show all on there being more to show, and the phone
+ * follows the same rule.
+ * </p>
+ *
+ * <h3>Judgment call: the state shape, and what is a seam vs. what is wired</h3>
+ * <p>
+ * `data-model.md`'s table is followed field for field: `person`/`path`, `view`, `year`, `mode`
+ * are fully wired (every transition below runs the reset cascade the table's "Reset when" column
+ * names -- opening a year resets `mode`/`focus`/`openEntryId`/`mediaIndex`; opening Show all and
+ * returning from it do the same). `focus` is now wired too (033 T012, FR-008: see
+ * `focusMoment`/`clearFocus` below). `openEntryId`, `mediaTab`, `mediaIndex` and `scroll` are
+ * still declared here, carried through the same reset cascade, but nothing yet sets them away
+ * from their initial value -- Tasks 13-26 are what populate them (expand-to-read, Photos|Map,
+ * scroll restore). `cache` is not a separate field here at all: it is `useTimelineYear`'s own
+ * job, by design (see that file's header), so this container does not duplicate it.
+ * </p>
+ *
+ * <h3>033 T012: `focus` (FR-008) -- tapping a memory or trip row</h3>
+ * <p>
+ * `focusMoment(key, moments)` is handed to `HighlightList` as `onFocusMoment`; tapping a row
+ * calls it with that row's own {@link highlightKey `key` (see `HighlightList.js`)} and that
+ * row's own moments (a memory's single `moment`, or a trip's `tripMembers`) and sets `focus` to
+ * `{ key, moments }`. `focusedKey` (`focus?.key`) travels back down to `HighlightList` so the
+ * tapped row can mark itself -- the row that set the focus is the one that reads it back as
+ * focused. `YearMedia` is handed `{ moments, label, onClear }` built from that same state: `label`
+ * is `timelineAllOfYearText(year)`, and `onClear` is `clearFocus`, which resets `focus` to
+ * `null` -- FR-008's "All of &lt;year&gt;" return. Only `focus` changes on a tap; `mode`,
+ * `openEntryId` and every other field are untouched, and the highlights list itself is not
+ * re-rendered with a different list or order, so it never scrolls or jumps -- only the photo
+ * area above it changes.
+ * </p>
+ *
+ * <h3>033 T014: `openEntryId` (FR-018, FR-019) -- expanding a memory row to read it</h3>
+ * <p>
+ * `toggleMemory(entryId)` is handed to `HighlightList` and `ShowAllList` alike as
+ * `onToggleExpand` -- both lists forward it to every moment row's own expand control (never a
+ * trip or declared-life-event row; see `MomentRow.js`'s own header), unconditionally, since
+ * FR-018's expand control is a MUST for any viewer, not an opt-in affordance the way the row-tap
+ * `focus` above is. Tapping it toggles `openEntryId` between that row's own `entryId` and `null`
+ * -- the single piece of state both lists read back as `expandedEntryId`, which is how "only one
+ * memory MUST be open at a time" holds across the highlights list and Show all alike even though
+ * only one of the two is ever on screen at once: opening a second row's control closes whichever
+ * was open, anywhere, because there is only ever one `openEntryId`.
+ * </p>
+ * <p>
+ * <b>No second piece of state for which moment's photos to hold (FR-019).</b> `openMoments`
+ * below is computed, not stored: it looks `openEntryId` up in whichever list is actually on
+ * screen (`momentsFromHighlights(highlights)` in highlights mode, `allYear.yearData.moments` in
+ * Show all) -- the same moments already fetched for that list, never a second read invented for
+ * the panel. `YearMedia` is handed `{ moments: openMoments, small: true }` in place of the usual
+ * `focus`-or-default gallery while a memory is open (`photoFocus` below), and `YearCaption` is
+ * skipped entirely -- both FR-019's "the photo area MUST shrink... and the caption MUST be
+ * hidden". Closing (`openEntryId` back to `null`) needs no code of its own to "restore" either:
+ * `photoFocus` and the caption check both fall back to exactly what they computed before a
+ * memory was ever opened.
+ * </p>
+ * <p>
+ * <b>Scrolling the opened row into view</b> is two different mechanisms for two different lists,
+ * because they are built two different ways (see each file's own header): `ShowAllList.js`
+ * already chose a `FlatList` partly in anticipation of this, so it owns its own `scrollToIndex`
+ * effect entirely. The highlights list is a plain `View` per row inside this screen's own
+ * `ScrollView` (`year-highlights-scroll`) -- no `scrollToIndex` exists for that, so `onRowLayout`
+ * records each row's own last-measured `y` (`rowOffsetsRef`, relative to `HighlightList`'s own
+ * `rows` container -- it never nests inside anything else before reaching the `ScrollView`'s own
+ * content, so this is the actual offset short one small, constant amount: the "Highlights"
+ * heading row above it, left uncorrected as a deliberate, named approximation -- see
+ * `toggleMemory` below), and `toggleMemory` calls `scrollTo` with it the moment a row opens.
+ * <b>Judgment call:</b> a row never yet measured (laid out) is left where it is rather than
+ * guessed at, the same "do nothing rather than guess" rule `JournalScreen.js`'s own
+ * `scrollPieceIntoView` follows for an index `FlatList` has not laid out either.
+ * </p>
+ *
+ * <h3>033 T016: "Open in Journal" (FR-021) and keeping the Timeline's own place (FR-022)</h3>
+ * <p>
+ * `openInJournal(entryId)` is handed to `HighlightList` and `ShowAllList` alike as
+ * `onOpenInJournal` -- both already forward it into every `MomentRow`/`MemoryPanel` (Task 14),
+ * whose own "Open in Journal" button only ever renders for the viewer's own memories
+ * ({@code isOwnMemory}, gated inside `MemoryPanel` itself -- this screen does no gating of its
+ * own). It calls `navigation.navigate('Journal', { openMemory: { entryId, returnTo: 'Timeline',
+ * requestedAt: Date.now() } })`, exactly as `contracts/journal-open.md` specifies; `JournalScreen`
+ * (Task 15) is what opens the memory and, on its own Back, calls `navigation.navigate('Timeline')`
+ * to return here.
+ * </p>
+ * <p>
+ * <b>FR-022 needs no restore code here, because there is nothing to restore.</b>
+ * `AppNavigator.js`'s `MainTabs` is a plain `createBottomTabNavigator()`, and no `Tab.Screen` in
+ * it (Journal's or this one's) sets `unmountOnBlur` -- so switching to the Journal tab and back
+ * never unmounts this screen at all; it is only hidden and shown again, exactly the property
+ * `withCaptureFab`'s own comment above already leans on ("recreating the wrapper... would
+ * remount the tab and lose its state"). Every piece of state this file holds -- `personId`/
+ * `path`, `view`, `year`, `mode`, `focus`, `openEntryId`, and the still-unpopulated `mediaTab`/
+ * `mediaIndex`/`scroll` -- is therefore exactly where it was the instant before `navigate` was
+ * called, the opened year's `ScrollView` included (its native scroll offset is no more reset by
+ * this than by any other sibling re-render). `openInJournal` itself touches none of them, so a
+ * round trip to the Journal and back changes nothing this screen did not already hold.
+ * </p>
+ *
+ * <h3>Fix (review finding on T017): `onAfterWrite` -- the star/Hide/trip-Hide refetch</h3>
+ * <p>
+ * Task 17 built `MomentRow`/`TripRow`'s own `onAfterWrite?.()` call, fired once a star/Hide/
+ * trip-Hide write resolves, but nothing upstream ever supplied a real function -- neither
+ * `<HighlightList ... />` nor `<ShowAllList ... />` below was given one, and `HighlightList.js`
+ * itself did not even forward the prop. The visible effect: `MomentRow.js`'s own
+ * `setMarkOverride(undefined)` on success falls back to `safeMoment.mark`, the pre-write value,
+ * since nothing had refetched it -- a star filled in on tap and then visibly emptied again on
+ * the same screen, in both the highlights list and Show all.
+ * </p>
+ * <p>
+ * `refreshAfterWrite` below is the real function: it calls <em>both</em> `highlightsYear`'s and
+ * `allYear`'s own `dropAndRefetchYear(year)` -- not just one -- because each is its own
+ * `useTimelineYear` call with its own private cache (see that file's own header), so a write's
+ * effect on "whichever view is actually on screen" only shows up if the hook instance backing
+ * that view is the one told to drop and refetch. Passing the real `year` (this screen's own
+ * state), never relying on either hook's default argument, matters specifically for `allYear`:
+ * its own `year` argument is `null` whenever `mode !== 'all'` (see below), so its default
+ * `targetYear = year` would resolve to `null`, not the year actually open, and silently drop
+ * nothing.
+ * </p>
+ *
+ * <h3>Fix (final whole-branch review, C2/I1): the write-triggered refresh no longer unmounts the
+ * year body</h3>
+ * <p>
+ * `refreshAfterWrite` above calls `dropAndRefetchYear` on a write's own `useTimelineYear`
+ * instance, and until this fix that function deleted the cache slot synchronously -- so the very
+ * next render read `highlightsYear.status === TimelineLoadStatus.LOADING`, which is exactly the
+ * condition this file gates the whole year body (`YearCaption`/`YearMedia`/`HighlightList`/
+ * `ShowAllList`) on being mounted at all. Tearing that subtree down and remounting it fresh once
+ * the refetch landed destroyed anything that lived only inside it: `HighlightList.js`'s own
+ * `dismissedByKey` Map (so "Not for me . Undo", FR-014, never actually appeared after a dismiss
+ * on a relative's Timeline -- the dismissed trip's row simply vanished, with a full-screen
+ * spinner in between and no way back), the highlights `ScrollView`'s scroll position, Show all's
+ * `FlatList` position, any open `MemoryPanel`, and the caption editor (closed by the unmount,
+ * never by its own state).
+ * </p>
+ * <p>
+ * The actual fix lives in `useTimelineData.js`'s own `useTimelineYear`: `dropAndRefetchYear` now
+ * keeps a key's last-ready `yearData` on screen (`status` stays `'ready'`) while the refetch is
+ * in flight, flagging it `isRefreshing` instead of deleting it outright (see that file's own
+ * header for the judgment call this carries). Nothing below needed to change how it gates the
+ * year body -- `highlightsYear.status === TimelineLoadStatus.READY` and the `allYear` equivalent
+ * already mean exactly "mount this subtree", and since a write-triggered refresh no longer flips
+ * that away from `'ready'`, the subtree simply never unmounts for one. The only change made here
+ * is additive: a small, non-blocking {@link TIMELINE_REFRESHING_TEXT} shown alongside the
+ * existing content (never in place of it) while `isRefreshing` is true on whichever hook backs
+ * the view on screen, so a write in flight is visible without anything disappearing first.
+ * </p>
+ *
+ * <p>
+ * <b>Not built here, deliberately:</b> none of the items this note once named remain unbuilt --
+ * the Photos|Map toggle and full-screen tap (Task 22), hidden trips (Task 19) and "Jump to a
+ * year" (Task 24, below) are all in. Building ahead of a brief that said not to was the thing
+ * to avoid; there is no such brief left on this screen.
+ * </p>
+ *
+ * <h3>033 T024: "Jump to a year" (FR-005)</h3>
+ * <p>
+ * `jumpOpen` is this screen's own, real state -- not part of `data-model.md`'s table, written
+ * before this task existed, the same way `mediaTab`/`mediaIndex` already are not either. Opened
+ * by `YearHeader`'s own `onTapYear` hook (Task 7's hook point, left unbuilt until now);
+ * `JumpToYear.js` itself is presentational, so this screen decides what picking a year means --
+ * `jumpToYear` runs the exact same reset cascade `openYear` already runs for the years list and
+ * the previous/next arrows, then closes the sheet -- and what a plain dismissal means
+ * (`closeJump`, nothing else changes). `listedYearRows` is `listedYears` grouped out one step
+ * earlier, before the `.map(row => row.year)`, so `JumpToYear`'s own counts come from the same
+ * filtered rows `YearList.js` already uses for its count badge, not a second list invented for
+ * the picker.
+ * </p>
+ *
+ * <h3>033 T23: `PeopleRail` (FR-002) -- person switching, for real</h3>
+ * <p>
+ * `path` is no longer a local, never-set `useState([])`: it is now `useLifelineChain`'s own
+ * `path` (`chain.path`), the same hook `PeopleRail` itself reads `steps`/`canSwitch` from and
+ * calls `choose` through. `chain` is created from this screen's own `personId` and the
+ * overview's own `lineage` -- exactly the two arguments the hook's own file header says it needs
+ * -- so it degrades the same way for every caller: a chain that cannot be fetched (not deployed,
+ * thrown error, or simply still loading) falls back to the overview's flat lineage with
+ * switching turned off, and `PeopleRail` draws that fallback as every switch dimmed and
+ * unpressable rather than refusing to render the row at all.
+ * </p>
+ * <p>
+ * `selectPerson` is the one new state transition `data-model.md` asks this task to wire: a face
+ * tapped in `PeopleRail` sets `personId` (its own row: "person changes clear the year") and, in
+ * the same call, resets `year`, `mode`, `focus`, `openEntryId`, `mediaIndex` and `scroll` --
+ * the cascade their own rows chain from "person changes" (year resets on person change; mode on
+ * year change; focus on year/mode change; openEntryId on year/mode/focus change; scroll on
+ * person change). `view` itself is untouched: `PeopleRail` only ever renders on the years list
+ * (`view === 'years'`), so there is never a year page open to leave stranded by a person switch.
+ * `onSelectPerson={(p) => selectPerson(p?.isSelf ? null : (p?.personId ?? null))}` is the web's
+ * own `switchPerson` call (`TimelinePage.jsx`), ported verbatim: tapping the viewer's own face
+ * again goes back to `null` ("the signed-in viewer"), never to their own id, so FR-001's "the
+ * viewer's own years" on fresh mount and "the viewer's own years" after switching back read as
+ * the same state.
+ * </p>
+ *
+ * <h3>033 T020: `YearCaption`'s own `year`/`isOwnTimeline`/`onAfterWrite`</h3>
+ * <p>
+ * `YearCaption` (Task 20) now writes as well as reads: it needs the open `year` for its own
+ * save/clear/turn-off calls, `isOwnTimeline` to gate those controls (the same
+ * `person ? Boolean(person.isSelf) : true` expression already handed to `HighlightList`, see the
+ * T18 fix above -- not a second source of truth), and `onAfterWrite` so a successful write
+ * refetches, the same `refreshAfterWrite` already wired into `HighlightList`/`ShowAllList`.
+ * </p>
+ *
+ * <h3>Fix (033 T18): `isOwnTimeline`/`personId`, passed to `<HighlightList>`</h3>
+ * <p>
+ * Task 17's own reviewer flagged that `HighlightList.js` never forwarded `isOwnTimeline` to
+ * `TripRow`, so its one-click Hide (FR-013) never actually showed anywhere this screen rendered
+ * it. `person.isSelf` is already this screen's own, existing fact about whose Timeline is open
+ * (`overview.person`, the same field `YearHeader.js` already reads) -- `isOwnTimeline={person ?
+ * Boolean(person.isSelf) : true}` reads it rather than inventing a second source of truth, with
+ * `true` only while `person` has not loaded yet (never while it has and names a relative,
+ * which `PeopleRail`, Task 23, is still the only thing that could ever cause). `personId`
+ * forwards `person?.personId` (the resolved Timeline's own id, never this screen's own
+ * `personId` state, which stays `null` for "self" until Task 23 and is not what the dismiss
+ * call's own body wants, `contracts/lifeline-trips-and-dismissal.md`).
+ * </p>
+ *
+ * <h3>033 T025: the sideways swipe between listed years (FR-005)</h3>
+ * <p>
+ * Per `plan.md`'s "How the parts work together": a `PanResponder` on the list region only --
+ * the `ScrollView` wrapping `HighlightList` in highlights mode, or the `View` wrapping
+ * `ShowAllList` in Show all -- never on the outer `View` that also carries `YearCaption` and
+ * `YearMedia` above it. Wrapping only that inner region means the photo strip's own touches
+ * (its Photos|Map toggle, full-screen tap) are structurally untouched: they are siblings, not
+ * descendants, of the swipe region, so this `PanResponder` is never even asked about a touch
+ * that starts there. No nested navigator is introduced either, for the same reason `plan.md`
+ * gives: it would fight iOS's own edge swipe-back.
+ * </p>
+ * <p>
+ * <b>Judgment call: the claim threshold.</b> Neither `spec.md` nor `plan.md` names a pixel
+ * value. `isClearlyHorizontalDrag` below borrows `DateSwipeContainer.js`'s own claim check
+ * (`dx > 10`, i.e. a minimum travel before a gesture is even considered) but tightens the
+ * horizontal-dominance test from "`abs(dx) > abs(dy)`" to "`abs(dx) > abs(dy) * 1.5`" --
+ * `DateSwipeContainer`'s own list is a day's worth of entries, short and rarely the whole
+ * screen; this one is `HighlightList`/`ShowAllList`, routinely taller than the screen, so an
+ * accidental claim costs more (a scroll the finger meant to be vertical silently changes the
+ * year instead) and is worth guarding a little harder against a merely-diagonal drag.
+ * </p>
+ * <p>
+ * <b>Judgment call: claim early, commit late.</b> `onMoveShouldSetPanResponder` claims the
+ * gesture the moment it is clearly horizontal (so it does not lose the responder race to the
+ * list's own native vertical scroll by waiting too long), but `onPanResponderRelease` only
+ * actually calls `openYear` once the released gesture also travelled `SWIPE_STEP_MIN_DISTANCE`
+ * (60px) -- a claimed drag that is let go almost immediately (a touch that wobbled a few pixels
+ * sideways before the finger lifted) changes nothing.
+ * </p>
+ * <p>
+ * <b>Direction, and reusing `YearHeader.js`'s own neighbour-finding.</b> A leftward swipe
+ * (negative `dx`) moves to the next listed year; a rightward swipe (positive `dx`) moves to the
+ * previous one -- the same directions `tasks.md`'s own brief for this task names. `neighboursOf`
+ * is imported from `YearHeader.js` (exported there for exactly this), not re-derived here, so
+ * the arrows and the swipe can never disagree about which year is "next". At either end of the
+ * range `neighboursOf` already returns `null` for the missing side, same as it does for the
+ * arrows, so a swipe past either end does nothing -- no wrap, no error.
+ * </p>
+ * <p>
+ * <b>Recreated only when `year`/`listedYears` change, not every render.</b> `PanResponder`'s own
+ * handlers are plain closures; rebuilding them on every render would read a stale `year` the
+ * moment a sibling state update re-renders this screen mid-gesture. `swipeGuardRef` mirrors
+ * `DateSwipeContainer.js`'s own `guardsRef` technique: the `PanResponder` is only rebuilt when
+ * the guard string actually changes, so its closures are always the current `year`/`listedYears`
+ * without rebuilding on every unrelated re-render.
+ * </p>
+ * <p>
+ * <b>Not provable by the builder.</b> `plan.md`'s own "Not provable by the builder" list names
+ * swipe by name -- real-device gesture feel (whether 60px reads as a deliberate swipe rather
+ * than a flick or a stutter) cannot be verified by a unit test. The tests below exercise the
+ * decision functions directly with synthetic gesture state, not a simulated finger.
+ * </p>
+ *
+ * <h3>033 T026: `Gateway` (FR-017, FR-022) -- completes User Story 5</h3>
+ * <p>
+ * `Gateway` is rendered below `HighlightList`, inside the same highlights `ScrollView`, handed
+ * `highlightsYear.yearData?.gateway` unchanged: the server's own "start of a life" signal (see
+ * `Gateway.js`'s own header for why this is not recomputed from the years list), empty every
+ * year but the first. It never renders in Show all -- the same `mode === 'highlights'` branch
+ * that already gates `YearCaption`/`HighlightList` gates it too.
+ * </p>
+ * <p>
+ * <b>Choosing a parent (`crossIntoParent`) reuses `selectPerson`</b> -- the exact cascade
+ * `PeopleRail`'s own face tap already runs (033 T23) -- rather than a second reset path. One
+ * line was added to `selectPerson` itself for this: `setView('years')`. A no-op for `PeopleRail`
+ * (it only ever renders already on `view === 'years'`), but load-bearing for `Gateway`, whose own
+ * caller is on `view === 'year'`: without it, `year` resets to `null` while `view` stays `'year'`,
+ * and `useTimelineYear` has nothing to fetch for that key (its own file header) -- the page would
+ * sit on `year-loading` forever. Landing back on the years list is also the plain reading of the
+ * task brief's own "choosing a parent shows their years".
+ * </p>
+ */
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, PanResponder } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
 import { useAuth } from '../context/AuthContext';
-import { MILESTONE_ICONS, formatMilestoneDate } from '../utils/milestones';
-import TimelineCandidateCard from '../components/timeline/TimelineCandidateCard';
-import DerivativeImage from '../components/media/DerivativeImage';
-import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
+import { useTimelineOverview, useTimelineYear, useLifelineChain, TimelineLoadStatus } from '../components/timeline/useTimelineData';
+import PeopleRail from '../components/timeline/PeopleRail';
+import Gateway from '../components/timeline/Gateway';
+import YearList from '../components/timeline/YearList';
+import YearHeader, { neighboursOf } from '../components/timeline/YearHeader';
+import YearCaption from '../components/timeline/YearCaption';
+import YearMedia from '../components/timeline/YearMedia';
+import HighlightList from '../components/timeline/HighlightList';
+import ShowAllList from '../components/timeline/ShowAllList';
+import JumpToYear from '../components/timeline/JumpToYear';
+import { momentsFromHighlights } from '../components/timeline/timelineModel';
+import {
+  TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
+  TIMELINE_HIGHLIGHTS_HEADING_TEXT,
+  TIMELINE_YEAR_LOAD_ERROR_TEXT,
+  TIMELINE_RETRY_BUTTON_TEXT,
+  TIMELINE_REFRESHING_TEXT,
+  timelineAllOfYearText,
+} from '../components/timeline/timelineWording';
 
-const C = {
-  bg: '#0a1424',
-  surface: '#111f36',
-  surface2: '#16263f',
-  border: '#1f3355',
-  text: '#e8eefc',
-  textMuted: '#8ea3c7',
-  accent: '#3b82f6',
-  gold: '#e0b978',
-  pink: '#ec4899',
-};
+const PRIMARY = '#4361ee';
+const BG = '#0a1424';
+const TEXT = '#E8EEF7';
+const MUTED = '#8AA0BC';
 
-// How many year-nodes are visible on the axis at once.
-const WINDOW = 5;
+/** How far above the opened row's own measured top `toggleMemory` scrolls it to -- enough that
+ * the row is not pinned to the very edge of the screen. See this file's own header,
+ * "033 T014: `openEntryId`", for the approximation this offset is already part of. */
+const ROW_SCROLL_TOP_PADDING = 16;
 
-const ordinal = (n) => {
-  const s = ['th', 'st', 'nd', 'rd'];
-  const v = n % 100;
-  return n + (s[(v - 20) % 10] || s[v] || s[0]);
-};
+// 033 T025 (FR-005): the sideways swipe -- see this file's own header, "033 T025", for why these
+// two thresholds are judgment calls and where they come from.
+/** Minimum horizontal travel, in px, before a drag is even considered -- `DateSwipeContainer.js`'s
+ * own claim check uses the same number. */
+const SWIPE_CLAIM_MIN_DISTANCE = 10;
+/** How far horizontal travel must exceed vertical travel before a drag is claimed as the swipe,
+ * rather than a vertical (or diagonal) scroll of the list underneath. */
+const SWIPE_CLAIM_HORIZONTAL_MARGIN = 1.5;
+/** How far a released gesture must have travelled, beyond the claim threshold above, before it
+ * actually changes the year -- "claim early, commit late" (see this file's own header). */
+const SWIPE_STEP_MIN_DISTANCE = 60;
 
-const monthYear = (iso) =>
-  iso
-    ? new Date(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
-    : '';
-
-function Avatar({ src, name, size = 32, style }) {
-  const initial = (name || '?').trim().charAt(0).toUpperCase();
-  const dim = { width: size, height: size, borderRadius: size / 2 };
-  if (src) {
-    return <Image source={{ uri: src }} style={[dim, style]} />;
-  }
-  return (
-    <View style={[dim, styles.avatarFallback, style]}>
-      <Text style={[styles.avatarFallbackText, { fontSize: size * 0.42 }]}>{initial}</Text>
-    </View>
-  );
+/** Whether `gestureState` is a clearly horizontal drag -- the one rule both the claim
+ * (`onMoveShouldSetPanResponder`) and the release (`onPanResponderRelease`) checks share, so
+ * they can never disagree about what counts as "sideways". */
+function isClearlyHorizontalDrag(gestureState) {
+  const dx = Math.abs(gestureState?.dx ?? 0);
+  const dy = Math.abs(gestureState?.dy ?? 0);
+  return dx > SWIPE_CLAIM_MIN_DISTANCE && dx > dy * SWIPE_CLAIM_HORIZONTAL_MARGIN;
 }
 
-/**
- * A simple audio row for a year's narration. The backend doesn't return an audio
- * URL yet, so this renders a play affordance when `url` is present and a subtle
- * "no recording yet" state otherwise. Playback wiring can attach to `url` later.
- */
-function AudioBar({ url }) {
-  const [playing, setPlaying] = useState(false);
-  if (!url) {
-    return (
-      <View style={[styles.audio, styles.audioEmpty]}>
-        <Ionicons name="mic-off-outline" size={16} color={C.textMuted} />
-        <Text style={styles.audioEmptyText}>No voice recording for this year yet</Text>
-      </View>
-    );
-  }
+/** The year page's own "couldn't load this year" + "Try again" (FR-021/FR-026 on the web;
+ * prototype state `year-error`) -- shared between the highlights read and the `all` read, since
+ * it is one fact ("this read failed") rendered the same way wherever it happens. */
+function YearLoadError({ onRetry }) {
   return (
-    <View style={styles.audio}>
-      <TouchableOpacity style={styles.audioBtn} onPress={() => setPlaying((p) => !p)}>
-        <Ionicons name={playing ? 'pause' : 'play'} size={16} color="#fff" />
-      </TouchableOpacity>
-      <View style={styles.audioTrack}>
-        <View style={styles.audioFill} />
-        <View style={styles.audioKnob} />
-      </View>
-      <Text style={styles.audioTime}>0:42</Text>
-    </View>
-  );
-}
-
-/**
- * The centered timeline axis: a horizontal line with circular year "nodes" and
- * left/right arrows that page a fixed-size window across the person's years.
- * `years` is newest-first, so paging left reveals older years.
- */
-function TimelineAxis({ years, activeYear, onSelect, windowStart, onPageLeft, onPageRight }) {
-  const visible = years.slice(windowStart, windowStart + WINDOW);
-  const canLeft = windowStart + WINDOW < years.length; // older years further in the list
-  const canRight = windowStart > 0;
-
-  return (
-    <View style={styles.axisWrap}>
+    <View style={styles.centered} testID="year-load-error">
+      <Text style={styles.errorText}>{TIMELINE_YEAR_LOAD_ERROR_TEXT}</Text>
       <TouchableOpacity
-        style={[styles.axisArrow, !canLeft && styles.axisArrowOff]}
-        onPress={canLeft ? onPageLeft : undefined}
-        disabled={!canLeft}
+        style={styles.retryBtn}
+        onPress={onRetry}
+        accessibilityRole="button"
+        accessibilityLabel={TIMELINE_RETRY_BUTTON_TEXT}
       >
-        <Ionicons name="chevron-back" size={20} color={canLeft ? C.text : C.border} />
-      </TouchableOpacity>
-
-      <View style={styles.axisTrackWrap}>
-        <View style={styles.axisLine} />
-        <View style={styles.axisNodes}>
-          {visible.map((y) => {
-            const active = y.year === activeYear;
-            return (
-              <TouchableOpacity
-                key={y.year}
-                style={styles.axisNodeCol}
-                onPress={() => onSelect(y.year)}
-                activeOpacity={0.8}
-              >
-                <View style={[styles.node, active && styles.nodeActive, y.isBirthYear && styles.nodeBirth]}>
-                  {y.isBirthYear ? (
-                    <Text style={styles.nodeEmoji}>🎉</Text>
-                  ) : (
-                    <Text style={[styles.nodeCount, active && styles.nodeCountActive]}>
-                      {y.momentCount}
-                    </Text>
-                  )}
-                </View>
-                <Text style={[styles.nodeYear, active && styles.nodeYearActive]}>{y.year}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
-
-      <TouchableOpacity
-        style={[styles.axisArrow, !canRight && styles.axisArrowOff]}
-        onPress={canRight ? onPageRight : undefined}
-        disabled={!canRight}
-      >
-        <Ionicons name="chevron-forward" size={20} color={canRight ? C.text : C.border} />
+        <Text style={styles.retryText}>{TIMELINE_RETRY_BUTTON_TEXT}</Text>
       </TouchableOpacity>
     </View>
   );
 }
 
-/**
- * TimelineScreen — the "Timeline" (Lifeline) tab.
- * Three zones: the year's STORY (text + audio) up top, a centered TIMELINE AXIS
- * in the middle (circular year nodes + paging arrows), and the year's MEDIA
- * (photos + videos) at the bottom. A lineage lane keeps the generational story.
- */
-export default function TimelineScreen({ navigation }) {
-  const { user } = useAuth();
-  const [personId, setPersonId] = useState(null); // null = current user
+export default function TimelineScreen({ navigation } = {}) {
+  // --- data-model.md's own state table -----------------------------------------------------
+  // person: whose life -- `null` for the viewer's own self, a relative's `personId` once
+  // `PeopleRail` (033 T23) sets it. `path`, the generation line, is no longer held here: it is
+  // `useLifelineChain`'s own state (see this file's own header, "033 T23"), read below as
+  // `chain.path` once `overview` exists to build the hook's `lineage` argument from.
+  const [personId, setPersonId] = useState(null);
+
+  // view: 'years' | 'year' (FR-001: starts on 'years').
+  const [view, setView] = useState('years');
+  // year: the open year; reset (to null) only when person changes -- `selectPerson` below (033
+  // T23) is the one caller that exercises that reset.
   const [year, setYear] = useState(null);
-  const [windowStart, setWindowStart] = useState(0);
-  // Null until the real one arrives. This used to be seeded with mockLifeline('you'),
-  // so an invented father called Omar and a grandfather called Ali were on screen from
-  // the first frame -- before any request had been made, and with nothing to say they
-  // were not the reader's own family.
-  const [overview, setOverview] = useState(null);
-  const [detail, setDetail] = useState(null);
-  const [loading, setLoading] = useState(true);
-  // "We could not load it", as distinct from "there is nothing here". They look the same
-  // in the data and want opposite things on screen.
-  const [failed, setFailed] = useState(false);
+  // mode: 'highlights' | 'all'; reset to 'highlights' whenever `year` changes.
+  const [mode, setMode] = useState('highlights');
+
+  // focus, openEntryId, mediaTab, mediaIndex, scroll: real state, carried through every reset
+  // cascade below exactly as data-model.md's table lists. `openEntryId` is wired now (033 T014,
+  // FR-018/FR-019 -- see this file's own header); `mediaTab`/`mediaIndex`/`scroll` are still not
+  // yet populated by any interaction -- Task 22 and the scroll-restore work are what will set
+  // those away from their initial values.
+  const [focus, setFocus] = useState(null);
+  const [openEntryId, setOpenEntryId] = useState(null);
+  // 033 T024 (FR-005): whether "Jump to a year" (`JumpToYear.js`) is open -- not part of
+  // `data-model.md`'s own table (written before this task), the same way `mediaTab`/`mediaIndex`
+  // below are real state the table does not enumerate either. Not carried through any reset
+  // cascade: it is only ever opened from the year page's own header and this screen always
+  // closes it itself, on a pick (`jumpToYear`) or a dismissal (`closeJump`), so there is no other
+  // transition that needs to force it shut.
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [mediaTab, setMediaTab] = useState('photos'); // eslint-disable-line no-unused-vars
+  const [mediaIndex, setMediaIndex] = useState(0); // eslint-disable-line no-unused-vars
+
+  // The viewer's own id, for `MemoryPanel`'s FR-021 "Open in Journal" (own memories only) --
+  // the same `authUser?.id` every other screen already reads from this context.
+  const { user: authUser } = useAuth();
+
+  // 033 T014: where the highlights list's own rows live, so the opened one can be scrolled into
+  // view (see this file's own header). `rowOffsetsRef` is a plain mutable map, not state --
+  // a row reporting its own layout must never itself trigger a re-render.
+  const highlightsScrollRef = useRef(null);
+  const rowOffsetsRef = useRef({});
+
+  // 033 scroll follow-up (FR-022, data-model.md's `scroll` row): the years list's and the open
+  // year's highlights list's own scroll offsets. A plain ref, never state -- the same
+  // "reporting its own position must never itself trigger a re-render" rule `rowOffsetsRef`
+  // above already follows -- continuously updated on every `onScroll`, and read back only at
+  // the moment a list (re)mounts. Reset to `{ years: 0, year: 0 }` on a person change
+  // (`selectPerson` below), matching data-model.md's own "Reset when: person changes" row --
+  // nothing else resets either slot, so a year swapped for another while the highlights list
+  // stays mounted (the arrows, "Jump to a year", the sideways swipe) keeps whatever offset is
+  // already there, by design, rather than restoring a stored value on top of it.
+  const scrollRef = useRef({ years: 0, year: 0 });
+  // Whether the years list / the highlights `ScrollView` has already had its one restore applied
+  // since its last mount -- `onContentSizeChange` fires every time a list's content resizes
+  // (including while rows are still arriving), and restoring on every one of those would fight a
+  // user already scrolling. `false` means "the next content-size-change should restore from
+  // `scrollRef.current`"; both start `false` so the very first mount's own (0, 0) restore is a
+  // harmless no-op.
+  const yearsRestoredRef = useRef(false);
+  const yearHighlightsRestoredRef = useRef(false);
+  const yearsListRef = useRef(null);
+
+  const { status: overviewStatus, overview, error: overviewError, reload: reloadOverview } =
+    useTimelineOverview(personId);
+
+  // 033 T23: the generation line -- `chain.path` replaces the old, never-set local `path` state
+  // (see this file's own header). `overview?.lineage` is `undefined` until the overview is
+  // ready, which `useLifelineChain`'s own fallback already treats as "no lineage yet" (an empty
+  // `steps`), not an error.
+  const chain = useLifelineChain(personId, overview?.lineage);
+  const { path } = chain;
+
+  // The highlights view of the open year -- fetched whenever a year is open, regardless of
+  // `mode` (see this file's own header: the photo area always reads from this one).
+  const highlightsYear = useTimelineYear(personId, view === 'year' ? year : null, {
+    view: 'highlights',
+    path,
+  });
+
+  // Fix (033 scroll follow-up, code review): the highlights `ScrollView` is only mounted while
+  // `highlightsYear.status === TimelineLoadStatus.READY` (below), and `useTimelineData.js`'s own
+  // cache (`useTimelineYear`'s file header) means that is NOT the same thing as "the open year
+  // changed": a year visited for the first time this session is a genuine cache miss, so
+  // `status` actually passes back through `LOADING` before `READY` again -- a real unmount and
+  // remount of the `ScrollView` -- while re-opening a year already cached stays `READY`
+  // throughout (no transition at all), so the same `ScrollView` instance simply re-renders.
+  // `openYear` itself cannot tell these two apart (it has no way to know whether the target
+  // year is cached), so the guard is driven from the one signal that actually reflects whether a
+  // remount is about to happen: `status` leaving `READY` means the `ScrollView` is about to
+  // disappear (or already has), so the next time it reappears must restore again. `status`
+  // *staying* `READY` across a year-to-year move (the cache-hit case, and the within-year moves
+  // like opening/closing a memory) never re-runs this effect at all -- React's own dependency
+  // check sees the same string -- which is exactly "no reset on year change" for that case: the
+  // instance never left, so there's nothing to restore.
+  useEffect(() => {
+    if (highlightsYear.status !== TimelineLoadStatus.READY) {
+      yearHighlightsRestoredRef.current = false;
+    }
+  }, [highlightsYear.status]);
+
+  // The `all` view -- fetched only once Show all is actually open (see this file's own header
+  // for why `year` itself, not a third hook argument, is what gates this).
+  const allYear = useTimelineYear(personId, mode === 'all' ? year : null, {
+    view: 'all',
+    path,
+  });
 
   const person = overview?.person || null;
-  const years = overview?.years || [];
-  const lineage = overview?.lineage || [];
+  // Whoever `PeopleRail` should mark as selected: this screen's own `personId` once a relative
+  // has been chosen, else the overview's own resolved self (never a hard-coded guess at the
+  // viewer's id) -- the same `personId ?? person?.personId` the web's own `TimelinePage.jsx`
+  // reads (there `?? readerLineage[0]?.personId ?? person?.personId`; this screen has no second
+  // lineage source to fall further back to).
+  const selectedPersonId = personId ?? person?.personId ?? null;
 
-  // What made this year matter, beyond how many photographs were taken in it. Carried on
-  // the year row rather than the year detail, so it is available without a second request.
-  // Suggestions, kept apart from the milestones. Those are facts projected from somebody's
-  // own records; these are guesses, and mixing them would lend a guess the authority of a
-  // marriage certificate.
-  const [candidates, setCandidates] = useState([]);
+  // The years the prev/next arrows, and "Jump to a year" (033 T024), may land on -- FR-003's own
+  // "a year with nothing in it is never listed" applies here exactly as it does to `YearList`'s
+  // own rows. `listedYearRows` keeps every field a row carries (`momentCount` included, for
+  // `JumpToYear`'s own counts -- the same rows `YearList.js` already filters this way for its own
+  // count badge, not a parallel "counts" list invented for the picker); `listedYears` stays the
+  // plain array of numbers `YearHeader`'s arrows already expect.
+  const listedYearRows = useMemo(
+    () => (overview?.years || []).filter((row) => Number.isInteger(row?.momentCount) && row.momentCount > 0),
+    [overview],
+  );
+  const listedYears = useMemo(() => listedYearRows.map((row) => row.year), [listedYearRows]);
 
-  useEffect(() => {
-    let active = true;
-    getTimelineCandidates()
-      .then((found) => { if (active) setCandidates(found || []); })
-      .catch(() => {});
-    return () => { active = false; };
+  // 033 T23 (FR-002, data-model.md): a face tapped in `PeopleRail` -- runs the full "person
+  // changes" reset cascade data-model.md's table chains from that one row (year; then mode,
+  // which resets on year change; then focus/openEntryId, which reset on mode change; then
+  // scroll, whose own row names "person changes" directly). `view` is left alone: `PeopleRail`
+  // only ever renders on the years list, so there is no open year page a person switch could
+  // leave stranded (see this file's own header, "033 T23").
+  const selectPerson = useCallback((nextPersonId) => {
+    setPersonId(nextPersonId);
+    setYear(null);
+    setMode('highlights');
+    setFocus(null);
+    setOpenEntryId(null);
+    setMediaIndex(0);
+    // 033 scroll follow-up (data-model.md: scroll resets "when person changes"). `yearsListRef`
+    // may already be mounted -- PeopleRail only ever renders on the years list, so this call can
+    // arrive while it is already on screen, never unmounting for the switch -- so this scrolls
+    // it to the top directly rather than relying on the mount-restore guards below alone, which
+    // only run again once something actually remounts. Both guards are also cleared so that
+    // whichever of the two next mounts afresh (the years list here, or the highlights list the
+    // next time a year is opened) restores from this reset `scrollRef`, not a stale `true` left
+    // over from this person's own last visit.
+    scrollRef.current = { years: 0, year: 0 };
+    yearsRestoredRef.current = false;
+    yearHighlightsRestoredRef.current = false;
+    yearsListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    // 033 T026: also leaves the year page, back to the years list. A no-op for PeopleRail's own
+    // caller (it only ever renders on `view === 'years'` already -- see this file's own header,
+    // "033 T23"), but load-bearing for Gateway's own caller (`crossIntoParent` below), which runs
+    // this same cascade from `view === 'year'`: with `year` just cleared to `null` above, staying
+    // on the year view would leave `useTimelineYear` with nothing to fetch for this key right now
+    // (its own file header) and the page stuck showing `year-loading` forever. "Choosing a parent
+    // shows their years" (FR-017's own task brief) is this, read plainly: the years list for
+    // whoever was just chosen, not a year page with no year left to show.
+    setView('years');
   }, []);
 
-  const candidatesThisYear = useMemo(
-    () => candidates.filter((c) => Number(String(c.date).slice(0, 4)) === year),
-    [candidates, year],
-  );
-
-  /** Remove a dismissed card at once; a null key means it failed and the card stays. */
-  const handleDismissed = (key) => {
-    if (!key) return;
-    setCandidates((prev) => prev.filter((c) => c.candidateKey !== key));
-  };
-
-  /**
-   * Answering opens the interview against the memories behind the day, so the words land
-   * on the entries themselves rather than in a record beside them.
-   */
-  const handleAnswer = (candidate) => {
-    const entryId = candidate?.entryIds?.[0];
-    if (!entryId) return;
-    navigation.navigate('InterviewMode', { memory: { entryId, id: entryId } });
-  };
-
-  const milestones = useMemo(
-    () => years.find((y) => y.year === year)?.milestones || [],
-    [years, year],
-  );
-
-  // Load the overview whenever the focused person changes.
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setFailed(false);
-    getLifeline(personId)
-      .then((data) => {
-        if (!active) return;
-        setOverview(data);
-        setFailed(data === null);
-        const nextYears = data?.years || [];
-        setYear(nextYears.length ? nextYears[0].year : null);
-        setWindowStart(0);
-      })
-      .finally(() => active && setLoading(false));
-    return () => {
-      active = false;
-    };
-  }, [personId]);
-
-  // Load the focused year's detail.
-  useEffect(() => {
-    if (!person?.personId || year == null) {
-      setDetail(null);
-      return;
-    }
-    let active = true;
-    getLifelineYear(person.personId, year).then((data) => {
-      if (active) setDetail(data);
-    });
-    return () => {
-      active = false;
-    };
-  }, [person?.personId, year]);
-
-  const switchPerson = (p) => {
-    setPersonId(p.isSelf ? null : p.personId);
-    setYear(null);
-  };
-
-  // Keep the active year inside the visible window when it changes.
-  useEffect(() => {
-    if (year == null) return;
-    const idx = years.findIndex((y) => y.year === year);
-    if (idx < 0) return;
-    if (idx < windowStart || idx >= windowStart + WINDOW) {
-      setWindowStart(Math.max(0, Math.min(idx, years.length - WINDOW)));
-    }
-  }, [year, years]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const age = detail?.age ?? 0;
-  const moments = detail?.moments || [];
-  const gateway = detail?.gateway || [];
-  const atAge = detail?.atAge || [];
-  const world = detail?.world || null;
-
-  const storyText = useMemo(() => {
-    const first = moments.find((m) => m.text || m.title);
-    if (first) return first.text || first.title;
-    if (detail?.isBirthYear) return `The year ${person?.name || 'this story'} begins.`;
-    return 'No written reflection for this year yet.';
-  }, [moments, detail, person]);
-
-  const headerTitle = person?.isSelf ? `Your ${ordinal(age)} year` : person?.name || '';
-
-  // Nothing to draw. This state could not previously occur: an empty or unreachable
-  // timeline was replaced with an invented family, so the screen always had years,
-  // a lineage and a story to show -- none of them the reader's.
+  // 033 T026 (FR-017, FR-022): a parent chosen in `Gateway` -- the same person-change cascade
+  // `PeopleRail`'s own face tap already runs (`selectPerson`), reused rather than duplicated.
+  // `Gateway` itself carries no reset logic of its own; see its own file header.
   //
-  // Failed and empty are kept apart because they look identical here and want opposite
-  // things. Telling somebody their life has no years in it when the request simply
-  // failed is the worse of the two mistakes.
-  if (!loading && years.length === 0) {
-    return (
-      <View style={styles.root}>
-        <View style={styles.header}>
-          <View style={styles.headerTop}>
-            <View style={styles.headerRow}>
-              <Ionicons name="git-branch" size={20} color={C.accent} />
-              <Text style={styles.headerBrand}>Lifeline</Text>
-            </View>
-            <TouchableOpacity onPress={() => navigation?.navigate('Profile')}>
-              <Avatar
-                src={user?.avatarUrl}
-                name={user?.name || user?.firstName}
-                size={36}
-                style={styles.headerAvatar}
-              />
-            </TouchableOpacity>
-          </View>
-        </View>
+  // `parent?.isSelf ? null : ...` is the exact same collapse `PeopleRail`'s own `onSelectPerson`
+  // already does above: `Gateway`'s own list carries the same `LifelinePersonResponse` shape a
+  // chain step does (`IsSelf` included), so the signed-in viewer can in principle appear as a
+  // gateway branch too (looking at one's own child's "start of a life", where the viewer is the
+  // recorded parent) -- the same person must collapse to the same `null`, not a second id for it.
+  const crossIntoParent = useCallback((parent) => {
+    selectPerson(parent?.isSelf ? null : (parent?.personId ?? null));
+  }, [selectPerson]);
 
-        <View style={styles.emptyWrap}>
-          <Ionicons
-            name={failed ? 'cloud-offline-outline' : 'git-branch-outline'}
-            size={34}
-            color={C.textMuted}
-          />
-          <Text style={styles.emptyTitle}>
-            {failed ? 'Couldn’t load your timeline' : 'Your timeline is empty'}
-          </Text>
-          <Text style={styles.emptyHint}>
-            {failed
-              ? 'Check your connection and try again. Nothing has been lost.'
-              : 'Journal entries with a date appear here, year by year.'}
-          </Text>
-        </View>
-      </View>
+  const openYear = useCallback((nextYear) => {
+    setYear(nextYear);
+    setMode('highlights');
+    setFocus(null);
+    setOpenEntryId(null);
+    setMediaIndex(0);
+    setView('year');
+  }, []);
+
+  const backToYears = useCallback(() => {
+    // 033 scroll follow-up: the years list is about to mount fresh -- let it restore once more.
+    yearsRestoredRef.current = false;
+    setView('years');
+  }, []);
+
+  // 033 T024 (FR-005): "Jump to a year" -- opened from `YearHeader`'s own `onTapYear` hook
+  // (Task 7), closed either by a pick or by a plain dismissal (the sheet's own backdrop, grab
+  // handle, or Android's back button).
+  const openJump = useCallback(() => {
+    setJumpOpen(true);
+  }, []);
+
+  const closeJump = useCallback(() => {
+    setJumpOpen(false);
+  }, []);
+
+  // A year picked in the sheet runs the exact same reset cascade `openYear` already runs for the
+  // years list and the previous/next arrows -- jumping to a year is "open this year", not a
+  // transition of its own -- and closes the sheet so the year page underneath is what is left on
+  // screen.
+  const jumpToYear = useCallback((nextYear) => {
+    setJumpOpen(false);
+    openYear(nextYear);
+  }, [openYear]);
+
+  const showAll = useCallback(() => {
+    setMode('all');
+    setFocus(null);
+    setOpenEntryId(null);
+    setMediaIndex(0);
+  }, []);
+
+  const backToHighlights = useCallback(() => {
+    // 033 scroll follow-up: the highlights `ScrollView` is about to mount fresh (Show all's own
+    // `View` takes its place in the tree while `mode === 'all'`) -- let it restore once more.
+    yearHighlightsRestoredRef.current = false;
+    setMode('highlights');
+    setFocus(null);
+    setOpenEntryId(null);
+    setMediaIndex(0);
+  }, []);
+
+  // 033 T012 (FR-008): tapping a memory or trip row in `HighlightList` focuses the photo area
+  // above on that row's own moments; `key` is the same identity `HighlightList.js`'s own
+  // `highlightKey` already gives each row, carried back down as `focusedKey` so the tapped row
+  // can mark itself. Nothing else resets here -- only the photo area changes, never the list.
+  const focusMoment = useCallback((key, moments) => {
+    setFocus({ key, moments });
+  }, []);
+
+  // FR-008's "All of <year>" -- clears the focus back to the default highlight-order gallery.
+  const clearFocus = useCallback(() => {
+    setFocus(null);
+  }, []);
+
+  // 033 T014 (FR-018/FR-019): the one memory currently open, by `entryId`. Toggling closes
+  // whichever was open -- there is only ever one `openEntryId`, so opening a second row's
+  // control always closes the first, regardless of which list it was in -- and opens the
+  // tapped one instead. In highlights mode only, it also scrolls that row into view from its
+  // own last-measured position (`rowOffsetsRef`, reported by `handleRowLayout` below); Show
+  // all scrolls itself (`ShowAllList.js`'s own `scrollToIndex` effect). See this file's own
+  // header for both mechanisms, and the approximation the highlights one carries.
+  const toggleMemory = useCallback((entryId) => {
+    const next = openEntryId === entryId ? null : entryId;
+    setOpenEntryId(next);
+    if (next && mode === 'highlights') {
+      const y = rowOffsetsRef.current[next];
+      if (typeof y === 'number') {
+        highlightsScrollRef.current?.scrollTo({ y: Math.max(y - ROW_SCROLL_TOP_PADDING, 0), animated: true });
+      }
+    }
+  }, [openEntryId, mode]);
+
+  // Each highlights row reports its own last-measured `y` here as it lays out -- a plain
+  // mutable ref, never state, so a row merely laying out never itself triggers a re-render.
+  const handleRowLayout = useCallback((entryId, y) => {
+    rowOffsetsRef.current[entryId] = y;
+  }, []);
+
+  // 033 scroll follow-up (FR-022): the years list's own `onScroll`/`onContentSizeChange` -- see
+  // `scrollRef`'s own comment above for why a ref, not state, and why "once per mount" is the
+  // right amount of restoring.
+  const handleYearsScroll = useCallback((e) => {
+    scrollRef.current.years = e.nativeEvent.contentOffset.y;
+  }, []);
+
+  const handleYearsContentSizeChange = useCallback(() => {
+    if (yearsRestoredRef.current) return;
+    yearsRestoredRef.current = true;
+    // A fresh mount with nothing ever scrolled is already at the top -- skip the native call
+    // entirely rather than issuing a harmless-but-pointless scroll-to-zero on every first mount.
+    if (scrollRef.current.years > 0) {
+      yearsListRef.current?.scrollToOffset({ offset: scrollRef.current.years, animated: false });
+    }
+  }, []);
+
+  // The year page's own highlights `ScrollView` (`year-highlights-scroll`) -- `highlightsScrollRef`
+  // is the same ref `toggleMemory` already scrolls by a measured row offset; this is a second,
+  // independent use of it (restoring the year's own remembered offset once per mount, rather
+  // than scrolling to a specific row).
+  const handleHighlightsScroll = useCallback((e) => {
+    scrollRef.current.year = e.nativeEvent.contentOffset.y;
+  }, []);
+
+  const handleHighlightsContentSizeChange = useCallback(() => {
+    if (yearHighlightsRestoredRef.current) return;
+    yearHighlightsRestoredRef.current = true;
+    // Same as the years list above: nothing to restore on a fresh mount with offset still 0.
+    if (scrollRef.current.year > 0) {
+      highlightsScrollRef.current?.scrollTo({ y: scrollRef.current.year, animated: false });
+    }
+  }, []);
+
+  // 033 T016 (FR-021): "Open in Journal" -- `MemoryPanel`'s own button (gated there, to the
+  // viewer's own memories, via `isOwnMemory`; nothing here re-checks that). A pure navigation
+  // call per `contracts/journal-open.md` -- it reads and sets none of this screen's own state,
+  // which is what makes FR-022's "survive" hold with no restore code of its own (see this
+  // file's own header).
+  const openInJournal = useCallback((entryId) => {
+    navigation?.navigate('Journal', {
+      openMemory: { entryId, returnTo: 'Timeline', requestedAt: Date.now() },
+    });
+  }, [navigation]);
+
+  // Fix (review finding on T017): the real `onAfterWrite` a star/Hide/trip-Hide write calls once
+  // it succeeds -- see this file's own header, "Fix (review finding on T017)", for why both
+  // hooks' own `dropAndRefetchYear` are called, each with the real `year` rather than either
+  // hook's own default argument.
+  const refreshAfterWrite = useCallback(() => {
+    highlightsYear.dropAndRefetchYear(year);
+    allYear.dropAndRefetchYear(year);
+  }, [highlightsYear, allYear, year]);
+
+  // FR-019's "that memory's photos" -- looked up in whichever list is actually on screen
+  // (highlights' own moments, or Show all's), never a second read invented for the panel.
+  const openMoments = useMemo(() => {
+    if (!openEntryId) return [];
+    const source = mode === 'all'
+      ? (allYear.yearData?.moments || [])
+      : momentsFromHighlights(highlightsYear.yearData?.highlights);
+    const found = source.find((m) => m?.entryId === openEntryId);
+    return found ? [found] : [];
+  }, [openEntryId, mode, allYear.yearData, highlightsYear.yearData]);
+
+  // 033 T025 (FR-005): the sideways swipe between listed years -- rebuilt only when `year` or
+  // `listedYears` actually changes (the guard string below), so its closures are never stale
+  // mid-gesture without rebuilding the `PanResponder` on every unrelated re-render. See this
+  // file's own header, "033 T025", for the claim-threshold and direction judgment calls.
+  const swipeGuard = `${year}:${listedYears.join(',')}`;
+  const swipeGuardRef = useRef(null);
+  const panResponderRef = useRef(null);
+  if (swipeGuardRef.current !== swipeGuard) {
+    swipeGuardRef.current = swipeGuard;
+    panResponderRef.current = PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_evt, gestureState) => isClearlyHorizontalDrag(gestureState),
+      onPanResponderRelease: (_evt, gestureState) => {
+        if (!isClearlyHorizontalDrag(gestureState)) return;
+        if (Math.abs(gestureState.dx) < SWIPE_STEP_MIN_DISTANCE) return;
+        const { previousYear, nextYear } = neighboursOf(year, listedYears);
+        if (gestureState.dx < 0) {
+          if (nextYear != null) openYear(nextYear);
+        } else if (previousYear != null) {
+          openYear(previousYear);
+        }
+      },
+    });
+  }
+
+  if (view === 'years') {
+    return (
+      <SafeAreaView style={styles.root} edges={['top']}>
+        <Text style={styles.brand}>Timeline</Text>
+        <PeopleRail
+          steps={chain.steps}
+          path={chain.path}
+          canSwitch={chain.canSwitch}
+          selectedPersonId={selectedPersonId}
+          onSelectPerson={(p) => selectPerson(p?.isSelf ? null : (p?.personId ?? null))}
+          onChoose={chain.choose}
+        />
+        <Text style={styles.travelHeading}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
+        <YearList
+          ref={yearsListRef}
+          status={overviewStatus}
+          years={overview?.years}
+          error={overviewError}
+          onRetry={reloadOverview}
+          onSelectYear={openYear}
+          onScroll={handleYearsScroll}
+          onContentSizeChange={handleYearsContentSizeChange}
+        />
+      </SafeAreaView>
     );
   }
 
+  // view === 'year'
+  const highlights = highlightsYear.yearData?.highlights;
+  const moreCount = highlightsYear.yearData?.moreCount;
+  const caption = highlightsYear.yearData?.caption;
+
   return (
-    <View style={styles.root}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.headerTop}>
-          <View style={styles.headerRow}>
-            <Ionicons name="git-branch" size={20} color={C.accent} />
-            <Text style={styles.headerBrand}>Lifeline</Text>
-          </View>
-          <TouchableOpacity onPress={() => navigation?.navigate('Profile')}>
-            <Avatar
-              src={user?.avatarUrl}
-              name={user?.name || user?.firstName}
-              size={36}
-              style={styles.headerAvatar}
-            />
-          </TouchableOpacity>
-        </View>
-        <Text style={styles.headerSub}>
-          {headerTitle}
-          {year ? ` · ${year}` : ''}
-        </Text>
+    <SafeAreaView style={styles.root} edges={['top']}>
+      <View style={styles.headerWrap}>
+        <YearHeader
+          person={person}
+          year={year}
+          listedYears={listedYears}
+          onBack={backToYears}
+          onPrevYear={openYear}
+          onNextYear={openYear}
+          onTapYear={openJump}
+        />
       </View>
 
-      {/* Lineage lane */}
-      <View style={styles.laneWrap}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.lane}>
-          {lineage.map((p, i) => (
-            <React.Fragment key={p.personId}>
-              {i > 0 && <Text style={styles.laneSep}>‹</Text>}
-              <TouchableOpacity
-                style={[styles.laneChip, p.personId === person?.personId && styles.laneChipActive]}
-                onPress={() => switchPerson(p)}
-              >
-                <Avatar src={p.avatar} name={p.name} size={18} />
-                <Text
-                  style={[
-                    styles.laneChipText,
-                    p.personId === person?.personId && styles.laneChipTextActive,
-                  ]}
-                >
-                  {p.isSelf ? 'You' : p.name.replace(/^.*·\s*/, '')}
-                </Text>
-              </TouchableOpacity>
-            </React.Fragment>
-          ))}
-        </ScrollView>
-      </View>
+      <JumpToYear
+        visible={jumpOpen}
+        years={listedYearRows}
+        currentYear={year}
+        onSelectYear={jumpToYear}
+        onDismiss={closeJump}
+      />
 
-      {loading && (
-        <View style={styles.loading}>
-          <ActivityIndicator color={C.accent} />
+      {highlightsYear.status === TimelineLoadStatus.LOADING && (
+        <View style={styles.centered} testID="year-loading">
+          <ActivityIndicator color={PRIMARY} size="large" />
         </View>
       )}
 
-      {/* ZONE 1 — STORY (text + audio), scrolls internally */}
-      <View style={styles.storyZone}>
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.storyBody}>
-          <Text style={styles.storyEyebrow}>
-            {detail?.isBirthYear ? 'The beginning' : `Age ${age}`}
-          </Text>
-          <Text style={styles.storyText}>{storyText}</Text>
+      {highlightsYear.status === TimelineLoadStatus.FAILED && (
+        <YearLoadError onRetry={() => highlightsYear.dropAndRefetchYear(year)} />
+      )}
 
-          {/* Suggestions, after the milestones so a guess never appears above a fact. */}
-          {candidatesThisYear.map((c) => (
-            <TimelineCandidateCard
-              key={c.candidateKey}
-              candidate={c}
-              onAnswer={handleAnswer}
-              onDismissed={handleDismissed}
+      {highlightsYear.status === TimelineLoadStatus.READY && (
+        <View style={styles.flexFill}>
+          {/* Fix (C2/I1): a write-triggered refresh keeps this whole subtree mounted (see this
+              file's own header, "Fix (final whole-branch review, C2/I1)") -- this is the one
+              visible sign of it, shown beside the existing content rather than in place of it.
+              `allYear.isRefreshing` is included because the same `mode === 'all'` write (star/
+              Hide in Show all) refreshes both views at once (`refreshAfterWrite`), and this line
+              sits above both bodies. */}
+          {(highlightsYear.isRefreshing || allYear.isRefreshing) && (
+            <Text style={styles.refreshingText} testID="year-refreshing-indicator">
+              {TIMELINE_REFRESHING_TEXT}
+            </Text>
+          )}
+
+          {/* FR-019: the caption is hidden while a memory is open, same as the shrunk photo
+              area below -- both fall back to their normal form the moment `openEntryId`
+              clears, with no "restore" code of their own (see this file's own header). */}
+          {mode === 'highlights' && !openEntryId && (
+            <YearCaption
+              caption={caption}
+              year={year}
+              isOwnTimeline={person ? Boolean(person.isSelf) : true}
+              onAfterWrite={refreshAfterWrite}
             />
-          ))}
-
-          {/* Stated plainly: these are projections of the person's own records -- a
-              marriage date, a job's start date, a child's birth year -- not guesses. */}
-          {milestones.length > 0 && (
-            <View style={styles.milestones}>
-              {milestones.map((m) => (
-                <View style={styles.milestone} key={`${m.type}-${m.date}-${m.title}`}>
-                  <Text style={styles.milestoneIcon}>{MILESTONE_ICONS[m.type] || '•'}</Text>
-                  <Text style={styles.milestoneTitle} numberOfLines={2}>{m.title}</Text>
-                  {/* Only when the date is known to the day. A year-precision event would
-                      otherwise read "1 January", a date nobody chose. */}
-                  {m.precision === 'day' && (
-                    <Text style={styles.milestoneWhen}>{formatMilestoneDate(m.date)}</Text>
-                  )}
-                </View>
-              ))}
-            </View>
           )}
 
-          <AudioBar url={detail?.audioUrl} />
+          <YearMedia
+            highlights={highlights}
+            focus={
+              openEntryId
+                ? { moments: openMoments, small: true }
+                : (focus ? { moments: focus.moments, label: timelineAllOfYearText(year), onClear: clearFocus } : null)
+            }
+          />
 
-          {/* World + At-my-age folded in as compact chips */}
-          {world && (
-            <View style={styles.worldChip}>
-              <Ionicons name="earth" size={15} color="#7fa8e6" />
-              <Text style={styles.worldChipText} numberOfLines={2}>
-                <Text style={styles.worldChipBold}>{world.headline}. </Text>
-                {world.summary}
-              </Text>
-            </View>
-          )}
-
-          {atAge.length > 0 && (
-            <View style={styles.atAgeInline}>
-              <Text style={styles.atAgeInlineTitle}>⏳ At age {age}</Text>
-              {atAge.map((row) => (
-                <View style={styles.atAgeInlineRow} key={row.personId}>
-                  <Text style={styles.atAgeInlineName} numberOfLines={1}>
-                    {row.isSelf ? 'You' : row.name.replace(/^.*·\s*/, '')}
-                  </Text>
-                  <Text style={styles.atAgeInlineWhat} numberOfLines={1}>
-                    {row.highlight ||
-                      (row.momentCount > 0
-                        ? `${row.momentCount} moment${row.momentCount === 1 ? '' : 's'}`
-                        : '—')}
-                  </Text>
-                  <Text style={styles.atAgeInlineYear}>{row.year ?? ''}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </ScrollView>
-      </View>
-
-      {/* ZONE 2 — TIMELINE AXIS (centered) */}
-      <TimelineAxis
-        years={years}
-        activeYear={year}
-        onSelect={setYear}
-        windowStart={windowStart}
-        onPageLeft={() =>
-          setWindowStart((s) => Math.min(s + WINDOW, Math.max(0, years.length - WINDOW)))
-        }
-        onPageRight={() => setWindowStart((s) => Math.max(0, s - WINDOW))}
-      />
-
-      {/* ZONE 3 — MEDIA (photos + video), scrolls internally */}
-      <View style={styles.mediaZone}>
-        <View style={styles.mediaHeaderRow}>
-          <Text style={styles.mediaTitle}>Photos &amp; Videos</Text>
-          <Text style={styles.mediaCount}>{moments.length}</Text>
-        </View>
-
-        {moments.length === 0 && gateway.length === 0 ? (
-          <View style={styles.empty}>
-            <Ionicons name="images-outline" size={28} color={C.textMuted} />
-            <Text style={styles.emptyText}>No media for this year yet.</Text>
-          </View>
-        ) : (
-          <ViewportScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.mediaGrid}>
-            {moments.map((m) => (
-              <ViewportTile style={styles.media} key={m.entryId}>
-                <View style={styles.mediaPhotoWrap}>
-                  {m.photos && m.photos[0] ? (
-                    <DerivativeImage media={m.photos[0]} style={styles.mediaPhoto} />
-                  ) : (
-                    <View style={[styles.mediaPhoto, styles.mediaPhotoEmpty]} />
-                  )}
-                  {m.type === 'milestone' && (
-                    <View style={styles.mediaBadge}>
-                      <Text style={styles.mediaBadgeText}>★</Text>
-                    </View>
-                  )}
-                </View>
-                <Text style={styles.mediaCaption} numberOfLines={1}>
-                  {m.title || m.text || 'Memory'}
-                </Text>
-                <Text style={styles.mediaDate}>{monthYear(m.date)}</Text>
-              </ViewportTile>
-            ))}
-
-            {/* Generational gateway as inline end-cards */}
-            {gateway.map((parent) => (
-              <TouchableOpacity
-                key={parent.personId}
-                style={[styles.media, styles.gatewayCard]}
-                onPress={() => setPersonId(parent.personId)}
+          {/* 033 T025 (FR-005): the sideways swipe's own `PanResponder` is attached here, on the
+              list region only -- never on the outer `View` above that also carries
+              `YearCaption`/`YearMedia`, so the photo strip's own touches are structurally
+              outside it (see this file's own header, "033 T025"). */}
+          <View style={styles.swipeRegion} testID="year-swipe-region" {...panResponderRef.current.panHandlers}>
+            {mode === 'highlights' ? (
+              <ScrollView
+                ref={highlightsScrollRef}
+                style={styles.scroll}
+                onScroll={handleHighlightsScroll}
+                scrollEventThrottle={16}
+                onContentSizeChange={handleHighlightsContentSizeChange}
+                testID="year-highlights-scroll"
               >
-                <Avatar src={parent.avatar} name={parent.name} size={40} />
-                <Text style={styles.gatewayName} numberOfLines={1}>
-                  {parent.name.replace(/^.*·\s*/, '')}&apos;s life
-                </Text>
-                <Text style={styles.gatewayYear}>from {parent.birthYear} →</Text>
-              </TouchableOpacity>
-            ))}
-          </ViewportScrollView>
-        )}
-      </View>
-    </View>
+                <View style={styles.sectionHeadingRow}>
+                  <Text style={styles.sectionHeading}>{TIMELINE_HIGHLIGHTS_HEADING_TEXT}</Text>
+                  <Text style={styles.sectionCount}>{(highlights || []).length}</Text>
+                </View>
+                <HighlightList
+                  highlights={highlights}
+                  moreCount={moreCount}
+                  year={year}
+                  onShowAll={showAll}
+                  onFocusMoment={focusMoment}
+                  focusedKey={focus?.key ?? null}
+                  onToggleExpand={toggleMemory}
+                  expandedEntryId={openEntryId}
+                  currentUserId={authUser?.id}
+                  onRowLayout={handleRowLayout}
+                  onOpenInJournal={openInJournal}
+                  onAfterWrite={refreshAfterWrite}
+                  isOwnTimeline={person ? Boolean(person.isSelf) : true}
+                  personId={person?.personId ?? null}
+                />
+
+                {/* 033 T026 (FR-017): below the highlights, at the start of a life only --
+                    `Gateway` itself renders nothing when `yearData.gateway` is empty (every
+                    other year). Highlights-only, same as the web (see `Gateway.js`'s own
+                    header) -- the `mode === 'all'` branch below never reaches here. */}
+                <Gateway gateway={highlightsYear.yearData?.gateway} onSelectParent={crossIntoParent} />
+              </ScrollView>
+            ) : (
+              <View style={styles.flexFill}>
+                {allYear.status === TimelineLoadStatus.LOADING && (
+                  <View style={styles.centered} testID="show-all-loading">
+                    <ActivityIndicator color={PRIMARY} size="large" />
+                  </View>
+                )}
+
+                {allYear.status === TimelineLoadStatus.FAILED && (
+                  <YearLoadError onRetry={() => allYear.dropAndRefetchYear(year)} />
+                )}
+
+                {allYear.status === TimelineLoadStatus.READY && (
+                  <ShowAllList
+                    person={person}
+                    year={year}
+                    moments={allYear.yearData?.moments}
+                    onBack={backToHighlights}
+                    onToggleExpand={toggleMemory}
+                    expandedEntryId={openEntryId}
+                    currentUserId={authUser?.id}
+                    onOpenInJournal={openInJournal}
+                    onAfterWrite={refreshAfterWrite}
+                    isOwnTimeline={person ? Boolean(person.isSelf) : true}
+                    hiddenTrips={allYear.yearData?.hiddenTrips}
+                  />
+                )}
+              </View>
+            )}
+          </View>
+        </View>
+      )}
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  milestones: {
-    marginTop: 12,
-    gap: 8,
+  root: { flex: 1, backgroundColor: BG },
+  brand: { color: TEXT, fontSize: 24, fontWeight: '800', paddingHorizontal: 18, paddingTop: 12 },
+  travelHeading: {
+    color: MUTED,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    paddingHorizontal: 18,
+    marginTop: 14,
+    marginBottom: 4,
   },
-  milestone: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  milestoneIcon: {
-    fontSize: 15,
-    // Fixed width so titles line up whether or not a glyph renders on the platform.
-    width: 22,
-    textAlign: 'center',
-  },
-  milestoneTitle: {
-    flex: 1,
-    color: '#E8EEF7',
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  milestoneWhen: {
-    color: '#8AA0BC',
+  headerWrap: { paddingHorizontal: 18, paddingTop: 8 },
+  flexFill: { flex: 1, paddingHorizontal: 18 },
+  scroll: { flex: 1, paddingHorizontal: 18 },
+  // 033 T025: no padding of its own -- it only wraps the existing `ScrollView`/`View` below,
+  // which already carry their own `paddingHorizontal` (see `scroll`/`flexFill` above); adding it
+  // here too would double it.
+  swipeRegion: { flex: 1 },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, gap: 12 },
+  errorText: { color: MUTED, fontSize: 14, textAlign: 'center' },
+  // Fix (C2/I1): small and unobtrusive, by design -- this must never read as a loading state
+  // that implies anything below it is not really there yet (it is; see this file's own header).
+  refreshingText: { color: MUTED, fontSize: 11, fontWeight: '600', marginTop: 4, marginBottom: -2 },
+  retryBtn: { paddingVertical: 10, paddingHorizontal: 22, borderRadius: 20, backgroundColor: PRIMARY },
+  retryText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  sectionHeadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, marginBottom: 6 },
+  sectionHeading: { color: TEXT, fontSize: 16, fontWeight: '800' },
+  sectionCount: {
+    color: MUTED,
     fontSize: 12,
+    fontWeight: '700',
+    backgroundColor: '#16263f',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 1,
+    overflow: 'hidden',
   },
-  root: { flex: 1, backgroundColor: C.bg },
-
-  header: { paddingTop: 54, paddingHorizontal: 18, paddingBottom: 8 },
-  headerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerAvatar: { borderWidth: 2, borderColor: C.accent },
-  headerBrand: { color: C.text, fontSize: 20, fontWeight: '800', letterSpacing: 0.3 },
-  headerSub: { color: C.textMuted, fontSize: 13, marginTop: 3, textTransform: 'capitalize' },
-
-  laneWrap: { borderBottomWidth: 1, borderBottomColor: C.border },
-  lane: { paddingHorizontal: 14, paddingVertical: 9, alignItems: 'center', gap: 6 },
-  laneSep: { color: '#4a6390', fontSize: 15, marginHorizontal: 2 },
-  laneChip: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: C.surface2, borderColor: C.border, borderWidth: 1,
-    paddingHorizontal: 11, paddingVertical: 6, borderRadius: 999,
-  },
-  laneChipActive: { backgroundColor: C.accent, borderColor: C.accent },
-  laneChipText: { color: C.textMuted, fontSize: 12.5 },
-  laneChipTextActive: { color: '#fff', fontWeight: '700' },
-
-  loading: { position: 'absolute', top: 60, right: 20, zIndex: 5 },
-  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, gap: 8 },
-  emptyTitle: { fontSize: 16, fontWeight: '600', color: C.text, marginTop: 6, textAlign: 'center' },
-  emptyHint: { fontSize: 13, lineHeight: 19, color: C.textMuted, textAlign: 'center' },
-
-  // ZONE 1 — story
-  storyZone: { flex: 1.05, paddingHorizontal: 18 },
-  storyBody: { paddingVertical: 14 },
-  storyEyebrow: {
-    color: C.gold, fontSize: 11, fontWeight: '800', letterSpacing: 1, textTransform: 'uppercase',
-  },
-  storyText: { color: C.text, fontSize: 16, lineHeight: 23, marginTop: 6, marginBottom: 12 },
-
-  audio: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    backgroundColor: C.surface, borderColor: C.border, borderWidth: 1,
-    borderRadius: 12, padding: 10,
-  },
-  audioEmpty: { justifyContent: 'center' },
-  audioEmptyText: { color: C.textMuted, fontSize: 12 },
-  audioBtn: {
-    width: 34, height: 34, borderRadius: 17, backgroundColor: C.accent,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  audioTrack: { flex: 1, height: 4, borderRadius: 2, backgroundColor: C.surface2, justifyContent: 'center' },
-  audioFill: { width: '35%', height: 4, borderRadius: 2, backgroundColor: C.accent },
-  audioKnob: {
-    position: 'absolute', left: '35%', width: 11, height: 11, borderRadius: 6,
-    backgroundColor: '#fff', marginLeft: -5,
-  },
-  audioTime: { color: C.textMuted, fontSize: 11, minWidth: 30, textAlign: 'right' },
-
-  worldChip: {
-    flexDirection: 'row', gap: 8, alignItems: 'flex-start',
-    backgroundColor: 'rgba(59,130,246,0.08)', borderColor: 'rgba(59,130,246,0.28)',
-    borderWidth: 1, borderRadius: 12, padding: 10, marginTop: 12,
-  },
-  worldChipText: { color: C.textMuted, fontSize: 12, lineHeight: 17, flex: 1 },
-  worldChipBold: { color: C.text, fontWeight: '700' },
-
-  atAgeInline: {
-    backgroundColor: 'rgba(224,185,120,0.09)', borderColor: 'rgba(224,185,120,0.30)',
-    borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 12,
-  },
-  atAgeInlineTitle: { color: C.gold, fontSize: 12, fontWeight: '700', marginBottom: 6 },
-  atAgeInlineRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
-  atAgeInlineName: { color: C.text, fontSize: 12.5, fontWeight: '700', width: 66 },
-  atAgeInlineWhat: { color: C.textMuted, fontSize: 11.5, flex: 1 },
-  atAgeInlineYear: { color: C.gold, fontSize: 13, fontWeight: '800' },
-
-  // ZONE 2 — axis
-  axisWrap: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    paddingHorizontal: 10, paddingVertical: 14,
-    borderTopWidth: 1, borderBottomWidth: 1, borderColor: C.border,
-    backgroundColor: C.surface,
-  },
-  axisArrow: {
-    width: 34, height: 34, borderRadius: 17, backgroundColor: C.surface2,
-    borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center',
-  },
-  axisArrowOff: { opacity: 0.4 },
-  axisTrackWrap: { flex: 1, justifyContent: 'center' },
-  axisLine: {
-    position: 'absolute', left: 6, right: 6, top: 21, height: 2, backgroundColor: C.border,
-  },
-  axisNodes: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'flex-start' },
-  axisNodeCol: { alignItems: 'center', width: 52 },
-  node: {
-    width: 30, height: 30, borderRadius: 15, backgroundColor: C.surface2,
-    borderWidth: 2, borderColor: C.border, alignItems: 'center', justifyContent: 'center',
-  },
-  nodeActive: {
-    backgroundColor: C.accent, borderColor: '#bcd4ff', width: 38, height: 38, borderRadius: 19,
-  },
-  nodeBirth: { borderColor: C.gold },
-  nodeEmoji: { fontSize: 13 },
-  nodeCount: { color: C.textMuted, fontSize: 12, fontWeight: '700' },
-  nodeCountActive: { color: '#fff', fontSize: 14 },
-  nodeYear: { color: C.textMuted, fontSize: 11, marginTop: 6 },
-  nodeYearActive: { color: C.text, fontWeight: '800' },
-
-  // ZONE 3 — media
-  mediaZone: { flex: 1.15, paddingHorizontal: 16, paddingTop: 12 },
-  mediaHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  mediaTitle: { color: C.text, fontSize: 15, fontWeight: '800' },
-  mediaCount: {
-    color: C.textMuted, fontSize: 11, fontWeight: '700', backgroundColor: C.surface2,
-    borderRadius: 999, paddingHorizontal: 9, paddingVertical: 1, overflow: 'hidden',
-  },
-  mediaGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingBottom: 16 },
-  media: { width: '31.5%', marginBottom: 12 },
-  mediaPhotoWrap: { position: 'relative' },
-  mediaPhoto: { width: '100%', height: 84, borderRadius: 10 },
-  mediaPhotoEmpty: { backgroundColor: '#274063' },
-  mediaBadge: {
-    position: 'absolute', top: 5, left: 5, backgroundColor: 'rgba(59,130,246,0.92)',
-    width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center',
-  },
-  mediaBadgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
-  mediaCaption: { color: C.text, fontSize: 11.5, fontWeight: '700', marginTop: 5 },
-  mediaDate: { color: C.textMuted, fontSize: 10, marginTop: 1 },
-
-  gatewayCard: {
-    alignItems: 'center', justifyContent: 'center', gap: 4, height: 128,
-    borderWidth: 1.5, borderColor: C.accent, borderStyle: 'dashed', borderRadius: 12,
-    backgroundColor: 'rgba(59,130,246,0.07)',
-  },
-  gatewayName: { color: C.text, fontSize: 11.5, fontWeight: '700', textAlign: 'center' },
-  gatewayYear: { color: C.textMuted, fontSize: 10 },
-
-  empty: { alignItems: 'center', paddingVertical: 28, gap: 8 },
-  emptyText: { color: C.textMuted, fontSize: 13 },
-
-  avatarFallback: { backgroundColor: '#3a527a', alignItems: 'center', justifyContent: 'center' },
-  avatarFallbackText: { color: '#fff', fontWeight: '700' },
 });

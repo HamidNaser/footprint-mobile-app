@@ -64,6 +64,22 @@ export function pickEducation(education) {
   return education[0].institution ?? null;
 }
 
+/**
+ * A location as a string or null. A withheld location is absent, an object becomes
+ * "City, Country", and a blank string is no location (032 FR-027).
+ */
+export function locationText(value) {
+  if (!value) return null;
+  if (typeof value === 'string') return value.trim() || null;
+  if (typeof value === 'object') {
+    const parts = [value.city, value.country]
+      .filter((p) => typeof p === 'string' && p.trim())
+      .map((p) => p.trim());
+    return parts.length ? parts.join(', ') : null;
+  }
+  return null;
+}
+
 /** Merge a friend link and its hydrated public profile into the card shape. */
 export function adaptFriend(link, profile) {
   const friend = link.friend || {};
@@ -73,7 +89,7 @@ export function adaptFriend(link, profile) {
     id: friend.id || link.id,
     name: link.nickname || fullName || friend.visibleId || 'Unknown',
     avatar: friend.avatarUrl || profile?.avatarUrl || null,
-    location: friend.location || profile?.location || null,
+    location: locationText(friend.location) || locationText(profile?.location),
     birthday: formatBirthday(profile?.birthDate),
     education: pickEducation(profile?.education),
     work: pickWork(profile?.employment),
