@@ -159,31 +159,58 @@
  * the same screen, in both the highlights list and Show all.
  * </p>
  * <p>
- * `refreshAfterWrite` below is the real function: it calls <em>both</em> `highlightsYear`'s and
+ * `refreshAfterWrite` below was originally this: it called <em>both</em> `highlightsYear`'s and
  * `allYear`'s own `dropAndRefetchYear(year)` -- not just one -- because each is its own
  * `useTimelineYear` call with its own private cache (see that file's own header), so a write's
- * effect on "whichever view is actually on screen" only shows up if the hook instance backing
- * that view is the one told to drop and refetch. Passing the real `year` (this screen's own
- * state), never relying on either hook's default argument, matters specifically for `allYear`:
+ * effect on "whichever view is actually on screen" only showed up if the hook instance backing
+ * that view was the one told to drop and refetch. Passing the real `year` (this screen's own
+ * state), never relying on either hook's default argument, mattered specifically for `allYear`:
  * its own `year` argument is `null` whenever `mode !== 'all'` (see below), so its default
- * `targetYear = year` would resolve to `null`, not the year actually open, and silently drop
- * nothing.
+ * `targetYear = year` would have resolved to `null`, not the year actually open, and silently
+ * dropped nothing. 036 T005 (below) replaces those two direct calls with one; the rest of this
+ * paragraph is kept for the history, since the replacement exists for exactly the same reason.
+ * </p>
+ *
+ * <h3>036 T005 (research R7): `refreshAfterWrite` announces the write instead of calling
+ * `dropAndRefetchYear` itself</h3>
+ * <p>
+ * The two direct calls above only ever reached the two `useTimelineYear` instances this screen
+ * itself owns. They said nothing to Same Year (Task 6), which keeps its own, entirely separate
+ * cache of the same person's years -- so a star set here could sit stale on that side until its
+ * own next refetch, with nothing to tell it a write had happened at all.
+ * `announceTimelineChange()` (`timelineChanges.js`) is the fix, and `refreshAfterWrite` now calls
+ * only that: a one-line, no-payload "something changed" that every `useTimelineYear` instance
+ * currently mounted anywhere -- this screen's own two included -- subscribes to and reacts to by
+ * refreshing whatever it already has cached (see that hook's own file header, the R7/R8 judgment
+ * call). <b>Judgment call: this is a replacement, not an addition, to the two direct calls.</b>
+ * Keeping both was tried first and measurably double-fetched: the direct call and the
+ * announcement's own reaction to it are two separate paths to the same cache slot, and unlike
+ * `dropAndRefetchYear`'s own internal epoch guard (which only ever protects one call site against
+ * itself), nothing here serialises the two paths against each other, so both actually issued
+ * their own network call rather than the second being silently absorbed. The announcement alone
+ * is sufficient: a write's `onAfterWrite` only ever fires from a row that is currently rendered,
+ * which means the year it is about is already the active key of whichever hook instance backs
+ * that row, so that hook's own announce-reaction refetches it immediately, exactly as the direct
+ * call used to -- nothing that mattered is lost, and the announcement's own "every cached year,
+ * not just this one" sweep is a strict superset of what the direct calls gave only this screen.
  * </p>
  *
  * <h3>Fix (final whole-branch review, C2/I1): the write-triggered refresh no longer unmounts the
  * year body</h3>
  * <p>
- * `refreshAfterWrite` above calls `dropAndRefetchYear` on a write's own `useTimelineYear`
- * instance, and until this fix that function deleted the cache slot synchronously -- so the very
- * next render read `highlightsYear.status === TimelineLoadStatus.LOADING`, which is exactly the
- * condition this file gates the whole year body (`YearCaption`/`YearMedia`/`HighlightList`/
- * `ShowAllList`) on being mounted at all. Tearing that subtree down and remounting it fresh once
- * the refetch landed destroyed anything that lived only inside it: `HighlightList.js`'s own
- * `dismissedByKey` Map (so "Not for me . Undo", FR-014, never actually appeared after a dismiss
- * on a relative's Timeline -- the dismissed trip's row simply vanished, with a full-screen
- * spinner in between and no way back), the highlights `ScrollView`'s scroll position, Show all's
- * `FlatList` position, any open `MemoryPanel`, and the caption editor (closed by the unmount,
- * never by its own state).
+ * `refreshAfterWrite` above drives `dropAndRefetchYear`'s own cache-preserving behaviour on a
+ * write's `useTimelineYear` instance (directly, originally; through its own `timelineChanges`
+ * subscription, since 036 T005 above -- both paths share the same
+ * `markKeyStaleAndNeedsFetch`, see that hook's own file header), and until this fix that path
+ * deleted the cache slot synchronously -- so the very next render read
+ * `highlightsYear.status === TimelineLoadStatus.LOADING`, which is exactly the condition this
+ * file gates the whole year body (`YearCaption`/`YearMedia`/`HighlightList`/`ShowAllList`) on
+ * being mounted at all. Tearing that subtree down and remounting it fresh once the refetch landed
+ * destroyed anything that lived only inside it: `HighlightList.js`'s own `dismissedByKey` Map (so
+ * "Not for me . Undo", FR-014, never actually appeared after a dismiss on a relative's Timeline
+ * -- the dismissed trip's row simply vanished, with a full-screen spinner in between and no way
+ * back), the highlights `ScrollView`'s scroll position, Show all's `FlatList` position, any open
+ * `MemoryPanel`, and the caption editor (closed by the unmount, never by its own state).
  * </p>
  * <p>
  * The actual fix lives in `useTimelineData.js`'s own `useTimelineYear`: `dropAndRefetchYear` now
@@ -347,6 +374,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
 import { useTimelineOverview, useTimelineYear, useLifelineChain, TimelineLoadStatus } from '../components/timeline/useTimelineData';
+import { announceTimelineChange } from '../components/timeline/timelineChanges';
 import PeopleRail from '../components/timeline/PeopleRail';
 import Gateway from '../components/timeline/Gateway';
 import YearList from '../components/timeline/YearList';
@@ -728,13 +756,15 @@ export default function TimelineScreen({ navigation } = {}) {
   }, [navigation]);
 
   // Fix (review finding on T017): the real `onAfterWrite` a star/Hide/trip-Hide write calls once
-  // it succeeds -- see this file's own header, "Fix (review finding on T017)", for why both
-  // hooks' own `dropAndRefetchYear` are called, each with the real `year` rather than either
-  // hook's own default argument.
+  // it succeeds -- originally two direct `dropAndRefetchYear` calls, one per hook instance (see
+  // this file's own header, "Fix (review finding on T017)", for why each needed the real `year`
+  // rather than either hook's own default argument). 036 T005 (research R7, this file's own
+  // header) replaces those two calls with one announcement: keeping both was tried first and
+  // measurably double-fetched, and the announcement alone already reaches both of this screen's
+  // own caches (each subscribes to it) with nothing lost.
   const refreshAfterWrite = useCallback(() => {
-    highlightsYear.dropAndRefetchYear(year);
-    allYear.dropAndRefetchYear(year);
-  }, [highlightsYear, allYear, year]);
+    announceTimelineChange();
+  }, []);
 
   // FR-019's "that memory's photos" -- looked up in whichever list is actually on screen
   // (highlights' own moments, or Show all's), never a second read invented for the panel.

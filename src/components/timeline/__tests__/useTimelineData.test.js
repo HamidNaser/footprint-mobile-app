@@ -27,26 +27,41 @@ import renderer, { act } from 'react-test-renderer';
 
 import { getLifeline, getLifelineChain, getLifelineYear } from '../../../api/LifelineApi';
 import { useTimelineOverview, useLifelineChain, useTimelineYear, TimelineLoadStatus } from '../useTimelineData';
+import { announceTimelineChange } from '../timelineChanges';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
+
+// 036 T005: every root this file's `mount()` creates, so `afterEach` below can unmount whichever
+// of them a test did not already unmount itself. Needed now that `useTimelineYear` subscribes to
+// `timelineChanges` on mount (R7/R8 below): a Probe left mounted across tests would stay
+// subscribed to that module-level channel and react to a *later* test's own
+// `announceTimelineChange()`, inflating that later test's own `getLifelineYear` call count with
+// fetches that have nothing to do with it.
+const mountedRoots = [];
 
 /** Mounts a hook behind a Probe component, react-test-renderer style, matching this repo's own
  * `usePeopleCalendar.token.test.js` / `useFavourites.test.js`. */
 function mount(useHook, initialProps) {
   const ref = { current: null };
   let props = initialProps;
+  let unmounted = false;
   function Probe({ p }) {
     ref.current = useHook(p);
     return null;
   }
   let root;
   act(() => { root = renderer.create(<Probe p={props} />); });
+  mountedRoots.push({ unmount: () => { if (!unmounted) { unmounted = true; act(() => root.unmount()); } } });
   return {
     ref,
     rerender: (nextProps) => { props = nextProps; act(() => root.update(<Probe p={props} />)); },
-    unmount: () => act(() => root.unmount()),
+    unmount: () => { unmounted = true; act(() => root.unmount()); },
   };
 }
+
+afterEach(() => {
+  while (mountedRoots.length > 0) mountedRoots.pop().unmount();
+});
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
@@ -469,5 +484,117 @@ describe('useTimelineYear', () => {
 
     await act(async () => { refetch1.resolve({ which: 'stale-from-refetch-1' }); await refetch1.promise; });
     expect(ref.current.yearData).toEqual({ which: 'fresh-from-refetch-2' });
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+// 036 T005 (research R7/R8): refetch on announce. A write made against one Timeline cache
+// (Generations today; Same Year, Task 6) must not leave another cache -- even another year this
+// same hook instance already has cached -- showing a stale answer. `timelineChanges.js`'s
+// `announceTimelineChange()` is the generic "something changed" signal; these tests pin what a
+// real `useTimelineYear` cache does on hearing it: the currently-rendered key refetches right
+// away, keeping its last-ready answer on screen meanwhile (never a loading flash -- the same
+// contract `dropAndRefetchYear`'s own write path already keeps, see that describe block above);
+// a cached key that is NOT the one currently rendered is marked as needing a fresh read and
+// refetches the next time it becomes current again, rather than serving its now-stale answer.
+// -------------------------------------------------------------------------------------------
+describe('useTimelineYear: refetch on announce (timelineChanges, research R7/R8)', () => {
+  const opts2 = (view, path = []) => ({ view, path });
+
+  it('an announced change refetches the year on screen, keeping the stale answer visible meanwhile (no flash to loading)', async () => {
+    getLifelineYear.mockResolvedValue({ which: 'first' });
+    const { ref } = mount(
+      ({ personId, year, options }) => useTimelineYear(personId, year, options),
+      { personId: 'me', year: 1995, options: opts2('highlights') },
+    );
+    await flush();
+    expect(getLifelineYear).toHaveBeenCalledTimes(1);
+    expect(ref.current.yearData).toEqual({ which: 'first' });
+
+    const refetch = deferred();
+    getLifelineYear.mockReturnValue(refetch.promise);
+    act(() => { announceTimelineChange(); });
+
+    // Mid-flight: the stale (last-ready) answer is still served, flagged refreshing -- never
+    // dropped to 'loading', exactly as a write's own dropAndRefetchYear already behaves.
+    expect(ref.current.status).toBe(TimelineLoadStatus.READY);
+    expect(ref.current.yearData).toEqual({ which: 'first' });
+    expect(ref.current.isRefreshing).toBe(true);
+
+    await act(async () => { refetch.resolve({ which: 'refetched' }); await refetch.promise; });
+    expect(getLifelineYear).toHaveBeenCalledTimes(2);
+    expect(ref.current.status).toBe(TimelineLoadStatus.READY);
+    expect(ref.current.yearData).toEqual({ which: 'refetched' });
+    expect(ref.current.isRefreshing).toBe(false);
+  });
+
+  it('an announced change also marks a year this hook has cached but is not currently showing, so returning to it reads again rather than serving the stale answer', async () => {
+    getLifelineYear.mockResolvedValueOnce({ which: '1995-a' });
+    const { ref, rerender } = mount(
+      ({ personId, year, options }) => useTimelineYear(personId, year, options),
+      { personId: 'me', year: 1995, options: opts2('highlights') },
+    );
+    await flush();
+
+    getLifelineYear.mockResolvedValueOnce({ which: '1996-a' });
+    rerender({ personId: 'me', year: 1996, options: opts2('highlights') });
+    await flush();
+    expect(getLifelineYear).toHaveBeenCalledTimes(2); // 1995, then 1996 -- both now cached
+
+    // The year actually on screen (1996) refetches immediately on the announcement.
+    getLifelineYear.mockResolvedValueOnce({ which: '1996-b' });
+    act(() => { announceTimelineChange(); });
+    await flush();
+    expect(getLifelineYear).toHaveBeenCalledTimes(3);
+    expect(ref.current.yearData).toEqual({ which: '1996-b' });
+
+    // Switching back to 1995 -- cached, but not the key any fetch effect was running for when
+    // the announcement landed -- must not show its now-stale '1995-a' answer. It is served
+    // while refreshing (no flash), then replaced once the re-read lands.
+    getLifelineYear.mockResolvedValueOnce({ which: '1995-b' });
+    rerender({ personId: 'me', year: 1995, options: opts2('highlights') });
+    expect(ref.current.status).toBe(TimelineLoadStatus.READY);
+    expect(ref.current.yearData).toEqual({ which: '1995-a' });
+    expect(ref.current.isRefreshing).toBe(true);
+
+    await flush();
+    expect(getLifelineYear).toHaveBeenCalledTimes(4);
+    expect(ref.current.yearData).toEqual({ which: '1995-b' });
+    expect(ref.current.isRefreshing).toBe(false);
+  });
+
+  it('a hook that has unmounted is no longer called on a later announcement', async () => {
+    getLifelineYear.mockResolvedValue({ which: 'first' });
+    const { unmount } = mount(
+      ({ personId, year, options }) => useTimelineYear(personId, year, options),
+      { personId: 'me', year: 1995, options: opts2('highlights') },
+    );
+    await flush();
+    expect(getLifelineYear).toHaveBeenCalledTimes(1);
+
+    unmount();
+    getLifelineYear.mockClear();
+
+    act(() => { announceTimelineChange(); });
+    await flush();
+
+    expect(getLifelineYear).not.toHaveBeenCalled();
+  });
+
+  it('an announcement with nothing yet cached for this hook does nothing (no spurious fetch)', async () => {
+    const d = deferred();
+    getLifelineYear.mockReturnValue(d.promise);
+    const { ref } = mount(
+      ({ personId, year, options }) => useTimelineYear(personId, year, options),
+      { personId: 'me', year: 1995, options: opts2('highlights') },
+    );
+    expect(ref.current.status).toBe(TimelineLoadStatus.LOADING);
+
+    act(() => { announceTimelineChange(); });
+    // Still exactly the one in-flight initial fetch -- nothing settled yet to refetch.
+    expect(getLifelineYear).toHaveBeenCalledTimes(1);
+
+    await act(async () => { d.resolve({ which: 'first' }); await d.promise; });
+    expect(ref.current.yearData).toEqual({ which: 'first' });
   });
 });
