@@ -378,6 +378,110 @@ describe('036 T025 (FR-019, User Story 6 Scenario 1): a memory opens in place an
 });
 
 // ---------------------------------------------------------------------------------------------
+// Fix round 1 (review Important 1): the shrunk photo never outlives the panel under it.
+//
+// The page holds one `openEntryId` for all three people and clears it only on a year change, so
+// the id can outlive the row that opened it. Both routes below are reachable on the page as it
+// stands, and in each the panel is simply not drawn (no row matches the id) -- so what is measured
+// here is the large photo, which is the only thing that could have been left wrong.
+// ---------------------------------------------------------------------------------------------
+
+describe('036 T025 fix round 1 (FR-019): the large photo follows the panel, not the held id', () => {
+  /** Karim with a second memory of the year, so his "and N more" is actually offered. */
+  const KARIM_SECOND = {
+    entryId: 'm-p2-b',
+    title: 'Karim in September',
+    date: '2019-09-02',
+    datePrecision: 'day',
+    media: [photoItem('m-p2-b-a')],
+    authorId: 'p2',
+  };
+
+  const karimHasMore = () => {
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      if (year !== SHARED_YEAR) return Promise.resolve(yearPayload(null, options, key));
+      if (key !== 'p2') return Promise.resolve(yearPayload(MEMORY_OF[key], options, key));
+      if (options.view === 'all') {
+        return Promise.resolve({ moments: [MEMORY_OF.p2, KARIM_SECOND], hiddenTrips: [] });
+      }
+      return Promise.resolve({
+        highlights: [{
+          kind: 'moment',
+          moment: MEMORY_OF.p2,
+          reason: { kind: 'starred', dismissKey: 'p2-s' },
+        }],
+        moreCount: 1,
+        caption: null,
+        gateway: [],
+      });
+    });
+  };
+
+  it("restores it when another person's full list replaces the rows the memory was in", async () => {
+    // ⚠ Reachable today, and the route the review found. Maria opens her own memory, then taps
+    // *Karim's* "and N more": the page draws Karim's own list, in which her memory is not a row at
+    // all, so no panel is open anywhere -- and before this fix the large photo stayed at half
+    // height above nothing, with no way back but opening and closing a second memory.
+    karimHasMore();
+    const tree = await mountYearPage();
+    const full = largeHeight(tree);
+
+    await pressNode(controlIn(rowFor(tree, 'Maria in March'), 'moment-row-expand'));
+    expect(panels(tree)).toHaveLength(1);
+    expect(largeHeight(tree)).toBe(Math.round(full / 2));
+
+    await press(tree, 'same-year-list-more-1');
+
+    // Karim's own list is what is on screen now, and nothing is open on it.
+    expect(node(tree, 'same-year-list-show-all')).toBeTruthy();
+    expect(panels(tree)).toHaveLength(0);
+    expect(largeHeight(tree)).toBe(full);
+  });
+
+  it('opens the memory again, still open, when the reader goes back to the highlights', async () => {
+    // The other half of the same decision: this side keeps one open memory for the page on
+    // purpose (`SameYearList.js`), so the id is *not* cleared on the way out -- coming back finds
+    // the memory where it was left rather than closed behind the reader.
+    karimHasMore();
+    const tree = await mountYearPage();
+    const full = largeHeight(tree);
+
+    await pressNode(controlIn(rowFor(tree, 'Maria in March'), 'moment-row-expand'));
+    await press(tree, 'same-year-list-more-1');
+    expect(largeHeight(tree)).toBe(full);
+
+    await press(tree, 'show-all-back');
+
+    expect(panels(tree)).toHaveLength(1);
+    expect(largeHeight(tree)).toBe(Math.round(full / 2));
+  });
+
+  it("restores it when a write's own re-read brings the open memory's row back missing", async () => {
+    // The second route, which no transition could have cleared on: starring re-reads all three
+    // people's year (`onAfterWrite`), and a read can come back without the row that is open --
+    // the memory hidden, or no longer shared with the reader.
+    const tree = await mountYearPage();
+    const full = largeHeight(tree);
+
+    await pressNode(controlIn(rowFor(tree, 'Maria in March'), 'moment-row-expand'));
+    expect(largeHeight(tree)).toBe(Math.round(full / 2));
+
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = year === SHARED_YEAR && key !== 'p1' ? MEMORY_OF[key] : null;
+      return Promise.resolve(yearPayload(memory, options, key));
+    });
+    await pressNode(controlIn(rowFor(tree, 'Maria in March'), 'moment-row-star'));
+
+    expect(setTimelineMark).toHaveBeenCalledWith('m-p1', 'starred');
+    expect(rowFor(tree, 'Maria in March')).toBeUndefined();
+    expect(panels(tree)).toHaveLength(0);
+    expect(largeHeight(tree)).toBe(full);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // FR-020, User Story 6 Scenario 2: whose controls are on whose row.
 // ---------------------------------------------------------------------------------------------
 

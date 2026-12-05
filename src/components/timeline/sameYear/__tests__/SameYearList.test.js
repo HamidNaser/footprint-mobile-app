@@ -54,7 +54,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { FlatList, StyleSheet, Text } from 'react-native';
 
-import SameYearList, { sameYearFullListOpen } from '../SameYearList';
+import SameYearList, { sameYearFullListOpen, sameYearOpenMemoryShown } from '../SameYearList';
 import { dismissCandidate, hideTrip, setTimelineMark } from '../../../../api/LifelineApi';
 import { JournalApi } from '../../../../api/JournalApi';
 import Avatar from '../../../Avatar';
@@ -1206,6 +1206,102 @@ describe('036 T025 (FR-019): a memory opens in place under its row, one at a tim
   });
 });
 
+// ---------------------------------------------------------------------------------------------
+// Fix round 1 (review Important 1): the page's half-height photo follows the panel that is on
+// screen, not the id that is held.
+//
+// `sameYearOpenMemoryShown` is what the page asks instead of `openEntryId !== null`. Every case
+// here is checked **against the component itself** -- the number of panels it actually draws for
+// the same props -- because agreeing with the component is the whole of what the function is for:
+// the page shrinks the photo above a panel, so an answer the rows disagree with is the bug.
+// ---------------------------------------------------------------------------------------------
+
+describe('`sameYearOpenMemoryShown`, so the shrunk photo follows the open panel (fix round 1)', () => {
+  const panelsDrawnFor = async (props) => panels(await renderAsync(props)).length;
+
+  /** The function and the component, for one set of props -- asserted as a pair every time. */
+  const bothFor = async (props) => ({
+    says: sameYearOpenMemoryShown(props),
+    panels: await panelsDrawnFor(props),
+  });
+
+  beforeEach(() => {
+    JournalApi.getEntry.mockResolvedValue(rawEntry(VIEWER_ID));
+  });
+
+  it('is `false` when no memory is open at all', async () => {
+    expect(await bothFor(baseProps({ onToggleMemory: jest.fn() })))
+      .toEqual({ says: false, panels: 0 });
+  });
+
+  it('is `true` for a memory with a highlight row of its own on the page', async () => {
+    expect(await bothFor(baseProps({ openEntryId: 'n1', onToggleMemory: jest.fn() })))
+      .toEqual({ says: true, panels: 1 });
+  });
+
+  it('is `false` for a memory the page lists only as a count line -- no row, no panel', async () => {
+    // `n2` is one of Nadia's October memories, which has no highlight of its own: the page offers
+    // it as a count line, and a count line has no expand control and no panel.
+    const props = baseProps({ openEntryId: 'n2', onToggleMemory: jest.fn() });
+    expect(itemWithMoment(props, 'n2')).toBeUndefined();
+
+    expect(await bothFor(props)).toEqual({ says: false, panels: 0 });
+  });
+
+  it("is `false` once the page switches to another person's full list -- the stuck photo", async () => {
+    // ⚠ The route the review found, and the reason this function exists. The reader opens their
+    // own memory (`n1`, Nadia's own highlight) and then taps *Sami's* "and N more": the page
+    // replaces the month-grouped rows with Sami's own list, where `n1` is not a row at all. The
+    // id is still held -- deliberately, so coming back finds the memory still open -- so a page
+    // reading `openEntryId !== null` would keep the large photo at half height above nothing.
+    const open = baseProps({ openEntryId: 'n1', onToggleMemory: jest.fn() });
+    expect(await bothFor(open)).toEqual({ says: true, panels: 1 });
+
+    const switched = { ...open, showAllFor: { column: 1, month: null } };
+    expect(sameYearFullListOpen(switched)).toBe(true);
+    expect(switched.byColumn[1].moments.some((m) => m.entryId === 'n1')).toBe(false);
+
+    expect(await bothFor(switched)).toEqual({ says: false, panels: 0 });
+  });
+
+  it("is `true` in the open full list for a memory that *is* one of its rows", async () => {
+    // The counterpart, so the case above is not merely "a full list is open". `n2` has no
+    // highlight row, but it is one of Nadia's memories, so her own full list does draw it.
+    const props = baseProps({
+      openEntryId: 'n2', showAllFor: { column: 0, month: null }, onToggleMemory: jest.fn(),
+    });
+    expect(await bothFor(props)).toEqual({ says: true, panels: 1 });
+  });
+
+  it('is `false` once a re-read brings the open memory\'s row back missing', async () => {
+    // The second route one derived flag covers, and the one no transition could clear on:
+    // `onAfterWrite` re-reads all three people's year, and hiding the memory that is open (or
+    // losing access to it) is a read that comes back without its row.
+    const before = baseProps({ openEntryId: 'n1', onToggleMemory: jest.fn() });
+    expect(await bothFor(before)).toEqual({ says: true, panels: 1 });
+
+    const after = {
+      ...before,
+      byColumn: {
+        ...before.byColumn,
+        0: { highlights: [], moreCount: 0, moments: [] },
+      },
+    };
+    expect(await bothFor(after)).toEqual({ says: false, panels: 0 });
+  });
+
+  it('ignores a `showAllFor` naming somebody no longer shown, as the component does', async () => {
+    // FR-007 again: `personFullList` answers `null`, so the month-grouped rows are what is drawn
+    // and the open memory among them is still open.
+    const props = baseProps({
+      openEntryId: 'n1', showAllFor: { column: 7, month: null }, onToggleMemory: jest.fn(),
+    });
+    expect(sameYearFullListOpen(props)).toBe(false);
+
+    expect(await bothFor(props)).toEqual({ says: true, panels: 1 });
+  });
+});
+
 describe('036 T025 (FR-019): a gone memory and one that failed to load are told apart', () => {
   it('says a gone memory is unavailable, with nothing to retry', async () => {
     // A 404 is "gone, or no longer shared with this reader" -- there is nothing a second attempt
@@ -1344,6 +1440,74 @@ describe('036 T025 (FR-020): "Not for me" changes nobody else\'s rows', () => {
           || n.props?.testID === 'moment-row-dismissed',
       )).toHaveLength(0);
     }
+  });
+
+  // -------------------------------------------------------------------------------------------
+  // Fix round 1 (review Important 2): the same pick, on two different people's rows.
+  //
+  // ⚠ The test above passes today for a reason that has nothing to do with the rule: **no two
+  // rows of `threePeople()` share a dismiss key**, so "every other row is unchanged" is true of
+  // rows that could not have changed anyway. T026's whole job is to carry one dismissal to every
+  // row on the page showing the *same* pick (FR-020) -- and the bug that job can introduce is
+  // doing it too broadly, across people it must not touch. That bug would leave the test above
+  // green. This is the fixture it needs: one `dismissKey`, two people, and the assertion that
+  // dismissing one leaves the *other person's* row exactly as it was.
+  // -------------------------------------------------------------------------------------------
+
+  /** One pick two of the people on screen were both offered -- `MomentRow`'s own dismissable
+   * shape (a gathering with a key) on a relative's row, twice, with the very same key. */
+  const SHARED_PICK = { kind: 'gathering', dismissKey: 'shared-eid-lunch' };
+
+  const samePickOnTwoPeople = () => {
+    const props = baseProps({ currentUserId: VIEWER_ID, onToggleMemory: jest.fn() });
+    props.byColumn = {
+      ...props.byColumn,
+      1: {
+        ...props.byColumn[1],
+        highlights: [{ kind: 'moment', moment: S1, reason: SHARED_PICK }],
+      },
+      2: {
+        ...props.byColumn[2],
+        highlights: [{ kind: 'moment', moment: Y3, reason: SHARED_PICK }],
+      },
+    };
+    return props;
+  };
+
+  it("leaves the other person's row alone when the two show the same pick (T026's boundary)", async () => {
+    dismissCandidate.mockResolvedValue({});
+    const props = samePickOnTwoPeople();
+    const samis = itemWithMoment(props, 's1');
+    const yusufs = itemWithMoment(props, 'y3');
+
+    // The guard that stops this passing vacuously, which is the whole point of the fixture: two
+    // different people's rows, one dismiss key between them.
+    expect(samis.column).not.toBe(yusufs.column);
+    expect(samis.highlight.reason.dismissKey)
+      .toBe(yusufs.highlight.reason.dismissKey);
+
+    const tree = render(props);
+    await pressAsync(pressableIn(wrapperFor(tree, samis), 'moment-row-not-for-me'));
+
+    // One write, against the person whose row was tapped -- never the other's.
+    expect(dismissCandidate).toHaveBeenCalledTimes(1);
+    expect(dismissCandidate).toHaveBeenCalledWith(SHARED_PICK.dismissKey, SAMI.personId);
+
+    // Sami's row took it: the placeholder, with its own Undo.
+    const tapped = wrapperFor(tree, samis);
+    expect(tapped.findAll(
+      (n) => n.props?.testID === 'moment-row-dismissed', { deep: false },
+    )).toHaveLength(1);
+    expect(pressableIn(tapped, 'moment-row-undo')).toBeTruthy();
+
+    // Yusuf's row shows the *same* pick and did not move: no placeholder, no Undo of its own, and
+    // its own "Not for me" still there to be tapped on its own behalf. (Carrying the dismissal to
+    // it is T026's page-wide `dismissed` -- and when T026 lands, this is the assertion that says
+    // it went no further than the page it was asked for.)
+    const other = wrapperFor(tree, yusufs);
+    expect(other.findAll((n) => n.props?.testID === 'moment-row-dismissed')).toHaveLength(0);
+    expect(pressableIn(other, 'moment-row-undo')).toBeUndefined();
+    expect(pressableIn(other, 'moment-row-not-for-me')).toBeTruthy();
   });
 });
 

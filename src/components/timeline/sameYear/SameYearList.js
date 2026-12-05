@@ -136,6 +136,14 @@
  *   it is -- never merely because that read happened to carry none (fail-closed; FR-016's "no
  *   reason labels and no 'Not for me'" has the same shape one paragraph up).</li>
  * </ul>
+ * <p>
+ * <b>Fix round 1 (review Important 1) added one export to that</b>:
+ * {@link sameYearOpenMemoryShown}, which answers whether the page's one `openEntryId` still names a
+ * memory this list draws a row for. It exists because the page's half-height large photo must
+ * follow the panel that is actually on screen rather than the id that is held -- see that
+ * function's own doc for the two routes that part them, and why the id itself is deliberately left
+ * alone.
+ * </p>
  *
  * <h3>What is deliberately not here</h3>
  * <ul>
@@ -338,6 +346,67 @@ export function sameYearFullListOpen(props) {
   return personFullList({
     shown: shownEntries(shown), byColumn, year, showAllFor,
   }) !== null;
+}
+
+/**
+ * <b>Fix round 1 (review Important 1)</b> -- whether the one open memory (FR-019) is still a
+ * memory this list actually draws a row for.
+ *
+ * <p>
+ * <b>What it is for.</b> `openEntryId` is one id for the whole page and is not cleared when the
+ * page changes what it shows, so it can name a memory that has no row on screen any more. The only
+ * thing that then reads wrong is the page's own <b>half-height large photo</b> (FR-019's shrink,
+ * `SameYearPhotos`' `memoryOpen`): the panel is simply not drawn, because no row matches the id,
+ * but a flag read as `openEntryId !== null` would leave the photo shrunk under nothing, with no
+ * way back but opening and closing another memory. So the page asks this instead of asking whether
+ * an id is held. <b>Two routes reach it today</b>, and one change covers both:
+ * </p>
+ * <ul>
+ *   <li><b>Another person's full list.</b> With a memory open, tapping a different person's "and N
+ *   more" (or one of their count lines) replaces the month-grouped view with that person's
+ *   `ShowAllList`, whose rows are their memories alone -- so the open id matches nothing there.</li>
+ *   <li><b>A write's own re-read.</b> `onAfterWrite` re-reads all three people's year, and a row
+ *   can come back missing: hiding the memory that is open is the plain case, and so is a memory
+ *   that is no longer shared with the reader.</li>
+ * </ul>
+ * <p>
+ * <b>Why this rather than clearing `openEntryId`.</b> Generations clears its own on both moves
+ * (`TimelineScreen.js`'s `showAll` and `backToHighlights`), and clearing here would answer the
+ * first route alone -- a refetch is nobody's transition to clear on. Deriving the flag from what is
+ * drawn answers both, and it keeps this side's own rule, which is deliberate and stated at the
+ * `expandedEntryId` passed to `ShowAllList` below: there is one open memory for the page, so coming
+ * <i>back</i> to the highlights finds it still open rather than closed behind the reader's back.
+ * </p>
+ *
+ * @param {object} [props] the same props given to {@link SameYearList} -- `shown`/`byColumn`/
+ *   `year`/`showAllFor` and `openEntryId`; extra props are ignored, so the page can pass its whole
+ *   object, which is what stops the page's answer and this component's own rows disagreeing.
+ * @returns {boolean} `false` whenever no memory is open at all, which is the common case and costs
+ *   nothing.
+ */
+export function sameYearOpenMemoryShown(props) {
+  const { shown, byColumn, year, showAllFor, openEntryId } = props || {};
+  if (!openEntryId) return false;
+  const entries = shownEntries(shown);
+
+  // Exactly the branch that is actually drawn, and never the other: a month-grouped row is not on
+  // screen while a full list is open, and the full list's rows are not on screen while it is not.
+  const fullList = personFullList({ shown: entries, byColumn, year, showAllFor });
+  if (fullList) {
+    // `ShowAllList` draws a panel for the rows of `moments` alone -- the "Hidden trips" footer
+    // beneath them is trip rows, which carry no expand control and no panel (see T025, above).
+    return fullList.moments.some((moment) => moment?.entryId === openEntryId);
+  }
+
+  // The month-grouped view: a panel is `MomentRow`'s, so only a memory *highlight* can be the open
+  // one. A count line names memories that have no row of their own until their list is opened.
+  return listGroups({ shown: entries, byColumn, year }).some((group) => (
+    Array.isArray(group.items) ? group.items : []
+  ).some(
+    (item) => item?.type === 'highlight'
+      && item.highlight?.kind === 'moment'
+      && item.highlight.moment?.entryId === openEntryId,
+  ));
 }
 
 /**

@@ -141,7 +141,7 @@ import {
 } from '../timelineWording';
 import SameYearCalendar from './SameYearCalendar';
 import SameYearHeader from './SameYearHeader';
-import SameYearList, { sameYearFullListOpen } from './SameYearList';
+import SameYearList, { sameYearFullListOpen, sameYearOpenMemoryShown } from './SameYearList';
 import SameYearPhotos from './SameYearPhotos';
 import SameYearYears from './SameYearYears';
 import { listedYears } from './sameYearModel';
@@ -417,6 +417,33 @@ const SameYear = forwardRef(function SameYear({
   const fullListOpen = sameYearFullListOpen(listProps);
 
   /**
+   * FR-019's shrink: whether a memory is open <i>on screen</i>, which is what the large photo's
+   * half height must follow.
+   *
+   * <p>
+   * <b>Fix round 1 (review Important 1).</b> This was `place.openEntryId !== null`, and that is a
+   * different question: the page holds one open memory id for all three people and clears it only
+   * on a year change, so the id can outlive the row it opened. Two routes do that today -- tapping
+   * <i>another</i> person's "and N more" (or one of their count lines) replaces the month-grouped
+   * rows with that person's own full list, where the held id matches nothing; and
+   * {@link refreshAfterWrite}'s re-read can bring the open memory's row back missing (hiding the
+   * memory that is open is the plain case). Either way `MomentRow` simply draws no panel, because
+   * no row matches -- while the photo above stayed at half height with nothing under it, and
+   * nothing but opening and closing a second memory to put it back.
+   * </p>
+   * <p>
+   * {@link sameYearOpenMemoryShown} answers it from what the list actually draws, given the very
+   * same `listProps` the list is given -- so the photo and the panel cannot disagree, for the same
+   * reason {@link sameYearFullListOpen} is asked the same object just above. The held id is
+   * deliberately <b>not</b> cleared: `SameYearList.js` keeps one open memory for the page, so
+   * coming back to the highlights finds it still open rather than closed behind the reader (that
+   * function's own doc states the whole trade, including where Generations' own `showAll` clears
+   * its copy instead).
+   * </p>
+   */
+  const memoryOnScreen = sameYearOpenMemoryShown(listProps);
+
+  /**
    * FR-006's "a way back to everyone chosen", which is also FR-017's **Show all three** -- one
    * state (`only`) reached from two places, so one control for both (T007's own judgment call).
    *
@@ -678,8 +705,10 @@ const SameYear = forwardRef(function SameYear({
         // FR-019's shrink: the large photo is half height while a memory is open. The flag is
         // the photo area's own prop and the open memory is `useSameYearPlace`'s own state, so
         // this page is the one place that knows both -- T019 wired it, and T025 is what finally
-        // makes it true, by giving the list below the way to open a memory at all.
-        memoryOpen={place.openEntryId !== null}
+        // makes it true, by giving the list below the way to open a memory at all. Fix round 1
+        // (review Important 1) made it "open on screen" rather than "an id is held"; see
+        // `memoryOnScreen` above for the two states that part the two.
+        memoryOpen={memoryOnScreen}
         onStepPhoto={place.stepPhoto}
         onSelectPhoto={place.selectPhoto}
         onFocusColumn={place.focusColumn}
