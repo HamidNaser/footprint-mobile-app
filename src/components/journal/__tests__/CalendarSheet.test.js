@@ -1064,3 +1064,424 @@ describe('CalendarSheet extraDays (028)', () => {
     expect(JSON.stringify(empty.toJSON())).toBe(JSON.stringify(absent.toJSON()));
   });
 });
+
+// ---------------------------------------------------------------------------
+// 036 T020 -- the four optional props Same Year borrows this calendar through
+// ---------------------------------------------------------------------------
+
+/**
+ * `views`, `startView`, `isOpen(period)` and `monthFooter(year)` (research R9).
+ *
+ * Same Year wants this calendar rather than a second one, and wants it slightly differently:
+ * **Month and Year only** with no Date view (FR-021), **opening on Month** of the year already
+ * on screen, a period that is *open* in a chosen person's life treated as pickable **even with
+ * no memories in it** -- "neither faded nor disabled, in the year drop-down list too" (FR-021)
+ * -- and a line under the Month view offering "The whole of 2019" (FR-022). T021 supplies that
+ * line's words; this task adds the slot.
+ *
+ * ⚠ **The acceptance bar is the four existing callers, not the new one.** FR-025: *"The
+ * Journal's own calendar MUST keep working as today."* Journal, a person's journal, Family and
+ * Home pass none of these four props, so the whole of this block's job is split in two: the
+ * last `describe` below proves the tree is byte-identical with all four unset, on every view,
+ * and the four screens' own calendar suites -- `JournalScreen.calendar.test.js` (and its
+ * snapshot), `PersonJournalScreen.calendar.test.js`, `FamilySummaryScreen.calendar.test.js`,
+ * `HomeScreen.test.js` -- are what prove it from the outside, unchanged.
+ *
+ * Two decisions worth reading before the cases, because neither is forced by FR-021's wording:
+ *
+ * 1. **`isOpen` replaces the emptiness test, in both directions.** Given, a tile is pickable if
+ *    and only if `isOpen` says so; the count stops deciding. The one-directional reading ("open
+ *    *or* has a count") is the caller's to write, and the caller is the one holding the index.
+ *    The asymmetric half is tested too, so a later reader cannot mistake it for an accident.
+ * 2. **The drop-down list's own escape hatch outranks it.** The month or year a list is showing
+ *    *right now* stays tappable whatever `isOpen` answers, because choosing it again is how the
+ *    list is closed -- the same rule the empty-journal edge case already turns on, and an
+ *    `isOpen` that returned false for everything would otherwise open a list with no way out.
+ */
+describe('CalendarSheet views / startView / isOpen / monthFooter (036)', () => {
+  /** The Date / Month / Year tabs that are actually offered, in the order they are drawn. */
+  const offeredViews = (tree) =>
+    tree.root
+      .findAllByType(TouchableOpacity)
+      .map((node) => node.props.testID)
+      .filter((id) => typeof id === 'string' && id.startsWith('calendar-view-'));
+
+  // -------------------------------------------------------------------------
+  // `views`
+  // -------------------------------------------------------------------------
+
+  describe('views -- which of the three are offered at all', () => {
+    it('offers only the named views, in the sheet\'s own order', async () => {
+      const tree = await mount(Sheet, {
+        views: ['year', 'month'], // asked for out of order, drawn in the sheet's order
+        picked: { kind: 'month', year: 2026, month: 11 },
+      });
+
+      expect(offeredViews(tree)).toEqual(['calendar-view-month', 'calendar-view-year']);
+      expect(exists(tree, 'calendar-view-date')).toBe(false);
+    });
+
+    it('opens on an offered view when the picked period would have chosen Date', async () => {
+      // A picked day opens Date view today. With Date not offered there is no tab to leave it
+      // by, so a sheet that still opened there would strand somebody on a view it does not
+      // admit to having.
+      const tree = await mount(Sheet, { views: ['month', 'year'], picked: PICKED_DAY });
+
+      expect(dayTileIds(tree)).toHaveLength(0);
+      expect(exists(tree, monthTileId(2026, 11))).toBe(true);
+      // ...and on the picked day's own month and year, not on some default.
+      expect(textOf(tree, 'calendar-year-header')).toContain('2026');
+    });
+
+    it('offers all three when the prop is unset, an empty list, or not a list at all', async () => {
+      const unset = await mount(Sheet);
+      const all = await mount(Sheet, { views: ['date', 'month', 'year'] });
+      const empty = await mount(Sheet, { views: [] });
+      const nonsense = await mount(Sheet, { views: 'month' });
+
+      const three = ['calendar-view-date', 'calendar-view-month', 'calendar-view-year'];
+      expect(offeredViews(unset)).toEqual(three);
+      expect(offeredViews(all)).toEqual(three);
+      // An empty or malformed list is "the caller said nothing useful", not "offer no views at
+      // all" -- a sheet with no view switch could never be left.
+      expect(offeredViews(empty)).toEqual(three);
+      expect(offeredViews(nonsense)).toEqual(three);
+    });
+
+    it('still browses years from Month view\'s year header when Date is not offered', async () => {
+      // FR-021's "in the year drop-down list too" presupposes the list is still reachable: in
+      // Month view the year header is the only way to another year's months.
+      const tree = await mount(Sheet, {
+        views: ['month', 'year'],
+        picked: { kind: 'month', year: 2026, month: 11 },
+        index: fullWindowIndex(),
+      });
+
+      tap(tree, 'calendar-year-header');
+      expect(exists(tree, yearTileId(2029))).toBe(true);
+      tap(tree, yearTileId(2029));
+      expect(textOf(tree, 'calendar-year-header')).toContain('2029');
+      expect(exists(tree, monthTileId(2029, 1))).toBe(true);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // `startView`
+  // -------------------------------------------------------------------------
+
+  describe('startView -- which view it opens on', () => {
+    it('opens on Month for a picked year, where today it would open on Year', async () => {
+      // Same Year's own case: the page is showing a whole year, and tapping that year should
+      // put somebody in front of its twelve months rather than in front of twelve years.
+      const tree = await mount(Sheet, {
+        views: ['month', 'year'],
+        startView: 'month',
+        picked: { kind: 'year', year: 2026 },
+      });
+
+      expect(exists(tree, monthTileId(2026, 11))).toBe(true);
+      expect(exists(tree, yearTileId(2026))).toBe(false);
+      expect(textOf(tree, 'calendar-year-header')).toContain('2026');
+
+      // ...and without it, the same picked year still opens on Year view.
+      const asBefore = await mount(Sheet, { picked: { kind: 'year', year: 2026 } });
+      expect(exists(asBefore, yearTileId(2026))).toBe(true);
+    });
+
+    it('ignores a startView that is not offered', async () => {
+      const tree = await mount(Sheet, {
+        views: ['month', 'year'],
+        startView: 'date',
+        picked: { kind: 'year', year: 2026 },
+      });
+
+      expect(dayTileIds(tree)).toHaveLength(0);
+      expect(exists(tree, 'calendar-view-date')).toBe(false);
+    });
+
+    it('is forgotten and reapplied when the sheet is closed and opened again', async () => {
+      // The sheet's view state is discarded on close, and `startView` is part of what opening
+      // decides -- so somebody who browsed off to Year view is back on Month next time.
+      let tree;
+      const props = {
+        visible: true,
+        views: ['month', 'year'],
+        startView: 'month',
+        picked: { kind: 'year', year: 2026 },
+        index: novemberIndex(),
+        today: TODAY,
+        onPick: jest.fn(),
+        onClose: jest.fn(),
+      };
+
+      await act(async () => {
+        tree = renderer.create(<Sheet {...props} />);
+      });
+      trees.push(tree);
+
+      tap(tree, 'calendar-view-year');
+      expect(exists(tree, yearTileId(2026))).toBe(true);
+
+      await act(async () => tree.update(<Sheet {...props} visible={false} />));
+      await act(async () => tree.update(<Sheet {...props} visible />));
+
+      expect(exists(tree, monthTileId(2026, 11))).toBe(true);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // `isOpen(period)` -- FR-021
+  // -------------------------------------------------------------------------
+
+  describe('isOpen -- an open period with no memories is still pickable', () => {
+    /** Only February 2026 is open, and it holds nothing at all in `novemberIndex`. */
+    const februaryOpen = (period) => period.kind === 'month' && period.month === 2;
+
+    it('leaves an open month with no count unfaded, unlabelled and pickable', async () => {
+      const onPick = jest.fn();
+      const tree = await mount(Sheet, {
+        picked: { kind: 'month', year: 2026, month: 11 },
+        isOpen: februaryOpen,
+        onPick,
+      });
+
+      const open = control(tree, monthTileId(2026, 2));
+      expect(open.props.disabled).toBe(false);
+      expect(open.props.accessibilityState.disabled).toBe(false);
+      // Neither faded: not the pale ink, and not the washed-out tile behind it.
+      expect(StyleSheet.flatten(textStyleIn(open)).color).toBe(COLOURS.ink);
+      expect(styleOf(tree, monthTileId(2026, 2)).backgroundColor).toBe(COLOURS.tile);
+      // No count, and no count spoken either -- "a period holding only life events can be
+      // picked and shows no count" (FR-021). Nor "unavailable", which it is not.
+      expect(textOf(tree, monthTileId(2026, 2))).toBe('Feb');
+      expect(open.props.accessibilityLabel).toBe('February 2026');
+
+      tap(tree, monthTileId(2026, 2));
+      expect(onPick).toHaveBeenCalledWith({ kind: 'month', year: 2026, month: 2 });
+    });
+
+    it('is asked about the same period onPick would be given', async () => {
+      const isOpen = jest.fn(() => true);
+      const tree = await mount(Sheet, {
+        picked: { kind: 'month', year: 2026, month: 11 },
+        isOpen,
+      });
+
+      expect(isOpen).toHaveBeenCalledWith({ kind: 'month', year: 2026, month: 3 });
+
+      tap(tree, 'calendar-view-year');
+      expect(isOpen).toHaveBeenCalledWith({ kind: 'year', year: 2021 });
+    });
+
+    it('closes a month the index does have memories in, when isOpen says no', async () => {
+      // The other direction, which FR-021 does not ask for and this prop deliberately allows:
+      // `isOpen` replaces the emptiness test rather than widening it.
+      const onPick = jest.fn();
+      const tree = await mount(Sheet, {
+        picked: { kind: 'month', year: 2026, month: 11 },
+        isOpen: februaryOpen,
+        onPick,
+      });
+
+      // November holds six memories and July one, and neither is open.
+      expect(control(tree, monthTileId(2026, 7)).props.disabled).toBe(true);
+      tapAnyway(tree, monthTileId(2026, 7));
+      expect(onPick).not.toHaveBeenCalled();
+    });
+
+    it('leaves an open year with no count pickable in Year view', async () => {
+      const onPick = jest.fn();
+      const tree = await mount(Sheet, {
+        picked: { kind: 'year', year: 2026 },
+        isOpen: (period) => period.kind === 'year' && period.year === 2021,
+        onPick,
+      });
+
+      const open = control(tree, yearTileId(2021));
+      expect(open.props.disabled).toBe(false);
+      expect(StyleSheet.flatten(textStyleIn(open)).color).toBe(COLOURS.ink);
+      expect(textOf(tree, yearTileId(2021))).toBe('2021');
+      expect(open.props.accessibilityLabel).toBe('2021');
+
+      tap(tree, yearTileId(2021));
+      expect(onPick).toHaveBeenCalledWith({ kind: 'year', year: 2021 });
+    });
+
+    it('leaves an open year with no count pickable in the year drop-down list too', async () => {
+      // FR-021 says this in so many words, and it is the half that would be missed: the list is
+      // a different renderer, and an empty-looking year there is how somebody gets to the year
+      // they want.
+      const onPick = jest.fn();
+      const onClose = jest.fn();
+      const tree = await mount(Sheet, {
+        picked: { kind: 'month', year: 2026, month: 11 },
+        isOpen: (period) => period.kind === 'year' && period.year === 2021,
+        onPick,
+        onClose,
+      });
+
+      tap(tree, 'calendar-year-header');
+      expect(control(tree, yearTileId(2021)).props.disabled).toBe(false);
+      expect(StyleSheet.flatten(textStyleIn(control(tree, yearTileId(2021)))).color)
+        .toBe(COLOURS.ink);
+
+      // A list browses: it moves the calendar to that year and tells the Journal nothing.
+      tap(tree, yearTileId(2021));
+      expect(textOf(tree, 'calendar-year-header')).toContain('2021');
+      expect(onPick).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('keeps the list\'s own month and year tappable however isOpen answers', async () => {
+      // The escape hatch outranks the predicate: an `isOpen` that says no to everything would
+      // otherwise open a drop-down list with no way out of it.
+      const tree = await mount(Sheet, { isOpen: () => false });
+
+      tap(tree, 'calendar-month-header');
+      expect(control(tree, monthTileId(2026, 11)).props.disabled).toBe(false);
+      expect(control(tree, monthTileId(2026, 2)).props.disabled).toBe(true);
+      tap(tree, monthTileId(2026, 11));
+      expect(dayTileIds(tree)).toHaveLength(30);
+
+      tap(tree, 'calendar-year-header');
+      expect(control(tree, yearTileId(2026)).props.disabled).toBe(false);
+      expect(control(tree, yearTileId(2024)).props.disabled).toBe(true);
+    });
+
+    it('leaves the day grid to extraDays, and does not consult isOpen for a day', async () => {
+      // 028's `extraDays` is already the day-level version of exactly this question, and two
+      // props deciding one tile is how they come to disagree. Date view is also the one view
+      // Same Year does not offer.
+      const isOpen = jest.fn(() => true);
+      const tree = await mount(Sheet, { isOpen });
+
+      // Date view: 6 November holds nothing and is still faded, and nothing asked `isOpen`.
+      expect(control(tree, dayId('2026-11-06')).props.disabled).toBe(true);
+      expect(isOpen).not.toHaveBeenCalled();
+
+      // ...and it really is being consulted elsewhere, so the assertion above is not vacuous.
+      tap(tree, 'calendar-view-month');
+      expect(isOpen).toHaveBeenCalled();
+      expect(isOpen.mock.calls.every(([period]) => period.kind !== 'day')).toBe(true);
+    });
+
+    it('falls back to the count when the prop is not a function', async () => {
+      const tree = await mount(Sheet, {
+        picked: { kind: 'month', year: 2026, month: 11 },
+        isOpen: true,
+      });
+
+      expect(control(tree, monthTileId(2026, 11)).props.disabled).toBe(false);
+      expect(control(tree, monthTileId(2026, 2)).props.disabled).toBe(true);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // `monthFooter(year)` -- FR-022
+  // -------------------------------------------------------------------------
+
+  describe('monthFooter -- a line under the twelve months', () => {
+    const footerFor = (year) => <Text>{`The whole of ${year}`}</Text>;
+
+    it('draws the caller\'s line under Month view\'s own tiles, for the year on screen', async () => {
+      const tree = await mount(Sheet, {
+        picked: { kind: 'month', year: 2026, month: 11 },
+        monthFooter: footerFor,
+        index: fullWindowIndex(),
+      });
+
+      expect(textOf(tree, 'calendar-month-footer')).toBe('The whole of 2026');
+
+      // Under the months rather than over them, read off the order the words really render in.
+      const said = textsIn(tree.root);
+      expect(said.indexOf('The whole of 2026')).toBeGreaterThan(said.indexOf('Dec'));
+
+      // It follows the year the arrows move to, not the year the sheet opened on.
+      tap(tree, 'calendar-next');
+      expect(textOf(tree, 'calendar-month-footer')).toBe('The whole of 2027');
+    });
+
+    it('draws nothing on Date view, on Year view, or inside a drop-down list', async () => {
+      const tree = await mount(Sheet, { monthFooter: footerFor, index: fullWindowIndex() });
+
+      // Date view, where the sheet opens on a picked day.
+      expect(anyNode(tree, 'calendar-month-footer')).toBeUndefined();
+
+      // The month drop-down list draws the same twelve tiles, and is a browsing device: a
+      // whole-year offer there would be a second thing to choose inside a list that chooses
+      // nothing.
+      tap(tree, 'calendar-month-header');
+      expect(anyNode(tree, 'calendar-month-footer')).toBeUndefined();
+      tap(tree, 'calendar-month-header');
+
+      tap(tree, 'calendar-view-year');
+      expect(anyNode(tree, 'calendar-month-footer')).toBeUndefined();
+
+      // ...and it is really there on Month view, so the three above are not vacuous.
+      tap(tree, 'calendar-view-month');
+      expect(textOf(tree, 'calendar-month-footer')).toBe('The whole of 2026');
+    });
+
+    it('draws nothing when the caller returns nothing for that year', async () => {
+      // FR-022 offers the whole year "when that year has something", so the caller answers for
+      // a bare year with nothing at all -- and no empty row is left where it would have been.
+      const tree = await mount(Sheet, {
+        picked: { kind: 'month', year: 2026, month: 11 },
+        monthFooter: (year) => (year === 2026 ? null : footerFor(year)),
+        index: fullWindowIndex(),
+      });
+
+      expect(anyNode(tree, 'calendar-month-footer')).toBeUndefined();
+
+      tap(tree, 'calendar-next');
+      expect(textOf(tree, 'calendar-month-footer')).toBe('The whole of 2027');
+    });
+
+    it('falls back to no footer when the prop is not a function', async () => {
+      const tree = await mount(Sheet, {
+        picked: { kind: 'month', year: 2026, month: 11 },
+        monthFooter: 'The whole of 2026',
+      });
+
+      expect(anyNode(tree, 'calendar-month-footer')).toBeUndefined();
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // The acceptance bar: with none of the four passed, nothing changes
+  // -------------------------------------------------------------------------
+
+  describe('with none of the four passed, nothing changes (FR-025)', () => {
+    it('renders the identical tree on every view, unset or explicitly undefined', async () => {
+      // The same two callbacks for both, so the trees can be compared whole: a fresh
+      // `jest.fn()` per mount would differ by function identity alone. `JSON.stringify` rather
+      // than `toEqual`, as the 028 case above does, because every render makes its own
+      // `onPress` closures and two identical trees are never deeply equal.
+      const handlers = { onPick: jest.fn(), onClose: jest.fn() };
+      const absent = await mount(Sheet, { ...handlers, index: fullWindowIndex() });
+      const undef = await mount(Sheet, {
+        ...handlers,
+        index: fullWindowIndex(),
+        views: undefined,
+        startView: undefined,
+        isOpen: undefined,
+        monthFooter: undefined,
+      });
+
+      const same = () =>
+        expect(JSON.stringify(undef.toJSON())).toBe(JSON.stringify(absent.toJSON()));
+
+      same(); // Date view, where a picked day opens it
+      [absent, undef].forEach((tree) => tap(tree, 'calendar-month-header'));
+      same(); // the month drop-down list
+      [absent, undef].forEach((tree) => tap(tree, 'calendar-month-header'));
+      [absent, undef].forEach((tree) => tap(tree, 'calendar-view-month'));
+      same(); // Month view -- the one the footer would land on
+      [absent, undef].forEach((tree) => tap(tree, 'calendar-year-header'));
+      same(); // the year drop-down list, FR-021's other half
+      [absent, undef].forEach((tree) => tap(tree, 'calendar-year-header'));
+      [absent, undef].forEach((tree) => tap(tree, 'calendar-view-year'));
+      same(); // Year view
+    });
+  });
+});

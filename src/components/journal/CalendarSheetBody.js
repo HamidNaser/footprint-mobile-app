@@ -47,6 +47,28 @@
  * switch. **This component words none of it**, and the Journal tab passes nothing and renders
  * nothing new. See the prop's own note below.
  *
+ * ## Four optional props that let another feature borrow this calendar (036 T020)
+ *
+ * Same Year (`036`) wants this calendar rather than a second one, and wants it slightly
+ * differently: Month and Year only with no single day to show, opening on Month, a period that
+ * is *open* in a chosen person's life pickable even with no memories in it, and a line under
+ * the twelve months offering "The whole of 2019" (FR-021, FR-022). Four optional props, each
+ * documented at its own default below:
+ *
+ *   `views`              which of Date/Month/Year the switch offers
+ *   `startView`          which view a freshly opened sheet starts on
+ *   `isOpen(period)`     whether a month or year is pickable, replacing the count's answer
+ *   `monthFooter(year)`  one caller-supplied line under Month view's tiles
+ *
+ * ⚠ **The acceptance bar for all four is the four callers that pass none of them** -- the
+ * Journal tab, a person's journal, Family and Home -- because FR-025 is *"The Journal's own
+ * calendar MUST keep working as today."* So every one of them defaults to today's behaviour by
+ * construction rather than by coincidence: `viewsOffered` hands back the `VIEWS` array itself,
+ * `initialView` returns `openingView`'s own state object untouched, `periodPickable` falls
+ * through to `count > 0`, and `renderMonthView` adds no wrapping element when there is no
+ * footer to wrap. `CalendarSheet.test.js`'s last 036 case compares the rendered tree on every
+ * view, and the four screens' own calendar suites are what prove it from the outside.
+ *
  * ## Civil dates
  *
  * ⚠ **Nothing here hands a date string to `new Date`.** A date-only string parses, per the
@@ -174,6 +196,26 @@ const VIEWS = [
 ];
 
 /**
+ * Which views a caller has asked for, in **this** list's order rather than the caller's (036
+ * T020, `views`).
+ *
+ * ⚠ It returns `VIEWS` *itself* when the prop says nothing, so the unset path is not merely
+ * equivalent to today's but identical to it -- same array, same order, same objects, and
+ * therefore the same rendered switch down to the key order. That is what FR-025 ("the Journal's
+ * own calendar MUST keep working as today") asks of this prop, and it is cheaper to guarantee
+ * by identity than to prove by comparison.
+ *
+ * An empty list, or anything that is not a list, is read as *the caller said nothing useful*
+ * and not as *offer no views at all*: a sheet with no view switch is one somebody could enter
+ * and never leave, and a malformed prop is not a reason to build one.
+ */
+function viewsOffered(views) {
+  if (!Array.isArray(views)) return VIEWS;
+  const wanted = VIEWS.filter(([view]) => views.includes(view));
+  return wanted.length ? wanted : VIEWS;
+}
+
+/**
  * What ◄ ► would move, given the current list and view -- the open list first, then the view,
  * exactly as `step` below reads them. `step` is built on this rather than beside it, so the
  * sheet's own ◄ ► can never be labelled one thing and do another: the same branching decides
@@ -255,7 +297,7 @@ function tileAccessibilityLabel(words, empty, count, showCount) {
  * least exists. The window always starts six years back, so the year on screen sits in the
  * middle of the twelve rather than in a corner of them.
  */
-function initialView(picked, today) {
+function openingView(picked, today) {
   if (picked && picked.kind === 'month'
     && Number.isInteger(picked.year) && Number.isInteger(picked.month)) {
     return {
@@ -279,6 +321,31 @@ function initialView(picked, today) {
     view: 'date', year: day.year, month: day.month, list: null,
     windowStart: windowStartFor(day.year),
   };
+}
+
+/**
+ * The same, with the two 036 T020 props applied: `startView` wins over what the picked period
+ * would have chosen, and whichever view is left must be one the switch is actually offering.
+ *
+ * Both halves are about the same failure. `openingView` answers Date view for a picked day, and
+ * a caller passing `views={['month', 'year']}` has removed the only tab that would have got
+ * somebody off it -- a sheet opened on a view it does not admit to having, with no way out but
+ * the ✕. So an unoffered view falls back to the first one that *is* offered, keeping the year
+ * and month `openingView` worked out: Same Year's Month view of the open year, rather than some
+ * default month.
+ *
+ * `startView` is deliberately part of **opening** and nothing else -- it is read by the effect
+ * that resets the view state when the sheet is reopened, so somebody who browsed off to Year
+ * view and closed the sheet is back on Month next time, exactly as somebody who browsed off to
+ * 2029 is back on the picked year. A caller cannot drive the current view with it.
+ */
+function initialView(picked, today, offered = VIEWS, startView = null) {
+  const state = openingView(picked, today);
+  const keys = offered.map(([view]) => view);
+
+  if (startView && keys.includes(startView)) return { ...state, view: startView };
+  if (!keys.includes(state.view)) return { ...state, view: keys[0] };
+  return state;
 }
 
 /** How many memories the index holds for a key: a number, and 0 for a period with none. */
@@ -315,6 +382,63 @@ export const CalendarSheetBody = ({
    * or year holding only extra days stays faded there. Absent or empty: exactly as before.
    */
   extraDays = null,
+  /**
+   * 036 T020: which of Date, Month and Year the switch offers, as a list of their keys --
+   * `['month', 'year']` for Same Year, which has no single day to show (FR-021). Order does not
+   * matter; the switch draws them in its own. Absent, empty or malformed: all three, exactly as
+   * before. An unoffered view is also one the sheet will not *open* on -- see `initialView`.
+   *
+   * ⚠ **It is one caller's constant, not something to change while the sheet is open.** Which
+   * view is *showing* is this component's own state, settled at opening; the switch is drawn
+   * from this prop on every render. So taking away the view somebody is currently on would
+   * leave them on a view with no tab, and there is deliberately no re-coercion for it: a
+   * never-exercised correction is a code path nothing could keep honest. Every caller passes a
+   * literal.
+   */
+  views = null,
+  /**
+   * 036 T020: which view a freshly opened sheet starts on, overriding what the picked period
+   * would have chosen -- `'month'` for Same Year, which taps a whole year and wants its twelve
+   * months rather than twelve years (FR-021). Ignored unless it is one of the offered views.
+   * Absent: whatever the picked period chooses, exactly as before.
+   */
+  startView = null,
+  /**
+   * 036 T020: whether a **month or year** period is pickable, asked with the same object
+   * `onPick` would be given -- `{kind: 'month', year, month}` or `{kind: 'year', year}`.
+   *
+   * It exists for FR-021: *"a period holding only life events can be picked and shows no
+   * count"*, and *"while a chosen person is loading or has failed, a period with nothing known
+   * is not faded"*. Both are periods the index has no memories for and which must still not
+   * look dead, and the same must hold **in the year drop-down list**, which is a second
+   * renderer and the half that would otherwise be missed.
+   *
+   * ⚠ **Given, it replaces the emptiness test rather than widening it**: a tile is pickable if
+   * and only if this answers true, so a period with memories can be closed as readily as an
+   * empty one can be opened. The one-directional reading ("open *or* has a count") is the
+   * caller's to write, and the caller is the one holding the index. The count itself is
+   * untouched either way -- an open period with none shows none and speaks none, exactly as
+   * 028's `extraDays` day does.
+   *
+   * ⚠ **It is not asked about a day.** `extraDays` is already the day-level version of this
+   * question, and two props deciding one tile is how they come to disagree; Date view is also
+   * the one view Same Year does not offer. Absent or not a function: the count decides, exactly
+   * as before.
+   */
+  isOpen = null,
+  /**
+   * 036 T020: one caller-supplied line under Month view's own twelve tiles, given the year on
+   * screen -- Same Year's "The whole of 2019" (FR-022). It moves with the arrows, because the
+   * year it is given is the year the tiles above it belong to.
+   *
+   * ⚠ **This component words none of it**, as it words none of `note`: FR-022 offers the whole
+   * year *"when that year has something"*, which only the caller can answer, so returning
+   * nothing for a year is how it says no -- and nothing is drawn, not a blank row. It is not
+   * drawn inside the month drop-down list either, which shows the same twelve tiles but is a
+   * browsing device that chooses nothing. Absent or not a function: no footer, exactly as
+   * before.
+   */
+  monthFooter = null,
   // The two platform facts, defaulting to a phone's answers -- see this file's header.
   useNativeDriver = true,
   sheetStyle = null,
@@ -325,7 +449,10 @@ export const CalendarSheetBody = ({
   // prop itself is a `'YYYY-MM-DD'` key and is never parsed here.
   const todayKey = today || toDateKey(new Date());
 
-  const [state, setState] = useState(() => initialView(picked, todayKey));
+  // Derived from props alone, and `VIEWS` itself when `views` says nothing -- see `viewsOffered`.
+  const offered = viewsOffered(views);
+
+  const [state, setState] = useState(() => initialView(picked, todayKey, offered, startView));
 
   // ---------------------------------------------------------------------------------------------
   // Opening: the slide up (FR-001), and the view state discarded on close (`data-model.md`).
@@ -348,11 +475,14 @@ export const CalendarSheetBody = ({
       slide.setValue(0);
       return;
     }
-    setState(initialView(picked, todayKey));
+    setState(initialView(picked, todayKey, offered, startView));
     Animated.timing(slide, { toValue: 1, duration: 220, useNativeDriver }).start();
     // `picked`, `todayKey` and `useNativeDriver` are deliberately not dependencies: this is
     // about *opening*, and re-running it because the Journal's own date changed would throw away
-    // where somebody had browsed to while the sheet was open in front of them.
+    // where somebody had browsed to while the sheet was open in front of them. `offered` and
+    // `startView` (036 T020) are out for the same reason and more sharply: they are what
+    // *opening* decides, so re-reading them mid-browse would snap a reader back to the starting
+    // view while they were still looking at the sheet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
@@ -426,6 +556,15 @@ export const CalendarSheetBody = ({
   const todayCivil = civilDay(todayKey) || {};
 
   const extraDaySet = new Set(Array.isArray(extraDays) ? extraDays : []);
+
+  /**
+   * 036 T020: whether a month or year period is pickable -- the caller's `isOpen` when it gave
+   * one, and the count otherwise. See the prop's own note: given, it *replaces* the count's
+   * answer in both directions, which is why `count` is not consulted on that branch.
+   */
+  const periodPickable = (period, count) => (typeof isOpen === 'function'
+    ? !!isOpen(period)
+    : count > 0);
 
   // ---------------------------------------------------------------------------------------------
   // The tiles.
@@ -514,11 +653,15 @@ export const CalendarSheetBody = ({
         const count = monthCount(state.year, month);
         const isPicked = pickedIn.year === state.year && pickedIn.month === month;
         const onScreenNow = inList && month === state.month;
-        const empty = count === 0 && !onScreenNow;
+        const empty = !periodPickable({ kind: 'month', year: state.year, month }, count)
+          && !onScreenNow;
         // No count inside a drop-down list, matching the visible tile beside it (the comment
-        // above these two renderers' own rule).
+        // above these two renderers' own rule) -- and none on a tile that has none to show,
+        // which is 036's open-but-empty period: the one condition for both the drawn number
+        // below and the spoken one, so the two cannot drift.
+        const showsCount = !inList && count > 0;
         const label = tileAccessibilityLabel(
-          `${monthName(month)} ${state.year}`, empty, count, !inList,
+          `${monthName(month)} ${state.year}`, empty, count, showsCount,
         );
 
         return (
@@ -549,7 +692,7 @@ export const CalendarSheetBody = ({
             <Text style={[styles.tileName, empty && styles.textFaded]}>
               {monthName(month).slice(0, 3)}
             </Text>
-            {!inList && count > 0 && (
+            {showsCount && (
               <Text style={styles.tileCount}>{count}</Text>
             )}
           </TouchableOpacity>
@@ -564,8 +707,9 @@ export const CalendarSheetBody = ({
         const count = yearCount(year);
         const isPicked = pickedIn.year === year;
         const onScreenNow = inList && year === state.year;
-        const empty = count === 0 && !onScreenNow;
-        const label = tileAccessibilityLabel(String(year), empty, count, !inList);
+        const empty = !periodPickable({ kind: 'year', year }, count) && !onScreenNow;
+        const showsCount = !inList && count > 0;
+        const label = tileAccessibilityLabel(String(year), empty, count, showsCount);
 
         return (
           <TouchableOpacity
@@ -587,7 +731,7 @@ export const CalendarSheetBody = ({
             }}
           >
             <Text style={[styles.tileName, empty && styles.textFaded]}>{year}</Text>
-            {!inList && count > 0 && (
+            {showsCount && (
               <Text style={styles.tileCount}>{count}</Text>
             )}
           </TouchableOpacity>
@@ -596,11 +740,33 @@ export const CalendarSheetBody = ({
     </View>
   );
 
+  /**
+   * Month view's own twelve tiles, and under them the caller's line if it gave one (036 T020,
+   * `monthFooter`).
+   *
+   * ⚠ **With no footer this returns `renderMonthTiles(false)` and nothing else** -- no wrapping
+   * `View`. The four callers that pass no `monthFooter` must get the tree they got before, and
+   * an extra element around the grid would be a new node in every one of their snapshots and a
+   * new layout box in every one of their sheets. So the wrapper exists only when there is a
+   * second child for it to hold.
+   */
+  const renderMonthView = () => {
+    const footer = typeof monthFooter === 'function' ? monthFooter(state.year) : null;
+    if (!footer) return renderMonthTiles(false);
+
+    return (
+      <View>
+        {renderMonthTiles(false)}
+        <View testID="calendar-month-footer" style={styles.monthFooter}>{footer}</View>
+      </View>
+    );
+  };
+
   const renderBody = () => {
     if (state.list === 'month') return renderMonthTiles(true);
     if (state.list === 'year') return renderYearTiles(true);
     if (state.view === 'date') return renderDayGrid();
-    if (state.view === 'month') return renderMonthTiles(false);
+    if (state.view === 'month') return renderMonthView();
     return renderYearTiles(false); // view === 'year'
   };
 
@@ -708,7 +874,7 @@ export const CalendarSheetBody = ({
 
           <View style={styles.toolbar}>
             <View style={styles.viewSwitch}>
-              {VIEWS.map(([view, label]) => (
+              {offered.map(([view, label]) => (
                 <TouchableOpacity
                   key={view}
                   testID={`calendar-view-${view}`}
@@ -1007,6 +1173,12 @@ const styles = StyleSheet.create({
   tileCount: {
     fontSize: 11,
     color: C.inkSoft,
+    marginTop: 2,
+  },
+
+  // 036 T020: spacing only. The caller's own line decides how it reads; this holds it off the
+  // bottom row of tiles, which already carries its own `marginBottom`.
+  monthFooter: {
     marginTop: 2,
   },
 });
