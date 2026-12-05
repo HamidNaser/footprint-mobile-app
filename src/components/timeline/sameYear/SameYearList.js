@@ -216,13 +216,18 @@
  *
  * <h3>Judgment calls</h3>
  * <ul>
- *   <li><b>The owner's face sits to the left of the row with their name beneath it.</b> The
- *   approved prototype puts the face left of each row and the owner's name inside the row's own
- *   meta line ("Sami · 14 Oct · Amman") -- but that line is built inside `MomentRow`/`TripRow`,
- *   which take no owner of their own and are shared with Generations, where there is no owner to
- *   say. Rather than fork three row components for one word, the name is drawn in this file's own
- *   wrapper, under the face. Content and taps are the prototype's; the exact place of the name is
- *   the difference, and T030 is the task that compares every state against its picture.</li>
+ *   <li><b>The owner's face sits to the left of the row; the name and the place are on the row's
+ *   own meta line.</b> ⚠ <b>T017 deferred this and got it wrong, and the deferral note itself is
+ *   why</b> -- it read "content and taps match the prototype; the placement of the name is the one
+ *   difference", which invited T030 to re-check a <i>name</i> and nothing else. There were two
+ *   differences, not one: the prototype's `row()` builds that line as <b>chip, name, date,
+ *   place</b> ("Sami · 14 Oct · Amman"), and T017 drew the name under the face and the place
+ *   nowhere at all. T030 moved the name; <b>fix round 1 added the place</b>. Both now go through
+ *   `MomentRow`/`TripRow`'s own optional `ownerName`/`placeName` props -- additive, so Generations
+ *   passes neither and its rows are byte-identical (FR-031, SC-007) -- and the gutter holds
+ *   nothing but the face. See {@link Owner} and {@link placeShownBy}. <b>The lesson that
+ *   generalises: a deferral note must name what is actually unresolved, never summarise the rest
+ *   as matching</b> -- a later task reads the note instead of the picture.</li>
  *   <li><b>A declared life event's row is not tappable</b>, exactly as in `HighlightList.js`,
  *   where a life event is dispatched to neither `onFocusMoment` nor anything else: it has no
  *   memories of its own to show a photo from, and FR-018 names "a memory's or trip's row". A
@@ -404,6 +409,46 @@ function pickShownBy(highlight) {
   if (!key) return null;
   const dismissable = highlight?.kind === 'moment' || highlight?.event?.type === 'trip';
   return dismissable ? key : null;
+}
+
+/**
+ * <b>036 T030 fix round 1</b> -- <i>where</i> a listed item was, as the last part of its row's own
+ * meta line: `''` for an item with no resolved place, which draws nothing.
+ *
+ * <p>
+ * The approved states draw it on every listed memory and every trip -- "You · 8 Jan · Amman",
+ * "Sami · 13 Jan · Zarqa", "Yusuf · 18 Jan · Salt", "A gathering of 11 · Sami · 9 Mar · Zarqa",
+ * "Trip · You · 9 Jun · Lisbon" -- and the prototype's own `row()` builds exactly that order:
+ * chip, name, date, place. This is the same `location` every other surface of this feature already
+ * reads (`SameYearPhotos.js`'s large-photo and full-screen captions, `MemoryPanel`'s own place
+ * line, `YearMedia.js`'s caption on the other side of the tab), never a second resolution of it.
+ * </p>
+ *
+ * <p>
+ * <b>A trip has no place of its own on the read</b> (its `event` carries a title, a date and a
+ * precision, and that is all -- the web's own released `TripRow.jsx` draws none for the same
+ * reason), so its place is the first of its member memories that has one. That is deliberately the
+ * same rule `TripRow.js`'s own {@link firstTripPhoto} already applies to the members' photos, so
+ * the thumbnail and the place a trip row shows come from the same place in the same order.
+ * </p>
+ *
+ * <p>
+ * <b>A declared life event is excluded</b>, and that is the prototype's own exclusion rather than
+ * an omission here: its `row()` guards the place with {@code m.place && !m.life}, and
+ * `phone-relative-actions.png` draws "Life event · You · 4 Mar" with no place beside a gathering
+ * row that has one. See `LifeEventRow.js`'s own header.
+ * </p>
+ */
+function placeShownBy(highlight) {
+  if (highlight?.kind === 'moment') return highlight.moment?.location?.name || '';
+  if (highlight?.event?.type === 'trip') {
+    const members = Array.isArray(highlight.tripMembers) ? highlight.tripMembers : [];
+    for (const member of members) {
+      const name = member?.location?.name;
+      if (name) return name;
+    }
+  }
+  return '';
 }
 
 /**
@@ -608,6 +653,13 @@ function MonthHeading({ group, picked, onTap }) {
  * none and draws exactly what it drew before (FR-031, SC-007), because there one page is one
  * person and naming them on every row would say nothing. It is also the only place the name could
  * go without being duplicated -- drawn here as well, every row would say "You" twice.
+ * </p>
+ * <p>
+ * <b>Fix round 1 carried the other half of that same line across</b>: the place, after the date.
+ * T030's own sweep moved the name and left the place behind, because T017's deferral note said
+ * only the name was in question -- see this file's header for the note and why it misled. The
+ * prop is `placeName`, on the same two rows, and {@link placeShownBy} is the one place the
+ * item's own `location` is read.
  * </p>
  */
 function Owner({ who, column, testID, onShowOnlyPerson }) {
@@ -874,6 +926,11 @@ export default function SameYearList({
     // two different people. Generations passes none and its rows are unchanged (FR-031).
     const ownerName = whoAt(item.column)?.label || '';
 
+    // 036 T030 fix round 1 (FR-013): and where it was, last on that same line -- "You · 8 Jan ·
+    // Amman". `placeShownBy`'s own answer; nothing is resolved here. Generations passes none and
+    // its rows are unchanged (FR-031).
+    const placeName = placeShownBy(highlight);
+
     if (highlight?.kind === 'moment') {
       const entryId = highlight.moment?.entryId;
       return (
@@ -881,6 +938,7 @@ export default function SameYearList({
           moment={highlight.moment}
           reason={highlight.reason}
           ownerName={ownerName}
+          placeName={placeName}
           onPress={() => handleRowTap(item)}
           isOwnTimeline={isOwnTimeline}
           personId={personId}
@@ -907,6 +965,7 @@ export default function SameYearList({
         <TripRow
           highlight={highlight}
           ownerName={ownerName}
+          placeName={placeName}
           onPress={() => handleRowTap(item)}
           isOwnTimeline={isOwnTimeline}
           personId={personId}

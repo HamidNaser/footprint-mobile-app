@@ -20,6 +20,18 @@
  * three people's rows together, and its approved states put the owner's name <b>first on this
  * meta line</b>, after the chip and before the date: "Life event · You · 4 Mar".
  * </p>
+ *
+ * <h3>036 T030 fix round 1: no place on this row, deliberately</h3>
+ * <p>
+ * `MomentRow` and `TripRow` gained a second optional prop in that round, `placeName`, drawn last
+ * on the meta line ("You · 8 Jan · Amman"). <b>This row did not, and must not.</b> The approved
+ * prototype's own row builder excludes a life event's place by an explicit guard --
+ * {@code (m.place && !m.life ? ' · ' + PLACES[m.place][0] : '')}, `phone.html`'s `row()` -- and
+ * the picture agrees: `phone-relative-actions.png` draws "Life event · You · 4 Mar", with no
+ * place, beside "A gathering of 11 · Sami · 9 Mar · Zarqa", which has one. The row is a fact the
+ * person entered themselves (FR-011: "no picture and no controls"), and a declared life event
+ * carries no resolved `location` on the read to draw even if it were wanted.
+ * </p>
  */
 
 import React from 'react';

@@ -119,7 +119,11 @@ const photo = (id) => ({ id, url: `https://cdn/${id}.jpg`, kind: 'photo' });
  * every other memory below is authored by the person whose row it is. */
 const VIEWER_ID = 'viewer-1';
 
-const memory = (entryId, date, mediaItems, title, datePrecision, authorId) => ({
+/** 036 T030 fix round 1: a resolved place, the shape every surface of this feature reads
+ * (`item.location?.name` -- `SameYearPhotos.js`'s captions, `MemoryPanel`'s place line). */
+const place = (name) => ({ lat: 31.9, lng: 35.9, name });
+
+const memory = (entryId, date, mediaItems, title, datePrecision, authorId, location) => ({
   entryId,
   title,
   date,
@@ -128,6 +132,9 @@ const memory = (entryId, date, mediaItems, title, datePrecision, authorId) => ({
   // 036 T025: the field `isOwnMemory` actually reads (`JournalEntryCard.js`), which is what a
   // memory row's own star/Hide is gated on -- authorship, never whose Timeline the row is on.
   authorId,
+  // 036 T030 fix round 1: where it was, for the last part of the row's own meta line. Left off
+  // deliberately for some of the memories below -- a row with no resolved place must draw none.
+  location: location || null,
 });
 
 /** One shown person, as `shownColumns` hands them out. */
@@ -146,14 +153,15 @@ const yearRow = (year, momentCount) => ({
 
 // --- Nadia (column 0): a starred January highlight, an October memory with no highlight of its
 // own, and a December highlight with no photos at all.
-const N1 = memory('n1', '2019-01-08', [photo('n1a'), photo('n1b')], 'New Year breakfast', 'day', VIEWER_ID);
+const N1 = memory('n1', '2019-01-08', [photo('n1a'), photo('n1b')], 'New Year breakfast', 'day', VIEWER_ID, place('Amman'));
 const N2 = memory('n2', '2019-10-04', [photo('n2a')], 'Sorting the photos', 'day', VIEWER_ID);
+// Deliberately no place: a highlight row whose memory has none must draw none (fix round 1).
 const N3 = memory('n3', '2019-12-02', [], 'First winter in the flat', 'day', VIEWER_ID);
 const N1_REASON = { kind: 'starred', dismissKey: 'n1-starred' };
 
 // --- Sami (column 1): a June trip highlight, and two August memories with no highlight -- the
 // approved `quiet-month` state's own "Sami: 2 memories ->".
-const S2 = memory('s2', '2019-06-23', [photo('s2a')], 'Fishing at Aqaba', 'day', SAMI.personId);
+const S2 = memory('s2', '2019-06-23', [photo('s2a')], 'Fishing at Aqaba', 'day', SAMI.personId, place('Aqaba'));
 const S1 = memory('s1', '2019-08-05', [photo('s1a')], 'New shop sign', 'day', SAMI.personId);
 const S3 = memory('s3', '2019-08-20', [], 'A long phone call', 'day', SAMI.personId);
 const S_TRIP_REASON = { kind: 'trip', dismissKey: 'trip-aqaba' };
@@ -164,7 +172,7 @@ const N_GATHERING_REASON = { kind: 'gathering', dismissKey: 'n1-gathering' };
 
 // --- Yusuf (column 2): a year-precision highlight (the `sometime` state), a declared life event
 // in March, and a December memory with no highlight.
-const Y1 = memory('y1', '2019-01-01', [photo('y1a')], 'The year the shop was painted', 'year', YUSUF.personId);
+const Y1 = memory('y1', '2019-01-01', [photo('y1a')], 'The year the shop was painted', 'year', YUSUF.personId, place('Salt'));
 const Y3 = memory('y3', '2019-12-30', [photo('y3a')], 'Old photos sorted', 'day', YUSUF.personId);
 const Y_EVENT = { type: 'life_event', title: 'Moved house', date: '2019-03-05', precision: 'day' };
 
@@ -472,6 +480,87 @@ describe('highlights under month headings, January to December (FR-013, FR-015)'
     const event = tree.root.findAllByType(LifeEventRow)[0];
     expect(event.props.ownerName).toBe(named(2));
     expect(texts(event).join(' | ')).toContain(named(2));
+  });
+
+  /**
+   * 036 T030 <b>fix round 1</b> (review Important 1): the other half of the same meta line.
+   *
+   * <p>
+   * T017 deferred the arrangement of this line with a note saying only the <i>name</i> was in
+   * question; T030 moved the name and left the place behind, because it read the note instead of
+   * the picture. The prototype's own `row()` builds the line as <b>chip, name, date, place</b> --
+   * {@code P[m.who].name + ' · ' + dateText(m) + (m.place && !m.life ? ' · ' + PLACES[m.place][0]
+   * : '')} -- and eight approved states draw a place on every listed memory: "You · 8 Jan ·
+   * Amman", "Sami · 13 Jan · Zarqa", "Yusuf · 18 Jan · Salt", "A gathering of 11 · Sami · 9 Mar ·
+   * Zarqa", "Trip · You · 9 Jun · Lisbon".
+   * </p>
+   */
+  it('says where each listed memory was, after its date (FR-013, fix round 1)', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const moments = itemsOf(props)
+      .filter((item) => item.type === 'highlight' && item.highlight?.kind === 'moment');
+    // The fixture is only worth anything if it carries both cases.
+    expect(moments.some((item) => item.highlight.moment.location)).toBe(true);
+    expect(moments.some((item) => !item.highlight.moment.location)).toBe(true);
+
+    for (const item of moments) {
+      const expected = item.highlight.moment.location?.name || '';
+      const row = tree.root.findAllByType(MomentRow)
+        .find((node) => node.props.moment?.entryId === item.highlight.moment.entryId);
+      expect(row.props.placeName).toBe(expected);
+
+      const words = texts(row).join(' | ');
+      if (expected) {
+        // Really drawn, off its own node -- and after the date, the prototype's own order.
+        const drawn = row.findAll((n) => n.props?.testID === 'moment-row-place', { deep: false });
+        expect(drawn).toHaveLength(1);
+        expect(wordsOf(drawn[0])).toBe(expected);
+        const when = texts(row).find((t) => t && t !== expected && /\d/.test(t));
+        expect(words.indexOf(expected)).toBeGreaterThan(words.indexOf(when));
+      } else {
+        // A memory with no resolved place says nothing where a place would be -- never an empty
+        // separator, and never a guess.
+        expect(row.findAll((n) => n.props?.testID === 'moment-row-place')).toHaveLength(0);
+      }
+    }
+  });
+
+  it("takes a trip's place from the first member memory that has one (fix round 1)", () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const item = itemWithTripIn(props, 1);
+    const members = item.highlight.tripMembers;
+    // The trip's own `event` carries no place at all -- title, date and precision, and that is
+    // all -- so the row's place can only come from its members, the same way its thumbnail does.
+    expect(item.highlight.event.location).toBeUndefined();
+    expect(members[0].location.name).toBe('Aqaba');
+
+    const trip = tree.root.findAllByType(TripRow)[0];
+    expect(trip.props.placeName).toBe('Aqaba');
+    // Read off the place's own node, not the row's words: this trip is *titled* "Aqaba" too, so a
+    // substring check on the whole row would pass with no place drawn at all.
+    const drawn = trip.findAll((n) => n.props?.testID === 'trip-row-place', { deep: false });
+    expect(drawn).toHaveLength(1);
+    expect(wordsOf(drawn[0])).toBe('Aqaba');
+  });
+
+  /**
+   * The prototype's own exclusion, not an omission: its `row()` guards the place with
+   * {@code m.place && !m.life}, and `phone-relative-actions.png` draws "Life event · You · 4 Mar"
+   * with no place, beside "A gathering of 11 · Sami · 9 Mar · Zarqa", which has one.
+   */
+  it('says no place on a declared life event, as the prototype does not (FR-011)', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const event = tree.root.findAllByType(LifeEventRow)[0];
+    // `LifeEventRow` takes no such prop at all, and nothing is passed to it.
+    expect(event.props.placeName).toBeUndefined();
+    const words = texts(event).join(' | ');
+    for (const name of ['Amman', 'Aqaba', 'Salt']) expect(words).not.toContain(name);
   });
 
   it('dispatches each highlight to its own row kind, as `HighlightList` does', () => {
@@ -1304,7 +1393,9 @@ describe('036 T025 (FR-019): a memory opens in place under its row, one at a tim
 
     expect(JournalApi.getEntry).toHaveBeenCalledWith('n1');
     const words = texts(tree);
-    expect(words.some((t) => t.includes('Amman'))).toBe(true);
+    // 036 T030 fix round 1: read inside the panel, not across the whole tree -- the row above it
+    // now draws its own place too, and this assertion is about the panel's.
+    expect(texts(panels(tree)[0]).some((t) => t.includes('Amman'))).toBe(true);
     expect(words.some((t) => t.includes('8 Jan 2019'))).toBe(true);
     expect(words.some((t) => t.includes('We carried the last box up at midnight.'))).toBe(true);
     // The voice note, playable -- `AudioPlayer` is the probe this suite already mocks.

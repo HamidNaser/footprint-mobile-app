@@ -106,6 +106,13 @@ export default function TripRow({
   // Same year passes it; a person's own year page passes nothing and the row is exactly what it
   // was (FR-031, SC-007). See `MomentRow.js`, which takes the same prop for the same reason.
   ownerName = '',
+  // 036 T030 fix round 1 (FR-013, SC-001): where the trip was, last on the meta line, after the
+  // date -- "Trip · You · 9 Jun · Lisbon", the approved `month` state's own order. The caller
+  // supplies it (a trip has no place of its own on the read -- `SameYearList.js` takes the first
+  // of its member memories that has one, the same way this file's own `firstTripPhoto` takes the
+  // first member photo). Omitted on a person's own year page, and then nothing is drawn (FR-031,
+  // SC-007). See `MomentRow.js`, which takes the same prop for the same reason.
+  placeName = '',
   focused = false,
   onPress,
   // 033 T017 (FR-013): whose Timeline this is -- see this file's own header for why Hide is
@@ -245,6 +252,11 @@ export default function TripRow({
             </Text>
           )}
           {!!when && <Text style={styles.when}>{when}</Text>}
+          {!!placeName && (
+            <Text style={styles.place} numberOfLines={1} testID="trip-row-place">
+              {placeName}
+            </Text>
+          )}
         </View>
       </View>
     </>
@@ -395,6 +407,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     maxWidth: 120,
+    flexShrink: 1,
+  },
+  // 036 T030 fix round 1: where it was, last on the line -- same rule as `MomentRow.js`'s own.
+  place: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    maxWidth: 140,
     flexShrink: 1,
   },
   controlsRow: {
