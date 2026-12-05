@@ -231,6 +231,26 @@ describe('a status per person', () => {
     expect(ref.current.overviewStatus(7)).toBe(SameYearStatus.LOADING);
   });
 
+  it('says loading for a column that holds nobody, by both accessors alike', async () => {
+    // A line shorter than three is an allowed state (spec Edge Cases), and FR-027's rule for the
+    // empty column is "loading" -- not known yet, never an empty ready. `statusByColumn` and
+    // `overviewStatus` must say the same word about it: a caller comparing `statusByColumn[2]`
+    // against a status string directly would otherwise see nothing at all there.
+    getLifelineChain.mockResolvedValue(chainOf(READER, MUM));
+    overviewsBy(THREE_PEOPLE);
+    const { ref } = mount(useSameYearData, {});
+    await flush();
+
+    expect(ref.current.columns).toEqual([READER, MUM, null]);
+    expect(ref.current.overviewStatus(2)).toBe(SameYearStatus.LOADING);
+    expect(ref.current.statusByColumn[2]).toBe(SameYearStatus.LOADING);
+    expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.READY);
+    // Nothing is read for a column with nobody in it, and nothing is drawable for one.
+    expect(overviewCalls('p3')).toBe(0);
+    expect(ref.current.overviewByColumn[2]).toBeUndefined();
+    expect(ref.current.byColumn[2]).toBeUndefined();
+  });
+
   it('fails closed for a person it cannot identify at all', async () => {
     getLifelineChain.mockResolvedValue(chainOf(READER, { name: 'No id' }, GRAN));
     overviewsBy(THREE_PEOPLE);
@@ -289,12 +309,43 @@ describe('the open year: two reads per person', () => {
     // R2: a person is ready when both are, so this one is not ready yet.
     expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.LOADING);
     expect(ref.current.statusByColumn[0]).toBe(SameYearStatus.READY);
-    // ...and nothing of theirs is offered as content while it is unknown.
-    expect(ref.current.byColumn[1].highlights).toEqual([]);
+    // ...and nothing of theirs is offered as content while it is unknown -- not even the half
+    // that has landed. The readiness unit is the person (R2), so `byColumn` is empty until both
+    // reads are ready: a renderer that forgot to check the status still cannot draw this person
+    // as an empty list (FR-027) or as half a person (FR-030).
+    expect(ref.current.byColumn[1]).toEqual({});
+    expect(ref.current.byColumn[1].highlights).toBeUndefined();
+    expect(ref.current.byColumn[1].moreCount).toBeUndefined();
     expect(ref.current.byColumn[1].moments).toBeUndefined();
+    // The ready half is still readable on its own read, for a caller that wants it.
+    expect(ref.current.yearRead(1, 2019, 'highlights').yearData).toEqual(
+      { highlights: [], moreCount: 0 },
+    );
 
     await act(async () => { mumAll.resolve({ moments: [] }); await mumAll.promise; });
     expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.READY);
+    // Both landed: now, and only now, the entry carries both halves.
+    expect(ref.current.byColumn[1].highlights).toEqual([]);
+    expect(ref.current.byColumn[1].moments).toEqual([]);
+  });
+
+  it('offers nothing in byColumn for a person whose overview failed but whose year is ready', async () => {
+    // The mirror of the test above, and the one FR-030 cares about most: the person's year reads
+    // both landed, but their overview did not, so the person is failed -- and a failed person is
+    // never handed content to draw, however much of it arrived.
+    overviewsBy({
+      me: overviewOf(READER),
+      p2: () => Promise.reject(new Error('offline')),
+      p3: overviewOf(GRAN),
+    });
+    yearsBy(ALL_SIX_YEARS);
+    const { ref } = mount(useSameYearData, { openYear: 2019 });
+    await flush();
+
+    expect(ref.current.yearStatus(1, 2019, 'highlights')).toBe(SameYearStatus.READY);
+    expect(ref.current.yearStatus(1, 2019, 'all')).toBe(SameYearStatus.READY);
+    expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.FAILED);
+    expect(ref.current.byColumn[1]).toEqual({});
   });
 
   it('is ready on the list of years for a person whose year has not been asked for', async () => {
@@ -358,6 +409,63 @@ describe('a 404 fails closed', () => {
     expect(ref.current.byColumn[1].moments).toBeUndefined();
     expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.FAILED);
     // And nobody else is touched.
+    expect(ref.current.statusByColumn[0]).toBe(SameYearStatus.READY);
+    expect(ref.current.statusByColumn[2]).toBe(SameYearStatus.READY);
+  });
+
+  it('drops a person already on screen when a refresh of their read answers null', async () => {
+    // R8's own reason for existing, end to end: "This is how a person the viewer may no longer
+    // see disappears." Not a first read -- a *refresh* of a person who is ready and drawn. The
+    // refresh keeps them on screen while it is in flight (R8: never a loading flash), and then
+    // the answer is a 404, which is a statement about access: it drops rather than keeps, which
+    // is the one case that does not follow "a failed refresh keeps what is shown" (R2, FR-030).
+    const mumOverview = overviewOf(MUM, { years: [{ year: 2019, momentCount: 4 }] });
+    const mumAll = { moments: [{ entryId: 'm1', date: '2019-06-01' }] };
+    const gone = deferred();
+    let turn = 0;
+    overviewsBy({
+      me: overviewOf(READER),
+      p2: () => {
+        turn += 1;
+        return turn === 1 ? Promise.resolve(mumOverview) : gone.promise;
+      },
+      p3: overviewOf(GRAN),
+    });
+    yearsBy({
+      ...ALL_SIX_YEARS,
+      'p2::2019::highlights': { highlights: [{ kind: 'moment', moment: { entryId: 'm1' } }], moreCount: 0 },
+      'p2::2019::all': mumAll,
+    });
+    const { ref } = mount(useSameYearData, { openYear: 2019 });
+    await flush();
+
+    // She is ready, and her content is on screen.
+    expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.READY);
+    expect(ref.current.byColumn[1].moments).toBe(mumAll.moments);
+    expect(ref.current.byColumn[1].highlights).toHaveLength(1);
+
+    await act(async () => { ref.current.refresh(); });
+
+    // Still shown while the re-read is in flight -- the refresh is quiet.
+    expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.READY);
+    expect(ref.current.overviewByColumn[1].isRefreshing).toBe(true);
+    expect(ref.current.byColumn[1].moments).toBe(mumAll.moments);
+
+    // And now the server says she is not there: 404 -> null -> failed, fail closed.
+    await act(async () => { gone.resolve(null); await gone.promise; });
+    await flush();
+
+    expect(ref.current.overviewStatus(1)).toBe(SameYearStatus.FAILED);
+    expect(ref.current.overviewByColumn[1].notFound).toBe(true);
+    expect(ref.current.overviewByColumn[1].overview).toBeNull();
+    // Her whole person goes, both year views with it -- and with it everything drawable.
+    expect(ref.current.yearStatus(1, 2019, 'highlights')).toBe(SameYearStatus.FAILED);
+    expect(ref.current.yearStatus(1, 2019, 'all')).toBe(SameYearStatus.FAILED);
+    expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.FAILED);
+    expect(ref.current.byColumn[1]).toEqual({});
+    // This is a drop, not the "keep what is shown" path a thrown refresh takes.
+    expect(ref.current.overviewByColumn[1].refreshFailed).toBe(false);
+    // Nobody else disappears with her.
     expect(ref.current.statusByColumn[0]).toBe(SameYearStatus.READY);
     expect(ref.current.statusByColumn[2]).toBe(SameYearStatus.READY);
   });

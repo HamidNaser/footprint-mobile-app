@@ -71,7 +71,13 @@
  * <ul>
  *   <li><b>A read nobody has started is `'loading'`</b>, never `'ready'` with nothing. Asking for
  *   a year that has never been read, or a column that holds nobody, answers `'loading'` -- "not
- *   known yet", which is what `gapWording` draws as the loading word.</li>
+ *   known yet", which is what `gapWording` draws as the loading word. `statusByColumn` says the
+ *   same word for a column holding nobody as `overviewStatus` does, rather than leaving it out.</li>
+ *   <li><b>`byColumn` carries a person's content only once that whole person is ready</b>, never
+ *   the half of them that has landed. The readiness unit is the person, not the read (R2: "A
+ *   person is ready when both are"), and every consumer of `byColumn` in `sameYearModel.js` takes
+ *   it with no status beside it -- so a per-read fill would draw a loading person as an empty list
+ *   (FR-027) or a failed person as half a person (FR-030). See the gate itself, below.</li>
  *   <li><b>A person the line names but cannot identify is `'failed'`</b> -- a step carrying a
  *   person with no `personId` cannot be read at all, so what may be shown for them cannot be
  *   determined, and FR-030 says that is "Couldn't load · Try again", not an empty card.</li>
@@ -549,7 +555,15 @@ export function useSameYearData(options) {
   const byColumn = {};
   const statusByColumn = {};
   columns.forEach((person, column) => {
-    if (!person) return;
+    if (!person) {
+      // FR-027: "a column that holds nobody is `'loading'`" -- which is what `overviewStatus`
+      // already answers for one ({@link unreadableStatus}). Written here too, explicitly, so the
+      // two accessors say the same word about the same column: a line shorter than three is an
+      // allowed state (spec Edge Cases), and a caller comparing `statusByColumn[column]` against
+      // a status string would otherwise read `undefined` here and `'loading'` there.
+      statusByColumn[column] = SameYearStatus.LOADING;
+      return;
+    }
     const overviewRead = overviewReadFor(column);
     overviewByColumn[column] = overviewRead;
 
@@ -558,24 +572,36 @@ export function useSameYearData(options) {
     // person who is not shown and whose year was never asked for, would hold a person loading
     // for ever on the list of years.
     const parts = [overviewRead.status];
-    const entry = {};
+    let highlights = null;
+    let all = null;
     if (year !== null && shownSet.has(column)) {
-      const highlights = yearReadFor(column, year, 'highlights');
-      const all = yearReadFor(column, year, 'all');
+      highlights = yearReadFor(column, year, 'highlights');
+      all = yearReadFor(column, year, 'all');
       parts.push(highlights.status, all.status);
-      if (highlights.yearData) {
-        entry.highlights = highlights.yearData.highlights;
-        entry.moreCount = highlights.yearData.moreCount;
-        entry.caption = highlights.yearData.caption;
-        entry.gateway = highlights.yearData.gateway;
-      }
-      if (all.yearData) {
-        entry.moments = all.yearData.moments;
-        entry.hiddenTrips = all.yearData.hiddenTrips;
-      }
+    }
+
+    const combined = combineStatus(parts);
+    statusByColumn[column] = combined;
+
+    // `byColumn` is gated on the <i>person's</i> combined status, not on each read's own, and
+    // that gate is the whole point of what follows. R2 makes the person the unit of readiness --
+    // "A person is ready when both are; failed when either failed" -- so filling this entry per
+    // read would hand out the ready half of a person who is not ready overall: a loading
+    // person's `highlights: []` drawn as a real empty list (FR-027: never "drawn as empty"), or a
+    // failed person's highlights drawn without their memories (FR-030: nothing partial). Every
+    // consumer in `sameYearModel.js` (`listGroups`, `mediaByColumn`, `andMoreOffers`,
+    // `personFullList`) takes `byColumn` with no status beside it and trusts it is already gated,
+    // so the gate belongs here. Partial is the one failure mode with no safe side.
+    const entry = {};
+    if (combined === SameYearStatus.READY && highlights?.yearData && all?.yearData) {
+      entry.highlights = highlights.yearData.highlights;
+      entry.moreCount = highlights.yearData.moreCount;
+      entry.caption = highlights.yearData.caption;
+      entry.gateway = highlights.yearData.gateway;
+      entry.moments = all.yearData.moments;
+      entry.hiddenTrips = all.yearData.hiddenTrips;
     }
     byColumn[column] = entry;
-    statusByColumn[column] = combineStatus(parts);
   });
 
   const retryPerson = useCallback((target) => {
@@ -622,12 +648,17 @@ export function useSameYearData(options) {
      * `listedYears` and `shouldSayNothingYet` take. */
     reads: shown.map((entry) => overviewByColumn[entry.column] || overviewReadFor(entry.column)),
     /** `sameYearModel`'s own `byColumn`: `{ highlights, moreCount, moments }` (plus the
-     * `caption`, `gateway` and `hiddenTrips` the same two reads carry) for each shown person,
-     * and an empty entry for a person whose reads are not ready -- never data from a read that
-     * failed or has not landed (FR-027). */
+     * `caption`, `gateway` and `hiddenTrips` the same two reads carry) for each shown person
+     * whose whole person is ready, and an <b>empty</b> entry for everybody else -- gated on
+     * `statusByColumn[column]`, not on each read's own status, so a person half of whose reads
+     * have landed is handed out as nothing rather than as half a person (R2, FR-027, FR-030).
+     * Safe to render without checking a status first; check one anyway, to say <i>why</i> it is
+     * empty (`gapWording`). */
     byColumn,
     /** One combined status per column (`combineStatus`): the overview, plus the open year's two
-     * views where they apply. R2: "A person is ready when both are; failed when either failed." */
+     * views where they apply. R2: "A person is ready when both are; failed when either failed."
+     * A column that holds nobody is `'loading'`, the same answer `overviewStatus` gives for it
+     * (FR-027). */
     statusByColumn,
     /** A status, or the whole read, for any person and -- for a year read -- any year and view,
      * asked for by column index, person, person key, or `null` for the reader. A read nobody has
