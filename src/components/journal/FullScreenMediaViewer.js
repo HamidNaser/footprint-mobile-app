@@ -132,23 +132,50 @@ export const FullScreenMediaViewer = memo(({
   // Every caller that does not pass this (every caller before 033) sees exactly what it always
   // has: `captionOf` stays undefined, `caption` below stays falsy, and nothing new renders.
   captionOf,
+  // Optional, additive -- 036 T013 (research.md R5, FR-011). Called with the new index whenever
+  // the reader moves to a different item (swipe/`‹ ›`) -- never on the initial render, and never
+  // again for a report of the same index the viewer is already on. Every caller before this
+  // fix (`JournalScreen.js`, `PersonJournalScreen.js`, `YearMedia.js`) does not pass it and is
+  // unaffected: `onIndexChange` stays undefined, and the guard below is simply never taken.
+  onIndexChange,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const flatListRef = useRef(null);
+  // Tracks the last index actually reported, so the effect below can tell "the reader moved"
+  // from "this is the first render" and from a duplicate report of the same index -- both of
+  // which must NOT call `onIndexChange` (see the tests this guards).
+  const lastReportedIndexRef = useRef(currentIndex);
 
   // Reset index when modal opens
   React.useEffect(() => {
     if (visible) {
       setCurrentIndex(initialIndex);
+      // The jump back to `initialIndex` on open is not "the reader moving" -- see
+      // `lastReportedIndexRef`'s own comment -- so it is folded in here, ahead of the effect
+      // below that calls `onIndexChange`, rather than reported as a move.
+      lastReportedIndexRef.current = initialIndex;
       // Scroll to initial index after a small delay
       setTimeout(() => {
-        flatListRef.current?.scrollToIndex({ 
-          index: initialIndex, 
-          animated: false 
+        flatListRef.current?.scrollToIndex({
+          index: initialIndex,
+          animated: false
         });
       }, 100);
     }
   }, [visible, initialIndex]);
+
+  // 036 T013 (research.md R5, FR-011): reports `currentIndex` to an opting-in caller, but only
+  // the moves a reader actually makes -- never the initial render (`lastReportedIndexRef` starts
+  // equal to `currentIndex`) and never a repeat of the index already reported (guarded by the
+  // comparison below, which also absorbs the open-the-modal reset immediately above).
+  React.useEffect(() => {
+    if (lastReportedIndexRef.current !== currentIndex) {
+      lastReportedIndexRef.current = currentIndex;
+      if (typeof onIndexChange === 'function') {
+        onIndexChange(currentIndex);
+      }
+    }
+  }, [currentIndex, onIndexChange]);
 
   const onViewableItemsChanged = useCallback(({ viewableItems }) => {
     if (viewableItems.length > 0) {

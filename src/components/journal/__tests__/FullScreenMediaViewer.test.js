@@ -144,4 +144,84 @@ describe('FullScreenMediaViewer', () => {
       expect(captionNode(tree)[0].findByType(Text).props.children).toBe('Second place');
     });
   });
+
+  // 036 T013 (research.md R5, FR-011): optional, additive -- every caller before this fix
+  // (`JournalScreen.js`, `PersonJournalScreen.js`, `YearMedia.js`) does not pass it and must keep
+  // working unchanged.
+  describe('`onIndexChange` (opt-in)', () => {
+    it('is not called on the initial render', () => {
+      const onIndexChange = jest.fn();
+      render({
+        visible: true,
+        media: [photo('p1'), photo('p2')],
+        initialIndex: 0,
+        mediaType: 'photo',
+        onClose: jest.fn(),
+        onIndexChange,
+      });
+
+      expect(onIndexChange).not.toHaveBeenCalled();
+    });
+
+    it('fires with the new index as the reader moves to a different item', () => {
+      const onIndexChange = jest.fn();
+      const tree = render({
+        visible: true,
+        media: [photo('p1'), photo('p2'), photo('p3')],
+        initialIndex: 0,
+        mediaType: 'photo',
+        onClose: jest.fn(),
+        onIndexChange,
+      });
+
+      const flatList = tree.root.findByType(FlatList);
+      act(() => {
+        flatList.props.onViewableItemsChanged({ viewableItems: [{ index: 1 }] });
+      });
+      expect(onIndexChange).toHaveBeenCalledTimes(1);
+      expect(onIndexChange).toHaveBeenLastCalledWith(1);
+
+      act(() => {
+        flatList.props.onViewableItemsChanged({ viewableItems: [{ index: 2 }] });
+      });
+      expect(onIndexChange).toHaveBeenCalledTimes(2);
+      expect(onIndexChange).toHaveBeenLastCalledWith(2);
+    });
+
+    it('does not fire again when the viewable item reports the same index', () => {
+      const onIndexChange = jest.fn();
+      const tree = render({
+        visible: true,
+        media: [photo('p1'), photo('p2')],
+        initialIndex: 0,
+        mediaType: 'photo',
+        onClose: jest.fn(),
+        onIndexChange,
+      });
+
+      const flatList = tree.root.findByType(FlatList);
+      act(() => {
+        flatList.props.onViewableItemsChanged({ viewableItems: [{ index: 0 }] });
+      });
+      expect(onIndexChange).not.toHaveBeenCalled();
+    });
+
+    it('is safe to omit -- every existing caller without it keeps working unchanged', () => {
+      const tree = render({
+        visible: true,
+        media: [photo('p1'), photo('p2')],
+        initialIndex: 0,
+        mediaType: 'photo',
+        onClose: jest.fn(),
+      });
+
+      const flatList = tree.root.findByType(FlatList);
+      expect(() => {
+        act(() => {
+          flatList.props.onViewableItemsChanged({ viewableItems: [{ index: 1 }] });
+        });
+      }).not.toThrow();
+      expect(counter(tree).props.children).toEqual([2, ' / ', 2]);
+    });
+  });
 });
