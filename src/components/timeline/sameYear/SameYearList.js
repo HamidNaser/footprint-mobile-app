@@ -54,12 +54,18 @@
  * "Not for me" at all (`MomentRow.js`'s own dismiss gate is
  * `(reason.kind === 'gathering' || reason.kind === 'trip') && reason.dismissKey`). So neither is
  * stripped here, and neither could be re-introduced here: this file passes the plain read to the
- * component that already behaves that way, exactly as a person's own year page does, and passes
- * no `isOwnTimeline`/`hiddenTrips` <b>to `ShowAllList`</b> either, so the owner's "Hidden trips"
- * section (033 T019) is not part of it. (The month-grouped rows above are the other branch
- * entirely, and they <i>do</i> carry each row owner's own `isOwnTimeline` -- see the next section;
- * nothing is shared between the two branches.) `sameYearModel.js`'s own header sets out the same
- * reasoning for the model half.
+ * component that already behaves that way, exactly as a person's own year page does.
+ * (The month-grouped rows above are the other branch entirely, and they carry each row owner's own
+ * `isOwnTimeline` -- see the next section; nothing is shared between the two branches.)
+ * `sameYearModel.js`'s own header sets out the same reasoning for the model half.
+ * </p>
+ * <p>
+ * <b>036 T025 narrowed one half of that</b>: the owner's "Hidden trips" section (033 T019) is
+ * <i>not</i> part of a relative's full list, which is what FR-016 asks for, but it <b>is</b> part
+ * of the reader's own -- FR-020 binds Same year to 033 FR-016's "hidden items and showing them
+ * again", applied "according to who is reading". So `isOwnTimeline`/`hiddenTrips` are passed to
+ * `ShowAllList` when, and only when, the open list is the reader's own. See the T025 section
+ * below.
  * </p>
  *
  * <h3>Whose row it is, is answered per row -- never once for the whole list</h3>
@@ -90,6 +96,47 @@
  * (FR-011).
  * </p>
  *
+ * <h3>036 T025: one memory open in place, and the controls that belong to whoever is reading</h3>
+ * <p>
+ * <b>Every piece of this already exists for one person and is reused here, not rebuilt.</b>
+ * `MomentRow` holds the expand control, mounts `MemoryPanel` under itself when told it is
+ * `expanded`, and draws star/Hide; `MemoryPanel` holds the date, place, text and voice notes, the
+ * 404-versus-anything-else distinction (a gone memory reads as unavailable with no retry, a failed
+ * one as an error with <b>Try again</b> -- FR-019's "told apart", decided there and nowhere else)
+ * and "Open in Journal". `HighlightList.js` wires exactly the same five props on a person's own
+ * year page, and this file wires them the same way, with one difference that is the whole of this
+ * feature: <b>three people's rows at once</b>.
+ * </p>
+ * <ul>
+ *   <li><b>`openEntryId` is one value for the page, compared per row</b> -- a row is expanded when
+ *   its own `moment.entryId` equals it. So opening a second person's memory closes the first
+ *   without this file tracking anything: there is only ever one id, and at most one row can match
+ *   it. FR-019's "one at a time" is T007's `openMemory`/`toggleMemory` to decide (a tap on the one
+ *   already open closes it), and this component only reports the tap -- `onToggleMemory` is that
+ *   transition, called with the row's own entry id, exactly as `TimelineScreen.js` calls its own.
+ *   </li>
+ *   <li><b>`currentUserId` is the reader, and is the same for every row</b> -- which is right, and
+ *   is <i>not</i> the same question as the per-row `isOwnTimeline` above. A memory row's star/Hide
+ *   and `MemoryPanel`'s "Open in Journal" are both gated on who <b>wrote</b> the memory
+ *   (`isOwnMemory`, `MomentRow.js`'s `showOwnControls`), which is a fact about the entry rather
+ *   than about the row it is drawn in. A relative's memory is written by the relative, so a
+ *   relative's row carries neither -- which is what User Story 6 Scenario 2 asks for ("her own
+ *   memory ... carries star, Hide and, when opened, Open in Journal; a relative's carries none of
+ *   these"), and it holds here as a property of the data rather than as a rule this file
+ *   applies.</li>
+ *   <li><b>`onAfterWrite` closes T017's own flag</b>: until this task nothing was wired, so a
+ *   successful Hide on an own trip row stayed on screen until some unrelated refetch. Every memory
+ *   row, every trip row and the full list are now given it, the same one call
+ *   `HighlightList.js`/`ShowAllList.js` already take -- the page closes over the refetch (see
+ *   `SameYear.js`), never this file, which has no reads of its own.</li>
+ *   <li><b>Hidden trips (FR-016's own half) are offered in the reader's own full list only.</b>
+ *   `ShowAllList` gates its "Hidden trips" section on `isOwnTimeline`, and the `hiddenTrips` array
+ *   is `view=all`'s own, carried for the owner alone. Both are passed <i>only</i> when the open
+ *   list is the reader's own, so a relative's full list is withheld the section because of whose
+ *   it is -- never merely because that read happened to carry none (fail-closed; FR-016's "no
+ *   reason labels and no 'Not for me'" has the same shape one paragraph up).</li>
+ * </ul>
+ *
  * <h3>What is deliberately not here</h3>
  * <ul>
  *   <li><b>The page-wide dismissal state -- `DismissedPlaceholder` for a row that left the fetch
@@ -97,13 +144,10 @@
  *   draw `DismissedPlaceholder` for every row with that dismiss key, restored by its Undo"), with
  *   T007's `dismissed`/`dismiss`/`restore` already waiting for it. So no row here is given
  *   `onDismissed`/`onRestored` and this file keeps no dismissed-key map of its own: a dismissed row
- *   shows its own placeholder (`MomentRow`/`TripRow` each hold one) and nothing survives the row
- *   leaving a refetch until T026. `onAfterWrite` is likewise not wired, so a successful Hide or
- *   "Not for me" does not refetch the page by itself -- T025/T026 own that.</li>
- *   <li><b>Opening a memory in place</b> (`MemoryPanel`, FR-019) is T025, which is also where a
- *   row gains `currentUserId` -- and so where a memory row's own star/Hide appears, that pair being
- *   gated on who <i>wrote</i> the memory (`MomentRow.js`'s `showOwnControls`), a different question
- *   from the `isOwnTimeline` above.</li>
+ *   shows its own placeholder (`MomentRow`/`TripRow` each hold one), and the second half of
+ *   FR-020 -- the <i>same</i> pick dismissed on every row of the page that shows it -- waits for
+ *   T026. What T025 does close is the refetch: `onAfterWrite` is wired, so a dismissal (like a
+ *   star or a Hide) brings the page current instead of leaving it stale.</li>
  *   <li><b>Scrolling the list to a picked month is the page's</b> (T022, FR-023), not this
  *   component's -- it has no scroller of its own (see "No scroller of its own" below). What T022
  *   added here is the two halves it cannot do from outside: the <b>"show above" affordance on every
@@ -413,6 +457,26 @@ function Owner({ who, testID }) {
  *   sits in this list, as it is laid out -- for the page to scroll to a picked month (FR-023).
  *   `key` is `listGroups`' own group key (1-12, or {@link SOMETIME}).
  * @param {(column: number) => void} [props.onRetryPerson] "Couldn't load · Try again".
+ * @param {string|null} [props.openEntryId] T025, FR-019: the one memory open on this page, by its
+ *   entry id -- T007's own `openEntryId`. One value for the whole page, compared against each
+ *   row's own `moment.entryId`, which is what makes "one at a time" true across three people's
+ *   rows without this component tracking anything.
+ * @param {(entryId: string) => void} [props.onToggleMemory] T025: a tapped expand control --
+ *   T007's `toggleMemory`, which opens that memory and closes whichever was open, or closes it if
+ *   it was the one already open (FR-019). Omitting it leaves the control on screen and inert
+ *   rather than taking it away: `MomentRow` draws its own expand control for every memory row and
+ *   for any reader, FR-019 being a MUST rather than an opt-in affordance.
+ * @param {string|null} [props.currentUserId] T025: the reader's own id (`useAuth().user.id`), for
+ *   the ownership check behind a memory row's star/Hide and `MemoryPanel`'s "Open in Journal"
+ *   (FR-020). A fact about who <i>wrote</i> each memory -- see this file's T025 section for why
+ *   that is a different question from the per-row `isOwnTimeline` above.
+ * @param {(entryId: string) => void} [props.onOpenInJournal] T025, FR-029/SC-005: forwarded to
+ *   `MemoryPanel`, which draws "Open in Journal" on the reader's own memories only. Navigation is
+ *   the page's -- Same year's call is `TimelineScreen.js`'s own `openInJournal`, handed down
+ *   unchanged, so both sides of the tab navigate identically and come back to the same place.
+ * @param {() => void} [props.onAfterWrite] T025: called by a row once a star, Hide, trip-Hide,
+ *   dismissal or Undo write succeeds, so the page can re-read (T017's own open flag). Forwarded
+ *   to every memory row, every trip row and the full list, exactly as `HighlightList.js` does.
  * @param {object} [props.style] merged onto the root view.
  */
 export default function SameYearList({
@@ -431,6 +495,11 @@ export default function SameYearList({
   onTapMonthHeading,
   onMonthLayout,
   onRetryPerson,
+  openEntryId = null,
+  onToggleMemory,
+  currentUserId = null,
+  onOpenInJournal,
+  onAfterWrite,
   style,
 }) {
   const shownList = useMemo(() => shownEntries(shown), [shown]);
@@ -481,6 +550,14 @@ export default function SameYearList({
   // -------------------------------------------------------------------------------------------
 
   if (fullList) {
+    // T025, FR-016: the owner's own "Hidden trips" and their "Show in highlights" belong to the
+    // reader's own full list and to nobody else's. The same "assume it's mine unless the data
+    // actually says otherwise" reading of `isSelf` every row above makes -- and the `hiddenTrips`
+    // array is withheld with it, so a relative's list is missing the section because of whose it
+    // is, not because that particular read happened to carry none.
+    const ownFullList = fullList.person?.isSelf !== false;
+    const fullListData = (byColumn && byColumn[fullList.column]) || {};
+
     return (
       // `flex: 1` on the root here, and only here: `ShowAllList` fills what it is given, so a
       // bounded parent must be filled rather than collapsed to its content's height. The page is
@@ -494,6 +571,15 @@ export default function SameYearList({
             moments={fullList.moments}
             onBack={onBackToHighlights}
             initialGroupKey={fullList.startKey}
+            // FR-019, the same one open memory as the month-grouped view above: there is one
+            // `openEntryId` for the page, so a memory opened here is the memory opened anywhere.
+            expandedEntryId={openEntryId}
+            onToggleExpand={onToggleMemory}
+            currentUserId={currentUserId}
+            onOpenInJournal={onOpenInJournal}
+            onAfterWrite={onAfterWrite}
+            isOwnTimeline={ownFullList}
+            hiddenTrips={ownFullList ? fullListData.hiddenTrips : undefined}
           />
         </View>
       </View>
@@ -515,6 +601,7 @@ export default function SameYearList({
     const personId = item.person?.personId ?? null;
 
     if (highlight?.kind === 'moment') {
+      const entryId = highlight.moment?.entryId;
       return (
         <MomentRow
           moment={highlight.moment}
@@ -522,6 +609,16 @@ export default function SameYearList({
           onPress={() => handleRowTap(item)}
           isOwnTimeline={isOwnTimeline}
           personId={personId}
+          // T025 (FR-019): one `openEntryId` for the page, compared here -- which is why opening
+          // a second person's memory closes the first with nothing tracked (see this file's
+          // header). A row with no entry id of its own can never be the open one.
+          expanded={!!entryId && openEntryId === entryId}
+          onToggleExpand={onToggleMemory}
+          // T025 (FR-020): the reader, for this row's own star/Hide and for the panel's "Open in
+          // Journal" -- both answered from who wrote the memory, never from whose row it is.
+          currentUserId={currentUserId}
+          onOpenInJournal={onOpenInJournal}
+          onAfterWrite={onAfterWrite}
         />
       );
     }
@@ -533,6 +630,9 @@ export default function SameYearList({
           onPress={() => handleRowTap(item)}
           isOwnTimeline={isOwnTimeline}
           personId={personId}
+          // T025: a trip is not one memory, so it carries no expand control and no panel -- only
+          // the refetch its own Hide/"Not for me" owes the page (T017's own flag).
+          onAfterWrite={onAfterWrite}
         />
       );
     }

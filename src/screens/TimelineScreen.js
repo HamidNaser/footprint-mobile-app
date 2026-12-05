@@ -1485,10 +1485,19 @@ export default function TimelineScreen({ navigation } = {}) {
           {/* `onViewChange` is 036 T019: Same year tells this screen which of its own two views
               it is on, for the brand and the switch above (FR-001). `setSameYearView` is a
               `useState` setter, so it is stable and the effect behind it never re-subscribes. */}
+          {/* 036 T025: the two things Same year's own memory rows need and cannot reach from
+              inside the pane -- who is reading, and the way into the Journal.
+              `currentUserId` is the same `authUser?.id` this screen already gives Generations'
+              own lists, read once so the two sides can never disagree about who the reader is;
+              `openInJournal` is handed down **by identity**, which is what makes FR-029/SC-005's
+              "comes back to the same place" one behaviour rather than two implementations of it
+              (see that callback's own comment above). */}
           <SameYear
             ref={sameYearRef}
             visible={showingSameYear}
             onViewChange={setSameYearView}
+            currentUserId={authUser?.id}
+            onOpenInJournal={openInJournal}
           />
         </View>
       )}

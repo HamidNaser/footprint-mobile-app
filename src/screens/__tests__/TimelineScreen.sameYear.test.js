@@ -83,6 +83,8 @@ import { act, create } from 'react-test-renderer';
 import { FlatList, ScrollView, Text } from 'react-native';
 
 import { getLifeline, getLifelineChain, getLifelineYear } from '../../api/LifelineApi';
+// 036 T025: one test opens a memory in place, on both sides, and `MemoryPanel` reads the entry.
+import { JournalApi } from '../../api/JournalApi';
 import TimelineScreen from '../TimelineScreen';
 // 036 T019: one test renders this side on its own, to hand it the `visible` prop the screen
 // cannot currently reach while a year is open -- see that test's own comment.
@@ -93,6 +95,7 @@ import {
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
   TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
   TIMELINE_GENERATIONS_TAB_TEXT,
+  TIMELINE_OPEN_IN_JOURNAL_TEXT,
   TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT,
   TIMELINE_SAME_YEAR_TAB_TEXT,
   timelineShowAllChosenText,
@@ -161,6 +164,9 @@ const MEMORY_OF = {
     date: '2019-03-04',
     datePrecision: 'day',
     media: [photoItem('m-p1-a'), photoItem('m-p1-b')],
+    // 036 T025: the reader is Maria, so this one memory is hers to star, hide and open in the
+    // Journal -- `authorId` is the field `isOwnMemory` reads.
+    authorId: 'viewer-1',
   },
   p2: {
     entryId: 'm-p2',
@@ -1315,5 +1321,145 @@ describe('036 T019 (FR-029): the year\'s own list keeps its place, and so does t
     // move it.
     expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
     scrollTo.mockRestore();
+  });
+});
+
+
+// ---------------------------------------------------------------------------------------------
+// 036 T025 (FR-029, SC-005): "Open in Journal", from Same year, navigates exactly as Generations
+// does.
+//
+// This is the one assertion that cannot be made anywhere below the screen: the navigation call
+// itself belongs to `TimelineScreen.js` (`openInJournal`), and what T025 had to get right is that
+// Same year reaches *that* call rather than a second one written to look like it. So the two
+// sides are driven one after the other in the same test and their calls compared field for field
+// -- a Same year route that drifted (a different route name, a missing `returnTo`, no
+// `requestedAt`) would come back to the Journal's own Back on a different screen, which is
+// exactly what SC-005 forbids.
+// ---------------------------------------------------------------------------------------------
+
+describe('036 T025 (FR-029, SC-005): Open in Journal, from both sides of the tab', () => {
+  /** Every memory row on screen, with `wordsOf` to tell whose it is. */
+  const memoryRows = (root) => root.findAll(
+    (n) => n.props?.testID === 'moment-row-wrapper', { deep: false },
+  );
+
+  const rowFor = (root, title) => memoryRows(root).find(
+    (wrapper) => textsIn(wrapper).some((t) => t.includes(title)),
+  );
+
+  const controlIn = (wrapper, testID) => wrapper.findAll(
+    (n) => n.props?.testID === testID && typeof n.props?.onPress === 'function',
+    { deep: false },
+  )[0];
+
+  const openInJournalControl = (root) => root.findAll(
+    (n) => n.props?.accessibilityLabel === TIMELINE_OPEN_IN_JOURNAL_TEXT
+      && typeof n.props?.onPress === 'function',
+    { deep: false },
+  )[0];
+
+  async function pressNode(found) {
+    if (!found) throw new Error('no such control');
+    await act(async () => { await found.props.onPress(); });
+    await flush();
+    await flush();
+  }
+
+  /** The reader's own memory, as the Journal's own entry read answers it. */
+  const rawEntry = () => ({
+    id: 'm-p1',
+    journalId: 'journal-1',
+    userId: 'viewer-1',
+    date: '2019-03-04',
+    datePrecision: 'day',
+    createdAt: '2019-03-04T10:00:00.000Z',
+    visibility: 'family',
+    location: { lat: 31.9, lng: 35.9, name: 'Amman' },
+    contentBlocks: [{ id: 'b1', type: 'text', content: 'The box, at midnight.' }],
+    commentsCount: 0,
+  });
+
+  it('makes the same navigation call from Same year as it does from Generations', async () => {
+    JournalApi.getEntry.mockResolvedValue(rawEntry());
+    const navigation = fakeNavigation();
+    withSharedYear();
+    const tree = await mount(navigation);
+
+    // --- Same year first: open the shared year, open the reader's own memory, navigate.
+    // (Same year before Generations, because the switch is only drawn above a list of years --
+    // leaving a year page first is what makes the second half of this test reachable at all.)
+    await goToSameYear(tree);
+    await flush();
+    await openTheYear(tree);
+    await pressNode(controlIn(rowFor(sameYear(tree), 'Maria in March'), 'moment-row-expand'));
+    await pressNode(openInJournalControl(sameYear(tree)));
+
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+    const fromSameYear = navigation.navigate.mock.calls[0];
+
+    // --- Then Generations: the same reader, the same memory, the other side of the tab.
+    navigation.navigate.mockClear();
+    await press(sameYear(tree), 'same-year-header-back');
+    await flush();
+    await goToGenerations(tree);
+    await flush();
+    await press(generations(tree), `year-row-${SHARED_YEAR}`);
+    await flush();
+    await pressNode(controlIn(rowFor(generations(tree), 'Maria in March'), 'moment-row-expand'));
+    await pressNode(openInJournalControl(generations(tree)));
+
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+    const fromGenerations = navigation.navigate.mock.calls[0];
+
+    // The same screen, the same memory, the same way back -- field for field, with only the
+    // moment it was asked for allowed to differ (`requestedAt` is a timestamp).
+    expect(fromSameYear[0]).toBe(fromGenerations[0]);
+    expect(fromSameYear[0]).toBe('Journal');
+    expect(fromSameYear[1].openMemory.entryId).toBe(fromGenerations[1].openMemory.entryId);
+    expect(fromSameYear[1].openMemory.entryId).toBe('m-p1');
+    expect(fromSameYear[1].openMemory.returnTo).toBe(fromGenerations[1].openMemory.returnTo);
+    expect(fromSameYear[1].openMemory.returnTo).toBe('Timeline');
+    expect(typeof fromSameYear[1].openMemory.requestedAt).toBe('number');
+    expect(Object.keys(fromSameYear[1].openMemory).sort())
+      .toEqual(Object.keys(fromGenerations[1].openMemory).sort());
+  });
+
+  it('leaves Same year exactly where it was, so coming back lands in the same place', async () => {
+    // FR-029: the navigation call reads and sets none of either side's state (T012 mounts this
+    // side once and only hides it), so the open memory and the open year are still there.
+    JournalApi.getEntry.mockResolvedValue(rawEntry());
+    const navigation = fakeNavigation();
+    withSharedYear();
+    const tree = await mount(navigation);
+    await goToSameYear(tree);
+    await flush();
+    await openTheYear(tree);
+
+    await pressNode(controlIn(rowFor(sameYear(tree), 'Maria in March'), 'moment-row-expand'));
+    await pressNode(openInJournalControl(sameYear(tree)));
+
+    expect(navigation.navigate).toHaveBeenCalled();
+    expect(sameYear(tree).findAll(
+      (n) => n.props?.testID === 'memory-panel-memory', { deep: false },
+    )).toHaveLength(1);
+    expect(shows(sameYear(tree), new RegExp(String(SHARED_YEAR)))).toBe(true);
+  });
+
+  it("offers it on the reader's own row only, with the three people's rows side by side", async () => {
+    const navigation = fakeNavigation();
+    withSharedYear();
+    const tree = await mount(navigation);
+    await goToSameYear(tree);
+    await flush();
+    await openTheYear(tree);
+
+    const rows = memoryRows(sameYear(tree));
+    expect(rows).toHaveLength(3);
+    for (const wrapper of rows) {
+      const own = textsIn(wrapper).some((t) => t.includes('Maria in March'));
+      expect(Boolean(controlIn(wrapper, 'moment-row-star'))).toBe(own);
+      expect(Boolean(controlIn(wrapper, 'moment-row-hide'))).toBe(own);
+    }
   });
 });

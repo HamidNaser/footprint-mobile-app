@@ -55,7 +55,8 @@ import { act, create } from 'react-test-renderer';
 import { FlatList, StyleSheet, Text } from 'react-native';
 
 import SameYearList, { sameYearFullListOpen } from '../SameYearList';
-import { dismissCandidate } from '../../../../api/LifelineApi';
+import { dismissCandidate, hideTrip, setTimelineMark } from '../../../../api/LifelineApi';
+import { JournalApi } from '../../../../api/JournalApi';
 import Avatar from '../../../Avatar';
 import MomentRow, { reasonChipText } from '../../MomentRow';
 import TripRow from '../../TripRow';
@@ -74,9 +75,15 @@ import {
 } from '../sameYearModel';
 import {
   TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
+  TIMELINE_HIDDEN_TRIPS_HEADING_TEXT,
+  TIMELINE_MEMORY_LOAD_ERROR_TEXT,
+  TIMELINE_MEMORY_UNAVAILABLE_TEXT,
   TIMELINE_MONTH_SHOWN_ABOVE_TEXT,
   TIMELINE_NOT_FOR_ME_TEXT,
+  TIMELINE_OPEN_IN_JOURNAL_TEXT,
+  TIMELINE_RETRY_BUTTON_TEXT,
   TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+  TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT,
   TIMELINE_SHOW_MONTH_ABOVE_TEXT,
 } from '../../timelineWording';
 
@@ -98,12 +105,20 @@ const YUSUF = person('p3', 'Yusuf', { birthYear: 1936 });
 
 const photo = (id) => ({ id, url: `https://cdn/${id}.jpg`, kind: 'photo' });
 
-const memory = (entryId, date, mediaItems, title, datePrecision) => ({
+/** The reader's own id -- `useAuth().user.id`, which T025 hands down as `currentUserId`. Nadia is
+ * the reader (`isSelf: true`), so her memories are the ones `isOwnMemory` answers "yours" about;
+ * every other memory below is authored by the person whose row it is. */
+const VIEWER_ID = 'viewer-1';
+
+const memory = (entryId, date, mediaItems, title, datePrecision, authorId) => ({
   entryId,
   title,
   date,
   datePrecision: datePrecision || 'day',
   media: mediaItems,
+  // 036 T025: the field `isOwnMemory` actually reads (`JournalEntryCard.js`), which is what a
+  // memory row's own star/Hide is gated on -- authorship, never whose Timeline the row is on.
+  authorId,
 });
 
 /** One shown person, as `shownColumns` hands them out. */
@@ -122,16 +137,16 @@ const yearRow = (year, momentCount) => ({
 
 // --- Nadia (column 0): a starred January highlight, an October memory with no highlight of its
 // own, and a December highlight with no photos at all.
-const N1 = memory('n1', '2019-01-08', [photo('n1a'), photo('n1b')], 'New Year breakfast');
-const N2 = memory('n2', '2019-10-04', [photo('n2a')], 'Sorting the photos');
-const N3 = memory('n3', '2019-12-02', [], 'First winter in the flat');
+const N1 = memory('n1', '2019-01-08', [photo('n1a'), photo('n1b')], 'New Year breakfast', 'day', VIEWER_ID);
+const N2 = memory('n2', '2019-10-04', [photo('n2a')], 'Sorting the photos', 'day', VIEWER_ID);
+const N3 = memory('n3', '2019-12-02', [], 'First winter in the flat', 'day', VIEWER_ID);
 const N1_REASON = { kind: 'starred', dismissKey: 'n1-starred' };
 
 // --- Sami (column 1): a June trip highlight, and two August memories with no highlight -- the
 // approved `quiet-month` state's own "Sami: 2 memories ->".
-const S2 = memory('s2', '2019-06-23', [photo('s2a')], 'Fishing at Aqaba');
-const S1 = memory('s1', '2019-08-05', [photo('s1a')], 'New shop sign');
-const S3 = memory('s3', '2019-08-20', [], 'A long phone call');
+const S2 = memory('s2', '2019-06-23', [photo('s2a')], 'Fishing at Aqaba', 'day', SAMI.personId);
+const S1 = memory('s1', '2019-08-05', [photo('s1a')], 'New shop sign', 'day', SAMI.personId);
+const S3 = memory('s3', '2019-08-20', [], 'A long phone call', 'day', SAMI.personId);
 const S_TRIP_REASON = { kind: 'trip', dismissKey: 'trip-aqaba' };
 // The one reason shape that makes a *memory* row dismissable (`MomentRow.js`'s own
 // `dismissEligible`): a gathering, or a "Trip"-reason memory, with a dismiss key.
@@ -140,8 +155,8 @@ const N_GATHERING_REASON = { kind: 'gathering', dismissKey: 'n1-gathering' };
 
 // --- Yusuf (column 2): a year-precision highlight (the `sometime` state), a declared life event
 // in March, and a December memory with no highlight.
-const Y1 = memory('y1', '2019-01-01', [photo('y1a')], 'The year the shop was painted', 'year');
-const Y3 = memory('y3', '2019-12-30', [photo('y3a')], 'Old photos sorted');
+const Y1 = memory('y1', '2019-01-01', [photo('y1a')], 'The year the shop was painted', 'year', YUSUF.personId);
+const Y3 = memory('y3', '2019-12-30', [photo('y3a')], 'Old photos sorted', 'day', YUSUF.personId);
 const Y_EVENT = { type: 'life_event', title: 'Moved house', date: '2019-03-05', precision: 'day' };
 
 function threePeople() {
@@ -208,6 +223,30 @@ const update = (tree, props) => {
   act(() => {
     tree.update(<SameYearList {...props} />);
   });
+};
+
+/** The same two, for a render that opens a memory: `MemoryPanel` fetches on mount, so its own
+ * promise (and the state updates chained off it) must be let settle before anything is read. */
+const settle = () => act(async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+});
+
+const renderAsync = async (props) => {
+  let tree;
+  await act(async () => {
+    tree = create(<SameYearList {...props} />);
+  });
+  await settle();
+  return tree;
+};
+
+const updateAsync = async (tree, props) => {
+  await act(async () => {
+    tree.update(<SameYearList {...props} />);
+  });
+  await settle();
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -826,7 +865,6 @@ describe('the page-wide dismissal state is not this task\'s (T026)', () => {
     for (const row of [...tree.root.findAllByType(MomentRow), ...tree.root.findAllByType(TripRow)]) {
       expect(row.props.onDismissed ?? null).toBeNull();
       expect(row.props.onRestored ?? null).toBeNull();
-      expect(row.props.onAfterWrite ?? null).toBeNull();
     }
 
     // The page-wide dismissal tracking (T007's own `dismissed`, and the placeholder for a row
@@ -836,11 +874,11 @@ describe('the page-wide dismissal state is not this task\'s (T026)', () => {
     )).toHaveLength(0);
   });
 
-  it('shows no star, Hide or "hidden from highlights" badge on a memory row -- those are T025\'s', () => {
+  it('shows no star or Hide on a memory row when nobody is reading (no `currentUserId`)', () => {
+    // A memory row's own star/Hide is gated on who *wrote* the memory (`MomentRow.js`'s
+    // `showOwnControls`), which is a different question from the `isOwnTimeline` above. With no
+    // reader named, `isOwnMemory` answers "nobody owns anything" and no row carries either.
     const tree = render(baseProps());
-    // A memory row's own star/Hide is gated on who *wrote* the memory
-    // (`MomentRow.js`'s `showOwnControls`), which needs the `currentUserId` T025 brings -- a
-    // different question from the `isOwnTimeline` above.
     for (const row of tree.root.findAllByType(MomentRow)) {
       expect(row.props.currentUserId ?? null).toBeNull();
     }
@@ -1020,5 +1058,409 @@ describe('036 T022 (FR-023): a month heading is the way to show that month above
     });
 
     expect(onMonthLayout).toHaveBeenCalledWith(groupsOf(props)[2].key, 540);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 036 T025 (FR-019, FR-020): one memory open in place, and own controls that follow who is
+// reading.
+//
+// What these pin that the row components cannot: `MomentRow`/`MemoryPanel` already hold the whole
+// of "a memory opens under its row", "star/Hide belong to whoever wrote it", "gone and failed are
+// told apart" and "Open in Journal is the owner's" -- each with its own tests on a person's own
+// year page. What is this list's own, and only this list's, is that **three different people's
+// rows are on one page at once**: so the answer must be per row, the open memory must be one
+// across all three of them, and a relative's row must never be handed the reader's own controls.
+// ---------------------------------------------------------------------------------------------
+
+/** One raw entry as the server answers `GET /entries/{id}`, for `MemoryPanel`'s own fetch. The
+ * real `adaptEntry` runs over it (never mocked), exactly as `MemoryPanel.test.js` does it. */
+const rawEntry = (userId) => ({
+  id: 'entry-1',
+  journalId: 'journal-1',
+  userId,
+  date: '2019-01-08',
+  datePrecision: 'day',
+  createdAt: '2019-01-08T10:00:00.000Z',
+  visibility: 'family',
+  location: { lat: 31.9, lng: 35.9, name: 'Amman' },
+  contentBlocks: [
+    { id: 'b1', type: 'text', content: 'We carried the last box up at midnight.' },
+    {
+      id: 'b2',
+      type: 'audio',
+      duration: 42000,
+      waveform: [1, 2, 3],
+      media: [{ id: 'm1', url: 'https://example.test/clip.m4a' }],
+    },
+  ],
+  commentsCount: 0,
+});
+
+/** Every open `MemoryPanel`, in whichever of its four states -- "one at a time" is a statement
+ * about this number, so it is counted rather than looked for by one id. */
+const panels = (tree) => tree.root.findAll(
+  (n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('memory-panel-'),
+  { deep: false },
+);
+
+/** The expand control of one listed item's row. */
+const expandControl = (tree, item) => pressableIn(wrapperFor(tree, item), 'moment-row-expand');
+
+describe('036 T025 (FR-019): a memory opens in place under its row, one at a time', () => {
+  it('opens nothing until a memory is named, and marks no row as expanded', () => {
+    const tree = render(baseProps({ onToggleMemory: jest.fn() }));
+
+    expect(panels(tree)).toHaveLength(0);
+    for (const row of tree.root.findAllByType(MomentRow)) expect(row.props.expanded).toBe(false);
+  });
+
+  it("reports the tapped row's own entry id -- never a month, a column or a list position", () => {
+    const onToggleMemory = jest.fn();
+    const props = baseProps({ onToggleMemory });
+    const tree = render(props);
+
+    // Two different people's rows, so "it reported *that* row" is not satisfiable by a constant.
+    act(() => { expandControl(tree, itemWithMoment(props, 'n1')).props.onPress(); });
+    act(() => { expandControl(tree, itemWithMoment(props, 'y1')).props.onPress(); });
+
+    expect(onToggleMemory.mock.calls).toEqual([['n1'], ['y1']]);
+  });
+
+  it('draws the panel under exactly the named row, and under no other -- across three people', async () => {
+    JournalApi.getEntry.mockResolvedValue(rawEntry(VIEWER_ID));
+    const props = baseProps({ openEntryId: 'n1', onToggleMemory: jest.fn() });
+    const tree = await renderAsync(props);
+
+    // The property, not an example: every memory row on the page agrees with `openEntryId`.
+    const rows = tree.root.findAllByType(MomentRow);
+    expect(rows.length).toBeGreaterThan(2);
+    for (const row of rows) {
+      expect(row.props.expanded).toBe(row.props.moment.entryId === 'n1');
+    }
+
+    // ...and exactly one panel exists, inside the named row's own wrapper.
+    expect(panels(tree)).toHaveLength(1);
+    expect(wrapperFor(tree, itemWithMoment(props, 'n1')).findAll(
+      (n) => n.props?.testID === 'memory-panel-memory', { deep: false },
+    )).toHaveLength(1);
+  });
+
+  it("shows the memory's date, place, text and voice recording (FR-019)", async () => {
+    JournalApi.getEntry.mockResolvedValue(rawEntry(VIEWER_ID));
+    const tree = await renderAsync(baseProps({ openEntryId: 'n1', onToggleMemory: jest.fn() }));
+
+    expect(JournalApi.getEntry).toHaveBeenCalledWith('n1');
+    const words = texts(tree);
+    expect(words.some((t) => t.includes('Amman'))).toBe(true);
+    expect(words.some((t) => t.includes('8 Jan 2019'))).toBe(true);
+    expect(words.some((t) => t.includes('We carried the last box up at midnight.'))).toBe(true);
+    // The voice note, playable -- `AudioPlayer` is the probe this suite already mocks.
+    const players = tree.root.findAllByType('AudioPlayer');
+    expect(players).toHaveLength(1);
+    expect(players[0].props.uri).toBe('https://example.test/clip.m4a');
+  });
+
+  it("opening another person's memory moves the one panel, never adds a second", async () => {
+    JournalApi.getEntry.mockResolvedValue(rawEntry(VIEWER_ID));
+    const props = baseProps({ openEntryId: 'n1', onToggleMemory: jest.fn() });
+    const tree = await renderAsync(props);
+    expect(panels(tree)).toHaveLength(1);
+
+    // T007's `openMemory` holds "one at a time"; what this pins is that the list draws it that
+    // way -- a second person's memory open is still one panel, and under their row.
+    const next = baseProps({ openEntryId: 'y1', onToggleMemory: jest.fn() });
+    await updateAsync(tree, next);
+
+    expect(panels(tree)).toHaveLength(1);
+    expect(wrapperFor(tree, itemWithMoment(next, 'y1')).findAll(
+      (n) => n.props?.testID === 'memory-panel-memory', { deep: false },
+    )).toHaveLength(1);
+    expect(wrapperFor(tree, itemWithMoment(next, 'n1')).findAll(
+      (n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('memory-panel-'),
+    )).toHaveLength(0);
+  });
+
+  it('tapping the open memory again reports it, for T007 to close', async () => {
+    JournalApi.getEntry.mockResolvedValue(rawEntry(VIEWER_ID));
+    const onToggleMemory = jest.fn();
+    const props = baseProps({ openEntryId: 'n1', onToggleMemory });
+    const tree = await renderAsync(props);
+
+    act(() => { expandControl(tree, itemWithMoment(props, 'n1')).props.onPress(); });
+
+    // `toggleMemory(entryId)` on the one already open is what closes it (T007's own reducer) --
+    // this component reports the tap and decides nothing.
+    expect(onToggleMemory).toHaveBeenCalledWith('n1');
+  });
+
+  it('a trip row and a declared life event carry no memory panel of their own', () => {
+    const props = baseProps({ openEntryId: 'n1', onToggleMemory: jest.fn() });
+    const tree = render(props);
+
+    // FR-019 is about a memory. A trip is several, and a life event is none.
+    expect(pressableIn(wrapperFor(tree, itemWithTripIn(props, 1)), 'moment-row-expand'))
+      .toBeUndefined();
+    expect(tree.root.findAllByType(TripRow)[0].props.expanded).toBeUndefined();
+    expect(tree.root.findAllByType(LifeEventRow)[0].props.expanded).toBeUndefined();
+  });
+});
+
+describe('036 T025 (FR-019): a gone memory and one that failed to load are told apart', () => {
+  it('says a gone memory is unavailable, with nothing to retry', async () => {
+    // A 404 is "gone, or no longer shared with this reader" -- there is nothing a second attempt
+    // could fix, which is why `MemoryPanel` offers none.
+    const error = new Error('not found');
+    error.status = 404;
+    JournalApi.getEntry.mockRejectedValue(error);
+
+    const tree = await renderAsync(baseProps({ openEntryId: 'n1', onToggleMemory: jest.fn() }));
+
+    expect(byTestID(tree, 'memory-panel-memory-gone')).toBeTruthy();
+    expect(byTestID(tree, 'memory-panel-memory-error')).toBeUndefined();
+    const words = texts(tree);
+    expect(words).toContain(TIMELINE_MEMORY_UNAVAILABLE_TEXT);
+    expect(words).not.toContain(TIMELINE_RETRY_BUTTON_TEXT);
+  });
+
+  it('says a failed one failed, with "Try again" -- a different panel, different words', async () => {
+    const error = new Error('offline');
+    error.status = 500;
+    JournalApi.getEntry.mockRejectedValue(error);
+
+    const tree = await renderAsync(baseProps({ openEntryId: 'n1', onToggleMemory: jest.fn() }));
+
+    expect(byTestID(tree, 'memory-panel-memory-error')).toBeTruthy();
+    expect(byTestID(tree, 'memory-panel-memory-gone')).toBeUndefined();
+    const words = texts(tree);
+    expect(words).toContain(TIMELINE_MEMORY_LOAD_ERROR_TEXT);
+    expect(words).toContain(TIMELINE_RETRY_BUTTON_TEXT);
+    expect(words).not.toContain(TIMELINE_MEMORY_UNAVAILABLE_TEXT);
+  });
+});
+
+describe('036 T025 (FR-020, User Story 6 Scenario 2): own controls follow who is reading', () => {
+  it("puts star and Hide on exactly the reader's own memory rows, and on no other", () => {
+    const props = baseProps({ currentUserId: VIEWER_ID, onToggleMemory: jest.fn() });
+    const tree = render(props);
+
+    const rows = highlightsOf(props).filter((item) => item.highlight?.kind === 'moment');
+    expect(rows.length).toBeGreaterThan(2);
+    // The fixture is only worth anything if it spans both answers -- three people's rows, in one
+    // list, with the reader's among them.
+    expect(rows.some((item) => item.highlight.moment.authorId === VIEWER_ID)).toBe(true);
+    expect(rows.some((item) => item.highlight.moment.authorId !== VIEWER_ID)).toBe(true);
+
+    // The property, not an example: for *every* row on the page, both controls are present
+    // exactly when the reader wrote that memory. A relative's memory is written by the relative,
+    // so a relative's row never carries either. (`MomentRow.js`'s own header settles why the gate
+    // is authorship rather than whose Timeline it is: a memory has one author to ask.)
+    for (const item of rows) {
+      const own = item.highlight.moment.authorId === VIEWER_ID;
+      const wrapper = wrapperFor(tree, item);
+      expect(Boolean(pressableIn(wrapper, 'moment-row-star'))).toBe(own);
+      expect(Boolean(pressableIn(wrapper, 'moment-row-hide'))).toBe(own);
+    }
+  });
+
+  it("keeps a trip row's Hide on whose Timeline it is, never on `currentUserId`", () => {
+    // The two gates are different questions and must not collapse into one (`MomentRow.js`'s own
+    // header): a trip has several members and no single author, so FR-013 keeps it on
+    // `isOwnTimeline`, which T017 already wired per row.
+    const props = baseProps({ currentUserId: VIEWER_ID, onToggleMemory: jest.fn() });
+    const tree = render(props);
+
+    const relative = wrapperFor(tree, itemWithTripIn(props, 1));
+    expect(pressableIn(relative, 'trip-row-not-for-me')).toBeTruthy();
+    expect(pressableIn(relative, 'trip-row-hide')).toBeUndefined();
+  });
+
+  it('"Open in Journal" is drawn in the reader\'s own open memory, and reports its entry id', async () => {
+    JournalApi.getEntry.mockResolvedValue(rawEntry(VIEWER_ID));
+    const onOpenInJournal = jest.fn();
+    const props = baseProps({
+      currentUserId: VIEWER_ID, openEntryId: 'n1', onToggleMemory: jest.fn(), onOpenInJournal,
+    });
+    const tree = await renderAsync(props);
+
+    expect(texts(tree)).toContain(TIMELINE_OPEN_IN_JOURNAL_TEXT);
+    const open = byTestID(tree, 'memory-panel-memory').findAll(
+      (n) => n.props?.accessibilityLabel === TIMELINE_OPEN_IN_JOURNAL_TEXT
+        && typeof n.props?.onPress === 'function',
+      { deep: false },
+    )[0];
+    act(() => { open.props.onPress(); });
+
+    expect(onOpenInJournal).toHaveBeenCalledWith('n1');
+  });
+
+  it('a relative\'s open memory carries no "Open in Journal" at all', async () => {
+    // The same page, the same reader, a different row: the gate is the fetched memory's own
+    // author (`isOwnMemory`), so this is the one that must come out the other way.
+    JournalApi.getEntry.mockResolvedValue(rawEntry(SAMI.personId));
+    const props = baseProps({
+      currentUserId: VIEWER_ID,
+      openEntryId: 's1',
+      onToggleMemory: jest.fn(),
+      onOpenInJournal: jest.fn(),
+    });
+    props.byColumn = {
+      ...props.byColumn,
+      1: {
+        ...props.byColumn[1],
+        highlights: [{ kind: 'moment', moment: S1, reason: S_GATHERING_REASON }],
+      },
+    };
+    const tree = await renderAsync(props);
+
+    expect(byTestID(tree, 'memory-panel-memory')).toBeTruthy();
+    expect(texts(tree)).not.toContain(TIMELINE_OPEN_IN_JOURNAL_TEXT);
+    // ...and the relative's own row still has none of the reader's controls either.
+    const wrapper = wrapperFor(tree, itemWithMoment(props, 's1'));
+    expect(pressableIn(wrapper, 'moment-row-star')).toBeUndefined();
+    expect(pressableIn(wrapper, 'moment-row-hide')).toBeUndefined();
+  });
+});
+
+describe('036 T025 (FR-020): "Not for me" changes nobody else\'s rows', () => {
+  it("dismisses one pick on one person's row, leaving every other person's row as it was", async () => {
+    dismissCandidate.mockResolvedValue({});
+    const props = baseProps({ currentUserId: VIEWER_ID, onToggleMemory: jest.fn() });
+    const tree = render(props);
+
+    const dismissed = itemWithTripIn(props, 1);
+    await pressAsync(pressableIn(wrapperFor(tree, dismissed), 'trip-row-not-for-me'));
+
+    expect(dismissCandidate).toHaveBeenCalledTimes(1);
+    expect(dismissCandidate).toHaveBeenCalledWith(S_TRIP_REASON.dismissKey, SAMI.personId);
+
+    // Nobody else's row moved: every other listed item is still its normal row, with no
+    // placeholder and no Undo of its own. (Carrying one dismissal to *every* row on the page
+    // showing that same pick is the other half of FR-020, and is T026's page-wide `dismissed`.)
+    for (const item of highlightsOf(props)) {
+      if (item.key === dismissed.key) continue;
+      expect(wrapperFor(tree, item).findAll(
+        (n) => n.props?.testID === 'trip-row-dismissed'
+          || n.props?.testID === 'moment-row-dismissed',
+      )).toHaveLength(0);
+    }
+  });
+});
+
+describe("036 T025 (FR-016, FR-020): hidden trips in the reader's own full list", () => {
+  const HIDDEN_TRIP = {
+    tripKey: 'trip-hidden-1',
+    forEveryone: true,
+    event: { title: 'Petra', date: '2019-05-01', precision: 'day' },
+  };
+
+  const withHiddenTrips = (column, overrides) => {
+    const props = baseProps({
+      showAllFor: { column, month: null }, onToggleMemory: jest.fn(), ...overrides,
+    });
+    props.byColumn = {
+      ...props.byColumn,
+      [column]: { ...props.byColumn[column], hiddenTrips: [HIDDEN_TRIP] },
+    };
+    return props;
+  };
+
+  it('offers them, with "Show in highlights", when the open list is the reader\'s own', () => {
+    const props = withHiddenTrips(0, { currentUserId: VIEWER_ID });
+    expect(props.shown[0].person.isSelf).toBe(true);
+    const tree = render(props);
+
+    const list = showAll(tree);
+    expect(list.props.isOwnTimeline).toBe(true);
+    expect(list.props.hiddenTrips).toBe(props.byColumn[0].hiddenTrips);
+    const words = texts(tree);
+    expect(words).toContain(TIMELINE_HIDDEN_TRIPS_HEADING_TEXT);
+    expect(words).toContain(TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT);
+    expect(pressable(tree, 'hidden-trip-show')).toBeTruthy();
+  });
+
+  it("offers none of it in a relative's full list, even if the read carries some (FR-016)", () => {
+    // Fail-closed: the section is withheld because the list is not the reader's own, never
+    // because this particular read happened to be empty.
+    const props = withHiddenTrips(1, { currentUserId: VIEWER_ID });
+    expect(props.shown[1].person.isSelf).toBe(false);
+    expect(props.byColumn[1].hiddenTrips).toHaveLength(1);
+    const tree = render(props);
+
+    const list = showAll(tree);
+    expect(list.props.isOwnTimeline).toBeFalsy();
+    expect(list.props.hiddenTrips).toBeFalsy();
+    expect(texts(tree)).not.toContain(TIMELINE_HIDDEN_TRIPS_HEADING_TEXT);
+    expect(tree.root.findAll((n) => n.props?.testID === 'hidden-trip-row')).toHaveLength(0);
+  });
+
+  it('opens one memory of the full list in place too, by the same `openEntryId`', async () => {
+    JournalApi.getEntry.mockResolvedValue(rawEntry(VIEWER_ID));
+    const props = baseProps({
+      showAllFor: { column: 0, month: null },
+      currentUserId: VIEWER_ID,
+      openEntryId: 'n2',
+      onToggleMemory: jest.fn(),
+      onOpenInJournal: jest.fn(),
+    });
+    const tree = await renderAsync(props);
+
+    const list = showAll(tree);
+    expect(list.props.expandedEntryId).toBe('n2');
+    expect(list.props.onToggleExpand).toBe(props.onToggleMemory);
+    expect(list.props.currentUserId).toBe(VIEWER_ID);
+    expect(list.props.onOpenInJournal).toBe(props.onOpenInJournal);
+    expect(panels(tree)).toHaveLength(1);
+  });
+});
+
+describe("036 T025: `onAfterWrite`, so a write that lands is not left stale (T017's own flag)", () => {
+  it('is forwarded to every memory row, every trip row and the full list', () => {
+    const onAfterWrite = jest.fn();
+    const tree = render(baseProps({ onAfterWrite, onToggleMemory: jest.fn() }));
+
+    const rows = [...tree.root.findAllByType(MomentRow), ...tree.root.findAllByType(TripRow)];
+    expect(rows.length).toBeGreaterThan(3);
+    for (const row of rows) expect(row.props.onAfterWrite).toBe(onAfterWrite);
+
+    const full = render(baseProps({
+      onAfterWrite, showAllFor: { column: 0, month: null }, onToggleMemory: jest.fn(),
+    }));
+    expect(showAll(full).props.onAfterWrite).toBe(onAfterWrite);
+  });
+
+  it("calls it once a Hide on the reader's own trip row succeeds", async () => {
+    hideTrip.mockResolvedValue({});
+    const onAfterWrite = jest.fn();
+    const props = baseProps({ onAfterWrite, currentUserId: VIEWER_ID, onToggleMemory: jest.fn() });
+    props.byColumn = {
+      ...props.byColumn,
+      0: {
+        ...props.byColumn[0],
+        highlights: [{
+          event: { type: 'trip', title: 'Amman', date: '2019-01-08', precision: 'day' },
+          tripMembers: [N1],
+          reason: { kind: 'trip', dismissKey: 'trip-amman' },
+        }],
+      },
+    };
+    const tree = render(props);
+
+    await pressAsync(pressableIn(wrapperFor(tree, itemWithTripIn(props, 0)), 'trip-row-hide'));
+
+    expect(hideTrip).toHaveBeenCalledWith('trip-amman');
+    expect(onAfterWrite).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls it once a star on the reader's own memory row succeeds", async () => {
+    setTimelineMark.mockResolvedValue({});
+    const onAfterWrite = jest.fn();
+    const props = baseProps({ onAfterWrite, currentUserId: VIEWER_ID, onToggleMemory: jest.fn() });
+    const tree = render(props);
+
+    await pressAsync(pressableIn(wrapperFor(tree, itemWithMoment(props, 'n1')), 'moment-row-star'));
+
+    expect(setTimelineMark).toHaveBeenCalledWith('n1', 'starred');
+    expect(onAfterWrite).toHaveBeenCalledTimes(1);
   });
 });

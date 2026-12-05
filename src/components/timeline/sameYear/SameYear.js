@@ -129,6 +129,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo
 import { View, Text, PanResponder, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 
 import PeopleRail from '../PeopleRail';
+import { announceTimelineChange } from '../timelineChanges';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../timelineStyles';
 import { yearSwipePanConfig } from '../timelineSwipe';
 import {
@@ -170,8 +171,23 @@ const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
  * of years (FR-001), and before T019 it could assume Same year was always on one. It is reported
  * <i>up</i> rather than read down for the reason the header gives about `mode`: which pane is on
  * screen is `TimelineScreen`'s to decide, and which view this pane is on is this side's to decide.
+ * @param {string|null} [props.currentUserId] 036 T025: the reader's own id, for the ownership
+ * check behind a memory row's star/Hide and "Open in Journal" (FR-020). Handed down from
+ * `TimelineScreen.js`'s own `useAuth().user.id`, the same value it gives Generations' own lists,
+ * rather than read from the auth context a second time here -- one reader, one answer.
+ * @param {(entryId: string) => void} [props.onOpenInJournal] 036 T025, FR-029/SC-005: opening a
+ * memory in the Journal. It is `TimelineScreen.js`'s own `openInJournal` handed down <i>by
+ * identity</i>, deliberately: FR-029 asks that both sides of the tab come back to the same place,
+ * and the surest way for Same year's navigation to match Generations' is for it to be the same
+ * call rather than a second one written to look like it. Navigation belongs to whoever holds the
+ * `navigation` object, which this component is not.
  */
-const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, ref) {
+const SameYear = forwardRef(function SameYear({
+  visible = true,
+  onViewChange,
+  currentUserId = null,
+  onOpenInJournal,
+}, ref) {
   // `data-model.md`'s `window` row for this side -- see this file's header for why it is held
   // here and not inside either hook.
   const [windowStart, setWindowStart] = useState(0);
@@ -329,6 +345,24 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
   }, [scrollListToMonth]);
 
   /**
+   * 036 T025 (T017's own open flag): what a row calls once a star, Hide, trip-Hide, dismissal or
+   * Undo write has <b>succeeded</b>, so the page stops showing the state before it.
+   *
+   * <p>
+   * It is `announceTimelineChange()` and nothing else -- the same single call
+   * `TimelineScreen.js`'s own `refreshAfterWrite` makes for Generations (T005, research R7), never
+   * a second refetch route invented for this side. `useSameYearData` subscribes to that
+   * announcement and marks everything it holds stale while keeping what is on screen, so one
+   * announcement re-reads all three people's year without a loading flash; and because the channel
+   * is shared, a write made here also brings the Generations side's own caches current, and one
+   * made there brings this one's. Stable (`[]`), so handing it down changes no memo below.
+   * </p>
+   */
+  const refreshAfterWrite = useCallback(() => {
+    announceTimelineChange();
+  }, []);
+
+  /**
    * Everything {@link SameYearList} is given, as one object -- and the very same object handed to
    * {@link sameYearFullListOpen}, so the branch below and the component inside it can never
    * disagree about which of the two list modes is open.
@@ -365,6 +399,17 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
     // can scroll to the picked one. Both are declared below.
     onTapMonthHeading: place.tapMonthHeading,
     onMonthLayout: handleMonthLayout,
+    // T025 (FR-019): the one open memory, and the transition that opens or closes it. T007's
+    // `toggleMemory` is what holds "one at a time" -- the list only reports which row was tapped.
+    openEntryId: place.openEntryId,
+    onToggleMemory: place.toggleMemory,
+    // T025 (FR-020, FR-029): who is reading, where a memory opens in the Journal, and the re-read
+    // a landed write owes the page. The first two are this component's own props (handed down by
+    // `TimelineScreen.js`, which holds the reader and the `navigation` object); the third is
+    // `refreshAfterWrite` just above.
+    currentUserId,
+    onOpenInJournal,
+    onAfterWrite: refreshAfterWrite,
     // No `authorOf`: nothing on this side reads a gallery item's `author` (the owner's face and
     // name come from the column's own person), and `galleryItemsFromMoments` leaves it `null`
     // without one. T029's map is the first thing that might want it.
@@ -630,9 +675,10 @@ const SameYear = forwardRef(function SameYear({ visible = true, onViewChange }, 
         year={place.year}
         month={place.month}
         selection={place.selection}
-        // FR-019's shrink. Nothing opens a memory until T025, so this is `false` throughout
-        // today; it is wired now because the flag is the photo area's own prop and the page is
-        // what knows a memory is open.
+        // FR-019's shrink: the large photo is half height while a memory is open. The flag is
+        // the photo area's own prop and the open memory is `useSameYearPlace`'s own state, so
+        // this page is the one place that knows both -- T019 wired it, and T025 is what finally
+        // makes it true, by giving the list below the way to open a memory at all.
         memoryOpen={place.openEntryId !== null}
         onStepPhoto={place.stepPhoto}
         onSelectPhoto={place.selectPhoto}
