@@ -667,9 +667,25 @@ function pickedMonth(month) {
  * Year precision is {@link SOMETIME} by FR-015 ("A memory dated only to the year MUST be under
  * 'Sometime in <year>' and in no month"), and so is a date that cannot be read at all -- it is not
  * known to be in any month, and guessing it into one would move a memory to a month it never had.
- * The month is read out of the date itself and the year is not consulted, which is exactly what
- * `groupByMonthWithSometime` (033 T003) already does for a person's own year page: a trip that
- * began on 30 December is listed under December, the month it began.
+ * </p>
+ *
+ * <p>
+ * <b>The month is read out of the date itself and the year is not consulted. That is a new
+ * judgement for Same Year, not an inherited behaviour</b> -- do not read it as settled precedent.
+ * It reuses `groupByMonthWithSometime`'s (033 T003) month-only grouping, but that function has only
+ * ever been given moments already scoped to one open year (`ShowAllList.js`, `view=all`), where
+ * which year a month belonged to could not come up; `HighlightList.js` groups nothing. So no row's
+ * event date has been month-grouped across a year boundary anywhere in this app before, and Same
+ * Year's {@link listGroups} is the first place the question arises at all.
+ * </p>
+ *
+ * <p>
+ * <b>Open product question, flagged rather than silently resolved:</b> a trip that began on 30
+ * December of the previous year and ran into January of the shown one is placed here under
+ * December, the month it began -- which puts it at the bottom of this year's December, months away
+ * from the January days it actually covers. Whether that is what a person expects is a product
+ * decision, not something this file can settle; it needs an answer before anyone builds on this
+ * placement.
  * </p>
  */
 function groupKeyOf(dateValue, datePrecision) {
@@ -1403,6 +1419,17 @@ function rowMedia(highlight, authorOf) {
  *   and leaves that owner's own selection where it was rather than dropping it.</li>
  * </ul>
  *
+ * <p>
+ * `rowHasPhotos` and `noPhotosNote` answer two different questions and must not be read as one.
+ * `rowHasPhotos` is about the <i>row</i>: has the tapped memory or trip any photos or videos at
+ * all, whatever period is shown. `noPhotosNote` is set whenever there is nothing to show -- the
+ * row has none of its own <i>or</i> the period that results holds none of its owner's -- so that a
+ * caller is never left drawing an empty large photo with nothing to say. The two part company on
+ * exactly the case a trip creates: a trip dated 30 March whose memories are all in April, tapped
+ * while March is picked, moves the month to March and finds nothing there, so `rowHasPhotos` is
+ * `true` and the note is set all the same.
+ * </p>
+ *
  * @param {object} [input]
  * @param {object} [input.selection] the selection now ({@link EMPTY_SELECTION})
  * @param {{column: number, highlight: object}} [input.row] the tapped row -- {@link listGroups}'
@@ -1462,12 +1489,20 @@ export function tapRow(input) {
   }
 
   const focused = focusPerson(selection, column, items);
+  // There is a note whenever this branch leaves nothing to show: either the row itself has no
+  // photos (FR-018's "says there are none" -- a life event, or a memory of only text or a
+  // recording), or the period that results holds none of its owner's. The second is the case a trip
+  // creates and it was blank until now: a trip dated 30 March whose memories are all in April,
+  // tapped while March is picked, moves the month to March and finds nothing there -- `items` is
+  // empty and `rowHasPhotos` is `true`, so a note keyed to the row alone said nothing at all and
+  // the caller drew an empty large photo with no explanation. `rowHasPhotos` stays the separate
+  // fact about the row, unchanged, for a caller that needs to tell the two apart.
   return {
     selection: focused.selection,
     month: nextMonth,
     items,
     key: keyAt(focused.selection, column),
     rowHasPhotos,
-    noPhotosNote: rowHasPhotos ? '' : TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+    noPhotosNote: (!rowHasPhotos || items.length === 0) ? TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT : '',
   };
 }

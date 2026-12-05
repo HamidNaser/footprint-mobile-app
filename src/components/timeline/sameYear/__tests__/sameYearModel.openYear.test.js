@@ -924,6 +924,23 @@ describe('tapRow (FR-018)', () => {
     expect(result.key).toBeNull();
   });
 
+  it('says there are none for the period when a trip moves the month to an empty one', () => {
+    // The two facts part company here, and this is the one case where they do: the row does have
+    // photos, and the period it has just moved to holds none of them. A caller showing
+    // `noPhotosNote` must have something to show, or it draws an empty large photo unexplained.
+    const member = memory('t-apr', '2019-04-02', [photo('t1')]);
+    const result = tapRow({
+      selection: EMPTY_SELECTION,
+      row: rowFor(tripHighlight('Lisbon', '2019-03-30', [member])),
+      byColumn: { 1: { moments: [member], highlights: [] } },
+      month: 3,
+    });
+    expect(result.month).toBe(3);
+    expect(result.items).toEqual([]);
+    expect(result.rowHasPhotos).toBe(true);
+    expect(result.noPhotosNote).toBe(TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT);
+  });
+
   it('says there are none for a life-event row, which has no photos of its own', () => {
     const result = tapRow({
       selection: EMPTY_SELECTION,
