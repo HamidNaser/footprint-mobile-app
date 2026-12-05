@@ -711,6 +711,15 @@ describe('the shown period (FR-008)', () => {
     expect(rowTiles(tree, 0)).toHaveLength(1);
     expect(itemsOf(props, 0).map((item) => item.id)).toEqual(['n2a']);
     expect(rowTiles(tree, 1)).toHaveLength(0);
+
+    // The count TEXT beside each row, not just which tiles are shown: `memoryCount` finds the
+    // picked month's own group by `entry.key === month`, which only works while
+    // `groupByMonthWithSometime` keys months as numbers (FR-014). Nadia has one June memory
+    // ('n2', 2019-06-09) and Sami has none -- so this is also the one place a row with visible
+    // photos and a "0 memories" line (the FR-027 "drawn as empty" shape) is pinned for a picked
+    // month, not just for the whole year.
+    expect(texts(byTestID(tree, 'same-year-photos-row-0')).join(' | ')).toContain('1 memory');
+    expect(texts(byTestID(tree, 'same-year-photos-row-1')).join(' | ')).toContain('0 memories');
   });
 });
 
