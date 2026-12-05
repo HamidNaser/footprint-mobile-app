@@ -467,6 +467,11 @@ describe('036 T023 (FR-026, Scenario 3): a year after a death, with nothing date
     expect(rowWords(tree, HANA_COLUMN)).not.toMatch(/Nothing saved/);
     expect(listWords(tree, HANA_COLUMN)).not.toMatch(/Nothing saved/);
     expect(rowWords(tree, SAMI_COLUMN)).toBe(timelineNothingSavedText('2022'));
+    // SC-004's other half, distinct from the not-born case above: a person who has died still
+    // shows a count, even "0" -- the approved `died` state draws "82 · 0" beside "Died in 2019"
+    // (`phone-died.png`). `describeRow`'s subtitle line withholds the count only for
+    // `gap.kind === NOT_BORN`; a died person must still get one.
+    expect(rowSubtitle(tree, HANA_COLUMN).join(' ')).toMatch(/0 memories/);
   });
 
   it('shows her normally in the year she died, with an age (gapWording step 5 is "after")', async () => {
