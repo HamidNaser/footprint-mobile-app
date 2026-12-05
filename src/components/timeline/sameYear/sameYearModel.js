@@ -643,8 +643,10 @@ export function gapWording(input) {
 
 /** `groupByMonthWithSometime`'s own key for the "Sometime in {year}" group -- that function's
  * contract, named here so that this file's placement rule and its grouping can never disagree
- * about the one group that is not a month. */
-const SOMETIME = 'sometime';
+ * about the one group that is not a month. Exported for T007's `useSameYearPlace.js`, which has to
+ * tell a tapped "Sometime in {year}" heading from a tapped month without a second copy of the
+ * string. */
+export const SOMETIME = 'sometime';
 
 /** The one entry of `byColumn` a column has, or an empty one -- an array and an object keyed by
  * column index are both read the same way, and a person whose two reads have not both landed yet
@@ -654,8 +656,15 @@ function dataAt(byColumn, column) {
 }
 
 /** A picked month, or `null` for the whole year. Anything that is not 1-12 is the whole year:
- * FR-023's month is only ever one of twelve, and a stray value must not empty the page. */
-function pickedMonth(month) {
+ * FR-023's month is only ever one of twelve, and a stray value must not empty the page.
+ *
+ * <p>
+ * Exported for T007's `useSameYearPlace.js`, which is where a month is actually <i>picked</i>
+ * (FR-023, FR-024) and must store the same twelve values this file reads -- one rule for "a month",
+ * not one in the state container and another in the model that reads it.
+ * </p>
+ */
+export function pickedMonth(month) {
   return Number.isInteger(month) && month >= 1 && month <= MONTHS_IN_YEAR ? month : null;
 }
 
