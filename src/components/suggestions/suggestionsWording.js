@@ -35,11 +35,29 @@ export function mayBeRelationship(relationship) {
   return hasWord(relationship) ? `may be your ${RELATIONSHIP_WORDS[relationship]}` : 'may be family';
 }
 
-/** The family-reasoning reason, built from relationship + via (the server sends no text for it). */
+/**
+ * How each relationship follows from two confirmed links (research R6): the middle relative is the
+ * viewer's `viaIs`, and the suggested person is the middle relative's `candidateIs`.
+ */
+const REASONING_PATH = {
+  sibling: { candidateIs: 'child', viaIs: 'parent' },
+  grandparent: { candidateIs: 'parent', viaIs: 'parent' },
+  'aunt-or-uncle': { candidateIs: 'sibling', viaIs: 'parent' },
+  grandchild: { candidateIs: 'child', viaIs: 'child' },
+  'niece-or-nephew': { candidateIs: 'child', viaIs: 'sibling' },
+  child: { candidateIs: 'sibling', viaIs: 'child' },
+};
+
+/**
+ * The family-reasoning reason, built from relationship + via (the server sends no text for it):
+ * "Karim's child, and Karim is your parent". It carries the "how" only -- the card's kind line
+ * already says "may be your sibling". Empty when there is no relationship or no via.
+ */
 export function familyReasoningText(relationship, via) {
-  const base = mayBeRelationship(relationship);
-  if (!hasWord(relationship)) return base;
-  return typeof via === 'string' && via.trim() ? `${base}, through ${via.trim()}` : base;
+  const name = typeof via === 'string' ? via.trim() : '';
+  if (!hasWord(relationship) || !name) return '';
+  const { candidateIs, viaIs } = REASONING_PATH[relationship];
+  return `${name}'s ${candidateIs}, and ${name} is your ${viaIs}`;
 }
 
 /* ------------------------------------------------------ the view and the cards (T025) */

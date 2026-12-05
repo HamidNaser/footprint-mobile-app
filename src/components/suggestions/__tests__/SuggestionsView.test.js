@@ -175,7 +175,7 @@ describe('the main list', () => {
   it('builds the family-reasoning reason from relationship and via, and shows the server\'s text for the rest', async () => {
     const tree = await mount();
     const yusuf = texts(cardFor(tree, 'Yusuf Haddad'));
-    expect(yusuf).toContain('May be your sibling, through Karim');
+    expect(yusuf).toContain("Karim's child, and Karim is your parent");
     expect(yusuf).toContain('Same family name');
   });
 

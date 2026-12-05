@@ -27,6 +27,11 @@ function stringsFrom(value) {
   return [];
 }
 
+// "{via} is your parent" states a link the viewer already confirmed about the middle relative,
+// never who the suggested person is (FR-012 is about the candidate).
+const VIA_CLAUSE = /, and Karim is your (?:parent|child|sibling)$/;
+const withoutVia = (text) => text.replace(VIA_CLAUSE, '');
+
 const EXPORTS = Object.entries(wording).filter(([n, v]) => n !== '__esModule' && v !== undefined);
 
 // A statement of fact about who someone is.
@@ -39,7 +44,7 @@ describe('every word the suggestions say (Principle I)', () => {
   });
 
   it('no string asserts who someone is', () => {
-    EXPORTS.forEach(([name, value]) => stringsFrom(value).forEach((text) => {
+    EXPORTS.forEach(([name, value]) => stringsFrom(value).map(withoutVia).forEach((text) => {
       ASSERTIONS.forEach((re) => {
         if (re.test(text)) throw new Error(`export ${name} says "${text}", which asserts (${re})`);
       });
@@ -47,7 +52,7 @@ describe('every word the suggestions say (Principle I)', () => {
   });
 
   it('every identity line says "may be"', () => {
-    EXPORTS.forEach(([name, value]) => stringsFrom(value)
+    EXPORTS.forEach(([name, value]) => stringsFrom(value).map(withoutVia)
       .filter((t) => /\b(family|friend|your)\b/i.test(t) && /\b(be|is)\b/i.test(t))
       .forEach((t) => {
         if (!NOT_BARE_FACT.test(t)) throw new Error(`export ${name} says "${t}" without "may be"`);
@@ -100,15 +105,33 @@ describe('the binding lines', () => {
   });
 });
 
-describe('familyReasoningText', () => {
-  it('names the relationship and the middle relative', () => {
-    expect(wording.familyReasoningText('sibling', 'Karim')).toBe('may be your sibling, through Karim');
+describe('familyReasoningText (R6 composition table)', () => {
+  it.each([
+    ['sibling', "Karim's child, and Karim is your parent"],
+    ['grandparent', "Karim's parent, and Karim is your parent"],
+    ['aunt-or-uncle', "Karim's sibling, and Karim is your parent"],
+    ['grandchild', "Karim's child, and Karim is your child"],
+    ['niece-or-nephew', "Karim's child, and Karim is your sibling"],
+    ['child', "Karim's sibling, and Karim is your child"],
+  ])('%s says how, through the middle relative', (relationship, expected) => {
+    expect(wording.familyReasoningText(relationship, 'Karim')).toBe(expected);
   });
-  it('names just the relationship when there is no via', () => {
-    expect(wording.familyReasoningText('grandparent', null)).toBe('may be your grandparent');
+  it('trims the via', () => {
+    expect(wording.familyReasoningText('sibling', ' Karim ')).toBe("Karim's child, and Karim is your parent");
   });
-  it('without a relationship, only family', () => {
-    expect(wording.familyReasoningText(null, 'Karim')).toBe('may be family');
+  it('with no via, no reason line', () => {
+    expect(wording.familyReasoningText('grandparent', null)).toBe('');
+    expect(wording.familyReasoningText('sibling', '')).toBe('');
+  });
+  it('without a relationship, no reason line', () => {
+    expect(wording.familyReasoningText(null, 'Karim')).toBe('');
+    expect(wording.familyReasoningText('cousin', 'Karim')).toBe('');
+  });
+  it('never repeats the card kind line word for word', () => {
+    ['sibling', 'grandparent', 'aunt-or-uncle', 'grandchild', 'niece-or-nephew', 'child'].forEach((r) => {
+      expect(wording.cardKindLine('family', r).toLowerCase()).not.toContain(wording.familyReasoningText(r, 'Karim').toLowerCase());
+      expect(wording.familyReasoningText(r, 'Karim').toLowerCase()).not.toContain('may be');
+    });
   });
 });
 
