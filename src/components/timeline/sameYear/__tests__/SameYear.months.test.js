@@ -166,6 +166,21 @@ function overviewFor(personId) {
 
 const EMPTY_HIGHLIGHTS = { highlights: [], moreCount: 0, caption: null, gateway: [] };
 
+/** One person's one year, as the server would answer it for either view -- or empty, when they
+ * have nothing that year. Named so a test can hand a person a memory in a *second* year. */
+function yearPayload(memory, options, key) {
+  if (!memory) {
+    return options.view === 'all' ? { moments: [], hiddenTrips: [] } : EMPTY_HIGHLIGHTS;
+  }
+  if (options.view === 'all') return { moments: [memory], hiddenTrips: [] };
+  return {
+    highlights: [{ kind: 'moment', moment: memory, reason: { kind: 'starred', dismissKey: `${key}-s` } }],
+    moreCount: 0,
+    caption: null,
+    gateway: [],
+  };
+}
+
 beforeEach(() => {
   getLifeline.mockReset();
   getLifeline.mockImplementation((personId) => Promise.resolve(overviewFor(personId ?? null)));
@@ -174,19 +189,9 @@ beforeEach(() => {
   getLifelineYear.mockReset();
   getLifelineYear.mockImplementation((personId, year, options = {}) => {
     const key = personId ?? 'p1';
-    const memory = MEMORY_OF[key];
-    if (year !== SHARED_YEAR || !memory) {
-      return Promise.resolve(
-        options.view === 'all' ? { moments: [], hiddenTrips: [] } : EMPTY_HIGHLIGHTS,
-      );
-    }
-    if (options.view === 'all') return Promise.resolve({ moments: [memory], hiddenTrips: [] });
-    return Promise.resolve({
-      highlights: [{ kind: 'moment', moment: memory, reason: { kind: 'starred', dismissKey: `${key}-s` } }],
-      moreCount: 0,
-      caption: null,
-      gateway: [],
-    });
+    return Promise.resolve(
+      yearPayload(year === SHARED_YEAR ? MEMORY_OF[key] : null, options, key),
+    );
   });
 });
 
@@ -472,28 +477,75 @@ describe('036 T022 (FR-023, User Story 3 Scenario 3): the whole year restored', 
 // ---------------------------------------------------------------------------------------------
 
 describe('036 T022 (FR-022, User Story 3 Scenario 6): a month of another year', () => {
-  it('opens that year and then that month, and closes the sheet', async () => {
-    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
-    const tree = await mountYearPage();
-
+  /** 2019 -> 2015 on the open sheet's Month view: four steps back, Khaled's own year. */
+  async function stepBackToKhaledsYear(tree) {
     await press(tree, 'same-year-header-year');
-    // Four steps back on the Month view: 2019 -> 2015, which is Khaled's own year.
     for (let i = 0; i < 4; i += 1) {
       /* eslint-disable no-await-in-loop */
       await press(tree, 'calendar-prev');
       /* eslint-enable no-await-in-loop */
     }
+  }
+
+  it('opens that year and then that month, and closes the sheet', async () => {
+    const tree = await mountYearPage();
+
+    await stepBackToKhaledsYear(tree);
     expect(exists(tree, monthTile(2, 2015))).toBe(true);
 
-    scrollTo.mockClear();
     await press(tree, monthTile(2, 2015));
 
     expect(exists(tree, 'calendar-sheet')).toBe(false);
     expect(yearShown(tree)).toBe('2015');
     expect(periodShown(tree)).toBe(timelineMonthYearHeadingText(2, 2015));
-    // FR-029's "a different year's list starts at the top" must not then fight the month: the
-    // month is the later word, and the list is scrolled to it once it has a place to scroll to.
     expect(getLifelineYear).toHaveBeenCalledWith('p4', 2015, { view: 'highlights' });
+    // The *scroll* half of the same pick -- FR-029's "a different year's list starts at the top"
+    // must not fight the month -- is pinned by the test below, which needs a 2015 with something
+    // in it to have a group to scroll to at all.
+  });
+
+  it('scrolls the new year\'s list to the month, never reusing the year left behind\'s offsets', async () => {
+    // Khaled is given a memory in October 2015 as well as October 2019, so both years' lists hold
+    // a group under the very same key (10) -- the one arrangement in which a stale offset could be
+    // mistaken for the new year's, and so the only one that can prove it is not.
+    const KHALED_IN_OCTOBER_2015 = {
+      entryId: 'm-p4-2015',
+      title: 'Khaled in October 2015',
+      date: '2015-10-09',
+      datePrecision: 'day',
+      media: [photoItem('m-p4-2015-a')],
+    };
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      let memory = null;
+      if (year === SHARED_YEAR) memory = MEMORY_OF[key];
+      else if (year === 2015 && key === 'p4') memory = KHALED_IN_OCTOBER_2015;
+      return Promise.resolve(yearPayload(memory, options, key));
+    });
+
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const tree = await mountYearPage();
+
+    // Where October's heading sits in *2019*'s list. After the pick below this number belongs to
+    // a list that is no longer on screen.
+    const STALE_2019_OCTOBER = 300;
+    reportMonthLayout(tree, OCTOBER, STALE_2019_OCTOBER);
+
+    await stepBackToKhaledsYear(tree);
+    scrollTo.mockClear();
+    await press(tree, monthTile(OCTOBER, 2015));
+
+    expect(yearShown(tree)).toBe('2015');
+    expect(periodShown(tree)).toBe(timelineMonthYearHeadingText(OCTOBER, 2015));
+    // Nothing has been laid out in 2015 yet, so there is nowhere to scroll to and the measurements
+    // of the year left behind are not it: scrolling to 300 would land the reader at a place that
+    // only ever meant something in 2019's list.
+    expect(scrollTo).not.toHaveBeenCalledWith({ y: STALE_2019_OCTOBER, animated: true });
+
+    // 2015's own October now reports itself, and the scroll owed since the pick is paid there.
+    reportMonthLayout(tree, OCTOBER, 740);
+
+    expect(scrollTo).toHaveBeenCalledWith({ y: 740, animated: true });
     scrollTo.mockRestore();
   });
 });
