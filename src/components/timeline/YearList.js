@@ -91,6 +91,7 @@ import YearCard, {
   YearCircle,
   YEAR_PLACES_PER_ROW,
   YEAR_ROW_GAP,
+  YEAR_LIST_SIDE_PADDING,
 } from './YearCard';
 import { TimelineLoadStatus } from './useTimelineData';
 import {
@@ -231,7 +232,9 @@ export default YearList;
 
 const styles = StyleSheet.create({
   list: {
-    paddingHorizontal: 16,
+    // From `YearCard.js`, not a literal 16: the card size is measured from this same number, so
+    // the two cannot be allowed to drift apart (FR-034's "never grow").
+    paddingHorizontal: YEAR_LIST_SIDE_PADDING,
     paddingTop: 8,
     paddingBottom: 100,
     flexGrow: 1,

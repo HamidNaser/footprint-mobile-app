@@ -65,8 +65,12 @@ export const YEAR_PLACES_PER_ROW = 3;
  * so the size below is worked out from the same numbers the row is actually laid out with. */
 export const YEAR_CIRCLE_SIZE = 56;
 export const YEAR_ROW_GAP = 8;
-/** `YearList`'s own list padding, each side. */
-const LIST_SIDE_PADDING = 16;
+/** The list padding, each side -- the room a list of years leaves at the screen's edges.
+ * Exported, and the list that owns that padding sets `paddingHorizontal` from it
+ * (`YearList.js`'s `styles.list`, and Same year's own list of years in T011), because the card
+ * width below is measured from it: two numbers that must agree, kept as one. Were the list to
+ * change its padding on its own, every card would be the wrong width and nothing would say so. */
+export const YEAR_LIST_SIDE_PADDING = 16;
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -76,7 +80,8 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 export const YEAR_CARD_WIDTH = Math.max(
   56,
   Math.floor(
-    (SCREEN_WIDTH - LIST_SIDE_PADDING * 2 - YEAR_CIRCLE_SIZE - YEAR_ROW_GAP * YEAR_PLACES_PER_ROW)
+    (SCREEN_WIDTH - YEAR_LIST_SIDE_PADDING * 2 - YEAR_CIRCLE_SIZE
+      - YEAR_ROW_GAP * YEAR_PLACES_PER_ROW)
       / YEAR_PLACES_PER_ROW,
   ),
 );
