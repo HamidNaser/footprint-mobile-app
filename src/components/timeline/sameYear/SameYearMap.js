@@ -44,20 +44,23 @@
  *   all. FR-012 asks for both ("keep every person visible where places coincide" <i>and</i>
  *   "Tapping a face MUST make that person's photo from there the shown one"), which is exactly
  *   T028's own reason for one marker per person: "a marker on iPhone is a single touch target".
- *   So the shift is `centerOffset`, which moves the view and its touch target together, and
- *   `anchor` beside it, which is how the same move is said to Google Maps on Android. `anchor` is
- *   a fraction of the marker's own width, so the content has a <b>fixed width</b> below rather
- *   than one that varies with the place name's length; it is clamped to the view, so an offset
- *   wider than the marker separates fully on Apple Maps and as far as it can on Google Maps.</li>
- *   <li><b>The place name is drawn once per place, not once per face</b> -- which is what the
- *   approved prototype draws (one `span.pl` under each `.pin`, however many faces are in it), and
- *   it is also what keeps the faces tappable: a name is far wider than a face, so a marker
- *   carrying one spans the whole group and would sit over its neighbours. It goes on the most
- *   centred face of the group, and that marker is given the lowest `zIndex`, so the narrow
- *   face-only markers stay above it and every face keeps a region of its own. Nothing is lost for
- *   a reader who cannot see the map: <i>every</i> marker still says its own place in its
- *   accessibility label, which is where SC-001's "a reader can say whose it is" is actually
- *   answered for them.</li>
+ *   So the shift moves the marker: `centerOffset` on Apple Maps, `anchor` on Google Maps. How wide
+ *   each marker is and how far apart they sit are then <b>one</b> calculation and not two --
+ *   {@link faceLayout}, and the width/step rule it keeps.</li>
+ *   <li><b>A label is not a touch target.</b> The place name, and the "about here" of a rough
+ *   place, are drawn by a <b>marker of their own</b>, below the faces, with no `onPress` and the
+ *   lowest `zIndex` of anything at that place. They used to be drawn inside one of the faces' own
+ *   markers, and that is what made a face untappable twice over: a label is nearly three times
+ *   wider than a face, so the marker carrying it spanned its whole group, and the group's
+ *   <i>touch</i> geometry was being set by the longest word in it. Taking the labels out leaves
+ *   every touch target the size of the thing a reader is actually aiming at. The place name is
+ *   still drawn once per place -- which is what the approved prototype draws, one `span.pl` under
+ *   each `.pin` however many faces are in it -- and the rough-place note once per person inside
+ *   that same label, so two people sharing a rough place no longer print two notes over each
+ *   other. Nothing is lost for a reader who cannot see the map: <i>every</i> face marker still
+ *   says its own place in its accessibility label, which is where SC-001's "a reader can say
+ *   whose it is" is actually answered for them, and the label marker is hidden from a screen
+ *   reader so that it cannot say any of it twice.</li>
  *   <li><b>A rough place is a circle drawn on the screen, not a `Circle` on the map.</b> A map
  *   `Circle` takes a radius in metres, and `LifelineLocationResponse` carries no precision --
  *   the server coarsens the point and keeps the grid size to itself (T028's own reasoning). A
@@ -88,7 +91,7 @@ import { Image, Platform, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import Avatar from '../../Avatar';
-import { SameYearMapShape, mapPlaces } from './sameYearModel';
+import { SAME_YEAR_MAP_OFFSET_STEP, SameYearMapShape, mapPlaces } from './sameYearModel';
 import {
   TIMELINE_MAP_APPROXIMATE_AREA_TEXT,
   timelineMapApproximateAreaText,
@@ -111,46 +114,203 @@ const MIN_SPAN_DEGREES = 0.004;
 const SPAN_PADDING = 1.8;
 
 const FACE_SIZE = 30;
-/** The face and the ring of white round it -- the marker's own width when it carries no name. */
+/** The face and the ring of white round it -- how wide and tall one face marker's own content is
+ * at a place the viewer may see exactly. */
 const FACE_BOX = FACE_SIZE + 4;
-/** The dashed ring round a rough place, wide enough to hold the face with room to spare. */
+/** The dashed ring round a rough place, wide enough to hold the face with room to spare -- and so
+ * how wide and tall one face marker's content is at such a place. */
 const AREA_SIZE = 54;
-/** A marker that also carries its place's name is as wide as the name is allowed to be. Fixed,
- * not measured: `anchor` is a fraction of the marker's own width, so a width that varied with the
- * place name's length would make the sideways shift vary with it too. */
+/** How wide a place's label is allowed to be. Fixed, not measured, for the same reason the
+ * heights below are: this file works out where every marker sits before any of them is drawn. */
 const NAME_WIDTH = 92;
+/** One line of that label, and the gap between the label and the faces above it. Fixed heights,
+ * so the label's own box is arithmetic rather than whatever the font metrics turn out to be. */
+const LABEL_LINE = 16;
+const LABEL_GAP = 3;
+
+/** `zIndex`: a label sits under every face, and a face's own place in the order is worked out by
+ * {@link faceLayout} -- see the width/step rule there for why it is never the reader's choice. */
+const LABEL_Z = 1;
+const FACE_Z = 2;
 
 /**
- * How wide one marker is -- known before it is drawn, because {@link anchorFor} needs it.
- *
- * @param {object} place one of {@link mapPlaces}' entries
- * @param {boolean} withName whether this is the one marker of its place that carries the name
+ * How wide and tall one face marker's own content is: the face and its white ring, or -- at a
+ * place the viewer may see only roughly -- the dashed ring round it. Square, and the <b>same for
+ * every person at one place</b>, since the shape belongs to the place and not to the person.
  */
-function markerWidthOf(place, withName) {
-  // A rough place carries words of its own -- whose area it is -- on *every* one of its faces,
-  // so it is as wide as a named marker whether or not it is the one carrying the place name.
-  if (withName || place.shape === SameYearMapShape.AREA) return NAME_WIDTH;
-  return FACE_BOX;
+function faceContentOf(place) {
+  return place?.shape === SameYearMapShape.AREA ? AREA_SIZE : FACE_BOX;
 }
 
 /**
- * The same sideways shift as `centerOffset`, said the way Google Maps takes it: the point of the
- * marker that sits on the coordinate, as a fraction of its own size. Moving the marker right by
- * `x` means anchoring it `x` further left within itself, so the fraction goes down as the offset
- * goes up.
+ * <b>The width/step rule.</b> How far apart two neighbouring faces of one place sit, in points:
+ * never less than one face is wide.
  *
  * <p>
- * Clamped to the marker itself: Google Maps' own anchor is documented in the continuous space
- * [0, 1] x [0, 1], and a fraction outside it is not honoured. An offset wider than the marker --
- * three or more people at one place -- therefore separates fully on Apple Maps, which takes
- * `centerOffset` in points and has no such limit, and as far as its own width allows on Google
- * Maps. Both still draw every person, which is FR-012's requirement; only how far apart differs.
+ * T028 fixes <i>which</i> place in the row each person takes ({@link mapPlaces}' `offsetIndex` of
+ * `offsetCount`, symmetric about the real coordinate) and leaves the step itself to this file in
+ * as many words: "T029 is the file that knows how wide a face actually is, so it may want a
+ * different one". It wants a different one, and the reason is the whole of this round's fix:
+ * <b>a step narrower than the thing being stepped puts one face inside another's touch
+ * frame.</b> With the step at least a face wide, a group's faces cannot overlap at all, and from
+ * that one inequality both platforms' hit-testing comes out right -- see {@link faceLayout}.
  * </p>
  */
-function anchorFor(place, width) {
-  const x = (place.offset?.x || 0) / width;
-  return { x: Math.min(1, Math.max(0, 0.5 - x)), y: 0.5 };
+function stepOf(place) {
+  return Math.max(SAME_YEAR_MAP_OFFSET_STEP, faceContentOf(place));
 }
+
+/**
+ * Where the centre of this person's face sits, sideways from the real coordinate, in points.
+ * T028's own symmetric arithmetic, at this file's own step -- scaled rather than restated, so
+ * there is still exactly one place that decides who stands where in the row.
+ */
+function faceOffsetXOf(place) {
+  const given = place?.offset?.x || 0;
+  // Divided back into steps *first*, and only then multiplied: the model's own offsets are whole
+  // halves of its step, so `given / step` is exact, where scaling by a ratio of two whole numbers
+  // is not -- and a face half a thousandth of a point off its box would make the frame arithmetic
+  // below true only to within a rounding error.
+  return (given / SAME_YEAR_MAP_OFFSET_STEP) * stepOf(place);
+}
+
+/**
+ * One axis of one marker's box: where the view's own edges fall, where the coordinate sits inside
+ * it, and how much empty room is left on each side of the content.
+ *
+ * <p>
+ * `reach` is the whole difference between the two map engines. Google Maps places a marker by
+ * `anchor` -- "the continuous space [0, 1] x [0, 1]" of the marker's own image -- so <b>the
+ * coordinate must lie within the view</b>, and a view whose content sits away from the
+ * coordinate has to stretch back to it with empty space. Apple Maps places it by `centerOffset`,
+ * in points, with no such limit, so its box is exactly its content.
+ * </p>
+ */
+function spanOf(centre, size, reach) {
+  const from = centre - size / 2;
+  const to = centre + size / 2;
+  const lo = reach ? Math.min(0, from) : from;
+  const hi = reach ? Math.max(0, to) : to;
+  const span = hi - lo;
+
+  return {
+    lo,
+    hi,
+    span,
+    before: from - lo,
+    after: hi - to,
+    anchor: span === 0 ? 0.5 : -lo / span,
+    offset: (lo + hi) / 2,
+  };
+}
+
+/**
+ * <b>One person's face at one place: the view's size, where it is pinned, and where it stands in
+ * the touch order.</b> Widths and steps worked out together, which is the rule this round of the
+ * review asked for -- "for any group of N people sharing a place, compute marker widths and
+ * offset steps together so that no two markers' frames can overlap in a way that puts one face
+ * entirely inside another's frame".
+ *
+ * <p>
+ * <b>The two platforms fail differently, so they are given different boxes.</b> A marker's touch
+ * frame is its whole view, transparent room included, and which marker a tap reaches is decided
+ * by `zIndex` on Google Maps and by nothing this file can set on Apple Maps -- UIKit hit-tests an
+ * annotation view by the order its subviews happen to be in. So:
+ * </p>
+ * <ul>
+ *   <li><b>Apple Maps (`reach: false`)</b> gets boxes exactly the size of their content. With the
+ *   step at least a face wide, two neighbouring boxes cannot overlap <i>at all</i> -- and when no
+ *   two frames overlap, an order this file cannot set cannot matter.</li>
+ *   <li><b>Google Maps (`reach: true`)</b> cannot have that: every box must stretch back to the
+ *   coordinate, so every marker of a place overlaps the empty room of the ones further out.
+ *   `zIndex` is honoured there, so the order is set to the only one that works -- <b>the nearer a
+ *   face is to the real point, the higher it sits.</b> A box only ever reaches <i>inward</i>, so
+ *   the marker whose empty room covers its neighbour is always the outer one, and must be the
+ *   lower one. With the step at least a face wide, the outermost higher box stops exactly where
+ *   the next face's content begins, so <b>every face is tappable over the whole of itself</b>.</li>
+ * </ul>
+ *
+ * <p>
+ * What this replaces: the first build drew the place name inside the most centred face's marker
+ * and put that marker <i>lowest</i>, which is backwards in both directions. The named marker was
+ * 92 points wide where its neighbours were 34, so at three people its face ended up inside the
+ * union of its two higher neighbours' frames and could not be tapped at all; and at a rough place
+ * every marker was 92 wide against a 28-point step, which put the first person's face wholly
+ * inside the second's frame. Both were the same defect -- a frame set by a label rather than by
+ * the thing being touched, and an order set by what a marker contains rather than by where it is.
+ * </p>
+ *
+ * @param {object} place one of {@link mapPlaces}' entries
+ * @param {boolean} reach whether the box must stretch to the coordinate (Google Maps; see
+ *   {@link spanOf})
+ */
+export function faceLayout(place, reach) {
+  const content = faceContentOf(place);
+  const x = faceOffsetXOf(place);
+  const across = spanOf(x, content, reach);
+  // The face is centred on the real point vertically, so its own box already holds the
+  // coordinate: nothing to reach back to, on either engine.
+  const down = spanOf(0, content, reach);
+
+  const count = place?.offsetCount || 1;
+  const index = place?.offsetIndex || 0;
+  // How far out of the middle of its group this face stands, in steps. Whole numbers after
+  // doubling, because `2 * index - count + 1` is a whole number however even the group is.
+  const outward = Math.abs(index - (count - 1) / 2);
+
+  return {
+    width: across.span,
+    height: down.span,
+    paddingLeft: across.before,
+    paddingRight: across.after,
+    content,
+    anchor: { x: across.anchor, y: down.anchor },
+    centerOffset: { x: across.offset, y: down.offset },
+    zIndex: FACE_Z + (count - 1 - 2 * outward),
+    // Where the view's own edges fall, and where the face inside it falls, both measured from the
+    // real coordinate -- what the suite's own overlap arithmetic is asserted on.
+    frame: { left: across.lo, right: across.hi, top: down.lo, bottom: down.hi },
+    face: { left: x - content / 2, right: x + content / 2, top: -content / 2, bottom: content / 2 },
+  };
+}
+
+/**
+ * <b>One place's label: its name, and whose rough area it is.</b> A marker of its own, so that no
+ * face's touch frame is ever as wide as a word -- see this file's judgment calls.
+ *
+ * <p>
+ * It is pinned <i>below</i> every face of its place, by the widest face the place has. On Apple
+ * Maps that puts it clear of them entirely; on Google Maps its box has to reach back up to the
+ * coordinate, so it does lie under the lower half of the faces -- and it is given the lowest
+ * `zIndex` at the place for exactly that reason. Its own lines are below them all either way.
+ * </p>
+ *
+ * @param {object} place any one of the place's entries -- the shape is the place's, not the
+ *   person's, so any of them gives the same answer
+ * @param {number} lines how many lines the label draws
+ * @param {boolean} reach see {@link spanOf}
+ */
+export function labelLayout(place, lines, reach) {
+  const height = Math.max(0, lines) * LABEL_LINE;
+  const top = faceContentOf(place) / 2 + LABEL_GAP;
+  const across = spanOf(0, NAME_WIDTH, reach);
+  const down = spanOf(top + height / 2, height, reach);
+
+  return {
+    width: across.span,
+    height: down.span,
+    paddingTop: down.before,
+    anchor: { x: across.anchor, y: down.anchor },
+    centerOffset: { x: across.offset, y: down.offset },
+    zIndex: LABEL_Z,
+    frame: { left: across.lo, right: across.hi, top: down.lo, bottom: down.hi },
+    label: { left: -NAME_WIDTH / 2, right: NAME_WIDTH / 2, top, bottom: top + height },
+  };
+}
+
+/** Which box each engine is given. Apple Maps on iOS is this file's own choice of provider (see
+ * `provider` below), and is the reason the two differ at all. */
+export const MARKER_BOX_REACHES = Platform.OS === 'android';
 
 const TEXT = '#FFFFFF';
 const CURRENT = '#4361ee';
@@ -184,41 +344,77 @@ function placesKeyOf(places) {
   return places.map((place) => place.placeKey).sort().join('|');
 }
 
-/** One entry's face, and -- on the one marker of its place that carries it -- the place name;
- * for a rough place, the ring and the words that say so. Pure presentation; `SameYearMap` keeps
- * the identity, the tap, the mark and the shift, exactly as `YearMap`/`YearMapPin` divide the
- * same work. */
-function PlaceMarker({ place, current, withName, width }) {
-  const name = place.person?.name || '';
+/** One entry's face, and -- at a rough place -- the dashed ring round it. Nothing else: the words
+ * belong to {@link PlaceLabel}, so that this view is never wider than the thing a reader is
+ * aiming at. Pure presentation; `SameYearMap` keeps the identity, the tap, the mark and the
+ * shift, exactly as `YearMap`/`YearMapPin` divide the same work. */
+function PlaceMarker({ place, current, layout }) {
   const area = place.shape === SameYearMapShape.AREA;
+  const size = layout.content;
 
   return (
-    <View style={[styles.marker, { width }]}>
+    <View
+      style={[styles.marker, {
+        width: layout.width,
+        height: layout.height,
+        paddingLeft: layout.paddingLeft,
+        paddingRight: layout.paddingRight,
+      }]}
+    >
       <View
         testID={area ? 'same-year-map-area' : undefined}
-        style={[styles.faceWrap, area && styles.areaRing]}
+        style={[styles.faceWrap, { width: size, height: size }, area && styles.areaRing]}
       >
         <View
           testID={current ? 'same-year-map-face-current' : 'same-year-map-face'}
           style={[styles.face, current && styles.faceCurrent]}
         >
-          <Avatar src={place.person?.avatar} name={name} size={FACE_SIZE} />
+          <Avatar src={place.person?.avatar} name={place.person?.name || ''} size={FACE_SIZE} />
         </View>
       </View>
-
-      {withName && !!place.name && (
-        <Text testID="same-year-map-place" style={styles.placeName} numberOfLines={1}>
-          {place.name}
-        </Text>
-      )}
-
-      {area && (
-        <Text testID="same-year-map-area-note" style={styles.areaNote} numberOfLines={1}>
-          {timelineMapApproximateAreaText(name)}
-        </Text>
-      )}
     </View>
   );
+}
+
+/** One place's words, under its faces: its name, and -- when the viewer may see it only roughly
+ * -- whose area it is, one line per person there. Every line is a fixed height, so
+ * {@link labelLayout} knows the whole block's size before the font does. */
+function PlaceLabel({ place, people, layout }) {
+  const area = place.shape === SameYearMapShape.AREA;
+
+  return (
+    <View
+      style={[styles.label, {
+        width: layout.width,
+        height: layout.height,
+        paddingTop: layout.paddingTop,
+      }]}
+    >
+      {!!place.name && (
+        <View style={styles.labelLine}>
+          <Text testID="same-year-map-place" style={styles.placeName} numberOfLines={1}>
+            {place.name}
+          </Text>
+        </View>
+      )}
+
+      {area && people.map((who) => (
+        <View key={who.key} style={styles.labelLine}>
+          <Text testID="same-year-map-area-note" style={styles.areaNote} numberOfLines={1}>
+            {timelineMapApproximateAreaText(who.name)}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** How many lines one place's label draws -- the place's name, when it has one, and a line each
+ * for the people whose rough area it is. Zero means there is no label to draw at all. */
+function labelLinesOf(group) {
+  const named = group.place.name ? 1 : 0;
+  const notes = group.place.shape === SameYearMapShape.AREA ? group.people.length : 0;
+  return named + notes;
 }
 
 /**
@@ -287,16 +483,21 @@ export default function SameYearMap({
 
   const facesReady = faceUrls.every((url) => settled[url] === true);
 
-  /** Which one marker of each place carries that place's name -- the most centred face of the
-   * group, so the name sits as near the real point as a marker of the group can put it. See this
-   * file's judgment calls for why it is one marker and not all of them. */
-  const namedKeys = useMemo(() => {
-    const chosen = new Map();
+  /** One label per place, in the order the places themselves arrive, carrying the people at that
+   * place in column order -- which is the order their lines are read in. A place with nothing to
+   * say (no name, and seen exactly) gets no label marker at all rather than an empty one. */
+  const labels = useMemo(() => {
+    const byPlace = new Map();
     for (const place of places) {
-      const middle = Math.floor((place.offsetCount - 1) / 2);
-      if (place.offsetIndex === middle) chosen.set(place.placeKey, place.key);
+      const who = { key: place.key, name: place.person?.name || '' };
+      const found = byPlace.get(place.placeKey);
+      if (found) {
+        found.people.push(who);
+        continue;
+      }
+      byPlace.set(place.placeKey, { place, people: [who] });
     }
-    return chosen;
+    return Array.from(byPlace.values()).filter((group) => labelLinesOf(group) > 0);
   }, [places]);
 
   if (places.length === 0 || !region) return null;
@@ -323,27 +524,52 @@ export default function SameYearMap({
         pitchEnabled={false}
         toolbarEnabled={false}
       >
+        {/* The words first, so that even where a map engine decides for itself which marker a tap
+            reaches, the faces are the later views and the label the earlier one. */}
+        {facesReady && labels.map((group) => {
+          const layout = labelLayout(group.place, labelLinesOf(group), MARKER_BOX_REACHES);
+
+          return (
+            <Marker
+              key={`label-${group.place.placeKey}`}
+              testID={`same-year-map-label-${group.place.placeKey}`}
+              coordinate={{ latitude: group.place.lat, longitude: group.place.lng }}
+              centerOffset={layout.centerOffset}
+              anchor={layout.anchor}
+              zIndex={layout.zIndex}
+              // No `onPress`: a label is not a touch target, and `tappable` would not help -- the
+              // prop is Google-Maps-on-iOS only, which is neither engine this file uses. What
+              // keeps it out of the faces' way is its `zIndex` and where it is pinned.
+              // Hidden from a screen reader, which hears all of this from the faces themselves.
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
+            >
+              <PlaceLabel place={group.place} people={group.people} layout={layout} />
+            </Marker>
+          );
+        })}
+
         {facesReady && places.map((place) => {
           const current = place.column === currentColumn
             && currentKey !== null
             && place.mediaKeys.includes(currentKey);
-          const withName = namedKeys.get(place.placeKey) === place.key;
-          const width = markerWidthOf(place, withName);
+          const layout = faceLayout(place, MARKER_BOX_REACHES);
 
           return (
             <Marker
               key={place.key}
               testID={`same-year-map-marker-${place.key}`}
               coordinate={{ latitude: place.lat, longitude: place.lng }}
-              // The shift, said twice because the two map engines take it differently -- see this
-              // file's judgment calls. Neither touches the coordinate above: no face is ever drawn
+              // The shift, said twice because the two map engines take it differently -- see
+              // {@link faceLayout}. Neither touches the coordinate above: no face is ever drawn
               // at a point the data does not claim.
-              centerOffset={place.offset}
-              anchor={anchorFor(place, width)}
-              // The one marker carrying a place name is far wider than a face, so it is kept
-              // under its neighbours; the marked face is kept above everything, since it is the
-              // one a reader is most likely to be reaching for.
-              zIndex={current ? 3 : (withName ? 1 : 2)}
+              centerOffset={layout.centerOffset}
+              anchor={layout.anchor}
+              // Where it stands in the touch order is geometry and never preference: the nearer
+              // the real point, the higher. The shown photo's own face is *not* lifted above the
+              // rest -- that was in the first build, and lifting an outer face would bury an
+              // inner one's touch frame. Its blue ring is how it is marked; see `faceCurrent`.
+              zIndex={layout.zIndex}
               onPress={() => onSelectPhoto?.(place.column, place.mediaKey)}
               accessibilityRole="button"
               // SC-001: "a reader can say whose it is without tapping" -- which a face cannot do
@@ -358,12 +584,7 @@ export default function SameYearMap({
               ].filter(Boolean).join(' · ')}
               accessibilityState={{ selected: current }}
             >
-              <PlaceMarker
-                place={place}
-                current={current}
-                withName={withName}
-                width={width}
-              />
+              <PlaceMarker place={place} current={current} layout={layout} />
             </Marker>
           );
         })}
@@ -392,16 +613,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#142a40',
   },
+  // Width, height and side padding all come from `faceLayout`, never from here: what the view
+  // measures is what the map hit-tests, so the file that works out the frames owns them.
   marker: {
     alignItems: 'center',
+    justifyContent: 'center',
   },
   faceWrap: {
     alignItems: 'center',
     justifyContent: 'center',
   },
   areaRing: {
-    width: AREA_SIZE,
-    height: AREA_SIZE,
     borderRadius: AREA_SIZE / 2,
     borderWidth: 2,
     borderStyle: 'dashed',
@@ -419,8 +641,18 @@ const styles = StyleSheet.create({
     borderColor: CURRENT,
     borderWidth: 3,
   },
+  // Likewise `labelLayout`'s, and the one thing this block must not do is let a line decide its
+  // own height: a label whose block were taller than the arithmetic says would creep up over the
+  // faces it is pinned below. So every line is `LABEL_LINE` tall and the text is centred in it.
+  label: {
+    alignItems: 'center',
+  },
+  labelLine: {
+    height: LABEL_LINE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   placeName: {
-    marginTop: 3,
     maxWidth: NAME_WIDTH,
     color: TEXT,
     fontSize: 10,
@@ -432,7 +664,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.6)',
   },
   areaNote: {
-    marginTop: 2,
     maxWidth: NAME_WIDTH,
     color: AREA_LINE,
     fontSize: 10,

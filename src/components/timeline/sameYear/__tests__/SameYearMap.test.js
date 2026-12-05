@@ -34,10 +34,16 @@ import fs from 'fs';
 import path from 'path';
 import { Text } from 'react-native';
 
-import SameYearMap, { SAME_YEAR_MAP_HEIGHT } from '../SameYearMap';
+import SameYearMap, {
+  MARKER_BOX_REACHES,
+  SAME_YEAR_MAP_HEIGHT,
+  faceLayout,
+  labelLayout,
+} from '../SameYearMap';
 import SameYearMapWeb, { SAME_YEAR_MAP_HEIGHT as WEB_HEIGHT } from '../SameYearMap.web';
 import {
   SAME_YEAR_MAP_OFFSET_STEP,
+  SameYearMapShape,
   mapPlaces,
   mediaByColumn,
   shownColumns,
@@ -133,6 +139,21 @@ const TOGETHER_AT_LISBON = {
   1: { moments: [memory('s1', '2019-04-01', [photo('c', LISBON)])] },
 };
 
+/** All three of them at the very same place -- the configuration whose *middle* face was the one
+ * that could not be tapped, because it was the one carrying the place name. */
+const THREE_AT_LISBON = {
+  0: { moments: [memory('n1', '2019-03-01', [photo('a', LISBON)])] },
+  1: { moments: [memory('s1', '2019-04-01', [photo('c', LISBON)])] },
+  2: { moments: [memory('h1', '2019-05-01', [photo('d', LISBON)])] },
+};
+
+/** Two of them at one place the viewer may see only roughly -- the other configuration, and the
+ * likelier of the two: a coarsened point is shared more easily than an exact one. */
+const TWO_AT_CAIRO = {
+  0: { moments: [memory('n1', '2019-03-01', [photo('a', CAIRO_ROUGH)])] },
+  1: { moments: [memory('s1', '2019-04-01', [photo('c', CAIRO_ROUGH)])] },
+};
+
 /** Two places of Nadia's, one of Sami's, and one rough place of Hana's. */
 function threePlaces() {
   return {
@@ -200,8 +221,17 @@ describe('two people at one place (US5-1)', () => {
       -SAME_YEAR_MAP_OFFSET_STEP / 2,
       SAME_YEAR_MAP_OFFSET_STEP / 2,
     ]);
+    // The *step* is this file's own, which T028 invites it to be ("T029 is the file that knows how
+    // wide a face actually is"): never narrower than a face, or one face lands inside another's
+    // touch frame. So the markers are asserted against this file's own arithmetic, and the two
+    // faces against each other -- symmetric about the real point, a whole step apart.
     expect(markers(tree).map((node) => node.props.centerOffset))
-      .toEqual(places.map((place) => place.offset));
+      .toEqual(places.map((place) => faceLayout(place, MARKER_BOX_REACHES).centerOffset));
+
+    const [left, right] = places.map((place) => faceLayout(place, MARKER_BOX_REACHES).face);
+    expect((left.left + left.right) / 2).toBe(-(right.left + right.right) / 2);
+    expect((right.left + right.right) / 2 - (left.left + left.right) / 2)
+      .toBeGreaterThanOrEqual(left.right - left.left);
   });
 
   it('moves the marker itself, not just what is drawn in it', () => {
@@ -226,16 +256,34 @@ describe('two people at one place (US5-1)', () => {
     expect(allWith(tree, 'same-year-map-place')[0].props.children).toBe('Lisbon');
   });
 
-  it('keeps the named marker under the others, so every face keeps a region of its own', () => {
+  it('draws the place\'s words in a marker of their own, under every face', () => {
+    // The fix for the first build's defect: a label is nearly three times wider than a face, so
+    // while it was drawn *inside* one of the faces' markers that marker's touch frame spanned the
+    // whole group. Its own marker carries it instead, below them and under them.
     const media = mediaFor(TOGETHER_AT_LISBON);
     const tree = render({ shown: ALL_SHOWN, media });
-    const named = markers(tree).filter(
-      (node) => node.findAll((inner) => inner.props?.testID === 'same-year-map-place').length > 0,
-    );
-    const faceOnly = markers(tree).filter((node) => !named.includes(node));
+    const labels = startingWith(tree, 'same-year-map-label-');
 
-    expect(named).toHaveLength(1);
-    expect(named[0].props.zIndex).toBeLessThan(faceOnly[0].props.zIndex);
+    expect(labels).toHaveLength(1);
+    expect(texts(labels[0])).toContain('Lisbon');
+    // No marker carrying a face carries the words as well -- an `Avatar`'s own initials are all
+    // the words a face marker has in it.
+    for (const marker of markers(tree)) {
+      expect(texts(marker)).not.toContain('Lisbon');
+      expect(labels[0].props.zIndex).toBeLessThan(marker.props.zIndex);
+    }
+  });
+
+  it('leaves the label out of the tap and out of a screen reader', () => {
+    // It says nothing a face does not already say in its own accessibility label, and tapping
+    // words is not what FR-012 asks for ("Tapping a face MUST ...").
+    const onSelectPhoto = jest.fn();
+    const tree = render({ shown: ALL_SHOWN, media: mediaFor(TOGETHER_AT_LISBON), onSelectPhoto });
+    const label = startingWith(tree, 'same-year-map-label-')[0];
+
+    expect(label.props.onPress).toBeUndefined();
+    expect(label.props.accessible).toBe(false);
+    expect(label.props.accessibilityLabel).toBeUndefined();
   });
 
   it('still says its own place to a screen reader on every face of the group', () => {
@@ -254,6 +302,261 @@ describe('two people at one place (US5-1)', () => {
     for (const marker of markers(tree)) {
       expect(marker.props.coordinate).toEqual({ latitude: LISBON.lat, longitude: LISBON.lng });
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The width/step rule: no face inside another marker's frame.
+//
+// A marker's touch frame is its whole view, transparent room and all, and the two engines choose
+// between overlapping frames differently -- by `zIndex` on Google Maps, and by nothing this file
+// can set on Apple Maps, where UIKit hit-tests an annotation view by the order its subviews
+// happen to be in. The first build set each marker's width by what it *contained* (a place name
+// made it 92 points wide against a 28-point step) and its order by the same thing, and two
+// configurations came out with a face wholly inside a higher neighbour's frame: the middle of
+// three at one exact place, and either of two at one rough place.
+//
+// Everything below is arithmetic on the frames `faceLayout` and `labelLayout` compute, which is
+// what the component is asserted to render. No device can be asked here whether a tap lands --
+// but a frame that swallows a face whole is a layout sum, and it can be ruled out.
+// ---------------------------------------------------------------------------------------------
+
+/** One place's group of entries, as `mapPlaces` builds one. Tied to the real thing by its own
+ * test below, so a change in the model's arithmetic cannot leave this fixture behind. */
+const groupOf = (count, shape) => Array.from({ length: count }, (_, index) => ({
+  shape,
+  offsetIndex: index,
+  offsetCount: count,
+  offset: { x: (index - (count - 1) / 2) * SAME_YEAR_MAP_OFFSET_STEP, y: 0 },
+}));
+
+/** `spans` with `hole` taken out of them. Touching at a single point is not an overlap: two
+ * frames that share an edge each keep the whole of their own side of it. */
+const without = (spans, hole) => spans.flatMap(([from, to]) => [
+  [from, Math.min(to, hole[0])],
+  [Math.max(from, hole[1]), to],
+].filter(([a, b]) => b > a));
+
+const widthOf = (spans) => spans.reduce((total, [from, to]) => total + (to - from), 0);
+
+/** How much of one face is left to tap: its own content, less the frame of every marker the
+ * engine may hit-test above it. A tie in `zIndex` counts as "may be above", since the order of
+ * markers with equal `zIndex` is documented as arbitrary. */
+const tappableWidth = (layouts, index) => {
+  const mine = layouts[index];
+  let open = [[mine.face.left, mine.face.right]];
+  layouts.forEach((other, at) => {
+    if (at === index || other.zIndex < mine.zIndex) return;
+    open = without(open, [other.frame.left, other.frame.right]);
+  });
+  return widthOf(open);
+};
+
+const ENGINES = [
+  ['Apple Maps, whose boxes are exactly their content', false],
+  ['Google Maps, whose boxes reach back to the coordinate', true],
+];
+
+describe('the width/step rule: no face inside another marker\'s frame', () => {
+  it('builds its group fixture exactly as `mapPlaces` builds a real one', () => {
+    // Three people at one exact place, and two at one rough place, through the real model.
+    const exactly = mapPlaces({ shown: ALL_SHOWN, media: mediaFor(THREE_AT_LISBON) });
+    const roughly = mapPlaces({ shown: ALL_SHOWN, media: mediaFor(TWO_AT_CAIRO) });
+    const shapeOf = (places) => places.map((place) => place.shape);
+    const rowOf = (places) => places.map(({ offsetIndex, offsetCount, offset }) => ({
+      offsetIndex, offsetCount, offset,
+    }));
+
+    expect(shapeOf(exactly)).toEqual(shapeOf(groupOf(3, SameYearMapShape.PIN)));
+    expect(rowOf(exactly)).toEqual(rowOf(groupOf(3, SameYearMapShape.PIN)));
+    expect(shapeOf(roughly)).toEqual(shapeOf(groupOf(2, SameYearMapShape.AREA)));
+    expect(rowOf(roughly)).toEqual(rowOf(groupOf(2, SameYearMapShape.AREA)));
+  });
+
+  for (const [engine, reach] of ENGINES) {
+    for (const shape of [SameYearMapShape.PIN, SameYearMapShape.AREA]) {
+      for (const count of [1, 2, 3, 4, 5]) {
+        it(`leaves each of ${count} at one ${shape} place tappable over its whole face, on `
+          + `${engine}`, () => {
+          const layouts = groupOf(count, shape).map((place) => faceLayout(place, reach));
+
+          // The sideways arithmetic below is sound only because a group's faces share one
+          // up-and-down span -- the shape belongs to the place, so every face of it is one size.
+          for (const layout of layouts) {
+            expect(layout.frame.top).toBe(layouts[0].frame.top);
+            expect(layout.frame.bottom).toBe(layouts[0].frame.bottom);
+          }
+
+          layouts.forEach((layout, index) => {
+            expect(layout.face.right - layout.face.left).toBe(layout.content);
+            expect(tappableWidth(layouts, index)).toBe(layout.content);
+          });
+        });
+      }
+    }
+  }
+
+  it('is what the step rule buys: a step never narrower than a face', () => {
+    for (const shape of [SameYearMapShape.PIN, SameYearMapShape.AREA]) {
+      const [first, second] = groupOf(2, shape).map((place) => faceLayout(place, false));
+      const step = (second.face.left + second.face.right) / 2
+        - (first.face.left + first.face.right) / 2;
+
+      expect(step).toBeGreaterThanOrEqual(first.content);
+      expect(step).toBeGreaterThanOrEqual(SAME_YEAR_MAP_OFFSET_STEP);
+    }
+  });
+
+  it('asks Google Maps for no anchor it cannot honour, so nothing is ever clamped', () => {
+    // The anchor is "the continuous space [0, 1] x [0, 1]" of the marker's own image, and a
+    // fraction outside it is not honoured. The first build let the offset exceed the marker's own
+    // width, which clamped three or more people closer together on Android than on iOS.
+    for (const shape of [SameYearMapShape.PIN, SameYearMapShape.AREA]) {
+      for (const count of [1, 2, 3, 4, 5]) {
+        for (const place of groupOf(count, shape)) {
+          const layout = faceLayout(place, true);
+
+          expect(layout.anchor.x).toBeGreaterThanOrEqual(0);
+          expect(layout.anchor.x).toBeLessThanOrEqual(1);
+          expect(layout.anchor.y).toBeGreaterThanOrEqual(0);
+          expect(layout.anchor.y).toBeLessThanOrEqual(1);
+          // And the anchor really is the real point: the fraction of the box the coordinate sits at.
+          expect(layout.frame.left + layout.anchor.x * layout.width).toBeCloseTo(0, 10);
+        }
+      }
+    }
+  });
+
+  it('puts every face in the same place on both engines, to the point', () => {
+    for (const shape of [SameYearMapShape.PIN, SameYearMapShape.AREA]) {
+      for (const count of [1, 2, 3, 4, 5]) {
+        for (const place of groupOf(count, shape)) {
+          expect(faceLayout(place, true).face).toEqual(faceLayout(place, false).face);
+        }
+      }
+    }
+  });
+
+  it('orders the touch stack by where a face is, never by what it carries', () => {
+    // The only order that can work on Google Maps: a box reaches *inward* to the coordinate, so
+    // the marker whose empty room covers its neighbour is always the outer one.
+    const layouts = groupOf(5, SameYearMapShape.PIN).map((place) => faceLayout(place, true));
+    const middle = (layout) => Math.abs((layout.face.left + layout.face.right) / 2);
+
+    for (const layout of layouts) {
+      for (const other of layouts) {
+        if (middle(other) <= middle(layout)) continue;
+        expect(other.zIndex).toBeLessThan(layout.zIndex);
+      }
+    }
+  });
+
+  it('keeps a place\'s words out of its faces\' way, on both engines', () => {
+    for (const shape of [SameYearMapShape.PIN, SameYearMapShape.AREA]) {
+      for (const [, reach] of ENGINES) {
+        const group = groupOf(3, shape);
+        const faces = group.map((place) => faceLayout(place, reach));
+        // A name, and -- at a rough place -- a line each for the three people there.
+        const label = labelLayout(group[0], shape === SameYearMapShape.AREA ? 4 : 1, reach);
+
+        for (const face of faces) {
+          // Under every one of them, so `zIndex` decides nothing a reader can see.
+          expect(label.zIndex).toBeLessThan(face.zIndex);
+          // And the words themselves are below every face, whichever box the engine gets.
+          expect(label.label.top).toBeGreaterThan(face.frame.bottom);
+          expect(label.label.top).toBeGreaterThan(face.face.bottom);
+        }
+
+        // On Apple Maps, where this file cannot set the order, the frames do not even meet.
+        if (!reach) {
+          for (const face of faces) expect(label.frame.top).toBeGreaterThan(face.frame.bottom);
+        }
+      }
+    }
+  });
+
+  it('draws the markers this arithmetic describes, and not some second idea of it', () => {
+    const media = mediaFor(THREE_AT_LISBON);
+    const places = mapPlaces({ shown: ALL_SHOWN, media });
+    const tree = render({ shown: ALL_SHOWN, media });
+
+    expect(markers(tree)).toHaveLength(3);
+    markers(tree).forEach((node, index) => {
+      const layout = faceLayout(places[index], MARKER_BOX_REACHES);
+
+      expect(node.props.centerOffset).toEqual(layout.centerOffset);
+      expect(node.props.anchor).toEqual(layout.anchor);
+      expect(node.props.zIndex).toBe(layout.zIndex);
+    });
+
+    const label = startingWith(tree, 'same-year-map-label-')[0];
+    expect(label.props.zIndex)
+      .toBe(labelLayout(places[0], 1, MARKER_BOX_REACHES).zIndex);
+  });
+
+  it('leaves the middle of three at one exact place tappable -- the first reported case', () => {
+    // The middle entry was the one carrying the place name, so it was 92 points wide with the
+    // *lowest* `zIndex`, while its two 34-point neighbours were above it. Their own offsets were
+    // clamped to the edges of their boxes, which put the two of them over the whole of the middle
+    // face: a person at a place, drawn, with no tap anywhere on them.
+    const places = mapPlaces({ shown: ALL_SHOWN, media: mediaFor(THREE_AT_LISBON) });
+
+    expect(places).toHaveLength(3);
+    for (const [, reach] of ENGINES) {
+      const layouts = places.map((place) => faceLayout(place, reach));
+      const middle = 1;
+
+      expect(tappableWidth(layouts, middle)).toBe(layouts[middle].content);
+      expect(layouts[middle].zIndex).toBeGreaterThan(layouts[0].zIndex);
+      expect(layouts[middle].zIndex).toBeGreaterThan(layouts[2].zIndex);
+    }
+  });
+
+  it('leaves both of two at one rough place tappable -- the second reported case', () => {
+    // Every marker of a rough place carried its own "about here", so every one of them was 92
+    // points wide against a pair's 28-point separation: the first person's face fell wholly
+    // inside the second's frame, on both engines at once.
+    const places = mapPlaces({ shown: ALL_SHOWN, media: mediaFor(TWO_AT_CAIRO) });
+
+    expect(places).toHaveLength(2);
+    expect(places.map((place) => place.shape)).toEqual([
+      SameYearMapShape.AREA,
+      SameYearMapShape.AREA,
+    ]);
+    for (const [, reach] of ENGINES) {
+      const layouts = places.map((place) => faceLayout(place, reach));
+
+      expect(tappableWidth(layouts, 0)).toBe(layouts[0].content);
+      expect(tappableWidth(layouts, 1)).toBe(layouts[1].content);
+      // Neither face is inside the other's frame at all -- the containment the review found.
+      for (const [mine, theirs] of [[0, 1], [1, 0]]) {
+        const face = layouts[mine].face;
+        const frame = layouts[theirs].frame;
+        expect(face.left >= frame.left && face.right <= frame.right).toBe(false);
+      }
+    }
+  });
+
+  it('says whose a shared rough place is once for each of them, never twice over', () => {
+    // The old per-face note drew one "· about here" per person at the same height, so two notes
+    // printed over each other. One label, one line each.
+    const tree = render({ shown: ALL_SHOWN, media: mediaFor(TWO_AT_CAIRO) });
+    const label = startingWith(tree, 'same-year-map-label-')[0];
+    const notes = allWith(tree, 'same-year-map-area-note');
+
+    expect(startingWith(tree, 'same-year-map-label-')).toHaveLength(1);
+    expect(notes).toHaveLength(2);
+    expect(texts(label).join(' | ')).toContain('Nadia');
+    expect(texts(label).join(' | ')).toContain('Sami');
+    expect(texts(label).join(' | ')).toContain('Cairo');
+    // Each note is a line of the one label, so the two cannot land on top of one another.
+    const layout = labelLayout(
+      mapPlaces({ shown: ALL_SHOWN, media: mediaFor(TWO_AT_CAIRO) })[0],
+      3,
+      MARKER_BOX_REACHES,
+    );
+    expect(layout.label.bottom - layout.label.top).toBeGreaterThan(0);
+    expect(layout.height).toBeGreaterThanOrEqual(layout.label.bottom - layout.label.top);
   });
 });
 
