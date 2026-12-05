@@ -10,8 +10,10 @@
  * - **No** takes the card off whichever list it is on, at once (FR-017).
  * - An answer the server did not take puts the card back where it was and says so -- never a
  *   silent loss.
- * - **Yes** is handed to `onYes(suggestion)`. Until T035 adds the send-request sheet nothing passes
- *   it, so Yes does nothing yet and nothing is sent.
+ * - **Yes** opens the send-request sheet for that person (and tells `onYes(suggestion)`, if given).
+ *   Backing out of the sheet sends nothing and leaves the card where it was. **Send** posts the
+ *   request; a 201 -- or a `link_exists` 409, the link having appeared meanwhile -- takes the card
+ *   off both lists. Any other failure keeps the card and the sheet and says so.
  * - **Fails closed:** a list that cannot be read is a failure with Try again, never an empty list.
  * - **Off:** a server with the setting off (`{ off: true }`) shows `offContent` -- Home passes its
  *   coming-soon note -- and nothing else.
@@ -23,9 +25,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { getSuggestions, later, dismiss } from '../../services/SuggestionsService';
+import { getSuggestions, later, dismiss, accept } from '../../services/SuggestionsService';
 import SuggestionCard from './SuggestionCard';
 import MaybeLaterList from './MaybeLaterList';
+import SendRequestSheet from './SendRequestSheet';
 import {
   MAYBE_LATER_TEXT,
   SUGGESTION_ANSWER_FAILED_TEXT,
@@ -63,6 +66,10 @@ export default function SuggestionsView({ accessToken, offContent = null, onYes,
   /** True once the server has answered anything but off: until then, no switch is drawn. */
   const [answered, setAnswered] = useState(false);
   const [answerFailed, setAnswerFailed] = useState(false);
+  /** The suggestion whose send-request sheet is open, and where that send has got to. */
+  const [sheet, setSheet] = useState(null);
+  const [sending, setSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
 
   const mounted = useRef(true);
   const requests = useRef({ main: 0, later: 0 });
@@ -124,8 +131,47 @@ export default function SuggestionsView({ accessToken, offContent = null, onYes,
   const notNow = useCallback((s) => answer('main', s, later), [answer]);
   const noFromMain = useCallback((s) => answer('main', s, dismiss), [answer]);
   const noFromLater = useCallback((s) => answer('later', s, dismiss), [answer]);
-  // T035 wires Yes to the send-request sheet through `onYes`; until then it is inert.
-  const yes = useCallback((s) => onYes?.(s), [onYes]);
+  const yes = useCallback((s) => {
+    setSendFailed(false);
+    setSheet(s);
+    onYes?.(s);
+  }, [onYes]);
+  const closeSheet = useCallback(() => {
+    if (sending) return;
+    setSheet(null);
+    setSendFailed(false);
+  }, [sending]);
+
+  /** After a request is sent (or found already linked) the person is on neither list. */
+  const sendRequest = useCallback(async (body) => {
+    if (!sheet || sending) return;
+    const suggestion = sheet;
+    const gone = () => {
+      setSheet(null);
+      setLists((prev) => ({
+        main: { ...prev.main, items: without(prev.main.items, suggestion.userId) },
+        later: { ...prev.later, items: without(prev.later.items, suggestion.userId) },
+      }));
+    };
+    setSending(true);
+    setSendFailed(false);
+    try {
+      const result = await accept(suggestion.userId, body, accessToken);
+      if (!mounted.current) return;
+      if (result?.off) {
+        setSheet(null);
+        setOff(true);
+        return;
+      }
+      gone();
+    } catch (err) {
+      if (!mounted.current) return;
+      if (err?.code === 'link_exists') gone();
+      else setSendFailed(true);
+    } finally {
+      if (mounted.current) setSending(false);
+    }
+  }, [accessToken, sheet, sending]);
 
   if (off) return offContent;
 
@@ -216,6 +262,14 @@ export default function SuggestionsView({ accessToken, offContent = null, onYes,
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {renderList()}
       </ScrollView>
+      <SendRequestSheet
+        visible={sheet !== null}
+        suggestion={sheet}
+        sending={sending}
+        failed={sendFailed}
+        onSend={sendRequest}
+        onDismiss={closeSheet}
+      />
     </View>
   );
 }

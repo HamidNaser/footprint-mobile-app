@@ -1,0 +1,243 @@
+/**
+ * SendRequestSheet (037 T035, FR-019) -- "Send {name} a request?", opened by Yes on a card.
+ *
+ * The person picks their own word for the relationship. When the suggestion carries a
+ * `relationship` the kind is already chosen and its everyday words are offered (Sibling: Brother,
+ * Sister, Half-brother, Half-sister, then Something else…); nothing is pre-chosen when it is null,
+ * or when the person must pick between two kinds (aunt or uncle). A friend suggestion has no word
+ * to pick. Everything can be changed before Send.
+ *
+ * Presentational and driven by props, modelled on `SaveAudienceSheet`: it sends nothing itself.
+ * Dismissing it (backdrop, Cancel, Android back) calls `onDismiss` and never `onSend`, so the
+ * suggestion is still on its list afterwards.
+ */
+
+import React, { useEffect, useState } from 'react';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ScrollView } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  GENERAL_RELATIONSHIP_CHOICES,
+  OTHER_RELATIONSHIP,
+  RELATIONSHIP_CHOICES,
+  SEND_REQUEST_CANCEL_TEXT,
+  SEND_REQUEST_CLOSE_LABEL,
+  SEND_REQUEST_FAILED_TEXT,
+  SEND_REQUEST_OWN_WORD_LABEL,
+  SEND_REQUEST_SENDING_TEXT,
+  SEND_REQUEST_SEND_TEXT,
+  SEND_REQUEST_SOMETHING_ELSE_TEXT,
+  sendRequestIntro,
+  sendRequestPrompt,
+  sendRequestTitle,
+} from './suggestionsWording';
+
+const PRIMARY_COLOR = '#4361ee';
+const ELSE = 'else';
+
+const hasOwn = (obj, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key);
+
+/** The choices for a suggestion; a friend has none. */
+export function choicesFor(suggestion) {
+  if (suggestion?.kind !== 'family') return [];
+  return hasOwn(RELATIONSHIP_CHOICES, suggestion.relationship)
+    ? RELATIONSHIP_CHOICES[suggestion.relationship]
+    : GENERAL_RELATIONSHIP_CHOICES;
+}
+
+/** Which choice opens chosen: the first word of a named single-relationship kind; else none. */
+function initialSelection(suggestion) {
+  const choices = choicesFor(suggestion);
+  const named = hasOwn(RELATIONSHIP_CHOICES, suggestion?.relationship);
+  const oneKind = named && choices.length > 0 && choices.every((c) => c.relationship === choices[0].relationship
+    && c.customLabel);
+  return oneKind ? 0 : null;
+}
+
+const Option = ({ id, label, isSelected, onPress }) => (
+  <TouchableOpacity
+    testID={id}
+    accessibilityRole="button"
+    accessibilityLabel={label}
+    accessibilityState={{ selected: isSelected }}
+    style={[styles.option, isSelected && styles.optionSelected]}
+    onPress={onPress}
+  >
+    <Text style={styles.optionLabel}>{label}</Text>
+    {isSelected && <Ionicons name="checkmark" size={20} color="#2B7DE9" />}
+  </TouchableOpacity>
+);
+
+export default function SendRequestSheet({ visible, suggestion, sending = false, failed = false, onSend, onDismiss }) {
+  const [selected, setSelected] = useState(null);
+  const [ownWord, setOwnWord] = useState('');
+  const userId = suggestion?.userId;
+
+  // A different person (or the sheet reopening) starts from that suggestion's pre-chosen word.
+  useEffect(() => {
+    setSelected(initialSelection(suggestion));
+    setOwnWord('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, visible]);
+
+  if (!visible || !suggestion) return null;
+
+  const isFamily = suggestion.kind === 'family';
+  const choices = choicesFor(suggestion);
+  const trimmed = ownWord.trim();
+  const ready = !isFamily || (selected === ELSE ? trimmed.length > 0 : selected !== null);
+  const disabled = sending || !ready;
+
+  const send = () => {
+    if (disabled) return;
+    if (!isFamily) {
+      onSend?.({ kind: 'friend' });
+      return;
+    }
+    if (selected === ELSE) {
+      // The pre-chosen kind stays; with none, the word travels as Other.
+      const relationship = hasOwn(RELATIONSHIP_CHOICES, suggestion.relationship)
+        && RELATIONSHIP_CHOICES[suggestion.relationship].length > 0
+        && RELATIONSHIP_CHOICES[suggestion.relationship].every((c) => c.customLabel)
+        ? RELATIONSHIP_CHOICES[suggestion.relationship][0].relationship
+        : OTHER_RELATIONSHIP;
+      onSend?.({ kind: 'family', relationship, customLabel: trimmed });
+      return;
+    }
+    const choice = choices[selected];
+    const body = { kind: 'family', relationship: choice.relationship };
+    if (choice.customLabel) body.customLabel = choice.customLabel;
+    onSend?.(body);
+  };
+
+  return (
+    <Modal
+      testID="send-request-modal"
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onDismiss}
+    >
+      <View style={styles.overlay}>
+        <TouchableOpacity
+          testID="send-request-backdrop"
+          accessibilityRole="button"
+          accessibilityLabel={SEND_REQUEST_CLOSE_LABEL}
+          style={styles.backdrop}
+          onPress={onDismiss}
+        />
+        <View testID="send-request-sheet" style={styles.sheet}>
+          <SafeAreaView edges={['bottom']}>
+            <View style={styles.handleRow}><View style={styles.handle} /></View>
+            <Text style={styles.title}>{sendRequestTitle(suggestion.displayName)}</Text>
+            <Text style={styles.subtitle}>{sendRequestIntro(suggestion.displayName)}</Text>
+
+            {isFamily && (
+              <ScrollView style={styles.options} keyboardShouldPersistTaps="handled">
+                <Text style={styles.prompt}>{sendRequestPrompt(suggestion.displayName)}</Text>
+                {choices.map((choice, i) => (
+                  <Option
+                    key={choice.label}
+                    id={`send-request-option-${i}`}
+                    label={choice.label}
+                    isSelected={selected === i}
+                    onPress={() => setSelected(i)}
+                  />
+                ))}
+                <Option
+                  id="send-request-something-else"
+                  label={SEND_REQUEST_SOMETHING_ELSE_TEXT}
+                  isSelected={selected === ELSE}
+                  onPress={() => setSelected(ELSE)}
+                />
+                {selected === ELSE && (
+                  <TextInput
+                    testID="send-request-own-word"
+                    style={styles.input}
+                    value={ownWord}
+                    onChangeText={setOwnWord}
+                    placeholder={SEND_REQUEST_OWN_WORD_LABEL}
+                    accessibilityLabel={SEND_REQUEST_OWN_WORD_LABEL}
+                    maxLength={50}
+                    autoFocus
+                  />
+                )}
+              </ScrollView>
+            )}
+
+            {failed && <Text style={styles.failed} testID="send-request-failed">{SEND_REQUEST_FAILED_TEXT}</Text>}
+
+            <TouchableOpacity
+              testID="send-request-send"
+              accessibilityRole="button"
+              accessibilityState={{ disabled }}
+              disabled={disabled}
+              style={[styles.send, disabled && styles.sendDisabled]}
+              onPress={send}
+            >
+              <Text style={styles.sendLabel}>{sending ? SEND_REQUEST_SENDING_TEXT : SEND_REQUEST_SEND_TEXT}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="send-request-cancel"
+              accessibilityRole="button"
+              accessibilityLabel={SEND_REQUEST_CLOSE_LABEL}
+              style={styles.cancel}
+              onPress={onDismiss}
+            >
+              <Text style={styles.cancelLabel}>{SEND_REQUEST_CANCEL_TEXT}</Text>
+            </TouchableOpacity>
+          </SafeAreaView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
+  sheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+    maxHeight: '90%',
+  },
+  handleRow: { alignItems: 'center', paddingVertical: 10 },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
+  title: { fontSize: 18, fontWeight: '700', color: '#1C1C1E' },
+  subtitle: { marginTop: 4, marginBottom: 12, fontSize: 13, color: '#8E8E93' },
+  options: { flexGrow: 0 },
+  prompt: { fontSize: 13, color: '#8E8E93', marginBottom: 8 },
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
+    backgroundColor: '#FFFFFF',
+  },
+  optionSelected: { borderColor: '#2B7DE9', backgroundColor: '#F2F7FF' },
+  optionLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: '#1C1C1E' },
+  input: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E5E5EA',
+    fontSize: 16,
+    color: '#1C1C1E',
+  },
+  failed: { fontSize: 13, color: '#dc2626', marginBottom: 8 },
+  send: { alignItems: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: PRIMARY_COLOR },
+  sendDisabled: { opacity: 0.4 },
+  sendLabel: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  cancel: { alignItems: 'center', paddingVertical: 14 },
+  cancelLabel: { fontSize: 15, fontWeight: '600', color: '#8E8E93' },
+});

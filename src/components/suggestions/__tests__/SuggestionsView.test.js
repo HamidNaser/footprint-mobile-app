@@ -10,6 +10,7 @@ jest.mock('../../../services/SuggestionsService', () => ({
   getSuggestions: jest.fn(),
   later: jest.fn(),
   dismiss: jest.fn(),
+  accept: jest.fn(),
 }));
 
 import React from 'react';
@@ -18,7 +19,7 @@ import renderer, { act } from 'react-test-renderer';
 
 import SuggestionsView from '../SuggestionsView';
 import SuggestionCard from '../SuggestionCard';
-import { getSuggestions, later, dismiss } from '../../../services/SuggestionsService';
+import { getSuggestions, later, dismiss, accept } from '../../../services/SuggestionsService';
 import {
   MAYBE_LATER_TEXT,
   MAYBE_LATER_INTRO_TEXT,
@@ -264,21 +265,114 @@ describe('Maybe later', () => {
   });
 });
 
-describe('Yes (inert until T035)', () => {
-  it('hands the suggestion to onYes and answers nothing to the server', async () => {
+describe('Yes opens the send-request sheet (T035, FR-019)', () => {
+  const byId = (tree, id) => tree.root.findByProps({ testID: id });
+  const sheetOpen = (tree) => tree.root.findAllByProps({ testID: 'send-request-sheet' }).length > 0;
+  const pressId = (tree, id) => press(byId(tree, id));
+  const failure = (status, code) => Object.assign(new Error('x'), { status, code });
+
+  beforeEach(() => {
+    accept.mockResolvedValue({ off: false, requestId: 'r1' });
+  });
+
+  it('opens the sheet for that person, still hands the suggestion to onYes, and sends nothing yet', async () => {
     const onYes = jest.fn();
     const tree = await mount({ onYes });
     await press(pressableIn(cardFor(tree, 'Yusuf Haddad'), SUGGESTION_YES_TEXT));
+    expect(sheetOpen(tree)).toBe(true);
     expect(onYes).toHaveBeenCalledWith(YUSUF);
-    expect(later).not.toHaveBeenCalled();
-    expect(dismiss).not.toHaveBeenCalled();
+    expect(JSON.stringify(tree.toJSON())).toContain('Send Yusuf a request?');
+    expect(accept).not.toHaveBeenCalled();
     expect(names(tree)).toEqual(['Yusuf Haddad', 'Omar Haddad', 'Rami Saleh']);
   });
 
-  it('does nothing without a hook', async () => {
+  it('backing out without sending leaves the card on the list and sends nothing (scenario 4)', async () => {
     const tree = await mount();
     await press(pressableIn(cardFor(tree, 'Yusuf Haddad'), SUGGESTION_YES_TEXT));
+    await pressId(tree, 'send-request-cancel');
+    expect(sheetOpen(tree)).toBe(false);
+    expect(accept).not.toHaveBeenCalled();
     expect(names(tree)).toEqual(['Yusuf Haddad', 'Omar Haddad', 'Rami Saleh']);
+  });
+
+  it('Send posts the chosen word, closes the sheet and takes the card off the list (scenario 3)', async () => {
+    const tree = await mount();
+    await press(pressableIn(cardFor(tree, 'Yusuf Haddad'), SUGGESTION_YES_TEXT));
+    await pressId(tree, 'send-request-send');
+    expect(accept).toHaveBeenCalledWith(
+      'u-yusuf',
+      { kind: 'family', relationship: 'Sibling', customLabel: 'Brother' },
+      'token-1',
+    );
+    expect(sheetOpen(tree)).toBe(false);
+    expect(names(tree)).toEqual(['Omar Haddad', 'Rami Saleh']);
+  });
+
+  it('a friend card sends kind friend', async () => {
+    const tree = await mount();
+    await press(pressableIn(cardFor(tree, 'Rami Saleh'), SUGGESTION_YES_TEXT));
+    await pressId(tree, 'send-request-send');
+    expect(accept).toHaveBeenCalledWith('u-rami', { kind: 'friend' }, 'token-1');
+  });
+
+  it('a link_exists answer also takes the card away: the link appeared meanwhile', async () => {
+    accept.mockRejectedValue(failure(409, 'link_exists'));
+    const tree = await mount();
+    await press(pressableIn(cardFor(tree, 'Yusuf Haddad'), SUGGESTION_YES_TEXT));
+    await pressId(tree, 'send-request-send');
+    expect(sheetOpen(tree)).toBe(false);
+    expect(names(tree)).toEqual(['Omar Haddad', 'Rami Saleh']);
+  });
+
+  it.each([
+    [409, 'already_answered'],
+    [404, 'not_suggestable'],
+    [400, 'invalid_request'],
+    [503, 'suggestions_unavailable'],
+    [500, null],
+  ])('%s %s shows an error, keeps the sheet open and the card on the list', async (status, code) => {
+    accept.mockRejectedValue(failure(status, code));
+    const tree = await mount();
+    await press(pressableIn(cardFor(tree, 'Yusuf Haddad'), SUGGESTION_YES_TEXT));
+    await pressId(tree, 'send-request-send');
+    expect(sheetOpen(tree)).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'send-request-failed' }).length).toBeGreaterThan(0);
+    expect(names(tree)).toEqual(['Yusuf Haddad', 'Omar Haddad', 'Rami Saleh']);
+    // trying again is possible
+    accept.mockResolvedValue({ off: false, requestId: 'r2' });
+    await pressId(tree, 'send-request-send');
+    expect(names(tree)).toEqual(['Omar Haddad', 'Rami Saleh']);
+  });
+
+  it('works from Maybe later too: the card leaves that list', async () => {
+    lists.later = [OMAR];
+    const tree = await mount();
+    // the server forgets a person once the request is sent, as the real one does
+    accept.mockImplementation(async (id) => {
+      lists.main = lists.main.filter((s) => s.userId !== id);
+      lists.later = lists.later.filter((s) => s.userId !== id);
+      return { off: false, requestId: 'r1' };
+    });
+    await press(pressableIn(tree.root, MAYBE_LATER_TEXT));
+    await press(pressableIn(cardFor(tree, 'Omar Haddad'), SUGGESTION_YES_TEXT));
+    expect(JSON.stringify(tree.toJSON())).toContain('Send Omar a request?');
+    // nothing pre-chosen for a null relationship: pick one
+    await pressId(tree, 'send-request-option-0');
+    await pressId(tree, 'send-request-send');
+    expect(accept).toHaveBeenCalledWith('u-omar', { kind: 'family', relationship: 'Parent' }, 'token-1');
+    expect(shows(tree, MAYBE_LATER_EMPTY_TEXT)).toBe(true);
+    // and it left the main list as well
+    await press(pressableIn(tree.root, SUGGESTIONS_TAB_TEXT));
+    expect(names(tree)).not.toContain('Omar Haddad');
+  });
+
+  it('a server with the setting off shows the off content', async () => {
+    accept.mockResolvedValue({ off: true, requestId: null });
+    const Off = () => <Text>coming soon</Text>;
+    const tree = await mount({ offContent: <Off /> });
+    await press(pressableIn(cardFor(tree, 'Yusuf Haddad'), SUGGESTION_YES_TEXT));
+    await pressId(tree, 'send-request-send');
+    expect(shows(tree, 'coming soon')).toBe(true);
   });
 });
 

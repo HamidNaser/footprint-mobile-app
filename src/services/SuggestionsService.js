@@ -54,3 +54,16 @@ export async function dismiss(suggestedUserId, accessToken) {
   const { off } = await request(`/${encodeURIComponent(suggestedUserId)}/dismiss`, accessToken, { method: 'POST' });
   return { off };
 }
+
+/**
+ * "Yes": sends the relationship request. `body` is `{ kind, relationship?, customLabel?, category? }`.
+ * Resolves `{ off, requestId }`; rejects with `status` and `code` (`already_answered`, `link_exists`,
+ * `not_suggestable`, `invalid_request`, `suggestions_unavailable`).
+ */
+export async function accept(suggestedUserId, body, accessToken) {
+  const { off, data } = await request(`/${encodeURIComponent(suggestedUserId)}/accept`, accessToken, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+  return { off, requestId: data?.requestId ?? null };
+}

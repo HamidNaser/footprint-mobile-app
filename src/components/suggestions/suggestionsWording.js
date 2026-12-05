@@ -80,3 +80,85 @@ export function cardKindLine(kind, relationship) {
 /** The Profile section that explains suggestions. There is no switch: everyone can be suggested (FR-024). */
 export const PROFILE_SUGGESTIONS_TITLE = 'Suggestions';
 export const PROFILE_SUGGESTIONS_EXPLANATION_TEXT = "FootPrint suggests possible relatives and friends. It never shows anyone details you've hidden.";
+
+/* ------------------------------------------------------ the send-request sheet (T035, FR-019) */
+
+export const SEND_REQUEST_SEND_TEXT = 'Send';
+export const SEND_REQUEST_SENDING_TEXT = 'Sending…';
+export const SEND_REQUEST_CANCEL_TEXT = 'Cancel';
+export const SEND_REQUEST_CLOSE_LABEL = 'Close without sending';
+export const SEND_REQUEST_SOMETHING_ELSE_TEXT = 'Something else…';
+export const SEND_REQUEST_OWN_WORD_LABEL = 'Your own word';
+export const SEND_REQUEST_FAILED_TEXT = "Couldn't send the request — try again";
+
+/** "Send Yusuf a request?" -- the first name only. */
+export function sendRequestTitle(displayName) {
+  return `Send ${firstName(displayName)} a request?`;
+}
+
+/** The line under the title: the person confirms in their own words and is not told about the suggestion (FR-021). */
+export function sendRequestIntro(displayName) {
+  return `${firstName(displayName)} will confirm it in their own words. They aren't told about this suggestion.`;
+}
+
+/** "Choose a word for how Yusuf relates to you:" */
+export function sendRequestPrompt(displayName) {
+  return `Choose a word for how ${firstName(displayName)} relates to you:`;
+}
+
+function firstName(displayName) {
+  const first = typeof displayName === 'string' ? displayName.trim().split(/\s+/)[0] : '';
+  return first || 'this person';
+}
+
+/**
+ * The everyday words offered for each relationship the server may name (contract: What the apps
+ * pre-fill). `relationship` is the `FamilyRelationship` sent; `customLabel` the person's own word.
+ * `aunt-or-uncle` and `niece-or-nephew` are two relationships, so the person picks one.
+ */
+export const RELATIONSHIP_CHOICES = {
+  sibling: [
+    { label: 'Brother', relationship: 'Sibling', customLabel: 'Brother' },
+    { label: 'Sister', relationship: 'Sibling', customLabel: 'Sister' },
+    { label: 'Half-brother', relationship: 'Sibling', customLabel: 'Half-brother' },
+    { label: 'Half-sister', relationship: 'Sibling', customLabel: 'Half-sister' },
+  ],
+  grandparent: [
+    { label: 'Grandfather', relationship: 'Grandparent', customLabel: 'Grandfather' },
+    { label: 'Grandmother', relationship: 'Grandparent', customLabel: 'Grandmother' },
+  ],
+  grandchild: [
+    { label: 'Grandson', relationship: 'Grandchild', customLabel: 'Grandson' },
+    { label: 'Granddaughter', relationship: 'Grandchild', customLabel: 'Granddaughter' },
+  ],
+  child: [
+    { label: 'Son', relationship: 'Child', customLabel: 'Son' },
+    { label: 'Daughter', relationship: 'Child', customLabel: 'Daughter' },
+  ],
+  'aunt-or-uncle': [
+    { label: 'Aunt', relationship: 'Aunt' },
+    { label: 'Uncle', relationship: 'Uncle' },
+  ],
+  'niece-or-nephew': [
+    { label: 'Niece', relationship: 'Niece' },
+    { label: 'Nephew', relationship: 'Nephew' },
+  ],
+};
+
+/** Offered when the server named no relationship: nothing is pre-chosen, the person picks. */
+export const GENERAL_RELATIONSHIP_CHOICES = [
+  { label: 'Parent', relationship: 'Parent' },
+  { label: 'Child', relationship: 'Child' },
+  { label: 'Sibling', relationship: 'Sibling' },
+  { label: 'Spouse', relationship: 'Spouse' },
+  { label: 'Grandparent', relationship: 'Grandparent' },
+  { label: 'Grandchild', relationship: 'Grandchild' },
+  { label: 'Aunt', relationship: 'Aunt' },
+  { label: 'Uncle', relationship: 'Uncle' },
+  { label: 'Niece', relationship: 'Niece' },
+  { label: 'Nephew', relationship: 'Nephew' },
+  { label: 'Cousin', relationship: 'Cousin' },
+];
+
+/** Relationship used for "Something else…" when nothing was pre-chosen. */
+export const OTHER_RELATIONSHIP = 'Other';
