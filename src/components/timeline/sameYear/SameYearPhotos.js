@@ -1,0 +1,842 @@
+/**
+ * 036 T014 -- Same year's photo area: the one large photo or video, a row for each shown person,
+ * the full-screen viewer and the shown period (FR-008 to FR-011). It sits under T018's header and
+ * above T017's list of memories, and it is the part of the year page that "stays while the list
+ * below it scrolls" (FR-008) -- which, as in 033, is the containing screen's job (T019), not
+ * this file's: there is no scroller of its own here beyond each row's own horizontal one.
+ *
+ * <p>
+ * Its Generations counterpart is `tl/YearMedia.js` (033 T008/T022, as repaired by T013), and this
+ * file deliberately follows it: the large tile opens the shared `FullScreenMediaViewer`, a video
+ * shows its poster rather than playing inline, and a photo opens full screen alongside every
+ * other photo of the same gallery at its own position within it. The differences are all one
+ * difference -- <b>Same year has three people where the year page has one</b>:
+ * </p>
+ * <ul>
+ *   <li>there is a row <i>per person</i>, not a single strip, and <b>each row keeps its own
+ *   selection</b> (FR-010);</li>
+ *   <li>the large photo belongs to <i>somebody</i>, and says whose it is with their face and name
+ *   (FR-008, SC-001: "For every photo, map place and listed item, a reader can say whose it is
+ *   without tapping");</li>
+ *   <li>the full-screen viewer is scoped to <b>one person's photos of the shown period</b> and
+ *   may never cross into another person's (FR-011).</li>
+ * </ul>
+ *
+ * <h3>It decides nothing: every rule here is T003/T004's, applied</h3>
+ * <p>
+ * This component is presentational in exactly the sense `SameYearHeader.js` (T018) and
+ * `SameYearYears.js` (T011) are: it reports taps and draws what it is given. Everything it would
+ * otherwise have had to decide already exists:
+ * </p>
+ * <ul>
+ *   <li>{@link mediaByColumn} / `personMedia` -- which photos and videos belong to the shown
+ *   period, in which order (FR-009). This file never filters or sorts media of its own;</li>
+ *   <li>{@link firstLargeColumn} -- FR-010's "At first it MUST be the reader's, or, if the reader
+ *   has none or is not chosen, the first chosen person's who has one", including its own rule that
+ *   the large place still belongs to somebody when nobody has a photo at all;</li>
+ *   <li>{@link selectedMedia} -- which of one person's photos is theirs, its position and how many
+ *   there are ("3 of 7");</li>
+ *   <li>{@link gapWording} -- the whole of FR-026, so a row that has nothing says <i>why</i> in the
+ *   same words a card and the list use;</li>
+ *   <li>the transitions themselves are T007's: `stepPhoto` (which applies `stepSelection`, where
+ *   the wrap at the ends lives), `selectPhoto` (`selectMedia`) and `focusColumn`
+ *   (`focusPerson`). This component calls them and holds no selection of its own.</li>
+ * </ul>
+ * <p>
+ * The one piece of state it does hold is whether the full-screen viewer is open, and which item
+ * the reader last moved to inside it -- neither is in `data-model.md`'s "Held while the app is
+ * open" table, and neither survives the viewer closing.
+ * </p>
+ *
+ * <h3>"A video opens on its own" (FR-011)</h3>
+ * <p>
+ * `FullScreenMediaViewer` takes one `mediaType` for the whole list it is given, so a gallery
+ * mixing photos and videos cannot be handed to it whole. 033 resolved that in `YearMedia.js`
+ * (T022) exactly as FR-011's parenthesis reads: tapping a video opens the viewer with
+ * <b>that one video</b> (`media: [current]`, `mediaType: 'video'`, `initialIndex: 0`), so there is
+ * nothing to step to; tapping a photo opens it with <i>that person's photos</i> -- the period's
+ * items filtered to the non-videos -- at that photo's own position within that filtered list, so a
+ * video sitting between two photos cannot throw the starting index off. This file does the same,
+ * with the person as the boundary rather than the year.
+ * </p>
+ * <p>
+ * The video is handed over with its own `url` copied to `serverUrl`, which is T013's repair
+ * (research R5, FR-032): a lifeline media item carries `url`, and the viewer's `VideoItem` plays
+ * `localPath || serverUrl`, so without it a video opened full screen never plays.
+ * </p>
+ *
+ * <h3>Closing the viewer leaves the last viewed photo large (FR-011)</h3>
+ * <p>
+ * This is the first real consumer of T013's own optional `onIndexChange`. The index the reader
+ * last moved to is remembered in a ref -- never state, since it must not re-render the page under
+ * an open viewer -- and <i>closing</i> is what applies it, through T007's `selectPhoto`: FR-011
+ * says "Closing MUST leave the photo last viewed as the large photo", and applying every swipe as
+ * it happened would also work but would change the page behind the viewer for a reader who is
+ * merely browsing through and may yet swipe back. A video, opened on its own, has nowhere to move
+ * to, so closing one changes nothing.
+ * </p>
+ *
+ * <h3>Judgment calls</h3>
+ * <ul>
+ *   <li><b>The large area's height is a function of the window, clamped</b>
+ *   ({@link sameYearLargeHeight}) -- tasks.md asks for "sized from the window height, between 140
+ *   and 220 points, half when a memory is open". A quarter of the window is the fraction chosen:
+ *   it lands at the top of that range on a tall phone and near the bottom on a small one, and the
+ *   clamp is what makes both ends safe. "Half when a memory is open" is the same halving
+ *   `YearMedia.js`'s own `CURRENT_HEIGHT_SMALL` already applies for FR-019 on Generations.
+ *   <b>`memoryOpen` is this task's own seam for T025</b>, which is where a memory actually opens;
+ *   nothing sets it true yet, and it is accepted now so that T025 adds no size rule of its
+ *   own.</li>
+ *   <li><b>Each row is a horizontally virtualised `FlatList`</b>, not the `ScrollView`
+ *   `YearMedia.js`'s single strip uses: a row here is one person's <i>every</i> photo and video of
+ *   the period (FR-009), which is a year's worth rather than a handful of highlights, and three of
+ *   those rows are on screen at once. `FlatList` is already this feature's list
+ *   (`SameYearYears.js`, `ShowAllList.js`).</li>
+ *   <li><b>Tapping a tile in a row selects it</b>, through `selectMedia`, which also makes its
+ *   owner the large one -- that function's own documented purpose. FR-010 names the face and the
+ *   name as what must do this, and leaving the photos themselves inert while the face beside them
+ *   works would be the surprising half of the two; `YearMedia.js`'s own strip already made the
+ *   same call for the same reason.</li>
+ *   <li><b>The age line is this file's own</b>, and deliberately small. `timelineModel.js`'s
+ *   `yearHeaderLine` is the app's existing name-and-age rule, but it returns the <i>whole</i>
+ *   line (name, and the relationship after it) and would read "age -3" for a year before the birth
+ *   year, which FR-009 forbids outright ("No age MUST show for a year before the birth year"). So
+ *   the age is worded here, applying that rule plus the two `yearHeaderLine` already applies: no
+ *   age without a known birth year (the backend's own `0` means unknown), and no "age 0" in the
+ *   birth year itself. Nothing else about a row's words is invented here -- the gap is
+ *   `gapWording`'s, to the letter.</li>
+ *   <li><b>A row's memory count is counted for the shown period</b>, not for the year, which is
+ *   what the approved prototype shows (`no-photos`, with April picked, counts a person's April
+ *   memories while the list below still holds the whole year). It is counted with the same
+ *   `groupByMonthWithSometime` the list's own count lines are counted with (FR-014), so the two
+ *   can never disagree about the same month.</li>
+ *   <li><b>Nothing listening means nothing tappable</b>, as everywhere else in this feature -- but
+ *   the controls that are drawn are drawn regardless, since a page wired by T019 always has them.
+ *   A press with no handler is a no-op rather than a crash.</li>
+ *   <li><b>Photos | Map is not here yet.</b> FR-008 names it on this page, and tasks.md puts it
+ *   explicitly on T029 ("add **Photos | Map** to `sy/SameYearPhotos.js`"), together with the map
+ *   it switches to. The footer below leaves it the room the prototype gives it.</li>
+ * </ul>
+ */
+
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  Dimensions,
+  FlatList,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+import Avatar from '../../Avatar';
+import DerivativeImage from '../../media/DerivativeImage';
+import { VideoThumbnail } from '../../media/VideoThumbnail';
+import { FullScreenMediaViewer } from '../../journal/FullScreenMediaViewer';
+import { formatMomentDate, groupByMonthWithSometime } from '../timelineModel';
+import {
+  timelineMonthYearHeadingText,
+  timelineWholeOfYearText,
+} from '../timelineWording';
+import {
+  SameYearGapKind,
+  SameYearStatus,
+  firstLargeColumn,
+  gapWording,
+  mediaByColumn,
+  monthHasSomething,
+  pickedMonth,
+  selectedMedia,
+  yearHasSomething,
+} from './sameYearModel';
+
+const TEXT = '#E8EEF7';
+const MUTED = '#8AA0BC';
+const SURFACE = '#1b2638';
+const BORDER = '#2a3b57';
+const PRIMARY = '#4361ee';
+
+const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
+
+/** tasks.md: the large photo is "sized from the window height, between 140 and 220 points". */
+export const SAME_YEAR_LARGE_MIN_HEIGHT = 140;
+export const SAME_YEAR_LARGE_MAX_HEIGHT = 220;
+
+/** The share of the window the large photo takes before the clamp above is applied -- see this
+ * file's own judgment calls for why a quarter. */
+const LARGE_HEIGHT_FRACTION = 0.25;
+
+/** One tile in a person's own row. Square, the same size `YearMedia.js`'s strip items are, so the
+ * two photo strips of the tab are tapped the same way. */
+const TILE_SIZE = 56;
+const TILE_GAP = 8;
+const ROW_FACE_SIZE = 28;
+const OWNER_FACE_SIZE = 22;
+
+/**
+ * How tall the large photo or video is: a share of the window height, never less than
+ * {@link SAME_YEAR_LARGE_MIN_HEIGHT} and never more than {@link SAME_YEAR_LARGE_MAX_HEIGHT}, and
+ * half of that while a memory is open (FR-019's own "shrink", as T025 will ask for it).
+ *
+ * <p>
+ * Exported so that a caller laying out around it, and this component's own tests, read the one
+ * answer rather than a second copy of the arithmetic. A window height that is not a usable number
+ * falls back to the window this app is actually running in -- which is what the component itself
+ * passes nothing for.
+ * </p>
+ *
+ * @param {number} [windowHeight] points
+ * @param {boolean} [memoryOpen]
+ * @returns {number} points
+ */
+export function sameYearLargeHeight(windowHeight, memoryOpen) {
+  const from = Number.isFinite(windowHeight) && windowHeight > 0
+    ? windowHeight
+    : Dimensions.get('window').height;
+  const full = Math.min(
+    SAME_YEAR_LARGE_MAX_HEIGHT,
+    Math.max(SAME_YEAR_LARGE_MIN_HEIGHT, Math.round(from * LARGE_HEIGHT_FRACTION)),
+  );
+  return memoryOpen ? Math.round(full / 2) : full;
+}
+
+/** A read nobody has started, for a column with no overview entry: loading, never an empty ready
+ * one (FR-027, and the same default `useSameYearData` itself applies). */
+const LOADING_READ = Object.freeze({ status: SameYearStatus.LOADING, overview: null });
+
+/** The overview's year rows out of either read shape -- `{ years }` or `{ overview: { years } }`.
+ * `sameYearModel`'s own copy is private to that module, and `SameYearYears.js` already keeps the
+ * same four lines for the same reason. */
+function yearRowsOf(read) {
+  if (Array.isArray(read?.years)) return read.years;
+  if (Array.isArray(read?.overview?.years)) return read.overview.years;
+  return [];
+}
+
+/** The first of the values that is a real year the backend knows -- its `0` means "unknown", the
+ * same sentinel `sameYearModel`'s `knownYear` and `PeopleRail.js` already read that way. */
+function firstKnownYear(...values) {
+  for (const value of values) {
+    if (Number.isInteger(value) && value > 0) return value;
+  }
+  return null;
+}
+
+/**
+ * The age shown beside a name on a row (FR-009). Empty -- never a line with a missing or an
+ * impossible number in it -- in three cases: no birth year the backend knows, no open year, and
+ * any year before the birth year ("No age MUST show for a year before the birth year"). The birth
+ * year itself is also empty, which is not FR-009's rule but 033's own, already applied by
+ * `timelineModel.yearHeaderLine` on a person's own year page: "age 0" is said nowhere in this app.
+ */
+function ageText(birthYear, year) {
+  const birth = firstKnownYear(birthYear);
+  if (birth === null || !Number.isInteger(year)) return '';
+  if (year <= birth) return '';
+  return `age ${year - birth}`;
+}
+
+/** "7 memories", "1 memory", "0 memories" -- a row's own count for the shown period. */
+function memoriesText(count) {
+  if (!Number.isInteger(count) || count < 0) return '';
+  return `${count} ${count === 1 ? 'memory' : 'memories'}`;
+}
+
+/**
+ * How many memories one person has in the shown period. The whole year is the read's own list;
+ * a picked month is that month's group of `groupByMonthWithSometime` -- the same grouping the
+ * list's count lines are counted with (FR-014), so a row and a count line can never disagree.
+ */
+function memoryCount(moments, year, month) {
+  const list = Array.isArray(moments) ? moments : [];
+  if (month === null) return list.length;
+  const group = groupByMonthWithSometime(list, year).find((entry) => entry.key === month);
+  return group ? group.items.length : 0;
+}
+
+/**
+ * Everything one shown person's row draws, decided by `gapWording` and the T004 media functions
+ * and by nothing of this file's own.
+ */
+function describeRow(entry, input) {
+  const { column, person } = entry;
+  const { byColumn, media, overviewByColumn, statusByColumn, year, month, periodText } = input;
+
+  const read = (overviewByColumn && overviewByColumn[column]) || LOADING_READ;
+  // The overview's own person first -- `data-model.md` makes the overview the source of the birth
+  // and death year -- then the column's person, who is the line's own step and is all there is
+  // while the overview is still in flight. The same order `SameYearYears.js` reads them in.
+  const fromOverview = read.overview?.person || null;
+  const data = (byColumn && byColumn[column]) || {};
+  const items = Array.isArray(media?.[column]) ? media[column] : [];
+  const moments = Array.isArray(data.moments) ? data.moments : [];
+  const highlights = Array.isArray(data.highlights) ? data.highlights : [];
+
+  const yearRow = yearRowsOf(read).find((row) => row?.year === year) || null;
+  const status = statusByColumn?.[column] || read.status || SameYearStatus.LOADING;
+  const count = memoryCount(moments, year, month);
+
+  // "Has something" for the shown period. For a month that is `monthHasSomething`'s own answer,
+  // which reads the memories themselves as well as the overview's counts and life events; for the
+  // whole year it is the overview's row, or -- for a person whose overview has not landed while
+  // their year has -- what the year read itself holds.
+  const hasSomething = month === null
+    ? (yearHasSomething(yearRow) || moments.length > 0 || highlights.length > 0)
+    : monthHasSomething(yearRow, month, moments);
+
+  const gap = gapWording({
+    status,
+    hasSomething,
+    hasPhotos: items.length > 0,
+    birthYear: firstKnownYear(fromOverview?.birthYear, person?.birthYear),
+    deathYear: firstKnownYear(fromOverview?.deathYear, person?.deathYear),
+    year,
+    period: periodText,
+  });
+
+  const name = person?.name || fromOverview?.name || '';
+
+  return {
+    column,
+    person,
+    name,
+    avatar: person?.avatar ?? fromOverview?.avatar ?? null,
+    items,
+    gap,
+    // FR-010's "Each row MUST keep its own selection", read through T004's own `selectedMedia`,
+    // which is where a selection that no longer matches anything falls back to the first item --
+    // so a row marks exactly the tile its own ‹ › and its own tapped face would start from.
+    selectedKey: selectedMedia(input.selection, column, items).key,
+    // The words a row says instead of its photos: the gap's own text, or -- for a person who has
+    // memories but nothing photographed -- `gapWording`'s `noPhotosNote`, which is the very
+    // string `focusPerson` answers a tap on their face with (T002, FR-026).
+    words: gap.text || gap.noPhotosNote || '',
+    subtitle: [
+      ageText(firstKnownYear(fromOverview?.birthYear, person?.birthYear), year),
+      // The count only once that person is actually ready. A person still loading, or one whose
+      // read failed, has no count to give -- and "0 memories" beside "Loading…" is exactly the
+      // "drawn as empty" FR-027 forbids. A ready person who simply has none does say "0
+      // memories", which is what the approved `no-photos` state shows.
+      status === SameYearStatus.READY ? memoriesText(count) : '',
+    ].filter(Boolean).join(' · '),
+  };
+}
+
+/** One tile in a person's own row. */
+const RowTile = React.memo(function RowTile({ item, column, index, selected, onPress }) {
+  return (
+    <TouchableOpacity
+      style={[styles.tile, selected && styles.tileSelected]}
+      onPress={() => onPress?.(column, item.key)}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!selected }}
+      accessibilityLabel={item.kind === 'video' ? 'Video' : 'Photo'}
+      testID={`same-year-photos-tile-${column}-${index}`}
+    >
+      {item.kind === 'video' ? (
+        <VideoThumbnail
+          media={item}
+          width={TILE_SIZE}
+          height={TILE_SIZE}
+          showPlayIcon={false}
+        />
+      ) : (
+        <DerivativeImage media={item} variant="grid" style={styles.tileImage} />
+      )}
+    </TouchableOpacity>
+  );
+});
+
+/** What a row says instead of its photos -- the gap's own words ({@link gapWording}), tappable
+ * only where a retry is actually wired to them. */
+function RowWords({ words, column, onRetry }) {
+  if (!words) return <View style={styles.rowWords} />;
+
+  const text = (
+    <Text
+      style={styles.rowWordsText}
+      numberOfLines={2}
+      testID={`same-year-photos-words-${column}`}
+    >
+      {words}
+    </Text>
+  );
+
+  if (typeof onRetry !== 'function') return <View style={styles.rowWords}>{text}</View>;
+
+  return (
+    <TouchableOpacity
+      style={styles.rowWords}
+      onPress={() => onRetry(column)}
+      accessibilityRole="button"
+      accessibilityLabel={words}
+      hitSlop={HIT_SLOP}
+      testID={`same-year-photos-retry-${column}`}
+    >
+      {text}
+    </TouchableOpacity>
+  );
+}
+
+/**
+ * Same year's photo area.
+ *
+ * @param {object} props
+ * @param {Array<{column: number, person: object}>} [props.shown] who is on screen, in column
+ *   order -- `sameYearModel.shownColumns`' own answer (FR-007).
+ * @param {Array<object>|object} [props.byColumn] `useSameYearData().byColumn`.
+ * @param {Object<number, object>} [props.overviewByColumn] `useSameYearData().overviewByColumn` --
+ *   where the birth and death years and the year's own row come from.
+ * @param {Object<number, string>} [props.statusByColumn] one combined status per column.
+ * @param {number} [props.year] the open year.
+ * @param {number|null} [props.month] the picked month 1-12, or `null` for the whole year.
+ * @param {{keys?: object, largeColumn?: number|null}} [props.selection] T007's own selection.
+ * @param {boolean} [props.memoryOpen] a memory is open below, so the large photo is half height
+ *   (FR-019; T025's seam -- see this file's judgment calls).
+ * @param {(moment: object) => object|null} [props.authorOf] forwarded to `personMedia`.
+ * @param {(column: number, items: Array<object>, step: number) => void} [props.onStepPhoto]
+ *   T007's `stepPhoto` -- the large photo's ‹ ›.
+ * @param {(column: number, key: string) => void} [props.onSelectPhoto] T007's `selectPhoto` -- a
+ *   tapped tile, and the photo the full-screen viewer was closed on.
+ * @param {(column: number, items: Array<object>) => object} [props.onFocusColumn] T007's
+ *   `focusColumn` -- a tapped face or name.
+ * @param {(column: number) => void} [props.onRetryPerson] "Couldn't load · Try again" on a row.
+ * @param {object} [props.style] merged onto the root view.
+ */
+export default function SameYearPhotos({
+  shown,
+  byColumn,
+  overviewByColumn,
+  statusByColumn,
+  year,
+  month,
+  selection,
+  memoryOpen,
+  authorOf,
+  onStepPhoto,
+  onSelectPhoto,
+  onFocusColumn,
+  onRetryPerson,
+  style,
+}) {
+  const period = pickedMonth(month);
+  const periodText = period === null
+    ? timelineWholeOfYearText(year)
+    : timelineMonthYearHeadingText(period, year);
+
+  const shownList = useMemo(
+    () => (Array.isArray(shown) ? shown : []).filter(
+      (entry) => entry && Number.isInteger(entry.column),
+    ),
+    [shown],
+  );
+
+  // FR-009's own order, for everybody at once, from T004 -- never recomputed here.
+  const media = useMemo(
+    () => mediaByColumn({ shown: shownList, byColumn, month: period, authorOf }),
+    [shownList, byColumn, period, authorOf],
+  );
+
+  const rows = shownList.map((entry) => describeRow(entry, {
+    byColumn, media, overviewByColumn, statusByColumn, year, month: period, periodText, selection,
+  }));
+
+  // FR-010's "At first it MUST be the reader's ...", which is `firstLargeColumn`'s own answer.
+  // A held `largeColumn` wins for as long as that person is shown -- `mediaByColumn` gives an
+  // entry for exactly the shown columns, which is the same test `reconcileSelection` makes.
+  const held = selection?.largeColumn;
+  const largeColumn = Number.isInteger(held) && media[held] !== undefined
+    ? held
+    : firstLargeColumn(shownList, media);
+  const largeRow = rows.find((row) => row.column === largeColumn) || null;
+
+  const current = selectedMedia(selection, largeColumn, largeRow?.items);
+  const largeHeight = sameYearLargeHeight(undefined, !!memoryOpen);
+
+  // ------------------------------------------------------------------------------------------
+  // Full screen (FR-011).
+  // ------------------------------------------------------------------------------------------
+
+  const [viewerOpen, setViewerOpen] = useState(false);
+  // The item the reader last moved to inside the viewer. A ref, never state: a swipe must not
+  // re-render the page behind the open viewer, and nothing outside this file reads it.
+  const viewedIndexRef = useRef(null);
+
+  const isVideo = current.item?.kind === 'video';
+  // Only this person's photos -- see this file's header for why a video cannot travel with them.
+  const photoItems = (largeRow?.items || []).filter((item) => item.kind !== 'video');
+  const viewerMedia = isVideo
+    ? [{ ...current.item, serverUrl: current.item.url }]
+    : photoItems;
+  const viewerInitialIndex = isVideo ? 0 : Math.max(photoItems.indexOf(current.item), 0);
+
+  const openViewer = useCallback(() => {
+    viewedIndexRef.current = null;
+    setViewerOpen(true);
+  }, []);
+
+  const closeViewer = useCallback(() => {
+    const viewed = viewedIndexRef.current;
+    viewedIndexRef.current = null;
+    setViewerOpen(false);
+    // FR-011: "Closing MUST leave the photo last viewed as the large photo." A video was opened
+    // on its own, so there is nowhere it could have moved to.
+    if (isVideo || !Number.isInteger(viewed)) return;
+    const landed = photoItems[viewed];
+    if (!landed || landed.key === current.key) return;
+    onSelectPhoto?.(largeColumn, landed.key);
+  }, [isVideo, photoItems, current.key, largeColumn, onSelectPhoto]);
+
+  const noteViewerIndex = useCallback((index) => {
+    viewedIndexRef.current = index;
+  }, []);
+
+  /** FR-011: "with a caption saying whose it is". The memory's own words first, as the prototype's
+   * full-screen state shows them, then whose it is, when it was and -- where the item carries one,
+   * the same resolved `location` `YearMedia.js`'s own caption reads -- where. Nothing is invented:
+   * a part that is not there is simply left out. */
+  const captionOf = useCallback((item) => {
+    if (!item) return null;
+    const whose = [
+      largeRow?.name,
+      formatMomentDate(item.date, item.datePrecision),
+      item.location?.name,
+    ].filter(Boolean).join(' · ');
+    return [item.caption, whose].filter(Boolean).join(' · ') || null;
+  }, [largeRow?.name]);
+
+  // ------------------------------------------------------------------------------------------
+
+  const stepPhoto = (step) => {
+    if (!largeRow || largeRow.items.length === 0) return;
+    onStepPhoto?.(largeColumn, largeRow.items, step);
+  };
+
+  const canStep = current.count > 1;
+  const captionLine = current.item
+    ? [current.item.caption, formatMomentDate(current.item.date, current.item.datePrecision)]
+      .filter(Boolean).join(' · ')
+    : (largeRow?.words || '');
+
+  return (
+    <View style={[styles.container, style]} testID="same-year-photos">
+      <View style={[styles.large, { height: largeHeight }]} testID="same-year-photos-large">
+        {!!current.item && (
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={openViewer}
+            style={styles.largeTile}
+            accessibilityRole="button"
+            accessibilityLabel={`Open full screen, ${largeRow?.name || ''}`}
+            testID="same-year-photos-current"
+          >
+            {isVideo ? (
+              <VideoThumbnail
+                media={current.item}
+                width={LARGE_WIDTH}
+                height={largeHeight}
+                showPlayIcon
+              />
+            ) : (
+              <DerivativeImage
+                media={current.item}
+                variant="display"
+                style={{ width: LARGE_WIDTH, height: largeHeight }}
+              />
+            )}
+          </TouchableOpacity>
+        )}
+
+        {/* Whose photo this is -- FR-008's "with its owner's face and name", and SC-001. */}
+        {!!largeRow && (
+          <View style={styles.owner} testID="same-year-photos-owner" pointerEvents="none">
+            <Avatar src={largeRow.avatar} name={largeRow.name} size={OWNER_FACE_SIZE} />
+            <Text style={styles.ownerName} numberOfLines={1}>{largeRow.name}</Text>
+          </View>
+        )}
+
+        {canStep && (
+          <>
+            <TouchableOpacity
+              style={[styles.arrow, styles.arrowLeft]}
+              onPress={() => stepPhoto(-1)}
+              accessibilityRole="button"
+              accessibilityLabel="Previous photo"
+              hitSlop={HIT_SLOP}
+              testID="same-year-photos-previous"
+            >
+              <Ionicons name="chevron-back" size={20} color={TEXT} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.arrow, styles.arrowRight]}
+              onPress={() => stepPhoto(1)}
+              accessibilityRole="button"
+              accessibilityLabel="Next photo"
+              hitSlop={HIT_SLOP}
+              testID="same-year-photos-next"
+            >
+              <Ionicons name="chevron-forward" size={20} color={TEXT} />
+            </TouchableOpacity>
+          </>
+        )}
+
+        <View style={styles.largeFooter} pointerEvents="none">
+          {!!captionLine && (
+            <Text style={styles.caption} numberOfLines={2} testID="same-year-photos-caption">
+              {captionLine}
+            </Text>
+          )}
+          {current.count > 0 && (
+            <Text style={styles.position} testID="same-year-photos-position">
+              {`${current.index + 1} of ${current.count}`}
+            </Text>
+          )}
+        </View>
+      </View>
+
+      {rows.map((row) => (
+        <View
+          key={`same-year-photos-row-${row.column}`}
+          style={styles.row}
+          testID={`same-year-photos-row-${row.column}`}
+        >
+          {/* FR-010: "Tapping a face or name in a row MUST make the large photo theirs, or say
+              why they have none." One control, because the two are one tap. */}
+          <TouchableOpacity
+            style={styles.rowWho}
+            onPress={() => onFocusColumn?.(row.column, row.items)}
+            accessibilityRole="button"
+            accessibilityLabel={[row.name, row.subtitle, row.words].filter(Boolean).join(', ')}
+            testID={`same-year-photos-face-${row.column}`}
+          >
+            <Avatar src={row.avatar} name={row.name} size={ROW_FACE_SIZE} />
+            <View style={styles.rowWhoWords}>
+              <Text style={styles.rowName} numberOfLines={1}>{row.name}</Text>
+              {!!row.subtitle && (
+                <Text style={styles.rowSubtitle} numberOfLines={1}>{row.subtitle}</Text>
+              )}
+            </View>
+          </TouchableOpacity>
+
+          {row.items.length > 0 ? (
+            <FlatList
+              horizontal
+              data={row.items}
+              keyExtractor={(item) => item.key}
+              showsHorizontalScrollIndicator={false}
+              style={styles.strip}
+              testID={`same-year-photos-strip-${row.column}`}
+              getItemLayout={(_, index) => ({
+                length: TILE_SIZE + TILE_GAP,
+                offset: (TILE_SIZE + TILE_GAP) * index,
+                index,
+              })}
+              renderItem={({ item, index }) => (
+                <RowTile
+                  item={item}
+                  column={row.column}
+                  index={index}
+                  selected={item.key === row.selectedKey}
+                  onPress={onSelectPhoto}
+                />
+              )}
+            />
+          ) : (
+            // "Couldn't load · Try again" is one phrase (FR-026), so the words themselves are the
+            // retry. With nothing listening they stay a plain `Text`: a `Touchable` wired to
+            // nothing swallows the touch and offers a control that does nothing, which is the
+            // trap `SameYearYears.js` documents for its own failed card.
+            <RowWords
+              words={row.words}
+              column={row.column}
+              onRetry={row.gap.kind === SameYearGapKind.FAILED ? onRetryPerson : null}
+            />
+          )}
+
+          {/* FR-005, FR-026: "Died in {year}" goes *beside* what a person has, never instead of
+              it -- including beside a row that has memories but no photos, whose words are the
+              no-photos note and would otherwise swallow it. */}
+          {!!row.gap.diedNote && (
+            <Text
+              style={styles.rowNote}
+              numberOfLines={1}
+              testID={`same-year-photos-died-${row.column}`}
+            >
+              {row.gap.diedNote}
+            </Text>
+          )}
+        </View>
+      ))}
+
+      <View style={styles.footer}>
+        <Text style={styles.period} testID="same-year-photos-period">{periodText}</Text>
+      </View>
+
+      <FullScreenMediaViewer
+        visible={viewerOpen}
+        media={viewerMedia}
+        initialIndex={viewerInitialIndex}
+        mediaType={isVideo ? 'video' : 'photo'}
+        onClose={closeViewer}
+        onIndexChange={noteViewerIndex}
+        captionOf={captionOf}
+      />
+    </View>
+  );
+}
+
+const LARGE_WIDTH = Dimensions.get('window').width - 32;
+
+const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+  },
+  large: {
+    width: LARGE_WIDTH,
+    alignSelf: 'center',
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#11151C',
+    justifyContent: 'flex-end',
+  },
+  // `StyleSheet.absoluteFill`, never `absoluteFillObject`: React Native 0.86 removed the latter,
+  // and spreading `undefined` silently drops `position: 'absolute'` -- which
+  // `src/__tests__/noRemovedStyleSheetApis.test.js` guards the whole source tree against.
+  largeTile: {
+    ...StyleSheet.absoluteFill,
+  },
+  owner: {
+    position: 'absolute',
+    left: 10,
+    top: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingRight: 10,
+    paddingLeft: 3,
+    paddingVertical: 3,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    maxWidth: '80%',
+  },
+  ownerName: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  arrow: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -16,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  arrowLeft: {
+    left: 8,
+  },
+  arrowRight: {
+    right: 8,
+  },
+  largeFooter: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  caption: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  position: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+    overflow: 'hidden',
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+  },
+  rowWho: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    width: 104,
+  },
+  rowWhoWords: {
+    flex: 1,
+  },
+  rowName: {
+    color: TEXT,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  rowSubtitle: {
+    color: MUTED,
+    fontSize: 11,
+  },
+  strip: {
+    flex: 1,
+  },
+  rowWords: {
+    flex: 1,
+    minHeight: TILE_SIZE,
+    justifyContent: 'center',
+  },
+  rowWordsText: {
+    color: MUTED,
+    fontSize: 12,
+    fontStyle: 'italic',
+  },
+  rowNote: {
+    color: MUTED,
+    fontSize: 11,
+  },
+  tile: {
+    width: TILE_SIZE,
+    height: TILE_SIZE,
+    borderRadius: 8,
+    overflow: 'hidden',
+    marginRight: TILE_GAP,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    backgroundColor: SURFACE,
+  },
+  tileSelected: {
+    borderColor: PRIMARY,
+  },
+  tileImage: {
+    width: TILE_SIZE,
+    height: TILE_SIZE,
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: BORDER,
+  },
+  period: {
+    color: MUTED,
+    fontSize: 13,
+  },
+});

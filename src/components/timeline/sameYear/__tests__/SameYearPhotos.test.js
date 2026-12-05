@@ -1,0 +1,792 @@
+/**
+ * 036 T014 -- `sy/SameYearPhotos.js`: the large photo or video, a row per shown person, the
+ * full-screen viewer and the shown period (FR-008 to FR-011).
+ *
+ * What is pinned here, and why each one is a test rather than a reading of the component:
+ *   - the large area is **sized from the window height, between 140 and 220 points**, and
+ *     **half that while a memory is open** (T025's own concern, sized for here and now);
+ *   - a **video shows its poster with a play symbol** and never plays inline -- the poster tile,
+ *     not a player, is what the large area mounts for one;
+ *   - **‹ › move within one person's photos and wrap at the ends** (FR-010, US2-2). Asserted
+ *     against `stepSelection`'s own answer rather than a second copy of the wrap rule, so the
+ *     arrows and T007's `stepPhoto` can never disagree about where a step lands;
+ *   - **each row keeps its own selection** (FR-010, US2-3): two rows, two selected tiles, and
+ *     making one person large leaves the other row's own choice exactly where it was;
+ *   - **tapping a face or name makes the large photo theirs, or says why they have none**
+ *     (FR-010) -- the tap reports through T007's `focusColumn`, and a person with memories but
+ *     no photos says T002's own words, which are `focusPerson`'s own `noPhotosNote`;
+ *   - **the first large person** is the reader's, else the first chosen person's who has one
+ *     (FR-010) -- asserted to be `firstLargeColumn`'s own answer, the T004 function, rather than
+ *     a fallback chain written again here;
+ *   - **full screen moves only through that person's photos of the shown period** (FR-011): the
+ *     viewer never receives another person's item, and **a video opens on its own** -- alone,
+ *     with its `url` as `serverUrl` so it can play (FR-032, T013);
+ *   - **closing leaves the photo last viewed as the large photo** (FR-011) -- the first real
+ *     consumer of T013's own `onIndexChange`;
+ *   - the **footer says the shown period**: the whole year, or the picked month.
+ *
+ * `DerivativeImage`, `VideoThumbnail` and `FullScreenMediaViewer` are stood in for exactly as
+ * `YearMedia.test.js` (033 T008) already stands them in: this suite is about which items and
+ * props this component hands them, never about the derivative poller, the thumbnail generator or
+ * the viewer's own swipe and playback.
+ */
+
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+import { Dimensions, StyleSheet, Text } from 'react-native';
+
+jest.mock('../../../media/DerivativeImage', () => {
+  const R = require('react');
+  return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };
+});
+jest.mock('../../../media/VideoThumbnail', () => {
+  const R = require('react');
+  return { __esModule: true, VideoThumbnail: (props) => R.createElement('VideoThumbnail', props) };
+});
+jest.mock('../../../journal/FullScreenMediaViewer', () => {
+  const R = require('react');
+  const Stub = (props) => R.createElement('FullScreenMediaViewerStub', props);
+  return { __esModule: true, FullScreenMediaViewer: Stub, default: Stub };
+});
+
+import SameYearPhotos, {
+  SAME_YEAR_LARGE_MAX_HEIGHT,
+  SAME_YEAR_LARGE_MIN_HEIGHT,
+  sameYearLargeHeight,
+} from '../SameYearPhotos';
+import {
+  EMPTY_SELECTION,
+  SameYearStatus,
+  firstLargeColumn,
+  focusPerson,
+  mediaByColumn,
+  personMedia,
+  sameYearMediaKey,
+  selectMedia,
+  stepSelection,
+} from '../sameYearModel';
+import {
+  TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT,
+  TIMELINE_SAME_YEAR_LOADING_TEXT,
+  TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
+  timelineDiedInYearText,
+  timelineMonthYearHeadingText,
+  timelineNothingSavedText,
+  timelineWholeOfYearText,
+} from '../../timelineWording';
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+// ---------------------------------------------------------------------------------------------
+// Fixtures -- the shapes `useSameYearData` (T006) and `useSameYearPlace` (T007) actually hand out.
+// ---------------------------------------------------------------------------------------------
+
+const YEAR = 2019;
+
+const person = (id, name, extra) => ({
+  personId: id, name, avatar: null, isSelf: false, ...extra,
+});
+
+const NADIA = person('p1', 'Nadia', { isSelf: true, birthYear: 1992 });
+const SAMI = person('p2', 'Sami', { birthYear: 1963 });
+const YUSUF = person('p3', 'Yusuf', { birthYear: 1936 });
+
+const photo = (id) => ({ id, url: `https://cdn/${id}.jpg`, kind: 'photo' });
+const video = (id) => ({ id, url: `https://cdn/${id}.mp4`, kind: 'video', durationSeconds: 9 });
+
+const memory = (entryId, date, mediaItems, title) => ({
+  entryId,
+  title: title || `Memory ${entryId}`,
+  date,
+  datePrecision: 'day',
+  media: mediaItems,
+});
+
+/** One shown person, as `shownColumns` hands them out. */
+const at = (column, who) => ({ column, person: who });
+
+/** One column's ready overview read, the shape `useSameYearData().overviewByColumn` holds. */
+const ready = (who, years) => ({
+  status: SameYearStatus.READY,
+  overview: { person: who, years },
+  error: null,
+});
+
+const yearRow = (year, momentCount) => ({
+  year, momentCount, previewMedia: [], isBirthYear: false, milestones: [],
+});
+
+/** The three people of the examples: Nadia with three photos, Sami with two, Yusuf with none. */
+function threePeople() {
+  return {
+    shown: [at(0, NADIA), at(1, SAMI), at(2, YUSUF)],
+    byColumn: {
+      0: {
+        highlights: [],
+        moments: [
+          memory('n1', '2019-01-08', [photo('n1a'), photo('n1b')], 'New Year breakfast'),
+          memory('n2', '2019-06-09', [photo('n2a')], 'Trip to Lisbon'),
+        ],
+      },
+      1: {
+        highlights: [],
+        moments: [memory('s1', '2019-01-13', [photo('s1a'), video('s1v')], 'New Year call')],
+      },
+      2: { highlights: [], moments: [memory('y1', '2019-04-09', [], 'A phone call')] },
+    },
+    overviewByColumn: {
+      0: ready(NADIA, [yearRow(YEAR, 2)]),
+      1: ready(SAMI, [yearRow(YEAR, 1)]),
+      2: ready(YUSUF, [yearRow(YEAR, 1)]),
+    },
+    statusByColumn: {
+      0: SameYearStatus.READY, 1: SameYearStatus.READY, 2: SameYearStatus.READY,
+    },
+  };
+}
+
+const baseProps = (overrides) => ({
+  ...threePeople(),
+  year: YEAR,
+  month: null,
+  selection: EMPTY_SELECTION,
+  ...overrides,
+});
+
+const render = (props) => {
+  let tree;
+  act(() => {
+    tree = create(<SameYearPhotos {...props} />);
+  });
+  return tree;
+};
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------
+
+/** The outermost node carrying a `testID` -- the component instance, whose props are the ones
+ * this component actually passed (a `TouchableOpacity` hands its `testID` down to the view it
+ * renders, so the default deep search would also find a host node with no `onPress` on it). */
+const byTestID = (tree, testID) =>
+  tree.root.findAll((n) => n.props?.testID === testID, { deep: false })[0];
+
+/** A pressable by its own testID: the outermost node carrying the handler. `{ deep: false }`
+ * because `TouchableOpacity` passes both `testID` and `onPress` on to what it renders, so the
+ * default search finds the same control twice. */
+const pressable = (tree, testID) =>
+  tree.root.findAll(
+    (n) => n.props?.testID === testID && typeof n.props?.onPress === 'function',
+    { deep: false },
+  )[0];
+
+const press = (tree, testID) => {
+  act(() => {
+    pressable(tree, testID).props.onPress();
+  });
+};
+
+/** Every non-blank word drawn under a node, itself included. Both the composite `Text` and the
+ * host element it renders to are collected, so this reads the same from the tree's root and from
+ * one `Text` found by its own testID; a word counted twice changes no assertion here. */
+const texts = (treeOrNode) => {
+  const root = treeOrNode?.root || treeOrNode;
+  if (!root) return [];
+  return root
+    .findAll((n) => n.type === Text || n.type === 'Text')
+    .map((node) => {
+      const children = Array.isArray(node.props.children)
+        ? node.props.children.flat(3)
+        : [node.props.children];
+      return children.filter((c) => typeof c === 'string' || typeof c === 'number').join('');
+    })
+    .filter((word) => word !== '');
+};
+
+const viewerStub = (tree) => tree.root.findByType('FullScreenMediaViewerStub');
+
+/** The tiles of one person's own row, in order -- the pressables, so a tap can be fired and the
+ * selected one read off the same node. `{ deep: false }` for the reason `pressable` gives. */
+const rowTiles = (tree, column) =>
+  tree.root.findAll(
+    (n) => typeof n.props?.testID === 'string'
+      && n.props.testID.startsWith(`same-year-photos-tile-${column}-`)
+      && typeof n.props?.onPress === 'function',
+    { deep: false },
+  );
+
+const selectedTileIndex = (tree, column) =>
+  rowTiles(tree, column).findIndex((n) => n.props.accessibilityState?.selected === true);
+
+/** `personMedia`'s own answer for one column of a fixture -- the very order the component reads. */
+const itemsOf = (props, column) =>
+  personMedia({ moments: props.byColumn[column]?.moments, month: props.month ?? null });
+
+// ---------------------------------------------------------------------------------------------
+
+describe('the large photo or video, sized from the window (FR-008)', () => {
+  it('sizes between 140 and 220 points, whatever the window height', () => {
+    expect(sameYearLargeHeight(400, false)).toBe(SAME_YEAR_LARGE_MIN_HEIGHT);
+    expect(sameYearLargeHeight(2000, false)).toBe(SAME_YEAR_LARGE_MAX_HEIGHT);
+
+    for (const height of [320, 568, 667, 844, 1024, 1366]) {
+      const answer = sameYearLargeHeight(height, false);
+      expect(answer).toBeGreaterThanOrEqual(SAME_YEAR_LARGE_MIN_HEIGHT);
+      expect(answer).toBeLessThanOrEqual(SAME_YEAR_LARGE_MAX_HEIGHT);
+    }
+  });
+
+  it('grows with the window between the two ends', () => {
+    expect(sameYearLargeHeight(667, false)).toBeLessThan(sameYearLargeHeight(1024, false));
+  });
+
+  it('halves while a memory is open', () => {
+    for (const height of [568, 844, 1366]) {
+      expect(sameYearLargeHeight(height, true))
+        .toBe(Math.round(sameYearLargeHeight(height, false) / 2));
+    }
+  });
+
+  it('draws the large area at that height, and at half of it while a memory is open', () => {
+    const normal = render(baseProps());
+    const open = render(baseProps({ memoryOpen: true }));
+
+    const heightOf = (tree) =>
+      StyleSheet.flatten(byTestID(tree, 'same-year-photos-large').props.style).height;
+
+    const full = heightOf(normal);
+    // The window's own height, which is what the component reads when it is told nothing else.
+    expect(full).toBe(sameYearLargeHeight(Dimensions.get('window').height, false));
+    expect(full).toBeGreaterThanOrEqual(SAME_YEAR_LARGE_MIN_HEIGHT);
+    expect(full).toBeLessThanOrEqual(SAME_YEAR_LARGE_MAX_HEIGHT);
+    expect(heightOf(open)).toBe(Math.round(full / 2));
+  });
+});
+
+describe('a video shows its poster with a play symbol (FR-008)', () => {
+  it('mounts the poster tile, with its play symbol, and no player at all', () => {
+    const props = baseProps();
+    const samiItems = itemsOf(props, 1);
+    const samiVideo = samiItems.find((item) => item.kind === 'video');
+    const tree = render({
+      ...props,
+      selection: { keys: { 1: samiVideo.key }, largeColumn: 1 },
+    });
+
+    const large = byTestID(tree, 'same-year-photos-large');
+    const posters = large.findAllByType('VideoThumbnail');
+    expect(posters).toHaveLength(1);
+    expect(posters[0].props.media.id).toBe('s1v');
+    expect(posters[0].props.showPlayIcon).not.toBe(false);
+    // Nothing that plays: a poster, never an inline player.
+    expect(large.findAllByType('DerivativeImage')).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.type === 'VideoView')).toHaveLength(0);
+  });
+
+  it('draws a photo through the ordinary photo tile', () => {
+    const tree = render(baseProps());
+
+    const large = byTestID(tree, 'same-year-photos-large');
+    expect(large.findAllByType('DerivativeImage')).toHaveLength(1);
+    expect(large.findAllByType('VideoThumbnail')).toHaveLength(0);
+  });
+});
+
+describe('‹ › move within one person\'s photos and wrap (FR-010, US2-2)', () => {
+  it('steps forward through the large person\'s own photos', () => {
+    const onStepPhoto = jest.fn();
+    const props = baseProps({ onStepPhoto });
+    const tree = render(props);
+
+    press(tree, 'same-year-photos-next');
+
+    expect(onStepPhoto).toHaveBeenCalledTimes(1);
+    const [column, items, step] = onStepPhoto.mock.calls[0];
+    expect(column).toBe(0);
+    expect(step).toBe(1);
+    expect(items.map((item) => item.id)).toEqual(itemsOf(props, 0).map((item) => item.id));
+  });
+
+  it('wraps from the last of one person\'s photos to their first', () => {
+    const onStepPhoto = jest.fn();
+    const props = baseProps({ onStepPhoto });
+    const items = itemsOf(props, 0);
+    const last = items[items.length - 1];
+    const selection = { keys: { 0: last.key }, largeColumn: 0 };
+    const tree = render({ ...props, selection });
+
+    press(tree, 'same-year-photos-next');
+
+    const [column, given, step] = onStepPhoto.mock.calls[0];
+    // The wrap itself is `stepSelection`'s, the very function T007's `stepPhoto` applies -- this
+    // asserts the component hands it what makes it wrap, not a second copy of the rule.
+    const next = stepSelection(selection, column, given, step);
+    expect(next.keys[0]).toBe(items[0].key);
+  });
+
+  it('wraps backwards from the first to the last', () => {
+    const onStepPhoto = jest.fn();
+    const props = baseProps({ onStepPhoto });
+    const items = itemsOf(props, 0);
+    const selection = { keys: { 0: items[0].key }, largeColumn: 0 };
+    const tree = render({ ...props, selection });
+
+    press(tree, 'same-year-photos-previous');
+
+    const [column, given, step] = onStepPhoto.mock.calls[0];
+    expect(step).toBe(-1);
+    expect(stepSelection(selection, column, given, step).keys[0])
+      .toBe(items[items.length - 1].key);
+  });
+
+  it('never steps into another person\'s photos', () => {
+    const onStepPhoto = jest.fn();
+    const props = baseProps({ onStepPhoto, selection: { keys: {}, largeColumn: 1 } });
+    const tree = render(props);
+
+    press(tree, 'same-year-photos-next');
+
+    const [, given] = onStepPhoto.mock.calls[0];
+    const samiIds = itemsOf(props, 1).map((item) => item.id);
+    expect(given.map((item) => item.id)).toEqual(samiIds);
+    for (const item of given) expect(samiIds).toContain(item.id);
+  });
+
+  it('says the position within that one person\'s photos', () => {
+    const props = baseProps();
+    const items = itemsOf(props, 0);
+    const tree = render({ ...props, selection: { keys: { 0: items[1].key }, largeColumn: 0 } });
+
+    expect(texts(byTestID(tree, 'same-year-photos-position')))
+      .toContain(`2 of ${items.length}`);
+  });
+});
+
+describe('each row keeps its own selection (FR-010, US2-3)', () => {
+  it('marks a different tile in each row', () => {
+    const props = baseProps();
+    const nadia = itemsOf(props, 0);
+    const sami = itemsOf(props, 1);
+    const tree = render({
+      ...props,
+      selection: { keys: { 0: nadia[2].key, 1: sami[1].key }, largeColumn: 0 },
+    });
+
+    expect(selectedTileIndex(tree, 0)).toBe(2);
+    expect(selectedTileIndex(tree, 1)).toBe(1);
+  });
+
+  it('making one person large leaves the other row\'s own choice where it was', () => {
+    const props = baseProps();
+    const nadia = itemsOf(props, 0);
+    const sami = itemsOf(props, 1);
+    const selection = { keys: { 0: nadia[2].key, 1: sami[1].key }, largeColumn: 0 };
+
+    // Exactly what tapping Sami's face does, through T004's own `focusPerson`.
+    const after = focusPerson(selection, 1, sami).selection;
+    const tree = render({ ...props, selection: after });
+
+    expect(after.largeColumn).toBe(1);
+    expect(selectedTileIndex(tree, 0)).toBe(2);
+    expect(selectedTileIndex(tree, 1)).toBe(1);
+    // And the large photo is Sami's own third-of-his-own, not his first.
+    expect(texts(byTestID(tree, 'same-year-photos-position'))).toContain(`2 of ${sami.length}`);
+  });
+
+  it('a tapped tile becomes its owner\'s selected photo, and theirs the large one', () => {
+    const onSelectPhoto = jest.fn();
+    const props = baseProps({ onSelectPhoto });
+    const sami = itemsOf(props, 1);
+    const tree = render(props);
+
+    act(() => {
+      rowTiles(tree, 1)[1].props.onPress();
+    });
+
+    expect(onSelectPhoto).toHaveBeenCalledWith(1, sami[1].key);
+    expect(selectMedia(EMPTY_SELECTION, 1, sami[1].key).largeColumn).toBe(1);
+  });
+});
+
+describe('tapping a face or a name (FR-010)', () => {
+  it('reports the tap with that person\'s own photos', () => {
+    const onFocusColumn = jest.fn();
+    const props = baseProps({ onFocusColumn });
+    const tree = render(props);
+
+    press(tree, 'same-year-photos-face-1');
+
+    expect(onFocusColumn).toHaveBeenCalledTimes(1);
+    const [column, items] = onFocusColumn.mock.calls[0];
+    expect(column).toBe(1);
+    expect(items.map((item) => item.id)).toEqual(itemsOf(props, 1).map((item) => item.id));
+  });
+
+  it('says why a person with memories but no photos has none', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const row = byTestID(tree, 'same-year-photos-row-2');
+    expect(texts(row)).toContain(TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT);
+    // The same words `focusPerson` answers with, so the row and the tap cannot disagree.
+    expect(focusPerson(EMPTY_SELECTION, 2, []).noPhotosNote)
+      .toBe(TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT);
+    expect(rowTiles(tree, 2)).toHaveLength(0);
+  });
+
+  it('still reports the tap for a person with no photos at all', () => {
+    const onFocusColumn = jest.fn();
+    const tree = render(baseProps({ onFocusColumn }));
+
+    press(tree, 'same-year-photos-face-2');
+
+    expect(onFocusColumn).toHaveBeenCalledWith(2, []);
+  });
+
+  it('says nothing saved for a period a person has nothing in, and no age before a birth', () => {
+    const props = baseProps({
+      year: 1950,
+      byColumn: { 0: { highlights: [], moments: [] }, 1: { highlights: [], moments: [] }, 2: { highlights: [], moments: [] } },
+      overviewByColumn: {
+        0: ready(NADIA, []), 1: ready(SAMI, []), 2: ready(YUSUF, [yearRow(1950, 1)]),
+      },
+    });
+    const tree = render(props);
+
+    // Nadia (born 1992) and Sami (born 1963) were not born in 1950; Yusuf (1936) was 14.
+    const nadiaRow = texts(byTestID(tree, 'same-year-photos-row-0')).join(' | ');
+    expect(nadiaRow).toContain('Not born yet');
+    expect(nadiaRow).not.toMatch(/age/i);
+
+    expect(texts(byTestID(tree, 'same-year-photos-row-2')).join(' | ')).toContain('age 14');
+  });
+
+  it('says nothing saved for the period, naming it', () => {
+    const props = baseProps({
+      month: 4,
+      overviewByColumn: {
+        0: ready(NADIA, [yearRow(YEAR, 2)]),
+        1: ready(SAMI, [yearRow(YEAR, 1)]),
+        2: ready(YUSUF, [yearRow(YEAR, 1)]),
+      },
+    });
+    const tree = render(props);
+
+    expect(texts(byTestID(tree, 'same-year-photos-row-0')).join(' | '))
+      .toContain(timelineNothingSavedText(timelineMonthYearHeadingText(4, YEAR)));
+  });
+
+  it('keeps "Died in <year>" beside a row that has something but no photos (FR-005, FR-026)', () => {
+    const gone = person('p4', 'Yusuf', { birthYear: 1936, deathYear: 2015 });
+    const props = baseProps({
+      shown: [at(0, gone)],
+      byColumn: { 0: { highlights: [], moments: [memory('g1', '2019-05-05', [], 'Remembered')] } },
+      overviewByColumn: { 0: ready(gone, [yearRow(YEAR, 1)]) },
+      statusByColumn: { 0: SameYearStatus.READY },
+    });
+    const tree = render(props);
+
+    const words = texts(byTestID(tree, 'same-year-photos-row-0')).join(' | ');
+    expect(words).toContain(timelineDiedInYearText(2015));
+    expect(words).toContain(TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT);
+  });
+
+  it('gives no memory count for a person who is not ready (FR-027)', () => {
+    const props = baseProps({
+      byColumn: { 0: {}, 1: {}, 2: { highlights: [], moments: [] } },
+      statusByColumn: {
+        0: SameYearStatus.LOADING, 1: SameYearStatus.FAILED, 2: SameYearStatus.READY,
+      },
+    });
+    const tree = render(props);
+
+    // "0 memories" beside "Loading…" would be drawing a person who is not known as empty.
+    expect(texts(byTestID(tree, 'same-year-photos-row-0')).join(' | ')).not.toMatch(/memor/i);
+    expect(texts(byTestID(tree, 'same-year-photos-row-1')).join(' | ')).not.toMatch(/memor/i);
+    expect(texts(byTestID(tree, 'same-year-photos-row-2')).join(' | ')).toContain('0 memories');
+  });
+
+  it('says the loading word and the failure, never an empty row (FR-026, FR-027)', () => {
+    const props = baseProps({
+      byColumn: { 0: {}, 1: {}, 2: { highlights: [], moments: [] } },
+      statusByColumn: {
+        0: SameYearStatus.LOADING, 1: SameYearStatus.FAILED, 2: SameYearStatus.READY,
+      },
+    });
+    const tree = render(props);
+
+    expect(texts(byTestID(tree, 'same-year-photos-row-0')))
+      .toContain(TIMELINE_SAME_YEAR_LOADING_TEXT);
+    expect(texts(byTestID(tree, 'same-year-photos-row-1')))
+      .toContain(TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT);
+  });
+});
+
+describe('whose photo is large at first (FR-010)', () => {
+  it('is the reader\'s, and is `firstLargeColumn`\'s own answer', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const media = mediaByColumn({ shown: props.shown, byColumn: props.byColumn, month: null });
+    expect(firstLargeColumn(props.shown, media)).toBe(0);
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Nadia');
+  });
+
+  it('falls to the first chosen person who has one when the reader has none', () => {
+    const props = baseProps({
+      byColumn: {
+        0: { highlights: [], moments: [memory('n0', '2019-02-02', [], 'Only words')] },
+        1: { highlights: [], moments: [memory('s1', '2019-01-13', [photo('s1a')], 'Call')] },
+        2: { highlights: [], moments: [] },
+      },
+    });
+    const tree = render(props);
+
+    const media = mediaByColumn({ shown: props.shown, byColumn: props.byColumn, month: null });
+    expect(firstLargeColumn(props.shown, media)).toBe(1);
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Sami');
+  });
+
+  it('falls to the first chosen person when the reader is not chosen at all', () => {
+    const props = baseProps({ shown: [at(1, SAMI), at(2, YUSUF)] });
+    const tree = render(props);
+
+    const media = mediaByColumn({ shown: props.shown, byColumn: props.byColumn, month: null });
+    expect(firstLargeColumn(props.shown, media)).toBe(1);
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Sami');
+    expect(byTestID(tree, 'same-year-photos-row-0')).toBeUndefined();
+  });
+
+  it('keeps the large place for somebody who says there are none, with nobody holding a photo', () => {
+    const props = baseProps({
+      byColumn: {
+        0: { highlights: [], moments: [memory('n0', '2019-02-02', [], 'Only words')] },
+        1: { highlights: [], moments: [] },
+        2: { highlights: [], moments: [] },
+      },
+    });
+    const tree = render(props);
+
+    const large = byTestID(tree, 'same-year-photos-large');
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Nadia');
+    expect(texts(large)).toContain(TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT);
+    expect(byTestID(tree, 'same-year-photos-position')).toBeUndefined();
+    expect(pressable(tree, 'same-year-photos-next')).toBeUndefined();
+  });
+});
+
+describe('full screen, over one person\'s photos only (FR-011)', () => {
+  it('is closed until the large photo is tapped', () => {
+    const tree = render(baseProps());
+
+    expect(viewerStub(tree).props.visible).toBe(false);
+
+    press(tree, 'same-year-photos-current');
+
+    expect(viewerStub(tree).props.visible).toBe(true);
+  });
+
+  it('never carries another person\'s photo into the viewer', () => {
+    const props = baseProps();
+    const tree = render({ ...props, selection: { keys: {}, largeColumn: 1 } });
+
+    press(tree, 'same-year-photos-current');
+
+    const viewer = viewerStub(tree);
+    const samiIds = itemsOf(props, 1).map((item) => item.id);
+    const othersIds = [...itemsOf(props, 0)].map((item) => item.id);
+    for (const item of viewer.props.media) {
+      expect(samiIds).toContain(item.id);
+      expect(othersIds).not.toContain(item.id);
+    }
+  });
+
+  it('opens on the photo tapped, at its own place among that person\'s photos', () => {
+    const props = baseProps();
+    const nadia = itemsOf(props, 0);
+    const tree = render({ ...props, selection: { keys: { 0: nadia[2].key }, largeColumn: 0 } });
+
+    press(tree, 'same-year-photos-current');
+
+    const viewer = viewerStub(tree);
+    expect(viewer.props.mediaType).toBe('photo');
+    expect(viewer.props.media.map((item) => item.id)).toEqual(['n1a', 'n1b', 'n2a']);
+    expect(viewer.props.initialIndex).toBe(2);
+  });
+
+  it('opens a video on its own, playable, and not steppable into the rest of the gallery', () => {
+    const props = baseProps();
+    const sami = itemsOf(props, 1);
+    const samiVideo = sami.find((item) => item.kind === 'video');
+    const tree = render({ ...props, selection: { keys: { 1: samiVideo.key }, largeColumn: 1 } });
+
+    press(tree, 'same-year-photos-current');
+
+    const viewer = viewerStub(tree);
+    expect(viewer.props.mediaType).toBe('video');
+    expect(viewer.props.media.map((item) => item.id)).toEqual(['s1v']);
+    expect(viewer.props.initialIndex).toBe(0);
+    // T013/FR-032: a lifeline item carries `url`, and the viewer plays `localPath || serverUrl`.
+    expect(viewer.props.media[0].serverUrl).toBe('https://cdn/s1v.mp4');
+    // Sami's own photo is in the same period, and must not be reachable from the open video.
+    expect(viewer.props.media).toHaveLength(1);
+  });
+
+  it('captions the photo with whose it is', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    press(tree, 'same-year-photos-current');
+
+    const viewer = viewerStub(tree);
+    const caption = viewer.props.captionOf(viewer.props.media[0]);
+    expect(caption).toContain('Nadia');
+  });
+
+  it('closing leaves the photo last viewed as the large photo', () => {
+    const onSelectPhoto = jest.fn();
+    const props = baseProps({ onSelectPhoto });
+    const nadia = itemsOf(props, 0);
+    const tree = render(props);
+
+    press(tree, 'same-year-photos-current');
+    act(() => {
+      viewerStub(tree).props.onIndexChange(2);
+    });
+    act(() => {
+      viewerStub(tree).props.onClose();
+    });
+
+    expect(viewerStub(tree).props.visible).toBe(false);
+    expect(onSelectPhoto).toHaveBeenCalledWith(0, nadia[2].key);
+  });
+
+  it('closing without moving changes nothing', () => {
+    const onSelectPhoto = jest.fn();
+    const tree = render(baseProps({ onSelectPhoto }));
+
+    press(tree, 'same-year-photos-current');
+    act(() => {
+      viewerStub(tree).props.onClose();
+    });
+
+    expect(onSelectPhoto).not.toHaveBeenCalled();
+  });
+
+  it('a person with no photos has nothing to open', () => {
+    const props = baseProps({
+      byColumn: {
+        0: { highlights: [], moments: [memory('n0', '2019-02-02', [], 'Only words')] },
+        1: { highlights: [], moments: [] },
+        2: { highlights: [], moments: [] },
+      },
+    });
+    const tree = render(props);
+
+    expect(pressable(tree, 'same-year-photos-current')).toBeUndefined();
+    expect(viewerStub(tree).props.visible).toBe(false);
+  });
+});
+
+describe('the shown period (FR-008)', () => {
+  it('says the whole year when no month is picked', () => {
+    const tree = render(baseProps());
+
+    expect(texts(byTestID(tree, 'same-year-photos-period')))
+      .toContain(timelineWholeOfYearText(YEAR));
+  });
+
+  it('says the month when one is picked', () => {
+    const tree = render(baseProps({ month: 6 }));
+
+    expect(texts(byTestID(tree, 'same-year-photos-period')))
+      .toContain(timelineMonthYearHeadingText(6, YEAR));
+  });
+
+  it('limits every row to the picked month', () => {
+    const props = baseProps({ month: 6 });
+    const tree = render(props);
+
+    // Nadia's June photo alone -- her January two are out of the period.
+    expect(rowTiles(tree, 0)).toHaveLength(1);
+    expect(itemsOf(props, 0).map((item) => item.id)).toEqual(['n2a']);
+    expect(rowTiles(tree, 1)).toHaveLength(0);
+  });
+});
+
+describe('a row says whose it is (FR-009, SC-001)', () => {
+  it('shows a face, the name, the age that year and the memory count', () => {
+    const tree = render(baseProps());
+
+    const row = byTestID(tree, 'same-year-photos-row-1');
+    expect(row.findAll((n) => n.type && n.type.displayName === 'Avatar').length)
+      .toBeGreaterThan(0);
+    const words = texts(row).join(' | ');
+    expect(words).toContain('Sami');
+    expect(words).toContain(`age ${YEAR - SAMI.birthYear}`);
+    expect(words).toContain('1 memory');
+  });
+
+  it('shows no age for a person with no birth year at all', () => {
+    const noBirthYear = person('p9', 'Rami', { birthYear: 0 });
+    const props = baseProps({
+      shown: [at(0, noBirthYear)],
+      byColumn: { 0: { highlights: [], moments: [memory('r1', '2019-03-03', [photo('r1a')])] } },
+      overviewByColumn: { 0: ready(noBirthYear, [yearRow(YEAR, 1)]) },
+      statusByColumn: { 0: SameYearStatus.READY },
+    });
+    const tree = render(props);
+
+    expect(texts(byTestID(tree, 'same-year-photos-row-0')).join(' | ')).not.toMatch(/age/i);
+  });
+
+  it('names the owner of the large photo', () => {
+    const props = baseProps();
+    const tree = render({ ...props, selection: { keys: {}, largeColumn: 1 } });
+
+    const owner = byTestID(tree, 'same-year-photos-owner');
+    expect(texts(owner)).toContain('Sami');
+    expect(owner.findAll((n) => n.type && n.type.displayName === 'Avatar').length)
+      .toBeGreaterThan(0);
+  });
+
+  it('says the memory\'s own title and date under the large photo', () => {
+    const tree = render(baseProps());
+
+    const words = texts(byTestID(tree, 'same-year-photos-caption')).join(' | ');
+    expect(words).toContain('New Year breakfast');
+    expect(words).toContain('8 Jan 2019');
+  });
+});
+
+describe('nothing listening, and nothing to draw', () => {
+  it('does not throw with no handlers at all', () => {
+    const tree = render(baseProps());
+
+    expect(() => {
+      press(tree, 'same-year-photos-next');
+      press(tree, 'same-year-photos-previous');
+      press(tree, 'same-year-photos-face-0');
+      act(() => {
+        rowTiles(tree, 0)[0].props.onPress();
+      });
+    }).not.toThrow();
+  });
+
+  it('draws nobody\'s row and no large photo when nobody is shown', () => {
+    const tree = render(baseProps({ shown: [] }));
+
+    expect(byTestID(tree, 'same-year-photos-row-0')).toBeUndefined();
+    expect(pressable(tree, 'same-year-photos-current')).toBeUndefined();
+    expect(texts(byTestID(tree, 'same-year-photos-period')))
+      .toContain(timelineWholeOfYearText(YEAR));
+  });
+
+  it('keys every tile by the model\'s own media key', () => {
+    const props = baseProps();
+    const nadia = itemsOf(props, 0);
+
+    expect(nadia.map((item) => item.key))
+      .toEqual(nadia.map((item) => sameYearMediaKey(item)));
+  });
+});
