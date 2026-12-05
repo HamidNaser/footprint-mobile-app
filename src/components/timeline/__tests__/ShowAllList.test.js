@@ -598,3 +598,120 @@ describe('033 T014 fix round: the expand control is forwarded to ShowAllList\'s 
     });
   });
 });
+
+// -------------------------------------------------------------------------------------------
+// 036 T015: the optional `initialGroupKey` -- opens the list already positioned at one month's
+// group (036's own `showAllFor`, "the column whose full list is open ('and N more'), with a
+// starting month"), rather than always starting at the top. With no `initialGroupKey` given,
+// behaviour is unchanged -- every test above this block passes exactly as it did before this
+// prop existed, which is itself part of this task's own brief.
+// -------------------------------------------------------------------------------------------
+describe('036 T015: initialGroupKey opens the list positioned at one month\'s group', () => {
+  it('scrolls to the matching month\'s heading row on mount, un-animated', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    // rows: [heading-January(0), m-jan(1), heading-June(2), m-jun(3)] -- June's own heading is
+    // row index 2, never the memory row under it and never January's.
+    await mountAsync({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [
+        moment({ entryId: 'm-jan', date: '2019-01-03' }),
+        moment({ entryId: 'm-jun', date: '2019-06-10' }),
+      ],
+      initialGroupKey: 6,
+    });
+
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    expect(scrollToIndex).toHaveBeenCalledWith({ index: 2, animated: false });
+    scrollToIndex.mockRestore();
+  });
+
+  it('scrolls to the "sometime" group\'s heading row when initialGroupKey is the SOMETIME sentinel ("sometime")', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    // rows: [heading-January(0), m-jan(1), heading-sometime(2), m-sometime(3)].
+    await mountAsync({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [
+        moment({ entryId: 'm-jan', date: '2019-01-03' }),
+        moment({ entryId: 'm-sometime', date: '2019-01-01', datePrecision: 'year' }),
+      ],
+      initialGroupKey: 'sometime',
+    });
+
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    expect(scrollToIndex).toHaveBeenCalledWith({ index: 2, animated: false });
+    scrollToIndex.mockRestore();
+  });
+
+  it('never scrolls when initialGroupKey is not given (default, unchanged behaviour)', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    await mountAsync({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [
+        moment({ entryId: 'm-jan', date: '2019-01-03' }),
+        moment({ entryId: 'm-jun', date: '2019-06-10' }),
+      ],
+    });
+
+    expect(scrollToIndex).not.toHaveBeenCalled();
+    scrollToIndex.mockRestore();
+  });
+
+  it('does not call scrollToIndex when initialGroupKey matches no group (defensive -- never guesses)', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    await mountAsync({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [moment({ entryId: 'm-jan', date: '2019-01-03' })],
+      initialGroupKey: 11,
+    });
+
+    expect(scrollToIndex).not.toHaveBeenCalled();
+    scrollToIndex.mockRestore();
+  });
+
+  it('positions once on mount and does not re-trigger when rows later change (e.g. moments refetching)', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    let tree;
+    await act(async () => {
+      tree = create(
+        <ShowAllList
+          person={{ name: 'Layla' }}
+          year={2019}
+          moments={[moment({ entryId: 'm-jan', date: '2019-01-03' })]}
+          initialGroupKey={1}
+        />
+      );
+    });
+    await flushEffects();
+
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+
+    // A later re-render with a different `moments` array (e.g. after onAfterWrite's own
+    // refetch) changes `rows`, but must not scroll the list back to its starting point again.
+    await act(async () => {
+      tree.update(
+        <ShowAllList
+          person={{ name: 'Layla' }}
+          year={2019}
+          moments={[
+            moment({ entryId: 'm-jan', date: '2019-01-03' }),
+            moment({ entryId: 'm-jun', date: '2019-06-10' }),
+          ]}
+          initialGroupKey={1}
+        />
+      );
+    });
+    await flushEffects();
+
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    scrollToIndex.mockRestore();
+  });
+});
