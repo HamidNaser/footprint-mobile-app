@@ -74,7 +74,8 @@
  *   test, or a screen reader, presses the wrong one and reports success"), so back draws
  *   `arrow-back` and the arrows draw `chevron-back`/`chevron-forward`, as on Generations. The
  *   prototype's "‹ Years" is a chevron, and the app's own back glyph wins: the prototype settles
- *   content and arrangement, never icons ("Where the prototype and the app's look disagree, the
+ *   content and arrangement, never icons, the same convention `019-mobile-family-friends-calendar`'s
+ *   research states for its own prototype ("Where the prototype and the app's look disagree, the
  *   app wins").</li>
  *   <li><b>Nothing listening means nothing tappable.</b> Without `onOpenCalendar` the year is a
  *   plain `Text` in a `View`, not a `TouchableOpacity` that swallows the touch -- the same rule
