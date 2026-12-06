@@ -15,8 +15,10 @@
  *
  * <p>
  * Everything that decides <i>which</i> ages are listed and what each card says is
- * `sameAge/sameAgeRows.js` (non-React, tested on its own) -- this file only draws what it is
- * handed, the same split `SameYearYears.js` keeps with `sameYearModel.js`.
+ * `sameAge/sameAgeRows.js` (non-React -- exercised today only indirectly, through
+ * `screens/__tests__/TimelineScreen.sameAge.test.js`; it has no test file of its own yet) -- this
+ * file only draws what it is handed, the same split `SameYearYears.js` keeps with
+ * `sameYearModel.js`.
  * </p>
  *
  * <h3>{@link SameAgeRow} is exported</h3>
@@ -25,6 +27,22 @@
  * from 036's parts, `tasks.md` T008) reuses this same row -- one age, forced open, narrowed to one
  * column when a card was tapped rather than the row itself -- so the two places a row can be drawn
  * can never draw it two different ways.
+ * </p>
+ *
+ * <h3>Fix round 1 (code review): why this forks `SameYearYears.js` rather than becoming a
+ * `cardYearText` caller of it</h3>
+ * <p>
+ * `SameYearYears.js`'s own `cardOf` feeds `sameYearModel.gapWording` the row's <i>shared</i>
+ * `year` directly, which is right only because every column of a Same year row shares one year.
+ * Here every column's own real year for a row (an age) differs (`birthYear + N`), so this file is
+ * built on `sameAge/sameAgeRows.js`'s own `sameAgeModel.ageGapWording` instead -- see that file's
+ * own header for why reading an age as a calendar year would misread every row as "Not born yet"
+ * (FR-015). The two files' own card/row-tap <i>logic</i> stays separate for that reason, but the
+ * cards' <i>look</i> does not need to: the year badge's style (position, size, colours) is now
+ * `YearCard.js`'s own `YEAR_CARD_BADGE_STYLE`/`YEAR_CARD_BADGE_TEXT_STYLE`, shared with
+ * `SameYearYears.js`'s identical badge, so the two cannot silently drift apart the way two copied
+ * literal style blocks could. `SameYearYears.js`'s own `cardYearText` prop doc states this
+ * divergence too, for whoever next touches either file.
  * </p>
  */
 
@@ -40,6 +58,8 @@ import YearCard, {
   YEAR_LIST_SIDE_PADDING,
   YEAR_PLACES_PER_ROW,
   YEAR_ROW_GAP,
+  YEAR_CARD_BADGE_STYLE,
+  YEAR_CARD_BADGE_TEXT_STYLE,
   yearCircleColor,
 } from '../YearCard';
 import {
@@ -301,23 +321,10 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
-  cardYear: {
-    position: 'absolute',
-    right: 5,
-    top: 5,
-    minWidth: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 7,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  cardYearText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  // Fix round 1 (code review): shared with `SameYearYears.js`'s own identical badge, via
+  // `YearCard.js` -- see this file's own header for why only the look is shared, not the logic.
+  cardYear: YEAR_CARD_BADGE_STYLE,
+  cardYearText: YEAR_CARD_BADGE_TEXT_STYLE,
   message: {
     flex: 1,
     alignItems: 'center',

@@ -88,6 +88,41 @@ export const YEAR_CARD_WIDTH = Math.max(
 /** Landscape, as the prototype's places are -- a picture of a year, not a square thumbnail. */
 export const YEAR_CARD_HEIGHT = Math.round(YEAR_CARD_WIDTH * 0.72);
 
+/**
+ * 041 T004/T007 fix round 1 (code review): the small badge a card wears with its own year on it
+ * (content or gap card alike) -- `sameYear/SameYearYears.js`'s own `cardYear`/`cardYearText`
+ * (T004, FR-005) and `sameAge/SameAgeAges.js`'s own identically-named pair (T007, FR-003/FR-005)
+ * drew the exact same look as two separate literal style blocks until this fix, which is exactly
+ * the "two copies that could silently drift apart" risk this file's own header warns against for
+ * everything else it owns ("the only way two files stay identical is for them not to be two
+ * files"). The two callers' *logic* for what year (if any) a badge carries is deliberately not
+ * merged here and should not be -- `SameYearYears.js`'s own `cardOf` feeds `sameYearModel.gapWording`
+ * the row's shared year directly, where `SameAgeAges.js`'s own `sameAge/sameAgeRows.js` resolves
+ * each person's own year first and feeds `sameAgeModel.ageGapWording` that instead (see that
+ * file's own header for why: reading an age as if it were a calendar year would misread every row
+ * as "Not born yet", which FR-015 forbids). Only the two badges' shared *look* moves here.
+ * Plain objects, not run through `StyleSheet.create` here -- each caller already has its own
+ * `StyleSheet.create` call, and nesting a plain object inside one (as this file's other callers
+ * already do with `YEAR_CARD_WIDTH` etc.) is how React Native expects a shared value to be reused.
+ */
+export const YEAR_CARD_BADGE_STYLE = {
+  position: 'absolute',
+  right: 5,
+  top: 5,
+  minWidth: 18,
+  alignItems: 'center',
+  justifyContent: 'center',
+  paddingHorizontal: 5,
+  paddingVertical: 1,
+  borderRadius: 7,
+  backgroundColor: 'rgba(0,0,0,0.55)',
+};
+export const YEAR_CARD_BADGE_TEXT_STYLE = {
+  color: '#fff',
+  fontSize: 11,
+  fontWeight: '700',
+};
+
 const FACE_MARK_SIZE = 22;
 
 const TEXT = '#E8EEF7';

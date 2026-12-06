@@ -138,6 +138,8 @@ import YearCard, {
   YEAR_PLACES_PER_ROW,
   YEAR_ROW_GAP,
   YEAR_LIST_SIDE_PADDING,
+  YEAR_CARD_BADGE_STYLE,
+  YEAR_CARD_BADGE_TEXT_STYLE,
 } from '../YearCard';
 import {
   TIMELINE_RETRY_BUTTON_TEXT,
@@ -437,6 +439,23 @@ const SameYearRow = React.memo(function SameYearRow({
  *   no badge at all, which is every 036 caller's own case today: there, every card on a row
  *   already shares the one year the row's own circle names, so a second copy of it would say
  *   nothing new.
+ *
+ *   <b>041 T007 fix round 1 (code review): Same age's own list (`sameAge/SameAgeAges.js`)
+ *   deliberately does not become a caller of this prop, on purpose, not by oversight.</b> This
+ *   component's own `cardOf` (above) feeds `sameYearModel.gapWording` the row's <i>shared</i>
+ *   `year` directly -- right for Same year, where every column shares one year, but wrong for Same
+ *   age, where each column's own real year for a row (an age) differs (`birthYear + N`): asking
+ *   this file to read an age as if it were a calendar year would run `gapWording`'s own birth-year
+ *   comparison against the wrong kind of number and misread every row as "Not born yet", which
+ *   FR-015 forbids Same age from ever showing. So Same age has its own `sameAge/sameAgeRows.js`,
+ *   built on `sameAgeModel.ageGapWording` instead, and its own presentational list rather than a
+ *   `cardYearText` caller of this one -- only the two badges' <i>look</i> is shared, moved into
+ *   `YearCard.js`'s own `YEAR_CARD_BADGE_STYLE`/`YEAR_CARD_BADGE_TEXT_STYLE` so the two cannot
+ *   silently drift apart. See `sameAge/sameAgeRows.js`'s own header for the fuller account, and
+ *   `SameAgeAges.js`'s for why the row-tap routing below is a second, independent copy too (a
+ *   `SameAgeGapKind`/`SameYearGapKind` pair are different enums from different models, so there is
+ *   no third shared thing to factor the routing's `if` out to without merging the two models
+ *   themselves, which this task deliberately does not do).
  */
 const SameYearYears = forwardRef(function SameYearYears({
   columns,
@@ -580,23 +599,12 @@ const styles = StyleSheet.create({
   // 041 T004: a card's own year badge, top-right -- `YearCard.js`'s own face mark sits top-left
   // and its own count sits bottom-left (content cards only), so this is the one corner free on
   // every card this file draws, content or gap alike.
-  cardYear: {
-    position: 'absolute',
-    right: 5,
-    top: 5,
-    minWidth: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 7,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  cardYearText: {
-    color: '#fff',
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  // 041 T007 fix round 1 (code review): the look itself now lives in `YearCard.js`, shared with
+  // `sameAge/SameAgeAges.js`'s own identical badge, so the two cannot silently drift apart -- see
+  // that constant's own header for why only the *look* is shared, never the two files' different
+  // gapWording logic.
+  cardYear: YEAR_CARD_BADGE_STYLE,
+  cardYearText: YEAR_CARD_BADGE_TEXT_STYLE,
   message: {
     flex: 1,
     alignItems: 'center',

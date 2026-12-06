@@ -5,9 +5,13 @@
  *
  * <p>
  * This is deliberately a pure module, no React, the same discipline `sameAgeModel.js` and
- * `sameYear/sameYearModel.js` each keep -- it is read and tested on its own, and
- * `screens/TimelineScreen.js`/`sameAge/SameAgeAges.js` call it rather than each working the rule
- * out for themselves.
+ * `sameYear/sameYearModel.js` each keep -- `sameAge/SameAge.js`/`sameAge/SameAgeAges.js` call it
+ * rather than each working the rule out for themselves. <b>Fix round 1 (code review): unlike
+ * `sameAgeModel.js`, this file has no test file of its own yet</b> -- it is exercised today only
+ * indirectly, through `screens/__tests__/TimelineScreen.sameAge.test.js`'s own assertions on what
+ * the list and the open-age view draw. A `sameAgeRows.test.js` calling {@link buildAgeRows}
+ * directly, the way `sameAgeModel.test.js` already does for the rules this file is built on, is
+ * worth its own task.
  * </p>
  *
  * <h3>Why this cannot simply hand Same year's own `SameYearYears.js` a remapped row key</h3>
