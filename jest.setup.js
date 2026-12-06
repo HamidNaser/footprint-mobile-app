@@ -15,28 +15,52 @@
  *
  * Deliberately zone-agnostic: it compares against whatever was requested, so
  * `scripts/test-tz.mjs`'s `UTC` and `Pacific/Auckland` runs satisfy it too.
+ *
+ * ## An unset `TZ` is itself the failure, so it throws too
+ *
+ * `jest.config.js` *guarantees* `TZ` is in the environment -- its first statement is
+ * `process.env.TZ = process.env.TZ || 'America/Los_Angeles'`, and jest reads that file in the
+ * main process before any worker spawns. So by the time this line runs, `TZ` can only be unset if
+ * the pin was removed or bypassed: the line deleted or reordered, the config moved (back into
+ * `package.json`, or to a `jest.config.ts` that jest prefers), or jest started by something that
+ * never loads the config at all. Every one of those silently restores the original defect -- the
+ * suite running in whatever zone the machine happens to be in -- which is the one thing this file
+ * exists to abolish.
+ *
+ * This guard was first written as `if (requestedZone) { ... }`, which would have skipped itself
+ * entirely under exactly that condition: before the config pin existed, `TZ` was never in the
+ * environment at all. A guard that disables itself in the failure state it guards against is not a
+ * guard. Hence the throw below: the config pin and this check only catch the bug together.
  */
 const requestedZone = process.env.TZ;
-if (requestedZone) {
-  // `UTC` is reported back under several names depending on the platform's ICU data, and they
-  // are the same zone -- the comparison must not fail on an alias.
-  const UTC_ALIASES = ['utc', 'gmt', 'etc/utc', 'etc/gmt', 'universal', 'zulu', 'z'];
-  const normalise = (zone) => {
-    const lower = String(zone).toLowerCase();
-    return UTC_ALIASES.includes(lower) ? 'utc' : lower;
-  };
+if (!requestedZone) {
+  throw new Error(
+    'TZ is not set in this process\'s environment. jest.config.js must put it there before any '
+    + 'worker spawns, so an unset TZ means that pin was removed, reordered or bypassed (config '
+    + 'moved back into package.json, or a jest.config.ts taking precedence). Without it the suite '
+    + 'runs in whatever zone the machine happens to be in, and the zone-sensitive suites pass or '
+    + 'fail on geography rather than on the code. See jest.config.js.',
+  );
+}
 
-  const actualZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+// `UTC` is reported back under several names depending on the platform's ICU data, and they
+// are the same zone -- the comparison must not fail on an alias.
+const UTC_ALIASES = ['utc', 'gmt', 'etc/utc', 'etc/gmt', 'universal', 'zulu', 'z'];
+const normaliseZone = (zone) => {
+  const lower = String(zone).toLowerCase();
+  return UTC_ALIASES.includes(lower) ? 'utc' : lower;
+};
 
-  if (normalise(actualZone) !== normalise(requestedZone)) {
-    throw new Error(
-      `Test timezone pin did not take effect: TZ asked for "${requestedZone}" but V8 resolved `
-      + `"${actualZone}". TZ must be in this process's environment at spawn (jest.config.js), `
-      + 'not assigned from inside a test file -- jest\'s sandboxed process.env never reaches '
-      + 'Node\'s real environment store, so such an assignment is silently inert. See '
-      + 'jest.config.js.',
-    );
-  }
+const actualZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+if (normaliseZone(actualZone) !== normaliseZone(requestedZone)) {
+  throw new Error(
+    `Test timezone pin did not take effect: TZ asked for "${requestedZone}" but V8 resolved `
+    + `"${actualZone}". TZ must be in this process's environment at spawn (jest.config.js), `
+    + 'not assigned from inside a test file -- jest\'s sandboxed process.env never reaches '
+    + 'Node\'s real environment store, so such an assignment is silently inert. See '
+    + 'jest.config.js.',
+  );
 }
 
 /**

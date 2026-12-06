@@ -47,7 +47,11 @@
  * happens to sit west of Greenwich -- and that CI and this laptop run the same zone.
  *
  * `jest.setup.js` checks the zone actually took effect, so a pin that silently fails can never
- * again be mistaken for one that worked.
+ * again be mistaken for one that worked. ⚠ **It also throws if `TZ` is unset at all**, which is
+ * what would happen if the line below were deleted, reordered after something that resolves a
+ * zone, or this file were superseded (moved back into `package.json`, or shadowed by a
+ * `jest.config.ts`). Removing the line below does not quietly restore the old behaviour -- it
+ * stops the suite with a message naming this file.
  */
 process.env.TZ = process.env.TZ || 'America/Los_Angeles';
 
