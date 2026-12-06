@@ -200,15 +200,26 @@ describe('profile-cannot -- cannotCheck: the notice, Try again, and only ← Bac
   });
 });
 
-describe.each([
-  ['notAllowed'],
-  ['notFound'],
-])('profile-%s -- the notice, and no Try again (FR-025)', (status) => {
-  it(`shows the notice and no retry button for ${status}`, async () => {
-    getPersonProfile.mockResolvedValue({ status });
+describe('profile-notFound -- the generic notice, and no Try again (FR-025)', () => {
+  it('shows the generic notice and no retry button', async () => {
+    getPersonProfile.mockResolvedValue({ status: 'notFound' });
     const tree = await mount({ userId: 'u-salma', name: 'Salma', from: 'Family' });
 
     expect(saysSomething(tree, "Can't show Salma's profile right now")).toBe(true);
+    expect(byTestId(tree, 'person-profile-retry')).toHaveLength(0);
+  });
+});
+
+// 038-Q2/038-Q3: notAllowed is a settled "not allowed" fact, not a technical one -- it now says
+// so, reusing the exact words `menuFor`'s advisory check already shows elsewhere, rather than
+// the generic words shared with cannotCheck/notFound.
+describe('profile-notAllowed -- the real reason, and no Try again (FR-025, 038-Q2/038-Q3)', () => {
+  it('shows "You\'re not connected to Salma" and no retry button', async () => {
+    getPersonProfile.mockResolvedValue({ status: 'notAllowed' });
+    const tree = await mount({ userId: 'u-salma', name: 'Salma', from: 'Family' });
+
+    expect(saysSomething(tree, "You're not connected to Salma")).toBe(true);
+    expect(saysSomething(tree, "Can't show Salma's profile right now")).toBe(false);
     expect(byTestId(tree, 'person-profile-retry')).toHaveLength(0);
   });
 });

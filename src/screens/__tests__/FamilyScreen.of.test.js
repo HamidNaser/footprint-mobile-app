@@ -714,29 +714,32 @@ describe('FamilyOf: a cold mount with nothing handed over loads the family itsel
     expect(mentionsOwnFamily(root)).toBe(false);
   });
 
-  // 038 T019 (FR-024, SC-004): the describe above already covers `cannotCheck` (503 and any
-  // other non-ok status) and a thrown fetch (offline) on a cold `FamilyOf` mount, but not 403
-  // -- `private`, "not allowed" rather than "could not check" (FamilyService's own distinct
-  // status; see FamilyOf.test.js). Both must fail exactly the same way here: nothing of Salma's
-  // family, the same notice, the viewer's own family never substituted in its place.
-  it('fails closed on 403/private too, the same as cannotCheck and a thrown fetch', async () => {
+  // 038 T019 (FR-024, SC-004), updated by 038-Q2/038-Q3: the describe above already covers
+  // `cannotCheck` (503 and any other non-ok status) and a thrown fetch (offline) on a cold
+  // `FamilyOf` mount, but not 403 -- `private`, "not allowed" rather than "could not check"
+  // (FamilyService's own distinct status; see FamilyOf.test.js). Nothing of Salma's family is
+  // ever shown, and the viewer's own family is never substituted in its place, exactly as
+  // cannotCheck/thrown -- but the notice now says the real reason: no full member is in hand on
+  // a cold mount, so there is no gender, and the pronoun rule's own fallback applies ("their").
+  it('fails closed on 403/private too, with the real reason (no gender on a cold mount: "their")', async () => {
     getFamilyOf.mockResolvedValue({ status: 'private' });
 
     const root = await mountOf({ handoff: null });
 
-    expect(says(root, 'Can\'t show Salma\'s family right now')).toBe(true);
+    expect(says(root, 'Salma keeps their family private')).toBe(true);
     expect(allTexts(root).some((t) => t.includes('Nasser'))).toBe(false);
     expect(mentionsOwnFamily(root)).toBe(false);
   });
 
   // notFound is the third non-ok status FamilyService distinguishes (hub-family-of.md); a cold
-  // mount must fail closed on it exactly as on private/cannotCheck/thrown.
-  it('fails closed on 404/notFound too', async () => {
+  // mount must fail closed on it exactly as on private/cannotCheck/thrown, now with its own real
+  // reason too (038-Q2/038-Q3).
+  it('fails closed on 404/notFound too, with the real reason', async () => {
     getFamilyOf.mockResolvedValue({ status: 'notFound' });
 
     const root = await mountOf({ handoff: null });
 
-    expect(says(root, 'Can\'t show Salma\'s family right now')).toBe(true);
+    expect(says(root, "Salma isn't on FootPrint")).toBe(true);
     expect(allTexts(root).some((t) => t.includes('Nasser'))).toBe(false);
     expect(mentionsOwnFamily(root)).toBe(false);
   });
