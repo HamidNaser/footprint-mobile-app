@@ -196,6 +196,27 @@ describe('FamilyScreen menu: tapping ⋮ opens PersonSheet with menuFor\'s rows 
     expect(root.root.findAll((n) => n.props?.testID === 'person-sheet-row-showFamily-reason')).toHaveLength(0);
   });
 
+  // 038 T019 (FR-024, SC-004, research R4/R6): `menuFor`'s own unit tests
+  // (personMenuRules.test.js) already pin that `cannotCheck` keeps both choices enabled --
+  // this is the same rule confirmed end-to-end through the real screen, so a future change to
+  // `handleMenuPress` that stopped passing `getFamilyAccess`'s raw answer through would be
+  // caught here even if the pure function were untouched.
+  it('cannotCheck (503/offline on family/access): both choices stay enabled, the real request decides (R6)', async () => {
+    getFamilyAccess.mockResolvedValue({ status: 'cannotCheck' });
+
+    const root = await mount();
+    await act(async () => { menuButtonFor(root, 'Salma Nasser').props.onPress(); });
+    await flush();
+
+    expect(getFamilyAccess).toHaveBeenCalledWith('tok', 'u-salma');
+    const viewProfile = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile')[0];
+    const showFamily = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-showFamily')[0];
+    expect(viewProfile.props.disabled).toBe(false);
+    expect(showFamily.props.disabled).toBe(false);
+    expect(root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile-reason')).toHaveLength(0);
+    expect(root.root.findAll((n) => n.props?.testID === 'person-sheet-row-showFamily-reason')).toHaveLength(0);
+  });
+
   it('does not call getFamilyAccess for a person with no account', async () => {
     const root = await mount();
     await act(async () => { menuButtonFor(root, 'Rana Nasser').props.onPress(); });

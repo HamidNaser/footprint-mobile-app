@@ -713,4 +713,31 @@ describe('FamilyOf: a cold mount with nothing handed over loads the family itsel
     expect(says(root, 'Can\'t show Salma\'s family right now')).toBe(true);
     expect(mentionsOwnFamily(root)).toBe(false);
   });
+
+  // 038 T019 (FR-024, SC-004): the describe above already covers `cannotCheck` (503 and any
+  // other non-ok status) and a thrown fetch (offline) on a cold `FamilyOf` mount, but not 403
+  // -- `private`, "not allowed" rather than "could not check" (FamilyService's own distinct
+  // status; see FamilyOf.test.js). Both must fail exactly the same way here: nothing of Salma's
+  // family, the same notice, the viewer's own family never substituted in its place.
+  it('fails closed on 403/private too, the same as cannotCheck and a thrown fetch', async () => {
+    getFamilyOf.mockResolvedValue({ status: 'private' });
+
+    const root = await mountOf({ handoff: null });
+
+    expect(says(root, 'Can\'t show Salma\'s family right now')).toBe(true);
+    expect(allTexts(root).some((t) => t.includes('Nasser'))).toBe(false);
+    expect(mentionsOwnFamily(root)).toBe(false);
+  });
+
+  // notFound is the third non-ok status FamilyService distinguishes (hub-family-of.md); a cold
+  // mount must fail closed on it exactly as on private/cannotCheck/thrown.
+  it('fails closed on 404/notFound too', async () => {
+    getFamilyOf.mockResolvedValue({ status: 'notFound' });
+
+    const root = await mountOf({ handoff: null });
+
+    expect(says(root, 'Can\'t show Salma\'s family right now')).toBe(true);
+    expect(allTexts(root).some((t) => t.includes('Nasser'))).toBe(false);
+    expect(mentionsOwnFamily(root)).toBe(false);
+  });
 });
