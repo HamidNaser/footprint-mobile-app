@@ -2250,3 +2250,191 @@ describe('036 T027 (FR-017): the face beside a listed memory shows only that per
     expect(row.props.ownerName).toBe('You');
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 041 T004: the caller's own words, per person, once a caller's `year` is not one shared number.
+// ---------------------------------------------------------------------------------------------
+
+describe("041 T004: each person's own gap, resolved through `yearFor` (not compared directly)", () => {
+  /**
+   * Before this task `describePerson` matched an overview's year row with `row.year === year`
+   * and handed `year` straight to `gapWording`. That is harmless for every 036 caller, which
+   * always passes a plain number -- but the moment a caller passes `yearFor(person)` (041 T001's
+   * own shape), `row.year === year` compares a number against a function and can never match, and
+   * `Number.isInteger(year)` is `false`, so `gapWording` reads "no open year at all" for
+   * *everybody*, whatever they actually have. This fixture pins the repair: each person's own
+   * resolved year (age 30: born-year + 30) carries their own content, with nothing in `byColumn`
+   * to fall back on, so the gap line can only come out right if each one's own year was actually
+   * looked up.
+   */
+  const AGE = 30;
+  const yearForAge = (person) => (
+    Number.isInteger(person?.birthYear) ? person.birthYear + AGE : null
+  );
+
+  it("finds each person's own content at their own resolved year, so no gap line is drawn", () => {
+    const props = baseProps({
+      year: yearForAge,
+      byColumn: { 0: {}, 1: {}, 2: {} },
+      overviewByColumn: {
+        0: ready(NADIA, [yearRow(NADIA.birthYear + AGE, 3)]),
+        1: ready(SAMI, [yearRow(SAMI.birthYear + AGE, 5)]),
+        2: ready(YUSUF, [yearRow(YUSUF.birthYear + AGE, 2)]),
+      },
+    });
+    const tree = render(props);
+
+    // Each one has something at their *own* year -- a gap line would be the bug reaching the
+    // screen (it would say "There is nothing yet" for all three, having found no open year).
+    for (const column of [0, 1, 2]) {
+      expect(byTestID(tree, `same-year-list-gap-${column}`)).toBeUndefined();
+    }
+  });
+
+  it("still says 'Nothing saved for {year}' for the one person who truly has nothing at theirs", () => {
+    const props = baseProps({
+      year: yearForAge,
+      byColumn: { 0: {}, 1: {}, 2: {} },
+      overviewByColumn: {
+        0: ready(NADIA, [yearRow(NADIA.birthYear + AGE, 3)]),
+        1: ready(SAMI, [yearRow(SAMI.birthYear + AGE, 5)]),
+        // Yusuf's own resolved year (1966) is empty; his overview only holds a different year.
+        2: ready(YUSUF, [yearRow(YUSUF.birthYear + AGE + 5, 2)]),
+      },
+    });
+    const tree = render(props);
+
+    expect(byTestID(tree, 'same-year-list-gap-0')).toBeUndefined();
+    expect(byTestID(tree, 'same-year-list-gap-1')).toBeUndefined();
+
+    const expected = gapWording({
+      status: SameYearStatus.READY,
+      hasSomething: false,
+      birthYear: YUSUF.birthYear,
+      year: YUSUF.birthYear + AGE,
+    });
+    expect(expected.text).toBe(`Nothing saved for ${YUSUF.birthYear + AGE}`);
+    expect(texts(byTestID(tree, 'same-year-list-gap-2'))).toContain(expected.text);
+  });
+
+  it("says \"Not born yet\" against a person's own year, never a year that happens to be another's", () => {
+    // A reader born after everyone else's age-30 year: at age 30 she herself is not yet 30 in
+    // calendar terms relative to a shared year, but what must be checked is *her own* resolved
+    // year against *her own* birth year -- so give her a resolved year before her own birth.
+    const dana = person('p4', 'Dana', { isSelf: true, birthYear: 2000 });
+    const props = baseProps({
+      shown: [at(0, dana)],
+      byColumn: { 0: {} },
+      overviewByColumn: { 0: ready(dana, []) },
+      statusByColumn: { 0: SameYearStatus.READY },
+      year: () => 1999, // before Dana's own 2000 birth year
+    });
+    const tree = render(props);
+
+    const expected = gapWording({
+      status: SameYearStatus.READY, hasSomething: false, birthYear: 2000, year: 1999,
+    });
+    expect(texts(byTestID(tree, 'same-year-list-gap-0'))).toContain(expected.text);
+  });
+});
+
+describe('041 T004: "Sometime that year" is the caller\'s own words (sometimeLabel)', () => {
+  it('falls back to `listGroups`\' own label when the caller gives nothing (036 unchanged)', () => {
+    const props = baseProps();
+    const expected = groupsOf(props).find((group) => group.key === SOMETIME);
+    const tree = render(props);
+
+    expect(wordsOf(byTestID(tree, `same-year-list-heading-${SOMETIME}`))).toBe(expected.label);
+  });
+
+  it('draws exactly the caller\'s own words instead, when given one', () => {
+    const props = baseProps({ sometimeLabel: 'Sometime that year' });
+    const tree = render(props);
+
+    expect(wordsOf(byTestID(tree, `same-year-list-heading-${SOMETIME}`)))
+      .toBe('Sometime that year');
+  });
+
+  /**
+   * The known issue this task repairs: `listGroups`' own merged label for the `SOMETIME` group is
+   * built from "the first shown entry's own resolved year" -- correct for Same year (one shared
+   * year, so the placeholder is always right) and wrong once people's years genuinely differ,
+   * because the group can hold several people's items at once. This fixture gives Nadia (column
+   * 0, first shown) and Yusuf (column 2) different resolved years, each with a year-only
+   * highlight landing in the merged group -- so the placeholder, if it reached the screen, would
+   * name Nadia's year on a heading that also covers Yusuf's completely different one.
+   */
+  it('never lets the per-first-person placeholder reach the screen once years differ', () => {
+    const yusufYearOnly = memory('y9', '1966-01-01', [photo('y9a')], 'Sometime long ago', 'year', YUSUF.personId);
+    const props = baseProps({
+      year: (p) => (p?.personId === YUSUF.personId ? 1966 : 2022),
+      sometimeLabel: 'Sometime that year',
+      byColumn: {
+        0: { highlights: [], moreCount: 0, moments: [] },
+        1: { highlights: [], moreCount: 0, moments: [] },
+        2: { highlights: [], moreCount: 0, moments: [yusufYearOnly] },
+      },
+      overviewByColumn: {
+        0: ready(NADIA, [yearRow(2022, 0)]),
+        1: ready(SAMI, [yearRow(2022, 0)]),
+        2: ready(YUSUF, [yearRow(1966, 1)]),
+      },
+    });
+
+    // The fixture is only worth anything if `listGroups` really would have named Nadia's year --
+    // the bug this task fixes, pinned directly against the function it would have reached for.
+    const wouldHaveShown = groupsOf(props).find((group) => group.key === SOMETIME);
+    expect(wouldHaveShown.label).toContain('2022');
+    expect(wouldHaveShown.label).not.toContain('1966');
+
+    const tree = render(props);
+    const heading = wordsOf(byTestID(tree, `same-year-list-heading-${SOMETIME}`));
+    expect(heading).toBe('Sometime that year');
+    expect(heading).not.toContain('2022');
+    expect(heading).not.toContain('1966');
+  });
+});
+
+describe('041 T004: a count line\'s own words are the caller\'s (countLineTextOf)', () => {
+  it('draws `listGroups`\' own text when the caller gives nothing (036 unchanged)', () => {
+    const props = baseProps();
+    const tree = render(props);
+
+    const august = itemsOf(props).find(
+      (item) => item.type === 'count' && item.column === 1 && item.monthKey === 8,
+    );
+    expect(texts(byTestID(tree, `same-year-list-count-1-8`))).toContain(august.text);
+  });
+
+  it("overrides one count line's own words, leaving its tap and its own identity alone", () => {
+    const countLineTextOf = jest.fn((item) => (
+      item.column === 1 && item.monthKey === 8 ? 'Sami: 2 memories · Aug 1993 →' : undefined
+    ));
+    const onShowAllForPerson = jest.fn();
+    const props = baseProps({ countLineTextOf, onShowAllForPerson });
+    const tree = render(props);
+
+    const node = byTestID(tree, 'same-year-list-count-1-8');
+    expect(texts(node)).toContain('Sami: 2 memories · Aug 1993 →');
+    expect(node.props.accessibilityLabel).toBe('Sami: 2 memories · Aug 1993 →');
+
+    // Still the same row, reporting the same tap -- the override changes only the words.
+    press(tree, 'same-year-list-count-1-8');
+    expect(onShowAllForPerson).toHaveBeenCalledWith(1, 8);
+
+    // Called with the whole item, so a caller can build whatever it needs from it.
+    const call = countLineTextOf.mock.calls.find(([item]) => item.column === 1 && item.monthKey === 8);
+    expect(call[0]).toMatchObject({ type: 'count', column: 1, monthKey: 8, count: 2 });
+  });
+
+  it('answering `undefined` for a particular line falls back to its own default text', () => {
+    const countLineTextOf = jest.fn(() => undefined);
+    const props = baseProps({ countLineTextOf });
+    const tree = render(props);
+
+    const august = itemsOf(props).find(
+      (item) => item.type === 'count' && item.column === 1 && item.monthKey === 8,
+    );
+    expect(texts(byTestID(tree, 'same-year-list-count-1-8'))).toContain(august.text);
+  });
+});

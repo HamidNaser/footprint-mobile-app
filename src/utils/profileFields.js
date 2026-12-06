@@ -19,6 +19,10 @@ export const EDITABLE_PROFILE_FIELDS = [
   'bio',
   'birthPlace',
   'familyOriginPlace',
+  // 041 T015 (FR-014): the general edit form gained a Birth Date field so "Add your birth year"
+  // (Same age's own offer to a reader with none saved) has somewhere real to land -- listed here
+  // per this file's own rule, "a field added to the editor has to be added here too".
+  'birthDate',
 ];
 
 /**

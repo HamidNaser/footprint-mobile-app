@@ -75,10 +75,17 @@ describe('pickEditableProfileFields', () => {
   it('lists only fields the server actually accepts', () => {
     // Mirrors UpdateProfileRequest. A field added to the editor and not to the contract is
     // a save that appears to work and changes nothing.
+    // 041 T015 (FR-014): `birthDate` joined this list once the general edit form gained a field
+    // for it -- "Add your birth year" has to actually save somewhere.
     expect(EDITABLE_PROFILE_FIELDS).toEqual(
-      expect.arrayContaining(['firstName', 'lastName', 'nameArabic', 'phoneNumber', 'bio', 'birthPlace', 'familyOriginPlace'])
+      expect.arrayContaining(['firstName', 'lastName', 'nameArabic', 'phoneNumber', 'bio', 'birthPlace', 'familyOriginPlace', 'birthDate'])
     );
-    expect(EDITABLE_PROFILE_FIELDS).toHaveLength(7);
+    expect(EDITABLE_PROFILE_FIELDS).toHaveLength(8);
+  });
+
+  it('keeps a changed birth date (041 T015, FR-014)', () => {
+    const picked = pickEditableProfileFields({ birthDate: '1990-05-14' });
+    expect(picked).toEqual({ birthDate: '1990-05-14' });
   });
 });
 

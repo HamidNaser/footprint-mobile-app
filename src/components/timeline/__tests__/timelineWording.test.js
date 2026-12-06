@@ -51,6 +51,11 @@ const SAMPLE_ARGS = [
   // the "You" branch and the real-name branch are each actually visited.
   [{ name: 'Nadia', isSelf: true }],
   [{ name: 'Sami', isSelf: false }],
+  // 041 T005: two strings, for `timelineSameAgeDroppedText(relationship, name)` -- the one
+  // export whose only non-empty shape is (string, string); without this tuple the sweep would
+  // see it produce nothing at all, the same gap 036 T030's own person tuples above were added
+  // to close.
+  ['Grandpa', 'Yusuf'],
 ];
 
 const isPlainObject = (value) => Boolean(value)

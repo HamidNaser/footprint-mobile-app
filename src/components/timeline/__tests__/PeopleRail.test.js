@@ -444,6 +444,37 @@ describe('FR-003/FR-033: the chosen columns, a ring and a tick, the rest dimmed'
   });
 });
 
+describe('041 T014 fix round 1 (FR-013): `alwaysDimmed` dims a column unconditionally', () => {
+  it('dims a named column even while nobody at all is chosen -- the state `chosen` alone cannot cover', async () => {
+    // The exact reachable state the fix closes: nothing chosen at all (`anyChosen` false), so
+    // `chosen`'s own "the rest are dimmed" rule dims nobody -- yet column 2 must still read as
+    // faded because it is named in `alwaysDimmed`.
+    const tree = await mount({
+      steps: threeWithYears(), path: [], canSwitch: true, chosen: [false, false, false], alwaysDimmed: [false, false, true],
+    });
+
+    expect(tickedColumns(tree)).toEqual([]);
+    expect(flatStyle(byTestId(tree, 'people-rail-ring-0')).opacity).toBe(1);
+    expect(flatStyle(byTestId(tree, 'people-rail-ring-1')).opacity).toBe(1);
+    expect(flatStyle(byTestId(tree, 'people-rail-ring-2')).opacity).toBeLessThan(1);
+  });
+
+  it('still dims a named column even if the raw `chosen` array disagrees and marks it chosen -- defence in depth, never reachable through `SameAgeNotices.chosenForRail`, which always forces the two to agree', async () => {
+    const tree = await mount({
+      steps: threeWithYears(), path: [], canSwitch: true, chosen: [false, false, true], alwaysDimmed: [false, false, true],
+    });
+
+    expect(flatStyle(byTestId(tree, 'people-rail-ring-2')).opacity).toBeLessThan(1);
+  });
+
+  it('leaves every column exactly as before when omitted -- additive, no caller before 041 is affected', async () => {
+    const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [true, false, false] });
+
+    expect(flatStyle(byTestId(tree, 'people-rail-ring-1')).opacity).toBeLessThan(1);
+    expect(flatStyle(byTestId(tree, 'people-rail-ring-0')).borderColor).not.toBe('transparent');
+  });
+});
+
 describe('FR-033/R12: the name and life years below the row, only when asked for', () => {
   it('says nothing below the row unless it is asked for', async () => {
     const tree = await mount({ steps: threeWithYears(), path: [], canSwitch: true, chosen: [true, true, true] });

@@ -180,17 +180,21 @@ const AncestryResultCard = ({ result }) => (
 
 // ==================== MAIN COMPONENT ====================
 
-export default function ProfileScreen({ navigation }) {
+export default function ProfileScreen({ navigation, route }) {
   const { user, logout, fetchProfile, updateProfile, accessToken, isLoading: authLoading } = useAuth();
-  
+
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
-  
+
   // Modal states
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editModalType, setEditModalType] = useState('');
   const [editModalData, setEditModalData] = useState({});
   const [isSaving, setIsSaving] = useState(false);
+  // 041 T015 (FR-014): which field inside the open modal should take focus, read back out by
+  // `EditModal`'s own `focusField` prop below -- `null` for every ordinary open (`openEditModal`'s
+  // own default), set only by the `route.params.edit` effect further down.
+  const [editFocusField, setEditFocusField] = useState(null);
 
   // Fetch profile on mount
   useEffect(() => {
@@ -280,17 +284,35 @@ export default function ProfileScreen({ navigation }) {
 
   // ==================== EDIT HANDLERS ====================
 
-  const openEditModal = (type, data = {}) => {
+  // 041 T015 (FR-014): `focusField` is new and optional -- every existing call site (the section
+  // headers' own `onAdd`, each field's own `onEdit`) passes only the first two arguments, so it
+  // defaults to `null` and none of them change behaviour.
+  const openEditModal = (type, data = {}, focusField = null) => {
     setEditModalType(type);
     setEditModalData(data);
     setEditModalVisible(true);
+    setEditFocusField(focusField);
   };
 
   const closeEditModal = () => {
     setEditModalVisible(false);
     setEditModalType('');
     setEditModalData({});
+    setEditFocusField(null);
   };
+
+  // 041 T015 (FR-014, research R8): Same age's own "Add your birth year" offer calls
+  // `navigation.navigate('Profile', { edit: 'birthDate' })`. This opens the existing general edit
+  // form -- the very one `onEdit={() => openEditModal('general', user)}` already opens for every
+  // field below -- with the birth date field focused, then clears the parameter
+  // (`navigation.setParams`) so navigating back to this screen normally does not reopen it. The
+  // same shape `JournalScreen.js`'s own `route.params.openMemory` already uses for the same reason.
+  useEffect(() => {
+    if (route?.params?.edit !== 'birthDate') return;
+    openEditModal('general', user, 'birthDate');
+    navigation?.setParams?.({ edit: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route?.params?.edit]);
 
   const handleSaveBasicInfo = async (data) => {
     setIsSaving(true);
@@ -708,6 +730,7 @@ export default function ProfileScreen({ navigation }) {
         }}
         isSaving={isSaving}
         accessToken={accessToken}
+        focusField={editFocusField}
       />
     </SafeAreaView>
   );
@@ -715,8 +738,22 @@ export default function ProfileScreen({ navigation }) {
 
 // ==================== EDIT MODAL COMPONENT ====================
 
-const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken }) => {
+// 041 T015 fix round 1 (review, Important): the exact shape `sameAgeModel.civilYearOf` already
+// reads by regex -- a plain four-digit year, a dash, two digits, a dash, two digits. Checked
+// locally so a malformed date (a bare year, "14/05/1990", anything else) is caught with a clear
+// message before it ever reaches the server, rather than round-tripping to a 400 whose message
+// ("Failed to update profile (400)", `AuthContext.js`'s own generic error text) says nothing about
+// which field or what shape was wrong.
+const BIRTH_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const BIRTH_DATE_FORMAT_ERROR = 'Use the format YYYY-MM-DD, for example 1990-05-14.';
+
+const EditModal = ({
+  visible, type, data, onClose, onSave, isSaving, accessToken, focusField = null,
+}) => {
   const [formData, setFormData] = useState({});
+  // 041 T015 fix round 1: the Birth Date field's own inline validation message -- `''` when there
+  // is nothing wrong (the common case, and every other field's own state).
+  const [birthDateError, setBirthDateError] = useState('');
 
   useEffect(() => {
     const d = data || {};
@@ -726,13 +763,24 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
     } else {
       setFormData(d);
     }
+    setBirthDateError('');
   }, [data, type]);
 
   const updateField = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    // A field the reader is actively correcting should not keep showing a stale complaint about
+    // whatever they typed before.
+    if (field === 'birthDate' && birthDateError) setBirthDateError('');
   };
 
   const handleSave = () => {
+    // Blank is allowed (the field is optional); only a *non-empty* value that does not match the
+    // one shape this app ever reads a birth date in is refused -- a malformed save is caught here,
+    // never sent, rather than coming back as an opaque server error on this one field.
+    if (type === 'general' && formData.birthDate && !BIRTH_DATE_PATTERN.test(formData.birthDate)) {
+      setBirthDateError(BIRTH_DATE_FORMAT_ERROR);
+      return;
+    }
     // The place replaces the old free-text location: clearing it clears the location too.
     if (type === 'employment') {
       onSave({ ...formData, location: formData.place?.text ?? null });
@@ -766,6 +814,29 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
             <ModalInput label="First Name" value={formData.firstName} onChange={(v) => updateField('firstName', v)} />
             <ModalInput label="Last Name" value={formData.lastName} onChange={(v) => updateField('lastName', v)} />
             <ModalInput label="Name (Arabic)" value={formData.nameArabic} onChange={(v) => updateField('nameArabic', v)} />
+            {/* 041 T015 (FR-014): the field "Add your birth year" exists to reach. There was no
+                way to edit a birth date in this form at all before this task -- the profile
+                screen only ever displayed it (`EditableField label="Birth Date"`, read-only) --
+                so FR-014's own "once a birth date is saved there, Same age MUST work" could not
+                otherwise be met. A plain `YYYY-MM-DD` text field, consistent with this form's
+                existing level of polish for a date-shaped value (`Education`'s own Start/End Year
+                are plain numeric `ModalInput`s beside it); `sameAgeModel.civilYearOf` already
+                reads exactly this shape by regex. */}
+            <ModalInput
+              label="Birth Date"
+              value={formData.birthDate}
+              onChange={(v) => updateField('birthDate', v)}
+              placeholder="YYYY-MM-DD"
+              testID="profile-birth-date"
+              autoFocus={focusField === 'birthDate'}
+            />
+            {/* 041 T015 fix round 1 (review, Important): shown only once Save was pressed with a
+                malformed value -- never while the field is merely empty or still being typed. */}
+            {!!birthDateError && (
+              <Text style={styles.fieldErrorText} testID="profile-birth-date-error">
+                {birthDateError}
+              </Text>
+            )}
             <PlaceSearchField
               label="Where were you born"
               placeholder="Optional"
@@ -897,10 +968,18 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
   );
 };
 
-const ModalInput = ({ label, value, onChange, multiline = false, numberOfLines = 1, keyboardType = 'default', placeholder, style }) => (
+// 041 T015 (FR-014): `testID` and `autoFocus` are new and both optional, forwarded straight to
+// the underlying `TextInput` -- every existing caller omits them and is unaffected (`testID`
+// `undefined`, same as not setting it at all; `autoFocus` defaults to `false`, its own existing
+// implicit default).
+const ModalInput = ({
+  label, value, onChange, multiline = false, numberOfLines = 1, keyboardType = 'default',
+  placeholder, style, testID, autoFocus = false,
+}) => (
   <View style={[styles.modalInputContainer, style]}>
     <Text style={styles.modalInputLabel}>{label}</Text>
     <TextInput
+      testID={testID}
       style={[styles.modalInput, multiline && styles.modalInputMultiline]}
       value={value || ''}
       onChangeText={onChange}
@@ -909,6 +988,7 @@ const ModalInput = ({ label, value, onChange, multiline = false, numberOfLines =
       keyboardType={keyboardType}
       placeholder={placeholder}
       placeholderTextColor="#999"
+      autoFocus={autoFocus}
     />
   </View>
 );
@@ -1327,6 +1407,13 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   modalInputContainer: {
+    marginBottom: 16,
+  },
+  // 041 T015 fix round 1 (review, Important): the Birth Date field's own inline format message.
+  fieldErrorText: {
+    color: '#FF3B30',
+    fontSize: 13,
+    marginTop: -12,
     marginBottom: 16,
   },
   modalInputLabel: {

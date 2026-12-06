@@ -500,6 +500,51 @@
  *   nothing regresses.</li>
  * </ul>
  *
+ * <h3>041 T006 (FR-001): Same age added as the switch's third member</h3>
+ * <p>
+ * FR-001 now reads "The Timeline tab's switch MUST offer Generations, Same year and Same age" --
+ * the 036 T012 section above quotes FR-001 as it stood before this task, including "Same age MUST
+ * NOT be offered", kept for the history rather than rewritten, since that was a deliberate decision
+ * at the time, not a mistake. `TIMELINE_MODES.SAME_AGE` and `MODE_OPTIONS`' third entry are this
+ * task's only change: Same age is offered last, exactly as `MODE_OPTIONS`' own order already means
+ * "the order they are offered in" for the first two. Selecting it only ever sets `tabMode` --
+ * `showingSameYear` (and everything built from it: which pane is hidden, `refreshOnFocus`'s own
+ * branch) still only ever distinguishes Same year from "not Same year", so choosing Same age today
+ * leaves whichever pane Generations already had on screen visible and does not crash. Drawing Same
+ * age's own pane -- the list of ages, mounted once and then only hidden the way `SameYear` is -- is
+ * deliberately not built here; that is Tasks 7-9 (`TimelineScreen.sameAge.test.js`), which is also
+ * where `showingSameYear`'s two-way split needs to grow a third branch.
+ * </p>
+ *
+ * <h3>041 T007 (FR-002, FR-003): Same age's own pane -- the face row and the list of ages</h3>
+ * <p>
+ * `showingSameYear`'s two-way split is now three-way: `showingSameAge` and `generationsHidden`
+ * (`showingSameYear || showingSameAge`) are what the scroll guards, the restore effect and the
+ * generations pane's own hidden style actually need -- see each of their own comments, updated by
+ * this task. `sameAgeUsed` mounts `components/timeline/sameAge/SameAge.js` on first use and never
+ * unmounts it again, the same rule `sameYearUsed` keeps for `SameYear`; `sameAgeAtList` is its own
+ * mirror of `sameYearView`, read only for `showingModeSwitch` (the brand and the switch are drawn
+ * over a list of ages, never over an open one, FR-001).
+ * </p>
+ * <p>
+ * <b>Everything Same age itself holds lives inside `SameAge.js`, not here</b> -- the chooser, the
+ * window, which age (if any) is open, and for whom. An early draft of this task called
+ * `useSameYearData` straight from this function's own body instead, and it fetched Same age's
+ * three overviews on every render of this screen, from the very first one, regardless of
+ * `tabMode`: a Hook cannot itself be gated the way `{sameAgeUsed && <SameAge/>}` gates a child
+ * component's mounting. `TimelineScreen.sameYear.test.js`'s own "Same year has not been mounted at
+ * all yet: nothing is read for anybody else" check is what caught it (Same age's three extra reads
+ * showed up in a count that was supposed to be Generations' alone). `SameYear.js` already makes
+ * exactly this choice, for the same reason; `SameAge.js`'s own header states it in full.
+ * </p>
+ * <p>
+ * <b>Not built here, deliberately:</b> the rich age page (the large photo, Photos | Map,
+ * highlights by month) is `tasks.md` T008's own job, built from 036's parts fed with
+ * `yearFor = birthYear + N`; Same age's place-tracking hook (T017) and the dropped-person notice
+ * (T014) are later tasks too. What tapping an age or a card opens today is deliberately minimal --
+ * see `SameAge.js`'s own header for exactly what that is and is not.
+ * </p>
+ *
  * <h3>033 T026: `Gateway` (FR-017, FR-022) -- completes User Story 5</h3>
  * <p>
  * `Gateway` is rendered below `HighlightList`, inside the same highlights `ScrollView`, handed
@@ -540,6 +585,8 @@ import ShowAllList from '../components/timeline/ShowAllList';
 import JumpToYear from '../components/timeline/JumpToYear';
 import SameYear from '../components/timeline/sameYear/SameYear';
 import { SAME_YEAR_VIEW } from '../components/timeline/sameYear/useSameYearPlace';
+import SameAge, { SAME_AGE_VIEW } from '../components/timeline/sameAge/SameAge';
+import { SameAgeStatus } from '../components/timeline/sameAge/sameAgeModel';
 import { momentsFromHighlights } from '../components/timeline/timelineModel';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../components/timeline/timelineStyles';
 // 036 T022: 033 T025's own swipe rule, moved out of this file so Same year's list swipes the same
@@ -553,6 +600,7 @@ import {
   TIMELINE_REFRESHING_TEXT,
   TIMELINE_GENERATIONS_TAB_TEXT,
   TIMELINE_SAME_YEAR_TAB_TEXT,
+  TIMELINE_SAME_AGE_TAB_TEXT,
   timelineAllOfYearText,
 } from '../components/timeline/timelineWording';
 
@@ -586,16 +634,23 @@ function depthOnLine(steps, wanted) {
 }
 
 /**
- * 036 T012: `data-model.md`'s `mode` row -- the two sides of the Timeline tab. FR-001 names
- * exactly these two and says "Same age MUST NOT be offered", so there is deliberately no third
- * member here for one to be added to by accident.
+ * 036 T012: `data-model.md`'s `mode` row -- the sides of the Timeline tab. Started as exactly two,
+ * with FR-001 saying "Same age MUST NOT be offered" and this comment saying so was deliberate; 041
+ * T006 is FR-001 naming a third ("Generations, Same year and Same age") and adding it here (see
+ * this file's own header, "041 T006").
  */
-export const TIMELINE_MODES = Object.freeze({ GENERATIONS: 'generations', SAME_YEAR: 'sameYear' });
+export const TIMELINE_MODES = Object.freeze({
+  GENERATIONS: 'generations',
+  SAME_YEAR: 'sameYear',
+  SAME_AGE: 'sameAge',
+});
 
-/** The order they are offered in, which is the order FR-001 names them: "Generations · Same year". */
+/** The order they are offered in, which is the order FR-001 names them: "Generations, Same year
+ * and Same age" -- Same age last (041 T006). */
 const MODE_OPTIONS = Object.freeze([
   { mode: TIMELINE_MODES.GENERATIONS, text: TIMELINE_GENERATIONS_TAB_TEXT, testID: 'timeline-mode-generations' },
   { mode: TIMELINE_MODES.SAME_YEAR, text: TIMELINE_SAME_YEAR_TAB_TEXT, testID: 'timeline-mode-same-year' },
+  { mode: TIMELINE_MODES.SAME_AGE, text: TIMELINE_SAME_AGE_TAB_TEXT, testID: 'timeline-mode-same-age' },
 ]);
 
 /**
@@ -680,6 +735,22 @@ export default function TimelineScreen({ navigation } = {}) {
   // mounted, which is the right answer for a focus with nothing cached to re-read.
   const sameYearRef = useRef(null);
 
+  // 041 T007 (FR-001/FR-002/FR-003): Same age's own pane, mounted the same mount-once-hide way as
+  // Same year above (`sameAgeUsed`, one-way). Everything Same age itself holds -- the chooser, the
+  // window, which age (if any) is open, and for whom -- lives inside `SameAge.js`, its own
+  // component, exactly as Same year's own state lives inside `SameYear.js` rather than here. It
+  // has to be a component of its own, not a Hook call inlined into this one, because a Hook
+  // cannot itself be gated the way a child component's mounting can -- an earlier draft called
+  // `useSameYearData` straight from this function body and it fetched Same age's three overviews
+  // on every render from the very first one, long before the reader had ever chosen Same age at
+  // all; `TimelineScreen.sameYear.test.js`'s own "Same year has not been mounted at all yet:
+  // nothing is read for anybody else" check is what caught it.
+  const [sameAgeUsed, setSameAgeUsed] = useState(false);
+  // 041 T007's own cross-task flag, the mirror of `sameYearView` above: which of Same age's two
+  // views it is on, as `SameAge.js` reports it, read only for the brand/switch above (FR-001 puts
+  // both over a list, never over an open age).
+  const [sameAgeAtList, setSameAgeAtList] = useState(true);
+
   // view: 'years' | 'year' (FR-001: starts on 'years').
   const [view, setView] = useState('years');
   // year: the open year; reset (to null) only when person changes -- `selectPerson` below (033
@@ -707,7 +778,89 @@ export default function TimelineScreen({ navigation } = {}) {
 
   // The viewer's own id, for `MemoryPanel`'s FR-021 "Open in Journal" (own memories only) --
   // the same `authUser?.id` every other screen already reads from this context.
-  const { user: authUser } = useAuth();
+  const { user: authUser, isLoading: authUserLoading, fetchProfile } = useAuth();
+
+  // 041 T015 (FR-014): Same age's own `sameAgeModel.readerState` needs to tell a profile read that
+  // failed apart from one still in flight -- `SameAge.js` has no network status of its own for the
+  // *profile* (as distinct from the family-tree overview it already reads), so this is read here,
+  // from the one context that has it.
+  //
+  // Fix round 1 (review, Important): `authUser` alone is not "the profile was read". Login stores
+  // only the auth service's own sparse user (`AuthContext.js`'s own comment: "Login only returns a
+  // sparse user (id/email)"), and the *real* profile read (`fetchProfile`, the one that can
+  // actually answer "does this person have a birth date") only ever runs from `ProfileScreen.js`'s
+  // own mount effect. Reading `authUser` truthy as `READY` (the original version of this line)
+  // meant a reader who signed in and went straight to Timeline -- never opening Profile -- read as
+  // `READY` off the sparse user alone, so `readerState` said `NEEDS_BIRTH_YEAR` and offered to add
+  // a birth year that may already be sitting on their real, unread profile.
+  //
+  // `_etag` is the fix: `fetchProfile`/`updateProfile` are the only two places that ever set it
+  // (`AuthContext.js`'s own `fetchProfile`: "Capture the ETag for optimistic concurrency"), so its
+  // presence is an honest "this object came from a real profile read", never the sparse login one.
+  // Its absence reads as `LOADING` (not yet known) rather than guessing `READY`, the same fail-safe
+  // direction `combineStatus` already takes everywhere else in this feature.
+  //
+  // Final review fix (Important): a prior version of this comment argued `FAILED` was
+  // unreachable dead code, because `authUser` cannot be `null` while this screen is mounted.
+  // That reasoning answered the wrong question -- `readerState`'s `FAILED` branch (FR-014,
+  // "profile not readable and no node year -> Couldn't load · Try again") is about the *fetch*
+  // failing, not about `authUser` being absent, and the fetch effect just below was swallowing
+  // that failure (`.catch(() => {})`) without recording it anywhere. `readerProfileFailed`,
+  // set there, is what makes this branch real: a reader with no birth year saved anywhere and a
+  // profile read that fails now gets the honest "Couldn't load · Try again" `readerState` was
+  // already built to say, instead of silence. Deliberately no retry button here either (the
+  // fetch effect's own doc says why) -- "never the ask" already applies once `readerState` says
+  // `FAILED` at all. Declared here, above `readerProfileStatus`, which reads it -- not beside
+  // the fetch effect below that sets it, where this file's own fix once left it, reading it
+  // before its own declaration ever ran.
+  const [readerProfileFailed, setReaderProfileFailed] = useState(false);
+  const readerProfileStatus = authUserLoading
+    ? SameAgeStatus.LOADING
+    : (authUser?._etag
+      ? SameAgeStatus.READY
+      : (readerProfileFailed ? SameAgeStatus.FAILED : SameAgeStatus.LOADING));
+
+  // Fix round 2 (review, Important): round 1 made `readerProfileStatus` honest, but left it stuck
+  // at `LOADING` forever for a reader who goes straight to Same age without ever opening Profile
+  // -- `_etag` is set only inside `AuthContext.fetchProfile`/`updateProfile`, and (confirmed by
+  // grep) the *only* call sites for either are `ProfileScreen.js`'s and `MyPrivacyScreen.js`'s own
+  // mount effects, neither of which this reader has any reason to have triggered. `ReaderNotice`
+  // draws nothing at all for `LOADING` (the fail-safe "not sure yet" default, deliberately), so
+  // without this the reader sees no ask and no "Couldn't load" either -- silence, for what is
+  // likely the single most common first encounter with this feature: open the app, go straight to
+  // Same age.
+  //
+  // This effect is what makes `LOADING` actually resolve for that path: once Same age has been
+  // used at all (`sameAgeUsed`, the very same gate its own three overview reads already wait for,
+  // so this adds no network call for a reader who never opens Same age) and the real read has not
+  // happened yet (`authUser?._etag` absent), it makes that real read itself -- the very call
+  // `ProfileScreen.js`'s own mount effect already makes, triggered here too, for a reader who may
+  // never visit that screen at all. `fetchedReaderProfileRef` keeps this to one attempt per mount:
+  // once it has fired, it does not fire again even if the fetch fails -- there is nowhere here to
+  // show a one-off fetch error, and a silent retry loop is not worth adding for it (opening
+  // Profile, or a fresh mount of this screen, is what tries again).
+  const fetchedReaderProfileRef = useRef(false);
+  // Final review fix (Important): the rejection used to be swallowed with nothing recorded,
+  // which is what left `readerProfileStatus` (above) stuck at `LOADING` forever on a failure
+  // instead of ever reaching `FAILED`. `readerProfileFailed` itself is declared above, beside
+  // `readerProfileStatus` -- set here, not re-thrown or retried -- this effect's own
+  // one-attempt-per-mount rule (see its doc above) is otherwise unchanged.
+  useEffect(() => {
+    if (!sameAgeUsed) return;
+    if (authUser?._etag) return;
+    if (fetchedReaderProfileRef.current) return;
+    fetchedReaderProfileRef.current = true;
+    fetchProfile().catch(() => {
+      setReaderProfileFailed(true);
+    });
+  }, [sameAgeUsed, authUser?._etag, fetchProfile]);
+
+  // 041 T015 (FR-014): "Add your birth year" -- Same age's own offer to a reader with no birth
+  // year saved, opening this screen's own general edit form at the birth date
+  // (`ProfileScreen.js`'s own `route.params.edit` handling, research R8).
+  const onAddBirthYear = useCallback(() => {
+    navigation?.navigate('Profile', { edit: 'birthDate' });
+  }, [navigation]);
 
   // 033 T014: where the highlights list's own rows live, so the opened one can be scrolled into
   // view (see this file's own header). `rowOffsetsRef` is a plain mutable map, not state --
@@ -1055,6 +1208,11 @@ export default function TimelineScreen({ navigation } = {}) {
   // both read it, rather than down with the panes it also styles -- a `const` declared further
   // down would still be in its temporal dead zone when a handler's dependency list is built.
   const showingSameYear = tabMode === TIMELINE_MODES.SAME_YEAR;
+  // 041 T007: the third side. Generations' own pane is hidden for either of the other two, not
+  // only Same year -- `generationsHidden`, below, is what the scroll guards and the restore
+  // effect actually need: "is Generations' own pane the one on screen right now?"
+  const showingSameAge = tabMode === TIMELINE_MODES.SAME_AGE;
+  const generationsHidden = showingSameYear || showingSameAge;
 
   // 033 scroll follow-up (FR-022): the years list's own `onScroll`/`onContentSizeChange` -- see
   // `scrollRef`'s own comment above for why a ref, not state, and why "once per mount" is the
@@ -1069,9 +1227,9 @@ export default function TimelineScreen({ navigation } = {}) {
   // The guard costs nothing: while this side is hidden the reader cannot scroll it, so every
   // report arriving then is the platform's, not theirs, and none of them is worth keeping.
   const handleYearsScroll = useCallback((e) => {
-    if (showingSameYear) return;
+    if (generationsHidden) return;
     scrollRef.current.years = e.nativeEvent.contentOffset.y;
-  }, [showingSameYear]);
+  }, [generationsHidden]);
 
   const handleYearsContentSizeChange = useCallback(() => {
     if (yearsRestoredRef.current) return;
@@ -1089,9 +1247,9 @@ export default function TimelineScreen({ navigation } = {}) {
   // than scrolling to a specific row).
   // Fix round 2 guards this the same way, and for the same reason, as `handleYearsScroll` above.
   const handleHighlightsScroll = useCallback((e) => {
-    if (showingSameYear) return;
+    if (generationsHidden) return;
     scrollRef.current.year = e.nativeEvent.contentOffset.y;
-  }, [showingSameYear]);
+  }, [generationsHidden]);
 
   const handleHighlightsContentSizeChange = useCallback(() => {
     if (yearHighlightsRestoredRef.current) return;
@@ -1127,7 +1285,7 @@ export default function TimelineScreen({ navigation } = {}) {
   // year page. It is written anyway rather than left as a gap for whoever draws the switch
   // somewhere else -- and the `scrollRef.current.year > 0` guard makes it a no-op meanwhile.
   useEffect(() => {
-    if (showingSameYear) {
+    if (generationsHidden) {
       yearsRestoredRef.current = false;
       yearHighlightsRestoredRef.current = false;
       return;
@@ -1138,7 +1296,7 @@ export default function TimelineScreen({ navigation } = {}) {
     if (scrollRef.current.year > 0) {
       highlightsScrollRef.current?.scrollTo({ y: scrollRef.current.year, animated: false });
     }
-  }, [showingSameYear]);
+  }, [generationsHidden]);
 
   // 033 T016 (FR-021): "Open in Journal" -- `MemoryPanel`'s own button (gated there, to the
   // viewer's own memories, via `isOwnMemory`; nothing here re-checks that). A pure navigation
@@ -1167,6 +1325,8 @@ export default function TimelineScreen({ navigation } = {}) {
   // place is its own state, and touching any of it here is exactly what FR-029 forbids.
   const chooseMode = useCallback((next) => {
     if (next === TIMELINE_MODES.SAME_YEAR) setSameYearUsed(true);
+    // 041 T007: the same one-way mount gate as Same year's own, for Same age's pane.
+    if (next === TIMELINE_MODES.SAME_AGE) setSameAgeUsed(true);
     setTabMode(next);
   }, []);
 
@@ -1179,6 +1339,11 @@ export default function TimelineScreen({ navigation } = {}) {
       sameYearRef.current?.refresh?.();
       return;
     }
+    // 041 T007: Same age has no refresh-on-focus of its own yet -- that is `tasks.md` T018's job,
+    // alongside the place-tracking hook (T017) it belongs with. Returning here (rather than
+    // falling through) matters: without it, Generations' own `view`/`year` below would be read
+    // and acted on while Generations' pane is the one actually hidden.
+    if (tabMode === TIMELINE_MODES.SAME_AGE) return;
     // Generations. Only the open year, quietly (`dropAndRefetchYear` keeps the ready answer on
     // screen); its list of years is deliberately left alone -- see this file's own header,
     // "036 T012", for why a reload there would break FR-029.
@@ -1256,9 +1421,13 @@ export default function TimelineScreen({ navigation } = {}) {
   // Generations is showing, and `sameYearView` -- which `SameYear` reports up as it changes --
   // while Same year is. Reading only `showingSameYear` here, as this did until T019, would draw
   // the brand and the switch over Same year's new year page.
+  // 041 T007: a third branch -- the switch sits over Same age's own list of ages too, and is
+  // hidden the moment an age is open, the same rule Same year's year page already follows.
   const showingModeSwitch = showingSameYear
     ? sameYearView === SAME_YEAR_VIEW.YEARS
-    : view === 'years';
+    : showingSameAge
+      ? sameAgeAtList
+      : view === 'years';
 
   const generationsBody = view === 'years' ? (
       <>
@@ -1462,10 +1631,10 @@ export default function TimelineScreen({ navigation } = {}) {
           offsets alive while the other side is being read (see this file's own header). */}
       <View
         testID="timeline-generations-pane"
-        style={[styles.pane, showingSameYear && styles.hiddenPane]}
-        pointerEvents={showingSameYear ? 'none' : 'auto'}
-        accessibilityElementsHidden={showingSameYear}
-        importantForAccessibility={showingSameYear ? 'no-hide-descendants' : 'auto'}
+        style={[styles.pane, generationsHidden && styles.hiddenPane]}
+        pointerEvents={generationsHidden ? 'none' : 'auto'}
+        accessibilityElementsHidden={generationsHidden}
+        importantForAccessibility={generationsHidden ? 'no-hide-descendants' : 'auto'}
       >
         {generationsBody}
       </View>
@@ -1498,6 +1667,35 @@ export default function TimelineScreen({ navigation } = {}) {
             onViewChange={setSameYearView}
             currentUserId={authUser?.id}
             onOpenInJournal={openInJournal}
+          />
+        </View>
+      )}
+
+      {/* 041 T007: Same age's own pane, mounted on first use and never unmounted again
+          (`sameAgeUsed` is one-way, the same mount-once-hide rule as Same year's). */}
+      {sameAgeUsed && (
+        <View
+          testID="timeline-same-age-pane"
+          style={[styles.pane, !showingSameAge && styles.hiddenPane]}
+          pointerEvents={showingSameAge ? 'auto' : 'none'}
+          accessibilityElementsHidden={!showingSameAge}
+          importantForAccessibility={showingSameAge ? 'auto' : 'no-hide-descendants'}
+        >
+          {/* 041 T008: the opened age page's own memory rows need the same two things Same
+              year's own do -- who is reading, and the way into the Journal -- handed down for
+              the same reason `SameYear.js`'s own call just above gives them. */}
+          <SameAge
+            readerBirthDate={authUser?.birthDate}
+            // 041 T017 (`contracts/kept-place.md`): the same `visible` prop `SameYear` already
+            // takes, and for the same reason -- a scroll report arriving while this pane is
+            // `display: 'none'` is the platform's, not the reader's, and the stored offset is
+            // re-applied once this pane is the one on screen again.
+            visible={showingSameAge}
+            onViewChange={(nextView) => setSameAgeAtList(nextView === SAME_AGE_VIEW.AGES)}
+            currentUserId={authUser?.id}
+            onOpenInJournal={openInJournal}
+            readerProfileStatus={readerProfileStatus}
+            onAddBirthYear={onAddBirthYear}
           />
         </View>
       )}

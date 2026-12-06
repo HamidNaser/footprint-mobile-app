@@ -545,3 +545,71 @@ describe('SameYearYears -- taps (FR-006)', () => {
     expect(pressableContaining(tree, new RegExp(TIMELINE_RETRY_BUTTON_TEXT))).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 041 T004, FR-005: "a card per chosen person carrying ... that person's year" -- a caller's own
+// words for a card's own year, drawn nowhere until a caller asks for it. FR-005 also asks for
+// "—" in that same place for a person who has not reached the year or died before it (Acceptance
+// Scenarios 3, 4 pair the "—" with the gap words on the very same card), so this is asked for on
+// every card -- content or gap alike -- never withheld from a gap card by this file itself.
+// ---------------------------------------------------------------------------------------------
+
+function yearBadge(tree, year, column) {
+  return one(tree, `same-year-${year}-year-${column}`);
+}
+
+describe("SameYearYears -- each card's own year badge (cardYearText)", () => {
+  it('draws no badge at all when the caller gives nothing (036 unchanged), content or gap', async () => {
+    const tree = await mount({});
+
+    // 2019 is content for all three; none of them carries a badge without `cardYearText`.
+    expect(yearBadge(tree, 2019, 0)).toBeUndefined();
+    expect(yearBadge(tree, 2019, 1)).toBeUndefined();
+    expect(yearBadge(tree, 2019, 2)).toBeUndefined();
+    // 1960 is Yusuf's own year; Nadia's card there is a gap ("Not born yet") -- still nothing.
+    expect(texts(card(tree, 1960, 0))).toContain(TIMELINE_NOT_BORN_YET_TEXT);
+    expect(yearBadge(tree, 1960, 0)).toBeUndefined();
+  });
+
+  it("draws the caller's own words on a content card, given this card's own person and year", async () => {
+    const cardYearText = jest.fn((who, year) => `${who.name} ${year}`);
+    const tree = await mount({ cardYearText });
+
+    expect(texts(yearBadge(tree, 2019, 0))).toContain('Nadia 2019');
+    expect(texts(yearBadge(tree, 2019, 1))).toContain('Sami 2019');
+    expect(texts(yearBadge(tree, 2019, 2))).toContain('Yusuf 2019');
+    expect(cardYearText).toHaveBeenCalledWith(YOU, 2019);
+  });
+
+  /**
+   * Fix round 1 (review Important): a content-only reading of this callback was tried and
+   * dropped, because it left no way for a caller to put "—" on a gap card at all (FR-005,
+   * Acceptance Scenarios 3 and 4: "Nadia's part says 'Not 56 yet' *and her year shows as* '—'").
+   * So the callback is asked for a gap card exactly as it is for a content one; this is now the
+   * test that pins that it fires, not one that pinned the opposite.
+   */
+  it("invokes the caller for a gap card too, so it can draw FR-005's \"—\" there", async () => {
+    const cardYearText = jest.fn((who, year) => (who === YOU ? '—' : undefined));
+    const tree = await mount({ cardYearText });
+
+    // 1960 is Yusuf's own year; Nadia is "Not born yet" there -- a gap card.
+    expect(texts(card(tree, 1960, 0))).toContain(TIMELINE_NOT_BORN_YET_TEXT);
+    expect(texts(yearBadge(tree, 1960, 0))).toContain('—');
+    expect(cardYearText).toHaveBeenCalledWith(YOU, 1960);
+
+    // Sami's own gap card at 1960 gets none, because the caller answered nothing for him --
+    // proving the component draws exactly what the caller returns, never a word of its own.
+    expect(yearBadge(tree, 1960, 1)).toBeUndefined();
+
+    // ...and a content card (Yusuf's own, at 1960) still gets whatever the caller answers there.
+    expect(yearBadge(tree, 1960, 2)).toBeUndefined();
+  });
+
+  it('answering nothing for one particular card falls back to no badge for that card alone', async () => {
+    const cardYearText = jest.fn((who) => (who === YOU ? '2019' : undefined));
+    const tree = await mount({ cardYearText });
+
+    expect(texts(yearBadge(tree, 2019, 0))).toContain('2019');
+    expect(yearBadge(tree, 2019, 1)).toBeUndefined();
+  });
+});

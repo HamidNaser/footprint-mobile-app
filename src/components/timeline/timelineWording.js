@@ -563,3 +563,136 @@ export function timelineShortName(person) {
   if (!person) return '';
   return person.isSelf ? 'You' : timelineRealName(person);
 }
+
+// ---------------------------------------------------------------------------------------------
+// 041 T005: Same age's own additions. Strings quoted by spec.md (FR-012 through FR-016) and by
+// tasks.md (T013, T014, T015) are reproduced verbatim below and must not drift from them;
+// everything else here is draft text in the same tone.
+//
+// Same age's own state wording ("Not {N} yet", "Died in {year}, at {age}", "Nothing saved at
+// {N} ({year})"/"Nothing saved in {Month} {year}") is a deliberately different family from Same
+// year's ("Not born yet", "Died in {year}", "Nothing saved for {period}") -- FR-015 forbids this
+// feature from ever showing the first of those, so its words get their own exports rather than
+// reusing Same year's, even where the two features' texts happen to coincide today ("Couldn't
+// load · Try again").
+// ---------------------------------------------------------------------------------------------
+
+/** The Timeline tab's switch, third label (FR-001: "Generations, Same year and Same age"). */
+export const TIMELINE_SAME_AGE_TAB_TEXT = 'Same age';
+
+/**
+ * A person's part of the whole age, for an age at which they simply have nothing saved
+ * (FR-012, quoted exactly: "Nothing saved at 30 (1993)").
+ */
+export function timelineSameAgeNothingSavedAtText(age, year) {
+  if (!Number.isInteger(age) || age < 0) return '';
+  if (!Number.isInteger(year)) return '';
+  return `Nothing saved at ${age} (${year})`;
+}
+
+/**
+ * A person's part of one picked month of the age, for a month in which they have nothing saved
+ * (FR-012, quoted exactly: "Nothing saved in March 1993"). Built on
+ * {@link timelineMonthYearHeadingText} rather than a second month-name list, so the two cannot
+ * name a month differently.
+ */
+export function timelineSameAgeNothingSavedInMonthText(month, year) {
+  const heading = timelineMonthYearHeadingText(month, year);
+  return heading ? `Nothing saved in ${heading}` : '';
+}
+
+/** A person's part of an age they have not reached yet, with no year shown beside it (FR-012,
+ * quoted exactly: "Not 56 yet"). Never "Not born yet" -- see `sameAgeModel.js`'s own header for
+ * why that case cannot arise in Same age at all (FR-015). */
+export function timelineSameAgeNotYetText(age) {
+  if (!Number.isInteger(age) || age < 0) return '';
+  return `Not ${age} yet`;
+}
+
+/** A person's part of an age after the year they died, naming the age they died at (FR-012,
+ * quoted exactly: "Died in 1985, at 45") -- shown alone, or beside anything dated that year when
+ * there is something (FR-012's "anything dated then still shows"). */
+export function timelineSameAgeDiedAtText(deathYear, ageAtDeath) {
+  if (!Number.isInteger(deathYear)) return '';
+  if (!Number.isInteger(ageAtDeath)) return '';
+  return `Died in ${deathYear}, at ${ageAtDeath}`;
+}
+
+/** A person's part of the list, the page or the calendar when their own fetch failed (FR-012,
+ * quoted exactly as one phrase, as Same year's own `TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT` is). */
+export const TIMELINE_SAME_AGE_LOAD_ERROR_TEXT = "Couldn't load · Try again";
+
+/** Draft: a person's part while their own fetch is still in flight (FR-012's "that it is
+ * loading"; FR-016 -- a loading person must never be drawn as empty). */
+export const TIMELINE_SAME_AGE_LOADING_TEXT = 'Loading…';
+
+/** "There is nothing here yet", said only once every chosen person shown has loaded and every
+ * one of them has nothing at all (spec Edge Cases: "Everyone shown has nothing at all"). Never
+ * shown while any of them is still loading or failed, which would read as a false "nothing". */
+export const TIMELINE_SAME_AGE_NOTHING_YET_TEXT = 'There is nothing here yet';
+
+/** The dropped-person line (FR-013, quoted exactly by spec's own acceptance scenario: "Grandpa ·
+ * Yusuf isn't shown: no birth year saved"). `relationship` is the word over their face
+ * ("Grandpa"); `name` is their own, never "You" -- a dropped person is never the reader
+ * (`sameAgeModel.js`'s `isDropped`). */
+export function timelineSameAgeDroppedText(relationship, name) {
+  if (!relationship || typeof relationship !== 'string') return '';
+  if (!name || typeof name !== 'string') return '';
+  return `${relationship} · ${name} isn't shown: no birth year saved`;
+}
+
+/** The reader-without-a-birth-year message (FR-014; `040-same-age-web`'s own data-model.md,
+ * quoted verbatim: "Same age needs your birth year"). */
+export const TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT = 'Same age needs your birth year';
+
+/** The button beside it (FR-014, quoted exactly: "Add your birth year"), which opens the
+ * reader's Profile edit form at the birth date. */
+export const TIMELINE_ADD_BIRTH_YEAR_TEXT = 'Add your birth year';
+
+/** 041 T007 -- the heading over the list of ages, Same year's own
+ * {@link TIMELINE_TRAVEL_TO_A_YEAR_TEXT} worded for an age instead of a year (prototype:
+ * "TRAVEL TO AN AGE"). Draft, not quoted by spec.md. */
+export const TIMELINE_TRAVEL_TO_AN_AGE_TEXT = 'Travel to an age';
+
+/** 041 T007 -- the age page's own back control, Same year's own
+ * {@link TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT} worded for ages (prototype: "‹ Ages"). Draft, not
+ * quoted by spec.md. */
+export const TIMELINE_SAME_AGE_BACK_TO_AGES_TEXT = 'Ages';
+
+/**
+ * 041 T008 -- the opened age's own footer line for the whole age shown, Same year's own
+ * {@link timelineWholeOfYearText} worded for an age: there is no one shared year to name here, so
+ * the age itself is what the footer names ("The whole of age 30"). Draft, not quoted by spec.md.
+ */
+export function timelineSameAgeWholeOfAgeText(age) {
+  if (!Number.isInteger(age) || age < 0) return '';
+  return `The whole of age ${age}`;
+}
+
+/**
+ * 041 T008 -- the opened age's own footer line for a picked month, Same year's own
+ * {@link timelineMonthYearHeadingText} worded for an age ("June · Age 30") rather than a year,
+ * for the same reason {@link timelineSameAgeWholeOfAgeText} is its own function. Draft, not
+ * quoted by spec.md.
+ */
+export function timelineSameAgeMonthHeadingText(month, age) {
+  if (!Number.isInteger(month) || month < 1 || month > 12) return '';
+  if (!Number.isInteger(age) || age < 0) return '';
+  return `${SAME_YEAR_MONTH_NAMES[month - 1]} · Age ${age}`;
+}
+
+/**
+ * 041 T020 -- the age page's own way back from a picked month to the whole age, Same year's own
+ * {@link TIMELINE_SEE_WHOLE_YEAR_TEXT} worded for an age, for the same reason
+ * {@link timelineSameAgeWholeOfAgeText} is its own function: there is no one shared year on this
+ * page to offer, so "See whole year" names a thing the screen does not have. FR-011 says the same
+ * in its own words ("with a way back to **the whole age**"), and the approved prototype's own
+ * `month`/`no-photos`/`nothing-month` states all draw "See whole age" here. Draft text, not quoted
+ * by spec.md.
+ */
+export const TIMELINE_SAME_AGE_SEE_WHOLE_TEXT = 'See whole age';
+
+/** 041 T008, FR-006 (quoted exactly): "a year-only memory under 'Sometime that year'" -- Same
+ * age's own counterpart of Same year's {@link timelineSometimeInYearText}, which names a single
+ * shared year Same age does not have; each person's own year is already on their row above it. */
+export const TIMELINE_SAME_AGE_SOMETIME_TEXT = 'Sometime that year';

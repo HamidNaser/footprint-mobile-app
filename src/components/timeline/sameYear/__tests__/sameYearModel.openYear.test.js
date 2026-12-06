@@ -778,6 +778,53 @@ describe('listGroups (FR-013, FR-014, FR-015)', () => {
     expect(listGroups()).toEqual([]);
     expect(listGroups({ shown: ALL_SHOWN, year: YEAR })).toEqual([]);
   });
+
+  // 041 T001: `input.year` ("the open year") now reads through `yearFor(person)` -- Same year
+  // gives everybody the same year (every case above, untouched by this), and Same age will give
+  // `birthYear + N` per person. These prove each shown person's own year is asked for.
+  describe('yearFor: each shown person\'s own year, not one shared by all (041 T001)', () => {
+    it('asks yearFor for each shown person, never assuming one year for everybody', () => {
+      const yearMap = { [NADIA.personId]: 2019, [SAMI.personId]: 2005, [HANA.personId]: 1960 };
+      const yearFor = jest.fn((person) => yearMap[person?.personId] ?? null);
+
+      listGroups({
+        shown: ALL_SHOWN,
+        year: yearFor,
+        byColumn: {
+          0: { highlights: [momentHighlight(nadiaFeb)], moments: [] },
+          1: { highlights: [momentHighlight(samiJun)], moments: [] },
+          2: { highlights: [momentHighlight(hanaJun)], moments: [] },
+        },
+      });
+
+      expect(yearFor).toHaveBeenCalledWith(NADIA);
+      expect(yearFor).toHaveBeenCalledWith(SAMI);
+      expect(yearFor).toHaveBeenCalledWith(HANA);
+    });
+
+    it('groups three people at three different years by month the same way, since a month comes from the date, never from the year', () => {
+      const yearMap = { [NADIA.personId]: 2019, [SAMI.personId]: 2005, [HANA.personId]: 1960 };
+      const yearFor = (person) => yearMap[person?.personId] ?? null;
+      const samiSometime = memory('s-some', '1990-01-01', [photo('ss')], { datePrecision: 'year' });
+      const hanaSometime = memory('h-some', '1920-01-01', [photo('hs')], { datePrecision: 'year' });
+
+      const groups = listGroups({
+        shown: ALL_SHOWN,
+        year: yearFor,
+        byColumn: {
+          0: { highlights: [momentHighlight(nadiaFeb)], moments: [] },
+          1: { highlights: [momentHighlight(samiSometime)], moments: [] },
+          2: { highlights: [momentHighlight(hanaSometime)], moments: [] },
+        },
+      });
+
+      expect(groups.map((group) => group.key)).toEqual([2, 'sometime']);
+      // Nadia's February highlight lands in February whatever Sami's and Hana's own years are;
+      // both year-only memories land under "Sometime", at their own precision, not at some month
+      // their own differing year would otherwise imply.
+      expect(groups[1].items.map((item) => item.column).sort()).toEqual([1, 2]);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -926,6 +973,43 @@ describe('personFullList (FR-016)', () => {
       shown: ALL_SHOWN, byColumn, year: YEAR, showAllFor: { column: 1, month: 9 },
     });
     expect(missing.startIndex).toBeNull();
+  });
+
+  // 041 T001: `input.year` now reads through `yearFor(person)` for this one person
+  // (`showAllFor`'s own column) -- Same year's own plain-number case is every test above,
+  // unchanged; these are the generalised case.
+  describe('yearFor: this one person\'s own year, not one shared by all (041 T001)', () => {
+    it('gives three different shown people three different years from the same yearFor', () => {
+      const yearMap = { [NADIA.personId]: 2019, [SAMI.personId]: 2005, [HANA.personId]: 1960 };
+      const yearFor = (person) => yearMap[person?.personId] ?? null;
+      const threeColumns = { 0: byColumn[1], 1: byColumn[1], 2: byColumn[1] };
+
+      const years = [0, 1, 2].map((column) => personFullList({
+        shown: ALL_SHOWN, byColumn: threeColumns, year: yearFor, showAllFor: { column },
+      }).year);
+
+      expect(years).toEqual([2019, 2005, 1960]);
+    });
+
+    it('labels "Sometime" with that one person\'s own year, not a year shared by everybody', () => {
+      const yearMap = { [SAMI.personId]: 2005 };
+      const list = personFullList({
+        shown: ALL_SHOWN,
+        byColumn,
+        year: (person) => yearMap[person?.personId] ?? null,
+        showAllFor: { column: 1 },
+      });
+      expect(list.year).toBe(2005);
+      expect(list.groups[2].label).toBe(timelineSometimeInYearText(2005));
+    });
+
+    it('is null for a person yearFor says is not known yet, exactly as the open year being absent today', () => {
+      const list = personFullList({
+        shown: ALL_SHOWN, byColumn, year: () => null, showAllFor: { column: 1 },
+      });
+      expect(list.year).toBeNull();
+      expect(list.groups[2].label).toBe('');
+    });
   });
 });
 

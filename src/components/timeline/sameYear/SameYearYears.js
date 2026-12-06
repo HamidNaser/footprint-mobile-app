@@ -138,6 +138,8 @@ import YearCard, {
   YEAR_PLACES_PER_ROW,
   YEAR_ROW_GAP,
   YEAR_LIST_SIDE_PADDING,
+  YEAR_CARD_BADGE_STYLE,
+  YEAR_CARD_BADGE_TEXT_STYLE,
 } from '../YearCard';
 import {
   TIMELINE_RETRY_BUTTON_TEXT,
@@ -203,6 +205,7 @@ function personInfo(entry, overviewByColumn) {
 
   return {
     column,
+    person,
     read,
     status: read.status || SameYearStatus.LOADING,
     name: timelineRealName(whose),
@@ -220,8 +223,27 @@ function personInfo(entry, overviewByColumn) {
 /**
  * One card's whole description, from `gapWording` and nothing else. `shown: false` is a column
  * that is not on screen: its slot is kept and left empty (FR-004).
+ *
+ * <p>
+ * <b>041 T004:</b> this file decides nothing extra about *which* year a card's content comes
+ * from -- that is still `info.rowsByYear.get(year)`, exactly as before, because resolving a
+ * shared row key to a person's own year (Same age's "age N" row, one real year per column) is a
+ * question for whatever assembles `overviewByColumn` in the first place (`useSameYearData`/a
+ * future `useSameAgeData`, the same layer T001/T002 already made per-person for the rest of this
+ * feature), never for a presentational card. What this file adds is purely visual, and FR-005's
+ * own half of the requirement: `options.cardYearText`, the caller's own words for the badge every
+ * card wears with its own year on it (or "—" for one, per FR-005, who has not reached it or died
+ * before it -- Acceptance Scenarios 3 and 4 pair that "—" with the gap words on the very same
+ * card, never with a content card alone). So the callback is asked for *every* card, content or
+ * gap, given this card's own person and the row's own `year`; a content-only reading was tried
+ * and dropped in review -- it left no way for a caller to put "—" on a card at all, short of
+ * coming back to change this function. Omitted, or answering nothing, draws no badge at all --
+ * every 036 caller's own case today, where every card on a row already shares the one year the
+ * row's own circle names, so a second copy of it on each card would say nothing new.
+ * </p>
  */
-function cardOf(info, year) {
+function cardOf(info, year, options) {
+  const { cardYearText } = options || {};
   const yearRow = info.rowsByYear.get(year) || null;
   const gap = gapWording({
     status: info.status,
@@ -255,6 +277,11 @@ function cardOf(info, year) {
       if (gap.kind === SameYearGapKind.NOTHING_SAVED) return '';
       return gap.text || '';
     })(),
+    // 041 T004 (FR-005): the caller's own badge for this card's own year -- asked for every card,
+    // content or gap, so a caller can put "—" on a gap card (Acceptance Scenarios 3, 4) without
+    // this file inventing that word itself. Same year's own caller passes nothing, so every card
+    // still draws no badge at all.
+    yearText: cardYearText?.(info.person, year) || '',
   };
 }
 
@@ -268,6 +295,9 @@ function cardLabel(card, year) {
   // 036 T030: whose it is, as the reader is told it everywhere else on this side -- "You, 2019,
   // 7 memories" for their own card, never their own recorded name read back at them.
   const parts = [card.label, String(year)];
+  // 041 T004: this card's own real year, when the row's own key is not that year itself (Same
+  // age's own case) and the caller gave one to say so -- never a second copy of the same number.
+  if (card.yearText && card.yearText !== String(year)) parts.push(card.yearText);
   if (card.words) parts.push(card.words);
   else if (Number.isInteger(card.count) && card.count > 0) {
     parts.push(`${card.count} ${card.count === 1 ? 'memory' : 'memories'}`);
@@ -351,6 +381,20 @@ const SameYearRow = React.memo(function SameYearRow({
                   {drawn}
                 </TouchableOpacity>
               )}
+              {/* 041 T004 (FR-005): this card's own real year, or "—" for one who has not
+                  reached it or died before it (Acceptance Scenarios 3, 4) -- the caller's own
+                  words, asked for on every card, content or gap alike (see `cardOf`).
+                  `pointerEvents="none"` so the badge never steals the tap the card or the row
+                  itself is drawn to receive. */}
+              {!!card.yearText && (
+                <View
+                  style={styles.cardYear}
+                  pointerEvents="none"
+                  testID={`same-year-${year}-year-${card.column}`}
+                >
+                  <Text style={styles.cardYearText}>{card.yearText}</Text>
+                </View>
+              )}
             </View>
           );
         })}
@@ -383,6 +427,35 @@ const SameYearRow = React.memo(function SameYearRow({
  * @param {Function} [props.onScroll] forwarded, with the list's own ref, so the screen can keep
  *   and restore this list's place (FR-029) exactly as `TimelineScreen` does for `YearList`.
  * @param {Function} [props.onContentSizeChange]
+ * @param {(person: object, year: number) => string|null|undefined} [props.cardYearText] 041 T004,
+ *   FR-005's "a card per chosen person carrying ... that person's year" -- the caller's own words
+ *   for the small badge every card wears with its own year on it, content or gap alike, since
+ *   FR-005 also asks for "—" on a card for a person who has not reached it or died before it
+ *   (Acceptance Scenarios 3, 4 pair that "—" with the gap words on the same card). Given this
+ *   card's own person and the row's own `year`; which real year that is for each column is still
+ *   this file's own `info.rowsByYear.get(year)`, unchanged -- a shared row key resolving to
+ *   different people's different real years is a question for whoever assembles
+ *   `overviewByColumn`, never for this presentational badge. Omitted, or answering nothing, draws
+ *   no badge at all, which is every 036 caller's own case today: there, every card on a row
+ *   already shares the one year the row's own circle names, so a second copy of it would say
+ *   nothing new.
+ *
+ *   <b>041 T007 fix round 1 (code review): Same age's own list (`sameAge/SameAgeAges.js`)
+ *   deliberately does not become a caller of this prop, on purpose, not by oversight.</b> This
+ *   component's own `cardOf` (above) feeds `sameYearModel.gapWording` the row's <i>shared</i>
+ *   `year` directly -- right for Same year, where every column shares one year, but wrong for Same
+ *   age, where each column's own real year for a row (an age) differs (`birthYear + N`): asking
+ *   this file to read an age as if it were a calendar year would run `gapWording`'s own birth-year
+ *   comparison against the wrong kind of number and misread every row as "Not born yet", which
+ *   FR-015 forbids Same age from ever showing. So Same age has its own `sameAge/sameAgeRows.js`,
+ *   built on `sameAgeModel.ageGapWording` instead, and its own presentational list rather than a
+ *   `cardYearText` caller of this one -- only the two badges' <i>look</i> is shared, moved into
+ *   `YearCard.js`'s own `YEAR_CARD_BADGE_STYLE`/`YEAR_CARD_BADGE_TEXT_STYLE` so the two cannot
+ *   silently drift apart. See `sameAge/sameAgeRows.js`'s own header for the fuller account, and
+ *   `SameAgeAges.js`'s for why the row-tap routing below is a second, independent copy too (a
+ *   `SameAgeGapKind`/`SameYearGapKind` pair are different enums from different models, so there is
+ *   no third shared thing to factor the routing's `if` out to without merging the two models
+ *   themselves, which this task deliberately does not do).
  */
 const SameYearYears = forwardRef(function SameYearYears({
   columns,
@@ -396,6 +469,7 @@ const SameYearYears = forwardRef(function SameYearYears({
   onOpenCard,
   onScroll,
   onContentSizeChange,
+  cardYearText,
 }, ref) {
   const width = Math.min(
     Array.isArray(columns) ? columns.length : 0,
@@ -422,9 +496,9 @@ const SameYearYears = forwardRef(function SameYearYears({
     year,
     cards: Array.from({ length: width }, (_, column) => {
       const info = infos.find((candidate) => candidate.column === column);
-      return info ? cardOf(info, year) : emptyCard(column);
+      return info ? cardOf(info, year, { cardYearText }) : emptyCard(column);
     }),
-  })), [years, infos, width]);
+  })), [years, infos, width, cardYearText]);
 
   const anyFailed = reads.some((read) => read?.status === SameYearStatus.FAILED);
 
@@ -522,6 +596,15 @@ const styles = StyleSheet.create({
     width: YEAR_CARD_WIDTH,
     height: YEAR_CARD_HEIGHT,
   },
+  // 041 T004: a card's own year badge, top-right -- `YearCard.js`'s own face mark sits top-left
+  // and its own count sits bottom-left (content cards only), so this is the one corner free on
+  // every card this file draws, content or gap alike.
+  // 041 T007 fix round 1 (code review): the look itself now lives in `YearCard.js`, shared with
+  // `sameAge/SameAgeAges.js`'s own identical badge, so the two cannot silently drift apart -- see
+  // that constant's own header for why only the *look* is shared, never the two files' different
+  // gapWording logic.
+  cardYear: YEAR_CARD_BADGE_STYLE,
+  cardYearText: YEAR_CARD_BADGE_TEXT_STYLE,
   message: {
     flex: 1,
     alignItems: 'center',

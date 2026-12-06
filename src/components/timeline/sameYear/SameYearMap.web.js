@@ -35,7 +35,10 @@ export const SAME_YEAR_MAP_HEIGHT = 190;
  * Same year's shared map (FR-012), web sibling.
  *
  * @param {object} props every prop the native file takes; see its own JSDoc. `shown` is
- *   `shownColumns`' collapsed answer here too (FR-017).
+ *   `shownColumns`' collapsed answer here too (FR-017). 041 T003: this file draws only the
+ *   <i>shown</i> photo's own place (never every place, which it has no map to put them on), so
+ *   `yearOf` is read for that one place's person only -- the native file's own `yearOf` is read
+ *   for every place it draws.
  */
 export default function SameYearMap({
   shown,
@@ -46,6 +49,7 @@ export default function SameYearMap({
   currentColumn = null,
   currentKey = null,
   height = SAME_YEAR_MAP_HEIGHT,
+  yearOf,
   style,
 }) {
   const places = useMemo(
@@ -73,6 +77,9 @@ export default function SameYearMap({
   const currentArea = current && current.shape === SameYearMapShape.AREA
     ? timelineMapApproximateAreaText(timelineShortName(current.person))
     : '';
+  // 041 T003, FR-005's "each map place": the one place this file names gets a year line too, in
+  // the caller's own words -- omitted (Same year's own case, today) draws nothing extra at all.
+  const currentYear = current && typeof yearOf === 'function' ? (yearOf(current.person) || '') : '';
 
   return (
     <View style={[styles.container, style]} testID="same-year-map">
@@ -89,6 +96,11 @@ export default function SameYearMap({
         {!!currentArea && (
           <Text testID="same-year-map-area-note" style={styles.areaNote} numberOfLines={1}>
             {currentArea}
+          </Text>
+        )}
+        {!!currentYear && (
+          <Text testID="same-year-map-year" style={styles.yearNote} numberOfLines={1}>
+            {currentYear}
           </Text>
         )}
       </View>
@@ -123,6 +135,12 @@ const styles = StyleSheet.create({
   areaNote: {
     fontSize: 11,
     color: '#5b8fd0',
+    paddingHorizontal: 16,
+  },
+  // 041 T003: the caller's own `yearOf` line.
+  yearNote: {
+    fontSize: 11,
+    color: '#E8EEF7',
     paddingHorizontal: 16,
   },
 });

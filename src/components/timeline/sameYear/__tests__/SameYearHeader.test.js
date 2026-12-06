@@ -265,6 +265,54 @@ describe('the year, and the calendar it opens (FR-008, FR-021)', () => {
   });
 });
 
+describe('041 T003: the heading and the line of years come from the caller', () => {
+  it('draws the caller\'s own heading instead of the raw year', () => {
+    const tree = render({ year: 30, years: [30], heading: 'Age 30' });
+
+    expect(textsIn(tree.root)).toContain('Age 30');
+    expect(textsIn(tree.root)).not.toContain('30');
+  });
+
+  it('falls back to the plain year when no heading is given, unchanged from before', () => {
+    const tree = render({ year: 2019, years: YEARS });
+
+    expect(textsIn(tree.root)).toContain('2019');
+  });
+
+  it('still opens the calendar with the numeric year, whatever the heading says', () => {
+    const onOpenCalendar = jest.fn();
+    const tree = render({ year: 2019, years: YEARS, heading: 'Age 30', onOpenCalendar });
+
+    act(() => {
+      byTestID(tree, 'same-year-header-year').props.onPress();
+    });
+
+    expect(onOpenCalendar).toHaveBeenCalledWith(2019);
+  });
+
+  it('draws no line of years when none is given -- Same year\'s own case', () => {
+    const tree = render({ year: 2019, years: YEARS });
+
+    expect(() => byTestID(tree, 'same-year-header-years-line')).not.toThrow();
+    expect(byTestID(tree, 'same-year-header-years-line')).toBeUndefined();
+  });
+
+  it('draws the caller\'s own line of years when given, per person, under the heading', () => {
+    // The capability this task adds: each shown person's own year, not one shared one -- Same
+    // age's own caller, next, hands this three different years for three different people.
+    const tree = render({
+      year: 30,
+      years: [30],
+      heading: 'Age 30',
+      yearsLine: 'You · 2022  Sami · 1993  Yusuf · 1966',
+    });
+
+    const line = byTestID(tree, 'same-year-header-years-line');
+    expect(line).toBeDefined();
+    expect(textsIn(tree.root)).toContain('You · 2022  Sami · 1993  Yusuf · 1966');
+  });
+});
+
 describe('a header with no year to head', () => {
   it('names no year, keeps the way back, and offers no step', () => {
     const onBackToYears = jest.fn();

@@ -413,6 +413,60 @@ describe('calendarPeriodOpen -- pickable without a count (FR-021)', () => {
     });
   });
 
+  // 041 T001: `input.year` ("the open year") now reads through `yearFor(person)` -- Same year
+  // gives everybody the same year, which is every case above and is untouched by this; these
+  // three prove each shown person's *own* year is asked for, not one year assumed for everybody.
+  describe('yearFor: each shown person\'s own open year, not one shared by all (041 T001)', () => {
+    // Nadia's own open year is 2019, Sami's 2005, Yusuf's 1960 -- three different years, each
+    // read from their own byColumn entry only when the period being asked about is *their* own.
+    const yearFor = (person) => ({
+      [NADIA.personId]: 2019, [SAMI.personId]: 2005, [YUSUF.personId]: 1960,
+    }[person?.personId] ?? null);
+
+    const input = {
+      shown: SHOWN_THREE,
+      overviewByColumn: {
+        0: ready([{ year: 2019, momentCount: 3 }]),
+        1: ready([{ year: 2005, momentCount: 2 }]),
+        2: ready([{ year: 1960, momentCount: 1 }]),
+      },
+      byColumn: {
+        0: { moments: [{ entryId: 'n', date: '2019-06-02', datePrecision: 'day' }] },
+        1: { moments: [{ entryId: 's', date: '2005-08-02', datePrecision: 'day' }] },
+        2: { moments: [{ entryId: 'y', date: '1960-12-02', datePrecision: 'day' }] },
+      },
+      year: yearFor,
+    };
+
+    it('reads each person\'s own month from their own byColumn entry, at their own year', () => {
+      expect(openMonth(input, 2019, 6)).toBe(true); // Nadia's own memory, at her own year
+      expect(openMonth(input, 2005, 8)).toBe(true); // Sami's, at his
+      expect(openMonth(input, 1960, 12)).toBe(true); // Yusuf's, at his
+    });
+
+    // The discriminating case: each person's own year holds a real, read memory in one month and
+    // genuinely nothing in another. A rule that could not tell one person's open year from
+    // another's would never reach `byColumn` for that other month (`isOpenYear` would be false
+    // for everybody, always) and would fall back to "not known" -- which this permissive
+    // function reads as open -- so it would wrongly say `true` here instead of the `false` a
+    // real, already-read "nothing this month" answers with.
+    it('knows a month of a person\'s own year is genuinely empty, rather than falling back to "unknown"', () => {
+      expect(openMonth(input, 2019, 8)).toBe(false); // Nadia's own year, a month she has nothing in
+      expect(openMonth(input, 2005, 3)).toBe(false); // Sami's own year, likewise
+      expect(openMonth(input, 1960, 6)).toBe(false); // Yusuf's own year, likewise
+    });
+
+    it('treats a person yearFor says is not known yet exactly as a year never read', () => {
+      const notYetAge = {
+        ...input,
+        year: () => null,
+      };
+      // Nobody's own year is ever this period's year, so nobody's byColumn is read for it --
+      // the same "not known" answer as 036's own absent-open-year case.
+      expect(openMonth(notYetAge, 2019, 6)).toBe(true); // unknown, so still pickable (FR-021)
+    });
+  });
+
   describe('a period with a count is pickable whatever else is true', () => {
     const input = {
       shown: [{ column: 0, person: NADIA }],

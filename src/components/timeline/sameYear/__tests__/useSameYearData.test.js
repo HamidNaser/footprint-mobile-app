@@ -418,6 +418,87 @@ describe('the open year: two reads per person', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// 041 T002: `openYear` may be `yearFor(person)` -- each shown person read at their own year,
+// nobody read at all while their resolved year is `null` (research R4/R5).
+// ---------------------------------------------------------------------------------------------
+
+describe('openYear as a function: each person at their own year (041 T002)', () => {
+  /** Routes a person to their own year by personId -- `null` means "not read". */
+  function yearsForPeople(byPersonId) {
+    return (person) => {
+      const id = person?.personId;
+      return id && Object.prototype.hasOwnProperty.call(byPersonId, id) ? byPersonId[id] : null;
+    };
+  }
+
+  it('reads three people at three different years, and a null read fails only that one', async () => {
+    overviewsBy(THREE_PEOPLE);
+    yearsBy({
+      'me::2019::highlights': { highlights: [], moreCount: 0 },
+      'me::2019::all': { moments: [] },
+      'p2::2010::highlights': { highlights: [], moreCount: 0 },
+      'p2::2010::all': null, // 404 -> fails Mum, and only Mum
+      'p3::1990::highlights': { highlights: [], moreCount: 0 },
+      'p3::1990::all': { moments: [] },
+    });
+    const yearFor = yearsForPeople({ p1: 2019, p2: 2010, p3: 1990 });
+    const { ref } = mount(useSameYearData, { openYear: yearFor });
+    await flush();
+
+    expect(yearCalls('me', 2019, 'highlights')).toBe(1);
+    expect(yearCalls('p2', 2010, 'highlights')).toBe(1);
+    expect(yearCalls('p3', 1990, 'all')).toBe(1);
+    // Nobody is asked for anybody else's year.
+    expect(yearCalls('me', 2010, 'highlights')).toBe(0);
+    expect(yearCalls('p3', 2019, 'all')).toBe(0);
+
+    // The null read fails Mum's whole person (R2/R5)...
+    expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.FAILED);
+    expect(ref.current.overviewByColumn[1].notFound).toBe(false); // the overview itself is fine
+    expect(ref.current.yearStatus(1, 2010, 'all')).toBe(SameYearStatus.FAILED);
+    // ...and leaves the other two ready, each with their own year's content.
+    expect(ref.current.statusByColumn[0]).toBe(SameYearStatus.READY);
+    expect(ref.current.statusByColumn[2]).toBe(SameYearStatus.READY);
+    expect(ref.current.byColumn[0].moments).toEqual([]);
+    expect(ref.current.byColumn[2].moments).toEqual([]);
+  });
+
+  it('never reads a person whose resolved year is null, and keeps them ready on their overview alone', async () => {
+    overviewsBy(THREE_PEOPLE);
+    yearsBy({
+      'me::2019::highlights': { highlights: [], moreCount: 0 },
+      'me::2019::all': { moments: [] },
+      'p3::1990::highlights': { highlights: [], moreCount: 0 },
+      'p3::1990::all': { moments: [] },
+    });
+    // Mum (p2) is not yet that age: her year resolves to null.
+    const yearFor = yearsForPeople({ p1: 2019, p3: 1990 });
+    const { ref } = mount(useSameYearData, { openYear: yearFor });
+    await flush();
+
+    expect(getLifelineYear).not.toHaveBeenCalledWith('p2', expect.anything(), expect.anything());
+    expect(yearCalls('me', 2019, 'highlights')).toBe(1);
+    expect(yearCalls('p3', 1990, 'highlights')).toBe(1);
+    // Her overview is ready, and with no year to read she is ready too, not stuck loading.
+    expect(ref.current.overviewStatus(1)).toBe(SameYearStatus.READY);
+    expect(ref.current.statusByColumn[1]).toBe(SameYearStatus.READY);
+    // But nothing of hers is offered as this year's content -- there is none to offer.
+    expect(ref.current.byColumn[1]).toEqual({});
+  });
+
+  it('still passes a plain shared number through unchanged (Same year s own case)', async () => {
+    overviewsBy(THREE_PEOPLE);
+    yearsBy(ALL_SIX_YEARS);
+    const { ref } = mount(useSameYearData, { openYear: 2019 });
+    await flush();
+
+    expect(getLifelineYear).toHaveBeenCalledTimes(6);
+    expect(ref.current.statusByColumn[0]).toBe(SameYearStatus.READY);
+    expect(ref.current.byColumn[0].moments).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // R2: a null answer (404) is failed, and drops anything cached for that person.
 // ---------------------------------------------------------------------------------------------
 
