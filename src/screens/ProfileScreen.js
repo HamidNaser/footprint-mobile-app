@@ -719,7 +719,13 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
   const [formData, setFormData] = useState({});
 
   useEffect(() => {
-    setFormData(data || {});
+    const d = data || {};
+    // An old job has a free-text location and no place: show it in the place field so it can be seen and removed.
+    if (type === 'employment' && d.location && !d.place) {
+      setFormData({ ...d, place: { placeKey: null, text: d.location } });
+    } else {
+      setFormData(d);
+    }
   }, [data, type]);
 
   const updateField = (field, value) => {
@@ -727,7 +733,12 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
   };
 
   const handleSave = () => {
-    onSave(formData);
+    // The place replaces the old free-text location: clearing it clears the location too.
+    if (type === 'employment') {
+      onSave({ ...formData, location: formData.place?.text ?? null });
+    } else {
+      onSave(formData);
+    }
   };
 
   const getTitle = () => {
@@ -813,7 +824,7 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
             <ModalInput label="Title" value={formData.title} onChange={(v) => updateField('title', v)} />
             <View style={styles.modalInputContainer}>
               <Text style={styles.modalInputLabel}>How do you work</Text>
-              <View style={styles.modalRow}>
+              <View style={styles.modalRow} accessibilityLabel="How do you work">
                 {ARRANGEMENTS.map((a) => {
                   const selected = formData.arrangement === a.value;
                   return (

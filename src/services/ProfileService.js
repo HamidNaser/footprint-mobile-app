@@ -47,7 +47,7 @@ const withPlaceAndArrangement = (entry) => ({ ...withPlace(entry), arrangement: 
 /**
  * Add education entry
  * @param {string} accessToken 
- * @param {Object} education - { institution, degree, field, startYear, endYear, gpa, description }
+ * @param {Object} education - { institution, degree, field, startYear, endYear, gpa, place, description }
  */
 export const addEducation = async (accessToken, education) => {
   return authFetch('/users/me/education', accessToken, {
@@ -85,7 +85,7 @@ export const deleteEducation = async (accessToken, educationId) => {
 /**
  * Add employment entry
  * @param {string} accessToken 
- * @param {Object} employment - { company, title, startDate, endDate, isCurrent, location, description }
+ * @param {Object} employment - { company, title, startDate, endDate, isCurrent, location, place, arrangement, description }
  */
 export const addEmployment = async (accessToken, employment) => {
   return authFetch('/users/me/employment', accessToken, {

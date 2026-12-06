@@ -28,6 +28,7 @@ const mockUser = {
   employment: [
     { id: 'em1', company: 'Acme', title: 'Engineer', arrangement: 'remote', place: { placeKey: null, text: 'Irbid, Jordan' } },
     { id: 'em2', company: 'Plain Co', title: 'Clerk' },
+    { id: 'em3', company: 'Old Shop', title: 'Baker', location: 'Zahle' },
   ],
 };
 jest.mock('../../context/AuthContext', () => ({
@@ -44,6 +45,7 @@ jest.mock('../../components/profile/PlaceSearchField', () => {
     default: ({ label, value, onChange, testID }) => ReactLib.createElement(
       View, { testID },
       ReactLib.createElement(Text, null, label),
+      ReactLib.createElement(Text, { testID: `${testID}-value` }, value?.text ?? ''),
       ReactLib.createElement(TouchableOpacity, { testID: `${testID}-pick`, onPress: () => onChange({ placeKey: 'geo:LB.04.bishmizzine', text: 'Bishmizzine, Koura, Lebanon' }) }),
       ReactLib.createElement(TouchableOpacity, { testID: `${testID}-clear`, onPress: () => onChange(null) }),
     ),
@@ -149,5 +151,32 @@ describe('ProfileScreen: school and job places (FR-034, FR-035)', () => {
     await editCard(tree, 'Plain Co');
     expect(texts(tree)).not.toContain('Where you work from (your own city, not the company\'s headquarters)');
     expect(texts(tree)).toContain('City and state');
+  });
+
+  it('an old job with only a location opens with that town in the place field', async () => {
+    const tree = await mount();
+    await editCard(tree, 'Old Shop');
+    const v = tree.root.findAll((n) => n.props.testID === 'profile-employment-place-value')[0];
+    expect(textOf(v)).toBe('Zahle');
+  });
+
+  it('clearing the place of an old job also clears its location', async () => {
+    const tree = await mount();
+    await editCard(tree, 'Old Shop');
+    await pressId(tree, 'profile-employment-place-clear');
+    await pressId(tree, 'profile-edit-save');
+    const sent = mockUpdateEmployment.mock.calls[0][2];
+    expect(sent.place).toBeNull();
+    expect(sent.location).toBeNull();
+  });
+
+  it('picking a place saves location equal to the place text', async () => {
+    const tree = await mount();
+    await editCard(tree, 'Old Shop');
+    await pressId(tree, 'profile-employment-place-pick');
+    await pressId(tree, 'profile-edit-save');
+    const sent = mockUpdateEmployment.mock.calls[0][2];
+    expect(sent.place.text).toBe('Bishmizzine, Koura, Lebanon');
+    expect(sent.location).toBe('Bishmizzine, Koura, Lebanon');
   });
 });
