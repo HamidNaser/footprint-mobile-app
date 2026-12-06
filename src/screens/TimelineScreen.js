@@ -798,14 +798,27 @@ export default function TimelineScreen({ navigation } = {}) {
   // (`AuthContext.js`'s own `fetchProfile`: "Capture the ETag for optimistic concurrency"), so its
   // presence is an honest "this object came from a real profile read", never the sparse login one.
   // Its absence reads as `LOADING` (not yet known) rather than guessing `READY`, the same fail-safe
-  // direction `combineStatus` already takes everywhere else in this feature. There is deliberately
-  // no `FAILED` branch here any more: `authUser` cannot be `null` while this screen is mounted at
-  // all (the tabs mount only once signed in, and logout nulls it and navigates away before this
-  // could be read again), so a `: FAILED` fallback was already dead code, never reachable in a real
-  // session -- `LOADING` is the honest default for "not known to have failed", not a regression.
+  // direction `combineStatus` already takes everywhere else in this feature.
+  //
+  // Final review fix (Important): a prior version of this comment argued `FAILED` was
+  // unreachable dead code, because `authUser` cannot be `null` while this screen is mounted.
+  // That reasoning answered the wrong question -- `readerState`'s `FAILED` branch (FR-014,
+  // "profile not readable and no node year -> Couldn't load · Try again") is about the *fetch*
+  // failing, not about `authUser` being absent, and the fetch effect just below was swallowing
+  // that failure (`.catch(() => {})`) without recording it anywhere. `readerProfileFailed`,
+  // set there, is what makes this branch real: a reader with no birth year saved anywhere and a
+  // profile read that fails now gets the honest "Couldn't load · Try again" `readerState` was
+  // already built to say, instead of silence. Deliberately no retry button here either (the
+  // fetch effect's own doc says why) -- "never the ask" already applies once `readerState` says
+  // `FAILED` at all. Declared here, above `readerProfileStatus`, which reads it -- not beside
+  // the fetch effect below that sets it, where this file's own fix once left it, reading it
+  // before its own declaration ever ran.
+  const [readerProfileFailed, setReaderProfileFailed] = useState(false);
   const readerProfileStatus = authUserLoading
     ? SameAgeStatus.LOADING
-    : (authUser?._etag ? SameAgeStatus.READY : SameAgeStatus.LOADING);
+    : (authUser?._etag
+      ? SameAgeStatus.READY
+      : (readerProfileFailed ? SameAgeStatus.FAILED : SameAgeStatus.LOADING));
 
   // Fix round 2 (review, Important): round 1 made `readerProfileStatus` honest, but left it stuck
   // at `LOADING` forever for a reader who goes straight to Same age without ever opening Profile
@@ -827,13 +840,18 @@ export default function TimelineScreen({ navigation } = {}) {
   // show a one-off fetch error, and a silent retry loop is not worth adding for it (opening
   // Profile, or a fresh mount of this screen, is what tries again).
   const fetchedReaderProfileRef = useRef(false);
+  // Final review fix (Important): the rejection used to be swallowed with nothing recorded,
+  // which is what left `readerProfileStatus` (above) stuck at `LOADING` forever on a failure
+  // instead of ever reaching `FAILED`. `readerProfileFailed` itself is declared above, beside
+  // `readerProfileStatus` -- set here, not re-thrown or retried -- this effect's own
+  // one-attempt-per-mount rule (see its doc above) is otherwise unchanged.
   useEffect(() => {
     if (!sameAgeUsed) return;
     if (authUser?._etag) return;
     if (fetchedReaderProfileRef.current) return;
     fetchedReaderProfileRef.current = true;
     fetchProfile().catch(() => {
-      // Swallowed deliberately -- see this effect's own doc, above.
+      setReaderProfileFailed(true);
     });
   }, [sameAgeUsed, authUser?._etag, fetchProfile]);
 

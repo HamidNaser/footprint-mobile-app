@@ -134,6 +134,9 @@ import {
   timelineShowAllChosenText,
   // 041 T014 (FR-013): the dropped-person notice.
   timelineSameAgeDroppedText,
+  // Final review fix (Important, FR-007): a content row with no photos must still say so,
+  // Same year's own note -- see the describe block that pins it, below.
+  TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
 } from '../../components/timeline/timelineWording';
 
 // 041 T012 (FR-009): the sideways swipe's own `PanResponder.create` is mocked to hand its
@@ -1823,6 +1826,91 @@ describe('041 T012 (FR-011, known gap 1 fix): a month-filtered row explains an e
   });
 });
 
+describe('041 final review fix (Important, FR-007): a column with content but no photos still says so', () => {
+  it('says "No photos or videos for this period." on the row, and the other two columns are unaffected', async () => {
+    // Yusuf's own age-30 memory, same date as `withAge30Memories`, but with no media at all --
+    // SameYearPhotos.js's own case, FR-007's "the age page MUST present Same year's phone page",
+    // which Nadia's and Sami's own rows below (both still media-bearing) must keep drawing exactly
+    // as `withAge30Memories` already covers.
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      const used = key === 'p4' ? { ...memory, media: [] } : memory;
+      if (options.view === 'all') return Promise.resolve({ moments: [used], hiddenTrips: [] });
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: used, reason: null }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    // Yusuf's row (column 2): no strip, and the note this fix restores -- before it, the key was
+    // always present (set to `''` by `wordsByColumn`), which silenced `SameYearPhotos.js`'s own
+    // fallback and left this row with no words at all.
+    expect(has(pane, 'same-year-photos-strip-2')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-2' })))
+      .toEqual([TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT]);
+
+    // Nadia's and Sami's own rows, both still media-bearing, are untouched by the fix: it only
+    // ever omits a key, never changes what a key present for another reason already says.
+    expect(has(pane, 'same-year-photos-strip-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-words-0')).toBe(false);
+    expect(has(pane, 'same-year-photos-strip-1')).toBe(true);
+    expect(has(pane, 'same-year-photos-words-1')).toBe(false);
+  });
+
+  it('says the same note in the large area when that column is the one shown alone', async () => {
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      const used = key === 'p4' ? { ...memory, media: [] } : memory;
+      if (options.view === 'all') return Promise.resolve({ moments: [used], hiddenTrips: [] });
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: used, reason: null }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // Straight to Yusuf alone, the large column, as the T007/T008 test above this one already
+    // does for the media-bearing case.
+    await press(pane, 'same-age-30-tap-2');
+    await flush();
+
+    expect(has(pane, 'same-year-photos-current')).toBe(false); // no photo tile -- nothing to open
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-caption' })))
+      .toEqual([TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT]);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------
 // T013 (FR-012, FR-015, SC-003): the rest of the honest-states wording, and the known gap
 // (carried forward from Task 8's review, ruled to be this task's) finally enforced -- a person
@@ -2332,13 +2420,16 @@ describe('041 T014 (FR-013): the dropped person -- the notice, the faded/unchoos
 // user, never a real profile read (`AuthContext.js`'s own `fetchProfile` is the only thing that
 // ever sets `_etag`) -- so every test below that wants `readerState` to answer
 // `NEEDS_BIRTH_YEAR` now carries one, the same way a reader who actually opened Profile once
-// would. The one test that used to simulate "the profile cannot be read" by handing back no
-// `user` at all is replaced: `TimelineScreen.js`'s own fix round 1 reads that same shape (no
-// `_etag`) as `LOADING`, not `FAILED` (see that file's own comment for why a `FAILED` branch
-// there was already dead code, and why `LOADING` is the honest, fail-safe answer instead) -- so
-// the real-session case this suite can exercise is "never wrongly asks while uncertain", and
-// `ReaderNotice`'s own `FAILED` wording is instead confirmed directly, below, independent of
-// whether anything in this app can produce that status today.
+// would.
+//
+// Final review fix (Important): the paragraph that used to be here argued the real-session case
+// this suite could exercise was only "never wrongly asks while uncertain", because
+// `TimelineScreen.js` had no way left to produce `FAILED` from `useAuth()` -- the proactive
+// `fetchProfile()` call's own rejection was swallowed with nothing recorded. That was the defect:
+// `readerProfileFailed` (set in that same `.catch`) is what makes `FAILED` reachable through the
+// real wiring now, not only directly against `ReaderNotice` (still confirmed below, since that
+// is the one piece this task owns). The describe block right after this one exercises the real
+// wiring end to end.
 // ---------------------------------------------------------------------------------------------
 
 describe('041 T015 (FR-014): the reader with no birth year', () => {
@@ -2419,6 +2510,32 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
     // Nobody is dropped in this fixture (Sami and Yusuf both carry a real birth year), so there is
     // only the one notice -- never a second, dropped-person-shaped one drawn alongside it.
     expect(pane.findAll((n) => n.props?.testID?.startsWith?.('same-age-notice-'))).toHaveLength(0);
+  });
+
+  // Final review fix (Important): drives `FAILED` through the real wiring -- the sparse login
+  // user (no `_etag`, never read), a node birth year that is also unknown, and a `fetchProfile`
+  // that rejects, the one path `TimelineScreen.js`'s own proactive-read effect used to swallow
+  // silently. `readerState` already knew what to say for this combination (Task 5's own
+  // `sameAgeModel.test.js`); this is the wiring that used to never tell it.
+  it('says "Couldn\'t load · Try again" -- never the ask -- when the proactive profile read fails', async () => {
+    useAuth.mockReturnValue({
+      user: { id: 'viewer-1', name: 'Nadia' }, // sparse login user: no `_etag` at all
+      isAuthenticated: true,
+      isLoading: false,
+      fetchProfile: jest.fn(() => Promise.reject(new Error('network'))),
+    });
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    await flush(); // the rejection's own `.catch` lands a tick after `goToSameAge`'s own flush
+    const pane = sameAge(tree);
+
+    expect(has(pane, 'same-age-reader-notice')).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'same-age-reader-notice-text' })))
+      .toEqual([TIMELINE_SAME_AGE_LOAD_ERROR_TEXT]);
+    // R1's own rule: a failed read is never offered "Add your birth year" -- there may already be
+    // a birth year saved that simply could not be read just now.
+    expect(has(pane, 'same-age-add-birth-year')).toBe(false);
   });
 
   // Fix round 1 (review, Important, required test (a)): `authUser` present but `_etag` absent --

@@ -689,12 +689,34 @@ export default function SameAge({
    * only answer the day a dropped row is drawn again for some other reason -- which is the exact
    * garbled message T012 was written to close. `gapByColumn`'s own copy of the same fallback is
    * still live, and still the one place FR-013's line is said on this page.
+   *
+   * <h3>Final review fix (Important): a CONTENT column is left out, not set to `''`</h3>
+   * <p>
+   * `sameAgeRows.pageColumnOf`'s own `words` is `gap.text || ''` -- `''` for
+   * {@link SameAgeGapKind.CONTENT}, since that case has nothing to say about the row as a whole
+   * (its own `diedNote` is the separate, narrower thing it can say). Setting the key to that `''`
+   * unconditionally meant it won outright over `SameYearPhotos.js`'s own key-presence rule, so a
+   * person with something in the period but no photo in it never got that file's own
+   * `noPhotosNote` ("No photos or videos for this period.") -- Same year's approved `no-photos`
+   * state (FR-007), silently blank on Same age. Leaving the key out for CONTENT columns lets that
+   * file's own cascade answer instead; its `hasPhotos`/`hasSomething` are read straight from this
+   * column's own per-person data (`byColumn`), never from the shared `year` prop Same age leaves
+   * undefined, so the fallback is correct here exactly as T008's own doc above explains.
    * </p> */
   const wordsByColumn = useMemo(() => {
     const out = {};
-    Object.values(pageColumns).forEach((col) => { out[col.column] = col.words; });
+    const coveredColumns = new Set();
+    Object.values(pageColumns).forEach((col) => {
+      coveredColumns.add(col.column);
+      if (col.kind === SameAgeGapKind.CONTENT) return;
+      out[col.column] = col.words;
+    });
+    // A column `pageColumns` has no entry for at all (a dropped person) is the one case this
+    // backfill is for -- never a CONTENT column deliberately left out just above, which
+    // `coveredColumns` (every column `pageColumns` names, CONTENT or not) is what tells apart
+    // from a column genuinely missing from it.
     data.columns.forEach((person, column) => {
-      if (!person || Object.prototype.hasOwnProperty.call(out, column)) return;
+      if (!person || coveredColumns.has(column)) return;
       out[column] = droppedTextByColumn[column] || '';
     });
     return out;
