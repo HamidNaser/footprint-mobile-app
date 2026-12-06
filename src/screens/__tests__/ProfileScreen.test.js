@@ -141,3 +141,76 @@ describe('ProfileScreen: where born and where family comes from (037 T041, FR-03
     expect(mockUpdateProfile.mock.calls[0][0]).toHaveProperty('birthPlace', null);
   });
 });
+
+/**
+ * 041 T015 (FR-014): Same age's own "Add your birth year" offer calls
+ * `navigation.navigate('Profile', { edit: 'birthDate' })`. This screen must read that parameter,
+ * open its existing general edit form with the birth date field focused, then clear the
+ * parameter -- the same shape `JournalScreen.js`'s own `route.params.openMemory` handling already
+ * uses, so navigating back to Profile normally does not reopen the form.
+ */
+describe('ProfileScreen: route.params.edit === "birthDate" (041 T015, FR-014)', () => {
+  beforeEach(() => mockUpdateProfile.mockClear());
+
+  const mountWithEditParam = async () => {
+    let tree;
+    const navigation = { goBack: jest.fn(), navigate: jest.fn(), setParams: jest.fn() };
+    await act(async () => {
+      tree = renderer.create(
+        <ProfileScreen navigation={navigation} route={{ params: { edit: 'birthDate' } }} />,
+      );
+    });
+    return { tree, navigation };
+  };
+
+  // The real `TextInput` host node, never the `ModalInput` wrapper around it -- the wrapper's own
+  // composite props carry `autoFocus`/`testID` too (whatever was passed to it as JSX), which is
+  // what this test is checking, but only the host node actually carries `onChangeText`.
+  const textInputFor = (tree, testID) => tree.root
+    .findAllByProps({ testID })
+    .find((n) => typeof n.props.onChangeText === 'function');
+
+  it('opens the general edit form, with the birth date field alone carrying autoFocus', async () => {
+    const { tree } = await mountWithEditParam();
+
+    // The general form is open: its own Save control is on screen.
+    expect(tree.root.findAllByProps({ testID: 'profile-edit-save' }).length).toBeGreaterThan(0);
+
+    const birthDateInput = textInputFor(tree, 'profile-birth-date');
+    expect(birthDateInput.props.autoFocus).toBe(true);
+
+    // Nothing else in the same form asks for focus -- this is the one field the offer names.
+    // (`TextInput` itself is a composite wrapping a native host node, both forwarding the very
+    // same props -- so this set is deduplicated by `testID` rather than counting raw matches.)
+    const autoFocusedTestIDs = new Set(
+      tree.root
+        .findAll((n) => n.props && typeof n.props.onChangeText === 'function' && n.props.autoFocus === true)
+        .map((n) => n.props.testID),
+    );
+    expect([...autoFocusedTestIDs]).toEqual(['profile-birth-date']);
+  });
+
+  it('clears the parameter, so navigating back to Profile normally does not reopen the form', async () => {
+    const { navigation } = await mountWithEditParam();
+    expect(navigation.setParams).toHaveBeenCalledWith({ edit: undefined });
+  });
+
+  it('saves a typed birth date through the very same editor the other general fields use', async () => {
+    const { tree } = await mountWithEditParam();
+
+    await act(async () => {
+      textInputFor(tree, 'profile-birth-date').props.onChangeText('1990-05-14');
+    });
+    await act(async () => {
+      tree.root.findByProps({ testID: 'profile-edit-save' }).props.onPress();
+    });
+
+    expect(mockUpdateProfile).toHaveBeenCalledTimes(1);
+    expect(mockUpdateProfile.mock.calls[0][0]).toHaveProperty('birthDate', '1990-05-14');
+  });
+
+  it('does not reopen the form on an ordinary mount with no such parameter', async () => {
+    const tree = await mount();
+    expect(tree.root.findAllByProps({ testID: 'profile-edit-save' })).toHaveLength(0);
+  });
+});

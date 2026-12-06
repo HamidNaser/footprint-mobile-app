@@ -53,13 +53,56 @@
  * should be able to find "everything Same age does differently for a dropped person" in a single
  * import, the same reason `sameAgeRows.js` is one file rather than a card half and a page half.
  * </p>
+ *
+ * <h3>T015 (FR-014): {@link ReaderNotice} -- the reader's own "no birth year" message</h3>
+ * <p>
+ * A relative with no birth year is <i>dropped</i> ({@link isDropped} excludes the reader by
+ * construction, and `sameAgeModel.js`'s own header says so in as many words: "a reader with no
+ * birth year gets {@link readerState}'s own message instead, never the 'isn't shown' line"). Until
+ * this task that left the reader's own case with no notice at all -- `sameAgeModel.agePeople`/
+ * `sameAgeRows.agePeople` both quietly drop a column whose birth year cannot be resolved, reader
+ * included, so a reader with none simply saw their own column vanish from every age and count with
+ * nothing said about why. {@link ReaderNotice} is the fix: one small component, reading
+ * `sameAgeModel.readerState`'s own three-way answer (Task 5, already correct and tested; nothing
+ * about that function changes here), and saying the right thing for each:
+ * </p>
+ * <ul>
+ *   <li>{@link SameAgeReaderState.NEEDS_BIRTH_YEAR} -- "Same age needs your birth year", with the
+ *   "Add your birth year" offer, which calls the caller's own `onAddBirthYear`
+ *   (`SameAge.js`/`TimelineScreen.js` wire that to
+ *   `navigation.navigate('Profile', { edit: 'birthDate' })`, research R8).</li>
+ *   <li>{@link SameAgeReaderState.FAILED} -- "Couldn't load · Try again", <i>never</i> the ask
+ *   (R1: the two are not interchangeable -- a reader whose profile cannot be read, with no node
+ *   year either, is told the read failed, not invited to add something that may already be
+ *   there).</li>
+ *   <li>{@link SameAgeReaderState.OK}/{@link SameAgeReaderState.LOADING} -- nothing: either Same
+ *   age already works for the reader, or it is not yet known whether it does, and the fail-safe
+ *   default for "not sure yet" is to say nothing rather than guess (the same direction
+ *   `combineStatus` always takes).</li>
+ * </ul>
+ * <p>
+ * Exported separately from the default {@link SameAgeNotices}, rather than folded into its own
+ * `columns` handling, because `SameAge.js` mounts it in two different places with two different
+ * neighbours: on the list of ages, beside the dropped-relative notice (so both render under the one
+ * `same-age-notices` container the default export already draws); on the age page, <i>alone</i> --
+ * that page already says a dropped relative's own words a different way (`wordsByColumn`/
+ * `gapByColumn`, T012/T014's own fix), so mounting the default export there too would draw the very
+ * same dropped-person line a second time, right beside the first. Giving the age page the bare
+ * {@link ReaderNotice} instead says the reader's own thing once, and says nothing a second time
+ * about anybody else's.
+ * </p>
  */
 
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import Avatar from '../../Avatar';
-import { droppedNotices, isDropped } from './sameAgeModel';
+import {
+  TIMELINE_ADD_BIRTH_YEAR_TEXT,
+  TIMELINE_SAME_AGE_LOAD_ERROR_TEXT,
+  TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT,
+} from '../timelineWording';
+import { SameAgeReaderState, droppedNotices, isDropped } from './sameAgeModel';
 
 const MUTED = '#8AA0BC';
 const FACE_SIZE = 24;
@@ -128,6 +171,56 @@ function NoticeRow({ notice }) {
   );
 }
 
+/** T015 (FR-014, R1): the reader's own state -> {text, offer}, or `null` for the two states that
+ * say nothing ({@link SameAgeReaderState.OK} -- Same age already works -- and
+ * {@link SameAgeReaderState.LOADING}, the fail-safe "not sure yet" default). `offer` is the "Add
+ * your birth year" text, present only for {@link SameAgeReaderState.NEEDS_BIRTH_YEAR}: the failed
+ * read is never offered that button (R1's own "never the ask"), because there may already be a
+ * birth year saved that simply could not be read just now. */
+function readerNoticeWording(state) {
+  if (state === SameAgeReaderState.NEEDS_BIRTH_YEAR) {
+    return { text: TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT, offer: TIMELINE_ADD_BIRTH_YEAR_TEXT };
+  }
+  if (state === SameAgeReaderState.FAILED) {
+    return { text: TIMELINE_SAME_AGE_LOAD_ERROR_TEXT, offer: null };
+  }
+  return null;
+}
+
+/**
+ * T015 (FR-014): the reader's own "no birth year" message -- see this file's own header for why
+ * this is its own export rather than folded into {@link SameAgeNotices}'s `columns` handling.
+ * Draws nothing at all for {@link SameAgeReaderState.OK}/{@link SameAgeReaderState.LOADING} (the
+ * common case, and the "not sure yet" default).
+ *
+ * @param {object} props
+ * @param {string} [props.state] `sameAgeModel.readerState`'s own answer
+ *   ({@link SameAgeReaderState}).
+ * @param {() => void} [props.onAddBirthYear] R8: opens the reader's own Profile edit form at the
+ *   birth date (`navigation.navigate('Profile', { edit: 'birthDate' })`) -- never called for
+ *   {@link SameAgeReaderState.FAILED}, which offers no button at all.
+ */
+export function ReaderNotice({ state, onAddBirthYear }) {
+  const notice = readerNoticeWording(state);
+  if (!notice) return null;
+
+  return (
+    <View style={styles.row} testID="same-age-reader-notice">
+      <Text style={styles.text} testID="same-age-reader-notice-text">{notice.text}</Text>
+      {!!notice.offer && (
+        <TouchableOpacity
+          onPress={onAddBirthYear}
+          accessibilityRole="button"
+          accessibilityLabel={notice.offer}
+          testID="same-age-add-birth-year"
+        >
+          <Text style={styles.offer}>{notice.offer}</Text>
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
 /**
  * FR-013's whole notice, for however many relatives in `columns` are dropped -- nothing drawn at
  * all when there are none, the common case. Deliberately not scoped to `chosen`: a dropped
@@ -135,18 +228,30 @@ function NoticeRow({ notice }) {
  * (there is nothing to choose, per {@link canChooseFace}), the same way the approved prototype's
  * `phone-ages-gaps.png` keeps Yusuf's own line up regardless of who else is picked.
  *
+ * <p>
+ * T015 (FR-014): now also draws the reader's own {@link ReaderNotice}, under the same dropped
+ * relatives -- so the list of ages, which is where `SameAge.js` already mounts this component,
+ * carries both kinds of notice in the one container rather than two separate ones. See this file's
+ * own header for why the age page is instead given the bare {@link ReaderNotice}.
+ * </p>
+ *
  * @param {object} props
  * @param {Array<object|null>} [props.columns] `useSameYearData().columns`.
+ * @param {string} [props.readerState] T015: `sameAgeModel.readerState`'s own answer, for
+ *   {@link ReaderNotice}.
+ * @param {() => void} [props.onAddBirthYear] T015: {@link ReaderNotice}'s own offer.
  */
-export default function SameAgeNotices({ columns }) {
+export default function SameAgeNotices({ columns, readerState, onAddBirthYear }) {
   const notices = droppedNotices(columns);
-  if (notices.length === 0) return null;
+  const readerNotice = readerNoticeWording(readerState);
+  if (notices.length === 0 && !readerNotice) return null;
 
   return (
     <View testID="same-age-notices">
       {notices.map((notice) => (
         <NoticeRow key={`same-age-notice-${notice.column}`} notice={notice} />
       ))}
+      <ReaderNotice state={readerState} onAddBirthYear={onAddBirthYear} />
     </View>
   );
 }
@@ -163,5 +268,11 @@ const styles = StyleSheet.create({
     flex: 1,
     color: MUTED,
     fontSize: 13,
+  },
+  // T015 (FR-014): "Add your birth year" -- the one notice in this file with an offer attached.
+  offer: {
+    color: '#4361ee',
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

@@ -13,15 +13,25 @@
  * </p>
  */
 
+// T008: a profile birth *date*, born late in the year -- Nadia turns 30 on 20 Nov 2022, so a
+// memory dated earlier that year (the January one the fixture below already carries) is exactly
+// `data-model.md`'s own late-birthday edge case: it must still show at age 30, with 2022 beside
+// it, because `yearForAge` is calendar-year arithmetic and never reads a birth *day*. The month
+// (`1992-11-20`) parses to the same birth *year* (1992) the fixture's own `birthYear: 1992`
+// already assumed, so every pre-existing assertion below is unaffected.
+//
+// 041 T015 (FR-014): `useAuth` is now a `jest.fn()`, not a fixed arrow function, so the reader's
+// own notice tests further down can override what it returns (no profile at all, or one with no
+// birth date) and restore this default afterwards -- every test above that section, and every one
+// after it, gets this one unchanged.
+const DEFAULT_SAME_AGE_AUTH = {
+  user: { id: 'viewer-1', name: 'Nadia', birthDate: '1992-11-20' },
+  isAuthenticated: true,
+  isLoading: false,
+};
 jest.mock('../../context/AuthContext', () => ({
   __esModule: true,
-  // T008: a profile birth *date*, born late in the year -- Nadia turns 30 on 20 Nov 2022, so a
-  // memory dated earlier that year (the January one the fixture below already carries) is exactly
-  // `data-model.md`'s own late-birthday edge case: it must still show at age 30, with 2022 beside
-  // it, because `yearForAge` is calendar-year arithmetic and never reads a birth *day*. The month
-  // (`1992-11-20`) parses to the same birth *year* (1992) the fixture's own `birthYear: 1992`
-  // already assumed, so every pre-existing assertion below is unaffected.
-  useAuth: () => ({ user: { id: 'viewer-1', name: 'Nadia', birthDate: '1992-11-20' }, isAuthenticated: true }),
+  useAuth: jest.fn(),
 }));
 jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),
@@ -67,6 +77,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { Modal, PanResponder, ScrollView, StyleSheet, Text } from 'react-native';
 
+import { useAuth } from '../../context/AuthContext';
 import {
   getLifeline, getLifelineChain, getLifelineYear, setTimelineMark, dismissCandidate,
   restoreCandidate,
@@ -85,6 +96,10 @@ import {
   // 041 T013 (FR-012, FR-015, SC-003): the rest of the honest-states wording.
   TIMELINE_SAME_AGE_NOTHING_YET_TEXT,
   TIMELINE_NOT_BORN_YET_TEXT,
+  // 041 T015 (FR-014): the reader's own "no birth year" notice.
+  TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT,
+  TIMELINE_SAME_AGE_LOAD_ERROR_TEXT,
+  TIMELINE_ADD_BIRTH_YEAR_TEXT,
   timelineSameAgeDiedAtText,
   timelineSameAgeNotYetText,
   timelineSameAgeNothingSavedAtText,
@@ -374,6 +389,10 @@ beforeEach(() => {
   getLifeline.mockImplementation((personId) => Promise.resolve(overviewFor(personId ?? null)));
   getLifelineChain.mockReset();
   getLifelineChain.mockResolvedValue(null); // not deployed: both sides degrade to the lineage
+  // 041 T015: the default every test above and below the reader-notice section relies on --
+  // reset here so a test that overrides it (`useAuth.mockReturnValue(...)`) can never leak into
+  // the next one, whatever order they run in.
+  useAuth.mockReturnValue(DEFAULT_SAME_AGE_AUTH);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -2152,6 +2171,111 @@ describe('041 T014 (FR-013): the dropped person -- the notice, the faded/unchoos
     expect(has(pane, 'same-age-show-everyone')).toBe(true);
     expect(textsIn(pane.findByProps({ testID: 'same-age-show-everyone' })))
       .toEqual([timelineShowAllChosenText(2)]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 041 T015 (FR-014): the reader with no birth year saved -- Same age says it needs one and offers
+// "Add your birth year", which navigates to Profile's edit form; a reader whose profile cannot be
+// read, with no node year either, is told the read failed instead, never the ask (R1). Nadia (the
+// reader, p1) is given no node birth year the same way T014 drops Yusuf (`birthYear: 0`); Sami and
+// Yusuf are untouched, so age 30 (and their own exclusive ages) are still offered, with Nadia
+// simply missing from every card and count -- `sameAgeModel.agePeople`'s own floor, never
+// `isDropped` (which excludes the reader by construction, FR-013's own notice is not hers).
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T015 (FR-014): the reader with no birth year', () => {
+  const NADIA_NO_BIRTH_YEAR = { ...NADIA, birthYear: 0 };
+
+  function overviewWithNadiaNoBirthYear(personId) {
+    const key = personId ?? 'p1';
+    if (key === 'p1') {
+      return { person: NADIA_NO_BIRTH_YEAR, years: ROWS_OF.p1, lineage: [NADIA_NO_BIRTH_YEAR, SAMI, YUSUF] };
+    }
+    return overviewFor(personId);
+  }
+
+  beforeEach(() => {
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => Promise.resolve(overviewWithNadiaNoBirthYear(personId ?? null)));
+  });
+
+  it('says it needs the birth year, and offers "Add your birth year", on the list of ages', async () => {
+    useAuth.mockReturnValue({ user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true, isLoading: false });
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    expect(has(pane, 'same-age-notices')).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'same-age-reader-notice-text' })))
+      .toEqual([TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT]);
+    expect(has(pane, 'same-age-add-birth-year')).toBe(true);
+    expect(pane.findByProps({ testID: 'same-age-add-birth-year' }).props.accessibilityLabel)
+      .toBe(TIMELINE_ADD_BIRTH_YEAR_TEXT);
+
+    // Sami's and Yusuf's own ages are still listed -- only Nadia's own column is missing from
+    // them (FR-013's floor applies here too, never FR-013's own dropped-person notice, which is
+    // not about the reader).
+    expect(sameAgeRows(pane)).toEqual([30, 27, 24]);
+  });
+
+  it('tapping "Add your birth year" opens Profile\'s edit form at the birth date', async () => {
+    useAuth.mockReturnValue({ user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true, isLoading: false });
+    const navigation = fakeNavigation();
+    const tree = await mount(navigation);
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-add-birth-year');
+
+    expect(navigation.navigate).toHaveBeenCalledWith('Profile', { edit: 'birthDate' });
+  });
+
+  it('says the same thing on the age page, without redrawing anybody else\'s dropped notice twice', async () => {
+    useAuth.mockReturnValue({ user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true, isLoading: false });
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30'); // Sami's and Yusuf's own shared age
+    await flush();
+
+    expect(has(pane, 'same-age-reader-notice')).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'same-age-reader-notice-text' })))
+      .toEqual([TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT]);
+    expect(has(pane, 'same-age-add-birth-year')).toBe(true);
+    // Nobody is dropped in this fixture (Sami and Yusuf both carry a real birth year), so there is
+    // only the one notice -- never a second, dropped-person-shaped one drawn alongside it.
+    expect(pane.findAll((n) => n.props?.testID?.startsWith?.('same-age-notice-'))).toHaveLength(0);
+  });
+
+  it('says "Couldn\'t load · Try again" instead, never the ask, when the profile cannot be read either', async () => {
+    useAuth.mockReturnValue({ user: null, isAuthenticated: true, isLoading: false });
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    expect(textsIn(pane.findByProps({ testID: 'same-age-reader-notice-text' })))
+      .toEqual([TIMELINE_SAME_AGE_LOAD_ERROR_TEXT]);
+    expect(has(pane, 'same-age-add-birth-year')).toBe(false);
+  });
+
+  it('says nothing at all once the reader\'s own birth year resolves from the profile, as always (FR-008 for this task)', async () => {
+    // The ordinary fixture (`DEFAULT_SAME_AGE_AUTH`, every other test in this file): a reader with
+    // a real profile birth date is never shown this notice, in this same overview shape.
+    useAuth.mockReturnValue(DEFAULT_SAME_AGE_AUTH);
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => Promise.resolve(overviewFor(personId ?? null)));
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    expect(has(pane, 'same-age-reader-notice')).toBe(false);
   });
 });
 

@@ -170,17 +170,21 @@ const AncestryResultCard = ({ result }) => (
 
 // ==================== MAIN COMPONENT ====================
 
-export default function ProfileScreen({ navigation }) {
+export default function ProfileScreen({ navigation, route }) {
   const { user, logout, fetchProfile, updateProfile, accessToken, isLoading: authLoading } = useAuth();
-  
+
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
-  
+
   // Modal states
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editModalType, setEditModalType] = useState('');
   const [editModalData, setEditModalData] = useState({});
   const [isSaving, setIsSaving] = useState(false);
+  // 041 T015 (FR-014): which field inside the open modal should take focus, read back out by
+  // `EditModal`'s own `focusField` prop below -- `null` for every ordinary open (`openEditModal`'s
+  // own default), set only by the `route.params.edit` effect further down.
+  const [editFocusField, setEditFocusField] = useState(null);
 
   // Fetch profile on mount
   useEffect(() => {
@@ -270,17 +274,35 @@ export default function ProfileScreen({ navigation }) {
 
   // ==================== EDIT HANDLERS ====================
 
-  const openEditModal = (type, data = {}) => {
+  // 041 T015 (FR-014): `focusField` is new and optional -- every existing call site (the section
+  // headers' own `onAdd`, each field's own `onEdit`) passes only the first two arguments, so it
+  // defaults to `null` and none of them change behaviour.
+  const openEditModal = (type, data = {}, focusField = null) => {
     setEditModalType(type);
     setEditModalData(data);
     setEditModalVisible(true);
+    setEditFocusField(focusField);
   };
 
   const closeEditModal = () => {
     setEditModalVisible(false);
     setEditModalType('');
     setEditModalData({});
+    setEditFocusField(null);
   };
+
+  // 041 T015 (FR-014, research R8): Same age's own "Add your birth year" offer calls
+  // `navigation.navigate('Profile', { edit: 'birthDate' })`. This opens the existing general edit
+  // form -- the very one `onEdit={() => openEditModal('general', user)}` already opens for every
+  // field below -- with the birth date field focused, then clears the parameter
+  // (`navigation.setParams`) so navigating back to this screen normally does not reopen it. The
+  // same shape `JournalScreen.js`'s own `route.params.openMemory` already uses for the same reason.
+  useEffect(() => {
+    if (route?.params?.edit !== 'birthDate') return;
+    openEditModal('general', user, 'birthDate');
+    navigation?.setParams?.({ edit: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route?.params?.edit]);
 
   const handleSaveBasicInfo = async (data) => {
     setIsSaving(true);
@@ -698,6 +720,7 @@ export default function ProfileScreen({ navigation }) {
         }}
         isSaving={isSaving}
         accessToken={accessToken}
+        focusField={editFocusField}
       />
     </SafeAreaView>
   );
@@ -705,7 +728,9 @@ export default function ProfileScreen({ navigation }) {
 
 // ==================== EDIT MODAL COMPONENT ====================
 
-const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken }) => {
+const EditModal = ({
+  visible, type, data, onClose, onSave, isSaving, accessToken, focusField = null,
+}) => {
   const [formData, setFormData] = useState({});
 
   useEffect(() => {
@@ -745,6 +770,22 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
             <ModalInput label="First Name" value={formData.firstName} onChange={(v) => updateField('firstName', v)} />
             <ModalInput label="Last Name" value={formData.lastName} onChange={(v) => updateField('lastName', v)} />
             <ModalInput label="Name (Arabic)" value={formData.nameArabic} onChange={(v) => updateField('nameArabic', v)} />
+            {/* 041 T015 (FR-014): the field "Add your birth year" exists to reach. There was no
+                way to edit a birth date in this form at all before this task -- the profile
+                screen only ever displayed it (`EditableField label="Birth Date"`, read-only) --
+                so FR-014's own "once a birth date is saved there, Same age MUST work" could not
+                otherwise be met. A plain `YYYY-MM-DD` text field, consistent with this form's
+                existing level of polish for a date-shaped value (`Education`'s own Start/End Year
+                are plain numeric `ModalInput`s beside it); `sameAgeModel.civilYearOf` already
+                reads exactly this shape by regex. */}
+            <ModalInput
+              label="Birth Date"
+              value={formData.birthDate}
+              onChange={(v) => updateField('birthDate', v)}
+              placeholder="YYYY-MM-DD"
+              testID="profile-birth-date"
+              autoFocus={focusField === 'birthDate'}
+            />
             <PlaceSearchField
               label="Where were you born"
               placeholder="Optional"
@@ -841,10 +882,18 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
   );
 };
 
-const ModalInput = ({ label, value, onChange, multiline = false, numberOfLines = 1, keyboardType = 'default', placeholder, style }) => (
+// 041 T015 (FR-014): `testID` and `autoFocus` are new and both optional, forwarded straight to
+// the underlying `TextInput` -- every existing caller omits them and is unaffected (`testID`
+// `undefined`, same as not setting it at all; `autoFocus` defaults to `false`, its own existing
+// implicit default).
+const ModalInput = ({
+  label, value, onChange, multiline = false, numberOfLines = 1, keyboardType = 'default',
+  placeholder, style, testID, autoFocus = false,
+}) => (
   <View style={[styles.modalInputContainer, style]}>
     <Text style={styles.modalInputLabel}>{label}</Text>
     <TextInput
+      testID={testID}
       style={[styles.modalInput, multiline && styles.modalInputMultiline]}
       value={value || ''}
       onChangeText={onChange}
@@ -853,6 +902,7 @@ const ModalInput = ({ label, value, onChange, multiline = false, numberOfLines =
       keyboardType={keyboardType}
       placeholder={placeholder}
       placeholderTextColor="#999"
+      autoFocus={autoFocus}
     />
   </View>
 );

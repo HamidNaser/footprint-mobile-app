@@ -128,6 +128,31 @@
  * `SameAgeNotices.droppedFaceMask(data.columns)` here as `droppedFaceMaskForRail` -- see that
  * function's own doc, and `PeopleRail.js`'s own `alwaysDimmed` doc, for the fix in full.
  * </p>
+ *
+ * <h3>T015 (FR-014): the reader's own "no birth year" message</h3>
+ * <p>
+ * `sameAgeModel.agePeople`/`sameAgeRows.agePeople` both drop a column whose birth year cannot be
+ * resolved -- the reader's own column included, since `isDropped` excludes `isSelf` by
+ * construction. Until this task that left a reader with no birth year saying nothing at all: their
+ * column simply stopped appearing in every age and count, with no notice the way a dropped
+ * relative gets one (FR-013). `readerNodeBirthYear` (the reader's own column's raw `birthYear`,
+ * read the same way {@link droppedNotices} reads everyone else's) and `readerSameAgeState`
+ * (`sameAgeModel.readerState`, Task 5 -- unchanged here, only now actually called) are the fix:
+ * `SameAgeNotices.ReaderNotice` reads that state and says the right thing (`SameAgeNotices.js`'s
+ * own header states the three cases in full). `readerProfileStatus` is this component's own new
+ * prop, told by `TimelineScreen.js` from `useAuth()` (there is no network status for the profile
+ * read inside this file otherwise) -- a caller that does not pass it leaves `readerState` reading
+ * it as not-ready, which falls to that function's own fail-safe "not sure yet" default, exactly as
+ * before this task for every caller that does not know about it yet.
+ * </p>
+ * <p>
+ * Mounted in two places, for the two reasons `SameAgeNotices.js`'s own header gives: the list of
+ * ages gets the full `SameAgeNotices` (dropped relatives and the reader's own notice together,
+ * since nothing else on that screen says either); the age page gets the bare `ReaderNotice` alone,
+ * since a dropped relative's own words are already said there a different way
+ * (`wordsByColumn`/`gapByColumn`, T012/T014) and mounting the full component there too would draw
+ * that same line twice.
+ * </p>
  */
 
 import React, {
@@ -165,11 +190,13 @@ import {
   timelineShowAllChosenText,
 } from '../timelineWording';
 import {
-  SameAgeGapKind, agesOffered, droppedNotices, personBirthYear, yearForAge,
+  SameAgeGapKind, agesOffered, droppedNotices, personBirthYear, readerState, yearForAge,
 } from './sameAgeModel';
 import { buildAgePageColumns } from './sameAgeRows';
 import SameAgeAges from './SameAgeAges';
-import SameAgeNotices, { canChooseFace, chosenForRail, droppedFaceMask } from './SameAgeNotices';
+import SameAgeNotices, {
+  ReaderNotice, canChooseFace, chosenForRail, droppedFaceMask,
+} from './SameAgeNotices';
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
@@ -196,9 +223,16 @@ const NO_COLUMNS = Object.freeze([]);
  * @param {(entryId: string) => void} [props.onOpenInJournal] T008, FR-007/FR-029: opening a memory
  *   in the Journal -- `TimelineScreen.js`'s own `openInJournal`, handed down by identity for the
  *   same reason `SameYear.js`'s own doc gives.
+ * @param {string} [props.readerProfileStatus] T015, FR-014: the reader's own profile read, as a
+ *   `SameAgeStatus` (`TimelineScreen.js`'s own reading of `useAuth()` -- there is nothing inside
+ *   this file that can tell a profile read failed from one still in flight). Omitted by a caller
+ *   that does not know about it, which reads the same as "not ready yet" to `sameAgeModel.readerState`.
+ * @param {() => void} [props.onAddBirthYear] T015, FR-014: "Add your birth year" --
+ *   `TimelineScreen.js`'s own `navigation.navigate('Profile', { edit: 'birthDate' })`.
  */
 export default function SameAge({
   readerBirthDate = null, onViewChange, currentUserId = null, onOpenInJournal,
+  readerProfileStatus, onAddBirthYear,
 }) {
   // The window of the line Same age shows -- its own, never Generations' or Same year's
   // (`data-model.md`: "Generations and Same year each keep their own"; Same age is a third).
@@ -413,6 +447,25 @@ export default function SameAge({
     droppedNotices(data.columns).forEach((entry) => { out[entry.column] = entry.text; });
     return out;
   }, [data.columns]);
+
+  /** T015 (FR-014): the reader's own column's raw `birthYear` -- read the very same way
+   * {@link droppedNotices} reads everyone else's, never `birthYearFor` (which, for the reader,
+   * already folds the profile date in; `sameAgeModel.readerState` wants the node value on its own,
+   * so it can tell "the node has none either" apart from "the profile already answered it"). `null`
+   * when the reader's own column is not in `data.columns` at all (nothing shown yet). */
+  const readerNodeBirthYear = useMemo(
+    () => data.columns.find((person) => person?.isSelf === true)?.birthYear,
+    [data.columns],
+  );
+
+  /** T015 (FR-014): `sameAgeModel.readerState`'s own three-way answer for this reader --
+   * {@link SameAgeNotices.ReaderNotice}'s whole input, mounted below on both the list of ages and
+   * the age page (see this file's own header for why each gets it a different way). */
+  const readerSameAgeState = useMemo(() => readerState({
+    profileStatus: readerProfileStatus,
+    birthDate: readerBirthDate,
+    nodeBirthYear: readerNodeBirthYear,
+  }), [readerProfileStatus, readerBirthDate, readerNodeBirthYear]);
 
   /** `SameYearList.js`'s own `gapByColumn` override (T013): {@link wholeAgeColumns}' `kind`/
    * `words`/`diedNote`, reshaped to `{kind, text, diedNote}` -- so the list's top gap line says
@@ -736,8 +789,14 @@ export default function SameAge({
 
       {/* T014 (FR-013): the dropped-person notice, right under the face row -- the approved
           prototype's own `phone-ages-gaps.png` places it there, above "TRAVEL TO AN AGE". Draws
-          nothing at all when nobody shown is dropped (the common case). */}
-      <SameAgeNotices columns={data.columns} />
+          nothing at all when nobody shown is dropped (the common case).
+          T015 (FR-014): now also the reader's own "no birth year" notice, in the same container --
+          see `SameAgeNotices.js`'s own header for why both belong here together. */}
+      <SameAgeNotices
+        columns={data.columns}
+        readerState={readerSameAgeState}
+        onAddBirthYear={onAddBirthYear}
+      />
 
       {/* Shared with Generations' and Same year's own copy of this heading. */}
       <Text style={TIMELINE_TRAVEL_HEADING_STYLE}>{TIMELINE_TRAVEL_TO_AN_AGE_TEXT}</Text>
@@ -773,6 +832,12 @@ export default function SameAge({
         // there was no calendar to open; the sheet itself is at the end of this branch.
         onOpenCalendar={openCalendar}
       />
+
+      {/* T015 (FR-014): the reader's own "no birth year" notice, alone -- never the full
+          `SameAgeNotices` here, which would also redraw a dropped relative's own line a second
+          time (that one is already said on this page via `wordsByColumn`/`gapByColumn`, T012/
+          T014). See `SameAgeNotices.js`'s own header for the fold in full. */}
+      <ReaderNotice state={readerSameAgeState} onAddBirthYear={onAddBirthYear} />
 
       <SameYearPhotos
         shown={data.shown}

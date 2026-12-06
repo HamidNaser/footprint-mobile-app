@@ -586,6 +586,7 @@ import JumpToYear from '../components/timeline/JumpToYear';
 import SameYear from '../components/timeline/sameYear/SameYear';
 import { SAME_YEAR_VIEW } from '../components/timeline/sameYear/useSameYearPlace';
 import SameAge, { SAME_AGE_VIEW } from '../components/timeline/sameAge/SameAge';
+import { SameAgeStatus } from '../components/timeline/sameAge/sameAgeModel';
 import { momentsFromHighlights } from '../components/timeline/timelineModel';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../components/timeline/timelineStyles';
 // 036 T022: 033 T025's own swipe rule, moved out of this file so Same year's list swipes the same
@@ -777,7 +778,27 @@ export default function TimelineScreen({ navigation } = {}) {
 
   // The viewer's own id, for `MemoryPanel`'s FR-021 "Open in Journal" (own memories only) --
   // the same `authUser?.id` every other screen already reads from this context.
-  const { user: authUser } = useAuth();
+  const { user: authUser, isLoading: authUserLoading } = useAuth();
+
+  // 041 T015 (FR-014): Same age's own `sameAgeModel.readerState` needs to tell a profile read that
+  // failed apart from one still in flight -- `SameAge.js` has no network status of its own for the
+  // *profile* (as distinct from the family-tree overview it already reads), so this is read here,
+  // from the one context that has it. `authUserLoading` is `AuthContext`'s whole bootstrap flag
+  // (token-from-storage, then the profile fetch it kicks off) rather than a profile-only one, which
+  // is the nearest answer available without widening that context's own contract for this feature
+  // alone; by the time this screen is mounted at all the reader is already signed in, so in
+  // practice this reads `READY` the moment `authUser` is populated and `FAILED` only if it never
+  // is. See `SameAge.js`'s own header, "T015", for how it is used.
+  const readerProfileStatus = authUserLoading
+    ? SameAgeStatus.LOADING
+    : (authUser ? SameAgeStatus.READY : SameAgeStatus.FAILED);
+
+  // 041 T015 (FR-014): "Add your birth year" -- Same age's own offer to a reader with no birth
+  // year saved, opening this screen's own general edit form at the birth date
+  // (`ProfileScreen.js`'s own `route.params.edit` handling, research R8).
+  const onAddBirthYear = useCallback(() => {
+    navigation?.navigate('Profile', { edit: 'birthDate' });
+  }, [navigation]);
 
   // 033 T014: where the highlights list's own rows live, so the opened one can be scrolled into
   // view (see this file's own header). `rowOffsetsRef` is a plain mutable map, not state --
@@ -1606,6 +1627,8 @@ export default function TimelineScreen({ navigation } = {}) {
             onViewChange={(nextView) => setSameAgeAtList(nextView === SAME_AGE_VIEW.AGES)}
             currentUserId={authUser?.id}
             onOpenInJournal={openInJournal}
+            readerProfileStatus={readerProfileStatus}
+            onAddBirthYear={onAddBirthYear}
           />
         </View>
       )}
