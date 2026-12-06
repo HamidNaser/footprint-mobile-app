@@ -68,14 +68,14 @@ jest.mock('../../services/FamilyService', () => ({
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { Text, TouchableOpacity, BackHandler } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 
 import FamilyStack from '../FamilyStack';
 import FamilyScreen from '../../screens/FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
-import { getFamilyOf } from '../../services/FamilyService';
+import { getFamilyOf, getFamilyAccess } from '../../services/FamilyService';
 import { putFamilyOfData } from '../../screens/familyOfHandoff';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -154,6 +154,11 @@ beforeEach(() => {
   // A push with nothing handed over (the navigation-only tests below) must not reach the
   // network; it fails closed, which those tests do not look at.
   getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });
+  // The ⋮ sheet tests below (038 T016) open the sheet for an account holder, which asks this --
+  // resolved the same way FamilyScreen.menu.test.js's "menu-mother" prototype does.
+  getFamilyAccess.mockResolvedValue({
+    status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null,
+  });
   useAuth.mockReturnValue({
     user: { id: 'u-owner', firstName: 'Sami', lastName: 'Haddad', avatarUrl: null },
     accessToken: null,
@@ -248,6 +253,38 @@ const backLabelTextOf = (instance) => {
   const node = instance.findAll((n) => n.props?.testID === 'viewing-bar-back-label')[0];
   expect(node).toBeTruthy();
   return textOf(node);
+};
+
+/**
+ * Presses the Android hardware back button -- through the exact mechanism a real device drives
+ * it, not a direct `goBack()` call (038 T016, FR-010).
+ *
+ * `@react-navigation/native`'s `NavigationContainer` unconditionally calls `useBackButton` on
+ * every mount (see `NavigationContainer.tsx`), which registers a `hardwareBackPress` listener
+ * with RN's `BackHandler` whose body IS the mechanism (`useBackButton.native.tsx`):
+ * `navigation.canGoBack() ? navigation.goBack() && true : false`. `spy` is a
+ * `jest.spyOn(BackHandler, 'addEventListener')` installed before `mountStack()`, so its
+ * `mock.calls` hold that exact registration -- calling the captured handler here runs the real
+ * production code a hardware press would run, including the `canGoBack()` gate that decides
+ * whether the press is handled at all, which a bare `navOf(tree, ...).goBack()` call from a test
+ * never exercises (it skips straight past the gate, so a broken gate would still appear to pass).
+ *
+ * What this cannot do: drive RN's own native event dispatch. This project's jest config
+ * (`@react-native/jest-preset`'s `haste.defaultPlatform: 'ios'`, confirmed by reading
+ * `BackHandler.ios.js`) resolves `BackHandler` to the iOS stub, whose `addEventListener` returns
+ * a no-op `{ remove }` and never stores the handler -- so there is no event-dispatch path to
+ * drive from the test side at all, on any platform this suite runs under (`BackHandler.ios.js`
+ * is correct for a real iPhone too: there is no hardware back button to detect there). The
+ * listener itself -- the one piece of real, production navigation logic in the loop -- is what
+ * these tests pin.
+ */
+const pressHardwareBack = (spy) => {
+  const call = spy.mock.calls.find(([eventName]) => eventName === 'hardwareBackPress');
+  expect(call).toBeTruthy();
+  const handler = call[1];
+  let handled;
+  act(() => { handled = handler(); });
+  return handled;
 };
 
 // ---------------------------------------------------------------------------
@@ -512,5 +549,313 @@ describe('FamilyScreen on its own, outside the stack', () => {
     expect(viewShown(bare.root)).toBe('list');
     chooseTab(bare.root, 'Members');
     expect(viewShown(bare.root)).toBe('members');
+  });
+});
+
+describe('the Android hardware back button steps exactly one family, same as ← Back (038 T016, FR-010)', () => {
+  it('pops exactly one FamilyOf, landing where ← Back would', async () => {
+    const addEventListenerSpy = jest.spyOn(BackHandler, 'addEventListener');
+    const tree = await mountStack();
+
+    putFamilyOfData(OF_PARAMS.userId, ofTree());
+    await act(async () => {
+      navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
+    });
+    putFamilyOfData(OF_PARAMS_2.userId, ofTree2());
+    await act(async () => {
+      navOf(tree, 'FamilyOf').push('FamilyOf', OF_PARAMS_2);
+    });
+    expect(historyOf(tree, 'FamilyOf')).toEqual(['FamilyHome', 'FamilyOf', 'FamilyOf']);
+
+    const handled = pressHardwareBack(addEventListenerSpy);
+
+    expect(handled).toBe(true);
+    expect(historyOf(tree, 'FamilyOf')).toEqual(['FamilyHome', 'FamilyOf']);
+    expect(screenAt(tree, 'FamilyOf').props.route.params.firstName).toBe('Salma');
+  });
+
+  it('at FamilyHome, behaves exactly as today: nothing to pop, so the press is reported unhandled', async () => {
+    const addEventListenerSpy = jest.spyOn(BackHandler, 'addEventListener');
+    const tree = await mountStack();
+    expect(navOf(tree, 'FamilyHome').canGoBack()).toBe(false);
+
+    const handled = pressHardwareBack(addEventListenerSpy);
+
+    // Unhandled is exactly today's behaviour: nothing in this stack changes, and on a real
+    // device the press falls through to whatever sits above this nested stack (the tab/root
+    // navigators) -- same as it did before this stack existed.
+    expect(handled).toBe(false);
+    expect(historyOf(tree)).toEqual(['FamilyHome']);
+  });
+});
+
+describe('the ⋮ on the person heading the family on screen: View profile, never Show family (038 T016, US4-4)', () => {
+  /**
+   * This is `personMenuRules.js`'s `menuFor` `isCentre` rule (T006), fed the tree OWNER rather
+   * than the signed-in viewer once `FamilyOf` is real (T013) -- see `FamilyScreen.js`'s
+   * `menuRows`. Nothing here reimplements that rule; this only confirms it still holds once
+   * wired through the real stack and the real screen's `onMenuPress`.
+   */
+  it('offers View profile but no Show-family row for the tree owner, viewing somebody else\'s family', async () => {
+    const tree = await mountStack();
+
+    putFamilyOfData(OF_PARAMS.userId, ofTree());
+    await act(async () => {
+      navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
+    });
+
+    const ofScreen = screenAt(tree, 'FamilyOf');
+    // Default tab (Me): the head card is Salma herself -- the Nassers' tree owner.
+    expect(viewShown(ofScreen, NASSER_MARKS)).toBe('me');
+
+    const menuButton = ofScreen.findAll(
+      (n) => n.type === TouchableOpacity && n.props.testID === 'person-menu-button',
+    )[0];
+    expect(menuButton).toBeTruthy();
+    await act(async () => {
+      menuButton.props.onPress();
+      await Promise.resolve();
+    });
+
+    const sheetName = tree.root.findAll((n) => n.props?.testID === 'person-sheet-name')[0];
+    expect(textOf(sheetName)).toBe('Salma Nasser');
+
+    const rowKinds = tree.root
+      .findAll((n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('person-sheet-row-'))
+      .map((n) => n.props.testID.replace('person-sheet-row-', ''));
+    expect(rowKinds).toContain('viewProfile');
+    expect(rowKinds).not.toContain('showFamily');
+  });
+
+  it('offers Show-family for somebody else in that same tree, by contrast', async () => {
+    const tree = await mountStack();
+
+    putFamilyOfData(OF_PARAMS.userId, ofTree());
+    await act(async () => {
+      navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
+    });
+    chooseTab(screenAt(tree, 'FamilyOf'), 'List'); // Karim Nasser's card -- not the tree owner.
+
+    const menuButton = screenAt(tree, 'FamilyOf').findAll(
+      (n) => n.type === TouchableOpacity && n.props.testID === 'person-menu-button',
+    )[0];
+    expect(menuButton).toBeTruthy();
+    await act(async () => {
+      menuButton.props.onPress();
+      await Promise.resolve();
+    });
+
+    const rowKinds = tree.root
+      .findAll((n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('person-sheet-row-'))
+      .map((n) => n.props.testID.replace('person-sheet-row-', ''));
+    expect(rowKinds).toContain('showFamily');
+  });
+});
+
+/**
+ * Closes a debt T013 left open (038 T016, FR-015): Task 13's reviewer verified both facts below
+ * by READING `AppNavigator.js` -- `FamilyStack` (and the `FamilyViewProvider` inside it) mounts
+ * only inside the `isAuthenticated` branch, with nothing persisting above it -- but tasks.md's
+ * own phase split deferred the committed test to this task. Neither fact is visible from
+ * `mountStack()` above: it renders `FamilyStack` directly under its own bare
+ * `NavigationContainer`, with no `isAuthenticated` branch and no second tab to switch to. These
+ * two tests mount the real `AppNavigator` instead, flipping the SAME `isAuthenticated` flag
+ * `AuthContext.logout` flips, and switching the SAME bottom tab a person's thumb would.
+ *
+ * Follows `AppNavigator.familyRoutes.test.js`/`AppNavigator.capture.test.js`'s own
+ * `jest.doMock` + `jest.resetModules()` + `require` pattern, for the reason those files give:
+ * `resetModules` clears React itself out of the module cache, so every module used after one --
+ * React, the test renderer, `react-native`, react-navigation -- must be re-required fresh in the
+ * same `beforeEach`, or two live copies of React disagree about hooks and context. Every OTHER
+ * screen `AppNavigator` imports reaches SQLite, location, media or sync at module scope and is
+ * stood in; `FamilyScreen` is deliberately NOT stood in -- it is the real screen, driven by this
+ * file's own stand-in data hooks (already registered by the file-level `jest.mock` calls above,
+ * which `resetModules` does not un-register -- only fresh instances need their return values set
+ * again here), so what moves (or does not) through a sign-out and a tab switch is the real
+ * stack's own state.
+ *
+ * Text-content assertions below use a freshly-`require`d `react-native`'s `Text`/
+ * `TouchableOpacity`, never the file's top-level static imports: `n.type === Text` matches by
+ * object identity, and the top-level `Text` was resolved before `resetModules()` ever ran, so it
+ * is a different object from the one the freshly-required `FamilyScreen` renders with -- a stale
+ * reference here would silently find nothing, not fail loudly.
+ */
+describe('sign-out resets the Family stack; leaving and returning to the Family tab keeps it (038 T016 closes a T013 debt, FR-015)', () => {
+  const NON_FAMILY_SCREENS = [
+    'HomeScreen', 'JournalScreen', 'PersonJournalScreen', 'FamilySummaryScreen',
+    'FriendsScreen', 'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen',
+    'ImportScreen', 'UndatedPhotosScreen', 'LoginScreen', 'InterviewModeScreen',
+    'EventsScreen', 'EventDetailScreen', 'EventFormScreen', 'capture/CaptureScreen',
+    'PersonProfileScreen', 'MyPrivacyScreen',
+  ];
+
+  let AppReact;
+  let appCreate;
+  let appAct;
+  let RN;
+  let AppNavigator;
+
+  const localTextOf = (node) =>
+    [].concat(node.children).map((c) => (typeof c === 'string' ? c : localTextOf(c))).join('');
+
+  const localViewShown = (instance, marks) => {
+    const texts = instance.findAllByType(RN.Text).map(localTextOf);
+    const shown = [
+      texts.includes(marks.me) && 'me',
+      texts.includes(marks.list) && 'list',
+      texts.includes(marks.members) && 'members',
+    ].filter(Boolean);
+    expect(shown).toHaveLength(1);
+    return shown[0];
+  };
+
+  const localChooseTab = (instance, label) => {
+    let node = instance.findAll((n) => n.type === RN.Text && localTextOf(n) === label)[0];
+    expect(node).toBeTruthy();
+    while (node && typeof node.props.onPress !== 'function') node = node.parent;
+    expect(node).toBeTruthy();
+    appAct(() => { node.props.onPress(); });
+  };
+
+  beforeEach(() => {
+    jest.resetModules();
+    AppReact = require('react');
+    ({ create: appCreate, act: appAct } = require('react-test-renderer'));
+    RN = require('react-native');
+
+    NON_FAMILY_SCREENS.forEach((name) => {
+      jest.doMock(`../../screens/${name}`, () => {
+        const ReactLib = require('react');
+        const { Text: StubText } = require('react-native');
+        const Stub = () => ReactLib.createElement(StubText, null, name);
+        Stub.displayName = name;
+        return { __esModule: true, default: Stub };
+      });
+    });
+
+    // The file-level `jest.mock` calls for these paths (top of file) are still registered after
+    // `resetModules` -- only the instances need fresh configuration.
+    require('../../hooks/useFamilyTree').useFamilyTree.mockReturnValue(hookValue());
+    require('../../hooks/useConnectionStars'); // registered already; nothing to configure.
+    require('../../services/FamilyService').getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });
+    require('../../services/FamilyService').getFamilyAccess.mockResolvedValue({
+      status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null,
+    });
+    require('../../context/AuthContext').useAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      user: { id: 'u-owner', firstName: 'Sami', lastName: 'Haddad', avatarUrl: null },
+      accessToken: null,
+    });
+
+    AppNavigator = require('../AppNavigator').default;
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('clears the families stepped through when the viewer signs out, and starts fresh on sign-in (FR-015)', async () => {
+    const { BottomTabBar } = require('@react-navigation/bottom-tabs');
+    const RealFamilyScreen = require('../../screens/FamilyScreen').default;
+    const { putFamilyOfData: put } = require('../../screens/familyOfHandoff');
+    const { useAuth: useAuthFresh } = require('../../context/AuthContext');
+
+    let tree;
+    await appAct(async () => { tree = appCreate(AppReact.createElement(AppNavigator)); });
+    await appAct(async () => {
+      tree.root.findByType(BottomTabBar).props.navigation.navigate('Family');
+    });
+
+    const familyHome = tree.root.findAllByType(RealFamilyScreen)[0];
+    expect(familyHome.props.route.name).toBe('FamilyHome');
+
+    put(OF_PARAMS.userId, ofTree());
+    await appAct(async () => {
+      familyHome.props.navigation.push('FamilyOf', OF_PARAMS);
+    });
+    expect(
+      tree.root.findAllByType(RealFamilyScreen).some((n) => n.props.route?.name === 'FamilyOf'),
+    ).toBe(true);
+
+    // Sign out -- the same flag AuthContext.logout flips.
+    useAuthFresh.mockReturnValue({
+      isAuthenticated: false, isLoading: false, user: null, accessToken: null,
+    });
+    await appAct(async () => { tree.update(AppReact.createElement(AppNavigator)); });
+
+    const RealLoginScreen = require('../../screens/LoginScreen').default;
+    // The whole authenticated subtree -- FamilyStack, FamilyViewProvider and its history
+    // included -- is gone, not merely hidden: nothing of FamilyScreen is in the tree at all.
+    expect(tree.root.findAllByType(RealFamilyScreen)).toHaveLength(0);
+    expect(tree.root.findAllByType(RealLoginScreen).length).toBeGreaterThan(0);
+
+    // Sign back in: the Family tab, and the stack inside it, mount fresh.
+    useAuthFresh.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      user: { id: 'u-owner', firstName: 'Sami', lastName: 'Haddad', avatarUrl: null },
+      accessToken: null,
+    });
+    await appAct(async () => { tree.update(AppReact.createElement(AppNavigator)); });
+    await appAct(async () => {
+      tree.root.findByType(BottomTabBar).props.navigation.navigate('Family');
+    });
+
+    const freshFamilyScreens = tree.root.findAllByType(RealFamilyScreen);
+    expect(freshFamilyScreens).toHaveLength(1); // only FamilyHome -- the pushed FamilyOf is gone
+    expect(freshFamilyScreens[0].props.route.name).toBe('FamilyHome');
+    // The Family stack's OWN state, not `canGoBack()` -- which also asks the tab navigator
+    // above it, and this test's own `navigate('Family')` call legitimately leaves THAT
+    // navigator with somewhere to go back to (Home, visited first). That is real
+    // tab-navigation behaviour and has nothing to do with whether the *Family stack itself*
+    // reset -- which is what FR-015 is about, and what `getState()` below checks directly.
+    const freshStackState = freshFamilyScreens[0].props.navigation.getState();
+    expect(freshStackState.index).toBe(0);
+    expect(freshStackState.routes.map((r) => r.name)).toEqual(['FamilyHome']);
+
+    await appAct(async () => { tree.unmount(); });
+  });
+
+  it('keeps the stack\'s history and the chosen tab when the viewer leaves the Family tab and comes back (FR-015)', async () => {
+    const { BottomTabBar } = require('@react-navigation/bottom-tabs');
+    const RealFamilyScreen = require('../../screens/FamilyScreen').default;
+    const { putFamilyOfData: put } = require('../../screens/familyOfHandoff');
+
+    let tree;
+    await appAct(async () => { tree = appCreate(AppReact.createElement(AppNavigator)); });
+    const { navigation: tabNavigation } = tree.root.findByType(BottomTabBar).props;
+
+    await appAct(async () => { tabNavigation.navigate('Family'); });
+
+    const familyHome = tree.root.findAllByType(RealFamilyScreen)[0];
+    put(OF_PARAMS.userId, ofTree());
+    await appAct(async () => { familyHome.props.navigation.push('FamilyOf', OF_PARAMS); });
+
+    const ofScreenBefore = tree.root
+      .findAllByType(RealFamilyScreen)
+      .find((n) => n.props.route?.name === 'FamilyOf');
+    expect(ofScreenBefore).toBeTruthy();
+    // A tab other than the Me default, so "unchanged by the round trip" is actually checkable.
+    localChooseTab(ofScreenBefore, 'List');
+    expect(localViewShown(ofScreenBefore, NASSER_MARKS)).toBe('list');
+
+    // Leave the Family tab for another one entirely...
+    await appAct(async () => { tabNavigation.navigate('Home'); });
+
+    // ...and come back.
+    await appAct(async () => { tabNavigation.navigate('Family'); });
+
+    const familyScreensAfter = tree.root.findAllByType(RealFamilyScreen);
+    const homeAfter = familyScreensAfter.find((n) => n.props.route?.name === 'FamilyHome');
+    const ofAfter = familyScreensAfter.find((n) => n.props.route?.name === 'FamilyOf');
+
+    expect(ofAfter).toBeTruthy(); // the family stepped through is still on the stack
+    expect(ofAfter.props.navigation.getState().routes.map((r) => r.name))
+      .toEqual(['FamilyHome', 'FamilyOf']);
+    expect(ofAfter.props.route.params).toEqual(OF_PARAMS);
+    // The chosen tab survived the round trip too (FR-012), on both screens of the stack.
+    expect(localViewShown(ofAfter, NASSER_MARKS)).toBe('list');
+    expect(localViewShown(homeAfter, HADDAD_MARKS)).toBe('list');
+
+    await appAct(async () => { tree.unmount(); });
   });
 });
