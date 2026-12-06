@@ -29,6 +29,7 @@ import {
   ownJournalRouteParams,
 } from './familyTapRouting';
 import { useFamilyTree } from '../hooks/useFamilyTree';
+import { useFamilyView } from '../context/FamilyViewContext';
 import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
@@ -455,7 +456,11 @@ export default function FamilyScreen({ navigation }) {
     children: [],
     linksDown: false,
   }), [user?.id, user?.firstName, user?.lastName, user?.avatarUrl]);
-  const [activeView, setActiveView] = useState('me');
+  // 038 FR-012 (research R2): the chosen tab belongs to the Family tab's stack, not to one
+  // screen, so that opening someone else's family -- and coming back -- keeps the tab the viewer
+  // chose. Outside that stack (and with no provider over it) the hook keeps the tab in this
+  // screen's own state, which is exactly what it did before.
+  const { activeView, setActiveView } = useFamilyView();
 
   // Stars (028 US5, research R8): who may be starred, and the fail-closed rule, live in
   // useConnectionStars, shared with the Friends screen. Here a person is keyed by their account
