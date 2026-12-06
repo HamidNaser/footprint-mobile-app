@@ -36,6 +36,12 @@ const authFetch = async (endpoint, accessToken, options = {}) => {
   return response.json();
 };
 
+// A school or job may carry an optional place { placeKey, text } and a job an optional
+// arrangement ('remote' | 'onSite' | 'hybrid'). Saves replace the whole entry, so a missing
+// one is sent as null -- that is how clearing it reaches the server (037 FR-034, FR-035).
+const withPlace = (entry) => ({ ...entry, place: entry?.place ?? null });
+const withPlaceAndArrangement = (entry) => ({ ...withPlace(entry), arrangement: entry?.arrangement ?? null });
+
 // ==================== EDUCATION ====================
 
 /**
@@ -46,7 +52,7 @@ const authFetch = async (endpoint, accessToken, options = {}) => {
 export const addEducation = async (accessToken, education) => {
   return authFetch('/users/me/education', accessToken, {
     method: 'POST',
-    body: JSON.stringify(education),
+    body: JSON.stringify(withPlace(education)),
   });
 };
 
@@ -59,7 +65,7 @@ export const addEducation = async (accessToken, education) => {
 export const updateEducation = async (accessToken, educationId, education) => {
   return authFetch(`/users/me/education/${educationId}`, accessToken, {
     method: 'PUT',
-    body: JSON.stringify(education),
+    body: JSON.stringify(withPlace(education)),
   });
 };
 
@@ -84,7 +90,7 @@ export const deleteEducation = async (accessToken, educationId) => {
 export const addEmployment = async (accessToken, employment) => {
   return authFetch('/users/me/employment', accessToken, {
     method: 'POST',
-    body: JSON.stringify(employment),
+    body: JSON.stringify(withPlaceAndArrangement(employment)),
   });
 };
 
@@ -97,7 +103,7 @@ export const addEmployment = async (accessToken, employment) => {
 export const updateEmployment = async (accessToken, employmentId, employment) => {
   return authFetch(`/users/me/employment/${employmentId}`, accessToken, {
     method: 'PUT',
-    body: JSON.stringify(employment),
+    body: JSON.stringify(withPlaceAndArrangement(employment)),
   });
 };
 

@@ -53,6 +53,14 @@ const EditableField = ({ label, value, onEdit, multiline = false }) => (
   </View>
 );
 
+const ARRANGEMENTS = [
+  { value: 'remote', label: 'Remote' },
+  { value: 'onSite', label: 'On-site' },
+  { value: 'hybrid', label: 'Hybrid' },
+];
+const arrangementLabel = (value) => ARRANGEMENTS.find((a) => a.value === value)?.label;
+const REMOTE_PLACE_LABEL = "Where you work from (your own city, not the company's headquarters)";
+
 const EducationCard = ({ education, onEdit, onDelete }) => (
   <View style={styles.card}>
     <View style={styles.cardHeader}>
@@ -77,6 +85,7 @@ const EducationCard = ({ education, onEdit, onDelete }) => (
         </Text>
       )}
       {education.gpa && <Text style={styles.cardMeta}>GPA: {education.gpa}</Text>}
+      {education.place?.text ? <Text style={styles.cardMeta}>{education.place.text}</Text> : null}
     </View>
     {education.description && <Text style={styles.cardDescription}>{education.description}</Text>}
   </View>
@@ -110,7 +119,8 @@ const EmploymentCard = ({ employment, onEdit, onDelete }) => {
         <Text style={styles.cardMeta}>
           {formatDate(employment.startDate)}{employment.isCurrent ? ' - Present' : employment.endDate ? ` - ${formatDate(employment.endDate)}` : ''}
         </Text>
-        {employment.location && <Text style={styles.cardMeta}>{employment.location}</Text>}
+        {employment.place?.text || employment.location ? <Text style={styles.cardMeta}>{employment.place?.text || employment.location}</Text> : null}
+        {arrangementLabel(employment.arrangement) ? <Text style={styles.cardMeta}>{arrangementLabel(employment.arrangement)}</Text> : null}
       </View>
       {employment.description && <Text style={styles.cardDescription}>{employment.description}</Text>}
     </View>
@@ -784,6 +794,14 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
               <ModalInput label="Start Year" value={formData.startYear?.toString()} onChange={(v) => updateField('startYear', parseInt(v) || null)} keyboardType="numeric" style={styles.halfInput} />
               <ModalInput label="End Year" value={formData.endYear?.toString()} onChange={(v) => updateField('endYear', parseInt(v) || null)} keyboardType="numeric" style={styles.halfInput} />
             </View>
+            <PlaceSearchField
+              label="City and state"
+              placeholder="Optional"
+              value={formData.place}
+              onChange={(v) => updateField('place', v)}
+              accessToken={accessToken}
+              testID="profile-education-place"
+            />
             <ModalInput label="GPA" value={formData.gpa} onChange={(v) => updateField('gpa', v)} />
             <ModalInput label="Description" value={formData.description} onChange={(v) => updateField('description', v)} multiline />
           </>
@@ -793,7 +811,34 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
           <>
             <ModalInput label="Company *" value={formData.company} onChange={(v) => updateField('company', v)} />
             <ModalInput label="Title" value={formData.title} onChange={(v) => updateField('title', v)} />
-            <ModalInput label="Location" value={formData.location} onChange={(v) => updateField('location', v)} />
+            <View style={styles.modalInputContainer}>
+              <Text style={styles.modalInputLabel}>How do you work</Text>
+              <View style={styles.modalRow}>
+                {ARRANGEMENTS.map((a) => {
+                  const selected = formData.arrangement === a.value;
+                  return (
+                    <TouchableOpacity
+                      key={a.value}
+                      testID={`profile-employment-arrangement-${a.value}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => updateField('arrangement', selected ? null : a.value)}
+                      style={[styles.arrangementOption, selected && styles.arrangementOptionSelected]}
+                    >
+                      <Text style={[styles.arrangementText, selected && styles.arrangementTextSelected]}>{a.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+            <PlaceSearchField
+              label={formData.arrangement === 'remote' ? REMOTE_PLACE_LABEL : 'City and state'}
+              placeholder="Optional"
+              value={formData.place}
+              onChange={(v) => updateField('place', v)}
+              accessToken={accessToken}
+              testID="profile-employment-place"
+            />
             <ModalInput label="Description" value={formData.description} onChange={(v) => updateField('description', v)} multiline />
           </>
         );
@@ -860,6 +905,28 @@ const ModalInput = ({ label, value, onChange, multiline = false, numberOfLines =
 // ==================== STYLES ====================
 
 const styles = StyleSheet.create({
+  arrangementOption: {
+    flex: 1,
+    paddingVertical: 10,
+    marginRight: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DDD',
+    backgroundColor: '#FFF',
+    alignItems: 'center',
+  },
+  arrangementOptionSelected: {
+    borderColor: '#007AFF',
+    backgroundColor: '#E8F2FF',
+  },
+  arrangementText: {
+    fontSize: 14,
+    color: '#333',
+  },
+  arrangementTextSelected: {
+    color: '#007AFF',
+    fontWeight: '600',
+  },
   container: {
     flex: 1,
     backgroundColor: '#F2F2F7',
