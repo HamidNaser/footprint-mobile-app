@@ -81,10 +81,21 @@
  * since `CalendarSheetBody`'s own contract is that a pick reports and nothing else.
  * </p>
  * <p>
- * <b>What is still not wired</b>: the sideways swipe between ages and the
- * scroll-to-a-picked-month mechanics (036 T022's own two) are mechanism on top of a page this
- * feature built for the first time, not something FR-004 to FR-010 ask for by name, and remain
- * `tasks.md`'s own T009 ("check and complete ... everything 036 gives a Same year page").
+ * <b>T012 wired the two pieces T011 left out</b>: the sideways swipe between ages with something,
+ * and the scroll-to-a-picked-month mechanics (036 T022's own two), reproduced below as
+ * `swipeRef`/`agesRef`/`stepRef` and `ageScrollRef`/`monthTopsRef`/`monthOwedRef`/
+ * `scrollListToMonth`/`handleMonthLayout` -- landing on `place.goToPreviousYear`/`goToNextYear`
+ * and `place.openYear`/`tapMonthHeading`/`seeWholeYear`, the very transitions the header's ‹ ›
+ * and the calendar sheet already use, so a swipe, an arrow and a calendar pick can never disagree
+ * about which age or month they land on. T012 also fixed two gaps Task 8's review found and
+ * handed to it, both in `sameAgeRows.js`'s own `pageColumnOf`/`buildAgePageColumns`: a picked
+ * month's own `words`/`diedNote` are now worked out for that month, not always the whole age (a
+ * row with nothing in the picked month, but something elsewhere in the age, used to draw no
+ * words at all); and every chosen column this file hands `SameYearPhotos.js` a row for now gets
+ * an explicit `wordsByColumn`/`diedNoteByColumn` entry, even one absent from `pageColumns`
+ * (a dropped person, chosen but with no resolvable birth year) -- see `droppedTextByColumn`
+ * below for why leaving such a column to that file's own fallback `gapWording` cascade produced
+ * a garbled message built from this file's own composite `periodText`.
  * </p>
  */
 
@@ -92,12 +103,13 @@ import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import {
-  StyleSheet, ScrollView, Text, TouchableOpacity, View,
+  PanResponder, StyleSheet, ScrollView, Text, TouchableOpacity, View,
 } from 'react-native';
 
 import PeopleRail from '../PeopleRail';
 import { announceTimelineChange } from '../timelineChanges';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../timelineStyles';
+import { yearSwipePanConfig } from '../timelineSwipe';
 import {
   captionDateText,
   isLastChosenPerson,
@@ -121,7 +133,7 @@ import {
   timelineSameAgeWholeOfAgeText,
   timelineShowAllChosenText,
 } from '../timelineWording';
-import { agesOffered, personBirthYear, yearForAge } from './sameAgeModel';
+import { agesOffered, droppedNotices, personBirthYear, yearForAge } from './sameAgeModel';
 import { buildAgePageColumns } from './sameAgeRows';
 import SameAgeAges from './SameAgeAges';
 
@@ -257,13 +269,21 @@ export default function SameAge({
   // so none of those can disagree about a column's year or its words (`sameAgeRows.js`'s own
   // header states the same reasoning for `cardOf`, which this is built beside).
   // ---------------------------------------------------------------------------------------------
+  // T012 fix (known gap 1, FR-011's "limit ... to it"): `place.month` and `data.byColumn` are
+  // handed to `buildAgePageColumns` so a column's own `words`/`diedNote` answer the *picked
+  // month*, not always the whole age -- see that function's own doc for the bug this replaces (a
+  // row with nothing in the picked month, but something elsewhere in the age, drew no words at
+  // all, while its photo strip was correctly empty for that same month).
   const pageColumns = useMemo(() => {
     if (openAge === null) return {};
     return buildAgePageColumns({
       columns: data.columns, chosen: place.chosen, overviewByColumn: data.overviewByColumn,
-      birthYearFor, now, age: openAge,
+      birthYearFor, now, age: openAge, month: place.month, byColumn: data.byColumn,
     });
-  }, [openAge, data.columns, place.chosen, data.overviewByColumn, birthYearFor, now]);
+  }, [
+    openAge, data.columns, place.chosen, data.overviewByColumn, birthYearFor, now, place.month,
+    data.byColumn,
+  ]);
 
   /** Every age a chosen person has something in, for the header's ‹ › -- `sameAgeModel.agesOffered`,
    * the very function the list of ages is built from (`sameAgeRows.buildAgeRows` calls it over the
@@ -301,17 +321,43 @@ export default function SameAge({
     return out;
   }, [pageColumns, openAge]);
 
+  /** T012 fix (known gap 2): every column `data.columns` holds a person in, keyed by column, to
+   * the words FR-013's own dropped notice gives them (`sameAgeModel.droppedNotices`) -- or `''`
+   * for a column `pageColumns` already covers, since a key already present there wins outright
+   * below and this is only ever read for the columns it does not. A dropped person (no resolvable
+   * birth year) is absent from `pageColumns` by construction ({@link buildAgePageColumns}'s own
+   * floor), but `SameYearPhotos.js`'s own `rowList` is `chosen`, not `pageColumns`' keys, and
+   * *includes* them -- without an override for that column too, that file's `describeRow` falls
+   * through to its own `gapWording` cascade, fed this file's own `periodText` (a composite like
+   * "January · Age 30") as if it were a plain month or year, which is the garbled message Task 8's
+   * review found and handed to this task. Giving every such column an explicit entry here --
+   * never leaving one to the fallback -- is what stops that path from ever being reached by Same
+   * age at all. */
+  const droppedTextByColumn = useMemo(() => {
+    const out = {};
+    droppedNotices(data.columns).forEach((entry) => { out[entry.column] = entry.text; });
+    return out;
+  }, [data.columns]);
+
   const wordsByColumn = useMemo(() => {
     const out = {};
     Object.values(pageColumns).forEach((col) => { out[col.column] = col.words; });
+    data.columns.forEach((person, column) => {
+      if (!person || Object.prototype.hasOwnProperty.call(out, column)) return;
+      out[column] = droppedTextByColumn[column] || '';
+    });
     return out;
-  }, [pageColumns]);
+  }, [pageColumns, data.columns, droppedTextByColumn]);
 
   const diedNoteByColumn = useMemo(() => {
     const out = {};
     Object.values(pageColumns).forEach((col) => { out[col.column] = col.diedNote; });
+    data.columns.forEach((person, column) => {
+      if (!person || Object.prototype.hasOwnProperty.call(out, column)) return;
+      out[column] = '';
+    });
     return out;
-  }, [pageColumns]);
+  }, [pageColumns, data.columns]);
 
   const ownerLabelByColumn = useMemo(() => {
     const out = {};
@@ -403,6 +449,73 @@ export default function SameAge({
     announceTimelineChange();
   }, []);
 
+  // ---------------------------------------------------------------------------------------------
+  // T012, FR-011: the age's own scroller, for "a picked month ... MUST scroll the list to it" --
+  // `SameYear.js`'s own T022 mechanism (`yearScrollRef`/`monthTopsRef`/`monthOwedRef`/
+  // `scrollListToMonth`/`handleMonthLayout`), to the letter, keyed on the open age rather than the
+  // open year (the same `place.year` slot this file's own header already explains aliases to the
+  // open age -- `monthTopsAgeRef` is that file's `monthTopsYearRef`, renamed for what it actually
+  // holds here). Same age holds no scroll *offset* of its own the way Same year does (nothing in
+  // `data-model.md` asks for one), so only the scroll-to-a-picked-month half is reproduced.
+  // ---------------------------------------------------------------------------------------------
+  const ageScrollRef = useRef(null);
+
+  const monthTopsRef = useRef(new Map());
+  const monthTopsAgeRef = useRef(null);
+  const monthOwedRef = useRef(null);
+
+  const scrollListToMonth = useCallback((key) => {
+    const top = monthTopsRef.current.get(key);
+    if (typeof top !== 'number') return;
+    monthOwedRef.current = null;
+    ageScrollRef.current?.scrollTo({ y: Math.max(0, top), animated: true });
+  }, []);
+
+  /** `SameYearList`'s own `onMonthLayout` -- each group reporting its own place, so this page can
+   * scroll to the one actually owed (the month just picked) without dragging a reader who is
+   * already elsewhere in the list. */
+  const handleMonthLayout = useCallback((key, y) => {
+    monthTopsRef.current.set(key, y);
+    if (monthOwedRef.current === key) scrollListToMonth(key);
+  }, [scrollListToMonth]);
+
+  useEffect(() => {
+    if (monthTopsAgeRef.current !== openAge) {
+      monthTopsAgeRef.current = openAge;
+      monthTopsRef.current = new Map();
+    }
+    if (place.month === null) {
+      monthOwedRef.current = null;
+      return;
+    }
+    monthOwedRef.current = place.month;
+    scrollListToMonth(place.month);
+  }, [openAge, place.month, scrollListToMonth]);
+
+  // ---------------------------------------------------------------------------------------------
+  // T012, FR-009: the sideways swipe on the list, between ages with something -- the gesture rule
+  // shared with Same year's own swipe (`tl/timelineSwipe.js`), landing on `place.goToPreviousYear`/
+  // `goToNextYear` (the `useSameYearPlace` transitions this file's own `openAge` is a plain alias
+  // of, see this file's header), the very functions the header's ‹ › already land on through
+  // `SameYearHeader.js`'s own `previousYearWithSomething`/`nextYearWithSomething` resolution and
+  // `place.openYear` above -- so "the arrow is disabled" and "the swipe does nothing" stay the
+  // same answer here too. Built once, never rebuilt, and read through refs at release time, the
+  // same reason `SameYear.js`'s own copy is: `PanResponder`'s handlers are plain closures, and a
+  // responder rebuilt on every render would read a stale `ages` the moment a sibling state update
+  // re-renders this page mid-gesture.
+  // ---------------------------------------------------------------------------------------------
+  const agesRef = useRef(ages);
+  agesRef.current = ages;
+  const stepRef = useRef(null);
+  stepRef.current = place;
+  const swipeRef = useRef(null);
+  if (swipeRef.current === null) {
+    swipeRef.current = PanResponder.create(yearSwipePanConfig({
+      onPrevious: () => stepRef.current.goToPreviousYear(agesRef.current),
+      onNext: () => stepRef.current.goToNextYear(agesRef.current),
+    }));
+  }
+
   const listProps = {
     shown: data.shown,
     byColumn: data.byColumn,
@@ -418,6 +531,7 @@ export default function SameAge({
     onRowTap: place.applyRowTap,
     onRetryPerson: data.retryPerson,
     onTapMonthHeading: place.tapMonthHeading,
+    onMonthLayout: handleMonthLayout,
     openEntryId: place.openEntryId,
     onToggleMemory: place.toggleMemory,
     currentUserId,
@@ -524,13 +638,26 @@ export default function SameAge({
         </TouchableOpacity>
       )}
 
-      <View style={styles.listRegion} testID="same-age-list-region">
+      {/* T012 (FR-009): the sideways swipe's own `PanResponder`, on the list region only -- never
+          the whole page, which also carries the header and the photo area above it. The same
+          structural placement `SameYear.js`'s own swipe region keeps, for the same reason: the
+          photo area's own touches (its ‹ ›, its tiles, full screen) are siblings of the swipe
+          region rather than descendants of it. */}
+      <View
+        style={styles.listRegion}
+        testID="same-age-list-region"
+        {...swipeRef.current.panHandlers}
+      >
         {fullListOpen ? (
           <View style={styles.yearFill} testID="same-age-year-fill">
             <SameYearList {...listProps} />
           </View>
         ) : (
-          <ScrollView style={styles.yearScroll} testID="same-age-year-scroll">
+          <ScrollView
+            ref={ageScrollRef}
+            style={styles.yearScroll}
+            testID="same-age-year-scroll"
+          >
             <SameYearList {...listProps} />
           </ScrollView>
         )}

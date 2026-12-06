@@ -52,6 +52,7 @@ import {
   SameAgeStatus,
   ageGapWording,
   ageHasSomething,
+  ageMonthHasSomething,
   agesOffered,
   isDropped,
   knownYear,
@@ -101,6 +102,14 @@ function agePeople(shown, overviewByColumn, birthYearFor) {
       };
     })
     .filter((info) => info.birthYear !== null);
+}
+
+/** One column's own `moments` out of `byColumn`, however the caller keys it -- the same question
+ * `sameAgeModel.js`'s own (private) `dataAt` answers, kept as its own small copy here rather than
+ * exported from that file only for this one caller, the same discipline that file's own header
+ * says `civilYearOf`/`civilYearMonthOf` keep with `calendarModel.js`/`sameYearModel.js`. */
+function dataAt(byColumn, column) {
+  return (byColumn && byColumn[column]) || {};
 }
 
 /** One card's whole description, from `ageGapWording` and nothing else -- the Same age
@@ -212,18 +221,40 @@ export function buildAgeRows(input) {
  * cascade {@link cardOf} already applies, so none of these can disagree about a column's own
  * year or words.
  * </p>
+ *
+ * <h3>T012 fix (known gap 1): a picked month's own hasSomething and wording, not the whole age's</h3>
+ * <p>
+ * Before this task `words`/`diedNote` were always worked out from {@link ageHasSomething} over
+ * the <i>whole</i> age's year row, whatever month `SameAge.js`'s own caller had picked -- so a
+ * person who has something <i>somewhere</i> in their age's year, but nothing in the one month on
+ * screen, read as {@link SameAgeGapKind.CONTENT} and so got no words at all ({@link cardOf}'s
+ * sibling rule, "a gap card is a bare box", applied here where it does not belong): the row's own
+ * photo strip was correctly empty for that month (`mediaByColumn`'s own filtering, in
+ * `SameYearPhotos.js`), but nothing explained why, which is the unexplained empty gap Task 8's
+ * review named and handed to this task. The fix is to ask the <i>right</i> question for the period
+ * actually on screen -- {@link ageMonthHasSomething} for a picked month (reading that person's own
+ * fetched moments too, `dataAt(byColumn, info.column).moments`, the same source
+ * `ageCalendarPeriodOpen` already reads this way), {@link ageHasSomething} for the whole age
+ * otherwise -- and to pass that same month on as `ageGapWording`'s own `period`, so a month with
+ * truly nothing produces "Nothing saved in {Month} {year}" rather than nothing at all.
+ * </p>
  */
-function pageColumnOf(info, age, now) {
+function pageColumnOf(info, age, now, month, byColumn) {
   const year = yearForAge(info.birthYear, age);
   const yearRow = year !== null ? info.rowsByYear.get(year) : null;
+  const periodMonth = Number.isInteger(month) ? month : null;
+  const hasSomething = periodMonth !== null
+    ? ageMonthHasSomething(yearRow, periodMonth, dataAt(byColumn, info.column).moments)
+    : ageHasSomething(yearRow);
   const gap = ageGapWording({
     status: info.status,
-    hasSomething: ageHasSomething(yearRow),
+    hasSomething,
     birthYear: info.birthYear,
     deathYear: info.deathYear,
     age,
     year,
     now,
+    period: periodMonth,
   });
   const whose = { isSelf: info.person?.isSelf, name: info.person?.name || '' };
 
@@ -261,11 +292,18 @@ function pageColumnOf(info, age, now) {
  * @param {(person: object) => number|null} [input.birthYearFor]
  * @param {number} [input.now]
  * @param {number} [input.age] the opened age
+ * @param {number|null} [input.month] T012, FR-011: the picked month (1-12), or `null`/omitted for
+ *   the whole age -- passed on to {@link pageColumnOf} so a column's own `words`/`diedNote` answer
+ *   the period actually on screen, not always the whole age (known gap 1, see that function's own
+ *   doc).
+ * @param {Array<object>|object} [input.byColumn] the open age's own `moments`, present only for a
+ *   person whose own year at `age` has been read -- read only when `month` names one, the same
+ *   source {@link ageCalendarPeriodOpen} already reads a picked month's own memories from.
  * @returns {Object<number, object>}
  */
 export function buildAgePageColumns(input) {
   const {
-    columns, chosen, overviewByColumn, birthYearFor, now, age,
+    columns, chosen, overviewByColumn, birthYearFor, now, age, month, byColumn,
   } = input || {};
   if (!Number.isInteger(age)) return {};
   const shown = shownColumns(columns, chosen, null);
@@ -273,7 +311,7 @@ export function buildAgePageColumns(input) {
 
   const out = {};
   for (const info of people) {
-    out[info.column] = pageColumnOf(info, age, now);
+    out[info.column] = pageColumnOf(info, age, now, month, byColumn);
   }
   return out;
 }

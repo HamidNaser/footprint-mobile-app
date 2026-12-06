@@ -65,7 +65,7 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Modal, StyleSheet, Text } from 'react-native';
+import { Modal, PanResponder, ScrollView, StyleSheet, Text } from 'react-native';
 
 import {
   getLifeline, getLifelineChain, getLifelineYear, setTimelineMark, dismissCandidate,
@@ -79,11 +79,22 @@ import {
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
   TIMELINE_OPEN_IN_JOURNAL_TEXT,
+  TIMELINE_SEE_WHOLE_YEAR_TEXT,
   TIMELINE_TRAVEL_TO_AN_AGE_TEXT,
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
+  timelineSameAgeMonthHeadingText,
   timelineSameAgeWholeOfAgeText,
   timelineShowAllChosenText,
 } from '../../components/timeline/timelineWording';
+
+// 041 T012 (FR-009): the sideways swipe's own `PanResponder.create` is mocked to hand its
+// configuration straight back as `panHandlers`, the same technique
+// `sameYear/__tests__/SameYear.months.test.js` and `screens/__tests__/TimelineScreen.moving.test.js`
+// use for the same reason -- the real handlers track a touch history this environment cannot
+// fabricate, so the claim and release decisions are called directly with a synthetic gesture
+// state. No test below this one reads a real touch, and nothing above it exercises a swipe at
+// all, so this is safe for the whole file.
+jest.spyOn(PanResponder, 'create').mockImplementation((config) => ({ panHandlers: config }));
 
 // ---------------------------------------------------------------------------------------------
 // The fixture: Nadia (reader), Sami (father), Yusuf (grandfather) -- `spec.md`'s own example.
@@ -281,6 +292,21 @@ function chosenColumns(root) {
 
 async function goToSameAge(tree) {
   await press(tree.root, 'timeline-mode-same-age');
+}
+
+/** 041 T012: Same age, opened on age 30 with every person's own age-30 memory
+ * (`withAge30Memories`, T008's own fixture) -- the shared starting point for the stepping,
+ * swipe and month-picking tests below, the same shape the T011 describe block's own
+ * (block-scoped) `openSameAgeAt30` already uses for the calendar. */
+async function openAge30Page() {
+  withAge30Memories();
+  const tree = await mount();
+  await goToSameAge(tree);
+  await flush();
+  const pane = sameAge(tree);
+  await press(pane, 'same-age-row-30');
+  await flush();
+  return pane;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1358,6 +1384,308 @@ describe('041 T009 (Acceptance Scenario 5): Open in Journal', () => {
     expect(pane.findAll(
       (n) => n.props?.accessibilityLabel === TIMELINE_OPEN_IN_JOURNAL_TEXT,
     )).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T012 (FR-009): ‹ › and a sideways swipe step between ages a chosen person has something in.
+// Ages 34 (Nadia), 30 (everyone), 27 (Sami), 24 (Yusuf) -- the fixture's own list, newest first.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T012 (FR-009): the header\'s ‹ › step between ages with something', () => {
+  it('steps to the next and the previous age with something, each opened on its whole age', async () => {
+    const pane = await openAge30Page();
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
+
+    await press(pane, 'same-year-header-previous');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 27');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(27)]);
+
+    await press(pane, 'same-year-header-next');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
+
+    await press(pane, 'same-year-header-next');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 34');
+  });
+
+  it('does not step past either end of the list', async () => {
+    const pane = await openAge30Page();
+    await press(pane, 'same-year-header-previous'); // 27
+    await press(pane, 'same-year-header-previous'); // 24, the oldest with something
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 24');
+
+    await press(pane, 'same-year-header-previous');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 24');
+  });
+});
+
+describe('041 T012 (FR-009): a sideways swipe on the list', () => {
+  const swipeRegion = (pane) => pane.findByProps({ testID: 'same-age-list-region' });
+
+  const release = async (pane, gestureState) => {
+    await act(async () => {
+      swipeRegion(pane).props.onPanResponderRelease({}, gestureState);
+    });
+    await flush();
+    await flush();
+  };
+
+  it('claims a clearly sideways drag and leaves a vertical one to the list', async () => {
+    const pane = await openAge30Page();
+    const claim = (gestureState) => swipeRegion(pane).props.onMoveShouldSetPanResponder({}, gestureState);
+
+    expect(claim({ dx: -80, dy: 4 })).toBe(true);
+    expect(claim({ dx: 2, dy: 120 })).toBe(false);
+  });
+
+  it('goes to the previous age with something, opened on its whole age', async () => {
+    const pane = await openAge30Page();
+
+    await release(pane, { dx: 90, dy: 4 }); // rightward: back to the previous age
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 27');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(27)]);
+  });
+
+  it('a different age opens on its whole age, even with a month picked of the age left', async () => {
+    const pane = await openAge30Page();
+    await press(pane, 'same-year-list-month-1'); // every person's own age-30 memory is in January
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeMonthHeadingText(1, 30)]);
+
+    await release(pane, { dx: 90, dy: 4 });
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 27');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(27)]);
+    expect(pane.findAllByProps({ testID: 'same-year-see-whole-year' })).toHaveLength(0);
+  });
+
+  it('goes forward again the other way', async () => {
+    const pane = await openAge30Page();
+    await release(pane, { dx: 90, dy: 4 }); // 27
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 27');
+
+    await release(pane, { dx: -90, dy: 4 }); // leftward: on towards 30 again
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
+  });
+
+  it('a wobble that never travelled the step distance changes nothing', async () => {
+    const pane = await openAge30Page();
+
+    await release(pane, { dx: 40, dy: 2 });
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
+  });
+
+  it('wraps the list region only -- the header and the photos are outside it', async () => {
+    const pane = await openAge30Page();
+    const region = swipeRegion(pane);
+    const within = (testID) => region.findAll((n) => n.props?.testID === testID).length > 0;
+
+    expect(within('same-year-list')).toBe(true);
+    expect(within('same-year-photos')).toBe(false);
+    expect(within('same-year-header-year')).toBe(false);
+    expect(has(pane, 'same-year-photos')).toBe(true);
+    expect(has(pane, 'same-year-header-year')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T012 (FR-011): a month picked in the sheet or by tapping a month heading means that month of
+// each person's own year, scrolls the list to it, and limits the photos to it, with a way back.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T012 (FR-011): picking a month scrolls the list and limits the photos to it', () => {
+  it('limits the photos to the picked month, keeps the whole age listed, and scrolls to it', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const pane = await openAge30Page();
+
+    // Where January's own heading actually sits, as a native layout pass would report it.
+    act(() => {
+      pane.findByProps({ testID: 'same-year-list-group-1' }).props.onLayout({
+        nativeEvent: { layout: { x: 0, y: 540, width: 390, height: 180 } },
+      });
+    });
+
+    scrollTo.mockClear();
+    await press(pane, 'same-year-list-month-1');
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeMonthHeadingText(1, 30)]);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-see-whole-year' })))
+      .toEqual([TIMELINE_SEE_WHOLE_YEAR_TEXT]);
+    // The list still holds the whole age -- every person's own January memory is still there.
+    const list = pane.findByProps({ testID: 'same-year-list' });
+    expect(shows(list, /New Year breakfast/)).toBe(true);
+    expect(shows(list, /New Year call/)).toBe(true);
+    expect(shows(list, /New Year with the family/)).toBe(true);
+    // ...and the list has been scrolled to January.
+    expect(scrollTo).toHaveBeenCalledWith({ y: 540, animated: true });
+    scrollTo.mockRestore();
+  });
+
+  it('scrolls to the month once its place is known, when it is not known yet', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const pane = await openAge30Page();
+    scrollTo.mockClear();
+
+    await press(pane, 'same-year-list-month-1');
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    act(() => {
+      pane.findByProps({ testID: 'same-year-list-group-1' }).props.onLayout({
+        nativeEvent: { layout: { x: 0, y: 410, width: 390, height: 180 } },
+      });
+    });
+
+    expect(scrollTo).toHaveBeenCalledWith({ y: 410, animated: true });
+    // ...once, and not again every time that group is laid out afresh.
+    scrollTo.mockClear();
+    act(() => {
+      pane.findByProps({ testID: 'same-year-list-group-1' }).props.onLayout({
+        nativeEvent: { layout: { x: 0, y: 410, width: 390, height: 180 } },
+      });
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+    scrollTo.mockRestore();
+  });
+
+  it('restores the whole age from "See whole age"', async () => {
+    const pane = await openAge30Page();
+    await press(pane, 'same-year-list-month-1');
+
+    await press(pane, 'same-year-see-whole-year');
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(30)]);
+    expect(pane.findAllByProps({ testID: 'same-year-see-whole-year' })).toHaveLength(0);
+  });
+
+  it('restores the whole age from the picked month\'s own heading, tapped again', async () => {
+    const pane = await openAge30Page();
+    await press(pane, 'same-year-list-month-1');
+
+    await press(pane, 'same-year-list-month-1');
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(30)]);
+    expect(pane.findAllByProps({ testID: 'same-year-see-whole-year' })).toHaveLength(0);
+  });
+
+  it('picks a month from the calendar sheet exactly as a month heading does', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const pane = await openAge30Page();
+    act(() => {
+      pane.findByProps({ testID: 'same-year-list-group-1' }).props.onLayout({
+        nativeEvent: { layout: { x: 0, y: 300, width: 390, height: 180 } },
+      });
+    });
+    scrollTo.mockClear();
+
+    await press(pane, 'same-year-header-year');
+    await press(pane, `calendar-month-tile-${monthKey(30, 1)}`);
+
+    expect(has(pane, 'calendar-sheet')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeMonthHeadingText(1, 30)]);
+    expect(scrollTo).toHaveBeenCalledWith({ y: 300, animated: true });
+    scrollTo.mockRestore();
+  });
+
+  it('switching to a different age resets any month filter -- it opens on the whole age', async () => {
+    const pane = await openAge30Page();
+    await press(pane, 'same-year-list-month-1');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeMonthHeadingText(1, 30)]);
+
+    await press(pane, 'same-year-header-previous'); // Age 27, Sami's own exclusive age
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 27');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(27)]);
+    expect(pane.findAllByProps({ testID: 'same-year-see-whole-year' })).toHaveLength(0);
+  });
+
+  it('tapping the same age again from the list of ages still opens it whole, never still filtered', async () => {
+    const pane = await openAge30Page();
+    await press(pane, 'same-year-list-month-1');
+
+    await press(pane, 'same-year-header-back'); // ‹ Ages
+    await press(pane, 'same-age-row-30'); // re-open the same age
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(30)]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T012, known gap 1 (Task 8's review): a month-filtered row with nothing in that month must say
+// so, in the same words the whole age's own gap uses -- never a blank row -- while another
+// person's own content in that same month still shows.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T012 (FR-011, known gap 1 fix): a month-filtered row explains an empty month', () => {
+  it('says "Nothing saved in {Month} {year}" for a person with nothing that month, while another\'s own content in that month still shows', async () => {
+    const NADIA_FEBRUARY_MEMORY = {
+      entryId: 'e-n-2022-feb',
+      title: 'Valentine breakfast',
+      date: '2022-02-10',
+      datePrecision: 'day',
+      media: [photoItem('n-2022-feb-a')],
+      authorId: 'viewer-1',
+      location: { name: 'Amman' },
+    };
+    // Nadia (p1) also has a February memory; Sami (p2) and Yusuf (p4) have only their own
+    // January one -- so February is a month in which Nadia has something and the other two do
+    // not, which is exactly the case a whole-age-only gap check would get wrong (Sami and Yusuf
+    // each *do* have something at age 30, just not in February).
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      const moments = key === 'p1' ? [memory, NADIA_FEBRUARY_MEMORY] : [memory];
+      if (options.view === 'all') return Promise.resolve({ moments, hiddenTrips: [] });
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: memory, reason: null }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    await press(pane, 'same-year-list-month-2'); // February: Nadia only
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeMonthHeadingText(2, 30)]);
+
+    // Nadia's own row (column 0) draws her February photo -- content, no gap words at all.
+    expect(has(pane, 'same-year-photos-strip-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-words-0')).toBe(false);
+
+    // Sami's own row (column 1) has nothing in February, and must say so -- never a blank row,
+    // which is what this fix replaces (before it, his own whole-age content made this row read
+    // as "has something" and so drew no words at all, even though his photo strip was already
+    // correctly empty for February).
+    expect(has(pane, 'same-year-photos-strip-1')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-1' })))
+      .toEqual(['Nothing saved in February 1993']);
   });
 });
 
