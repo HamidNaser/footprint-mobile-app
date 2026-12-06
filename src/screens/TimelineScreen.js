@@ -778,7 +778,7 @@ export default function TimelineScreen({ navigation } = {}) {
 
   // The viewer's own id, for `MemoryPanel`'s FR-021 "Open in Journal" (own memories only) --
   // the same `authUser?.id` every other screen already reads from this context.
-  const { user: authUser, isLoading: authUserLoading } = useAuth();
+  const { user: authUser, isLoading: authUserLoading, fetchProfile } = useAuth();
 
   // 041 T015 (FR-014): Same age's own `sameAgeModel.readerState` needs to tell a profile read that
   // failed apart from one still in flight -- `SameAge.js` has no network status of its own for the
@@ -806,6 +806,36 @@ export default function TimelineScreen({ navigation } = {}) {
   const readerProfileStatus = authUserLoading
     ? SameAgeStatus.LOADING
     : (authUser?._etag ? SameAgeStatus.READY : SameAgeStatus.LOADING);
+
+  // Fix round 2 (review, Important): round 1 made `readerProfileStatus` honest, but left it stuck
+  // at `LOADING` forever for a reader who goes straight to Same age without ever opening Profile
+  // -- `_etag` is set only inside `AuthContext.fetchProfile`/`updateProfile`, and (confirmed by
+  // grep) the *only* call sites for either are `ProfileScreen.js`'s and `MyPrivacyScreen.js`'s own
+  // mount effects, neither of which this reader has any reason to have triggered. `ReaderNotice`
+  // draws nothing at all for `LOADING` (the fail-safe "not sure yet" default, deliberately), so
+  // without this the reader sees no ask and no "Couldn't load" either -- silence, for what is
+  // likely the single most common first encounter with this feature: open the app, go straight to
+  // Same age.
+  //
+  // This effect is what makes `LOADING` actually resolve for that path: once Same age has been
+  // used at all (`sameAgeUsed`, the very same gate its own three overview reads already wait for,
+  // so this adds no network call for a reader who never opens Same age) and the real read has not
+  // happened yet (`authUser?._etag` absent), it makes that real read itself -- the very call
+  // `ProfileScreen.js`'s own mount effect already makes, triggered here too, for a reader who may
+  // never visit that screen at all. `fetchedReaderProfileRef` keeps this to one attempt per mount:
+  // once it has fired, it does not fire again even if the fetch fails -- there is nowhere here to
+  // show a one-off fetch error, and a silent retry loop is not worth adding for it (opening
+  // Profile, or a fresh mount of this screen, is what tries again).
+  const fetchedReaderProfileRef = useRef(false);
+  useEffect(() => {
+    if (!sameAgeUsed) return;
+    if (authUser?._etag) return;
+    if (fetchedReaderProfileRef.current) return;
+    fetchedReaderProfileRef.current = true;
+    fetchProfile().catch(() => {
+      // Swallowed deliberately -- see this effect's own doc, above.
+    });
+  }, [sameAgeUsed, authUser?._etag, fetchProfile]);
 
   // 041 T015 (FR-014): "Add your birth year" -- Same age's own offer to a reader with no birth
   // year saved, opening this screen's own general edit form at the birth date

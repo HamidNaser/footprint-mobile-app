@@ -41,7 +41,16 @@
 
 jest.mock('../../context/AuthContext', () => ({
   __esModule: true,
-  useAuth: () => ({ user: { id: 'viewer-1', name: 'Viewer' }, isAuthenticated: true }),
+  // 041 T015 fix round 2: `fetchProfile` is new -- `TimelineScreen.js` now calls it once,
+  // proactively, whenever Same age is used (this file's own switch-order test does) and `_etag`
+  // is not yet set, so Same age's own reader-state notice can resolve for a reader who never
+  // opens Profile. Harmless here (this suite is not about that notice at all), but omitting it
+  // would throw "fetchProfile is not a function" the moment that one test switches to Same age.
+  useAuth: () => ({
+    user: { id: 'viewer-1', name: 'Viewer' },
+    isAuthenticated: true,
+    fetchProfile: () => Promise.resolve({}),
+  }),
 }));
 jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),

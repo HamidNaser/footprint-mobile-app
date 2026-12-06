@@ -24,10 +24,19 @@
 // own notice tests further down can override what it returns (no profile at all, or one with no
 // birth date) and restore this default afterwards -- every test above that section, and every one
 // after it, gets this one unchanged.
+//
+// Fix round 2 (review, Important): `fetchProfile` is new here -- `TimelineScreen.js` now calls it
+// once, proactively, whenever Same age is used and `_etag` is not yet set (so `readerProfileStatus`
+// can actually resolve for a reader who never opens Profile; see that file's own comment). Every
+// test below that goes to Same age at all now exercises that call, so every mocked `useAuth()`
+// return value needs a callable `fetchProfile`, even one that does nothing -- this default's own
+// `_etag`-less user would otherwise throw "fetchProfile is not a function" the moment any test
+// below switches to Same age.
 const DEFAULT_SAME_AGE_AUTH = {
   user: { id: 'viewer-1', name: 'Nadia', birthDate: '1992-11-20' },
   isAuthenticated: true,
   isLoading: false,
+  fetchProfile: jest.fn(() => Promise.resolve({})),
 };
 jest.mock('../../context/AuthContext', () => ({
   __esModule: true,
@@ -2220,7 +2229,10 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
   });
 
   it('says it needs the birth year, and offers "Add your birth year", on the list of ages', async () => {
-    useAuth.mockReturnValue({ user: NADIA_PROFILE_NO_BIRTH_DATE, isAuthenticated: true, isLoading: false });
+    useAuth.mockReturnValue({
+      user: NADIA_PROFILE_NO_BIRTH_DATE, isAuthenticated: true, isLoading: false,
+      fetchProfile: jest.fn(() => Promise.resolve({})),
+    });
     const tree = await mount();
     await goToSameAge(tree);
     await flush();
@@ -2240,7 +2252,10 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
   });
 
   it('tapping "Add your birth year" opens Profile\'s edit form at the birth date', async () => {
-    useAuth.mockReturnValue({ user: NADIA_PROFILE_NO_BIRTH_DATE, isAuthenticated: true, isLoading: false });
+    useAuth.mockReturnValue({
+      user: NADIA_PROFILE_NO_BIRTH_DATE, isAuthenticated: true, isLoading: false,
+      fetchProfile: jest.fn(() => Promise.resolve({})),
+    });
     const navigation = fakeNavigation();
     const tree = await mount(navigation);
     await goToSameAge(tree);
@@ -2253,7 +2268,10 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
   });
 
   it('says the same thing on the age page, without redrawing anybody else\'s dropped notice twice', async () => {
-    useAuth.mockReturnValue({ user: NADIA_PROFILE_NO_BIRTH_DATE, isAuthenticated: true, isLoading: false });
+    useAuth.mockReturnValue({
+      user: NADIA_PROFILE_NO_BIRTH_DATE, isAuthenticated: true, isLoading: false,
+      fetchProfile: jest.fn(() => Promise.resolve({})),
+    });
     const tree = await mount();
     await goToSameAge(tree);
     await flush();
@@ -2275,9 +2293,16 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
   // the sparse login user, never actually read via `fetchProfile` -- must never be mistaken for a
   // real "no birth date" answer. Before the fix this mocked shape (no `_etag`) read straight as
   // `READY`, so `readerState` wrongly said `NEEDS_BIRTH_YEAR` and offered to add a birth year the
-  // reader's real, unread profile might already carry.
+  // reader's real, unread profile might already carry. `fetchProfile` here never resolves within
+  // this test (a pending promise), so the proactive fetch fix round 2 adds does not itself answer
+  // the question for this one -- keeping this test about the instant *before* any read lands,
+  // which is `TimelineScreen.sameAge.test.js`'s own next test's job (fix round 2, immediately
+  // below).
   it('never wrongly offers the ask from the sparse login user alone -- it is not a real profile read', async () => {
-    useAuth.mockReturnValue({ user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true, isLoading: false });
+    useAuth.mockReturnValue({
+      user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true, isLoading: false,
+      fetchProfile: jest.fn(() => new Promise(() => {})), // deliberately never resolves
+    });
     const tree = await mount();
     await goToSameAge(tree);
     await flush();
@@ -2287,6 +2312,54 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
     // ask, and never "Couldn't load" either, both of which would be guesses from a user object
     // that never actually answered whether this reader has a birth date.
     expect(has(pane, 'same-age-reader-notice')).toBe(false);
+  });
+
+  // Fix round 2 (review, Important): round 1 made `readerProfileStatus` honest, but left a reader
+  // who goes straight to Same age without ever opening Profile stuck at `LOADING` forever --
+  // `ReaderNotice` draws nothing for `LOADING`, so that reader saw no ask and no "Couldn't load"
+  // either, silently, for what is likely the single most common first encounter with this
+  // feature. `TimelineScreen.js`'s own fix is to trigger the real profile read itself, once Same
+  // age is used, when `_etag` is not yet set.
+  //
+  // This test is the one place in the suite that needs `useAuth()` to behave like the *real*
+  // context rather than a fixed mocked value -- the proactive `fetchProfile()` call has to
+  // actually change what the next render of `TimelineScreen` reads back from it, the same way the
+  // real `AuthContext.fetchProfile`'s own `setUser(...)` does. `useAuth.mockImplementation` here
+  // closes over a real `React.useState` (legal: React does not care that the state lives inside a
+  // mocked hook rather than `AuthContext`'s own component, only that the same function is called
+  // on every render of the one component using it) so that calling the returned `fetchProfile`
+  // schedules a state update -- `TimelineScreen` re-renders with a now-`_etag`-bearing user,
+  // exactly as the real context would hand it down.
+  it('eventually sees the ask once the proactively triggered profile fetch resolves', async () => {
+    useAuth.mockImplementation(() => {
+      const [value, setValue] = React.useState({
+        user: { id: 'viewer-1', name: 'Nadia' }, // sparse: no `_etag`, no birth date
+        isAuthenticated: true,
+        isLoading: false,
+      });
+      return {
+        ...value,
+        fetchProfile: () => Promise.resolve().then(() => {
+          // The real read landing: still no birth date on the profile, but now genuinely read.
+          setValue((prev) => ({ ...prev, user: { ...prev.user, _etag: '"1"' } }));
+        }),
+      };
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    // `mount`/`goToSameAge` already flush several microtask rounds on their own (enough for the
+    // triggered `fetchProfile()`'s own `.then()` to land) -- so by the time this reads the pane,
+    // the state update it scheduled has already applied. That is the point of this test: the
+    // reader is never left waiting on a read nothing ever triggered, the way round 1 alone left
+    // them.
+    await flush();
+    const pane = sameAge(tree);
+
+    expect(has(pane, 'same-age-reader-notice')).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'same-age-reader-notice-text' })))
+      .toEqual([TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT]);
+    expect(has(pane, 'same-age-add-birth-year')).toBe(true);
   });
 
   it('says nothing at all once the reader\'s own birth year resolves from the profile, as always (FR-008 for this task)', async () => {
