@@ -8,7 +8,7 @@
  * Matches web app (footprint-web-app) functionality.
  */
 
-import React, { useState, memo, useCallback, useMemo } from 'react';
+import React, { useState, memo, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -33,6 +33,9 @@ import { useFamilyView } from '../context/FamilyViewContext';
 import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
+import PersonSheet from '../components/family/PersonSheet';
+import { menuFor } from './personMenuRules';
+import { getFamilyAccess } from '../services/FamilyService';
 
 // Theme colors
 const PRIMARY_COLOR = '#4361ee';
@@ -76,9 +79,29 @@ const ViewToggle = memo(({ activeView, onViewChange }) => {
 });
 
 /**
+ * The ⋮ beside a person (038 T011, FR-001): opens `PersonSheet` for everyone but the signed-in
+ * person, whose own box never gets one (spec Edge Cases). `person` is the raw tree/list/members
+ * shape -- `menuFor` (called from the screen, once a person is chosen) decides what it offers.
+ */
+const PersonMenuButton = memo(({ person, onPress, style }) => {
+  if (!person || person.isMe) return null;
+  return (
+    <TouchableOpacity
+      testID="person-menu-button"
+      accessibilityRole="button"
+      accessibilityLabel={`More options for ${person.name}`}
+      style={[styles.menuButton, style]}
+      onPress={() => onPress?.(person)}
+    >
+      <Ionicons name="ellipsis-vertical" size={16} color={TEXT_MUTED} />
+    </TouchableOpacity>
+  );
+});
+
+/**
  * Family Member Row - Used in spouse/children list
  */
-const FamilyMemberRow = memo(({ member, role, onPress, renderStar }) => {
+const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress }) => {
   const { first, rest } = shortName(member.name);
   return (
     <TouchableOpacity
@@ -95,6 +118,7 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar }) => {
       <TouchableOpacity style={styles.memberActionButton}>
         <Ionicons name="person-add" size={14} color="#fff" />
       </TouchableOpacity>
+      <PersonMenuButton person={member} onPress={onMenuPress} />
     </TouchableOpacity>
   );
 });
@@ -103,7 +127,7 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar }) => {
  * Family Head Card - Left side card showing head of family unit
  * Tapping this opens the WHOLE FAMILY's journal (group mode)
  */
-const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
+const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress }) => {
   const { first: firstName, rest: lastName } = shortName(head.name);
 
   return (
@@ -126,6 +150,8 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
         <Text style={styles.headFirstName}>{firstName}</Text>
         {lastName ? <Text style={styles.headLastName}>{lastName}</Text> : null}
         {head.birthYear ? <Text style={styles.headBirthYear}>Born {head.birthYear}</Text> : null}
+
+        <PersonMenuButton person={head} onPress={onMenuPress} style={styles.headMenuButton} />
       </TouchableOpacity>
 
       {/* Vertical connector to the next card up, only where a real parent link exists */}
@@ -137,7 +163,7 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar }) => {
 /**
  * Family Branch Members - Right side showing spouse and children
  */
-const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar }) => {
+const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar, onMenuPress }) => {
   return (
     <View testID="branch-box" style={styles.branchMembersContainer}>
       {/* Horizontal connector line */}
@@ -151,6 +177,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar 
             role={spouse.gender === 'female' ? 'wife' : spouse.gender === 'male' ? 'husband' : undefined}
             onPress={onMemberPress}
             renderStar={renderStar}
+            onMenuPress={onMenuPress}
           />
         )}
 
@@ -164,6 +191,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar 
                 member={child}
                 onPress={onMemberPress}
                 renderStar={renderStar}
+                onMenuPress={onMenuPress}
               />
             ))}
           </>
@@ -178,13 +206,14 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar 
  * - Tap head card = view family journal (group)
  * - Tap spouse/children = view individual journal
  */
-const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar }) => {
+const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, onMenuPress }) => {
   return (
     <View style={styles.headGroup}>
       <FamilyHeadCard
         head={head}
         onFamilyPress={onFamilyPress}
         renderStar={renderStar}
+        onMenuPress={onMenuPress}
       />
       {(head.spouse || head.children?.length > 0) && (
         <FamilyBranchMembers
@@ -192,6 +221,7 @@ const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar }
           children={head.children}
           onMemberPress={onMemberPress}
           renderStar={renderStar}
+          onMenuPress={onMenuPress}
         />
       )}
     </View>
@@ -202,7 +232,7 @@ const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar }
  * Branch View - Hierarchical tree view ("Me" tab)
  */
 const BranchView = memo(({
-  data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner,
+  data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner, onMenuPress,
 }) => {
   // 027 FR-017..FR-020 (research R3): the tab is never blank.
   if (!data && isLoading) {
@@ -245,6 +275,7 @@ const BranchView = memo(({
             onFamilyPress={onFamilyPress}
             onMemberPress={onMemberPress}
             renderStar={renderStar}
+            onMenuPress={onMenuPress}
           />
         ))}
         {ownerAlone && <Text style={styles.membersEmptyHint}>No family recorded yet.</Text>}
@@ -258,7 +289,7 @@ const BranchView = memo(({
  * - Tap primary (head) = view family journal (group)
  * - Tap spouse/children = view individual journal
  */
-const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar }) => {
+const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar, onMenuPress }) => {
   const [expanded, setExpanded] = useState(family.isMe || false);
   const hasChildren = family.children && family.children.length > 0;
 
@@ -279,6 +310,7 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar 
         <TouchableOpacity style={styles.memberActionButton}>
           <Ionicons name="person-add" size={14} color="#fff" />
         </TouchableOpacity>
+        <PersonMenuButton person={family} onPress={onMenuPress} />
       </TouchableOpacity>
 
       {/* Spouse */}
@@ -308,6 +340,7 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar 
           <TouchableOpacity style={styles.memberActionButton}>
             <Ionicons name="person-add" size={14} color="#fff" />
           </TouchableOpacity>
+          <PersonMenuButton person={family.spouse} onPress={onMenuPress} />
         </TouchableOpacity>
       )}
 
@@ -329,6 +362,7 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar 
               <TouchableOpacity style={styles.memberActionButton}>
                 <Ionicons name="person-add" size={14} color="#fff" />
               </TouchableOpacity>
+              <PersonMenuButton person={child} onPress={onMenuPress} />
             </TouchableOpacity>
           ))}
         </View>
@@ -350,7 +384,7 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar 
  *
  * Ordered oldest first, so a family reads down the generations.
  */
-const MembersView = memo(({ data, onMemberPress, isLoading, renderStar }) => {
+const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPress }) => {
   const people = data?.people || [];
 
   if (people.length === 0) {
@@ -398,6 +432,7 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar }) => {
               ) : null}
             </View>
             {renderStar?.(person)}
+            <PersonMenuButton person={person} onPress={onMenuPress} />
             <Ionicons name="chevron-forward" size={18} color="#9aa3ad" />
           </TouchableOpacity>
         ))}
@@ -406,7 +441,7 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar }) => {
   );
 });
 
-const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar }) => {
+const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuPress }) => {
   const families = data?.families || [];
 
   return (
@@ -419,6 +454,7 @@ const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar }) => {
             onFamilyPress={onFamilyPress}
             onMemberPress={onMemberPress}
             renderStar={renderStar}
+            onMenuPress={onMenuPress}
           />
         ))}
       </View>
@@ -441,7 +477,7 @@ const LocationFAB = memo(({ onPress }) => {
  * Main FamilyScreen Component
  */
 export default function FamilyScreen({ navigation }) {
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading, error, refresh } = useFamilyTree();
 
   // 027 R4: the card for the owner when the tree has no entry for them, built from the account.
@@ -472,6 +508,43 @@ export default function FamilyScreen({ navigation }) {
       person?.isMe ? null : starFor(person?.linkedUserId, person?.name, style)
     );
   }, [starFor]);
+
+  // The ⋮ sheet (038 T011, FR-001/FR-006): who it is open for, and the advisory access check
+  // for an account holder, fed into `menuFor` once it resolves. On this screen -- the viewer's
+  // own family -- the signed-in person is always the one heading it, so `isCentre` and
+  // `isSignedIn` coincide; re-centring on somebody else's family (FamilyOf, T013) is where they
+  // can differ, and is not this screen's job yet.
+  const [menuPerson, setMenuPerson] = useState(null);
+  const [menuAccess, setMenuAccess] = useState(null);
+  const menuRequestRef = useRef(0);
+
+  const handleMenuPress = useCallback((person) => {
+    setMenuPerson(person);
+    setMenuAccess(null);
+    const requestId = ++menuRequestRef.current;
+    // Only an account holder has anything for `getFamilyAccess` to check (contract
+    // `phone-screens.md`); a tree-only relative gets "View details" with no check at all.
+    if (person?.linkedUserId) {
+      getFamilyAccess(accessToken, person.linkedUserId).then((result) => {
+        // A second tap (or a close) before this resolves must not stamp a stale answer onto
+        // whoever the sheet is open for now.
+        if (menuRequestRef.current === requestId) {
+          setMenuAccess(result);
+        }
+      });
+    }
+  }, [accessToken]);
+
+  const handleMenuClose = useCallback(() => {
+    setMenuPerson(null);
+    setMenuAccess(null);
+  }, []);
+
+  const menuRows = useMemo(() => {
+    if (!menuPerson) return [];
+    const isSignedIn = Boolean(menuPerson.isMe);
+    return menuFor({ person: menuPerson, isCentre: isSignedIn, isSignedIn, access: menuAccess });
+  }, [menuPerson, menuAccess]);
 
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
@@ -556,23 +629,25 @@ export default function FamilyScreen({ navigation }) {
 
       {/* Content */}
       {activeView === 'me' && (
-        <BranchView 
-          data={branchData} 
+        <BranchView
+          data={branchData}
           onFamilyPress={handleChainCardPress}
-          onMemberPress={handleMemberPress} 
+          onMemberPress={handleMemberPress}
           renderStar={renderStar}
           isLoading={isLoading}
           error={error}
           onRetry={refresh}
           standInOwner={standInOwner}
+          onMenuPress={handleMenuPress}
         />
       )}
       {activeView === 'list' && (
-        <ListView 
-          data={listData} 
+        <ListView
+          data={listData}
           onFamilyPress={handleFamilyPress}
-          onMemberPress={handleMemberPress} 
+          onMemberPress={handleMemberPress}
           renderStar={renderStar}
+          onMenuPress={handleMenuPress}
         />
       )}
       {activeView === 'members' && (
@@ -583,11 +658,22 @@ export default function FamilyScreen({ navigation }) {
           onMemberPress={handleMemberPress}
           isLoading={isLoading}
           renderStar={renderStar}
+          onMenuPress={handleMenuPress}
         />
       )}
 
       {/* Location FAB */}
       <LocationFAB onPress={handleLocationPress} />
+
+      {/* The ⋮ sheet (038 T011). onViewProfile/onShowFamily are wired by later tasks (T012,
+          T021); until then an enabled row's tap is a no-op, same as PersonSheet's own
+          contract for a callback that was not passed. */}
+      <PersonSheet
+        visible={!!menuPerson}
+        person={menuPerson}
+        rows={menuRows}
+        onClose={handleMenuClose}
+      />
     </SafeAreaView>
   );
 }
@@ -808,6 +894,22 @@ const styles = StyleSheet.create({
     backgroundColor: PRIMARY_COLOR,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  // The ⋮ (038 T011, FR-001): beside every person but the signed-in one.
+  menuButton: {
+    width: 24,
+    height: 24,
+    marginLeft: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // On a head card, there is no row to sit beside -- it sits inside the card itself, clear of
+  // the "+" badge (top-right corner) and the star (top-left corner).
+  headMenuButton: {
+    position: 'absolute',
+    bottom: 4,
+    right: 4,
   },
 
   // Children Label
