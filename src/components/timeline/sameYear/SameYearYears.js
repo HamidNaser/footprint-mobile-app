@@ -229,13 +229,15 @@ function personInfo(entry, overviewByColumn) {
  * question for whatever assembles `overviewByColumn` in the first place (`useSameYearData`/a
  * future `useSameAgeData`, the same layer T001/T002 already made per-person for the rest of this
  * feature), never for a presentational card. What this file adds is purely visual, and FR-005's
- * own half of the requirement: `options.cardYearText`, the caller's own words for the badge
- * a *content* card wears with its own year on it. Given this card's own person and the row's own
- * `year`, so a caller can word it however FR-005 asks ("1993", or "—" for a person who has not
- * reached it) without this file inventing a year of its own. Omitted, or answering nothing, draws
- * no badge at all -- every 036 caller's own case today, where every card on a row already shares
- * the one year the row's own circle names, so a second copy of it on each card would say nothing
- * new.
+ * own half of the requirement: `options.cardYearText`, the caller's own words for the badge every
+ * card wears with its own year on it (or "—" for one, per FR-005, who has not reached it or died
+ * before it -- Acceptance Scenarios 3 and 4 pair that "—" with the gap words on the very same
+ * card, never with a content card alone). So the callback is asked for *every* card, content or
+ * gap, given this card's own person and the row's own `year`; a content-only reading was tried
+ * and dropped in review -- it left no way for a caller to put "—" on a card at all, short of
+ * coming back to change this function. Omitted, or answering nothing, draws no badge at all --
+ * every 036 caller's own case today, where every card on a row already shares the one year the
+ * row's own circle names, so a second copy of it on each card would say nothing new.
  * </p>
  */
 function cardOf(info, year, options) {
@@ -273,10 +275,11 @@ function cardOf(info, year, options) {
       if (gap.kind === SameYearGapKind.NOTHING_SAVED) return '';
       return gap.text || '';
     })(),
-    // 041 T004: the caller's own badge for a content card's own year, never drawn for a gap card
-    // -- an empty or explanatory box already says why there is no year to put on it (prototype's
-    // own `card()` draws the badge only in its content branch).
-    yearText: isContent ? (cardYearText?.(info.person, year) || '') : '',
+    // 041 T004 (FR-005): the caller's own badge for this card's own year -- asked for every card,
+    // content or gap, so a caller can put "—" on a gap card (Acceptance Scenarios 3, 4) without
+    // this file inventing that word itself. Same year's own caller passes nothing, so every card
+    // still draws no badge at all.
+    yearText: cardYearText?.(info.person, year) || '',
   };
 }
 
@@ -376,10 +379,11 @@ const SameYearRow = React.memo(function SameYearRow({
                   {drawn}
                 </TouchableOpacity>
               )}
-              {/* 041 T004 (FR-005): a content card's own real year, the caller's own words --
-                  never drawn by this file for a gap card, which already says why there is none
-                  (see `cardOf`). `pointerEvents="none"` so the badge never steals the tap the
-                  card or the row itself is drawn to receive. */}
+              {/* 041 T004 (FR-005): this card's own real year, or "—" for one who has not
+                  reached it or died before it (Acceptance Scenarios 3, 4) -- the caller's own
+                  words, asked for on every card, content or gap alike (see `cardOf`).
+                  `pointerEvents="none"` so the badge never steals the tap the card or the row
+                  itself is drawn to receive. */}
               {!!card.yearText && (
                 <View
                   style={styles.cardYear}
@@ -423,14 +427,16 @@ const SameYearRow = React.memo(function SameYearRow({
  * @param {Function} [props.onContentSizeChange]
  * @param {(person: object, year: number) => string|null|undefined} [props.cardYearText] 041 T004,
  *   FR-005's "a card per chosen person carrying ... that person's year" -- the caller's own words
- *   for the small badge a *content* card wears with its own year on it (never a gap card, which
- *   already says why it has none). Given this card's own person and the row's own `year`; which
- *   real year that is for each column is still this file's own `info.rowsByYear.get(year)`,
- *   unchanged -- a shared row key resolving to different people's different real years is a
- *   question for whoever assembles `overviewByColumn`, never for this presentational badge.
- *   Omitted, or answering nothing, draws no badge at all, which is every 036 caller's own case
- *   today: there, every card on a row already shares the one year the row's own circle names, so
- *   a second copy of it would say nothing new.
+ *   for the small badge every card wears with its own year on it, content or gap alike, since
+ *   FR-005 also asks for "—" on a card for a person who has not reached it or died before it
+ *   (Acceptance Scenarios 3, 4 pair that "—" with the gap words on the same card). Given this
+ *   card's own person and the row's own `year`; which real year that is for each column is still
+ *   this file's own `info.rowsByYear.get(year)`, unchanged -- a shared row key resolving to
+ *   different people's different real years is a question for whoever assembles
+ *   `overviewByColumn`, never for this presentational badge. Omitted, or answering nothing, draws
+ *   no badge at all, which is every 036 caller's own case today: there, every card on a row
+ *   already shares the one year the row's own circle names, so a second copy of it would say
+ *   nothing new.
  */
 const SameYearYears = forwardRef(function SameYearYears({
   columns,
@@ -571,9 +577,9 @@ const styles = StyleSheet.create({
     width: YEAR_CARD_WIDTH,
     height: YEAR_CARD_HEIGHT,
   },
-  // 041 T004: a content card's own real-year badge, top-right -- `YearCard.js`'s own face mark
-  // sits top-left and its own count sits bottom-left, so this is the one corner free on every
-  // card this file draws.
+  // 041 T004: a card's own year badge, top-right -- `YearCard.js`'s own face mark sits top-left
+  // and its own count sits bottom-left (content cards only), so this is the one corner free on
+  // every card this file draws, content or gap alike.
   cardYear: {
     position: 'absolute',
     right: 5,
