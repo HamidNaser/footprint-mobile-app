@@ -247,3 +247,64 @@ letting the tests drift back to testing nothing.
   (fixed: it now throws) and flagged that local verification covered 203 of CI's 211 suites because the
   branch was behind `release/1.0` by an unrelated feature's files (fixed: merged `release/1.0` in, ran
   211/4284 clean, confirmed the previously-unverified 8 suites pass).
+
+## sskit-build, an answer after the story was done — 2026-12-06T01:35:53Z
+
+🟢 Confirmed — question 036-Q1 answered (option A); the four open prototype differences built, reviewed and tested
+
+**What this means for the product:** the owner approved every one of doc-sync's five recommendations for
+Same year on the phone. The large photo's own badge now says "You · Nadia" where there is a photo to
+show (not bare "You"); a quiet month's count line now sits in its own column's place among the month's
+highlights, rather than always last; a relative's full list ("and N more") now shows the owner's face,
+name and place on every row, the same as the month-grouped list already did; and "Died in <year>" now
+sits right after a person's name on every row, not after their photos when they have some. Nothing else
+about the feature changes.
+
+**Basic explanation:** this session read the owner's reply to 036-Q1 (`APPROVE 036-Q1.1 A`), found each
+of the four changes' exact code location, built each one, wrote a test that would have failed before the
+fix and passes after it, and ran the whole timeline suite. A review round (see the `sskit-review` entry
+below) found two of the four fixes had a real problem, both corrected before this entry.
+
+- Gate decision: N/A (an approved-answer follow-up, not a gated stage)
+- Artifact: `src/components/timeline/sameYear/SameYearPhotos.js`, `sameYearModel.js`,
+  `src/components/timeline/ShowAllList.js`, `src/components/timeline/sameYear/SameYearList.js`, and
+  their test files; `specs/036-same-year-phone/data-model.md`, `spec.md` (two further *Changes during
+  build* lines, one per open item resolved by code rather than by documentation alone)
+- Notes: commits `2013b33` (the four fixes as first built) and `564f70d` (the review's fix round,
+  below). 1150 timeline tests passing, 4291 across the whole app.
+
+## sskit-review — 2026-12-06T01:35:53Z
+
+🟡 Update — two fix rounds; clean after the second
+
+**What this means for the product:** before this pair of pull requests is merged, every one of the four
+code changes above was checked against the approved pictures and the rest of the app by an independent
+review pass, on its own model from the one that built it. Two problems it found would have been visible
+to someone using the app; both are fixed.
+
+**Basic explanation:** the review found the full list's new face/name/place was gated on the wrong flag
+(`isOwnTimeline`), which would have made an ordinary relative's year page elsewhere in the app -- nothing
+to do with Same year -- start repeating the owner's name on every row too. It also found the count-line
+ordering fix could, for data the approved pictures never showed, put a later memory above an earlier one
+in the same month. Both were corrected (a new, additive prop instead of the reused flag; a two-pass
+construction instead of one comparator that could disagree with itself) and the whole suite re-run clean.
+The documents were also corrected a second time, for the count-line ordering rule the first pass of this
+answer missed.
+
+- Gate decision: Clean after 1 fix round
+- Artifact: review findings (first pass: 2 Critical, 2 Important, 3 Minor; second pass, verifying the
+  fixes: all four confirmed resolved, no new issue) -- kept in this session's own record, not copied
+  verbatim here
+- Notes: **Document drift:** none left open -- `data-model.md`'s ordering sentence and `spec.md`'s
+  *Changes during build* section were both corrected in the fix round, for the count-line rule the
+  first pass under-described. No prototype drift: every fix was checked directly against the named PNGs
+  (`phone-year.png`, `phone-year-two.png`, `phone-died-dated.png`, `phone-month.png`,
+  `phone-calendar-month.png`, `phone-calendar-year.png`, `phone-no-photos.png`, `phone-quiet-month.png`,
+  `phone-show-more.png`) and matches each. Two Minor findings (a stale `@param` doc comment, a missing
+  test for the one-line `showOwner` hand-off between `SameYearList.js` and `ShowAllList.js`) were also
+  fixed rather than parked, since both were one line each. Remaining Minor findings, parked by the
+  reviewer's own call as genuinely minor: the "Died in <year>" reorder also moved it before the
+  no-photos note on a row with memories but no photos, a combination no approved picture shows either
+  way (commented in place); the large photo's `accessibilityLabel` still names the reader "You" alone
+  where the visible badge now says "You · Nadia" (the hint names the action, the badge the photo's
+  owner -- defensible, not changed).
