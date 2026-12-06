@@ -619,6 +619,20 @@ export default function FamilyScreen({ navigation, route }) {
   // the push carried.
   const familyOfFirstName = firstNameOf(familyOfTree?.ownerName || route?.params?.firstName);
 
+  // The bar's Back label (038 T015, FR-010): plain "← Back" one step deep (today's behaviour,
+  // unchanged), naming the PREVIOUS `FamilyOf`'s first name at two or more steps. Found from THIS
+  // screen's own position in the stack -- by its route `key`, not by the navigator's current top
+  // index -- because every `FamilyOf` screen along the way stays mounted (native stack, T008) and
+  // each one must describe where ITS OWN Back goes, not where the stack's top screen's does.
+  // `navigation.getState` is absent on a bare stand-in (screen-level tests, no real stack), so
+  // this falls back to `undefined` ("← Back") exactly as it did before this task.
+  const stackRoutes = navigation?.getState?.()?.routes;
+  const ownRouteIndex = stackRoutes?.findIndex((r) => r.key === route?.key) ?? -1;
+  const previousRoute = ownRouteIndex > 0 ? stackRoutes[ownRouteIndex - 1] : undefined;
+  const backLabel = previousRoute?.name === 'FamilyOf'
+    ? firstNameOf(previousRoute.params?.firstName)
+    : undefined;
+
   // The tree owner's account id (038 T014, FR-014, research R8): the one extra thing a tap sends
   // on in `FamilyOf` mode, so `FamilySummary`/`PersonJournal` can ask the server to resolve the
   // tap against *this* tree rather than the viewer's own. `undefined` at `FamilyHome`, and until
@@ -803,13 +817,14 @@ export default function FamilyScreen({ navigation, route }) {
         </View>
       )}
 
-      {/* Whose family this is, under the tabs (038 T013, T010, FR-009). One step in, Back is
-          plain "← Back"; naming the family it returns to, after two or more steps, is T015's. */}
+      {/* Whose family this is, under the tabs (038 T013, T010, T015, FR-009). One step in, Back
+          is plain "← Back"; naming the family it returns to, after two or more steps, is
+          `backLabel` above. */}
       {isFamilyOf && (
         <ViewingBar
           ownerFirstName={familyOfFirstName}
           sharedAs={familyOfTree?.sharedAs}
-          backLabel={undefined}
+          backLabel={backLabel}
           onBack={() => navigation.goBack?.()}
           onHome={() => navigation.popToTop?.()}
         />

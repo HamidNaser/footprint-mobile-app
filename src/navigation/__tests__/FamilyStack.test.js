@@ -129,6 +129,25 @@ const ofTree = () => ({
 const HADDAD_MARKS = { me: 'Sami', list: 'Karim Haddad', members: 'Dana Haddad' };
 const NASSER_MARKS = { me: 'Salma', list: 'Karim Nasser', members: 'Rana Nasser' };
 
+/**
+ * A third family, pushed on top of the Nassers (038 T015), for the two-hop backLabel tests --
+ * named apart from both the Haddads and the Nassers so "which family, on which tab" stays one
+ * question even three deep. Only Me says "Yusuf", only List says "Omar Rahman", only Members
+ * says "Lina Rahman".
+ */
+const OF_PARAMS_2 = { userId: 'u-yusuf', firstName: 'Yusuf' };
+const ofTree2 = () => ({
+  status: 'ok',
+  ownerUserId: 'u-yusuf',
+  ownerName: 'Yusuf Rahman',
+  sharedAs: 'OnlyMe',
+  members: [],
+  branch: { branches: [{ id: 'y-yusuf', name: 'Yusuf Rahman', birthYear: 1970, avatar: null, linkedUserId: 'u-yusuf', spouse: null, children: [], linksDown: false }] },
+  list: { families: [{ id: 'y-omar', name: 'Omar Rahman', avatar: null, linkedUserId: 'u-omar', spouse: null, children: [] }] },
+  people: { people: [{ id: 'y-lina', name: 'Lina Rahman', avatar: null, linkedUserId: null, birthYear: 2010 }] },
+});
+const YUSUF_MARKS = { me: 'Yusuf', list: 'Omar Rahman', members: 'Lina Rahman' };
+
 beforeEach(() => {
   jest.clearAllMocks();
   useFamilyTree.mockReturnValue(hookValue());
@@ -205,6 +224,13 @@ const chooseTab = (instance, label) => {
   while (node && typeof node.props.onPress !== 'function') node = node.parent;
   expect(node).toBeTruthy();
   act(() => { node.props.onPress(); });
+};
+
+/** The ViewingBar's Back label on one screen of the stack (038 T015). */
+const backLabelTextOf = (instance) => {
+  const node = instance.findAll((n) => n.props?.testID === 'viewing-bar-back-label')[0];
+  expect(node).toBeTruthy();
+  return textOf(node);
 };
 
 // ---------------------------------------------------------------------------
@@ -339,6 +365,72 @@ describe('the chosen tab is shared across the stack (FR-012)', () => {
 
     await act(async () => { navOf(tree, 'FamilyOf').popToTop(); });
     expect(viewShown(screenAt(tree, 'FamilyHome'))).toBe('members');
+  });
+});
+
+describe('the bar\'s Back label names the previous family, two or more hops deep (038 T015, FR-010, FR-011, FR-012)', () => {
+  it('reads plain "← Back" one hop deep (unchanged)', async () => {
+    const tree = await mountStack();
+
+    await act(async () => {
+      navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
+    });
+
+    expect(backLabelTextOf(screenAt(tree, 'FamilyOf'))).toBe('← Back');
+  });
+
+  it('names Salma two hops deep, retraces each goBack exactly, and keeps the chosen tab throughout', async () => {
+    const tree = await mountStack();
+    chooseTab(screenAt(tree, 'FamilyHome'), 'Members');
+
+    putFamilyOfData(OF_PARAMS.userId, ofTree());
+    await act(async () => {
+      navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
+    });
+    expect(viewShown(screenAt(tree, 'FamilyOf'), NASSER_MARKS)).toBe('members');
+    expect(backLabelTextOf(screenAt(tree, 'FamilyOf'))).toBe('← Back');
+
+    putFamilyOfData(OF_PARAMS_2.userId, ofTree2());
+    await act(async () => {
+      navOf(tree, 'FamilyOf').push('FamilyOf', OF_PARAMS_2);
+    });
+    expect(historyOf(tree, 'FamilyOf')).toEqual(['FamilyHome', 'FamilyOf', 'FamilyOf']);
+    // Two hops deep: Back is no longer plain -- it names the family one step back lands on.
+    expect(backLabelTextOf(screenAt(tree, 'FamilyOf'))).toBe("← Back to Salma's family");
+    expect(viewShown(screenAt(tree, 'FamilyOf'), YUSUF_MARKS)).toBe('members');
+
+    // goBack #1: retraces exactly one family, to Salma's -- plain "← Back" again, one hop in.
+    await act(async () => { navOf(tree, 'FamilyOf').goBack(); });
+    expect(historyOf(tree, 'FamilyOf')).toEqual(['FamilyHome', 'FamilyOf']);
+    expect(screenAt(tree, 'FamilyOf').props.route.params.firstName).toBe('Salma');
+    expect(backLabelTextOf(screenAt(tree, 'FamilyOf'))).toBe('← Back');
+    expect(viewShown(screenAt(tree, 'FamilyOf'), NASSER_MARKS)).toBe('members');
+
+    // goBack #2: retraces the last family, landing exactly back at FamilyHome.
+    await act(async () => { navOf(tree, 'FamilyOf').goBack(); });
+    expect(historyOf(tree)).toEqual(['FamilyHome']);
+    expect(viewShown(screenAt(tree, 'FamilyHome'))).toBe('members');
+  });
+
+  it('popToTop from three deep returns home in one step, keeping the chosen tab', async () => {
+    const tree = await mountStack();
+    chooseTab(screenAt(tree, 'FamilyHome'), 'List');
+
+    putFamilyOfData(OF_PARAMS.userId, ofTree());
+    await act(async () => {
+      navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
+    });
+    putFamilyOfData(OF_PARAMS_2.userId, ofTree2());
+    await act(async () => {
+      navOf(tree, 'FamilyOf').push('FamilyOf', OF_PARAMS_2);
+    });
+    expect(historyOf(tree, 'FamilyOf')).toEqual(['FamilyHome', 'FamilyOf', 'FamilyOf']);
+    expect(viewShown(screenAt(tree, 'FamilyOf'), YUSUF_MARKS)).toBe('list');
+
+    await act(async () => { navOf(tree, 'FamilyOf').popToTop(); });
+
+    expect(historyOf(tree)).toEqual(['FamilyHome']);
+    expect(viewShown(screenAt(tree, 'FamilyHome'))).toBe('list');
   });
 });
 
