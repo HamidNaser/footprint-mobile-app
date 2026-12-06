@@ -759,6 +759,29 @@ export default function FamilyScreen({ navigation, route }) {
       });
   }, [menuPerson, accessToken, user?.id, navigation, handleMenuClose]);
 
+  // "View profile" (038 T021, FR-016): opens the read-only PersonProfile screen, a root-stack
+  // screen above the tabs (T008/T020). `menuFor` offers a `viewProfile` row only to an account
+  // holder (`hasAccount` in personMenuRules.js), so `menuPerson.linkedUserId` is always set here
+  // -- the REAL account id, not the tree-node `menuPerson.id` (familyTapRouting.js's own
+  // comments already warn that sending a tree-node id to the server in place of an account id
+  // silently answers about the wrong person). The sheet closes the moment the choice is made,
+  // same as handleShowFamily. Nothing else about this screen's own state is touched: `from`
+  // ('Family' whether this is `FamilyHome` or `FamilyOf`) only decides the back pill's words on
+  // the pushed screen, and a plain `navigation.goBack()` -- from its "← Back" or the phone's own
+  // Back -- pops it, landing back here with whatever this screen's own state already was
+  // (FamilyOf's handed-over tree and FamilyViewContext's chosen tab included), because neither
+  // is disturbed by pushing another screen on top.
+  const handleViewProfile = useCallback(() => {
+    const person = menuPerson;
+    if (!person?.linkedUserId) return;
+    handleMenuClose();
+    navigation.navigate('PersonProfile', {
+      userId: person.linkedUserId,
+      name: person.name,
+      from: 'Family',
+    });
+  }, [menuPerson, navigation, handleMenuClose]);
+
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
     console.log('Selected family:', head.name);
@@ -914,16 +937,17 @@ export default function FamilyScreen({ navigation, route }) {
       {/* Location FAB */}
       <LocationFAB onPress={handleLocationPress} />
 
-      {/* The ⋮ sheet (038 T011). onShowFamily is wired by this task (T012); onViewProfile is
-          T021's job -- until then that row's tap is a no-op, same as PersonSheet's own
-          contract for a callback that was not passed. `details` (T018, FR-019) feeds an
-          enabled `viewDetails` row's own content, drawn inside the sheet itself. */}
+      {/* The ⋮ sheet (038 T011). onShowFamily is T012's wiring, onViewProfile is this task's
+          (T021) -- both close the sheet and route elsewhere rather than drawing anything new
+          inside it. `details` (T018, FR-019) feeds an enabled `viewDetails` row's own content,
+          drawn inside the sheet itself. */}
       <PersonSheet
         visible={!!menuPerson}
         person={menuPerson}
         rows={menuRows}
         details={menuDetails}
         onShowFamily={handleShowFamily}
+        onViewProfile={handleViewProfile}
         onClose={handleMenuClose}
       />
     </SafeAreaView>

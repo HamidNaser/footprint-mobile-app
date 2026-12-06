@@ -38,7 +38,8 @@ import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
 import { getFamilyAccess, getFamilyOf } from '../../services/FamilyService';
-import { takeFamilyOfData } from '../familyOfHandoff';
+import { putFamilyOfData, takeFamilyOfData } from '../familyOfHandoff';
+import { FamilyViewProvider } from '../../context/FamilyViewContext';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -126,6 +127,14 @@ const menuButtons = (root) => root.root.findAll(
 );
 const menuLabels = (root) => menuButtons(root).map((b) => b.props.accessibilityLabel).sort();
 const menuButtonFor = (root, name) => menuButtons(root).find((b) => b.props.accessibilityLabel.includes(name));
+
+// A `Text`'s children are not always a bare string -- the Members tab's name/`(you)` runs two
+// JSX expressions together, which React turns into an array of children. Flattened here so a
+// substring check (e.g. "is this name still on screen?") works the same either way.
+const textOf = (node) =>
+  [].concat(node.children).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+const includesText = (root, needle) =>
+  root.root.findAll((n) => n.type === Text).some((n) => textOf(n).includes(needle));
 
 const EVERYONE_BUT_HAMID = [
   'More options for Karim Nasser',
@@ -234,6 +243,135 @@ describe('FamilyScreen menu: tapping ⋮ opens PersonSheet with menuFor\'s rows 
 
     expect(root.root.findAll((n) => n.props?.testID === 'person-sheet')).toHaveLength(0);
     expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// "View profile" (038 T021, FR-016): wired to `PersonProfile`, with `from: 'Family'`. `menuFor`
+// offers a `viewProfile` row only to an account holder (`hasAccount` in personMenuRules.js), so
+// the row's callback always has a real account id in hand -- `person.linkedUserId`, never the
+// tree-node `person.id` (`familyTapRouting.js`'s own comments already warn that sending a
+// tree-node id to the server in place of an account id silently answers about the wrong person).
+// ---------------------------------------------------------------------------
+
+describe('FamilyScreen menu: View profile (038 T021, FR-016)', () => {
+  it('tapping View profile navigates to PersonProfile with the account id, the name, and from: Family', async () => {
+    const root = await mount();
+    await act(async () => { menuButtonFor(root, 'Salma Nasser').props.onPress(); });
+    await flush();
+
+    const viewProfile = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile')[0];
+    await act(async () => { viewProfile.props.onPress(); });
+
+    expect(navigation.navigate).toHaveBeenCalledWith('PersonProfile', {
+      userId: 'u-salma',
+      name: 'Salma Nasser',
+      from: 'Family',
+    });
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it('closes the sheet the moment View profile is tapped', async () => {
+    const root = await mount();
+    await act(async () => { menuButtonFor(root, 'Salma Nasser').props.onPress(); });
+    await flush();
+
+    const viewProfile = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile')[0];
+    await act(async () => { viewProfile.props.onPress(); });
+
+    expect(root.root.findAll((n) => n.props?.testID === 'person-sheet')).toHaveLength(0);
+  });
+
+  it('on the Members tab, tapping View profile leaves the tab -- and everything else on the screen -- undisturbed, so a goBack pop returns here exactly as left (US2-4)', async () => {
+    const root = await mount('Members');
+    await act(async () => { menuButtonFor(root, 'Salma Nasser').props.onPress(); });
+    await flush();
+
+    const viewProfile = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile')[0];
+    await act(async () => { viewProfile.props.onPress(); });
+
+    expect(navigation.navigate).toHaveBeenCalledWith('PersonProfile', expect.objectContaining({ from: 'Family' }));
+    // Nothing about this screen's own state was touched by the navigate call -- the Members
+    // tab's own rows (Rana would not be drawn on List's collapsed card, nor without expanding
+    // on Me) are still there, proving the tab itself was never reset.
+    expect(includesText(root, 'Rana Nasser')).toBe(true);
+  });
+});
+
+describe('FamilyScreen menu: View profile in FamilyOf mode, with returning preserving whose family and tab (038 T021, FR-016, US2-4)', () => {
+  const familyOfResult = {
+    status: 'ok',
+    ownerUserId: 'u-salma',
+    ownerName: 'Salma Nasser',
+    sharedAs: 'Close family',
+    members: [
+      { id: 'salma', name: 'Salma Nasser', gender: 'female', linkedUserId: 'u-salma' },
+      { id: 'karim', name: 'Karim Nasser', gender: 'male', linkedUserId: 'u-karim' },
+    ],
+    branch: {
+      branches: [{
+        id: 'salma', name: 'Salma Nasser', birthYear: 1962, avatar: null, linkedUserId: 'u-salma',
+        isMe: false,
+        spouse: { id: 'karim', name: 'Karim Nasser', avatar: null, linkedUserId: 'u-karim', gender: 'male' },
+        children: [], linksDown: false,
+      }],
+    },
+    list: { families: [] },
+    people: {
+      people: [
+        { id: 'salma', name: 'Salma Nasser', avatar: null, linkedUserId: 'u-salma' },
+        { id: 'karim', name: 'Karim Nasser', avatar: null, linkedUserId: 'u-karim' },
+      ],
+    },
+  };
+
+  async function mountFamilyOf(view) {
+    putFamilyOfData('u-salma', familyOfResult);
+    let root;
+    await act(async () => {
+      root = renderer.create(
+        <FamilyViewProvider initialView={view}>
+          <FamilyScreen
+            navigation={navigation}
+            route={{ name: 'FamilyOf', params: { userId: 'u-salma', firstName: 'Salma' } }}
+          />
+        </FamilyViewProvider>,
+      );
+    });
+    await flush();
+    return root;
+  }
+
+  it('tapping View profile on somebody in somebody else\'s family also navigates to PersonProfile with from: Family', async () => {
+    const root = await mountFamilyOf('me');
+    await act(async () => { menuButtonFor(root, 'Karim Nasser').props.onPress(); });
+    await flush();
+
+    const viewProfile = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile')[0];
+    await act(async () => { viewProfile.props.onPress(); });
+
+    expect(navigation.navigate).toHaveBeenCalledWith('PersonProfile', {
+      userId: 'u-karim',
+      name: 'Karim Nasser',
+      from: 'Family',
+    });
+  });
+
+  it('leaves whose family and which tab are shown untouched -- the ViewingBar (whose family) and the Members tab\'s own content both still there after the tap, so a goBack pop lands back on exactly this FamilyOf screen, on the same tab (US2-4)', async () => {
+    const root = await mountFamilyOf('members');
+    await act(async () => { menuButtonFor(root, 'Karim Nasser').props.onPress(); });
+    await flush();
+
+    const viewProfile = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile')[0];
+    await act(async () => { viewProfile.props.onPress(); });
+
+    // Whose family: the bar naming Salma is still drawn.
+    expect(root.root.findAll((n) => n.props?.testID === 'viewing-bar-text').length).toBeGreaterThan(0);
+    // Which tab: the Members tab's row for Karim (drawn only there, not by Me/List as a lone
+    // boxed row with no card chrome) is still on screen.
+    expect(includesText(root, 'Karim Nasser')).toBe(true);
+    // The sheet itself is closed.
+    expect(root.root.findAll((n) => n.props?.testID === 'person-sheet')).toHaveLength(0);
   });
 });
 
