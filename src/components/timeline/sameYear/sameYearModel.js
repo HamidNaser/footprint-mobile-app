@@ -191,6 +191,32 @@ function personAt(columns, column) {
   return columns[column] || null;
 }
 
+/**
+ * 041 T001 -- the one normalisation every rule below that used to take "the open year" (one value
+ * shared by whoever is on screen) now reads its year through: `year` may still be a plain number,
+ * which is Same year's own case and exactly what every 036 caller already passes (research R4:
+ * "Same year gives all the same year") -- `yearFor` then ignores the `person` it is handed and
+ * answers that one number for everybody, so nothing below needs to tell the two calling
+ * conventions apart. Or `year` may be a function of one shown person, `yearFor(person)` --
+ * data-model.md's "Year for age N": `birthYear + N`, or `null` for a person not yet that age or
+ * not read -- which is what Same age (041) will hand over once it exists.
+ *
+ * <p>
+ * `null` out of a function, or anything that is not a plain integer either way, reads as "this
+ * person's year is not known" -- not born yet, not read, or whatever the caller's own `yearFor`
+ * decided -- and every rule below that asks for a year treats that exactly as it already treats
+ * the open year being absent: nothing to group a "Sometime" label under, nothing for a date to
+ * match.
+ * </p>
+ */
+function yearFor(year, person) {
+  if (typeof year === 'function') {
+    const value = year(person);
+    return Number.isInteger(value) ? value : null;
+  }
+  return Number.isInteger(year) ? year : null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Shown people (data-model.md): `only` if set, otherwise the chosen columns that have a person.
 // ---------------------------------------------------------------------------------------------
@@ -1302,7 +1328,10 @@ function firstOfMonth(year, month) {
  * @param {object} [input]
  * @param {Array<{column: number, person: object}>} [input.shown] {@link shownColumns}' own answer
  * @param {Array<object>|object} [input.byColumn] see this file's header
- * @param {number} [input.year] the open year, for the "Sometime in {year}" label
+ * @param {number|((person: object) => number|null)} [input.year] the open year, for the
+ *   "Sometime in {year}" label -- a plain number (Same year's own case), or {@link yearFor}'s own
+ *   `yearFor(person)` for a caller giving each person their own (041 T001). Read per entry below,
+ *   via {@link yearFor}.
  * @returns {Array<{key: number|'sometime', label: string, items: Array<object>}>} each item either
  *   `{type: 'highlight', key, column, person, highlight, date, datePrecision, monthKey}` or
  *   `{type: 'count', key, column, person, count, text, monthKey}`
@@ -1310,11 +1339,23 @@ function firstOfMonth(year, month) {
 export function listGroups(input) {
   const { shown, byColumn, year } = input || {};
   const carriers = [];
+  // The year behind the merged "Sometime" label below, which has no one person of its own once
+  // a month can hold several people's rows -- the first shown entry's own year, exactly the
+  // single shared year every 036 caller already passes when `year` is a plain number (so the
+  // label is unchanged for Same year), and a placeholder for a caller giving different years per
+  // person until a later task (T004) draws that label itself, per person, from its own caller.
+  let labelYear = null;
+  let sawEntry = false;
 
   for (const entry of Array.isArray(shown) ? shown : []) {
     if (!entry || !Number.isInteger(entry.column)) continue;
     const { column, person } = entry;
     const data = dataAt(byColumn, column);
+    const personYear = yearFor(year, person);
+    if (!sawEntry) {
+      labelYear = personYear;
+      sawEntry = true;
+    }
 
     const withHighlight = new Set();
     (Array.isArray(data.highlights) ? data.highlights : []).forEach((highlight, index) => {
@@ -1346,14 +1387,14 @@ export function listGroups(input) {
 
     const memoryGroups = groupByMonthWithSometime(
       Array.isArray(data.moments) ? data.moments : [],
-      year,
+      personYear,
     );
     for (const group of memoryGroups) {
       if (group.items.length === 0) continue;
       if (withHighlight.has(group.key)) continue;
       const isSometime = group.key === SOMETIME;
       carriers.push({
-        date: firstOfMonth(year, isSometime ? 1 : group.key),
+        date: firstOfMonth(personYear, isSometime ? 1 : group.key),
         datePrecision: isSometime ? 'year' : 'month',
         rank: 1,
         day: Number.MAX_SAFE_INTEGER,
@@ -1412,7 +1453,7 @@ export function listGroups(input) {
     ordered.push(...merged);
   }
 
-  return groupByMonthWithSometime(ordered, year).map((group) => ({
+  return groupByMonthWithSometime(ordered, labelYear).map((group) => ({
     key: group.key,
     label: group.label,
     items: group.items.map((carrier) => carrier.row),
@@ -1508,7 +1549,9 @@ export function andMoreOffers(input) {
  * @param {object} [input]
  * @param {Array<{column: number, person: object}>} [input.shown]
  * @param {Array<object>|object} [input.byColumn]
- * @param {number} [input.year]
+ * @param {number|((person: object) => number|null)} [input.year] a plain number (Same year's own
+ *   case), or `yearFor(person)` for a caller giving each person their own (041 T001) -- read for
+ *   this one person via {@link yearFor}, since this list is always a single person's.
  * @param {{column: number, month?: number|'sometime'}|null} [input.showAllFor]
  * @returns {{column: number, person: object, year: number|null, moments: Array<object>,
  *   groups: Array<object>, startKey: number|'sometime'|null, startIndex: number|null,
@@ -1525,9 +1568,10 @@ export function personFullList(input) {
   );
   if (!entry) return null;
 
+  const personYear = yearFor(year, entry.person);
   const data = dataAt(byColumn, column);
   const moments = Array.isArray(data.moments) ? data.moments : [];
-  const groups = groupByMonthWithSometime(moments, year);
+  const groups = groupByMonthWithSometime(moments, personYear);
 
   const asked = showAllFor.month;
   const startKey = asked === SOMETIME || pickedMonth(asked) !== null ? asked : null;
@@ -1540,7 +1584,7 @@ export function personFullList(input) {
   return {
     column,
     person: entry.person,
-    year: Number.isInteger(year) ? year : null,
+    year: personYear,
     moments,
     groups,
     startKey,
@@ -1751,6 +1795,9 @@ function calendarPeople(input) {
       const read = overviewReadAt(overviewByColumn, entry.column);
       return {
         column: entry.column,
+        // 041 T001: kept beside `column` so {@link calendarPeriodOpen} can ask {@link yearFor}
+        // this one person's own open year, rather than assuming everybody shares it.
+        person: entry.person,
         ready: read?.status === SameYearStatus.READY,
         rows: overviewRowsByYear(read),
       };
@@ -1891,11 +1938,14 @@ function monthsUnknown(row, read) {
  * @param {object} [input] {@link calendarCounts}' own input, plus:
  * @param {Array<object>|object} [input.byColumn] `useSameYearData().byColumn` -- only the open
  *   year's memories are in it, and only for a person whose whole read is ready
- * @param {number|null} [input.year] the open year, the one year `byColumn` is about
+ * @param {number|null|((person: object) => number|null)} [input.year] the open year, the one
+ *   year `byColumn` is about -- a plain number (Same year's own case, the same year `byColumn` is
+ *   about for everybody), or `yearFor(person)` for a caller giving each person their own open
+ *   year (041 T001), read per person below via {@link yearFor}.
  * @param {{kind: string, year: number, month?: number}} period the sheet's own period object
  */
 export function calendarPeriodOpen(input, period) {
-  const { byColumn, year: openYear } = input || {};
+  const { byColumn, year } = input || {};
   const people = calendarPeople(input);
 
   // 1. FR-027, before anything is read: a person whose overview has not landed, or has failed,
@@ -1917,9 +1967,13 @@ export function calendarPeriodOpen(input, period) {
   const month = pickedMonth(period.month);
   if (month === null) return false;
 
-  const isOpenYear = Number.isInteger(openYear) && periodYear === openYear;
   return people.some((person) => {
     const row = person.rows.get(periodYear);
+    // 041 T001: each person's own open year, never a year every shown person is assumed to
+    // share -- `byColumn` only holds one person's memories when that person's own year is the
+    // one being looked at, which for Same year is always the same year for everybody, and for
+    // Same age is each person's own `birthYear + N`.
+    const isOpenYear = periodYear === yearFor(year, person.person);
     const moments = isOpenYear ? dataAt(byColumn, person.column).moments : null;
     const read = Array.isArray(moments);
     if (monthHasSomething(row, month, read ? moments : null)) return true;
