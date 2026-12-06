@@ -109,6 +109,9 @@ import {
   // 041 T013 (FR-012, FR-015, SC-003): the rest of the honest-states wording.
   TIMELINE_SAME_AGE_NOTHING_YET_TEXT,
   TIMELINE_NOT_BORN_YET_TEXT,
+  // 041 T016 (FR-012, FR-016): loading, beside "Couldn't load · Try again" (already imported
+  // below as `TIMELINE_SAME_AGE_LOAD_ERROR_TEXT`, which this task's own tests reuse too).
+  TIMELINE_SAME_AGE_LOADING_TEXT,
   // 041 T015 (FR-014): the reader's own "no birth year" notice.
   TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT,
   TIMELINE_SAME_AGE_LOAD_ERROR_TEXT,
@@ -2403,6 +2406,342 @@ describe('041 T015 fix round 1: ReaderNotice\'s own FAILED wording', () => {
     expect(tree.root.findAllByProps({ testID: 'same-age-add-birth-year' })).toHaveLength(0);
 
     await act(async () => { tree.unmount(); });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 041 T016 (FR-012, FR-016, FR-017): loading and "Couldn't load · Try again" per person, on both
+// screens -- the list of ages and the age page -- with the other two people drawn completely
+// normally: never faded, drawn empty or counted as 0 because of the one who is loading or
+// failed. A successful retry keeps the current age and month.
+//
+// Two gaps this task closes, both ledgered by earlier reviews:
+//  - Task 13's review: the age page's own loading/failed wording (`pageColumnOf`'s LOADING/FAILED
+//    branches, and SC-003's "a failed load is never shown as 'Nothing saved'") had never been
+//    pinned at the screen level -- only by code reading and `sameAgeModel.test.js`'s own unit
+//    tests of `ageGapWording` in isolation.
+//  - Task 15's review: no test exercised `readerProfileStatus === LOADING` drawing nothing on
+//    the reader's own notice.
+//
+// The plumbing itself (`ageGapWording`'s FAILED/LOADING cases, `statusByColumn` preference from
+// T012) is unchanged by this task -- every test below passed on the first run, which is the
+// point: this task's job was to prove the existing wiring actually reaches both screens, not to
+// invent new behaviour.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T016 (FR-012, FR-016): a person still loading, on the list of ages', () => {
+  function samiStillLoading() {
+    getLifeline.mockImplementation((personId) => {
+      const key = personId ?? 'p1';
+      if (key === 'p2') return new Promise(() => {}); // never lands
+      return Promise.resolve(overviewFor(personId ?? null));
+    });
+  }
+
+  it('says "Loading…" on his card, while Nadia\'s and Yusuf\'s own cards draw normally', async () => {
+    samiStillLoading();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // Age 27 was only ever Sami's own exclusive age -- with him never resolving, it is not known
+    // to be his at all, so it drops off the list the same way an unchosen person's exclusive age
+    // does (FR-004's analogue for Same age, already pinned above for a genuinely unchosen person).
+    expect(sameAgeRows(pane)).toEqual([34, 30, 24]);
+
+    const row30 = pane.findByProps({ testID: 'same-age-row-30' });
+    expect(shows(row30, new RegExp(TIMELINE_SAME_AGE_LOADING_TEXT))).toBe(true);
+    // Never drawn as empty: no picture, no count -- and never a silent "0" either.
+    expect(has(row30, 'same-age-30-picture-1')).toBe(false);
+    expect(has(row30, 'same-age-30-count-1')).toBe(false);
+
+    // The other two still draw their own content, completely unaffected.
+    expect(has(row30, 'same-age-30-picture-0')).toBe(true);
+    expect(has(row30, 'same-age-30-picture-2')).toBe(true);
+    expect(textsIn(row30.findByProps({ testID: 'same-age-30-count-0' }))).toEqual(['3']);
+    expect(textsIn(row30.findByProps({ testID: 'same-age-30-count-2' }))).toEqual(['1']);
+  });
+
+  it('a loading card falls through to opening the whole age, never a retry', async () => {
+    samiStillLoading();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // `SameAgeRow`'s own rule: a loading card has nothing of theirs to open yet, so it carries no
+    // tap wrapper of its own at all -- a tap on the row reaches `onOpenAge` instead.
+    expect(has(pane, 'same-age-30-tap-1')).toBe(false);
+
+    await press(pane, 'same-age-row-30');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
+  });
+});
+
+describe('041 T016 (FR-012, FR-016, Scenario: one failed beside two loaded): the list of ages', () => {
+  function samiFailed() {
+    getLifeline.mockImplementation((personId) => {
+      const key = personId ?? 'p1';
+      if (key === 'p2') return Promise.reject(new Error('boom'));
+      return Promise.resolve(overviewFor(personId ?? null));
+    });
+  }
+
+  it('says "Couldn\'t load · Try again" on his card, with the other two drawn normally', async () => {
+    samiFailed();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    expect(sameAgeRows(pane)).toEqual([34, 30, 24]); // his own exclusive age (27) is not known
+
+    const row30 = pane.findByProps({ testID: 'same-age-row-30' });
+    expect(shows(row30, new RegExp(TIMELINE_SAME_AGE_LOAD_ERROR_TEXT))).toBe(true);
+    expect(has(row30, 'same-age-30-picture-1')).toBe(false);
+    expect(has(row30, 'same-age-30-count-1')).toBe(false);
+
+    // Nadia and Yusuf, unaffected.
+    expect(has(row30, 'same-age-30-picture-0')).toBe(true);
+    expect(has(row30, 'same-age-30-picture-2')).toBe(true);
+    expect(textsIn(row30.findByProps({ testID: 'same-age-30-count-0' }))).toEqual(['3']);
+    expect(textsIn(row30.findByProps({ testID: 'same-age-30-count-2' }))).toEqual(['1']);
+
+    // Never the whole-list failure -- the other two have ages to show (the same R3-shaped
+    // distinction Same year's own list keeps for its own "Try again").
+    expect(has(pane, 'same-age-ages-error')).toBe(false);
+  });
+
+  it('retrying his card fills him in, without disturbing the other two', async () => {
+    samiFailed();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    expect(has(pane, 'same-age-30-tap-1')).toBe(true);
+
+    // The network comes back; the reader presses the failed card itself (FR-012: the words
+    // themselves are the retry, the same convention the age page's own row and list keep).
+    getLifeline.mockImplementation((personId) => Promise.resolve(overviewFor(personId ?? null)));
+    await press(pane, 'same-age-30-tap-1');
+
+    const row30 = pane.findByProps({ testID: 'same-age-row-30' });
+    expect(has(row30, 'same-age-30-picture-1')).toBe(true);
+    expect(textsIn(row30.findByProps({ testID: 'same-age-30-count-1' }))).toEqual(['5']);
+    // His own exclusive age (27) is offered again too, now that he has landed.
+    expect(sameAgeRows(pane)).toEqual([34, 30, 27, 24]);
+    // Nadia and Yusuf were never disturbed by any of this.
+    expect(textsIn(row30.findByProps({ testID: 'same-age-30-count-0' }))).toEqual(['3']);
+    expect(textsIn(row30.findByProps({ testID: 'same-age-30-count-2' }))).toEqual(['1']);
+  });
+});
+
+describe('041 T016 (FR-012, FR-016, FR-017): loading and failed on the age page itself', () => {
+  // Both the overview *and* the open age's own year reads are hung/rejected for Sami here --
+  // unlike the list of ages, the age page's per-column status is the *combined* one
+  // (`statusByColumn`, T012's own fix round 1), so a test that broke only the overview would
+  // leave his year reads free to resolve and his column would read content, not loading/failed.
+  function samiOnPage(mode) {
+    const broken = () => (mode === 'hang' ? new Promise(() => {}) : Promise.reject(new Error('boom')));
+    getLifeline.mockImplementation((personId) => {
+      const key = personId ?? 'p1';
+      if (key === 'p2') return broken();
+      return Promise.resolve(overviewFor(personId ?? null));
+    });
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      if (key === 'p2') return broken();
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      if (options.view === 'all') return Promise.resolve({ moments: [memory], hiddenTrips: [] });
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: memory, reason: null }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+  }
+
+  // Ledgered gap (Task 13's review): never pinned at the screen level before this task.
+  it('says "Loading…" on his row and in the list, with Nadia\'s and Yusuf\'s own rows drawn normally', async () => {
+    samiOnPage('hang');
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-1' })))
+      .toEqual([TIMELINE_SAME_AGE_LOADING_TEXT]);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-1' })))
+      .toEqual([TIMELINE_SAME_AGE_LOADING_TEXT]);
+    // Never a retry while merely loading -- there is nothing yet to retry.
+    expect(has(pane, 'same-year-photos-retry-1')).toBe(false);
+    expect(has(pane, 'same-year-list-retry-1')).toBe(false);
+    // Never "Nothing saved" either, which SC-003 forbids for anything but a genuine gap.
+    expect(shows(pane.findByProps({ testID: 'same-year-photos-words-1' }), /Nothing saved/))
+      .toBe(false);
+
+    // The other two: their photos and their memories, completely unaffected.
+    expect(has(pane, 'same-year-photos-strip-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-strip-2')).toBe(true);
+    expect(shows(pane, /New Year breakfast/)).toBe(true);
+    expect(shows(pane, /New Year with the family/)).toBe(true);
+    // Sami himself is never drawn as empty: no photo strip of his own either.
+    expect(has(pane, 'same-year-photos-strip-1')).toBe(false);
+  });
+
+  // Ledgered gap (Task 13's review) and SC-003's own "a failed load is never shown as 'Nothing
+  // saved'" clause -- also never pinned at the screen level before this task. Also this task's own
+  // required case: one failure beside two loaded people.
+  it('says "Couldn\'t load · Try again" on his row and in the list, with a working retry on both', async () => {
+    samiOnPage('throw');
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-1' })))
+      .toEqual([TIMELINE_SAME_AGE_LOAD_ERROR_TEXT]);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-1' })))
+      .toEqual([TIMELINE_SAME_AGE_LOAD_ERROR_TEXT]);
+    expect(has(pane, 'same-year-photos-retry-1')).toBe(true);
+    expect(has(pane, 'same-year-list-retry-1')).toBe(true);
+
+    // The other two, unaffected.
+    expect(has(pane, 'same-year-photos-strip-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-strip-2')).toBe(true);
+    expect(shows(pane, /New Year breakfast/)).toBe(true);
+    expect(shows(pane, /New Year with the family/)).toBe(true);
+    expect(has(pane, 'same-year-photos-strip-1')).toBe(false);
+  });
+
+  it('a successful retry fills him in without moving the open age or the picked month', async () => {
+    samiOnPage('throw');
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+    await press(pane, 'same-year-list-month-1'); // every real memory here is dated in January
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-1' })))
+      .toEqual([TIMELINE_SAME_AGE_LOAD_ERROR_TEXT]);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeMonthHeadingText(1, 30)]);
+
+    // The network comes back, and the reader presses the words -- FR-012's own retry.
+    withAge30Memories();
+    getLifeline.mockImplementation((personId) => Promise.resolve(overviewFor(personId ?? null)));
+    await press(pane, 'same-year-photos-retry-1');
+
+    // His part fills in...
+    expect(has(pane, 'same-year-photos-strip-1')).toBe(true);
+    expect(shows(pane, /New Year call/)).toBe(true);
+    // ...and the age and the picked month stay exactly where they were -- a successful retry is
+    // not a reset to the whole-age/default view.
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeMonthHeadingText(1, 30)]);
+  });
+
+  it('withholds the age tile\'s own count, and fades none of them, while Sami is loading', async () => {
+    samiOnPage('hang');
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    await press(pane, 'same-year-header-year');
+    await press(pane, 'calendar-view-year'); // the "Age" tab -- ages 24-35
+
+    // `sameAgeModel.ageCalendarCounts`' own global gate: known only once every shown person is
+    // ready, never a confident lower number summed from the two who landed (FR-016/FR-017 --
+    // "everything shown or counted MUST come only from memories the viewer may see", and a
+    // partial audience is the one failure mode with no safe side). So no age tile shows a count
+    // at all while Sami is still loading, not even Nadia's and Yusuf's own age 30.
+    expect(textsIn(pane.findByProps({ testID: 'calendar-year-tile-30' }))).toEqual(['30']);
+    expect(pane.findByProps({ testID: 'calendar-year-tile-30' }).props.accessibilityState.disabled)
+      .toBe(false);
+    // Nor is anything faded -- nothing is known to be empty while he is still loading, including
+    // his own exclusive age (27), not currently listed but not known to be empty either.
+    expect(pane.findByProps({ testID: 'calendar-year-tile-27' }).props.accessibilityState.disabled)
+      .toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 041 T016 (ledgered gap, Task 15's review): `readerProfileStatus === LOADING` draws nothing on
+// the reader's own notice -- on either screen. Distinct from the existing T015 coverage (which
+// exercises the same `LOADING` branch only indirectly, through a sparse login user with no
+// `_etag`): this pins it directly, through `useAuth().isLoading`, the other route
+// `TimelineScreen.js` reads the same status from.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T016 (ledgered gap): readerProfileStatus === LOADING draws nothing', () => {
+  const NADIA_NO_BIRTH_YEAR = { ...NADIA, birthYear: 0 };
+
+  function overviewWithNadiaNoBirthYear(personId) {
+    const key = personId ?? 'p1';
+    if (key === 'p1') {
+      return {
+        person: NADIA_NO_BIRTH_YEAR, years: ROWS_OF.p1, lineage: [NADIA_NO_BIRTH_YEAR, SAMI, YUSUF],
+      };
+    }
+    return overviewFor(personId);
+  }
+
+  beforeEach(() => {
+    getLifeline.mockReset();
+    getLifeline.mockImplementation(
+      (personId) => Promise.resolve(overviewWithNadiaNoBirthYear(personId ?? null)),
+    );
+    useAuth.mockReturnValue({
+      user: { id: 'viewer-1', name: 'Nadia' }, // no `_etag`, no birth date: nothing resolved yet
+      isAuthenticated: true,
+      isLoading: true, // the profile read itself is in flight -- `TimelineScreen.js`'s own LOADING
+      fetchProfile: jest.fn(() => new Promise(() => {})),
+    });
+  });
+
+  it('draws no reader notice on the list of ages', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    expect(has(pane, 'same-age-reader-notice')).toBe(false);
+    // Never the ask, and never "Couldn't load" either -- both would be guesses about a read that
+    // has not landed yet (the same fail-safe direction `combineStatus` always takes).
+    expect(shows(pane, new RegExp(TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT))).toBe(false);
+    expect(shows(pane, new RegExp(TIMELINE_SAME_AGE_LOAD_ERROR_TEXT))).toBe(false);
+  });
+
+  it('draws no reader notice on the age page either', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30'); // Sami's and Yusuf's own shared age
+    await flush();
+
+    expect(has(pane, 'same-age-reader-notice')).toBe(false);
   });
 });
 
