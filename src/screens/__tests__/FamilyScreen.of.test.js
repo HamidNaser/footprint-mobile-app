@@ -427,6 +427,28 @@ describe('FamilyOf: the sheet\'s limit cases -- Omar, Ibrahim (FR-003, FR-004, p
     expect(reasonFor(root, 'showFamily').props.children).toBe('Omar keeps his family private');
   });
 
+  // 038-Q2/038-Q3: the advisory check could not tell in advance (`cannotCheck`), so both rows
+  // stay enabled (R6) -- Omar's row itself carries no `gender` (he is a branch-card child, not
+  // the Me tab's spouse), so this is the one path that exercises `handleShowFamily`'s
+  // `menuFullMember` merge: the real `private` result must still say "his", from the full tree
+  // handed over with the family, not fall back to "their" for want of it.
+  it('FamilyOf, cannotCheck advisory then private on the real request: "Omar keeps his family private" -- gender merged from the full tree, not lost', async () => {
+    getFamilyAccess.mockResolvedValue({ status: 'cannotCheck' });
+
+    const root = await mountOf();
+    await openSheetFor(root, 'Omar Nasser');
+
+    const showFamily = rowFor(root, 'showFamily');
+    expect(showFamily.props.disabled).toBe(false);
+
+    getFamilyOf.mockResolvedValue({ status: 'private' });
+    await act(async () => { showFamily.props.onPress(); });
+    await flush();
+
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(says(root, 'Omar keeps his family private')).toBe(true);
+  });
+
   it('menu-ibrahim: no account -- "View details", never "View profile"; Show Ibrahim\'s family greyed "Ibrahim isn\'t on FootPrint"', async () => {
     const root = await mountOf();
     await openSheetFor(root, 'Ibrahim Nasser');
