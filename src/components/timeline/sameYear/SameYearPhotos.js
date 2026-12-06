@@ -334,19 +334,26 @@ function describeRow(entry, input) {
   // what an `Avatar` must be given (it takes its initial from the string it is handed, and "You"
   // is nobody's initial). `label` is what a reader is shown and what a screen reader is told:
   // "You" for the reader, their real name for anybody else, as every approved state that names
-  // the reader draws it ("You 27 · 7" on the row, "You" on the large photo's badge, "You · 8 Jan
-  // · Amman" in the full-screen caption). The overview's own person is read for `isSelf` as well
-  // as for the name, in the same order, so a row whose column person has not landed yet is still
-  // labelled from whatever has.
+  // the reader draws it ("You 27 · 7" on the row, "You · 8 Jan · Amman" in the full-screen
+  // caption). The overview's own person is read for `isSelf` as well as for the name, in the
+  // same order, so a row whose column person has not landed yet is still labelled from whatever
+  // has.
   const whose = { isSelf: person?.isSelf ?? fromOverview?.isSelf, name: person?.name || fromOverview?.name || '' };
   const name = timelineRealName(whose);
   const label = timelineShortName(whose);
+  // 036 docsync 036-Q1.2: the large photo's own badge is the one place "You" alone is wrong --
+  // six approved states (`phone-year.png` among them) draw "You · Nadia" there, but only while
+  // there is an actual photo to show; the no-photos badge (`phone-no-photos.png`) stays plain
+  // "You". `label` above is untouched: the row caption and the full-screen caption still read
+  // the reader's own states correctly as "You" alone.
+  const ownerLabel = whose.isSelf && items.length > 0 ? [label, name].filter(Boolean).join(' · ') : label;
 
   return {
     column,
     person,
     name,
     label,
+    ownerLabel,
     avatar: person?.avatar ?? fromOverview?.avatar ?? null,
     items,
     gap,
@@ -678,9 +685,9 @@ export default function SameYearPhotos({
    *
    * <p>
    * Moving it into the page state would have been a behaviour change, at the last task of the
-   * build, for a row of a table no requirement stands behind. The table is what should move:
-   * `data-model.md`'s `tab` row owes a one-line correction saying it is the photo area's own and
-   * resets with the year, which `sskit-verify`'s doc-sync is where that belongs.
+   * build, for a row of a table no requirement stands behind. The table moved instead: docsync
+   * 036-Q1.1 corrected `data-model.md`'s `tab` row to say it is the photo area's own and resets
+   * with the year, per the owner's approval.
    * </p>
    */
   const [mapChosen, setMapChosen] = useState(false);
@@ -842,11 +849,12 @@ export default function SameYearPhotos({
           {/* Whose photo this is -- FR-008's "with its owner's face and name", and SC-001. */}
           {!!largeRow && (
             <View style={styles.owner} testID="same-year-photos-owner" pointerEvents="none">
-              {/* 036 T030: the face takes the person's own recorded name (its initial comes from
-                  that string); the words beside it take the reader's own label -- the approved
-                  `year` state's badge reads "You". */}
+              {/* 036 T030, docsync 036-Q1.2: the face takes the person's own recorded name (its
+                  initial comes from that string); the words beside it take `ownerLabel` -- "You ·
+                  Nadia" for the reader while there is a photo to show, as the approved `year`
+                  state's badge reads, plain "You" or the real name otherwise. */}
               <Avatar src={largeRow.avatar} name={largeRow.name} size={OWNER_FACE_SIZE} />
-              <Text style={styles.ownerName} numberOfLines={1}>{largeRow.label}</Text>
+              <Text style={styles.ownerName} numberOfLines={1}>{largeRow.ownerLabel}</Text>
             </View>
           )}
 
@@ -927,6 +935,20 @@ export default function SameYearPhotos({
             </View>
           </TouchableOpacity>
 
+          {/* FR-005, FR-026, docsync 036-Q1.5: "Died in {year}" goes *beside* what a person has,
+              never instead of it -- including beside a row that has memories but no photos, whose
+              words are the no-photos note and would otherwise swallow it. Right after the name,
+              as the approved `died-dated` state draws it, never after the thumbnails. */}
+          {!!row.gap.diedNote && (
+            <Text
+              style={styles.rowNote}
+              numberOfLines={1}
+              testID={`same-year-photos-died-${row.column}`}
+            >
+              {row.gap.diedNote}
+            </Text>
+          )}
+
           {row.items.length > 0 ? (
             <FlatList
               horizontal
@@ -960,19 +982,6 @@ export default function SameYearPhotos({
               column={row.column}
               onRetry={row.gap.kind === SameYearGapKind.FAILED ? onRetryPerson : null}
             />
-          )}
-
-          {/* FR-005, FR-026: "Died in {year}" goes *beside* what a person has, never instead of
-              it -- including beside a row that has memories but no photos, whose words are the
-              no-photos note and would otherwise swallow it. */}
-          {!!row.gap.diedNote && (
-            <Text
-              style={styles.rowNote}
-              numberOfLines={1}
-              testID={`same-year-photos-died-${row.column}`}
-            >
-              {row.gap.diedNote}
-            </Text>
           )}
         </View>
       ))}

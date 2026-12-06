@@ -124,6 +124,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import Avatar from '../Avatar';
 import MomentRow from './MomentRow';
 import { unhideTrip, restoreCandidate } from '../../api/LifelineApi';
 import { groupByMonthWithSometime, formatMomentDate } from './timelineModel';
@@ -157,6 +158,10 @@ function rowsFromGroups(groups) {
   }
   return rows;
 }
+
+/** The owner's face beside a relative's row (036 docsync 036-Q1.3) -- the same size
+ * `SameYearList.js`'s own `Owner` gutter uses for a row's face. */
+const SHOW_ALL_FACE_SIZE = 28;
 
 /**
  * 033 T019: one of the owner's own hidden trips, in the "Hidden trips" section below the main
@@ -226,7 +231,10 @@ function HiddenTripRow({ trip, onAfterWrite }) {
   );
 }
 
-function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite }) {
+function renderRow(
+  { item },
+  { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, isOwnTimeline },
+) {
   if (item.type === 'heading') {
     return (
       <Text style={styles.monthHeading} testID={item.rowKey}>
@@ -234,16 +242,32 @@ function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, o
       </Text>
     );
   }
-  return (
+
+  const row = (
     <MomentRow
       moment={item.moment}
       reason={null}
+      // 036 docsync 036-Q1.3: a relative's full list still says whose row each one is and where
+      // it was, the same `ownerName`/`placeName` `SameYearList.js` already gives `MomentRow` for
+      // its own month-grouped rows -- the reader's own full list passes neither, exactly as a
+      // person's own year page always has (`MomentRow.js`'s own header).
+      ownerName={isOwnTimeline ? '' : (person?.name || '')}
+      placeName={isOwnTimeline ? '' : (item.moment?.location?.name || '')}
       expanded={!!item.moment?.entryId && expandedEntryId === item.moment.entryId}
       onToggleExpand={onToggleExpand}
       currentUserId={currentUserId}
       onOpenInJournal={onOpenInJournal}
       onAfterWrite={onAfterWrite}
     />
+  );
+
+  if (isOwnTimeline) return row;
+
+  return (
+    <View style={styles.relativeRow} testID={`show-all-owner-${item.rowKey}`}>
+      <Avatar src={person?.avatar} name={person?.name || ''} size={SHOW_ALL_FACE_SIZE} />
+      <View style={styles.relativeRowBody}>{row}</View>
+    </View>
   );
 }
 
@@ -384,7 +408,9 @@ export default function ShowAllList({
         ref={listRef}
         data={rows}
         keyExtractor={(row) => row.rowKey}
-        renderItem={(info) => renderRow(info, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite })}
+        renderItem={(info) => renderRow(info, {
+          expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, isOwnTimeline,
+        })}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         ListFooterComponent={hiddenTripsFooter}
         contentContainerStyle={styles.rows}
@@ -425,6 +451,16 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginTop: 16,
     marginBottom: 4,
+  },
+  // 036 docsync 036-Q1.3: a relative's row, the face beside it -- the same `flexDirection: 'row'`
+  // gutter `SameYearList.js`'s own `item`/`owner` styles use.
+  relativeRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  relativeRowBody: {
+    flex: 1,
   },
   // 033 T019: the owner's own "Hidden trips" section (FR-016).
   hiddenTripsSection: {

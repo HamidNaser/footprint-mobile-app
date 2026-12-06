@@ -677,6 +677,32 @@ describe('listGroups (FR-013, FR-014, FR-015)', () => {
     expect(groups[0].items.map((item) => item.column)).toEqual([1, 2]);
   });
 
+  // 036 docsync 036-Q1.3: a month with the reader's own highlight and a count line for a middle
+  // column, beside a later column's highlight too -- the picture puts the count line in its own
+  // column's place, between the two highlights, never after both regardless of column.
+  it('interleaves a count line between two other columns\' highlights, in column order', () => {
+    const nadiaAug = memory('n-aug', '2019-08-10', [photo('na')]);
+    const hanaAug = memory('h-aug', '2019-08-20', [photo('ha')]);
+    const groups = listGroups({
+      shown: ALL_SHOWN,
+      year: YEAR,
+      byColumn: {
+        0: { highlights: [momentHighlight(nadiaAug)], moments: [nadiaAug] },
+        1: {
+          highlights: [],
+          moments: [
+            memory('s-aug-1', '2019-08-01', [photo('s1')]),
+            memory('s-aug-2', '2019-08-02', [photo('s2')]),
+          ],
+        },
+        2: { highlights: [momentHighlight(hanaAug)], moments: [hanaAug] },
+      },
+    });
+    const august = groups.find((group) => group.key === 8);
+    expect(august.items.map((item) => item.type)).toEqual(['highlight', 'count', 'highlight']);
+    expect(august.items.map((item) => item.column)).toEqual([0, 1, 2]);
+  });
+
   it('keeps a highlight whose date cannot be read, under "Sometime in <year>"', () => {
     const groups = listGroups({
       shown: ALL_SHOWN,

@@ -1274,9 +1274,14 @@ function firstOfMonth(year, month) {
  *
  * <p>
  * <b>Order within a group</b> is `data-model.md`'s: "Within a month, items are in date order; on
- * the same date, in column order." Count lines come after the highlights of their group, and in
- * column order among themselves -- they have no date of their own to be ordered by, and a quiet
- * group has nothing else in it anyway (FR-014's own prototype state is exactly that).
+ * the same date, in column order." That holds for the highlights of different people too -- two
+ * people's highlighted memories interleave by date, never grouped by person first (see the
+ * "orders a month's items by date" test below). <b>036 docsync 036-Q1.3: a count line has no date
+ * of its own, so it sorts by column instead</b> -- against another count line (there is at most
+ * one per person, so this only ever compares different people's) and against a highlight alike,
+ * which is what keeps it in the column position the approved pictures draw it in (a reader's own
+ * highlight, then a middle column's count line, then a third column's later highlight) rather
+ * than always after every highlight in the group regardless of whose column it is in.
  * </p>
  *
  * <p>
@@ -1368,10 +1373,13 @@ export function listGroups(input) {
     }
   }
 
-  carriers.sort((a, b) => (a.rank - b.rank)
-    || (a.day - b.day)
-    || (a.column - b.column)
-    || (a.order - b.order));
+  // 036 docsync 036-Q1.3: a count line (`rank: 1`) has no date of its own, so any comparison
+  // touching one goes by column instead of by date -- which is what lets it fall between two
+  // other people's dated highlights rather than always after every highlight in the group. Two
+  // highlights (`rank: 0` on both sides) still interleave by date, column only breaking a tie.
+  carriers.sort((a, b) => ((a.rank === 1 || b.rank === 1)
+    ? (a.column - b.column) || (a.day - b.day) || (a.order - b.order)
+    : (a.day - b.day) || (a.column - b.column) || (a.order - b.order)));
 
   return groupByMonthWithSometime(carriers, year).map((group) => ({
     key: group.key,
