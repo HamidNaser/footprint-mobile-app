@@ -70,6 +70,30 @@ function pronoun(gender) {
   return 'their';
 }
 
+/**
+ * The reason "View profile" is greyed when the viewer has no confirmed link to the person
+ * (`viewProfileRow`). Exported (038-Q3) so the same wording can distinguish a real "View
+ * profile"/"Show First's family" request that fails for this reason from one that fails for a
+ * technical one, after an advisory `access` check that could not tell in advance.
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+export function notConnectedReason(name) {
+  return `You're not connected to ${name}`;
+}
+
+/**
+ * The reason "Show First's family" is greyed when the person has no FootPrint account
+ * (`showFamilyRow`). Exported (038-Q3) for the same reason as `notConnectedReason`.
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+export function notOnFootPrintReason(name) {
+  return `${name} isn't on FootPrint`;
+}
+
 function firstName(name) {
   return (name || '').split(' ')[0] || 'this person';
 }
@@ -88,7 +112,7 @@ function viewProfileRow(first, access) {
   }
 
   if (access.status === 'ok' && access.canViewProfile === false) {
-    return { kind: 'viewProfile', enabled: false, reason: `You're not connected to ${first}` };
+    return { kind: 'viewProfile', enabled: false, reason: notConnectedReason(first) };
   }
 
   // `status === 'ok'` with `canViewProfile` true, or any other status (including
@@ -98,7 +122,7 @@ function viewProfileRow(first, access) {
 
 function showFamilyRow(first, person, hasAccount, access) {
   if (!hasAccount) {
-    return { kind: 'showFamily', enabled: false, reason: `${first} isn't on FootPrint` };
+    return { kind: 'showFamily', enabled: false, reason: notOnFootPrintReason(first) };
   }
 
   if (isLoading(access)) {

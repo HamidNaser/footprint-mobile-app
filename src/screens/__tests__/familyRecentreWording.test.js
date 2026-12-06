@@ -33,7 +33,7 @@ import { Text } from 'react-native';
 
 import PersonSheet from '../../components/family/PersonSheet';
 import ViewingBar from '../../components/family/ViewingBar';
-import { menuFor, familyPrivateReason } from '../personMenuRules';
+import { menuFor, familyPrivateReason, notConnectedReason, notOnFootPrintReason } from '../personMenuRules';
 import { privacyRows, sharedAsLabel } from '../privacyRows';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -147,6 +147,13 @@ describe('personMenuRules.js: the reasons a row is greyed', () => {
     });
     expect(rows.find((r) => r.kind === 'showFamily').reason).toBe('Yusuf keeps his family private');
   });
+
+  // 038-Q2/038-Q3: exported so FamilyScreen.js/PersonProfileScreen.js can reuse these exact
+  // words for the real request's failure notice, not only for `menuFor`'s advisory reasons.
+  it('"You\'re not connected to Name" / "Name isn\'t on FootPrint" (the exported functions)', () => {
+    expect(notConnectedReason('Yusuf')).toBe("You're not connected to Yusuf");
+    expect(notOnFootPrintReason('Huda')).toBe("Huda isn't on FootPrint");
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -223,8 +230,11 @@ describe('privacyRows.js: profile-section labels and the shared-as words', () =>
 // FamilyScreen.js (source text) -- "Can't show Name's family right now", "Try again".
 // ---------------------------------------------------------------------------
 describe("FamilyScreen.js: \"Can't show Name's family right now\", \"Try again\"", () => {
-  it('"Can\'t show Name\'s family right now" ("Show First\'s family" could not be done)', () => {
-    expect(FAMILY_SCREEN_SRC).toContain("`Can't show ${familyNotice}'s family right now`");
+  // 038-Q2/038-Q3: this is now the fallback for a genuine technical problem alone --
+  // `private`/`notFound` say the real reason instead, reusing `personMenuRules.js`'s own
+  // wording (covered by the "real reason" tests in `FamilyScreen.menu.test.js`/`.of.test.js`).
+  it('"Can\'t show Name\'s family right now" (a technical problem; "Show First\'s family" could not be done)', () => {
+    expect(FAMILY_SCREEN_SRC).toContain("`Can't show ${name}'s family right now`");
   });
 
   it('"Try again" (the branch tab\'s own family failed to load)', () => {
@@ -237,8 +247,14 @@ describe("FamilyScreen.js: \"Can't show Name's family right now\", \"Try again\"
 // PersonProfileScreen.js (source text) -- "Can't show Name's profile right now", "Try again".
 // ---------------------------------------------------------------------------
 describe("PersonProfileScreen.js: \"Can't show Name's profile right now\", \"Try again\"", () => {
-  it('"Can\'t show Name\'s profile right now" (notAllowed / notFound / cannotCheck, same words)', () => {
+  // 038-Q2/038-Q3: the generic words now cover `notFound`/`cannotCheck` alone -- `notAllowed`
+  // says the real reason instead (next test), reusing `personMenuRules.js`'s own wording.
+  it('"Can\'t show Name\'s profile right now" (notFound / cannotCheck)', () => {
     expect(PERSON_PROFILE_SCREEN_SRC).toContain("`Can't show ${name}'s profile right now`");
+  });
+
+  it('"You\'re not connected to Name" (notAllowed, reused from personMenuRules.js)', () => {
+    expect(PERSON_PROFILE_SCREEN_SRC).toContain("notConnectedReason(name)");
   });
 
   it('"Try again" (cannotCheck only)', () => {

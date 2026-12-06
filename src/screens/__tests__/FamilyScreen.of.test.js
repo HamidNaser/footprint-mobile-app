@@ -427,6 +427,28 @@ describe('FamilyOf: the sheet\'s limit cases -- Omar, Ibrahim (FR-003, FR-004, p
     expect(reasonFor(root, 'showFamily').props.children).toBe('Omar keeps his family private');
   });
 
+  // 038-Q2/038-Q3: the advisory check could not tell in advance (`cannotCheck`), so both rows
+  // stay enabled (R6) -- Omar's row itself carries no `gender` (he is a branch-card child, not
+  // the Me tab's spouse), so this is the one path that exercises `handleShowFamily`'s
+  // `menuFullMember` merge: the real `private` result must still say "his", from the full tree
+  // handed over with the family, not fall back to "their" for want of it.
+  it('FamilyOf, cannotCheck advisory then private on the real request: "Omar keeps his family private" -- gender merged from the full tree, not lost', async () => {
+    getFamilyAccess.mockResolvedValue({ status: 'cannotCheck' });
+
+    const root = await mountOf();
+    await openSheetFor(root, 'Omar Nasser');
+
+    const showFamily = rowFor(root, 'showFamily');
+    expect(showFamily.props.disabled).toBe(false);
+
+    getFamilyOf.mockResolvedValue({ status: 'private' });
+    await act(async () => { showFamily.props.onPress(); });
+    await flush();
+
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(says(root, 'Omar keeps his family private')).toBe(true);
+  });
+
   it('menu-ibrahim: no account -- "View details", never "View profile"; Show Ibrahim\'s family greyed "Ibrahim isn\'t on FootPrint"', async () => {
     const root = await mountOf();
     await openSheetFor(root, 'Ibrahim Nasser');
@@ -714,29 +736,32 @@ describe('FamilyOf: a cold mount with nothing handed over loads the family itsel
     expect(mentionsOwnFamily(root)).toBe(false);
   });
 
-  // 038 T019 (FR-024, SC-004): the describe above already covers `cannotCheck` (503 and any
-  // other non-ok status) and a thrown fetch (offline) on a cold `FamilyOf` mount, but not 403
-  // -- `private`, "not allowed" rather than "could not check" (FamilyService's own distinct
-  // status; see FamilyOf.test.js). Both must fail exactly the same way here: nothing of Salma's
-  // family, the same notice, the viewer's own family never substituted in its place.
-  it('fails closed on 403/private too, the same as cannotCheck and a thrown fetch', async () => {
+  // 038 T019 (FR-024, SC-004), updated by 038-Q2/038-Q3: the describe above already covers
+  // `cannotCheck` (503 and any other non-ok status) and a thrown fetch (offline) on a cold
+  // `FamilyOf` mount, but not 403 -- `private`, "not allowed" rather than "could not check"
+  // (FamilyService's own distinct status; see FamilyOf.test.js). Nothing of Salma's family is
+  // ever shown, and the viewer's own family is never substituted in its place, exactly as
+  // cannotCheck/thrown -- but the notice now says the real reason: no full member is in hand on
+  // a cold mount, so there is no gender, and the pronoun rule's own fallback applies ("their").
+  it('fails closed on 403/private too, with the real reason (no gender on a cold mount: "their")', async () => {
     getFamilyOf.mockResolvedValue({ status: 'private' });
 
     const root = await mountOf({ handoff: null });
 
-    expect(says(root, 'Can\'t show Salma\'s family right now')).toBe(true);
+    expect(says(root, 'Salma keeps their family private')).toBe(true);
     expect(allTexts(root).some((t) => t.includes('Nasser'))).toBe(false);
     expect(mentionsOwnFamily(root)).toBe(false);
   });
 
   // notFound is the third non-ok status FamilyService distinguishes (hub-family-of.md); a cold
-  // mount must fail closed on it exactly as on private/cannotCheck/thrown.
-  it('fails closed on 404/notFound too', async () => {
+  // mount must fail closed on it exactly as on private/cannotCheck/thrown, now with its own real
+  // reason too (038-Q2/038-Q3).
+  it('fails closed on 404/notFound too, with the real reason', async () => {
     getFamilyOf.mockResolvedValue({ status: 'notFound' });
 
     const root = await mountOf({ handoff: null });
 
-    expect(says(root, 'Can\'t show Salma\'s family right now')).toBe(true);
+    expect(says(root, "Salma isn't on FootPrint")).toBe(true);
     expect(allTexts(root).some((t) => t.includes('Nasser'))).toBe(false);
     expect(mentionsOwnFamily(root)).toBe(false);
   });

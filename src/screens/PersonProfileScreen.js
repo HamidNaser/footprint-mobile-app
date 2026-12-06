@@ -22,11 +22,14 @@
  * screen pushed on top of whichever tab the viewer was on, so the default pop already returns them
  * there as they left it (FR-017); nothing here re-implements that.
  *
- * **Anything but `ok`.** `notAllowed`, `notFound` and `cannotCheck` all show the *same* words --
- * "Can't show Name's profile right now" -- and nothing else but ← Back (FR-025). Only `cannotCheck`
- * also offers Try again: it is the one outcome that might answer differently on a second ask (a
- * flaky request, briefly offline); `notAllowed` and `notFound` are settled facts a retry cannot
- * change ("Sharing fails closed", `CLAUDE.md`).
+ * **Anything but `ok`.** `notFound` and `cannotCheck` show the generic "Can't show Name's profile
+ * right now", and nothing else but ← Back; `notAllowed` says the real reason instead --
+ * "You're not connected to Name", the same words `menuFor`'s advisory check already shows
+ * elsewhere, reused rather than invented (038-Q2/038-Q3) -- so a settled "not allowed" fact is
+ * never mistaken for a technical one. Only `cannotCheck` also offers Try again: it is the one
+ * outcome that might answer differently on a second ask (a flaky request, briefly offline);
+ * `notAllowed` and `notFound` are settled facts a retry cannot change ("Sharing fails closed",
+ * `CLAUDE.md`).
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
@@ -43,6 +46,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import Avatar from '../components/Avatar';
 import { getPersonProfile, formatBirthday, locationText } from '../services/SocialService';
+import { notConnectedReason } from './personMenuRules';
 
 /** "← Back to Family" / "← Back to Friends" -- or plain "← Back" for anything else. */
 function backWordsFor(from) {
@@ -110,7 +114,9 @@ const Notice = ({ from, name, status, onBack, onRetry }) => (
   <SafeAreaView style={styles.container}>
     <BackPill from={from} onPress={onBack} />
     <View style={styles.notice}>
-      <Text style={styles.noticeText}>{`Can't show ${name}'s profile right now`}</Text>
+      <Text style={styles.noticeText}>
+        {status === 'notAllowed' ? notConnectedReason(name) : `Can't show ${name}'s profile right now`}
+      </Text>
       {status === 'cannotCheck' ? (
         <TouchableOpacity
           style={styles.retryButton}

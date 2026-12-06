@@ -43,13 +43,26 @@ import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import ViewingBar from '../components/family/ViewingBar';
-import { menuFor } from './personMenuRules';
+import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
 import { getFamilyAccess, getFamilyOf } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules` use. */
 function firstNameOf(name) {
   return (name || '').split(' ')[0] || 'this person';
+}
+
+/**
+ * The "Show First's family" notice's wording (038-Q2/038-Q3): the real reason once it's known
+ * -- `private`/`notFound` reuse the exact words `menuFor`'s advisory check already shows
+ * elsewhere -- never a guess, and never the generic line for a settled "not allowed" fact. A
+ * genuine technical problem (`cannotCheck`, or a thrown fetch) keeps today's wording exactly as
+ * it is, so it is never mistaken for someone saying no.
+ */
+function familyNoticeText({ name, status, gender }) {
+  if (status === 'private') return familyPrivateReason(name, gender);
+  if (status === 'notFound') return notOnFootPrintReason(name);
+  return `Can't show ${name}'s family right now`;
 }
 
 // Theme colors
@@ -594,10 +607,13 @@ export default function FamilyScreen({ navigation, route }) {
     // T012 does: the notice, and nothing of the person (FR-024, FR-025).
     let alive = true;
     setFamilyOfLoading(true);
-    const failed = () => {
+    const failed = (status) => {
       if (!alive) return;
       setFamilyOfLoading(false);
-      setFamilyNotice(firstNameOf(route?.params?.firstName));
+      // No full member is in hand on a cold mount, so there is no gender to pass -- the
+      // pronoun rule's own "their" fallback (research R4) applies exactly as it does when
+      // `menuFor`'s advisory check has none either.
+      setFamilyNotice({ name: firstNameOf(route?.params?.firstName), status: status ?? 'cannotCheck' });
     };
     getFamilyOf(accessToken, familyOfUserId, user?.id)
       .then((result) => {
@@ -608,9 +624,9 @@ export default function FamilyScreen({ navigation, route }) {
           setFamilyOfLoading(false);
           return;
         }
-        failed();
+        failed(result?.status);
       })
-      .catch(failed);
+      .catch(() => failed('cannotCheck'));
 
     return () => { alive = false; };
   }, [isFamilyOf, familyOfUserId, accessToken, user?.id, route?.params?.firstName]);
@@ -732,6 +748,9 @@ export default function FamilyScreen({ navigation, route }) {
     if (!person?.linkedUserId) return;
     const userId = person.linkedUserId;
     const first = firstNameOf(person.name);
+    // Same gender fallback `menuRows` already applies (T011) -- the full tree, in `FamilyOf`
+    // mode, carries it even when the tapped row itself didn't (038-Q3).
+    const gender = menuFullMember && person.gender == null ? menuFullMember.gender : person.gender;
     // The sheet closes the moment the choice is made, same as every other row -- what happens
     // next (push, or the notice) is decided by the server's answer, never guessed from here.
     handleMenuClose();
@@ -748,16 +767,17 @@ export default function FamilyScreen({ navigation, route }) {
           navigation.push('FamilyOf', { userId, firstName: first });
           return;
         }
-        // `private`, `notFound`, `cannotCheck` -- fails closed (FR-024): stay here, say so
-        // (FR-025), and leave the family already on screen exactly as it was.
-        setFamilyNotice(first);
+        // `private`, `notFound`, `cannotCheck` -- fails closed (FR-024): stay here, and say the
+        // real reason once it's known (FR-025, 038-Q2/038-Q3), leaving the family already on
+        // screen exactly as it was.
+        setFamilyNotice({ name: first, status: result?.status, gender });
       })
       .catch(() => {
         // A thrown fetch (offline, timeout) is `cannotCheck` by the same rule, whether or not
         // the service itself already caught it.
-        setFamilyNotice(first);
+        setFamilyNotice({ name: first, status: 'cannotCheck', gender });
       });
-  }, [menuPerson, accessToken, user?.id, navigation, handleMenuClose]);
+  }, [menuPerson, accessToken, user?.id, navigation, handleMenuClose, menuFullMember]);
 
   // "View profile" (038 T021, FR-016): opens the read-only PersonProfile screen, a root-stack
   // screen above the tabs (T008/T020). `menuFor` offers a `viewProfile` row only to an account
@@ -875,7 +895,7 @@ export default function FamilyScreen({ navigation, route }) {
           family below is unchanged -- this is the only thing that appears or disappears. */}
       {familyNotice && (
         <View testID="family-notice" style={styles.notice}>
-          <Text style={styles.noticeText}>{`Can't show ${familyNotice}'s family right now`}</Text>
+          <Text style={styles.noticeText}>{familyNoticeText(familyNotice)}</Text>
         </View>
       )}
 

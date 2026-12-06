@@ -431,7 +431,7 @@ describe('FamilyScreen menu: "Show X\'s family" (FR-007, FR-024, FR-025, prototy
     expect(takeFamilyOfData('u-salma')).toBeUndefined();
   });
 
-  it('403/private: stays on screen, shows the notice, keeps the family on screen', async () => {
+  it('403/private: stays on screen, shows the real reason -- her own setting, by name and gender (038-Q2/038-Q3)', async () => {
     getFamilyOf.mockResolvedValue({ status: 'private' });
 
     const root = await mount();
@@ -439,18 +439,18 @@ describe('FamilyScreen menu: "Show X\'s family" (FR-007, FR-024, FR-025, prototy
 
     expect(navigation.push).not.toHaveBeenCalled();
     expect(navigation.navigate).not.toHaveBeenCalled();
-    expectNoticeFor(root, 'Salma');
+    expect(includesText(root, 'Salma keeps her family private')).toBe(true);
     stillShowsOwnFamily(root);
   });
 
-  it('404/notFound: stays on screen, shows the notice, keeps the family on screen', async () => {
+  it('404/notFound: stays on screen, shows the real reason -- not on FootPrint (038-Q2/038-Q3)', async () => {
     getFamilyOf.mockResolvedValue({ status: 'notFound' });
 
     const root = await mount();
     await tapShowFamilyFor(root, 'Salma Nasser');
 
     expect(navigation.push).not.toHaveBeenCalled();
-    expectNoticeFor(root, 'Salma');
+    expect(includesText(root, "Salma isn't on FootPrint")).toBe(true);
     stillShowsOwnFamily(root);
   });
 
@@ -476,16 +476,15 @@ describe('FamilyScreen menu: "Show X\'s family" (FR-007, FR-024, FR-025, prototy
     stillShowsOwnFamily(root);
   });
 
-  // 038 T019 (FR-024, FR-025, SC-004): the one combination none of the cases above pin. The
-  // advisory `family/access` check came back `cannotCheck` -- both rows stayed enabled and the
-  // sheet explained nothing at all (research R6's whole justification for one generic notice is
-  // that the sheet already said why; here it did not). The real `family/of` request then comes
-  // back `private` ("not allowed", not "could not check"). Per FR-025's literal wording the
-  // screen still shows the one generic "Can't show Name's family right now" notice regardless of
-  // which non-ok status it is -- this is today's correct, intentional behaviour, not a bug, and
-  // this test exists only to pin and document that choice. (Whether the product wants more than
-  // this is a separate, already-escalated question -- not resolved here.)
-  it('cannotCheck advisory, then private on the real request: still the one generic notice (FR-025, intentional)', async () => {
+  // 038 T019 (FR-024, FR-025, SC-004), updated by 038-Q2/038-Q3: the one combination the cases
+  // above don't pin. The advisory `family/access` check came back `cannotCheck` -- both rows
+  // stayed enabled and the sheet explained nothing at all (research R6's whole justification for
+  // one generic notice is that the sheet already said why; here it did not). The real
+  // `family/of` request then comes back `private` ("not allowed", not "could not check"). The
+  // screen now says the real reason once it's known, exactly as a `private` result does when the
+  // advisory check already knew it too -- the advisory check's own uncertainty does not carry
+  // over into the real request's answer.
+  it('cannotCheck advisory, then private on the real request: the real reason, not the generic notice (038-Q2/038-Q3)', async () => {
     getFamilyAccess.mockResolvedValue({ status: 'cannotCheck' });
     getFamilyOf.mockResolvedValue({ status: 'private' });
 
@@ -494,7 +493,7 @@ describe('FamilyScreen menu: "Show X\'s family" (FR-007, FR-024, FR-025, prototy
 
     expect(navigation.push).not.toHaveBeenCalled();
     expect(navigation.navigate).not.toHaveBeenCalled();
-    expectNoticeFor(root, 'Salma');
+    expect(includesText(root, 'Salma keeps her family private')).toBe(true);
     stillShowsOwnFamily(root);
   });
 });
