@@ -108,6 +108,44 @@ describe('the Family tab holds the family stack', () => {
       tree.unmount();
     });
   });
+
+  /**
+   * The Family screen's own taps -- a card to `FamilySummary`, a name to `PersonJournal`, the
+   * header avatar to `Profile` -- are all **root-stack** routes, and since T008 the `navigation`
+   * the screen is handed is the *nested* stack's. `navigate` falls through to a parent navigator
+   * when the current one has no such route, which is what keeps every one of those taps working;
+   * the screen-level tests cannot see this, because they hand the screen a stood-in `navigation`
+   * object. Were it ever to stop falling through -- a route of the same name added to
+   * `FamilyStack`, say -- today's taps would silently do nothing on the phone while every
+   * `FamilyScreen.*.test.js` still passed. Hence this test (FR-027).
+   */
+  it.each([['FamilySummary'], ['PersonJournal'], ['Profile']])(
+    'lets a tap inside the Family stack still reach the root stack\'s %s',
+    async (routeName) => {
+      const { BottomTabBar } = require('@react-navigation/bottom-tabs');
+      const FamilyScreen = require('../../screens/FamilyScreen').default;
+      const Target = require(`../../screens/${routeName}Screen`).default;
+
+      let tree;
+      await act(async () => {
+        tree = create(React.createElement(AppNavigator));
+      });
+      await act(async () => {
+        tree.root.findByType(BottomTabBar).props.navigation.navigate('Family');
+      });
+
+      const familyNavigation = tree.root.findAllByType(FamilyScreen)[0].props.navigation;
+      await act(async () => {
+        familyNavigation.navigate(routeName, { memberId: 'father' });
+      });
+
+      expect(tree.root.findAllByType(Target)).toHaveLength(1);
+
+      await act(async () => {
+        tree.unmount();
+      });
+    },
+  );
 });
 
 describe('the root stack: PersonProfile and MyPrivacy, above the tabs', () => {
