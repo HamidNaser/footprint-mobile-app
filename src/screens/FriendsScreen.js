@@ -26,6 +26,7 @@ import Avatar from '../components/Avatar';
 import { useAuth } from '../context/AuthContext';
 import { getFriends } from '../services/SocialService';
 import { useConnectionStars } from '../hooks/useConnectionStars';
+import PersonSheet from '../components/family/PersonSheet';
 
 // Theme colors
 const PRIMARY_COLOR = '#4361ee';
@@ -34,6 +35,12 @@ const TEXT_COLOR = '#333';
 const TEXT_MUTED = '#888';
 const SURFACE_COLOR = '#fff';
 const LINK_COLOR = '#2563eb';
+
+// The ⋮ sheet (038 T022, FR-005): friends are always connected (research R9), so unlike
+// Family's `menuFor` there is no access check and no "Show family" row -- a friend is not a
+// family-tree person, so there is no family of theirs to show. The row is a fixed constant
+// rather than something computed per-friend.
+const FRIEND_MENU_ROWS = [{ kind: 'viewProfile', enabled: true, reason: null }];
 
 /**
  * View Toggle Component
@@ -79,9 +86,34 @@ const FriendDetailRow = memo(({ iconName, label, value, isLink }) => {
 });
 
 /**
+ * The ⋮ beside a friend (038 T022, FR-005): opens `PersonSheet` with View profile only, but
+ * only for a friend with an account -- a friend with none gets no ⋮ at all (spec Edge Cases).
+ *
+ * `friend.id` is already, elsewhere on this screen, treated as the friend's real account id
+ * (see `handleFriendPress`/`handleOrgPress` below) -- `getFriends` hydrates every entry it
+ * returns from a live account, so in practice this is never false today. The check exists for
+ * the edge case's own hedge ("if one appears on Friends") rather than a case this screen can
+ * currently produce.
+ */
+const FriendMenuButton = memo(({ friend, onPress }) => {
+  if (!friend?.id) return null;
+  return (
+    <TouchableOpacity
+      testID="friend-menu-button"
+      accessibilityRole="button"
+      accessibilityLabel={`More options for ${friend.name}`}
+      style={styles.friendMenuButton}
+      onPress={() => onPress?.(friend)}
+    >
+      <Ionicons name="ellipsis-vertical" size={16} color={TEXT_MUTED} />
+    </TouchableOpacity>
+  );
+});
+
+/**
  * Friend List Card - Detailed card for list view
  */
-const FriendListCard = memo(({ friend, isSelected, onPress, starFor }) => {
+const FriendListCard = memo(({ friend, isSelected, onPress, onMenuPress, starFor }) => {
   return (
     <TouchableOpacity
       style={[styles.friendListCard, isSelected && styles.friendListCardSelected]}
@@ -94,6 +126,7 @@ const FriendListCard = memo(({ friend, isSelected, onPress, starFor }) => {
         <Text style={styles.friendListName} numberOfLines={1}>{friend.name}</Text>
         {/* The friend's star (028), its own touch target; the card's tap still opens the journal */}
         {starFor?.(friend.id, friend.name)}
+        <FriendMenuButton friend={friend} onPress={onMenuPress} />
         <TouchableOpacity style={styles.addButton}>
           <Ionicons name="person-add" size={14} color="#fff" />
         </TouchableOpacity>
@@ -135,7 +168,7 @@ const FriendListCard = memo(({ friend, isSelected, onPress, starFor }) => {
  * List View - Detailed friend cards
  */
 const ListView = memo(({
-  data, selectedFriend, onFriendPress, loading, failed, refreshing, onRefresh, starFor,
+  data, selectedFriend, onFriendPress, onMenuPress, loading, failed, refreshing, onRefresh, starFor,
 }) => {
   if (loading && (!data || data.length === 0)) {
     return (
@@ -183,6 +216,7 @@ const ListView = memo(({
             friend={friend}
             isSelected={selectedFriend?.id === friend.id}
             onPress={onFriendPress}
+            onMenuPress={onMenuPress}
             starFor={starFor}
           />
         ))}
@@ -194,7 +228,7 @@ const ListView = memo(({
 /**
  * Friend Card - Small card for tree view
  */
-const FriendCard = memo(({ friend, onPress, starFor }) => {
+const FriendCard = memo(({ friend, onPress, onMenuPress, starFor }) => {
   return (
     <TouchableOpacity
       style={styles.friendCard}
@@ -210,6 +244,7 @@ const FriendCard = memo(({ friend, onPress, starFor }) => {
       </View>
       {/* The friend's star (028); never on an organisation header, which is a group */}
       {starFor?.(friend.id, friend.name)}
+      <FriendMenuButton friend={friend} onPress={onMenuPress} />
       <TouchableOpacity style={styles.friendCardAction}>
         <Ionicons name="person-circle-outline" size={20} color={PRIMARY_COLOR} />
       </TouchableOpacity>
@@ -222,11 +257,11 @@ const FriendCard = memo(({ friend, onPress, starFor }) => {
  * - Tap org header = view all friends from this org (group)
  * - Tap individual friend = view that friend's journal
  */
-const OrganizationPanel = memo(({ org, onOrgPress, onFriendPress, starFor }) => {
+const OrganizationPanel = memo(({ org, onOrgPress, onFriendPress, onMenuPress, starFor }) => {
   return (
     <View style={styles.orgPanel}>
       {/* Org Header - Tap for group journal */}
-      <TouchableOpacity 
+      <TouchableOpacity
         style={styles.orgHeader}
         onPress={() => onOrgPress?.(org)}
         activeOpacity={0.7}
@@ -242,7 +277,13 @@ const OrganizationPanel = memo(({ org, onOrgPress, onFriendPress, starFor }) => 
       {/* Friends */}
       <View style={styles.orgFriends}>
         {org.friends.map((friend) => (
-          <FriendCard key={friend.id} friend={friend} onPress={onFriendPress} starFor={starFor} />
+          <FriendCard
+            key={friend.id}
+            friend={friend}
+            onPress={onFriendPress}
+            onMenuPress={onMenuPress}
+            starFor={starFor}
+          />
         ))}
       </View>
     </View>
@@ -269,7 +310,7 @@ const CategoryIconCard = memo(({ category, isLast }) => {
 /**
  * Category Organizations - Right side showing organizations (like FamilyBranchMembers)
  */
-const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress, starFor }) => {
+const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress, onMenuPress, starFor }) => {
   return (
     <View style={styles.categoryOrgsContainer}>
       {/* Horizontal connector line */}
@@ -277,11 +318,12 @@ const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress, 
 
       <View style={styles.categoryOrgsList}>
         {organizations.map((org) => (
-          <OrganizationPanel 
-            key={org.id} 
-            org={org} 
+          <OrganizationPanel
+            key={org.id}
+            org={org}
             onOrgPress={onOrgPress}
-            onFriendPress={onFriendPress} 
+            onFriendPress={onFriendPress}
+            onMenuPress={onMenuPress}
             starFor={starFor}
           />
         ))}
@@ -294,7 +336,7 @@ const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress, 
  * Category Section - Complete category unit (icon + organizations)
  * Mirrors FamilyHeadGroup structure
  */
-const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress, starFor }) => {
+const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress, onMenuPress, starFor }) => {
   return (
     <View style={styles.categoryGroup}>
       <CategoryIconCard category={category} isLast={isLast} />
@@ -302,6 +344,7 @@ const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress, sta
         organizations={category.organizations}
         onOrgPress={onOrgPress}
         onFriendPress={onFriendPress}
+        onMenuPress={onMenuPress}
         starFor={starFor}
       />
     </View>
@@ -313,7 +356,7 @@ const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress, sta
  * Mirrors FamilyScreen BranchView structure
  */
 const TreeView = memo(({
-  data, ungrouped, onOrgPress, onFriendPress, loading, failed, refreshing, onRefresh, starFor,
+  data, ungrouped, onOrgPress, onFriendPress, onMenuPress, loading, failed, refreshing, onRefresh, starFor,
 }) => {
   const categories = data?.categories ?? [];
 
@@ -396,6 +439,7 @@ const TreeView = memo(({
               isLast={idx === categories.length - 1}
               onOrgPress={onOrgPress}
               onFriendPress={onFriendPress}
+              onMenuPress={onMenuPress}
               starFor={starFor}
             />
           ))}
@@ -417,6 +461,7 @@ const TreeView = memo(({
                   key={friend.id}
                   friend={friend}
                   onPress={onFriendPress}
+                  onMenuPress={onMenuPress}
                   starFor={starFor}
                 />
               ))}
@@ -548,6 +593,35 @@ export default function FriendsScreen({ navigation }) {
     // TODO: Show friends on map
   }, []);
 
+  // The ⋮ sheet (038 T022, FR-005): who it is open for. Unlike Family's `handleMenuPress`,
+  // there is no `getFamilyAccess` call to kick off -- friends are always connected (research
+  // R9), so `FRIEND_MENU_ROWS` is the whole menu, decided with no fetch at all.
+  const [menuFriend, setMenuFriend] = useState(null);
+
+  const handleMenuPress = useCallback((friend) => {
+    setMenuFriend(friend);
+  }, []);
+
+  const handleMenuClose = useCallback(() => {
+    setMenuFriend(null);
+  }, []);
+
+  // "View profile" (038 T022, FR-005): opens the same read-only PersonProfile screen Family's
+  // View profile does (T020), with `from: 'Friends'` so the back pill and the pushed screen's
+  // own goBack both return here. The sheet closes the moment the choice is made, same as
+  // Family's handleViewProfile. Nothing about this screen's own state (`activeView`,
+  // `selectedFriend`) is touched, so a goBack pop lands back on whichever tab was showing.
+  const handleViewProfile = useCallback(() => {
+    const friend = menuFriend;
+    if (!friend?.id) return;
+    handleMenuClose();
+    navigation.navigate('PersonProfile', {
+      userId: friend.id,
+      name: friend.name,
+      from: 'Friends',
+    });
+  }, [menuFriend, navigation, handleMenuClose]);
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Header with Avatar */}
@@ -575,6 +649,7 @@ export default function FriendsScreen({ navigation }) {
           data={friends}
           selectedFriend={selectedFriend}
           onFriendPress={handleFriendPress}
+          onMenuPress={handleMenuPress}
           loading={loading}
           failed={failed}
           refreshing={refreshing}
@@ -587,6 +662,7 @@ export default function FriendsScreen({ navigation }) {
           ungrouped={ungrouped}
           onOrgPress={handleOrgPress}
           onFriendPress={handleFriendPress}
+          onMenuPress={handleMenuPress}
           loading={loading}
           failed={failed}
           refreshing={refreshing}
@@ -597,6 +673,17 @@ export default function FriendsScreen({ navigation }) {
 
       {/* Location FAB */}
       <LocationFAB onPress={handleLocationPress} />
+
+      {/* The ⋮ sheet (038 T022, FR-005): View profile only, no onShowFamily and no `details`
+          prop at all -- friends aren't family-tree people, so there is no "Show family" row and
+          no no-account "View details" content to carry (menuFor's sibling concepts on Family). */}
+      <PersonSheet
+        visible={!!menuFriend}
+        person={menuFriend}
+        rows={FRIEND_MENU_ROWS}
+        onViewProfile={handleViewProfile}
+        onClose={handleMenuClose}
+      />
     </SafeAreaView>
   );
 }
@@ -675,6 +762,16 @@ const styles = StyleSheet.create({
   },
   toggleTextActive: {
     color: PRIMARY_COLOR,
+  },
+
+  // The ⋮ (038 T022): a fixed touch target beside a friend's name/action, same size as
+  // Family's own `menuButton`.
+  friendMenuButton: {
+    width: 24,
+    height: 24,
+    marginLeft: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   // List View
