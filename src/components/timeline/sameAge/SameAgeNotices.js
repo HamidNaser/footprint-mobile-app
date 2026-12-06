@@ -22,15 +22,25 @@
  *   is given the same text a second, independent way: `SameAge.js`'s own `gapByColumn` now folds
  *   `droppedNotices`' text in for a dropped column too (see that file's own header for the fix),
  *   rather than this component being mounted a second time and drawing the words twice over.</li>
- *   <li>{@link chosenForRail} -- "their face MUST be faded": `PeopleRail`'s own "the rest are
- *   dimmed" rule (`anyChosen && !isChosen`) already <i>looks</i> like fading, but it only ever
- *   fires for a column that is not chosen, and nothing before this task stopped a dropped column
- *   from being chosen (FR-003's own "all chosen at first" sets every column, including a dropped
- *   one, to `true`). This reshapes the <i>display</i> `chosen` array `PeopleRail` is given --
- *   never the real `chosen` state (`useSameYearPlace` still holds that, untouched) -- so a dropped
- *   column reads as `isChosen: false` to that component and is dimmed by its own existing rule
- *   whenever anyone else on the row is chosen, which FR-003's "at least one stays selected" floor
- *   keeps true for every column that can actually hold the choice.</li>
+ *   <li>{@link chosenForRail} -- `PeopleRail`'s own `chosen` prop, with a dropped column forced
+ *   to `false` so it is never ticked and never counts as "the one person left chosen" (FR-003's
+ *   own floor, read through the shared, dropped-unaware `isLastChosenPerson`/`toggleChosen` in
+ *   `sameYearModel.js`). This is a display-only view; the real `chosen` state
+ *   (`useSameYearPlace`) is never written to.</li>
+ *   <li>{@link droppedFaceMask} -- "their face MUST be faded", fed to `PeopleRail`'s own
+ *   `alwaysDimmed` prop (041 T014 fix round 1). <b>`chosenForRail` alone does not satisfy this</b>:
+ *   `PeopleRail`'s "the rest are dimmed" rule is `anyChosen && !isChosen`, relative to whoever
+ *   <i>else</i> is chosen, so it only fades a dropped column while somebody else on the row is
+ *   genuinely chosen. Tap off every other face one at a time (ordinary, FR-003-permitted taps --
+ *   {@link canChooseFace} only refuses a tap on the dropped column itself) and the real `chosen`
+ *   state can settle with <i>only</i> the dropped column `true` (the shared `toggleChosen`/
+ *   `isLastChosenPerson` do not know about droppedness, so it counts as valid "company" for the
+ *   "at least one stays selected" floor); `chosenForRail` then forces that one `true` to `false`
+ *   too, `anyChosen` goes `false`, and <i>nothing</i> is dimmed any more -- the dropped face
+ *   renders at full strength, indistinguishable from any other unchosen one, exactly while the
+ *   screen says there is nothing here. `droppedFaceMask` is the fix: a column named in it is
+ *   dimmed <i>unconditionally</i>, independent of `anyChosen`/`isChosen` altogether, so a dropped
+ *   face cannot be undimmed by anything that happens to the rest of the row.</li>
  *   <li>{@link canChooseFace} -- "not choosable in the row": the one check `SameAge.js`'s own
  *   face tap handler applies before it ever reaches `useSameYearPlace.toggleColumn`, the same
  *   "nothing listening means nothing tappable" convention this feature already keeps for a
@@ -38,7 +48,7 @@
  *   row (`SameYearList.js`).</li>
  * </ol>
  * <p>
- * <b>Why this is one file, not three:</b> all three pieces answer the one question --
+ * <b>Why this is one file, not four:</b> every piece answers the one question --
  * {@link isDropped} applied at the one place each of them needs it -- and a reader of `SameAge.js`
  * should be able to find "everything Same age does differently for a dropped person" in a single
  * import, the same reason `sameAgeRows.js` is one file rather than a card half and a page half.
@@ -86,6 +96,20 @@ export function chosenForRail(chosen, columns) {
   const cols = Array.isArray(columns) ? columns : [];
   const base = Array.isArray(chosen) ? chosen : [];
   return cols.map((person, column) => !isDropped(person || null) && base[column] === true);
+}
+
+/**
+ * One boolean per column, `true` exactly where the person is dropped -- fed to `PeopleRail`'s own
+ * `alwaysDimmed` prop (041 T014 fix round 1) so that column's face is dimmed <i>unconditionally</i>,
+ * never merely while somebody else on the row happens to be chosen. See this file's own header
+ * for the reachable state ({@link chosenForRail} alone does not cover) this exists to close.
+ *
+ * @param {Array<object|null>} columns `useSameYearData().columns`.
+ * @returns {Array<boolean>} as long as `columns`.
+ */
+export function droppedFaceMask(columns) {
+  const cols = Array.isArray(columns) ? columns : [];
+  return cols.map((person) => isDropped(person || null));
 }
 
 /** One dropped person's own line: a plain face (never faded itself -- the fading FR-013 asks for

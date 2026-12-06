@@ -283,6 +283,17 @@ function hidden(node) {
   return flat.some((one) => one && one.display === 'none');
 }
 
+/** A style prop flattened to one object, whether it is one style, an array or a nested array --
+ * `PeopleRail.test.js`'s own helper, for the same reason: checking a face's own opacity directly
+ * (041 T014 fix round 1) rather than inferring "faded" from the tick alone. */
+function flatStyle(node) {
+  const flatten = (style) => {
+    if (Array.isArray(style)) return style.reduce((acc, one) => ({ ...acc, ...flatten(one) }), {});
+    return style || {};
+  };
+  return flatten(node.props.style);
+}
+
 /** Same age's own list of ages, as row numbers, newest/highest first. */
 function sameAgeRows(root) {
   return root
@@ -2057,6 +2068,31 @@ describe('041 T014 (FR-013): the dropped person -- the notice, the faded/unchoos
     await press(pane, 'people-rail-face-p4');
     expect(chosenColumns(pane)).toEqual([0, 1]);
     expect(sameAgeRows(pane)).toEqual(rowsBefore);
+  });
+
+  it('fix round 1 (independent review): stays faded even once every other face has been tapped off, when nobody else on the row is chosen either', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // The reviewer's own trace: ordinary, FR-003-permitted taps (only the dropped column's own
+    // tap is refused) leave the *real* `chosen` state with only column 2 (Yusuf, dropped) true --
+    // `isLastChosenPerson`/`toggleChosen` (sameYearModel.js) do not know about droppedness, so his
+    // column counts as valid "company" for "at least one stays selected" and the taps on Nadia's
+    // and Sami's own faces are not refused.
+    await press(pane, 'people-rail-face-p1');
+    await press(pane, 'people-rail-face-p2');
+    expect(chosenColumns(pane)).toEqual([]); // nobody reads as chosen any more (0 and 1 untick;
+    // 2 was never tickable at all, per the test above)
+
+    // The bug this fix closes: without it, `anyChosen` is now false, so `PeopleRail`'s own
+    // relative "the rest are dimmed" rule (`anyChosen && !isChosen`) dims nobody at all -- the
+    // dropped face would render at full strength here, indistinguishable from an ordinary
+    // unchosen one. `alwaysDimmed` must keep it faded regardless.
+    expect(flatStyle(pane.findByProps({ testID: 'people-rail-ring-2' })).opacity).toBeLessThan(1);
+    // His own column still contributes nothing, even in this state.
+    expect(sameAgeRows(pane)).toEqual([]);
   });
 
   it('excludes his own exclusive age from the list, and never gives his column a card or a count on a shared age', async () => {

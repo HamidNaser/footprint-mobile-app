@@ -12,7 +12,7 @@ import React from 'react';
 import { create, act } from 'react-test-renderer';
 import { Text } from 'react-native';
 
-import SameAgeNotices, { canChooseFace, chosenForRail } from '../SameAgeNotices';
+import SameAgeNotices, { canChooseFace, chosenForRail, droppedFaceMask } from '../SameAgeNotices';
 
 const NADIA = { personId: 'p1', isSelf: true, name: 'Nadia', birthYear: 1992 };
 const SAMI = { personId: 'p2', isSelf: false, name: 'Sami', birthYear: 1963, relationship: 'father' };
@@ -112,5 +112,21 @@ describe('chosenForRail (FR-013: "their face MUST be faded")', () => {
   it('answers all-false for a missing chosen array or columns list, never throwing', () => {
     expect(chosenForRail(undefined, [NADIA, SAMI])).toEqual([false, false]);
     expect(chosenForRail([true, true], undefined)).toEqual([]);
+  });
+});
+
+describe('droppedFaceMask (041 T014 fix round 1 -- FR-013: "faded" unconditionally)', () => {
+  it('is true exactly at a dropped column, whatever the chosen state would otherwise say', () => {
+    expect(droppedFaceMask([NADIA, SAMI, YUSUF_DROPPED])).toEqual([false, false, true]);
+    expect(droppedFaceMask([NADIA, SAMI, YUSUF])).toEqual([false, false, false]);
+  });
+
+  it('never marks the reader, even with no birth year on their own node', () => {
+    expect(droppedFaceMask([{ ...NADIA, birthYear: 0 }, SAMI])).toEqual([false, false]);
+  });
+
+  it('tolerates empty columns and a missing list, never throwing', () => {
+    expect(droppedFaceMask([null, undefined])).toEqual([false, false]);
+    expect(droppedFaceMask(undefined)).toEqual([]);
   });
 });

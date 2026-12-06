@@ -226,6 +226,17 @@ function percent(fraction) {
  * @param {boolean[]} [chosen] one boolean per <b>column</b> (not per person, not per depth) --
  *   `sameYearModel.normalizeChosen`'s own answer, handed straight in. Every chosen face carries a
  *   ring and a tick and the rest are dimmed; with nobody chosen, nobody is dimmed.
+ * @param {boolean[]} [alwaysDimmed] 041 T014 fix round 1 (FR-013, "their face MUST be faded"):
+ *   one boolean per column, read <i>in addition to</i> `chosen`'s own "the rest are dimmed" rule
+ *   -- a column named here is dimmed <i>unconditionally</i>, never only "while somebody else is
+ *   chosen". Without this, a column forced permanently unchosen by a caller (Same age's own
+ *   dropped relative, who must never be choosable at all) still reads as <i>not</i> dimmed the
+ *   moment nobody else on the row happens to be chosen either (`anyChosen` false) -- reachable by
+ *   tapping off every other face one at a time, which this component places no rule against (a
+ *   caller may always refuse that tap for its own reasons, as Same age's own dropped column does,
+ *   but this component cannot assume every caller will). Omit it, or name nobody, and every
+ *   column dims exactly as it always has -- this is additive, read by no caller before Same age's
+ *   own (036's and 033's callers pass nothing and are unaffected).
  * @param {string|null} [selectedPersonId] 033's own way of saying the same thing for exactly one
  *   person, read only when `chosen` is absent: the column holding this person is the chosen one.
  * @param {(column: number, person: object|null, depth: number) => void} [onTapFace] a face was
@@ -266,6 +277,7 @@ export default function PeopleRail({
   path = [],
   canSwitch = false,
   chosen,
+  alwaysDimmed,
   selectedPersonId,
   onTapFace,
   onSelectPerson,
@@ -376,7 +388,12 @@ export default function PeopleRail({
             const depth = start + column;
             const person = step.person || null;
             const isChosen = isChosenColumn(column, person);
-            const dimmed = anyChosen && !isChosen;
+            // 041 T014 fix round 1 (FR-013): `alwaysDimmed`'s own column wins outright, whatever
+            // `anyChosen` says -- see that prop's own doc for the reachable state this closes
+            // (every other column tapped off, `anyChosen` false, and a permanently-unchoosable
+            // column reading as not dimmed because nothing else is chosen either).
+            const forcedDim = Array.isArray(alwaysDimmed) && alwaysDimmed[column] === true;
+            const dimmed = forcedDim || (anyChosen && !isChosen);
 
             return (
               <View

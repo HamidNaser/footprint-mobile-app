@@ -114,6 +114,20 @@
  * column) is fixed the same way: `droppedTextByColumn` is now read by `gapByColumn` too, not only
  * by `wordsByColumn` -- see each of their own docs, above, for the fold.
  * </p>
+ * <p>
+ * <b>T014 fix round 1 (independent review, Important): "faded" has to hold unconditionally, not
+ * only while somebody else is chosen.</b> `chosenForFaceRow` alone left a reachable state
+ * undimmed: tap off every other face one at a time (ordinary taps -- `canChooseFace` only refuses
+ * the dropped column's own) and the real `chosen` state can settle with only the dropped column
+ * `true` (the shared, dropped-unaware `isLastChosenPerson`/`toggleChosen` count it as valid
+ * company for "at least one stays selected"); `chosenForFaceRow` then forces that one `true` to
+ * `false` too, `anyChosen` goes `false`, and `PeopleRail`'s own "the rest are dimmed" rule
+ * (relative to `anyChosen`) dims nobody -- the dropped face renders at full strength exactly
+ * while the screen reads "there is nothing here yet". `PeopleRail` now takes an `alwaysDimmed`
+ * prop (a column named there is dimmed regardless of `anyChosen`), fed
+ * `SameAgeNotices.droppedFaceMask(data.columns)` here as `droppedFaceMaskForRail` -- see that
+ * function's own doc, and `PeopleRail.js`'s own `alwaysDimmed` doc, for the fix in full.
+ * </p>
  */
 
 import React, {
@@ -155,7 +169,7 @@ import {
 } from './sameAgeModel';
 import { buildAgePageColumns } from './sameAgeRows';
 import SameAgeAges from './SameAgeAges';
-import SameAgeNotices, { canChooseFace, chosenForRail } from './SameAgeNotices';
+import SameAgeNotices, { canChooseFace, chosenForRail, droppedFaceMask } from './SameAgeNotices';
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
@@ -315,6 +329,16 @@ export default function SameAge({
   const chosenForFaceRow = useMemo(
     () => chosenForRail(place.chosen, data.columns),
     [place.chosen, data.columns],
+  );
+
+  // T014 fix round 1 (FR-013, "their face MUST be faded", unconditionally): `chosenForFaceRow`
+  // alone leaves a dropped face undimmed the moment nobody *else* on the row is chosen either
+  // (reachable by tapping off every other face one at a time -- `SameAgeNotices.js`'s own header
+  // states the trace in full). `droppedFaceMask` is fed to `PeopleRail`'s own `alwaysDimmed`,
+  // which dims a named column regardless of what else is or is not chosen.
+  const droppedFaceMaskForRail = useMemo(
+    () => droppedFaceMask(data.columns),
+    [data.columns],
   );
 
   // ---------------------------------------------------------------------------------------------
@@ -697,6 +721,10 @@ export default function SameAge({
         // column is never ticked here, whatever the real state says for it (see
         // `chosenForFaceRow`'s own doc, above).
         chosen={chosenForFaceRow}
+        // T014 fix round 1 (FR-013): a dropped column is dimmed unconditionally, never only
+        // while somebody else happens to be chosen too -- see `droppedFaceMaskForRail`'s own
+        // doc, above, for the state `chosen` alone leaves undimmed.
+        alwaysDimmed={droppedFaceMaskForRail}
         onTapFace={(column) => chooseOrLeaveOut(column)}
         onChoose={data.line.choose}
         window={data.windowStart}
