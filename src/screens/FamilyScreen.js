@@ -688,8 +688,22 @@ export default function FamilyScreen({ navigation, route }) {
     const isCentre = isFamilyOf
       ? familyOfTree?.ownerUserId != null && menuPerson.linkedUserId === familyOfTree.ownerUserId
       : isSignedIn;
-    return menuFor({ person: menuPerson, isCentre, isSignedIn, access: menuAccess });
-  }, [menuPerson, menuAccess, isFamilyOf, familyOfTree?.ownerUserId]);
+    // `menuPerson` is whichever branch/list/members row was tapped, and only one of those
+    // (the Me tab's branch-card spouse, for its own "(husband)"/"(wife)" label) carries
+    // `gender` -- a head, a branch/list child or a members-tab row never does (FamilyService's
+    // `childrenOf`/`toMembersData` build them without it, having never needed it before).
+    // Without it, `familyPrivateReason` (T006) falls back to "their" for exactly the people
+    // this task is about -- Omar, a child in his parents' branch card. In `FamilyOf` mode the
+    // full tree, gender included, is already in hand (`familyOfTree.members`, from
+    // `getFamilyOf`) -- fill it in from there rather than lose the pronoun the rule asks for.
+    const fullMember = isFamilyOf
+      ? familyOfTree?.members?.find((m) => m.id === menuPerson.id)
+      : null;
+    const person = fullMember && menuPerson.gender == null
+      ? { ...menuPerson, gender: fullMember.gender }
+      : menuPerson;
+    return menuFor({ person, isCentre, isSignedIn, access: menuAccess });
+  }, [menuPerson, menuAccess, isFamilyOf, familyOfTree?.ownerUserId, familyOfTree?.members]);
 
   // "Show X's family" (038 T012, FR-007/FR-024/FR-025, prototype cannot-check) -- `familyNotice`
   // is declared with the `FamilyOf` state above, which shares it.

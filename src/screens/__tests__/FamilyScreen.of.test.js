@@ -384,6 +384,117 @@ describe('FamilyOf: the centre is the tree\'s owner, not the viewer', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// 038 T017 -- the sheet's limit cases (FR-003, FR-004, prototype menu-omar/menu-ibrahim).
+//
+// Both are drawn from the exact same handed-over Salma tree the describes above already use,
+// as children in her father Yusuf's branch card (US5-4: Omar's own greyed "Show family" never
+// removes him from the family Salma recorded -- the two are independent).
+// ---------------------------------------------------------------------------
+
+describe('FamilyOf: the sheet\'s limit cases -- Omar, Ibrahim (FR-003, FR-004, prototype menu-omar/menu-ibrahim)', () => {
+  const openSheetFor = async (root, name) => {
+    const button = menuButtons(root).find((b) => b.props.accessibilityLabel.includes(name));
+    expect(button).toBeTruthy();
+    await act(async () => { button.props.onPress(); });
+    await flush();
+  };
+
+  const rowFor = (root, kind) =>
+    root.root.findAll((n) => n.props?.testID === `person-sheet-row-${kind}`)[0];
+  const reasonFor = (root, kind) =>
+    root.root.findAll((n) => n.props?.testID === `person-sheet-row-${kind}-reason`)[0];
+
+  it('menu-omar: his own family-private setting does not admit the viewer, and the viewer has no confirmed link to him -- View profile greyed "You\'re not connected to Omar", Show Omar\'s family greyed "Omar keeps his family private"', async () => {
+    // Omar has an account, but neither row is admitted: the viewer has no confirmed link to
+    // him (FR-003) and his own family setting does not admit the viewer either (FR-004) --
+    // the two reasons are independent, and both apply to him at once.
+    getFamilyAccess.mockResolvedValue({
+      status: 'ok', canViewProfile: false, canOpenFamily: false, familyReason: null,
+    });
+
+    const root = await mountOf();
+    await openSheetFor(root, 'Omar Nasser');
+
+    expect(getFamilyAccess).toHaveBeenCalledWith('tok', 'u-omar');
+
+    const viewProfile = rowFor(root, 'viewProfile');
+    expect(viewProfile.props.disabled).toBe(true);
+    expect(reasonFor(root, 'viewProfile').props.children).toBe("You're not connected to Omar");
+
+    const showFamily = rowFor(root, 'showFamily');
+    expect(showFamily.props.disabled).toBe(true);
+    expect(reasonFor(root, 'showFamily').props.children).toBe('Omar keeps his family private');
+  });
+
+  it('menu-ibrahim: no account -- "View details", never "View profile"; Show Ibrahim\'s family greyed "Ibrahim isn\'t on FootPrint"', async () => {
+    const root = await mountOf();
+    await openSheetFor(root, 'Ibrahim Nasser');
+
+    // Ibrahim carries no `linkedUserId` -- there is nothing for the advisory check to ask
+    // about (same rule the own-family menu test already pins for Rana).
+    expect(getFamilyAccess).not.toHaveBeenCalled();
+
+    expect(rowFor(root, 'viewDetails')).toBeTruthy();
+    expect(rowFor(root, 'viewDetails').props.accessibilityLabel).toBe('View details');
+    expect(rowFor(root, 'viewProfile')).toBeUndefined();
+
+    const showFamily = rowFor(root, 'showFamily');
+    expect(showFamily.props.disabled).toBe(true);
+    expect(reasonFor(root, 'showFamily').props.children).toBe("Ibrahim isn't on FootPrint");
+  });
+
+  it('US5-4: Omar still appears in Salma\'s family exactly as she recorded him, even though his own "Show Omar\'s family" is greyed', async () => {
+    getFamilyAccess.mockResolvedValue({
+      status: 'ok', canViewProfile: false, canOpenFamily: false, familyReason: null,
+    });
+
+    const root = await mountOf();
+
+    // He is drawn where Salma recorded him -- a child in Yusuf and Huda's household -- before
+    // his own sheet is ever opened.
+    expect(says(root, 'Omar Nasser')).toBe(true);
+
+    await openSheetFor(root, 'Omar Nasser');
+    expect(rowFor(root, 'showFamily').props.disabled).toBe(true);
+
+    // Closing his sheet changes nothing about whether he is still on screen: whose family is
+    // shown and whose setting gates opening *his* own family are independent (US5-4).
+    const cancel = root.root.findAll((n) => n.props?.testID === 'person-sheet-cancel-button')[0];
+    await act(async () => { cancel.props.onPress(); });
+    expect(says(root, 'Omar Nasser')).toBe(true);
+  });
+});
+
+describe('FamilyOf: the centre person offers no "Show … family" row at all, within this same realistic family (FR-004)', () => {
+  // T016's US4-4 test already pins this rule in general; this is the same rule, checked
+  // specifically against this task's Omar/Ibrahim fixture rather than a synthetic one.
+  it('Salma, heading the family on screen, gets no showFamily row even while Omar and Ibrahim, beside her, both do (greyed or not)', async () => {
+    const root = await mountOf();
+
+    const openFor = async (name) => {
+      const button = menuButtons(root).find((b) => b.props.accessibilityLabel.includes(name));
+      await act(async () => { button.props.onPress(); });
+      await flush();
+    };
+    const hasShowFamily = () =>
+      root.root.findAll((n) => n.props?.testID === 'person-sheet-row-showFamily').length > 0;
+
+    await openFor('Salma Nasser');
+    expect(hasShowFamily()).toBe(false);
+
+    const cancel = () => root.root.findAll((n) => n.props?.testID === 'person-sheet-cancel-button')[0];
+    await act(async () => { cancel().props.onPress(); });
+
+    await openFor('Omar Nasser');
+    expect(hasShowFamily()).toBe(true);
+    await act(async () => { cancel().props.onPress(); });
+
+    await openFor('Ibrahim Nasser');
+    expect(hasShowFamily()).toBe(true);
+  });
+});
+
 describe('FamilyOf: the tab the viewer was on is the tab it opens (FR-012)', () => {
   it.each([
     ['me', 'Salma'],
