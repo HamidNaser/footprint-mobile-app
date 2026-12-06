@@ -300,3 +300,266 @@ export function timelineGatewayFromYearText(birthYear) {
   if (!Number.isInteger(birthYear) || birthYear <= 0) return '';
   return `from ${birthYear}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// 036 T002: Same year's own additions. Strings spec.md quotes (FR-003, FR-012, FR-014, FR-016,
+// FR-022, FR-023, FR-026, FR-027) are reproduced verbatim below and must not drift from it;
+// everything else here is draft text in the same tone, left unquoted by spec.md on purpose
+// (`Wording quoted in this spec binds; other wording in the prototype is draft.`).
+// ---------------------------------------------------------------------------------------------
+
+/** The switch atop the Timeline tab's list of years (FR-001: "Generations · Same year"). */
+export const TIMELINE_GENERATIONS_TAB_TEXT = 'Generations';
+export const TIMELINE_SAME_YEAR_TAB_TEXT = 'Same year';
+
+/**
+ * The Month view's own offer to open the year it is showing whole (FR-022, quoted exactly).
+ * Distinct from {@link timelineAllOfYearText}'s "← All of <year>", which is the trip media
+ * page's own left-page heading, not this calendar option.
+ */
+export function timelineWholeOfYearText(year) {
+  if (!Number.isInteger(year)) return '';
+  return `The whole of ${year}`;
+}
+
+const SAME_YEAR_MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/** The picked month's own heading, e.g. "June 2019" (FR-023, quoted exactly). `month` is 1-12. */
+export function timelineMonthYearHeadingText(month, year) {
+  if (!Number.isInteger(month) || month < 1 || month > 12) return '';
+  if (!Number.isInteger(year)) return '';
+  return `${SAME_YEAR_MONTH_NAMES[month - 1]} ${year}`;
+}
+
+/** The way from a picked month back to the whole year (FR-023, quoted exactly). */
+export const TIMELINE_SEE_WHOLE_YEAR_TEXT = 'See whole year';
+
+/**
+ * 036 T022 -- what a month heading in Same year's list offers (FR-023's "Picking a month, from the
+ * calendar or <b>a month heading</b>, MUST scroll the list to it and limit the large photo, rows and
+ * map to it").
+ *
+ * <p>
+ * Draft text, not quoted by `spec.md`: the words themselves are the approved prototype's, where
+ * every month heading carries "show above" and the picked one reads "shown above" (the prototype's
+ * own `<small>` beside the month's name). They say what the tap does in terms of what the reader
+ * sees -- the photos, the rows and the map are literally above the list -- rather than naming a
+ * mechanism, and the picked one is a statement of where things already are, which is also the way
+ * back (tapping it again restores the whole year).
+ * </p>
+ */
+export const TIMELINE_SHOW_MONTH_ABOVE_TEXT = 'show above';
+export const TIMELINE_MONTH_SHOWN_ABOVE_TEXT = 'shown above';
+
+/**
+ * A person's part of the year, for a period in which they simply have nothing saved
+ * (FR-026, quoted exactly: "Nothing saved for <period>"). `period` is already worded, e.g.
+ * "June 2019" ({@link timelineMonthYearHeadingText}) or a year.
+ */
+export function timelineNothingSavedText(period) {
+  if (!period || typeof period !== 'string') return '';
+  return `Nothing saved for ${period}`;
+}
+
+/** A person's part of a year before their birth year -- no age shown alongside it
+ * (FR-026, quoted exactly). */
+export const TIMELINE_NOT_BORN_YET_TEXT = 'Not born yet';
+
+/** A person's part of a year after the year they died, with nothing of theirs dated that year
+ * (FR-026, quoted exactly: "Died in <year>"). */
+export function timelineDiedInYearText(year) {
+  if (!Number.isInteger(year)) return '';
+  return `Died in ${year}`;
+}
+
+/**
+ * A person's card, row or part of the list when their own fetch failed (FR-026, quoted exactly
+ * as one phrase, unlike {@link TIMELINE_MEMORY_LOAD_ERROR_TEXT} + {@link TIMELINE_RETRY_BUTTON_TEXT},
+ * which this feature's own card/row combines into a single line instead of two controls).
+ */
+export const TIMELINE_SAME_YEAR_LOAD_ERROR_TEXT = "Couldn't load · Try again";
+
+/** Draft: a person's card, row or part of the list while their own fetch is still in flight
+ * (FR-026/FR-027 -- a loading person must never be drawn as empty). */
+export const TIMELINE_SAME_YEAR_LOADING_TEXT = 'Loading…';
+
+/** Draft: a person's row for a period in which they have memories but no photo or video at all
+ * (FR-026's "Someone with memories but no photos or videos in the period MUST have their row
+ * say so", FR-018's "A row with no photos ... says there are none"). */
+export const TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT = 'No photos or videos for this period.';
+
+/** "There is nothing yet", said only once every chosen person has loaded and every one of them
+ * has nothing at all (FR-027, quoted exactly) -- never shown while any of them is still loading
+ * or failed, which would read as a false "nothing" (sharing/loading fails closed). */
+export const TIMELINE_SAME_YEAR_NOTHING_YET_TEXT = 'There is nothing yet';
+
+/**
+ * The count line for a month, or {@link timelineSometimeInYearText}'s year-only group, in which
+ * a person has memories but no highlight (FR-014, quoted exactly: "Sami: 2 memories →").
+ *
+ * <p>
+ * <b>036 T030:</b> one memory is "1 memory", not "1 memories". FR-014 quotes the plural form
+ * only, and the approved `quiet-month` state draws both ("Sami: 2 memories →" beside "Yusuf: 1
+ * memory →"), so the singular is settled by the picture rather than invented here. It is the same
+ * singular/plural pair {@link timelineMoreMemoriesText} and `SameYearYears.js`'s own card label
+ * already keep.
+ * </p>
+ */
+export function timelineMemoriesCountLineText(name, count) {
+  if (!name || typeof name !== 'string') return '';
+  if (!Number.isInteger(count) || count <= 0) return '';
+  return `${name}: ${count} ${count === 1 ? 'memory' : 'memories'} →`;
+}
+
+/**
+ * The offer to see one person's full year beyond what is already shown (FR-016, quoted
+ * exactly: "<name>: and N more"). Distinct from the ported {@link timelineMoreMemoriesText},
+ * which words the web's own single "and N more memories" line below the highlights, not this
+ * per-person line. The list it opens carries {@link TIMELINE_BACK_TO_HIGHLIGHTS_TEXT}, already
+ * exported above (FR-016: "That list MUST be as on a person's own year page").
+ */
+export function timelineSameYearAndMoreText(name, count) {
+  if (!name || typeof name !== 'string') return '';
+  if (!Number.isInteger(count) || count <= 0) return '';
+  return `${name}: and ${count} more`;
+}
+
+/**
+ * The way back to everyone chosen, after tapping one face down to just that person (FR-017,
+ * quoted exactly for three: "Show all three"; `count` 2 draft-words "the equivalent for two
+ * chosen" the same spec sentence leaves unquoted).
+ */
+export function timelineShowAllChosenText(count) {
+  if (!Number.isInteger(count)) return '';
+  if (count === 3) return 'Show all three';
+  if (count === 2) return 'Show both';
+  return '';
+}
+
+/**
+ * Draft (036 T027): what tapping the face beside a listed memory does (FR-017: "Tapping the face
+ * beside a listed memory MUST show only that person"), said to a screen reader as the face's own
+ * hint rather than folded into its label -- the same shape
+ * {@link TIMELINE_FACE_OPENS_YEARS_HINT_TEXT} below keeps for the people rail's faces, so the two
+ * faces on one page announce their two different meanings the same way. The way back is
+ * {@link timelineShowAllChosenText}, which is drawn as words and needs no hint.
+ */
+export const TIMELINE_SHOW_ONLY_PERSON_HINT_TEXT = 'Shows only this person';
+
+/**
+ * Draft: what tapping a face on the people rail does, said to a screen reader as the face's own
+ * hint rather than folded into its label (`PeopleRail.js`'s `faceHint`). This is Generations'
+ * meaning of a tap -- it opens that person's years (FR-033) -- and it is the rail's own default,
+ * the same way {@link TIMELINE_WHOSE_STORY_HEADING_TEXT} is its default heading, so a caller that
+ * passes nothing still announces something. Same year, where a tap chooses or leaves out a person
+ * instead (FR-003), passes its own hint.
+ */
+export const TIMELINE_FACE_OPENS_YEARS_HINT_TEXT = "Opens this person's years";
+
+/**
+ * Draft: Same year's own answer to the hint above -- what tapping a face means there (FR-003:
+ * "tapping a face MUST choose or leave out that person"). 036 T008 flagged this for its callers:
+ * the rail defaults to Generations' meaning, which would tell a screen reader that a tap opens
+ * somebody's years when on Same year it does nothing of the kind.
+ */
+export const TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT = 'Chooses or leaves out this person';
+
+/**
+ * Draft: Same year's own heading above the people rail, where the row is a set of people to
+ * choose from rather than one life to follow (the approved `years` / `years-one` prototype
+ * states). Generations keeps {@link TIMELINE_WHOSE_STORY_HEADING_TEXT}, the rail's own default.
+ */
+export const TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT = 'Whose story · Tap to choose';
+
+/** Draft: the note beside a lone chosen face on Same year, saying why tapping it again does
+ * nothing (FR-003: "the last chosen person MUST stay chosen, with a note saying at least one
+ * stays selected"). */
+export const TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT = 'At least one person stays selected.';
+
+/**
+ * The year page's own way back to the list of years (FR-008, which quotes the control as
+ * "**‹ Years**"). Only the word is wording: the "‹" is the back glyph `SameYearHeader.js` draws
+ * beside it from the app's own icons -- the same `arrow-back` `YearHeader.js` already draws for
+ * Generations, kept distinct from the year arrows' own chevrons (prototype states `year`,
+ * `year-two`, `month`).
+ */
+export const TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT = 'Years';
+
+/** The year page's own switch between the photo strip and the shared map (FR-008, quoted
+ * exactly: "Photos | Map"). */
+export const TIMELINE_PHOTOS_TAB_TEXT = 'Photos';
+export const TIMELINE_MAP_TAB_TEXT = 'Map';
+
+/** The map's own mark for a place the viewer may only see roughly, never a precise pin
+ * (FR-012: "show a roughly known place as an area"). It names the area and nothing else; it is
+ * what a reader who cannot see the map at all is told, and the fallback for an area whose person
+ * has no name yet. */
+export const TIMELINE_MAP_APPROXIMATE_AREA_TEXT = 'Approximate area';
+
+/**
+ * 036 T029 -- the same area, as the map itself labels it: <b>whose</b> it is, and that it is only
+ * roughly where they were.
+ *
+ * <p>
+ * The draft of {@link TIMELINE_MAP_APPROXIMATE_AREA_TEXT} said whose it was would be left to the
+ * face alone. User Story 5's Scenario 3 is more demanding than that -- "Given a place the viewer
+ * may only see roughly, Then it is an area, <i>saying whose it is</i>" -- and so is the approved
+ * prototype, whose own area is labelled "Sami / about here" in words rather than by a face. So
+ * the name is in the label, and the face stays as well.
+ * </p>
+ *
+ * <p>
+ * A person with no name yet falls back to the bare {@link TIMELINE_MAP_APPROXIMATE_AREA_TEXT}:
+ * "· about here" beside nobody says less than nothing.
+ * </p>
+ */
+export function timelineMapApproximateAreaText(name) {
+  const who = typeof name === 'string' ? name.trim() : '';
+  return who ? `${who} · about here` : TIMELINE_MAP_APPROXIMATE_AREA_TEXT;
+}
+
+/**
+ * 036 T030 -- <b>a person's own real name</b>, stripped of a defensive "Generation · Name" prefix
+ * some lineage sources carry; never the viewer's "You" label, even when `person.isSelf`.
+ *
+ * <p>
+ * This is what an `Avatar`'s `name` prop must always receive: `Avatar.js`'s `initialsFor` takes
+ * its initial from whatever string it is given, and "You" is not anybody's name -- it produced a
+ * "Y" initial on the viewer's own avatar until this was split out from {@link timelineShortName}.
+ * </p>
+ *
+ * <p>
+ * <b>Why it lives in the wording module.</b> It was written in `PeopleRail.js` (033 T023, ported
+ * from the web's own `LineageRail.jsx`), which still exports both under their original names so
+ * `Gateway.js` and that file's own tests are untouched. T030 moved the definitions here because
+ * `sameYear/sameYearModel.js` -- which words the count lines and the "and N more" offers -- is a
+ * deliberately pure module that imports no React at all, and a second copy of the rule in it is
+ * exactly how two surfaces of one page end up calling the same person two different things.
+ * </p>
+ */
+export function timelineRealName(person) {
+  if (!person) return '';
+  return String(person.name || '').replace(/^.*·\s*/, '');
+}
+
+/**
+ * 036 T030 -- <b>"You" for the signed-in reader, their real name for anybody else</b> (the web's
+ * own `shortName`). For display text -- captions, row labels, count lines, what a screen reader
+ * is told -- and never for an `Avatar`'s `name` prop; use {@link timelineRealName} there.
+ *
+ * <p>
+ * Every approved prototype state of 036 that names the reader names them "You": the year page's
+ * rows ("You 27 · 7"), each listed memory's own line ("You · 8 Jan · Amman"), the full-screen
+ * photo's caption, the quiet-month count line ("You: 2 memories →"), the "and N more" offer and
+ * the people rail. `isSelf` is read strictly -- an unknown `isSelf` falls back to the real name
+ * rather than calling a relative "You", which is the fail-safe direction for a label whose whole
+ * job is saying whose something is (SC-001).
+ * </p>
+ */
+export function timelineShortName(person) {
+  if (!person) return '';
+  return person.isSelf ? 'You' : timelineRealName(person);
+}

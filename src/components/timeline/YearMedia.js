@@ -229,7 +229,13 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
   const openFullScreen = () => setViewerVisible(true);
   const closeFullScreen = () => setViewerVisible(false);
   const viewerMediaType = current.kind === 'video' ? 'video' : 'photo';
-  const viewerMedia = current.kind === 'video' ? [current] : photoItems;
+  // 036 T013 (research.md R5, FR-032): `FullScreenMediaViewer`'s `VideoItem` plays
+  // `localPath || serverUrl`, but a lifeline video item carries `url`, never `serverUrl` --
+  // so without this, the viewer gets no playable address and the video opened full screen
+  // never plays. Fixed by passing the video's own `url` through as `serverUrl` alongside
+  // everything else the item already carries.
+  const viewerMedia =
+    current.kind === 'video' ? [{ ...current, serverUrl: current.url }] : photoItems;
   const viewerInitialIndex =
     current.kind === 'video' ? 0 : Math.max(photoItems.indexOf(current), 0);
 

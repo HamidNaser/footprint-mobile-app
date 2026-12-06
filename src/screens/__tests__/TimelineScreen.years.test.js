@@ -66,6 +66,7 @@ import {
   TIMELINE_YEAR_LOAD_ERROR_TEXT,
   TIMELINE_RETRY_BUTTON_TEXT,
   TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
+  TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
 } from '../../components/timeline/timelineWording';
 
 function texts(tree) {
@@ -458,7 +459,10 @@ describe('033 T023: PeopleRail, above YearList, driving person/path (FR-002)', (
     expect(shows(tree, /^You$/)).toBe(true);
   });
 
-  it('tapping a relative\'s face switches personId: a new overview is fetched and the years list changes', async () => {
+  // 036 T010 renamed this: it used to say "switches personId", which was 033's own mechanism and
+  // is gone -- a tap now moves the chosen *depth* in the reader's own line (research R14). What it
+  // asserts was always about what a reader sees, and is unchanged.
+  it('tapping a relative\'s face shows their years: a new overview is fetched and the years list changes', async () => {
     getLifeline.mockImplementation((personId) => Promise.resolve(personId === 'p2' ? OVERVIEW_FOR_FATHER : OVERVIEW_WITH_FATHER));
     mockYearCalls();
 
@@ -474,6 +478,20 @@ describe('033 T023: PeopleRail, above YearList, driving person/path (FR-002)', (
     expect(shows(tree, /^1995$/)).toBe(true);
     expect(shows(tree, /^2019$/)).toBe(false);
     expect(shows(tree, /^Karim$/)).toBe(true); // the rail's own caption, not "You"
+  });
+
+  it('tells a screen reader what tapping a face on this screen does', async () => {
+    // Fix (036 T008, review round 1, Important 2): the face's label is the person's name alone
+    // now, with the consequence of a tap in its `accessibilityHint`. Nothing filled that hint in,
+    // so this shipping screen announced "Maria, button" and said nothing about opening her years.
+    getLifeline.mockImplementation((personId) => Promise.resolve(personId === 'p2' ? OVERVIEW_FOR_FATHER : OVERVIEW_WITH_FATHER));
+    mockYearCalls();
+
+    const tree = await mount();
+
+    const face = tree.root.findByProps({ testID: 'people-rail-face-p2' });
+    expect(face.props.accessibilityHint).toBe(TIMELINE_FACE_OPENS_YEARS_HINT_TEXT);
+    expect(String(face.props.accessibilityHint).trim().length).toBeGreaterThan(0);
   });
 
   it('choosing the mother\'s line sends that path on the next year fetch', async () => {

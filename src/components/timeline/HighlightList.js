@@ -111,7 +111,9 @@
  * origin/main:...`, never edited): every row that reports a dismiss through `onDismissed`, below,
  * is tracked here regardless of whether its own row is still mounted afterwards; every tracked
  * key whose highlight `isHighlightStillPresent` can no longer find in the fresh `highlights` gets
- * its own `DismissedHighlightPlaceholder`, appended after the ordinary rows -- never spliced back
+ * its own `DismissedPlaceholder` (036 T016: moved to its own file, `DismissedPlaceholder.js`, so
+ * a later list can reuse it -- same component, same behaviour), appended after the ordinary rows
+ * -- never spliced back
  * into its old position, which the web's own fix-round note settled is "sufficient for FR-027's
  * 'in its place'" (`spec.md`'s "Changes during build", 029, 2026-12-02). A moment still present
  * under a different reason is left to its own row (`showInlineUndo` there); a trip is never still
@@ -125,14 +127,11 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import MomentRow from './MomentRow';
 import TripRow from './TripRow';
 import LifeEventRow from './LifeEventRow';
-import { restoreCandidate } from '../../api/LifelineApi';
+import DismissedPlaceholder from './DismissedPlaceholder';
 import {
   timelineMoreMemoriesText,
   TIMELINE_HIGHLIGHTS_EMPTY_TEXT,
   TIMELINE_HIGHLIGHTS_EMPTY_HINT_TEXT,
-  TIMELINE_NOT_FOR_ME_TEXT,
-  TIMELINE_UNDO_TEXT,
-  TIMELINE_CAPTION_SAVE_ERROR_TEXT,
 } from './timelineWording';
 
 /** A stable key per highlight: a moment's own id, a trip's own dismiss key, or (a declared life
@@ -161,56 +160,6 @@ function isHighlightStillPresent(highlights, dismissKey, entryId) {
     return highlights.some((h) => h?.kind === 'moment' && h?.moment?.entryId === entryId);
   }
   return highlights.some((h) => h?.event?.type === 'trip' && h?.reason?.dismissKey === dismissKey);
-}
-
-/**
- * 033 T018: this file's own "Not for me · Undo", for a dismissal whose highlight has left the
- * array entirely -- there is no `MomentRow`/`TripRow` left mounted to hold it (by definition: if
- * the row isn't in the array, there's no component to render it). Same words, same two calls
- * (`restoreCandidate`, then `onAfterWrite`) as the row-local placeholder it replaces. Ported from
- * the web's own `DismissedHighlightPlaceholder` (`LifelineYearPage.jsx`).
- */
-function DismissedHighlightPlaceholder({ dismissKey, onRestored, onAfterWrite }) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  const handleUndo = useCallback(async () => {
-    if (busy) return;
-    setBusy(true);
-    setFailed(false);
-    try {
-      await restoreCandidate(dismissKey);
-      onRestored(dismissKey);
-      onAfterWrite?.();
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  }, [busy, dismissKey, onRestored, onAfterWrite]);
-
-  return (
-    <View testID="highlight-list-dismissed-placeholder">
-      <View style={styles.dismissedRow}>
-        <Text style={styles.dismissedText}>{TIMELINE_NOT_FOR_ME_TEXT}</Text>
-        <TouchableOpacity
-          onPress={handleUndo}
-          accessibilityRole="button"
-          accessibilityLabel={TIMELINE_UNDO_TEXT}
-          accessibilityState={{ disabled: busy }}
-          disabled={busy}
-          testID="highlight-list-dismissed-undo"
-        >
-          <Text style={styles.undoText}>{TIMELINE_UNDO_TEXT}</Text>
-        </TouchableOpacity>
-      </View>
-      {failed && (
-        <Text style={styles.dismissedError} testID="highlight-list-dismissed-error">
-          {TIMELINE_CAPTION_SAVE_ERROR_TEXT}
-        </Text>
-      )}
-    </View>
-  );
 }
 
 export default function HighlightList({
@@ -328,7 +277,7 @@ export default function HighlightList({
           })}
 
           {missingDismissed.map(([dismissKey]) => (
-            <DismissedHighlightPlaceholder
+            <DismissedPlaceholder
               key={`dismissed-${dismissKey}`}
               dismissKey={dismissKey}
               onRestored={handleRestored}
@@ -388,27 +337,5 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 12,
     textAlign: 'center',
-  },
-  dismissedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-  },
-  dismissedText: {
-    color: '#8AA0BC',
-    fontSize: 13,
-    fontStyle: 'italic',
-  },
-  undoText: {
-    color: '#4361ee',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  dismissedError: {
-    color: '#e05656',
-    fontSize: 12,
-    marginTop: -2,
-    marginBottom: 6,
   },
 });

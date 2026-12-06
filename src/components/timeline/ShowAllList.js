@@ -277,6 +277,18 @@ function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, o
  *   array (the owner only; `029` `contracts/lifeline-trips-and-dismissal.md`), each
  *   `{ tripKey, forEveryone, event: { title, date, precision } }`. Absent is tolerated the same
  *   way an empty array is -- see this file's own header for what `forEveryone` decides.
+ * @param {number|string|null} [props.initialGroupKey] 036 T015: opens the list already
+ *   positioned at one month's group, rather than always starting at the top -- `036`'s own
+ *   `showAllFor` ("the column whose full list is open ('and N more'), with a starting month",
+ *   `data-model.md`). The same group-key shape `groupByMonthWithSometime` (`timelineModel.js`)
+ *   already produces for each group here: a calendar month number 1-12, or the `'sometime'`
+ *   sentinel for "Sometime in &lt;year&gt;" -- the identical string `sameYearModel.js`'s own
+ *   `SOMETIME` constant holds, so a caller already working in that model's terms needs no
+ *   translation to pass one here. Optional, and setup only (Task 17 wires a caller to it) --
+ *   absent or matching no group, the list opens at the top exactly as it always has. Positions
+ *   once, on mount, the same `scrollToIndex`/`onScrollToIndexFailed` mechanism (and the same
+ *   safety net) as the opened-row effect above, but un-animated: this is where the list opens,
+ *   not a scroll the viewer watches happen.
  */
 export default function ShowAllList({
   person,
@@ -290,6 +302,7 @@ export default function ShowAllList({
   onAfterWrite,
   isOwnTimeline = false,
   hiddenTrips,
+  initialGroupKey = null,
 }) {
   const list = moments || [];
   const rows = useMemo(() => rowsFromGroups(groupByMonthWithSometime(list, year)), [list, year]);
@@ -314,6 +327,23 @@ export default function ShowAllList({
   const handleScrollToIndexFailed = useCallback((info) => {
     console.warn('[ShowAllList] could not scroll an expanded memory into view', info);
   }, []);
+
+  // 036 T015: `initialGroupKey` opens the list already positioned at one month's group -- see
+  // this file's own `initialGroupKey` doc above for the group-key shape. Runs at most once per
+  // mount (the `didInitialScroll` ref), so a later, unrelated change to `rows` (e.g. `moments`
+  // refetching after a write elsewhere) never yanks the list back to this starting point; the
+  // opened-row effect above is the one that keeps tracking a change after mount. `animated:
+  // false` -- this is where the list opens, not a scroll the viewer watches happen.
+  const didInitialScroll = useRef(false);
+  useEffect(() => {
+    if (didInitialScroll.current) return;
+    if (initialGroupKey == null) return;
+    const index = rows.findIndex((row) => row.type === 'heading' && row.rowKey === `heading-${initialGroupKey}`);
+    if (index >= 0) {
+      listRef.current?.scrollToIndex({ index, animated: false });
+      didInitialScroll.current = true;
+    }
+  }, [initialGroupKey, rows]);
 
   // 033 T019 (FR-016): the owner's own "Hidden trips", below every visible memory -- a
   // `ListFooterComponent` rather than a sibling `View` after the `FlatList`, so it scrolls in

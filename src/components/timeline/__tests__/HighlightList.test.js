@@ -176,6 +176,43 @@ describe('HighlightList (FR-011): rows and chips in server order', () => {
     expect(texts(tree)).not.toContain('Life event');
     expect(texts(tree)).not.toContain('Trip');
   });
+
+  /**
+   * 036 T030 fix round 1 (FR-031, SC-007): <b>a person's own year page is unchanged.</b>
+   *
+   * <p>
+   * `MomentRow`/`TripRow` each took a second optional prop in that round, `placeName`, for Same
+   * year's list, whose rows mix three people's memories and whose approved states draw the place
+   * last on the meta line ("You · 8 Jan · Amman"). This list passes neither it nor `ownerName`,
+   * and the rows must draw neither -- the point being that this is true <b>even when the data
+   * carries a place</b>, which is the only version of the assertion that could fail if a later
+   * change made the rows read `moment.location` for themselves instead of being told.
+   * </p>
+   */
+  it('draws no owner and no place on its rows, even when the data carries one (FR-031)', () => {
+    const where = { lat: 31.9, lng: 35.9, name: 'Zarqa' };
+    const tree = mount({
+      highlights: [
+        momentHighlight({ moment: moment({ entryId: 'm9', location: where }) }),
+        tripHighlight({
+          tripMembers: [{
+            entryId: 't9',
+            date: '2019-09-10',
+            location: where,
+            media: [{ id: 'tp9', thumbnailUrl: 'trip-thumb.jpg', kind: 'photo' }],
+          }],
+        }),
+        lifeEventHighlight(),
+      ],
+      moreCount: 0,
+      year: 2019,
+    });
+
+    expect(texts(tree).join(' | ')).not.toContain('Zarqa');
+    for (const testID of ['moment-row-place', 'trip-row-place', 'moment-row-owner', 'trip-row-owner']) {
+      expect(tree.root.findAll((n) => n.props?.testID === testID)).toHaveLength(0);
+    }
+  });
 });
 
 describe('LifeEventRow (FR-011): "A life event has no picture and no controls"', () => {

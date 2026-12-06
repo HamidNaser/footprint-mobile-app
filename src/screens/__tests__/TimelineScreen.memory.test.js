@@ -68,6 +68,11 @@ import {
   TIMELINE_NOT_FOR_ME_TEXT,
   TIMELINE_UNDO_TEXT,
 } from '../../components/timeline/timelineWording';
+// 036 T005 (research R7): spied on, never mocked outright -- `useTimelineData.js`'s own
+// `useTimelineYear` subscribes to this same module, and a full `jest.mock` here would silently
+// turn that subscription into a no-op and break the refetch-count assertions already pinned
+// above (the whole reason those tests still pass unchanged after this task's wiring).
+import * as timelineChanges from '../../components/timeline/timelineChanges';
 
 function texts(tree) {
   return tree.root.findAllByType(Text).map((node) => {
@@ -91,14 +96,30 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+// 036 T005: every tree `mount()` creates, so `afterEach` below can unmount it once its own test
+// finishes. Needed now that `useTimelineYear` subscribes to `timelineChanges` on mount (R7/R8):
+// a screen left mounted across tests (this file never unmounted any of them before) would stay
+// subscribed to that module-level channel for the rest of the file's run, and react to a
+// *later* test's own write-triggered `announceTimelineChange()` with a `getLifelineYear` call
+// that has nothing to do with that later test -- inflating its own call-count assertions.
+const mountedTrees = [];
+
 async function mount(props) {
   let tree;
   await act(async () => {
     tree = create(<TimelineScreen navigation={{ navigate: jest.fn() }} {...props} />);
   });
   await flush();
+  mountedTrees.push(tree);
   return tree;
 }
+
+afterEach(() => {
+  while (mountedTrees.length > 0) {
+    const tree = mountedTrees.pop();
+    act(() => { tree.unmount(); });
+  }
+});
 
 function tapYearRow(tree, year) {
   act(() => {
@@ -862,6 +883,34 @@ describe('Fix (review finding on T017): a successful write refetches the year in
     // Show all now shows the refetched (hidden) badge for the owner -- the server's own answer
     // after the write, not a stale pre-write read with nothing to show it changed at all.
     expect(texts(tree)).toContain(TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT);
+  });
+
+  // 036 T005 (research R7): the same star write also announces itself through
+  // `timelineChanges.js`, so a Timeline cache elsewhere in the app (Same Year, Task 6) that has
+  // no way to see this screen's own two `dropAndRefetchYear` calls still hears that something
+  // changed. Spied, not mocked -- see this file's own import comment -- so the refetch behaviour
+  // the two tests above already pin keeps exercising the real subscription end to end.
+  it('a successful write also announces the change, once, through timelineChanges -- not only refetching this screen\'s own two caches', async () => {
+    getLifelineYear.mockReset();
+    getLifelineYear
+      .mockResolvedValueOnce(OWN_HIGHLIGHTS_YEAR)
+      .mockResolvedValueOnce(OWN_HIGHLIGHTS_YEAR_STARRED);
+    setTimelineMark.mockResolvedValueOnce();
+    const announceSpy = jest.spyOn(timelineChanges, 'announceTimelineChange');
+
+    const tree = await mount();
+    await openYear(tree);
+    expect(announceSpy).not.toHaveBeenCalled(); // opening a year is a read, never a write
+
+    const starBefore = tree.root.findByProps({ testID: 'moment-row-star' });
+    await act(async () => { starBefore.props.onPress(); });
+    await flush();
+    await flush();
+
+    expect(setTimelineMark).toHaveBeenCalledWith('m1', 'starred');
+    expect(announceSpy).toHaveBeenCalledTimes(1);
+
+    announceSpy.mockRestore();
   });
 });
 

@@ -46,15 +46,17 @@
  * A civil date is a day, not an instant. The one piece of date arithmetic this screen does --
  * the `before` cursor, which is the day after the one being read -- is built from calendar parts
  * for that reason, and a zone at or east of UTC would let `new Date('2026-03-31')` pass the two
- * cases that exist to catch it. The zone is put back afterwards so no other suite sharing this
- * worker inherits it; `scripts/test-tz.mjs` (T014) runs the whole file in three zones later.
+ * cases that exist to catch it. `scripts/test-tz.mjs` (T014) runs the whole file in three zones.
+ *
+ * ⚠ The zone used to be asked for here, with `process.env.TZ = 'America/Los_Angeles'` at module
+ * top, and put back in an `afterAll`. <b>Neither did anything</b>: jest's sandbox gives each test
+ * file a `process` whose `env` is an ordinary object, so the write never reaches Node's real
+ * environment store -- and it is that store's own setter which tells V8 to drop its cached zone.
+ * This file was therefore running in whatever zone the machine was in, which on CI is UTC, with
+ * the two cases above proving nothing there. The zone is now pinned where it works, in the
+ * environment of the process that starts jest (`jest.config.js`, which carries the
+ * measurements), and `jest.setup.js` checks that it took effect.
  */
-const ORIGINAL_TZ = process.env.TZ;
-process.env.TZ = 'America/Los_Angeles';
-afterAll(() => {
-  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
-  else process.env.TZ = ORIGINAL_TZ;
-});
 
 // The first mount transforms this screen and everything React Native pulls in behind it, which
 // on a CI runner comfortably exceeds jest's 5s default.

@@ -185,6 +185,17 @@ export function momentText(moment) {
 export default function MomentRow({
   moment,
   reason = null,
+  // 036 T030 (FR-013, SC-001): whose row this is, drawn on the meta line after the reason chip
+  // and before the date -- "You · 8 Jan", "Sami · 13 Jan" -- for a list that mixes several
+  // people's rows. Same year passes it; a person's own year page passes nothing and the row is
+  // exactly what it was (FR-031, SC-007), since there every row is that one person's.
+  ownerName = '',
+  // 036 T030 fix round 1 (FR-013, SC-001): where this memory was, last on the meta line, after
+  // the date -- "You · 8 Jan · Amman", the approved states' own order (`phone.html`'s `row()`:
+  // chip, name, date, then the place). Same as `ownerName` above in every other respect: Same
+  // year passes it, a person's own year page passes nothing and the row is exactly what it was
+  // (FR-031, SC-007), and a memory with no resolved place simply has nothing drawn here.
+  placeName = '',
   focused = false,
   onPress,
   expanded = false,
@@ -373,7 +384,17 @@ export default function MomentRow({
               {TIMELINE_HIDDEN_FROM_HIGHLIGHTS_BADGE_TEXT}
             </Text>
           )}
+          {!!ownerName && (
+            <Text style={styles.owner} numberOfLines={1} testID="moment-row-owner">
+              {ownerName}
+            </Text>
+          )}
           {!!when && <Text style={styles.when}>{when}</Text>}
+          {!!placeName && (
+            <Text style={styles.place} numberOfLines={1} testID="moment-row-place">
+              {placeName}
+            </Text>
+          )}
         </View>
       </View>
     </>
@@ -601,6 +622,23 @@ const styles = StyleSheet.create({
   when: {
     color: '#8AA0BC',
     fontSize: 12,
+  },
+  // 036 T030: whose row this is, on a list that mixes several people's. Not `flex`, and truncated
+  // rather than wrapping, so the date beside it keeps its room however long a name is.
+  owner: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    fontWeight: '600',
+    maxWidth: 120,
+    flexShrink: 1,
+  },
+  // 036 T030 fix round 1: where it was, last on the line. Truncated rather than wrapping, and
+  // shrinking before the date does, so the *when* survives a long place name.
+  place: {
+    color: '#8AA0BC',
+    fontSize: 12,
+    maxWidth: 140,
+    flexShrink: 1,
   },
   hiddenBadge: {
     color: '#8AA0BC',

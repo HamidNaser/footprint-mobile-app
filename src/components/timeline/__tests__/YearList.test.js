@@ -4,6 +4,14 @@
  * `LifelineYearResponse` (backend `LifelineDtos.cs`) actually produce: a year row is
  * `{ year, age, momentCount, previewMedia, isBirthYear, milestones }`.
  *
+ * 036 T009 adds the new look FR-034 binds: every row draws three places of one size through
+ * `YearCard.js`, pictures filling them from the left and never stretching, the first place
+ * carrying the person's face mark and the year's memory count even when that year has no
+ * picture, and the year circle taking its colour from the row's position in the list. The
+ * loading, failed and empty states and the row tap are unchanged, and their tests below are the
+ * 033 ones untouched. `YearCard`'s own tests (the empty box's optional words and action, which
+ * Same Year's list of years will use) are the second `describe` at the foot of this file.
+ *
  * `DerivativeImage` is mocked the same way `PieceList.test.js` and
  * `PlacesScreen.regions.test.js` already do it in this repo: a bare host element that keeps
  * the props it was given, so a test can read which `media` item each tile was handed without
@@ -20,8 +28,15 @@ jest.mock('../../../api/LifelineApi', () => ({
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Text, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 import YearList from '../YearList';
+import YearCard, {
+  YEAR_CARD_WIDTH,
+  YEAR_CARD_HEIGHT,
+  YEAR_CIRCLE_COLORS,
+  YEAR_PLACES_PER_ROW,
+  yearCircleColor,
+} from '../YearCard';
 import { TimelineLoadStatus } from '../useTimelineData';
 import {
   TIMELINE_YEARS_EMPTY_TEXT,
@@ -46,8 +61,11 @@ const yearRow = (overrides) => ({
   ...overrides,
 });
 
-function texts(tree) {
-  return tree.root.findAllByType(Text).map((node) => {
+/** Every string a tree (or one node of one) renders. Takes either, so a test can ask what one
+ * place says as easily as what the whole list does. */
+function texts(treeOrNode) {
+  const root = treeOrNode.root || treeOrNode;
+  return root.findAllByType(Text).map((node) => {
     const children = Array.isArray(node.props.children) ? node.props.children.flat(3) : [node.props.children];
     return children.filter((c) => typeof c === 'string' || typeof c === 'number').join('');
   });
@@ -55,6 +73,40 @@ function texts(tree) {
 
 function tiles(tree) {
   return tree.root.findAllByType('DerivativeImage');
+}
+
+/** A `testID` is on the component that was given it *and* on the host element it renders, so
+ * every lookup by one here asks for the host element alone -- the one carrying the real style. */
+const isHost = (node) => typeof node.type === 'string';
+
+function byTestId(tree, matches) {
+  const root = tree.root || tree;
+  return root.findAll((node) => isHost(node) && typeof node.props?.testID === 'string' && matches(node.props.testID));
+}
+
+/** The three places of one year's row, in order (036 T009, FR-034). */
+function placesOf(tree, year) {
+  return byTestId(tree, (id) => id.startsWith(`year-${year}-place-`));
+}
+
+function place(tree, year, index) {
+  return byTestId(tree, (id) => id === `year-${year}-place-${index}`)[0];
+}
+
+/** The rendered `Avatar` instances (the face mark), found by `displayName` the way
+ * `PeopleRail.test.js` already does it. */
+function faceMarks(node) {
+  return node.findAll((n) => n.type && n.type.displayName === 'Avatar');
+}
+
+function circleColour(tree, year) {
+  const circle = byTestId(tree, (id) => id === `year-${year}-circle`)[0];
+  return StyleSheet.flatten(circle.props.style).backgroundColor;
+}
+
+function size(node) {
+  const flat = StyleSheet.flatten(node.props.style) || {};
+  return { width: flat.width, height: flat.height };
 }
 
 /** Find a pressable (host `TouchableOpacity`) whose onPress fires with the given args. */
@@ -184,5 +236,176 @@ describe('YearList', () => {
     expect(texts(tree)).toContain('2022');
     expect(tiles(tree)).toHaveLength(0);
     expect(texts(tree)).toContain('7');
+  });
+
+  // ------------------------------------------------------------------------------------------
+  // 036 T009 (FR-034, research R15): three places of one size a row, filled from the left.
+  // ------------------------------------------------------------------------------------------
+
+  it('draws three places a row whatever the year holds, pictures filling them from the left (FR-034)', async () => {
+    const years = [
+      yearRow({ year: 2022, momentCount: 2, previewMedia: [media('a1')] }),
+      yearRow({ year: 2019, momentCount: 6, previewMedia: [media('b1'), media('b2'), media('b3')] }),
+      yearRow({ year: 2015, momentCount: 4, previewMedia: [] }),
+    ];
+    const tree = await mount({ status: TimelineLoadStatus.READY, years });
+
+    [2022, 2019, 2015].forEach((year) => {
+      expect(placesOf(tree, year)).toHaveLength(YEAR_PLACES_PER_ROW);
+    });
+
+    // One picture: it sits in the first place, the other two are empty boxes.
+    expect(place(tree, 2022, 0).findAllByType('DerivativeImage').map((t) => t.props.media.id)).toEqual(['a1']);
+    expect(place(tree, 2022, 1).findAllByType('DerivativeImage')).toHaveLength(0);
+    expect(place(tree, 2022, 2).findAllByType('DerivativeImage')).toHaveLength(0);
+
+    // Three pictures: one each, in order.
+    expect([0, 1, 2].map((i) => place(tree, 2019, i).findAllByType('DerivativeImage')[0].props.media.id))
+      .toEqual(['b1', 'b2', 'b3']);
+
+    // None at all: three empty boxes, no picture anywhere in that row.
+    expect([0, 1, 2].every((i) => place(tree, 2015, i).findAllByType('DerivativeImage').length === 0)).toBe(true);
+  });
+
+  it('every place is the one card size, whether it holds a picture or is empty (FR-034)', async () => {
+    const years = [
+      yearRow({ year: 2022, momentCount: 2, previewMedia: [media('a1')] }),
+      yearRow({ year: 2019, momentCount: 6, previewMedia: [media('b1'), media('b2'), media('b3')] }),
+    ];
+    const tree = await mount({ status: TimelineLoadStatus.READY, years });
+
+    const every = [2022, 2019].flatMap((year) => placesOf(tree, year));
+    expect(every).toHaveLength(6);
+    every.forEach((node) => {
+      expect(size(node)).toEqual({ width: YEAR_CARD_WIDTH, height: YEAR_CARD_HEIGHT });
+    });
+    // Nothing stretches a place to fill the row.
+    every.forEach((node) => {
+      expect(StyleSheet.flatten(node.props.style).flex).toBeUndefined();
+    });
+  });
+
+  it('the first place carries the face mark and the count, and no other place does (FR-034)', async () => {
+    const person = { name: 'Nadia Karim', avatar: null };
+    const years = [yearRow({ year: 2019, momentCount: 6, previewMedia: [media('b1'), media('b2'), media('b3')] })];
+    const tree = await mount({ status: TimelineLoadStatus.READY, years, person });
+
+    expect(faceMarks(place(tree, 2019, 0))).toHaveLength(1);
+    expect(faceMarks(place(tree, 2019, 0))[0].props.name).toBe('Nadia Karim');
+    expect(faceMarks(place(tree, 2019, 1))).toHaveLength(0);
+    expect(faceMarks(place(tree, 2019, 2))).toHaveLength(0);
+
+    expect(texts(place(tree, 2019, 0))).toContain('6');
+    expect(texts(place(tree, 2019, 1))).not.toContain('6');
+  });
+
+  it('a counted year with no preview picture keeps a plain first place with the face mark and count (FR-034)', async () => {
+    const person = { name: 'Nadia Karim', avatar: null };
+    const years = [yearRow({ year: 2022, momentCount: 7, previewMedia: [] })];
+    const tree = await mount({ status: TimelineLoadStatus.READY, years, person });
+
+    expect(tiles(tree)).toHaveLength(0);
+    expect(placesOf(tree, 2022)).toHaveLength(YEAR_PLACES_PER_ROW);
+    expect(faceMarks(place(tree, 2022, 0))).toHaveLength(1);
+    expect(texts(place(tree, 2022, 0))).toContain('7');
+  });
+
+  it('a row with no person given still lists the year and its count, with no face mark invented', async () => {
+    const years = [yearRow({ year: 2022, momentCount: 7, previewMedia: [] })];
+    const tree = await mount({ status: TimelineLoadStatus.READY, years });
+
+    expect(faceMarks(place(tree, 2022, 0))).toHaveLength(0);
+    expect(texts(place(tree, 2022, 0))).toContain('7');
+  });
+
+  it('year circles take their colour from the row position in the list, not from the year (FR-034)', async () => {
+    const years = [2022, 2021, 2020, 2019, 2018, 2017].map((year) => yearRow({ year }));
+    const tree = await mount({ status: TimelineLoadStatus.READY, years });
+
+    const colours = [2022, 2021, 2020, 2019, 2018, 2017].map((year) => circleColour(tree, year));
+    // Position, newest first -- row n takes colour n of the palette.
+    expect(colours.slice(0, YEAR_CIRCLE_COLORS.length)).toEqual(YEAR_CIRCLE_COLORS);
+    // The palette repeats once it runs out, so adjacent rows never share a colour.
+    expect(colours[YEAR_CIRCLE_COLORS.length]).toBe(yearCircleColor(YEAR_CIRCLE_COLORS.length));
+    expect(new Set(colours.slice(0, YEAR_CIRCLE_COLORS.length)).size).toBe(YEAR_CIRCLE_COLORS.length);
+  });
+});
+
+describe('YearCard', () => {
+  async function mountCard(props) {
+    let tree;
+    await act(async () => {
+      tree = create(<YearCard {...props} />);
+    });
+    return tree;
+  }
+
+  it('a place with no picture and no words is a plain empty box of the one size', async () => {
+    const tree = await mountCard({ testID: 'card' });
+    const box = byTestId(tree, (id) => id === 'card')[0];
+
+    expect(size(box)).toEqual({ width: YEAR_CARD_WIDTH, height: YEAR_CARD_HEIGHT });
+    expect(box.findAllByType('DerivativeImage')).toHaveLength(0);
+    expect(texts(tree)).toEqual([]);
+  });
+
+  it('an empty box says the words it is given and offers its action', async () => {
+    const onPress = jest.fn();
+    const tree = await mountCard({
+      testID: 'card',
+      words: 'Not born yet',
+      action: { label: 'Try again', onPress },
+    });
+
+    expect(texts(tree)).toContain('Not born yet');
+    const button = pressableContaining(tree, /Try again/);
+    expect(button).toBeTruthy();
+    await act(async () => {
+      button.props.onPress();
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('an empty box with words but no action offers no button wired to nothing', async () => {
+    const tree = await mountCard({ testID: 'card', words: 'Not born yet' });
+
+    expect(texts(tree)).toContain('Not born yet');
+    expect(pressableContaining(tree, /Not born yet/)).toBeUndefined();
+  });
+
+  it('a picture place hands the media item to DerivativeImage and never grows with it', async () => {
+    const tree = await mountCard({ testID: 'card', media: media('p1') });
+    const box = byTestId(tree, (id) => id === 'card')[0];
+
+    expect(size(box)).toEqual({ width: YEAR_CARD_WIDTH, height: YEAR_CARD_HEIGHT });
+    expect(tiles(tree)).toHaveLength(1);
+    expect(tiles(tree)[0].props.media.id).toBe('p1');
+  });
+
+  it('a card carries its face mark and count with or without a picture', async () => {
+    const face = { name: 'Sami Karim', avatar: null };
+    const withPicture = await mountCard({ testID: 'card', media: media('p1'), face, count: 6 });
+    const without = await mountCard({ testID: 'card', face, count: 6 });
+
+    [withPicture, without].forEach((tree) => {
+      expect(faceMarks(tree.root)).toHaveLength(1);
+      expect(faceMarks(tree.root)[0].props.name).toBe('Sami Karim');
+      expect(texts(tree)).toContain('6');
+    });
+  });
+
+  it('words belong to the empty box alone -- a place with a picture never says them', async () => {
+    const tree = await mountCard({ testID: 'card', media: media('p1'), words: 'Not born yet' });
+
+    expect(texts(tree)).not.toContain('Not born yet');
+  });
+
+  it('yearCircleColor cycles the palette and tolerates an odd position', () => {
+    expect(YEAR_CIRCLE_COLORS.length).toBeGreaterThan(1);
+    expect(yearCircleColor(0)).toBe(YEAR_CIRCLE_COLORS[0]);
+    expect(yearCircleColor(YEAR_CIRCLE_COLORS.length)).toBe(YEAR_CIRCLE_COLORS[0]);
+    expect(yearCircleColor(-1)).toBe(YEAR_CIRCLE_COLORS[YEAR_CIRCLE_COLORS.length - 1]);
+    expect(yearCircleColor(undefined)).toBe(YEAR_CIRCLE_COLORS[0]);
+    expect(yearCircleColor(1.5)).toBe(YEAR_CIRCLE_COLORS[1]);
   });
 });

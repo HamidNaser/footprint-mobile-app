@@ -17,19 +17,33 @@ describe('parseExifLocalDateTime', () => {
   });
 
   it('gives the same answer whichever timezone the device is in', () => {
-    // The whole point. No Date is constructed anywhere in the path, so there is nothing
-    // for a device zone to act on -- asserted directly rather than trusted.
-    const original = process.env.TZ;
-    const readIn = (zone) => {
-      process.env.TZ = zone;
-      return parseExifLocalDateTime('2018:07:04 15:22:00');
+    // The whole point. No Date is constructed anywhere in the path, so there is nothing for a
+    // device zone to act on -- asserted directly rather than trusted.
+    //
+    // ⚠ This used to loop over `process.env.TZ = 'America/Toronto'`, `'Asia/Tokyo'` and so on
+    // and assert the readings matched. Those readings were all taken in one zone, so they
+    // matched for free: assigning `process.env.TZ` inside a jest test file does nothing at all,
+    // because the sandbox's `process.env` never reaches Node's real environment store, whose
+    // setter is what drops V8's cached zone (`jest.config.js` carries the measurements). The
+    // test could not have failed, whatever the code did.
+    //
+    // Taking `Date` away instead needs no zone and tests the property rather than a symptom of
+    // it, which is the move `periodDate.test.js` made when it hit the same thing. Two real
+    // zones' worth of parsing follows in `cross-client date parity`, under the pinned zone.
+    const RealDate = global.Date;
+    global.Date = function ForbiddenDate() {
+      throw new Error('parseExifLocalDateTime must not construct a Date -- EXIF carries a wall clock.');
     };
+    global.Date.now = RealDate.now;
 
     try {
-      expect(readIn('America/Toronto')).toBe(readIn('Asia/Tokyo'));
-      expect(readIn('Pacific/Kiritimati')).toBe('2018-07-04T15:22:00');
+      expect(parseExifLocalDateTime('2018:07:04 15:22:00')).toBe('2018-07-04T15:22:00');
+      // Midnight and the year's end are the readings a zone shift would move, so they are the
+      // ones worth taking with no Date in reach.
+      expect(parseExifLocalDateTime('2018:01:01 00:00:00')).toBe('2018-01-01T00:00:00');
+      expect(parseExifLocalDateTime('1999:12:31 23:59:59')).toBe('1999-12-31T23:59:59');
     } finally {
-      process.env.TZ = original;
+      global.Date = RealDate;
     }
   });
 
@@ -122,14 +136,6 @@ const DATE_PARITY_CASES = [
   ['1970:01:01 00:00:00', '1970-01-01T00:00:00'],
 ];
 
-const PARITY_TIMEZONES = [
-  'UTC',
-  'America/Toronto',
-  'Asia/Tokyo',
-  'Asia/Kolkata', // +05:30 -- a half-hour offset, which integer-hour arithmetic gets wrong
-  'Pacific/Kiritimati', // +14:00 -- the furthest ahead there is
-];
-
 describe('cross-client date parity (T015)', () => {
   it('reads the shared table exactly as the web client must', () => {
     for (const [tag, expected] of DATE_PARITY_CASES) {
@@ -138,17 +144,26 @@ describe('cross-client date parity (T015)', () => {
   });
 
   it('gives the same answers whatever timezone the device is in', () => {
-    const original = process.env.TZ;
+    // ⚠ This used to walk a list of five zones by assigning `process.env.TZ`, which does nothing
+    // inside a jest test file (see the note on the matching case above, and `jest.config.js`):
+    // every pass read the same zone, so the whole table could only ever agree with itself.
+    //
+    // The zone the table is read in is now a real one -- `jest.config.js` pins the suite west of
+    // Greenwich, and `scripts/test-tz.mjs` reads it in UTC and east of Greenwich as well, which
+    // is a real device's zone rather than a variable. What *this* case can prove on its own is
+    // the stronger thing: with no `Date` in reach at all, no zone can enter the answer.
+    const RealDate = global.Date;
+    global.Date = function ForbiddenDate() {
+      throw new Error('parseExifLocalDateTime must not construct a Date -- EXIF carries a wall clock.');
+    };
+    global.Date.now = RealDate.now;
 
     try {
-      for (const zone of PARITY_TIMEZONES) {
-        process.env.TZ = zone;
-        for (const [tag, expected] of DATE_PARITY_CASES) {
-          expect(parseExifLocalDateTime(tag)).toBe(expected);
-        }
+      for (const [tag, expected] of DATE_PARITY_CASES) {
+        expect(parseExifLocalDateTime(tag)).toBe(expected);
       }
     } finally {
-      process.env.TZ = original;
+      global.Date = RealDate;
     }
   });
 
