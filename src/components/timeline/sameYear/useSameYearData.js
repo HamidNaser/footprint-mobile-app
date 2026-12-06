@@ -26,6 +26,17 @@
  * which window, which year and who is chosen.
  * </p>
  *
+ * <p>
+ * <b>041 T002: "the year" above is each person's own.</b> `options.openYear` now goes through
+ * `sameYearModel.js`'s own {@link yearFor} -- a plain number still reads every chosen person at
+ * that one shared year (Same year, unchanged), but a function `openYear(person)` reads each
+ * chosen person at their own answer (041's Same age: `birthYear + N`, or `null`). The read keys
+ * stay `person + year + view` either way (`yearKey`, below), so a `null` from one person's read
+ * fails only that person (R2's fail-closed drop), never another's -- and a person whose resolved
+ * year is `null` is simply never read at all, which is "not yet that age", not a failure
+ * (research R4/R5).
+ * </p>
+ *
  * <h3>Why its own cache, rather than calling `useTimelineYear` three times over</h3>
  * <p>
  * This is research R2's own decision, in its own words: "`tl/useTimelineData.js`
@@ -152,6 +163,7 @@ import {
   chosenColumns,
   combineStatus,
   shownColumns,
+  yearFor,
 } from './sameYearModel';
 
 /** The two views of one year a person's year page is made of (research R2). */
@@ -213,8 +225,16 @@ function readable(personKey) {
  * @param {number} [options.window] which step of the line the leftmost column is -- 0 (the
  *   reader) at first; clamped to the line's own depth, so a window left pointing past a line that
  *   got shorter shows the last three rather than nothing.
- * @param {number|null} [options.openYear] the open year, or `null`/absent on the list of years,
- *   where no year is read at all.
+ * @param {number|null|((person: object) => number|null)} [options.openYear] the year to read each
+ *   chosen person's `highlights` and `all` at, resolved exactly as `sameYearModel.js`'s own
+ *   {@link yearFor} resolves it (041 T002, research R4/R5): a plain number reads every chosen
+ *   person at that same year -- Same year's own case, unchanged -- or a function of one person,
+ *   `openYear(person)`, reads each person at their own answer. `null`/absent, and `null` out of a
+ *   function for one person, both mean "no year to read" -- on the list of years, or for a person
+ *   not yet that age -- and that person's two reads (`highlights`, `all`) are simply never started;
+ *   not an error, and never what fails them. A person past their resolved year (e.g. past death) is
+ *   still read, same as any other -- `yearFor` makes no judgment of its own about who may be read,
+ *   only what year to read them at.
  * @param {Array<boolean>|null} [options.chosen] one boolean per column (`data-model.md`'s
  *   `chosen`); absent means all chosen, exactly as `shownColumns` reads it.
  * @param {number|null} [options.only] the one column shown alone, or `null`.
@@ -326,7 +346,11 @@ export function useSameYearData(options) {
    */
   const chosenPeople = only === null ? shown : chosenColumns(columns, chosen, only);
   const readSet = new Set(chosenPeople.map((entry) => entry.column));
-  const year = Number.isInteger(openYear) ? openYear : null;
+  /** 041 T002: one column's own resolved year -- `sameYearModel.js`'s own {@link yearFor}, given
+   * this column's person, so a plain shared number (Same year) and a per-person function (Same
+   * age) are read exactly the same way everywhere below. `null` means "nothing to read for this
+   * person right now", never a failure. */
+  const yearAt = (column) => yearFor(openYear, columns[column]);
 
   // -------------------------------------------------------------------------------------------
   // What is wanted right now, and the reads that answer it.
@@ -350,12 +374,14 @@ export function useSameYearData(options) {
       personKey,
       () => getLifeline(personKey === ME ? null : personKey),
     );
-    if (year === null || !readSet.has(column)) return;
+    if (!readSet.has(column)) return;
+    const personYear = yearAt(column);
+    if (personYear === null) return; // not yet that age, or not read -- not a failure (R5)
     SAME_YEAR_VIEWS.forEach((view) => {
       want(
-        yearKey(personKey, year, view),
+        yearKey(personKey, personYear, view),
         personKey,
-        () => getLifelineYear(personKey === ME ? null : personKey, year, { view }),
+        () => getLifelineYear(personKey === ME ? null : personKey, personYear, { view }),
       );
     });
   });
@@ -604,9 +630,10 @@ export function useSameYearData(options) {
     const parts = [overviewRead.status];
     let highlights = null;
     let all = null;
-    if (year !== null && readSet.has(column)) {
-      highlights = yearReadFor(column, year, 'highlights');
-      all = yearReadFor(column, year, 'all');
+    const personYear = readSet.has(column) ? yearAt(column) : null;
+    if (personYear !== null) {
+      highlights = yearReadFor(column, personYear, 'highlights');
+      all = yearReadFor(column, personYear, 'all');
       parts.push(highlights.status, all.status);
     }
 

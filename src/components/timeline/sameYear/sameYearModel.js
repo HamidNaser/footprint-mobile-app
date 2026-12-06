@@ -208,8 +208,14 @@ function personAt(columns, column) {
  * the open year being absent: nothing to group a "Sometime" label under, nothing for a date to
  * match.
  * </p>
+ *
+ * <p>
+ * Exported since 041 T002 for `useSameYearData.js`, which resolves each shown person's own read
+ * year the same way, one level up from the rules in this file -- the same reason this file states
+ * for not re-implementing a rule rather than importing it.
+ * </p>
  */
-function yearFor(year, person) {
+export function yearFor(year, person) {
   if (typeof year === 'function') {
     const value = year(person);
     return Number.isInteger(value) ? value : null;
