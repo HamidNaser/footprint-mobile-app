@@ -62,6 +62,51 @@
  * `PeopleRail`'s own {@link shortName}, so the reader is "You" here exactly as they are under
  * their own face; the sheet words none of it, as it words none of the Journal's.
  * </p>
+ *
+ * <h3>041 T011: Same age's own call, additive rather than a fork</h3>
+ * <p>
+ * Same age (`041`) wants this exact file too -- its own open <b>age</b> in place of Same year's
+ * open year, through the `age` prop (never both `year` and `age` at once; a caller passes one).
+ * `ageMode` below (`Number.isInteger(age)`) is the one flag everything that follows reads off,
+ * mirroring `CalendarSheetBody`'s own `ages` flag (041 T010) one level up: absent, nothing here
+ * changes for Same year's own caller (FR-008, FR-020), and every `ageMode`-gated branch below
+ * takes the branch 036 already had.
+ * </p>
+ * <ul>
+ *   <li><b>`birthYearFor`</b> -- the caller's own resolved birth year per person
+ *   (`sameAgeModel.personBirthYear`, applied once by the caller, the same shape
+ *   `sameAgeModel.js`/`sameAgeRows.js` already take it in) -- needed because, unlike a year, an
+ *   age has no one meaning shared by every shown person: each one's own year for it is
+ *   `birthYear + age`.</li>
+ *   <li><b>`now`</b> -- the current calendar year, read once by the caller (never here, the same
+ *   discipline `sameAgeModel.js`'s own header asks of every reader of it) -- for `yearLine`'s own
+ *   "not reached yet" dash, below.</li>
+ *   <li><b>`index`/`isOpen`</b> -- `sameAgeModel.ageCalendarCounts`/`ageCalendarPeriodOpen` in
+ *   place of `sameYearModel.calendarCounts`/`calendarPeriodOpen`, the model's own age-keyed
+ *   counterparts (041 T005). `isOpen` is asked with the sheet's own `{kind, year, month}` object
+ *   (`year` standing in for the age, exactly as everywhere else in this file), translated to the
+ *   model's own `{kind, age, month}` at this one boundary.</li>
+ *   <li><b>`ageForm`</b> -- built here, the same way `monthFooter` below is built here rather than
+ *   handed in finished: `yearLine(atAge)` is each shown person's own year for `atAge` (`—` for one
+ *   not reached yet or already dead by it, `sameAgeModel.yearForAge`'s own arithmetic plus `now`
+ *   and the person's own `deathYear`), and `wholeLabel(atAge)` is
+ *   `timelineWording.timelineSameAgeWholeOfAgeText`. Both are plain strings
+ *   (`contracts/calendar-sheet-age-form.md`), never a node -- `CalendarSheetBody` wraps each in
+ *   its own `Text`.</li>
+ *   <li><b>`onOpenAge`/`onSeeWholeAge`</b> -- the age counterparts of `onOpenYear`/`onSeeWholeYear`,
+ *   read by {@link handlePick} exactly the same way: a month pick is one call to
+ *   `onOpenAge(age, {month})`, which needs no branch for the reason this file's header already
+ *   gives for a year; an age-only pick is `pickAge`'s own choice between the two, the mirror of
+ *   `pickYear` below -- the open age picked again (from the Age view, or from the foot's own
+ *   "The whole of age N") must still reach `onSeeWholeAge`, since `openYear`-shaped state
+ *   (`useSameYearPlace`, reused for an age by `sameAge/SameAge.js`) keeps whatever month was
+ *   picked when the age handed to it is the one already open.</li>
+ * </ul>
+ * <p>
+ * What stays Same year's alone: `onSeeWholeYear`/`monthFooter`/the Year-view "today" ring are
+ * never asked for under `ageForm` -- `CalendarSheetBody`'s own `ages` branch does not read them,
+ * so this file simply does not build them in age mode rather than building and discarding them.
+ * </p>
  */
 
 import React, { useCallback, useMemo } from 'react';
@@ -69,8 +114,9 @@ import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 
 import CalendarSheet, { CALENDAR_SHEET_COLOURS } from '../../journal/CalendarSheet';
 import { shortName } from '../PeopleRail';
-import { timelineWholeOfYearText } from '../timelineWording';
+import { timelineSameAgeWholeOfAgeText, timelineWholeOfYearText } from '../timelineWording';
 import { calendarCounts, calendarPeriodOpen, pickedMonth } from './sameYearModel';
+import { ageCalendarCounts, ageCalendarPeriodOpen, knownYear, yearForAge } from '../sameAge/sameAgeModel';
 
 const C = CALENDAR_SHEET_COLOURS;
 
@@ -97,6 +143,16 @@ const START_VIEW = 'month';
  * @param {() => void} [props.onSeeWholeYear] T007's `seeWholeYear`, for the open year picked whole.
  * @param {() => void} [props.onClose] dismissed with nothing chosen (FR-003's three ways out).
  * @param {string} [props.today] the device's civil day; the sheet's own default otherwise.
+ * @param {number|null} [props.age] 041 T011 -- Same age's own open age, in place of `year`. A
+ *   caller gives one or the other, never both; giving `age` is what switches this whole component
+ *   into the age form (see this file's header).
+ * @param {(person: object) => number|null} [props.birthYearFor] 041 T011 -- required with `age`:
+ *   each shown person's own resolved birth year, `sameAgeModel.personBirthYear`'s own answer.
+ * @param {number} [props.now] 041 T011 -- the current calendar year, read once by the caller, for
+ *   `ageForm.yearLine`'s own "not reached yet" dash.
+ * @param {(age: number, opts?: {month?: number}) => void} [props.onOpenAge] 041 T011 -- the age
+ *   counterpart of `onOpenYear`.
+ * @param {() => void} [props.onSeeWholeAge] 041 T011 -- the age counterpart of `onSeeWholeYear`.
  */
 export default function SameYearCalendar({
   visible = true,
@@ -109,17 +165,34 @@ export default function SameYearCalendar({
   onSeeWholeYear,
   onClose,
   today,
+  age = null,
+  birthYearFor,
+  now,
+  onOpenAge,
+  onSeeWholeAge,
 }) {
   const openYear = Number.isInteger(year) ? year : null;
 
+  // 041 T011: the one flag everything below reads off -- see this file's header.
+  const ageMode = Number.isInteger(age);
+  const openAge = ageMode ? age : null;
+  const openPeriod = ageMode ? openAge : openYear;
+
   /** Everything both calendar rules read, as one object, so the counts and the fading can never
-   * be asked about different people. */
+   * be asked about different people. In age mode this is `sameAgeModel.agePeople`'s own input
+   * shape (plus `byColumn`/`openAge`, read only by `ageCalendarPeriodOpen`'s month branch); in
+   * year mode it is unchanged from before T011. */
   const rules = useMemo(
-    () => ({ shown, overviewByColumn, byColumn, year: openYear }),
-    [shown, overviewByColumn, byColumn, openYear],
+    () => (ageMode
+      ? { shown, overviewByColumn, byColumn, birthYearFor, openAge }
+      : { shown, overviewByColumn, byColumn, year: openYear }),
+    [ageMode, shown, overviewByColumn, byColumn, birthYearFor, openAge, openYear],
   );
 
-  const index = useMemo(() => calendarCounts(rules), [rules]);
+  const index = useMemo(
+    () => (ageMode ? ageCalendarCounts(rules) : calendarCounts(rules)),
+    [ageMode, rules],
+  );
 
   const note = useMemo(() => {
     const names = (Array.isArray(shown) ? shown : [])
@@ -129,14 +202,23 @@ export default function SameYearCalendar({
     return names.join(' · ');
   }, [shown]);
 
-  const isOpen = useCallback((period) => calendarPeriodOpen(rules, period), [rules]);
+  /** 041 T011: the sheet always asks `isOpen` with `{kind, year, month}` -- `year` standing in
+   * for the age under `ageForm`, exactly as every other "year" in this file's own props does --
+   * so this is the one place that object is translated into `ageCalendarPeriodOpen`'s own
+   * `{kind, age, month}`. */
+  const isOpen = useCallback((period) => (ageMode
+    ? ageCalendarPeriodOpen(rules, { ...period, age: period?.year })
+    : calendarPeriodOpen(rules, period)
+  ), [ageMode, rules]);
 
   const openMonth = pickedMonth(month);
-  const picked = openYear === null
+  const picked = openPeriod === null
     ? null
-    : (openMonth === null
-      ? { kind: 'year', year: openYear }
-      : { kind: 'month', year: openYear, month: openMonth });
+    : (ageMode
+      ? (openMonth === null ? { age: openAge } : { age: openAge, month: openMonth })
+      : (openMonth === null
+        ? { kind: 'year', year: openYear }
+        : { kind: 'month', year: openYear, month: openMonth }));
 
   /** FR-022's own pick, and the one decision this component makes -- see this file's header. */
   const pickYear = useCallback((picked) => {
@@ -144,6 +226,51 @@ export default function SameYearCalendar({
     if (picked === openYear) onSeeWholeYear?.();
     else onOpenYear?.(picked);
   }, [openYear, onOpenYear, onSeeWholeYear]);
+
+  /** 041 T011: {@link pickYear}'s own mirror for an age -- see this file's header. */
+  const pickAge = useCallback((picked) => {
+    if (!Number.isInteger(picked)) return;
+    if (picked === openAge) onSeeWholeAge?.();
+    else onOpenAge?.(picked);
+  }, [openAge, onOpenAge, onSeeWholeAge]);
+
+  /** 041 T011: `ageForm.yearLine` -- each shown person's own year for `atAge`, `—` for one not
+   * reached yet (`atAge`'s year is after `now`) or already dead by it (`sameAgeModel.yearForAge`
+   * plus the person's own `deathYear`, read directly off the node the same way `isDropped` does
+   * elsewhere in this feature -- there is no richer, overview-sourced death year available here,
+   * unlike `sameAgeRows.buildAgePageColumns`, which this is deliberately not reused through: that
+   * function also wants `columns`/`chosen`/`now` this component is never given). */
+  const ageYearLine = useCallback((atAge) => {
+    if (!Number.isInteger(atAge)) return '';
+    const parts = (Array.isArray(shown) ? shown : [])
+      .map((entry) => {
+        const person = entry?.person;
+        if (!person) return null;
+        const birth = knownYear(typeof birthYearFor === 'function' ? birthYearFor(person) : null);
+        if (birth === null) return null;
+        const label = shortName(person);
+        const atYear = yearForAge(birth, atAge);
+        const death = knownYear(person.deathYear);
+        const notYetReached = Number.isInteger(now) && Number.isInteger(atYear) && atYear > now;
+        const afterDeath = death !== null && Number.isInteger(atYear) && atYear > death;
+        const yearText = (notYetReached || afterDeath || atYear === null) ? '—' : String(atYear);
+        return label ? `${label} ${yearText}` : yearText;
+      })
+      .filter(Boolean);
+    return parts.join('   ·   ');
+  }, [shown, birthYearFor, now]);
+
+  /** 041 T011: `ageForm.wholeLabel` -- "The whole of age N", the sheet's own foot
+   * (`CalendarSheetBody.renderAgeWhole`), words from `timelineWording.js` like every other string
+   * in this feature. */
+  const ageWholeLabel = useCallback((atAge) => (
+    Number.isInteger(atAge) ? timelineSameAgeWholeOfAgeText(atAge) : ''
+  ), []);
+
+  const ageForm = useMemo(
+    () => (ageMode ? { yearLine: ageYearLine, wholeLabel: ageWholeLabel } : null),
+    [ageMode, ageYearLine, ageWholeLabel],
+  );
 
   /**
    * FR-022: "The Month view MUST offer 'The whole of <year>' for the year it is showing, when that
@@ -179,16 +306,32 @@ export default function SameYearCalendar({
    * which is right for the year already open and for any other; a year goes through
    * {@link pickYear}. A day cannot arrive -- Date view is not offered -- and is ignored rather
    * than guessed into a month.
+   *
+   * 041 T011: under `ageForm`, `CalendarSheetBody` reports `{age, month}` or `{age}` instead --
+   * never `{kind, ...}`, which only the plain sheet's own onPick ever carries -- so this branches
+   * on `ageMode` first, read before anything in the period is. A month is one call to
+   * `onOpenAge(age, {month})`, which needs no branch for the exact reason this file's header
+   * already gives for a year; an age alone (the Age view's own tile, or the Month view's foot) is
+   * {@link pickAge}'s own choice.
    */
   const handlePick = useCallback((period) => {
+    if (ageMode) {
+      if (!Number.isInteger(period?.age)) return;
+      if (Number.isInteger(period.month)) {
+        onOpenAge?.(period.age, { month: period.month });
+        return;
+      }
+      pickAge(period.age);
+      return;
+    }
     if (period?.kind === 'month' && Number.isInteger(period.year) && Number.isInteger(period.month)) {
       onOpenYear?.(period.year, { month: period.month });
       return;
     }
     if (period?.kind === 'year') pickYear(period.year);
-  }, [onOpenYear, pickYear]);
+  }, [ageMode, onOpenYear, onOpenAge, pickYear, pickAge]);
 
-  if (!visible || openYear === null) return null;
+  if (!visible || openPeriod === null) return null;
 
   return (
     <CalendarSheet
@@ -204,7 +347,11 @@ export default function SameYearCalendar({
       index={index}
       note={note}
       isOpen={isOpen}
-      monthFooter={monthFooter}
+      // 041 T011: `CalendarSheetBody` never reads `monthFooter` once `ageForm` is given (its own
+      // `ages` branch skips straight to `renderAgeWhole`), so this is simply not built in age mode
+      // rather than built and discarded -- see this file's header.
+      monthFooter={ageMode ? null : monthFooter}
+      ageForm={ageForm}
       today={today}
       onPick={handlePick}
       onClose={() => onClose?.()}

@@ -73,6 +73,7 @@ import {
 } from '../../api/LifelineApi';
 import { JournalApi } from '../../api/JournalApi';
 import TimelineScreen from '../TimelineScreen';
+import { monthKey } from '../../utils/calendarModel';
 import {
   TIMELINE_SAME_AGE_TAB_TEXT,
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
@@ -80,6 +81,7 @@ import {
   TIMELINE_OPEN_IN_JOURNAL_TEXT,
   TIMELINE_TRAVEL_TO_AN_AGE_TEXT,
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
+  timelineSameAgeWholeOfAgeText,
   timelineShowAllChosenText,
 } from '../../components/timeline/timelineWording';
 
@@ -485,6 +487,11 @@ describe('041 T007/T008 (FR-003): tapping an age, and tapping one person\'s card
   // now those components' own testIDs (`same-year-header-back`/`same-year-header-year`), not the
   // placeholder's `same-age-back`/`same-age-heading`. `same-age-show-everyone` is this file's own
   // wrapper, carried over unchanged.
+  //
+  // `toContain`, not `toEqual`: since T011 wired the calendar (FR-010), the age carries a chevron
+  // of its own beside the number -- `SameYearHeader.js` draws it exactly when the year (here, the
+  // age) is tappable -- the same reason `TimelineScreen.sameYear.test.js`'s own equivalent
+  // assertion already reads `toContain` rather than `toEqual`.
   it('opens the chosen people when the age itself is tapped', async () => {
     const tree = await mount();
     await goToSameAge(tree);
@@ -495,7 +502,7 @@ describe('041 T007/T008 (FR-003): tapping an age, and tapping one person\'s card
     await flush();
 
     expect(has(pane, 'same-year-header-year')).toBe(true);
-    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toEqual(['Age 30']);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
     // The brand/switch are hidden over an open age -- the same rule Same year's year page keeps.
     expect(has(tree.root, 'timeline-mode-switch')).toBe(false);
     // All three chosen people's own years are still on screen (the line of years, FR-005).
@@ -522,7 +529,7 @@ describe('041 T007/T008 (FR-003): tapping an age, and tapping one person\'s card
     await press(pane, 'same-age-30-tap-1');
     await flush();
 
-    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toEqual(['Age 30']);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
     // The header's own line of years narrows to the one person shown, exactly as the large photo
     // and the highlights list do.
     let yearsLine = pane.findByProps({ testID: 'same-year-header-years-line' });
@@ -557,7 +564,7 @@ describe('041 T007/T008 (FR-003): tapping an age, and tapping one person\'s card
     await press(pane, 'same-age-30-tap-2'); // Yusuf's own card
     await flush();
 
-    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toEqual(['Age 30']);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
     const yearsLine = pane.findByProps({ testID: 'same-year-header-years-line' });
     expect(shows(yearsLine, /Yusuf 1966/)).toBe(true);
     expect(shows(yearsLine, /You 2022/)).toBe(false);
@@ -733,6 +740,143 @@ describe('041 T008: the age page itself', () => {
     const list = pane.findByProps({ testID: 'same-year-list' });
     // Never a bare "Sami: 1 memory →" with no period at all -- his own year (1993) is on it.
     expect(shows(list, /Sami: 1 memory · March 1993 →/)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T011 (FR-010, SC-002): tapping "Age N ▾" opens the Journal's calendar sheet in its own age
+// form (`SameYearCalendar.js`'s `ageForm` mode, wired through at last -- T008 left it deliberately
+// unwired, this file's own header explains why). Picking a tile is SC-002's second tap: "a reader
+// can reach any age with something in at most two taps from any age page -- the age, then a
+// tile."
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T011 (FR-010, SC-002): the age opens the calendar', () => {
+  beforeEach(() => {
+    withAge30Memories();
+  });
+
+  async function openSameAgeAt30() {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+    return pane;
+  }
+
+  const monthTileId = (age, month) => `calendar-month-tile-${monthKey(age, month)}`;
+  const ageTileId = (age) => `calendar-year-tile-${age}`;
+
+  it('is not tappable, and the sheet is absent, before this task\'s own wiring', async () => {
+    // A guard against the reader-facing claim this whole task makes: there must be a real route
+    // to the sheet, not merely a chevron drawn beside the number.
+    const pane = await openSameAgeAt30();
+    expect(has(pane, 'calendar-sheet')).toBe(false);
+  });
+
+  it('opens Month and Age (never Date), on the Month view of the open age, with its own year line', async () => {
+    const pane = await openSameAgeAt30();
+
+    await press(pane, 'same-year-header-year');
+
+    expect(has(pane, 'calendar-sheet')).toBe(true);
+    expect(has(pane, 'calendar-view-month')).toBe(true);
+    expect(has(pane, 'calendar-view-year')).toBe(true); // "Age", under the hood the same tab key
+    expect(has(pane, 'calendar-view-date')).toBe(false);
+
+    // Month view opens straight away (`startView`), heading "Age 30" -- never a bare year number.
+    expect(textsIn(pane.findByProps({ testID: 'calendar-age-header' }))).toContain('Age 30');
+
+    // FR-010's own "each person's year under the age" line, for whichever age the sheet itself is
+    // showing -- the same words `same-year-header-years-line` already carries on the page beneath.
+    const yearLine = pane.findByProps({ testID: 'calendar-age-year-line' });
+    expect(shows(yearLine, /You 2022/)).toBe(true);
+    expect(shows(yearLine, /Sami 1993/)).toBe(true);
+    expect(shows(yearLine, /Yusuf 1966/)).toBe(true);
+  });
+
+  it('offers "The whole of age 30", worded by the same function the page footer uses', async () => {
+    const pane = await openSameAgeAt30();
+    await press(pane, 'same-year-header-year');
+
+    expect(has(pane, 'calendar-age-whole')).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'calendar-age-whole' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(30)]);
+  });
+
+  it('picks a month tile, navigates there, and closes the sheet (SC-002\'s second tap)', async () => {
+    const pane = await openSameAgeAt30();
+    await press(pane, 'same-year-header-year');
+
+    // Every person's real age-30 memory is dated in January -- a month with something, never
+    // faded, under 041 T005's own permissive counting (no 035 `monthCounts` in this fixture).
+    await press(pane, monthTileId(30, 1));
+
+    // `CalendarSheetBody`'s own contract: a pick closes nothing itself, so this page's own
+    // handler is what took the sheet down.
+    expect(has(pane, 'calendar-sheet')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual(['January · Age 30']);
+  });
+
+  it('picks an age tile from the Age view, navigating straight to that age whole', async () => {
+    const pane = await openSameAgeAt30();
+    await press(pane, 'same-year-header-year');
+    await press(pane, 'calendar-view-year'); // the "Age" tab -- ages 24-35 (windowStartFor(30))
+
+    // Age 34 is Nadia's own exclusive age (FR-003's own fixture) -- something, never faded.
+    await press(pane, ageTileId(34));
+
+    expect(has(pane, 'calendar-sheet')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 34');
+  });
+
+  it('picks the open age again from the Age view as the whole of it, not a re-open (mirrors Same year\'s own rule)', async () => {
+    const pane = await openSameAgeAt30();
+    await press(pane, 'same-year-header-year');
+    await press(pane, monthTileId(30, 1)); // pick January first, closing the sheet
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual(['January · Age 30']);
+
+    // Reopen, and pick 30 itself from the Age view -- `openYear(30)` alone would keep January
+    // (`useSameYearPlace.openedYear`'s own rule for the year already open), which is exactly why
+    // `SameYearCalendar.js` routes the open age picked again through `onSeeWholeAge` instead.
+    await press(pane, 'same-year-header-year');
+    await press(pane, 'calendar-view-year');
+    await press(pane, ageTileId(30));
+
+    expect(has(pane, 'calendar-sheet')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(30)]);
+  });
+
+  it('closes with nothing picked from the ✕, leaving the age exactly as it was', async () => {
+    const pane = await openSameAgeAt30();
+    await press(pane, 'same-year-header-year');
+
+    await press(pane, 'calendar-sheet-close');
+
+    expect(has(pane, 'calendar-sheet')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
+      .toEqual([timelineSameAgeWholeOfAgeText(30)]);
+  });
+
+  it('closes the calendar on leaving the age, so it does not reappear uninvited on another one', async () => {
+    const pane = await openSameAgeAt30();
+    await press(pane, 'same-year-header-year');
+    expect(has(pane, 'calendar-sheet')).toBe(true);
+
+    await press(pane, 'same-year-header-back');
+    expect(has(pane, 'same-age-ages')).toBe(true);
+    expect(has(pane, 'calendar-sheet')).toBe(false);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+    expect(has(pane, 'calendar-sheet')).toBe(false);
   });
 });
 

@@ -69,16 +69,22 @@
  * `sameYearModel.js` or `sameAgeModel.js` already states.
  * </p>
  *
- * <h3>What this task still deliberately leaves out</h3>
+ * <h3>T011: the Journal's own calendar sheet, wired at last</h3>
  * <p>
- * The Journal's own calendar sheet (FR-005's "the calendar sheet's Month view") is a later task's
- * own job, the same way `SameYear.js`'s own T019 left it unwired until T022 built the sheet to
- * open -- `onOpenCalendar` is not given here, so the header draws no chevron and the year is not
- * tappable ("nothing listening means nothing tappable"). The sideways swipe between ages and the
- * scroll-to-a-picked-month mechanics (036 T022) are likewise not wired here: both are mechanism on
- * top of a page this task is building for the first time, not something FR-004 to FR-007 ask for
- * by name, and `tasks.md`'s own T009 ("check and complete ... everything 036 gives a Same year
- * page") is where this page's remaining fit and finish belongs.
+ * T008 left `onOpenCalendar` ungiven, so the header drew no chevron and the year was not tappable
+ * ("nothing listening means nothing tappable") -- deliberately, since until `SameYearCalendar.js`
+ * learned Same age's own `ageForm` (T010/T011) there was no calendar to open. This task gives the
+ * header `onOpenCalendar={openCalendar}` and renders `<SameYearCalendar age={openAge} ... />` at
+ * the end of the open-age branch below, the same shape `SameYear.js`'s own T022 wires for a year
+ * -- `openAgeFromCalendar`/`seeWholeAgeFromCalendar` mirror that file's
+ * `openYearFromCalendar`/`seeWholeYearFromCalendar` line for line, closing the sheet themselves
+ * since `CalendarSheetBody`'s own contract is that a pick reports and nothing else.
+ * </p>
+ * <p>
+ * <b>What is still not wired</b>: the sideways swipe between ages and the
+ * scroll-to-a-picked-month mechanics (036 T022's own two) are mechanism on top of a page this
+ * feature built for the first time, not something FR-004 to FR-010 ask for by name, and remain
+ * `tasks.md`'s own T009 ("check and complete ... everything 036 gives a Same year page").
  * </p>
  */
 
@@ -97,6 +103,7 @@ import {
   isLastChosenPerson,
   shownColumns,
 } from '../sameYear/sameYearModel';
+import SameYearCalendar from '../sameYear/SameYearCalendar';
 import SameYearHeader from '../sameYear/SameYearHeader';
 import SameYearPhotos from '../sameYear/SameYearPhotos';
 import SameYearList, { sameYearFullListOpen, sameYearOpenMemoryShown } from '../sameYear/SameYearList';
@@ -195,6 +202,39 @@ export default function SameAge({
 
   // Read once per render, never stored: `sameAgeModel.js`'s own rule for "now" (see its header).
   const now = new Date().getFullYear();
+
+  // ---------------------------------------------------------------------------------------------
+  // T011, FR-010: the calendar the age opens -- `SameYear.js`'s own T022 wiring, to the letter
+  // (that file's own header explains why this state is plain `useState` and not part of
+  // `useSameYearPlace`'s reducer: it is not a place in the data, and a reader who leaves the
+  // Timeline tab with the sheet up has not chosen anything to come back to).
+  // ---------------------------------------------------------------------------------------------
+  const [calendarOpen, setCalendarOpen] = useState(false);
+
+  const openCalendar = useCallback(() => setCalendarOpen(true), []);
+  const closeCalendar = useCallback(() => setCalendarOpen(false), []);
+
+  // Leaving the age closes it, the same reason `SameYear.js` closes its own on leaving the year.
+  useEffect(() => {
+    if (openAge === null) setCalendarOpen(false);
+  }, [openAge]);
+
+  /** A period picked in the calendar: `place.openYear` (aliased to the open age, see this file's
+   * header), which is the single route every age change takes, and then the sheet comes down --
+   * `SameYear.js`'s own `openYearFromCalendar`, to the letter. */
+  const openAgeFromCalendar = useCallback((pickedAge, opts) => {
+    place.openYear(pickedAge, opts);
+    setCalendarOpen(false);
+  }, [place.openYear]);
+
+  /** "The whole of age N" for the age already open -- `place.openYear` deliberately cannot do it,
+   * for the reason `SameYearCalendar.js`'s header gives, so `place.seeWholeYear` (already wired
+   * below to the page's own "See whole year" link) is handed over beside it and that component
+   * picks between the two -- `SameYear.js`'s own `seeWholeYearFromCalendar`, to the letter. */
+  const seeWholeAgeFromCalendar = useCallback(() => {
+    place.seeWholeYear();
+    setCalendarOpen(false);
+  }, [place.seeWholeYear]);
 
   const note = useMemo(
     () => (data.columns.some((_person, column) => isLastChosenPerson(place.chosen, data.columns, column))
@@ -439,6 +479,10 @@ export default function SameAge({
         onBackToYears={place.closeYear}
         onPreviousYear={place.openYear}
         onNextYear={place.openYear}
+        // T011, FR-010: "Tapping the age MUST open the Journal's calendar sheet." T008 left this
+        // deliberately unwired ("nothing listening means nothing tappable") because until now
+        // there was no calendar to open; the sheet itself is at the end of this branch.
+        onOpenCalendar={openCalendar}
       />
 
       <SameYearPhotos
@@ -491,6 +535,25 @@ export default function SameAge({
           </ScrollView>
         )}
       </View>
+
+      {/* T011, FR-010: the Journal's own calendar sheet, opened by the age above, in its own
+          age form (`SameYearCalendar.js`'s own `ageForm` mode). It reports a pick and never
+          closes itself (`CalendarSheetBody`'s contract), so every handler here takes it down --
+          see `openAgeFromCalendar` and `seeWholeAgeFromCalendar`. Given the same already-scoped
+          reads as the photos and the list, so FR-007 holds by construction here too. */}
+      <SameYearCalendar
+        visible={calendarOpen}
+        shown={data.shown}
+        overviewByColumn={data.overviewByColumn}
+        byColumn={data.byColumn}
+        age={openAge}
+        month={place.month}
+        birthYearFor={birthYearFor}
+        now={now}
+        onOpenAge={openAgeFromCalendar}
+        onSeeWholeAge={seeWholeAgeFromCalendar}
+        onClose={closeCalendar}
+      />
     </>
   );
 
