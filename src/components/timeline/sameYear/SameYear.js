@@ -138,6 +138,7 @@ import {
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
   TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT,
   timelineShowAllChosenText,
+  timelineSometimeInYearText,
 } from '../timelineWording';
 import SameYearCalendar from './SameYearCalendar';
 import SameYearHeader from './SameYearHeader';
@@ -312,6 +313,19 @@ const SameYear = forwardRef(function SameYear({
    */
   const heading = Number.isInteger(place.year) ? String(place.year) : '';
 
+  /**
+   * 041 T004 -- `sy/SameYearList.js`'s own words for the `SOMETIME` group's heading ("Sometime in
+   * {year}" on this side, not the literal "Sometime that year" Same age's own caller will word it
+   * -- that string is draft prototype wording, settled only for that caller once it exists),
+   * explicitly this file's own, for the same reason `heading` above is: `listGroups`' own
+   * placeholder for that heading is "the first shown entry's own resolved year", which happens to
+   * be right every time Same year calls it (one shared year, so the placeholder can never be
+   * anyone else's) but is not a rule this caller should keep leaning on now that the same list
+   * takes the words from its caller at all. `timelineSometimeInYearText` is the very function
+   * that placeholder itself calls, so this is byte-identical to what was always drawn.
+   */
+  const sometimeLabel = timelineSometimeInYearText(place.year);
+
   const rowAgeTextByColumn = useMemo(() => {
     const out = {};
     data.columns.forEach((person, column) => {
@@ -456,6 +470,11 @@ const SameYear = forwardRef(function SameYear({
     // No `authorOf`: nothing on this side reads a gallery item's `author` (the owner's face and
     // name come from the column's own person), and `galleryItemsFromMoments` leaves it `null`
     // without one. T029's map is the first thing that might want it.
+    // 041 T004: the "Sometime that year" heading, explicitly this file's own -- see `sometimeLabel`
+    // above. No `countLineTextOf`: this side's count lines are unchanged from before, so no
+    // override is given and `SameYearList.js` keeps drawing its own default (`listGroups`' own
+    // `item.text`) for it.
+    sometimeLabel,
   };
   const fullListOpen = sameYearFullListOpen(listProps);
 

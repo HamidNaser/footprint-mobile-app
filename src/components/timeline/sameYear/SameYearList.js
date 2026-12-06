@@ -282,6 +282,7 @@ import {
   timelineShortName,
 } from '../timelineWording';
 import {
+  SOMETIME,
   SameYearGapKind,
   SameYearStatus,
   andMoreOffers,
@@ -290,6 +291,7 @@ import {
   personFullList,
   pickedMonth,
   tapRow,
+  yearFor,
   yearHasSomething,
 } from './sameYearModel';
 
@@ -333,6 +335,16 @@ function firstKnownYear(...values) {
  * this file's own. The column's person comes first and the overview's second, the same order
  * `SameYearPhotos.js` and `SameYearYears.js` read them in: the overview is where the birth and
  * death years live, and the column's person is all there is until it lands.
+ *
+ * <p>
+ * <b>041 T004:</b> `year` is read through {@link yearFor}, exactly as `listGroups` already reads
+ * it (T001) -- a plain number for Same year's own case, unchanged, or a caller's
+ * `yearFor(person)` resolving each person's own year once Same age hands one over. Before this
+ * task the raw `year` prop was compared and passed on directly, which happened to agree with
+ * `yearFor`'s answer for every number Same year has ever passed (a function would ignore the
+ * `person` it is handed), but would have silently matched nothing and said the wrong thing the
+ * moment a caller's year started to differ by person.
+ * </p>
  */
 function describePerson(entry, input) {
   const { column, person } = entry;
@@ -344,7 +356,10 @@ function describePerson(entry, input) {
   const moments = Array.isArray(data.moments) ? data.moments : [];
   const highlights = Array.isArray(data.highlights) ? data.highlights : [];
 
-  const yearRow = yearRowsOf(read).find((row) => row?.year === year) || null;
+  // 041 T004: this person's own resolved year, never the raw `year` prop -- see this function's
+  // own header.
+  const personYear = yearFor(year, person);
+  const yearRow = yearRowsOf(read).find((row) => row?.year === personYear) || null;
   const status = statusByColumn?.[column] || read.status || SameYearStatus.LOADING;
 
   // "Has something" for the year -- the list keeps the whole year even while a month is picked
@@ -368,7 +383,7 @@ function describePerson(entry, input) {
       hasSomething,
       birthYear: firstKnownYear(fromOverview?.birthYear, person?.birthYear),
       deathYear: firstKnownYear(fromOverview?.deathYear, person?.deathYear),
-      year,
+      year: personYear,
     }),
   };
 }
@@ -574,11 +589,29 @@ export function sameYearOpenMemoryShown(props) {
  * And with no `onTap` given at all, every heading is plain -- "nothing listening means nothing
  * tappable", the same rule `SameYearHeader.js`'s year and `SameYearYears.js`'s cards follow.
  * </p>
+ *
+ * <h3>041 T004: "Sometime that year" is the caller's own words, for the one heading that named a
+ * year nobody shown necessarily shares</h3>
+ * <p>
+ * Before this task the {@link SOMETIME} group's own heading was `group.label` -- `listGroups`'
+ * (T001) `"Sometime in {year}"`, built from "the first shown entry's own resolved year", a
+ * placeholder that is harmless for Same year (one shared year, so the placeholder is always
+ * right) and wrong the moment a caller's years differ by person: the group can hold several
+ * people's items at once, and nothing says the first shown person's year is the right one to
+ * print on all of them. So this heading, alone among the headings here, is {@link sometimeLabel}
+ * when the caller gives one -- never derived from `group.label` at all, which is what keeps a
+ * caller with differing years from ever having the wrong one reach the screen. Falling back to
+ * `group.label` when none is given is exactly Same year's own case, unchanged.
+ * </p>
  */
-function MonthHeading({ group, picked, onTap }) {
+function MonthHeading({ group, picked, onTap, sometimeLabel }) {
+  const headingText = group.key === SOMETIME && typeof sometimeLabel === 'string'
+    ? sometimeLabel
+    : group.label;
+
   const label = (
     <Text style={styles.heading} testID={`same-year-list-heading-${group.key}`}>
-      {group.label}
+      {headingText}
     </Text>
   );
 
@@ -595,7 +628,7 @@ function MonthHeading({ group, picked, onTap }) {
       // The month, then what tapping it does or has already done -- the same shape
       // `SameYearHeader.js` gives its own year control, so a screen reader announces both without
       // a second visible string.
-      accessibilityLabel={`${group.label}, ${words}`}
+      accessibilityLabel={`${headingText}, ${words}`}
       accessibilityState={{ selected: !!picked }}
       hitSlop={HIT_SLOP}
       testID={`same-year-list-month-${group.key}`}
@@ -757,6 +790,16 @@ function Owner({ who, column, testID, onShowOnlyPerson }) {
  * @param {() => void} [props.onAfterWrite] T025: called by a row once a star, Hide, trip-Hide,
  *   dismissal or Undo write succeeds, so the page can re-read (T017's own open flag). Forwarded
  *   to every memory row, every trip row and the full list, exactly as `HighlightList.js` does.
+ * @param {string} [props.sometimeLabel] 041 T004 -- the words for the {@link SOMETIME} group's
+ *   own heading, in place of `listGroups`' own `group.label` ("Sometime in {year}", built from one
+ *   placeholder year that is wrong to print once people's years differ -- see {@link MonthHeading}).
+ *   Omitted falls back to `group.label`, which is every 036 caller's own case today, unchanged.
+ * @param {(item: object) => string|undefined} [props.countLineTextOf] 041 T004 -- a count line's
+ *   own words ("Sami: 2 memories →"), in place of `listGroups`' own `item.text`. Given the whole
+ *   count item (`{type: 'count', column, person, count, text, monthKey}`); a caller building
+ *   Same age's own "Sami: 2 memories · May 1993 →" has everything it needs off that one object.
+ *   Omitted, or answering `undefined`, falls back to `item.text`, which is every 036 caller's own
+ *   case today, unchanged.
  * @param {object} [props.style] merged onto the root view.
  */
 export default function SameYearList({
@@ -784,6 +827,8 @@ export default function SameYearList({
   dismissed,
   onDismissed,
   onRestored,
+  sometimeLabel,
+  countLineTextOf,
   style,
 }) {
   const shownList = useMemo(() => shownEntries(shown), [shown]);
@@ -1129,6 +1174,7 @@ export default function SameYearList({
             group={group}
             picked={picked === group.key}
             onTap={onTapMonthHeading}
+            sometimeLabel={sometimeLabel}
           />
 
           {group.items.map((item) => {
@@ -1138,19 +1184,24 @@ export default function SameYearList({
             // Tapping it opens their full list *there* -- `listGroups`' own `monthKey`, which is
             // the very group key `personFullList`/`ShowAllList` open at.
             if (item.type === 'count') {
+              // 041 T004: the caller's own words for this line, in place of `listGroups`' own
+              // `item.text` -- see this component's own `countLineTextOf` doc. Falling back to
+              // `item.text` when the caller gives nothing (or gives a count line this particular
+              // item back `undefined` for) is every 036 caller's own case today, unchanged.
+              const lineText = countLineTextOf?.(item) ?? item.text;
               return (
                 <TouchableOpacity
                   key={item.key}
                   style={styles.countRow}
                   onPress={() => onShowAllForPerson?.(item.column, item.monthKey)}
                   accessibilityRole="button"
-                  accessibilityLabel={item.text}
+                  accessibilityLabel={lineText}
                   testID={`same-year-list-count-${item.column}-${item.monthKey}`}
                 >
                   {/* The count line already names the person ("You: 2 memories →", FR-014), so
                       the face beside it takes the recorded name only, for its own initial. */}
                   <Avatar src={who?.avatar} name={who?.name || ''} size={GAP_FACE_SIZE} />
-                  <Text style={styles.countText} numberOfLines={1}>{item.text}</Text>
+                  <Text style={styles.countText} numberOfLines={1}>{lineText}</Text>
                 </TouchableOpacity>
               );
             }

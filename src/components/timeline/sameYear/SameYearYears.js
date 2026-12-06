@@ -203,6 +203,7 @@ function personInfo(entry, overviewByColumn) {
 
   return {
     column,
+    person,
     read,
     status: read.status || SameYearStatus.LOADING,
     name: timelineRealName(whose),
@@ -220,8 +221,25 @@ function personInfo(entry, overviewByColumn) {
 /**
  * One card's whole description, from `gapWording` and nothing else. `shown: false` is a column
  * that is not on screen: its slot is kept and left empty (FR-004).
+ *
+ * <p>
+ * <b>041 T004:</b> this file decides nothing extra about *which* year a card's content comes
+ * from -- that is still `info.rowsByYear.get(year)`, exactly as before, because resolving a
+ * shared row key to a person's own year (Same age's "age N" row, one real year per column) is a
+ * question for whatever assembles `overviewByColumn` in the first place (`useSameYearData`/a
+ * future `useSameAgeData`, the same layer T001/T002 already made per-person for the rest of this
+ * feature), never for a presentational card. What this file adds is purely visual, and FR-005's
+ * own half of the requirement: {@link options.cardYearText}, the caller's own words for the badge
+ * a *content* card wears with its own year on it. Given this card's own person and the row's own
+ * `year`, so a caller can word it however FR-005 asks ("1993", or "—" for a person who has not
+ * reached it) without this file inventing a year of its own. Omitted, or answering nothing, draws
+ * no badge at all -- every 036 caller's own case today, where every card on a row already shares
+ * the one year the row's own circle names, so a second copy of it on each card would say nothing
+ * new.
+ * </p>
  */
-function cardOf(info, year) {
+function cardOf(info, year, options) {
+  const { cardYearText } = options || {};
   const yearRow = info.rowsByYear.get(year) || null;
   const gap = gapWording({
     status: info.status,
@@ -255,6 +273,10 @@ function cardOf(info, year) {
       if (gap.kind === SameYearGapKind.NOTHING_SAVED) return '';
       return gap.text || '';
     })(),
+    // 041 T004: the caller's own badge for a content card's own year, never drawn for a gap card
+    // -- an empty or explanatory box already says why there is no year to put on it (prototype's
+    // own `card()` draws the badge only in its content branch).
+    yearText: isContent ? (cardYearText?.(info.person, year) || '') : '',
   };
 }
 
@@ -268,6 +290,9 @@ function cardLabel(card, year) {
   // 036 T030: whose it is, as the reader is told it everywhere else on this side -- "You, 2019,
   // 7 memories" for their own card, never their own recorded name read back at them.
   const parts = [card.label, String(year)];
+  // 041 T004: this card's own real year, when the row's own key is not that year itself (Same
+  // age's own case) and the caller gave one to say so -- never a second copy of the same number.
+  if (card.yearText && card.yearText !== String(year)) parts.push(card.yearText);
   if (card.words) parts.push(card.words);
   else if (Number.isInteger(card.count) && card.count > 0) {
     parts.push(`${card.count} ${card.count === 1 ? 'memory' : 'memories'}`);
@@ -351,6 +376,19 @@ const SameYearRow = React.memo(function SameYearRow({
                   {drawn}
                 </TouchableOpacity>
               )}
+              {/* 041 T004 (FR-005): a content card's own real year, the caller's own words --
+                  never drawn by this file for a gap card, which already says why there is none
+                  (see `cardOf`). `pointerEvents="none"` so the badge never steals the tap the
+                  card or the row itself is drawn to receive. */}
+              {!!card.yearText && (
+                <View
+                  style={styles.cardYear}
+                  pointerEvents="none"
+                  testID={`same-year-${year}-year-${card.column}`}
+                >
+                  <Text style={styles.cardYearText}>{card.yearText}</Text>
+                </View>
+              )}
             </View>
           );
         })}
@@ -383,6 +421,16 @@ const SameYearRow = React.memo(function SameYearRow({
  * @param {Function} [props.onScroll] forwarded, with the list's own ref, so the screen can keep
  *   and restore this list's place (FR-029) exactly as `TimelineScreen` does for `YearList`.
  * @param {Function} [props.onContentSizeChange]
+ * @param {(person: object, year: number) => string|null|undefined} [props.cardYearText] 041 T004,
+ *   FR-005's "a card per chosen person carrying ... that person's year" -- the caller's own words
+ *   for the small badge a *content* card wears with its own year on it (never a gap card, which
+ *   already says why it has none). Given this card's own person and the row's own `year`; which
+ *   real year that is for each column is still this file's own `info.rowsByYear.get(year)`,
+ *   unchanged -- a shared row key resolving to different people's different real years is a
+ *   question for whoever assembles `overviewByColumn`, never for this presentational badge.
+ *   Omitted, or answering nothing, draws no badge at all, which is every 036 caller's own case
+ *   today: there, every card on a row already shares the one year the row's own circle names, so
+ *   a second copy of it would say nothing new.
  */
 const SameYearYears = forwardRef(function SameYearYears({
   columns,
@@ -396,6 +444,7 @@ const SameYearYears = forwardRef(function SameYearYears({
   onOpenCard,
   onScroll,
   onContentSizeChange,
+  cardYearText,
 }, ref) {
   const width = Math.min(
     Array.isArray(columns) ? columns.length : 0,
@@ -422,9 +471,9 @@ const SameYearYears = forwardRef(function SameYearYears({
     year,
     cards: Array.from({ length: width }, (_, column) => {
       const info = infos.find((candidate) => candidate.column === column);
-      return info ? cardOf(info, year) : emptyCard(column);
+      return info ? cardOf(info, year, { cardYearText }) : emptyCard(column);
     }),
-  })), [years, infos, width]);
+  })), [years, infos, width, cardYearText]);
 
   const anyFailed = reads.some((read) => read?.status === SameYearStatus.FAILED);
 
@@ -521,6 +570,26 @@ const styles = StyleSheet.create({
   slot: {
     width: YEAR_CARD_WIDTH,
     height: YEAR_CARD_HEIGHT,
+  },
+  // 041 T004: a content card's own real-year badge, top-right -- `YearCard.js`'s own face mark
+  // sits top-left and its own count sits bottom-left, so this is the one corner free on every
+  // card this file draws.
+  cardYear: {
+    position: 'absolute',
+    right: 5,
+    top: 5,
+    minWidth: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 7,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  cardYearText: {
+    color: '#fff',
+    fontSize: 11,
+    fontWeight: '700',
   },
   message: {
     flex: 1,
