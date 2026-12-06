@@ -1,18 +1,32 @@
 /**
- * MyPrivacyScreen (038 T023, FR-021, FR-022, FR-023) -- the real screen behind the root stack's
- * `MyPrivacy` route. T008 registered the route with a "Coming soon" placeholder; this is the
- * screen that replaces it.
+ * MyPrivacyScreen (038 T023/T024, FR-021, FR-022, FR-023) -- the real screen behind the root
+ * stack's `MyPrivacy` route. T008 registered the route with a "Coming soon" placeholder; T023
+ * replaced that placeholder's body with layout and read-only values; this file also covers
+ * T024's saving behaviour on top of it.
  *
- * Scoped to layout and reading current values only -- T024 wires the actual save. Covers the
- * prototype's `privacy` state (`docs/sskit/038-family-recentre-phone/prototype/phone-privacy.png`):
- * every choice starts at Close family, and the fifth row ("Where you and your family come from")
- * is shown only when the server's `profileVisibility` carries `origins` (037, FR-022). Also
- * covers "Who can open my family?" failing closed (FR-023) -- a `cannotRead` read shows no
- * choice pressed, never a guessed Close family.
+ * Covers the prototype's `privacy` state
+ * (`docs/sskit/038-family-recentre-phone/prototype/phone-privacy.png`): every choice starts at
+ * Close family, and the fifth row ("Where you and your family come from") is shown only when
+ * the server's `profileVisibility` carries `origins` (037, FR-022).
  *
- * `getFamilyVisibility` is stood in; `privacyRows` (T007) is the real function, so the rows and
- * their fixed order asserted here are what the screen actually renders through it, not a second
- * copy of that rule.
+ * Also covers FR-023 in full: each pick saves at once (family -> `setFamilyVisibility`; a
+ * profile section -> `setProfileVisibility` with every key the screen currently holds, not
+ * just the one just changed); a failed save says "Couldn't save" and re-reads so the screen
+ * shows what is actually stored; a setting that cannot be read -- on the first load, or because
+ * the re-read after a failed save itself fails -- shows its choices disabled with none
+ * selected, alongside "Couldn't load this setting — try again" (never hidden outright: this
+ * matches the shipped web precedent, `foot-print-web`'s `ProfilePage.jsx` `PrivacyChoices`,
+ * which renders the disabled row *together with* the message, not instead of it); and a
+ * successful profile-section save refreshes the own profile in `AuthContext` (`fetchProfile`)
+ * so other screens see the new values. A family-visibility save does not call `fetchProfile`:
+ * family visibility is not part of the `user` object `AuthContext` holds (it lives under
+ * `settings/family`, not `users/me`), so there is nothing there to refresh -- the same split
+ * the web page itself makes (`onSaved` is wired to its section save only, never to its family
+ * save).
+ *
+ * `getFamilyVisibility`/`setFamilyVisibility`/`setProfileVisibility` are stood in; `privacyRows`
+ * (T007) is the real function, so the rows and their fixed order asserted here are what the
+ * screen actually renders through it, not a second copy of that rule.
  */
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
@@ -31,7 +45,11 @@ jest.mock('@expo/vector-icons', () => {
 
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 
-jest.mock('../../services/PrivacyService', () => ({ getFamilyVisibility: jest.fn() }));
+jest.mock('../../services/PrivacyService', () => ({
+  getFamilyVisibility: jest.fn(),
+  setFamilyVisibility: jest.fn(),
+  setProfileVisibility: jest.fn(),
+}));
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
@@ -39,7 +57,11 @@ import { Text } from 'react-native';
 
 import MyPrivacyScreen from '../MyPrivacyScreen';
 import { useAuth } from '../../context/AuthContext';
-import { getFamilyVisibility } from '../../services/PrivacyService';
+import {
+  getFamilyVisibility,
+  setFamilyVisibility,
+  setProfileVisibility,
+} from '../../services/PrivacyService';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -64,11 +86,21 @@ const FOUR_CLOSE_FAMILY = {
   work: 'CloseFamily',
 };
 
+const mockFetchProfile = jest.fn();
+
 const userWith = (profileVisibility) => ({ firstName: 'Hamid', profileVisibility });
+
+/** `useAuth()`'s return value for a signed-in user with the given `profileVisibility`. */
+const authWith = (profileVisibility, accessToken = 'test-token') => ({
+  user: userWith(profileVisibility),
+  accessToken,
+  fetchProfile: mockFetchProfile,
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
   navigation.goBack.mockClear();
+  mockFetchProfile.mockResolvedValue(undefined);
 });
 
 async function mount() {
@@ -83,7 +115,7 @@ describe('privacy -- four rows, every choice starts at Close family (FR-021)', (
   let tree;
 
   beforeEach(async () => {
-    useAuth.mockReturnValue({ user: userWith(FOUR_CLOSE_FAMILY), accessToken: 'test-token' });
+    useAuth.mockReturnValue(authWith(FOUR_CLOSE_FAMILY));
     getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
     tree = await mount();
   });
@@ -142,17 +174,6 @@ describe('privacy -- four rows, every choice starts at Close family (FR-021)', (
     expect(byTestId(tree, 'my-privacy-livesIn-FamilyAndFriends')).toHaveLength(1);
   });
 
-  it('a tap on a choice does nothing yet -- T024 wires the save', async () => {
-    const onlyMe = byTestId(tree, 'my-privacy-livesIn-OnlyMe')[0];
-    await act(async () => onlyMe.props.onPress());
-
-    // Still Close family: the tap was a no-op.
-    const close = byTestId(tree, 'my-privacy-livesIn-CloseFamily')[0];
-    expect(close.props.accessibilityState.selected).toBe(true);
-    const onlyMeAfter = byTestId(tree, 'my-privacy-livesIn-OnlyMe')[0];
-    expect(onlyMeAfter.props.accessibilityState.selected).toBe(false);
-  });
-
   it('← Back calls navigation.goBack()', async () => {
     const back = byTestId(tree, 'my-privacy-back')[0];
     await act(async () => back.props.onPress());
@@ -162,10 +183,7 @@ describe('privacy -- four rows, every choice starts at Close family (FR-021)', (
 
 describe('privacy -- fifth row shown only when the server reports origins (FR-022)', () => {
   it('adds "Where you and your family come from" when profileVisibility carries origins', async () => {
-    useAuth.mockReturnValue({
-      user: userWith({ ...FOUR_CLOSE_FAMILY, origins: 'CloseFamily' }),
-      accessToken: 'test-token',
-    });
+    useAuth.mockReturnValue(authWith({ ...FOUR_CLOSE_FAMILY, origins: 'CloseFamily' }));
     getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
 
     const tree = await mount();
@@ -176,10 +194,7 @@ describe('privacy -- fifth row shown only when the server reports origins (FR-02
   });
 
   it('keeps the fixed row order with origins last', async () => {
-    useAuth.mockReturnValue({
-      user: userWith({ ...FOUR_CLOSE_FAMILY, origins: 'OnlyMe' }),
-      accessToken: 'test-token',
-    });
+    useAuth.mockReturnValue(authWith({ ...FOUR_CLOSE_FAMILY, origins: 'OnlyMe' }));
     getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
 
     const tree = await mount();
@@ -192,27 +207,48 @@ describe('privacy -- fifth row shown only when the server reports origins (FR-02
 });
 
 describe('"Who can open my family?" fails closed when the setting cannot be read (FR-023)', () => {
-  it('shows no choice pressed and Try again, never a guessed Close family', async () => {
-    useAuth.mockReturnValue({ user: userWith(FOUR_CLOSE_FAMILY), accessToken: 'test-token' });
+  it('shows the choices disabled with none selected, alongside Try again -- never a guessed Close family', async () => {
+    useAuth.mockReturnValue(authWith(FOUR_CLOSE_FAMILY));
     getFamilyVisibility.mockResolvedValue({ status: 'cannotRead' });
 
     const tree = await mount();
 
-    expect(saysSomething(tree, "Couldn't load this setting", true)).toBe(true);
-    expect(byTestId(tree, 'my-privacy-family-CloseFamily')).toHaveLength(0);
-    expect(byTestId(tree, 'my-privacy-family-OnlyMe')).toHaveLength(0);
+    expect(saysSomething(tree, "Couldn't load this setting — try again")).toBe(true);
+
+    // Disabled-but-visible (matching web's `ProfilePage.jsx` `PrivacyChoices`): the choices
+    // are still rendered, none selected, none pressable -- not hidden outright.
+    const close = byTestId(tree, 'my-privacy-family-CloseFamily')[0];
+    const onlyMe = byTestId(tree, 'my-privacy-family-OnlyMe')[0];
+    const all = byTestId(tree, 'my-privacy-family-AllConfirmedFamily')[0];
+    for (const chip of [close, onlyMe, all]) {
+      expect(chip.props.accessibilityState.selected).toBe(false);
+      expect(chip.props.accessibilityState.disabled).toBe(true);
+      expect(chip.props.disabled).toBe(true);
+    }
 
     getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'OnlyMe' });
     const retry = byTestId(tree, 'my-privacy-family-retry')[0];
     await act(async () => retry.props.onPress());
 
     expect(getFamilyVisibility).toHaveBeenCalledTimes(2);
+    const onlyMeAfter = byTestId(tree, 'my-privacy-family-OnlyMe')[0];
+    expect(onlyMeAfter.props.accessibilityState.selected).toBe(true);
+    expect(onlyMeAfter.props.disabled).toBe(false);
+  });
+
+  it('a disabled family choice does not save when pressed', async () => {
+    useAuth.mockReturnValue(authWith(FOUR_CLOSE_FAMILY));
+    getFamilyVisibility.mockResolvedValue({ status: 'cannotRead' });
+
+    const tree = await mount();
     const onlyMe = byTestId(tree, 'my-privacy-family-OnlyMe')[0];
-    expect(onlyMe.props.accessibilityState.selected).toBe(true);
+    await act(async () => onlyMe.props.onPress());
+
+    expect(setFamilyVisibility).not.toHaveBeenCalled();
   });
 
   it('the profile-visibility rows are unaffected by a family-visibility read failure', async () => {
-    useAuth.mockReturnValue({ user: userWith(FOUR_CLOSE_FAMILY), accessToken: 'test-token' });
+    useAuth.mockReturnValue(authWith(FOUR_CLOSE_FAMILY));
     getFamilyVisibility.mockResolvedValue({ status: 'cannotRead' });
 
     const tree = await mount();
@@ -222,5 +258,186 @@ describe('"Who can open my family?" fails closed when the setting cannot be read
     }
     const closeChip = byTestId(tree, 'my-privacy-livesIn-CloseFamily')[0];
     expect(closeChip.props.accessibilityState.selected).toBe(true);
+    expect(closeChip.props.disabled).toBe(false);
+  });
+});
+
+describe('picking "Who can open my family?" saves at once (FR-023, US3-2)', () => {
+  beforeEach(() => {
+    useAuth.mockReturnValue(authWith(FOUR_CLOSE_FAMILY));
+    getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
+  });
+
+  it('saves the picked value with the token, and shows what the server stored', async () => {
+    setFamilyVisibility.mockResolvedValue({ status: 'saved', value: 'OnlyMe' });
+
+    const tree = await mount();
+    const onlyMe = byTestId(tree, 'my-privacy-family-OnlyMe')[0];
+    await act(async () => onlyMe.props.onPress());
+
+    expect(setFamilyVisibility).toHaveBeenCalledWith('test-token', 'OnlyMe');
+    const onlyMeAfter = byTestId(tree, 'my-privacy-family-OnlyMe')[0];
+    const closeAfter = byTestId(tree, 'my-privacy-family-CloseFamily')[0];
+    expect(onlyMeAfter.props.accessibilityState.selected).toBe(true);
+    expect(closeAfter.props.accessibilityState.selected).toBe(false);
+  });
+
+  it('does not refresh the own profile in AuthContext after a family-visibility save', async () => {
+    // Family visibility is not part of the `user` object AuthContext holds -- it lives under
+    // `settings/family`, not `users/me` -- so there is nothing there for `fetchProfile` to
+    // refresh (the same split the web page makes: `onSaved` is wired to its section save only).
+    setFamilyVisibility.mockResolvedValue({ status: 'saved', value: 'OnlyMe' });
+
+    const tree = await mount();
+    const onlyMe = byTestId(tree, 'my-privacy-family-OnlyMe')[0];
+    await act(async () => onlyMe.props.onPress());
+
+    expect(mockFetchProfile).not.toHaveBeenCalled();
+  });
+
+  it('on failure, says "Couldn\'t save" and re-reads so the screen shows what is actually stored', async () => {
+    setFamilyVisibility.mockResolvedValue({ status: 'failed' });
+
+    const tree = await mount();
+    getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
+
+    const onlyMe = byTestId(tree, 'my-privacy-family-OnlyMe')[0];
+    await act(async () => onlyMe.props.onPress());
+
+    expect(saysSomething(tree, "Couldn't save")).toBe(true);
+    // Re-read: a second call after the one on mount.
+    expect(getFamilyVisibility).toHaveBeenCalledTimes(2);
+    // What is ACTUALLY stored (Close family, from the re-read), not the optimistic pick.
+    const closeAfter = byTestId(tree, 'my-privacy-family-CloseFamily')[0];
+    const onlyMeAfter = byTestId(tree, 'my-privacy-family-OnlyMe')[0];
+    expect(closeAfter.props.accessibilityState.selected).toBe(true);
+    expect(onlyMeAfter.props.accessibilityState.selected).toBe(false);
+  });
+});
+
+describe('picking a profile section saves every key held, not just the one changed (FR-023, US3-2)', () => {
+  beforeEach(() => {
+    useAuth.mockReturnValue(authWith(FOUR_CLOSE_FAMILY));
+    getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
+  });
+
+  it('calls setProfileVisibility with every key the screen currently holds', async () => {
+    setProfileVisibility.mockResolvedValue({
+      status: 'saved',
+      values: { ...FOUR_CLOSE_FAMILY, livesIn: 'OnlyMe' },
+    });
+
+    const tree = await mount();
+    const livesInOnlyMe = byTestId(tree, 'my-privacy-livesIn-OnlyMe')[0];
+    await act(async () => livesInOnlyMe.props.onPress());
+
+    expect(setProfileVisibility).toHaveBeenCalledWith('test-token', {
+      livesIn: 'OnlyMe',
+      birthday: 'CloseFamily',
+      education: 'CloseFamily',
+      work: 'CloseFamily',
+    });
+  });
+
+  it('includes origins in the full set once the server reports it', async () => {
+    useAuth.mockReturnValue(authWith({ ...FOUR_CLOSE_FAMILY, origins: 'CloseFamily' }));
+    setProfileVisibility.mockResolvedValue({
+      status: 'saved',
+      values: { ...FOUR_CLOSE_FAMILY, origins: 'FamilyAndFriends' },
+    });
+
+    const tree = await mount();
+    const originsPick = byTestId(tree, 'my-privacy-origins-FamilyAndFriends')[0];
+    await act(async () => originsPick.props.onPress());
+
+    expect(setProfileVisibility).toHaveBeenCalledWith('test-token', {
+      livesIn: 'CloseFamily',
+      birthday: 'CloseFamily',
+      education: 'CloseFamily',
+      work: 'CloseFamily',
+      origins: 'FamilyAndFriends',
+    });
+  });
+
+  it('shows what the server stored, and refreshes the own profile in AuthContext', async () => {
+    setProfileVisibility.mockResolvedValue({
+      status: 'saved',
+      values: { ...FOUR_CLOSE_FAMILY, work: 'OnlyMe' },
+    });
+
+    const tree = await mount();
+    const workOnlyMe = byTestId(tree, 'my-privacy-work-OnlyMe')[0];
+    await act(async () => workOnlyMe.props.onPress());
+
+    const workOnlyMeAfter = byTestId(tree, 'my-privacy-work-OnlyMe')[0];
+    const workCloseAfter = byTestId(tree, 'my-privacy-work-CloseFamily')[0];
+    expect(workOnlyMeAfter.props.accessibilityState.selected).toBe(true);
+    expect(workCloseAfter.props.accessibilityState.selected).toBe(false);
+    expect(mockFetchProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('on failure, says "Couldn\'t save" and re-reads via AuthContext so the screen shows what is actually stored', async () => {
+    setProfileVisibility.mockResolvedValue({ status: 'failed' });
+    mockFetchProfile.mockResolvedValue({
+      profileVisibility: { ...FOUR_CLOSE_FAMILY, education: 'FamilyAndFriends' },
+    });
+
+    const tree = await mount();
+    const educationOnlyMe = byTestId(tree, 'my-privacy-education-OnlyMe')[0];
+    await act(async () => educationOnlyMe.props.onPress());
+
+    expect(saysSomething(tree, "Couldn't save")).toBe(true);
+    expect(mockFetchProfile).toHaveBeenCalledTimes(1);
+    // What is ACTUALLY stored (the re-read's FamilyAndFriends), not the optimistic OnlyMe pick.
+    const educationFamilyAndFriends = byTestId(tree, 'my-privacy-education-FamilyAndFriends')[0];
+    const educationOnlyMeAfter = byTestId(tree, 'my-privacy-education-OnlyMe')[0];
+    expect(educationFamilyAndFriends.props.accessibilityState.selected).toBe(true);
+    expect(educationOnlyMeAfter.props.accessibilityState.selected).toBe(false);
+  });
+
+  it(
+    'when the re-read after a failed save also fails, the group shows disabled with none '
+      + 'selected and "Couldn\'t load this setting"',
+    async () => {
+      setProfileVisibility.mockResolvedValue({ status: 'failed' });
+      mockFetchProfile.mockRejectedValue(new Error('offline'));
+
+      const tree = await mount();
+      const livesInOnlyMe = byTestId(tree, 'my-privacy-livesIn-OnlyMe')[0];
+      await act(async () => livesInOnlyMe.props.onPress());
+
+      expect(saysSomething(tree, "Couldn't load this setting — try again")).toBe(true);
+      for (const key of ['livesIn', 'birthday', 'education', 'work']) {
+        const closeChip = byTestId(tree, `my-privacy-${key}-CloseFamily`)[0];
+        const onlyMeChip = byTestId(tree, `my-privacy-${key}-OnlyMe`)[0];
+        expect(closeChip.props.accessibilityState.selected).toBe(false);
+        expect(closeChip.props.disabled).toBe(true);
+        expect(onlyMeChip.props.disabled).toBe(true);
+      }
+
+      // Retry re-reads and, on success, clears the cannot-read state.
+      mockFetchProfile.mockResolvedValue({ profileVisibility: FOUR_CLOSE_FAMILY });
+      const retry = byTestId(tree, 'my-privacy-sections-retry')[0];
+      await act(async () => retry.props.onPress());
+
+      const closeAfterRetry = byTestId(tree, 'my-privacy-livesIn-CloseFamily')[0];
+      expect(closeAfterRetry.props.accessibilityState.selected).toBe(true);
+      expect(closeAfterRetry.props.disabled).toBe(false);
+    },
+  );
+
+  it('a disabled profile-section choice does not save when pressed', async () => {
+    setProfileVisibility.mockResolvedValue({ status: 'failed' });
+    mockFetchProfile.mockRejectedValue(new Error('offline'));
+
+    const tree = await mount();
+    const livesInOnlyMe = byTestId(tree, 'my-privacy-livesIn-OnlyMe')[0];
+    await act(async () => livesInOnlyMe.props.onPress());
+    setProfileVisibility.mockClear();
+
+    const birthdayOnlyMe = byTestId(tree, 'my-privacy-birthday-OnlyMe')[0];
+    await act(async () => birthdayOnlyMe.props.onPress());
+
+    expect(setProfileVisibility).not.toHaveBeenCalled();
   });
 });
