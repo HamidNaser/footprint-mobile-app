@@ -84,6 +84,10 @@ import {
 } from '../../api/LifelineApi';
 import { JournalApi } from '../../api/JournalApi';
 import TimelineScreen from '../TimelineScreen';
+// 041 T015 fix round 1: `ReaderNotice`'s own FAILED wording, confirmed directly (see that
+// describe block's own header for why).
+import { ReaderNotice } from '../../components/timeline/sameAge/SameAgeNotices';
+import { SameAgeReaderState } from '../../components/timeline/sameAge/sameAgeModel';
 import { monthKey } from '../../utils/calendarModel';
 import {
   TIMELINE_SAME_AGE_TAB_TEXT,
@@ -2182,10 +2186,25 @@ describe('041 T014 (FR-013): the dropped person -- the notice, the faded/unchoos
 // Yusuf are untouched, so age 30 (and their own exclusive ages) are still offered, with Nadia
 // simply missing from every card and count -- `sameAgeModel.agePeople`'s own floor, never
 // `isDropped` (which excludes the reader by construction, FR-013's own notice is not hers).
+//
+// Fix round 1 (review, Important): a mocked `user` object with no `_etag` is the sparse login
+// user, never a real profile read (`AuthContext.js`'s own `fetchProfile` is the only thing that
+// ever sets `_etag`) -- so every test below that wants `readerState` to answer
+// `NEEDS_BIRTH_YEAR` now carries one, the same way a reader who actually opened Profile once
+// would. The one test that used to simulate "the profile cannot be read" by handing back no
+// `user` at all is replaced: `TimelineScreen.js`'s own fix round 1 reads that same shape (no
+// `_etag`) as `LOADING`, not `FAILED` (see that file's own comment for why a `FAILED` branch
+// there was already dead code, and why `LOADING` is the honest, fail-safe answer instead) -- so
+// the real-session case this suite can exercise is "never wrongly asks while uncertain", and
+// `ReaderNotice`'s own `FAILED` wording is instead confirmed directly, below, independent of
+// whether anything in this app can produce that status today.
 // ---------------------------------------------------------------------------------------------
 
 describe('041 T015 (FR-014): the reader with no birth year', () => {
   const NADIA_NO_BIRTH_YEAR = { ...NADIA, birthYear: 0 };
+  // A real profile read: present, but with no birth date of its own -- the shape that must
+  // produce `NEEDS_BIRTH_YEAR`, never a sparse login user mistaken for one.
+  const NADIA_PROFILE_NO_BIRTH_DATE = { id: 'viewer-1', name: 'Nadia', _etag: '"1"' };
 
   function overviewWithNadiaNoBirthYear(personId) {
     const key = personId ?? 'p1';
@@ -2201,7 +2220,7 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
   });
 
   it('says it needs the birth year, and offers "Add your birth year", on the list of ages', async () => {
-    useAuth.mockReturnValue({ user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true, isLoading: false });
+    useAuth.mockReturnValue({ user: NADIA_PROFILE_NO_BIRTH_DATE, isAuthenticated: true, isLoading: false });
     const tree = await mount();
     await goToSameAge(tree);
     await flush();
@@ -2221,7 +2240,7 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
   });
 
   it('tapping "Add your birth year" opens Profile\'s edit form at the birth date', async () => {
-    useAuth.mockReturnValue({ user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true, isLoading: false });
+    useAuth.mockReturnValue({ user: NADIA_PROFILE_NO_BIRTH_DATE, isAuthenticated: true, isLoading: false });
     const navigation = fakeNavigation();
     const tree = await mount(navigation);
     await goToSameAge(tree);
@@ -2234,7 +2253,7 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
   });
 
   it('says the same thing on the age page, without redrawing anybody else\'s dropped notice twice', async () => {
-    useAuth.mockReturnValue({ user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true, isLoading: false });
+    useAuth.mockReturnValue({ user: NADIA_PROFILE_NO_BIRTH_DATE, isAuthenticated: true, isLoading: false });
     const tree = await mount();
     await goToSameAge(tree);
     await flush();
@@ -2252,16 +2271,22 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
     expect(pane.findAll((n) => n.props?.testID?.startsWith?.('same-age-notice-'))).toHaveLength(0);
   });
 
-  it('says "Couldn\'t load · Try again" instead, never the ask, when the profile cannot be read either', async () => {
-    useAuth.mockReturnValue({ user: null, isAuthenticated: true, isLoading: false });
+  // Fix round 1 (review, Important, required test (a)): `authUser` present but `_etag` absent --
+  // the sparse login user, never actually read via `fetchProfile` -- must never be mistaken for a
+  // real "no birth date" answer. Before the fix this mocked shape (no `_etag`) read straight as
+  // `READY`, so `readerState` wrongly said `NEEDS_BIRTH_YEAR` and offered to add a birth year the
+  // reader's real, unread profile might already carry.
+  it('never wrongly offers the ask from the sparse login user alone -- it is not a real profile read', async () => {
+    useAuth.mockReturnValue({ user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true, isLoading: false });
     const tree = await mount();
     await goToSameAge(tree);
     await flush();
     const pane = sameAge(tree);
 
-    expect(textsIn(pane.findByProps({ testID: 'same-age-reader-notice-text' })))
-      .toEqual([TIMELINE_SAME_AGE_LOAD_ERROR_TEXT]);
-    expect(has(pane, 'same-age-add-birth-year')).toBe(false);
+    // `readerState` reads this as `LOADING` (not sure yet), the fail-safe default -- never the
+    // ask, and never "Couldn't load" either, both of which would be guesses from a user object
+    // that never actually answered whether this reader has a birth date.
+    expect(has(pane, 'same-age-reader-notice')).toBe(false);
   });
 
   it('says nothing at all once the reader\'s own birth year resolves from the profile, as always (FR-008 for this task)', async () => {
@@ -2276,6 +2301,35 @@ describe('041 T015 (FR-014): the reader with no birth year', () => {
     const pane = sameAge(tree);
 
     expect(has(pane, 'same-age-reader-notice')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 041 T015 fix round 1 (review, Important): `ReaderNotice`'s own `FAILED` wording ("Couldn't load
+// · Try again", with no "Add your birth year" offer at all), confirmed directly against the
+// component rather than through `TimelineScreen.js` -- which, after this same fix round, has no
+// way left to *produce* `FAILED` from `useAuth()` (see `TimelineScreen.js`'s own comment: a
+// `FAILED` fallback there was already dead code, now removed in favour of the honest `LOADING`
+// default). `sameAgeModel.readerState` itself already proves `FAILED` is the right answer for
+// `{profileStatus: 'failed', nodeBirthYear: unknown}` (Task 5's own `sameAgeModel.test.js`); this
+// confirms the one piece that is this task's own: that `ReaderNotice` draws the right words, and
+// no button, for that state.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T015 fix round 1: ReaderNotice\'s own FAILED wording', () => {
+  it('says "Couldn\'t load · Try again", with no "Add your birth year" offer', async () => {
+    let tree;
+    await act(async () => {
+      tree = create(
+        <ReaderNotice state={SameAgeReaderState.FAILED} onAddBirthYear={jest.fn()} />,
+      );
+    });
+
+    expect(textsIn(tree.root.findByProps({ testID: 'same-age-reader-notice-text' })))
+      .toEqual([TIMELINE_SAME_AGE_LOAD_ERROR_TEXT]);
+    expect(tree.root.findAllByProps({ testID: 'same-age-add-birth-year' })).toHaveLength(0);
+
+    await act(async () => { tree.unmount(); });
   });
 });
 

@@ -728,20 +728,43 @@ export default function ProfileScreen({ navigation, route }) {
 
 // ==================== EDIT MODAL COMPONENT ====================
 
+// 041 T015 fix round 1 (review, Important): the exact shape `sameAgeModel.civilYearOf` already
+// reads by regex -- a plain four-digit year, a dash, two digits, a dash, two digits. Checked
+// locally so a malformed date (a bare year, "14/05/1990", anything else) is caught with a clear
+// message before it ever reaches the server, rather than round-tripping to a 400 whose message
+// ("Failed to update profile (400)", `AuthContext.js`'s own generic error text) says nothing about
+// which field or what shape was wrong.
+const BIRTH_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const BIRTH_DATE_FORMAT_ERROR = 'Use the format YYYY-MM-DD, for example 1990-05-14.';
+
 const EditModal = ({
   visible, type, data, onClose, onSave, isSaving, accessToken, focusField = null,
 }) => {
   const [formData, setFormData] = useState({});
+  // 041 T015 fix round 1: the Birth Date field's own inline validation message -- `''` when there
+  // is nothing wrong (the common case, and every other field's own state).
+  const [birthDateError, setBirthDateError] = useState('');
 
   useEffect(() => {
     setFormData(data || {});
+    setBirthDateError('');
   }, [data, type]);
 
   const updateField = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    // A field the reader is actively correcting should not keep showing a stale complaint about
+    // whatever they typed before.
+    if (field === 'birthDate' && birthDateError) setBirthDateError('');
   };
 
   const handleSave = () => {
+    // Blank is allowed (the field is optional); only a *non-empty* value that does not match the
+    // one shape this app ever reads a birth date in is refused -- a malformed save is caught here,
+    // never sent, rather than coming back as an opaque server error on this one field.
+    if (type === 'general' && formData.birthDate && !BIRTH_DATE_PATTERN.test(formData.birthDate)) {
+      setBirthDateError(BIRTH_DATE_FORMAT_ERROR);
+      return;
+    }
     onSave(formData);
   };
 
@@ -786,6 +809,13 @@ const EditModal = ({
               testID="profile-birth-date"
               autoFocus={focusField === 'birthDate'}
             />
+            {/* 041 T015 fix round 1 (review, Important): shown only once Save was pressed with a
+                malformed value -- never while the field is merely empty or still being typed. */}
+            {!!birthDateError && (
+              <Text style={styles.fieldErrorText} testID="profile-birth-date-error">
+                {birthDateError}
+              </Text>
+            )}
             <PlaceSearchField
               label="Where were you born"
               placeholder="Optional"
@@ -1299,6 +1329,13 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   modalInputContainer: {
+    marginBottom: 16,
+  },
+  // 041 T015 fix round 1 (review, Important): the Birth Date field's own inline format message.
+  fieldErrorText: {
+    color: '#FF3B30',
+    fontSize: 13,
+    marginTop: -12,
     marginBottom: 16,
   },
   modalInputLabel: {

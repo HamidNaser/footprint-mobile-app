@@ -213,4 +213,72 @@ describe('ProfileScreen: route.params.edit === "birthDate" (041 T015, FR-014)', 
     const tree = await mount();
     expect(tree.root.findAllByProps({ testID: 'profile-edit-save' })).toHaveLength(0);
   });
+
+  // 041 T015 fix round 1 (review, Important): a malformed birth date must be caught locally,
+  // with a clear message, rather than round-tripping to the server's own opaque 400 -- the one
+  // field this task exists to make editable.
+  it('refuses a bare year with a clear message, and never calls updateProfile', async () => {
+    const { tree } = await mountWithEditParam();
+
+    await act(async () => {
+      textInputFor(tree, 'profile-birth-date').props.onChangeText('1990');
+    });
+    await act(async () => {
+      tree.root.findByProps({ testID: 'profile-edit-save' }).props.onPress();
+    });
+
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+    expect(tree.root.findAllByProps({ testID: 'profile-birth-date-error' }).length).toBeGreaterThan(0);
+  });
+
+  it('refuses a day/month-first date the same way', async () => {
+    const { tree } = await mountWithEditParam();
+
+    await act(async () => {
+      textInputFor(tree, 'profile-birth-date').props.onChangeText('14/05/1990');
+    });
+    await act(async () => {
+      tree.root.findByProps({ testID: 'profile-edit-save' }).props.onPress();
+    });
+
+    expect(mockUpdateProfile).not.toHaveBeenCalled();
+    expect(tree.root.findAllByProps({ testID: 'profile-birth-date-error' }).length).toBeGreaterThan(0);
+  });
+
+  it('clears the message once the field is corrected, and then saves', async () => {
+    const { tree } = await mountWithEditParam();
+
+    await act(async () => {
+      textInputFor(tree, 'profile-birth-date').props.onChangeText('1990');
+    });
+    await act(async () => {
+      tree.root.findByProps({ testID: 'profile-edit-save' }).props.onPress();
+    });
+    expect(tree.root.findAllByProps({ testID: 'profile-birth-date-error' }).length).toBeGreaterThan(0);
+
+    await act(async () => {
+      textInputFor(tree, 'profile-birth-date').props.onChangeText('1990-05-14');
+    });
+    expect(tree.root.findAllByProps({ testID: 'profile-birth-date-error' })).toHaveLength(0);
+
+    await act(async () => {
+      tree.root.findByProps({ testID: 'profile-edit-save' }).props.onPress();
+    });
+    expect(mockUpdateProfile).toHaveBeenCalledTimes(1);
+    expect(mockUpdateProfile.mock.calls[0][0]).toHaveProperty('birthDate', '1990-05-14');
+  });
+
+  it('allows leaving the field blank -- it is optional, not a format to satisfy', async () => {
+    const { tree } = await mountWithEditParam();
+
+    await act(async () => {
+      textInputFor(tree, 'profile-birth-date').props.onChangeText('');
+    });
+    await act(async () => {
+      tree.root.findByProps({ testID: 'profile-edit-save' }).props.onPress();
+    });
+
+    expect(tree.root.findAllByProps({ testID: 'profile-birth-date-error' })).toHaveLength(0);
+    expect(mockUpdateProfile).toHaveBeenCalledTimes(1);
+  });
 });

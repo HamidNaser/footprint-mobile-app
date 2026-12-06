@@ -783,15 +783,29 @@ export default function TimelineScreen({ navigation } = {}) {
   // 041 T015 (FR-014): Same age's own `sameAgeModel.readerState` needs to tell a profile read that
   // failed apart from one still in flight -- `SameAge.js` has no network status of its own for the
   // *profile* (as distinct from the family-tree overview it already reads), so this is read here,
-  // from the one context that has it. `authUserLoading` is `AuthContext`'s whole bootstrap flag
-  // (token-from-storage, then the profile fetch it kicks off) rather than a profile-only one, which
-  // is the nearest answer available without widening that context's own contract for this feature
-  // alone; by the time this screen is mounted at all the reader is already signed in, so in
-  // practice this reads `READY` the moment `authUser` is populated and `FAILED` only if it never
-  // is. See `SameAge.js`'s own header, "T015", for how it is used.
+  // from the one context that has it.
+  //
+  // Fix round 1 (review, Important): `authUser` alone is not "the profile was read". Login stores
+  // only the auth service's own sparse user (`AuthContext.js`'s own comment: "Login only returns a
+  // sparse user (id/email)"), and the *real* profile read (`fetchProfile`, the one that can
+  // actually answer "does this person have a birth date") only ever runs from `ProfileScreen.js`'s
+  // own mount effect. Reading `authUser` truthy as `READY` (the original version of this line)
+  // meant a reader who signed in and went straight to Timeline -- never opening Profile -- read as
+  // `READY` off the sparse user alone, so `readerState` said `NEEDS_BIRTH_YEAR` and offered to add
+  // a birth year that may already be sitting on their real, unread profile.
+  //
+  // `_etag` is the fix: `fetchProfile`/`updateProfile` are the only two places that ever set it
+  // (`AuthContext.js`'s own `fetchProfile`: "Capture the ETag for optimistic concurrency"), so its
+  // presence is an honest "this object came from a real profile read", never the sparse login one.
+  // Its absence reads as `LOADING` (not yet known) rather than guessing `READY`, the same fail-safe
+  // direction `combineStatus` already takes everywhere else in this feature. There is deliberately
+  // no `FAILED` branch here any more: `authUser` cannot be `null` while this screen is mounted at
+  // all (the tabs mount only once signed in, and logout nulls it and navigates away before this
+  // could be read again), so a `: FAILED` fallback was already dead code, never reachable in a real
+  // session -- `LOADING` is the honest default for "not known to have failed", not a regression.
   const readerProfileStatus = authUserLoading
     ? SameAgeStatus.LOADING
-    : (authUser ? SameAgeStatus.READY : SameAgeStatus.FAILED);
+    : (authUser?._etag ? SameAgeStatus.READY : SameAgeStatus.LOADING);
 
   // 041 T015 (FR-014): "Add your birth year" -- Same age's own offer to a reader with no birth
   // year saved, opening this screen's own general edit form at the birth date
