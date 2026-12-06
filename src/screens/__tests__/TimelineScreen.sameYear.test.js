@@ -102,6 +102,7 @@ import {
   TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
   TIMELINE_GENERATIONS_TAB_TEXT,
   TIMELINE_OPEN_IN_JOURNAL_TEXT,
+  TIMELINE_SAME_AGE_TAB_TEXT,
   TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT,
   TIMELINE_SAME_YEAR_TAB_TEXT,
   timelineShowAllChosenText,
@@ -436,8 +437,11 @@ afterEach(() => {
 // FR-001: the switch, and what the tab opens on.
 // ---------------------------------------------------------------------------------------------
 
-describe('036 T012 (FR-001): the Generations · Same year switch', () => {
-  it('offers exactly Generations and Same year -- never Same age', async () => {
+describe('036 T012 / 041 T006 (FR-001): the Generations · Same year · Same age switch', () => {
+  // 041 T006: FR-001 now reads "Generations, Same year and Same age" -- Same age is added here,
+  // offered third/last, on purpose. This replaces the 036-era test that asserted the opposite
+  // ("Same age MUST NOT be offered"), which was correct for 036 and is wrong now.
+  it('offers Generations, Same year and Same age, in that order, Same age selectable and last', async () => {
     const tree = await mount();
 
     const theSwitch = nodeFor(tree.root, 'timeline-mode-switch');
@@ -445,8 +449,16 @@ describe('036 T012 (FR-001): the Generations · Same year switch', () => {
     expect(textsIn(theSwitch)).toEqual([
       TIMELINE_GENERATIONS_TAB_TEXT,
       TIMELINE_SAME_YEAR_TAB_TEXT,
+      TIMELINE_SAME_AGE_TAB_TEXT,
     ]);
-    expect(shows(tree.root, /Same age/i)).toBe(false);
+
+    // Selectable: tapping it marks it, and only it, selected -- Generations and Same year's own
+    // options are untouched by this (FR-008).
+    expect(has(tree.root, 'timeline-mode-same-age')).toBe(true);
+    await press(tree.root, 'timeline-mode-same-age');
+    expect(nodeFor(tree.root, 'timeline-mode-same-age').props.accessibilityState).toEqual({ selected: true });
+    expect(nodeFor(tree.root, 'timeline-mode-generations').props.accessibilityState).toEqual({ selected: false });
+    expect(nodeFor(tree.root, 'timeline-mode-same-year').props.accessibilityState).toEqual({ selected: false });
   });
 
   it('opens on Generations, with the reader\'s own years (033 FR-001)', async () => {

@@ -500,6 +500,22 @@
  *   nothing regresses.</li>
  * </ul>
  *
+ * <h3>041 T006 (FR-001): Same age added as the switch's third member</h3>
+ * <p>
+ * FR-001 now reads "The Timeline tab's switch MUST offer Generations, Same year and Same age" --
+ * the 036 T012 section above quotes FR-001 as it stood before this task, including "Same age MUST
+ * NOT be offered", kept for the history rather than rewritten, since that was a deliberate decision
+ * at the time, not a mistake. `TIMELINE_MODES.SAME_AGE` and `MODE_OPTIONS`' third entry are this
+ * task's only change: Same age is offered last, exactly as `MODE_OPTIONS`' own order already means
+ * "the order they are offered in" for the first two. Selecting it only ever sets `tabMode` --
+ * `showingSameYear` (and everything built from it: which pane is hidden, `refreshOnFocus`'s own
+ * branch) still only ever distinguishes Same year from "not Same year", so choosing Same age today
+ * leaves whichever pane Generations already had on screen visible and does not crash. Drawing Same
+ * age's own pane -- the list of ages, mounted once and then only hidden the way `SameYear` is -- is
+ * deliberately not built here; that is Tasks 7-9 (`TimelineScreen.sameAge.test.js`), which is also
+ * where `showingSameYear`'s two-way split needs to grow a third branch.
+ * </p>
+ *
  * <h3>033 T026: `Gateway` (FR-017, FR-022) -- completes User Story 5</h3>
  * <p>
  * `Gateway` is rendered below `HighlightList`, inside the same highlights `ScrollView`, handed
@@ -553,6 +569,7 @@ import {
   TIMELINE_REFRESHING_TEXT,
   TIMELINE_GENERATIONS_TAB_TEXT,
   TIMELINE_SAME_YEAR_TAB_TEXT,
+  TIMELINE_SAME_AGE_TAB_TEXT,
   timelineAllOfYearText,
 } from '../components/timeline/timelineWording';
 
@@ -586,16 +603,23 @@ function depthOnLine(steps, wanted) {
 }
 
 /**
- * 036 T012: `data-model.md`'s `mode` row -- the two sides of the Timeline tab. FR-001 names
- * exactly these two and says "Same age MUST NOT be offered", so there is deliberately no third
- * member here for one to be added to by accident.
+ * 036 T012: `data-model.md`'s `mode` row -- the sides of the Timeline tab. Started as exactly two,
+ * with FR-001 saying "Same age MUST NOT be offered" and this comment saying so was deliberate; 041
+ * T006 is FR-001 naming a third ("Generations, Same year and Same age") and adding it here (see
+ * this file's own header, "041 T006").
  */
-export const TIMELINE_MODES = Object.freeze({ GENERATIONS: 'generations', SAME_YEAR: 'sameYear' });
+export const TIMELINE_MODES = Object.freeze({
+  GENERATIONS: 'generations',
+  SAME_YEAR: 'sameYear',
+  SAME_AGE: 'sameAge',
+});
 
-/** The order they are offered in, which is the order FR-001 names them: "Generations · Same year". */
+/** The order they are offered in, which is the order FR-001 names them: "Generations, Same year
+ * and Same age" -- Same age last (041 T006). */
 const MODE_OPTIONS = Object.freeze([
   { mode: TIMELINE_MODES.GENERATIONS, text: TIMELINE_GENERATIONS_TAB_TEXT, testID: 'timeline-mode-generations' },
   { mode: TIMELINE_MODES.SAME_YEAR, text: TIMELINE_SAME_YEAR_TAB_TEXT, testID: 'timeline-mode-same-year' },
+  { mode: TIMELINE_MODES.SAME_AGE, text: TIMELINE_SAME_AGE_TAB_TEXT, testID: 'timeline-mode-same-age' },
 ]);
 
 /**
