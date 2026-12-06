@@ -558,6 +558,38 @@ describe('ageCalendarCounts', () => {
     const { years } = ageCalendarCounts({ shown: [shown[0]], overviewByColumn, birthYearFor });
     expect(years.get('30')).toBeUndefined();
   });
+
+  // Fix (code review, round 1): a not-ready shown person used to be silently dropped from the
+  // sum rather than withholding it -- Sami's own momentCount of 2 would have come back as the
+  // whole age's total while Yusuf was still loading, a too-low number reported with no sign it
+  // was partial. data-model.md: "known only when every chosen person shown has a ready
+  // overview" -- a global gate, matching ageCalendarPeriodOpen's own first clause.
+  it('withholds the whole age -- never a partial sum -- while any shown person is still loading', () => {
+    const overviewByColumn = {
+      0: readyRead([{ year: 1993, momentCount: 2, monthCounts: new Array(12).fill(0) }]),
+      1: { status: SameAgeStatus.LOADING },
+    };
+    const { years, months } = ageCalendarCounts({ shown, overviewByColumn, birthYearFor });
+    expect(years.get('30')).toBeUndefined();
+    expect(months.size).toBe(0);
+  });
+
+  it('withholds the whole age -- never a partial sum -- while any shown person has failed', () => {
+    const overviewByColumn = {
+      0: readyRead([{ year: 1993, momentCount: 2, monthCounts: new Array(12).fill(0) }]),
+      1: { status: SameAgeStatus.FAILED },
+    };
+    const { years, months } = ageCalendarCounts({ shown, overviewByColumn, birthYearFor });
+    expect(years.get('30')).toBeUndefined();
+    expect(months.size).toBe(0);
+  });
+
+  it('gives no counts at all with nobody shown', () => {
+    const { years, months, days } = ageCalendarCounts({ shown: [], overviewByColumn: {}, birthYearFor });
+    expect(years.size).toBe(0);
+    expect(months.size).toBe(0);
+    expect(days.size).toBe(0);
+  });
 });
 
 describe('ageCalendarPeriodOpen', () => {

@@ -656,21 +656,38 @@ function ageMonthKey(age, month) {
  * that sheet rather than growing a second one.
  *
  * <p>
- * Over the ready people only, which is a partial sum while somebody is loading -- safe because
- * {@link ageCalendarPeriodOpen} fades nothing while that is true. An age's months are counted
- * only when every ready shown person's row for that age's year is legible ({@link
- * countedMonths}); otherwise no month total is given for that age at all, rather than a total
- * that silently omits one person's `monthCounts`.
+ * <b>Known only when every shown person is ready</b> -- a global gate, not a per-age one.
+ * `data-model.md` says so in so many words ("known only when every chosen person shown has a
+ * ready overview"), and the reason is that every shown person contributes to every age's sum
+ * (their own year for it, possibly with nothing in it), so one person whose overview has not
+ * landed makes every age's total unknown, not just theirs. Fix (code review, round 1): this used
+ * to pre-filter to the ready subset and sum that, which silently produced a too-low, confident
+ * number -- `years.get('30')` reading `2` instead of withheld, with a second person still
+ * loading -- the exact "partial audience" shape the root `CLAUDE.md` forbids for sharing,
+ * applied here to a count. {@link ageCalendarPeriodOpen}'s own first clause already refuses on
+ * the same condition before reading anything; this now refuses the same way, before summing
+ * anything, rather than relying on a caller to also check `isOpen` before trusting a number.
+ * </p>
+ *
+ * <p>
+ * Once every shown person is ready, an age's months are counted only when every one of their
+ * rows for that age's year is legible ({@link countedMonths}); otherwise no month total is given
+ * for that age at all, rather than a total that silently omits one person's `monthCounts`.
  * </p>
  *
  * @param {object} [input] {@link agePeople}'s own input
  * @returns {{days: Map, months: Map, years: Map}} `years` is keyed by age (as a string); `days`
- *   is always empty, matching Same year's own calendar (no Date view).
+ *   is always empty, matching Same year's own calendar (no Date view). Both maps are empty --
+ *   not partially filled -- when anybody shown is not yet ready, or nobody is shown at all.
  */
 export function ageCalendarCounts(input) {
-  const people = agePeople(input).filter((person) => person.ready);
+  const people = agePeople(input);
   const years = new Map();
   const months = new Map();
+
+  if (people.length === 0 || people.some((person) => !person.ready)) {
+    return { days: new Map(), months, years };
+  }
 
   const everyAge = new Set();
   for (const person of people) {
