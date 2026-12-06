@@ -938,7 +938,10 @@ export default function SameYearPhotos({
           {/* FR-005, FR-026, docsync 036-Q1.5: "Died in {year}" goes *beside* what a person has,
               never instead of it -- including beside a row that has memories but no photos, whose
               words are the no-photos note and would otherwise swallow it. Right after the name,
-              as the approved `died-dated` state draws it, never after the thumbnails. */}
+              as the approved `died-dated` state draws it, never after the thumbnails -- and, for
+              the same reason, before the no-photos note too: no approved picture shows that
+              combination, but "right after the name" reads as one rule for the row, not one for
+              a row with photos and a different one without. */}
           {!!row.gap.diedNote && (
             <Text
               style={styles.rowNote}

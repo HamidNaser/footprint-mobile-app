@@ -132,6 +132,8 @@ import {
   TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
   timelineAllMemoriesHeadingText,
   timelineTripToText,
+  timelineRealName,
+  timelineShortName,
   TIMELINE_HIDDEN_TRIPS_HEADING_TEXT,
   TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT,
   TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT,
@@ -233,7 +235,7 @@ function HiddenTripRow({ trip, onAfterWrite }) {
 
 function renderRow(
   { item },
-  { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, isOwnTimeline },
+  { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, showOwner },
 ) {
   if (item.type === 'heading') {
     return (
@@ -243,16 +245,23 @@ function renderRow(
     );
   }
 
+  // 036 docsync 036-Q1.3: `timelineRealName`/`timelineShortName` -- never the raw recorded
+  // name -- the same split `SameYearList.js` keeps between an `Avatar`'s own initial and the
+  // words a reader is shown (`timelineWording.js`'s own header: a lineage source's "Generation ·
+  // Name" prefix belongs to neither).
+  const ownerName = showOwner ? timelineShortName(person) : '';
+  const placeName = showOwner ? (item.moment?.location?.name || '') : '';
+
   const row = (
     <MomentRow
       moment={item.moment}
       reason={null}
-      // 036 docsync 036-Q1.3: a relative's full list still says whose row each one is and where
-      // it was, the same `ownerName`/`placeName` `SameYearList.js` already gives `MomentRow` for
-      // its own month-grouped rows -- the reader's own full list passes neither, exactly as a
-      // person's own year page always has (`MomentRow.js`'s own header).
-      ownerName={isOwnTimeline ? '' : (person?.name || '')}
-      placeName={isOwnTimeline ? '' : (item.moment?.location?.name || '')}
+      // A relative's full list still says whose row each one is and where it was, the same
+      // `ownerName`/`placeName` `SameYearList.js` already gives `MomentRow` for its own
+      // month-grouped rows -- the reader's own full list passes neither, exactly as a person's
+      // own year page always has (`MomentRow.js`'s own header).
+      ownerName={ownerName}
+      placeName={placeName}
       expanded={!!item.moment?.entryId && expandedEntryId === item.moment.entryId}
       onToggleExpand={onToggleExpand}
       currentUserId={currentUserId}
@@ -261,11 +270,13 @@ function renderRow(
     />
   );
 
-  if (isOwnTimeline) return row;
+  if (!showOwner) return row;
 
   return (
     <View style={styles.relativeRow} testID={`show-all-owner-${item.rowKey}`}>
-      <Avatar src={person?.avatar} name={person?.name || ''} size={SHOW_ALL_FACE_SIZE} />
+      <View style={styles.relativeRowFace} accessible accessibilityLabel={ownerName}>
+        <Avatar src={person?.avatar} name={timelineRealName(person)} size={SHOW_ALL_FACE_SIZE} />
+      </View>
       <View style={styles.relativeRowBody}>{row}</View>
     </View>
   );
@@ -275,8 +286,10 @@ function renderRow(
  * Show all's read part (FR-016).
  *
  * @param {object} props
- * @param {{name: string}} [props.person] whose year this is -- only `.name` is read, the same
- *   shape `YearHeader.js`'s own `person` prop takes.
+ * @param {{name: string, avatar?: string, isSelf?: boolean}} [props.person] whose year this is --
+ *   the heading reads only `.name`, the same shape `YearHeader.js`'s own `person` prop takes;
+ *   `showOwner` below also reads `.avatar` and (through `timelineShortName`/`timelineRealName`)
+ *   `.isSelf`.
  * @param {number} props.year the open year, for "Sometime in &lt;year&gt;".
  * @param {Array<object>} [props.moments] every memory of the year the viewer may see -- the
  *   server's own `view=all` `moments` array (`contracts/server-calls.md`), each shaped the way
@@ -297,6 +310,16 @@ function renderRow(
  *   highlights" write succeeds (FR-016). See this file's own header.
  * @param {boolean} [props.isOwnTimeline] whether this is the owner's own Timeline -- gates the
  *   "Hidden trips" section (FR-016) the same way `TripRow.js`'s own Hide is gated (Task 17).
+ * @param {boolean} [props.showOwner] 036 docsync 036-Q1.3: whether each row should say whose it
+ *   is -- the owner's face, name and place, as `phone-show-more.png` draws Sami's full list.
+ *   **Deliberately a different prop from `isOwnTimeline`**, and defaulted off: `isOwnTimeline`
+ *   means "this is the viewer's own Timeline" and already has its own job (Hidden trips) on an
+ *   ordinary year page reached from Generations, where this list is still one person's and
+ *   naming them on every row would say nothing new (FR-031, SC-007) -- `TimelineScreen.js` never
+ *   sets this prop. Only `SameYearList.js` does, and only when the open list is *not* the
+ *   reader's own: Same Year is the one caller where several people's rows can appear beneath one
+ *   heading, so only there does repeating the owner on every row say something a glance at the
+ *   heading alone would not.
  * @param {Array<object>} [props.hiddenTrips] the owner's own hidden trips, `view=all`'s own
  *   array (the owner only; `029` `contracts/lifeline-trips-and-dismissal.md`), each
  *   `{ tripKey, forEveryone, event: { title, date, precision } }`. Absent is tolerated the same
@@ -325,6 +348,7 @@ export default function ShowAllList({
   onOpenInJournal,
   onAfterWrite,
   isOwnTimeline = false,
+  showOwner = false,
   hiddenTrips,
   initialGroupKey = null,
 }) {
@@ -409,7 +433,7 @@ export default function ShowAllList({
         data={rows}
         keyExtractor={(row) => row.rowKey}
         renderItem={(info) => renderRow(info, {
-          expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, isOwnTimeline,
+          expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, showOwner,
         })}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         ListFooterComponent={hiddenTripsFooter}
@@ -458,6 +482,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
+  },
+  // `SameYearList.js`'s own `owner` gutter: the face's own width plus a little, pushed down to
+  // sit beside the thumbnail rather than flush with the top of the row.
+  relativeRowFace: {
+    width: 36,
+    alignItems: 'center',
+    paddingTop: 12,
   },
   relativeRowBody: {
     flex: 1,

@@ -1273,15 +1273,18 @@ function firstOfMonth(year, month) {
  * </p>
  *
  * <p>
- * <b>Order within a group</b> is `data-model.md`'s: "Within a month, items are in date order; on
- * the same date, in column order." That holds for the highlights of different people too -- two
- * people's highlighted memories interleave by date, never grouped by person first (see the
- * "orders a month's items by date" test below). <b>036 docsync 036-Q1.3: a count line has no date
- * of its own, so it sorts by column instead</b> -- against another count line (there is at most
- * one per person, so this only ever compares different people's) and against a highlight alike,
- * which is what keeps it in the column position the approved pictures draw it in (a reader's own
+ * <b>Order within a group</b> is `data-model.md`'s: dated items (highlights) are in date order, on
+ * the same date in column order -- which holds across different people's highlights too, never
+ * grouped by person first (see the "orders a month's items by date" test below). <b>036 docsync
+ * 036-Q1.3: a count line has no date of its own</b>, so it is spliced in afterwards, at the first
+ * highlight whose column comes after its own (or last in the group when none does) -- which is
+ * what keeps it in the column position the approved pictures draw it in (a reader's own
  * highlight, then a middle column's count line, then a third column's later highlight) rather
- * than always after every highlight in the group regardless of whose column it is in.
+ * than always after every highlight in the group regardless of column. This is built as two
+ * explicit passes per group, never one `sort` over highlights and count lines together: a
+ * comparator that falls back to column whenever either side is a count line is not transitive
+ * (two highlights can disagree with a count line's column in opposite directions), so it is not a
+ * valid sort order at all once a month has more than one highlighted column.
  * </p>
  *
  * <p>
@@ -1373,15 +1376,43 @@ export function listGroups(input) {
     }
   }
 
-  // 036 docsync 036-Q1.3: a count line (`rank: 1`) has no date of its own, so any comparison
-  // touching one goes by column instead of by date -- which is what lets it fall between two
-  // other people's dated highlights rather than always after every highlight in the group. Two
-  // highlights (`rank: 0` on both sides) still interleave by date, column only breaking a tie.
-  carriers.sort((a, b) => ((a.rank === 1 || b.rank === 1)
-    ? (a.column - b.column) || (a.day - b.day) || (a.order - b.order)
-    : (a.day - b.day) || (a.column - b.column) || (a.order - b.order)));
+  // 036 docsync 036-Q1.3: a count line has no date of its own, so it cannot simply take part in
+  // one date-ordered sort across the whole feature -- a single comparator that falls back to
+  // column whenever either side is a count line is not transitive (two dated highlights can
+  // disagree with a count line's column in opposite directions), so this is built in two
+  // explicit passes per month group instead, never a single `sort` over every carrier at once:
+  // each group's highlights are sorted by date exactly as before (preserving "orders a month's
+  // items by date, and by column where the date is the same" across different people's
+  // highlights, untouched), and then each of that same group's count lines -- having no date --
+  // is spliced in at the first highlight whose column is greater than its own, which is what
+  // lets it fall into its own column's place between two other people's dated highlights, the
+  // same as the approved pictures draw it, rather than always after every highlight regardless
+  // of column.
+  const byMonthKey = new Map();
+  for (const carrier of carriers) {
+    const key = carrier.row.monthKey;
+    if (!byMonthKey.has(key)) byMonthKey.set(key, []);
+    byMonthKey.get(key).push(carrier);
+  }
 
-  return groupByMonthWithSometime(carriers, year).map((group) => ({
+  const ordered = [];
+  for (const groupCarriers of byMonthKey.values()) {
+    const highlights = groupCarriers
+      .filter((carrier) => carrier.rank === 0)
+      .sort((a, b) => (a.day - b.day) || (a.column - b.column) || (a.order - b.order));
+    const counts = groupCarriers
+      .filter((carrier) => carrier.rank === 1)
+      .sort((a, b) => a.column - b.column);
+
+    const merged = [...highlights];
+    for (const count of counts) {
+      const insertAt = merged.findIndex((carrier) => carrier.column > count.column);
+      merged.splice(insertAt === -1 ? merged.length : insertAt, 0, count);
+    }
+    ordered.push(...merged);
+  }
+
+  return groupByMonthWithSometime(ordered, year).map((group) => ({
     key: group.key,
     label: group.label,
     items: group.items.map((carrier) => carrier.row),

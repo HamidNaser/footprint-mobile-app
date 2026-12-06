@@ -250,12 +250,13 @@ describe('ShowAllList (FR-016, read part)', () => {
 // -------------------------------------------------------------------------------------------
 
 describe('036 docsync 036-Q1.3: a relative\'s full list also names the owner and the place', () => {
-  it('gives every row the owner\'s name and the memory\'s place when this is not the reader\'s own list', () => {
+  it('gives every row the owner\'s name and the memory\'s place when showOwner is set', () => {
     const tree = mount({
       person: { name: 'Sami', avatar: 'sami.jpg' },
       year: 2019,
       moments: [moment({ entryId: 's1', location: { name: 'Zarqa' } })],
       isOwnTimeline: false,
+      showOwner: true,
     });
 
     const [row] = tree.root.findAllByType(MomentRow);
@@ -263,12 +264,13 @@ describe('036 docsync 036-Q1.3: a relative\'s full list also names the owner and
     expect(row.props.placeName).toBe('Zarqa');
   });
 
-  it('draws the owner\'s face beside each row of a relative\'s full list', () => {
+  it('draws the owner\'s face beside each row when showOwner is set', () => {
     const tree = mount({
       person: { name: 'Sami', avatar: 'sami.jpg' },
       year: 2019,
       moments: [moment()],
       isOwnTimeline: false,
+      showOwner: true,
     });
 
     const faces = tree.root.findAll((node) => node.type?.displayName === 'Avatar');
@@ -281,6 +283,26 @@ describe('036 docsync 036-Q1.3: a relative\'s full list also names the owner and
       year: 2019,
       moments: [moment({ location: { name: 'Amman' } })],
       isOwnTimeline: true,
+    });
+
+    const [row] = tree.root.findAllByType(MomentRow);
+    expect(row.props.ownerName).toBe('');
+    expect(row.props.placeName).toBe('');
+    expect(tree.root.findAll((node) => node.type?.displayName === 'Avatar')).toHaveLength(0);
+  });
+
+  // Code review C1: `isOwnTimeline` means "this is the viewer's own Timeline", not "this is Same
+  // Year" -- `TimelineScreen.js`'s own (non-Same-Year) full list sets `isOwnTimeline={false}` for
+  // an ordinary relative's year page, which must stay exactly as it was (FR-031, SC-007). Without
+  // `showOwner`, that page's rows get no owner name, no place and no face, however
+  // `isOwnTimeline` reads.
+  it('stays exactly as it was on a relative\'s ordinary (non-Same-Year) full list -- no owner name, no place, no face, even though isOwnTimeline is false there too', () => {
+    const tree = mount({
+      person: { name: 'Sami', avatar: 'sami.jpg' },
+      year: 2019,
+      moments: [moment({ location: { name: 'Zarqa' } })],
+      isOwnTimeline: false,
+      // showOwner omitted -- TimelineScreen.js never sets it.
     });
 
     const [row] = tree.root.findAllByType(MomentRow);
