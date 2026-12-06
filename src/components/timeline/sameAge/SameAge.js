@@ -176,7 +176,7 @@ import SameYearHeader from '../sameYear/SameYearHeader';
 import SameYearPhotos from '../sameYear/SameYearPhotos';
 import SameYearList, { sameYearFullListOpen, sameYearOpenMemoryShown } from '../sameYear/SameYearList';
 import { useSameYearData } from '../sameYear/useSameYearData';
-import { useSameYearPlace } from '../sameYear/useSameYearPlace';
+import { SAME_YEAR_SCROLLS, useSameYearPlace } from '../sameYear/useSameYearPlace';
 import {
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
@@ -190,7 +190,8 @@ import {
   timelineShowAllChosenText,
 } from '../timelineWording';
 import {
-  SameAgeGapKind, agesOffered, droppedNotices, personBirthYear, readerState, yearForAge,
+  SameAgeGapKind, SameAgeReaderState, agesOffered, ageAfterLineChange, droppedNotices,
+  everyChosenPersonReady, isDropped, personBirthYear, readerState, yearForAge,
 } from './sameAgeModel';
 import { buildAgePageColumns } from './sameAgeRows';
 import SameAgeAges from './SameAgeAges';
@@ -229,10 +230,16 @@ const NO_COLUMNS = Object.freeze([]);
  *   that does not know about it, which reads the same as "not ready yet" to `sameAgeModel.readerState`.
  * @param {() => void} [props.onAddBirthYear] T015, FR-014: "Add your birth year" --
  *   `TimelineScreen.js`'s own `navigation.navigate('Profile', { edit: 'birthDate' })`.
+ * @param {boolean} [props.visible] T017 (`contracts/kept-place.md`): whether this pane is the one
+ *   on screen -- `TimelineScreen.js`'s own `showingSameAge`, the same prop `SameYear.js` already
+ *   takes and for the same reason (that file's own "Fix round 1" doc): a scroll report arriving
+ *   while `display: 'none'` is the platform's, not the reader's, and is discarded; coming back
+ *   into view re-applies the stored offset as a safety net for a native list that did not keep it
+ *   on its own.
  */
 export default function SameAge({
   readerBirthDate = null, onViewChange, currentUserId = null, onOpenInJournal,
-  readerProfileStatus, onAddBirthYear,
+  readerProfileStatus, onAddBirthYear, visible = true,
 }) {
   // The window of the line Same age shows -- its own, never Generations' or Same year's
   // (`data-model.md`: "Generations and Same year each keep their own"; Same age is a third).
@@ -247,6 +254,7 @@ export default function SameAge({
   // copies it.
   const columnsRef = useRef(NO_COLUMNS);
   const place = useSameYearPlace({ columns: columnsRef.current });
+  const { setScrollOffset, scrollRef } = place;
 
   // `sameAgeModel.personBirthYear`, with the reader's own profile date applied.
   const birthYearFor = useCallback(
@@ -299,6 +307,57 @@ export default function SameAge({
   // During render, for the next one -- never in an effect (`useSameYearPlace.js`'s own header
   // explains why).
   columnsRef.current = data.columns;
+
+  // ---------------------------------------------------------------------------------------------
+  // T017 (`contracts/kept-place.md`): "A value that cannot be honoured is dropped silently: a
+  // dropped person as `only`..." A column can become FR-013's own `isDropped` after `only` was
+  // already set to it -- a row's own face tap (`onShowOnlyPerson`, FR-017) reaches
+  // `place.showOnlyPerson` directly, unguarded by `canChooseFace` the way the rail's own tap
+  // already is (`chooseOrLeaveOut`, below), because `SameYearPhotos.js` draws a row for every
+  // chosen column, dropped or not, and has no notion of "dropped" to refuse one with. Left alone,
+  // `only` would narrow the whole age page down to the one column with nothing to show (FR-013's
+  // text and face faded; `shownColumns` collapsed to them regardless) -- the exact partial state
+  // this bullet forbids. `place.showEveryoneChosen()` is the same "way back" the explicit
+  // **Show all** link already uses, so clearing it this way can never disagree with what that
+  // link would have done by hand. Dropped-ness needs no network read to know (`isDropped` is pure
+  // over `person.birthYear`), so this runs the moment the columns say so, never waiting on a
+  // status the way the age rule below must.
+  // ---------------------------------------------------------------------------------------------
+  useEffect(() => {
+    if (place.only === null) return;
+    if (isDropped(data.columns[place.only])) place.showEveryoneChosen();
+  }, [place.only, place.showEveryoneChosen, data.columns]);
+
+  // ---------------------------------------------------------------------------------------------
+  // T017 (`contracts/kept-place.md`): "Changing the father/mother switch keeps `age` when someone
+  // in the new line has something at it, otherwise opens the nearest lower age with something."
+  //
+  // `data.line.path` is a fresh array only when `useLifelineChain`'s own chain state actually
+  // changes -- never for a window scroll (which `choose()` never touches) and never for a mere
+  // retry or a fresh read landing (neither touches `path` either) -- so comparing its identity
+  // during render, the same pattern that hook's own `previousPersonIdRef` uses for the same
+  // reason, is what tells "the line changed" apart from every other reason `data.columns` moves.
+  // The age open *at that moment* is captured into a ref rather than acted on immediately: the new
+  // line's chosen people have not been read yet, so `ages` below would still be the old line's (or
+  // emptied by the newly-loading columns), and judging against either would be exactly the
+  // "judged only when loaded or failed" rule this task's contract states. The settle effect further
+  // down consumes the ref once that condition genuinely holds.
+  //
+  // ⚠ Found while building this: `PeopleRail` (and so this switch) only ever renders while
+  // `openAge === null` (below, the list-of-ages branch) -- the same structural choice `SameYear.js`
+  // makes for its own rail, which is exactly why `036`'s own spec states no equivalent rule at
+  // all (there is never an open year under that rail either). So `openAge` is always `null` at the
+  // one moment this ref could capture it, in the UI as built today, and this wiring is inert in
+  // practice -- but it is built to the contract's letter, correctly and defensively, in case a
+  // later task puts the switch somewhere an age can genuinely be open under it (see this task's
+  // own report for the full finding).
+  // ---------------------------------------------------------------------------------------------
+  const linePathRef = useRef(data.line.path);
+  const pendingLineChangeAgeRef = useRef(null);
+  if (linePathRef.current !== data.line.path) {
+    linePathRef.current = data.line.path;
+    if (openAge !== null) pendingLineChangeAgeRef.current = openAge;
+  }
 
   useEffect(() => {
     onViewChange?.(openAge === null ? SAME_AGE_VIEW.AGES : SAME_AGE_VIEW.AGE);
@@ -515,6 +574,37 @@ export default function SameAge({
     birthYearFor,
   }), [data.columns, place.chosen, data.overviewByColumn, birthYearFor]);
 
+  /** T017 (`contracts/kept-place.md`): the other half of the father/mother-switch rule's own
+   * gate -- "judged only when every chosen person shown has loaded or failed ... nothing is
+   * dropped while anyone has failed", read as "every chosen person shown is cleanly ready"
+   * (`sameAgeModel.everyChosenPersonReady`'s own doc states why). Over the same `shown` set
+   * {@link ages} is built from, so the two can never disagree about who is being waited for. */
+  const everyChosenShownReady = useMemo(() => everyChosenPersonReady({
+    shown: shownColumns(data.columns, place.chosen, null),
+    overviewByColumn: data.overviewByColumn,
+    birthYearFor,
+  }), [data.columns, place.chosen, data.overviewByColumn, birthYearFor]);
+
+  /** T017: settles the pending line-change check captured above, once it genuinely can be --
+   * the reader's own birth year known (`readerSameAgeState`) and every chosen person shown
+   * cleanly ready (`everyChosenShownReady`), never sooner. Re-reads `place.year` before acting,
+   * rather than trusting the captured age blindly: if the reader has since moved on by hand
+   * (closed the age, opened another), that is their own navigation and this leaves it alone. */
+  useEffect(() => {
+    const pendingAge = pendingLineChangeAgeRef.current;
+    if (pendingAge === null) return;
+    if (readerSameAgeState !== SameAgeReaderState.OK) return;
+    if (!everyChosenShownReady) return;
+    pendingLineChangeAgeRef.current = null;
+    if (place.year !== pendingAge) return;
+    const target = ageAfterLineChange(ages, pendingAge);
+    if (target === pendingAge) return;
+    if (target === null) place.closeYear();
+    else place.openYear(target);
+  }, [
+    ages, readerSameAgeState, everyChosenShownReady, place.year, place.openYear, place.closeYear,
+  ]);
+
   /** The columns actually on screen right now (`data.shown`, which `only` has already narrowed) --
    * what the header's own line of years is scoped to. The rows below keep every chosen column
    * (dimmed, not removed, per FR-017), which is `pageColumns` itself, unfiltered. */
@@ -663,19 +753,61 @@ export default function SameAge({
   }, []);
 
   // ---------------------------------------------------------------------------------------------
+  // T017 (`contracts/kept-place.md`): the list of ages' own scroll offset -- `SameYear.js`'s own
+  // T012 mechanism (`yearsListRef`/`restoredRef`/`handleScroll`/`handleContentSizeChange`), to the
+  // letter: a one-shot restore on a content-size change (this branch really does unmount on every
+  // list-to-page move, so a freshly mounted `FlatList` is always at the top until this runs), a
+  // scroll report discarded while this whole pane is hidden (`visible`, below), and the one-shot
+  // flag cleared again the moment the list is away so the next time it comes back restores once
+  // more (see the two "list drawn" effects, further down).
+  // ---------------------------------------------------------------------------------------------
+  const agesListRef = useRef(null);
+  const agesListRestoredRef = useRef(false);
+
+  const handleAgesScroll = useCallback((event) => {
+    if (!visible) return;
+    setScrollOffset(SAME_YEAR_SCROLLS.YEARS, event?.nativeEvent?.contentOffset?.y);
+  }, [visible, setScrollOffset]);
+
+  const handleAgesContentSizeChange = useCallback(() => {
+    if (agesListRestoredRef.current) return;
+    agesListRestoredRef.current = true;
+    const offset = scrollRef.current.years;
+    if (offset > 0) agesListRef.current?.scrollToOffset({ offset, animated: false });
+  }, [scrollRef]);
+
+  // ---------------------------------------------------------------------------------------------
   // T012, FR-011: the age's own scroller, for "a picked month ... MUST scroll the list to it" --
   // `SameYear.js`'s own T022 mechanism (`yearScrollRef`/`monthTopsRef`/`monthOwedRef`/
   // `scrollListToMonth`/`handleMonthLayout`), to the letter, keyed on the open age rather than the
   // open year (the same `place.year` slot this file's own header already explains aliases to the
   // open age -- `monthTopsAgeRef` is that file's `monthTopsYearRef`, renamed for what it actually
-  // holds here). Same age holds no scroll *offset* of its own the way Same year does (nothing in
-  // `data-model.md` asks for one), so only the scroll-to-a-picked-month half is reproduced.
+  // holds here).
+  //
+  // T017: Same age now holds the age page's own scroll *offset* too, the same way Same year's
+  // `yearScrollRef`/`handleYearScroll`/`handleYearContentSizeChange` do, reusing this same
+  // `ageScrollRef` -- a plain scroll report (`handleAgeScroll`) and a one-shot restore
+  // (`handleAgeContentSizeChange`), exactly beside the scroll-to-a-picked-month half above, which
+  // owns the ref's imperative calls but never its own stored position.
   // ---------------------------------------------------------------------------------------------
   const ageScrollRef = useRef(null);
+  const ageRestoredRef = useRef(false);
 
   const monthTopsRef = useRef(new Map());
   const monthTopsAgeRef = useRef(null);
   const monthOwedRef = useRef(null);
+
+  const handleAgeScroll = useCallback((event) => {
+    if (!visible) return;
+    setScrollOffset(SAME_YEAR_SCROLLS.YEAR, event?.nativeEvent?.contentOffset?.y);
+  }, [visible, setScrollOffset]);
+
+  const handleAgeContentSizeChange = useCallback(() => {
+    if (ageRestoredRef.current) return;
+    ageRestoredRef.current = true;
+    const offset = scrollRef.current.year;
+    if (offset > 0) ageScrollRef.current?.scrollTo({ y: offset, animated: false });
+  }, [scrollRef]);
 
   const scrollListToMonth = useCallback((key) => {
     const top = monthTopsRef.current.get(key);
@@ -691,6 +823,24 @@ export default function SameAge({
     monthTopsRef.current.set(key, y);
     if (monthOwedRef.current === key) scrollListToMonth(key);
   }, [scrollListToMonth]);
+
+  // T017: a genuinely different age opens at the top of its own list -- `place.openYear`'s own
+  // `noteYearChange` has already zeroed the *stored* offset by the time this runs (the age-keeping
+  // rule above, and a tapped row/card/›, all go through it); what is missing is the *native*
+  // scroll, since none of those routes unmount this `ScrollView` on their own. Guarded on the
+  // stored offset still being 0, so ‹ Ages and straight back into the same age (which keeps it) is
+  // left alone -- `SameYear.js`'s own `drawnYearRef`, to the letter.
+  const drawnAgeRef = useRef(null);
+  useEffect(() => {
+    if (openAge === null) {
+      drawnAgeRef.current = null;
+      return;
+    }
+    const previous = drawnAgeRef.current;
+    drawnAgeRef.current = openAge;
+    if (previous === null || previous === openAge) return;
+    if (scrollRef.current.year === 0) ageScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [openAge, scrollRef]);
 
   useEffect(() => {
     if (monthTopsAgeRef.current !== openAge) {
@@ -764,6 +914,48 @@ export default function SameAge({
   const fullListOpen = sameYearFullListOpen(listProps);
   const memoryOnScreen = sameYearOpenMemoryShown(listProps);
 
+  // ---------------------------------------------------------------------------------------------
+  // T017: each scroller is owed its restore again whenever it is not the one on screen -- the two
+  // views are branches (see this file's header), so opening an age really does unmount the list of
+  // ages, and the age's own highlights `ScrollView` is itself replaced by `SameYearList` alone
+  // while a full list is open (the two "sibling branches" the JSX below keeps, the same split
+  // `SameYear.js` keeps and explains). A list that mounts fresh is at the top whatever the stored
+  // offset says, and the one-shot flags above were spent on the mount before -- so each is cleared
+  // for as long as its own list is away, and the first content-size change after it comes back
+  // restores from `scrollRef` again. `SameYear.js`'s own equivalent pair, to the letter.
+  // ---------------------------------------------------------------------------------------------
+  const agesListDrawn = openAge === null;
+  const ageListDrawn = openAge !== null && !fullListOpen;
+
+  useEffect(() => {
+    if (!agesListDrawn) agesListRestoredRef.current = false;
+  }, [agesListDrawn]);
+
+  useEffect(() => {
+    if (!ageListDrawn) ageRestoredRef.current = false;
+  }, [ageListDrawn]);
+
+  // ---------------------------------------------------------------------------------------------
+  // T017, fix-round-1 parity (`SameYear.js`'s own, FR-029): the safety net for this whole pane
+  // hidden with `display: 'none'` by `TimelineScreen.js` (`visible`, above) -- that file's own doc
+  // states the reasoning in full; the short version is that whether a `FlatList`/`ScrollView`
+  // keeps its *native* offset across a `display: 'none'` round trip cannot be proved without a
+  // device, so going hidden clears both one-shot flags (the next content-size-change restores
+  // again) and coming back re-applies the stored offsets directly, for the case where coming back
+  // changes no content size at all. Only one of `agesListRef`/`ageScrollRef` is ever mounted at a
+  // time, so the other call here is a no-op rather than something to branch around.
+  // ---------------------------------------------------------------------------------------------
+  useEffect(() => {
+    if (!visible) {
+      agesListRestoredRef.current = false;
+      ageRestoredRef.current = false;
+      return;
+    }
+    const { years: agesOffset, year: ageOffset } = scrollRef.current;
+    if (agesOffset > 0) agesListRef.current?.scrollToOffset({ offset: agesOffset, animated: false });
+    if (ageOffset > 0) ageScrollRef.current?.scrollTo({ y: ageOffset, animated: false });
+  }, [visible, scrollRef]);
+
   const body = openAge === null ? (
     <>
       <PeopleRail
@@ -802,6 +994,7 @@ export default function SameAge({
       <Text style={TIMELINE_TRAVEL_HEADING_STYLE}>{TIMELINE_TRAVEL_TO_AN_AGE_TEXT}</Text>
 
       <SameAgeAges
+        ref={agesListRef}
         columns={data.columns}
         chosen={place.chosen}
         overviewByColumn={data.overviewByColumn}
@@ -812,6 +1005,8 @@ export default function SameAge({
         onRetryPerson={data.retryPerson}
         onOpenAge={place.openYear}
         onOpenCard={place.openCard}
+        onScroll={handleAgesScroll}
+        onContentSizeChange={handleAgesContentSizeChange}
       />
     </>
   ) : (
@@ -896,6 +1091,9 @@ export default function SameAge({
           <ScrollView
             ref={ageScrollRef}
             style={styles.yearScroll}
+            onScroll={handleAgeScroll}
+            scrollEventThrottle={16}
+            onContentSizeChange={handleAgeContentSizeChange}
             testID="same-age-year-scroll"
           >
             <SameYearList {...listProps} />

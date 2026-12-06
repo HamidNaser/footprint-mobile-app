@@ -24,6 +24,8 @@ import {
   previousAgeWithSomething,
   nextAgeWithSomething,
   defaultAge,
+  everyChosenPersonReady,
+  ageAfterLineChange,
   shouldSaySameAgeNothingYet,
   SameAgeGapKind,
   ageGapWording,
@@ -364,6 +366,57 @@ describe('agesOffered / previousAgeWithSomething / nextAgeWithSomething / defaul
   it('defaults to the highest age with something', () => {
     expect(defaultAge([15, 24, 27, 30, 34, 56])).toBe(56);
     expect(defaultAge([])).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T017 (`contracts/kept-place.md`): the father/mother switch keeps `age` when the new line still
+// has something at it, otherwise opens the nearest lower age with something.
+// ---------------------------------------------------------------------------------------------
+
+describe('everyChosenPersonReady', () => {
+  const shown = [{ column: 0, person: NADIA }, { column: 1, person: SAMI }];
+  const birthYearFor = (person) => person?.birthYear;
+
+  it('is true once every chosen person shown is cleanly ready', () => {
+    const overviewByColumn = { 0: readyRead([]), 1: readyRead([]) };
+    expect(everyChosenPersonReady({ shown, overviewByColumn, birthYearFor })).toBe(true);
+  });
+
+  it('is false while anyone is still loading -- not settled yet', () => {
+    const overviewByColumn = { 0: readyRead([]), 1: { status: SameAgeStatus.LOADING } };
+    expect(everyChosenPersonReady({ shown, overviewByColumn, birthYearFor })).toBe(false);
+  });
+
+  it('is false while anyone has failed -- settled, but fails closed rather than acting', () => {
+    const overviewByColumn = { 0: readyRead([]), 1: { status: SameAgeStatus.FAILED } };
+    expect(everyChosenPersonReady({ shown, overviewByColumn, birthYearFor })).toBe(false);
+  });
+
+  it('is true for an empty shown set -- nobody to wait for', () => {
+    expect(everyChosenPersonReady({ shown: [], overviewByColumn: {}, birthYearFor })).toBe(true);
+  });
+});
+
+describe('ageAfterLineChange', () => {
+  it('keeps the age when the new line still has something at it', () => {
+    expect(ageAfterLineChange([15, 24, 27, 30, 34, 56], 30)).toBe(30);
+  });
+
+  it('opens the nearest lower age with something when the new line has nothing at the kept age', () => {
+    expect(ageAfterLineChange([15, 24, 34, 56], 30)).toBe(24);
+  });
+
+  it('falls to the default (the highest) when there is no lower age either', () => {
+    expect(ageAfterLineChange([34, 56], 30)).toBe(56);
+  });
+
+  it('answers null when the new line has nothing at all -- there is no age to open', () => {
+    expect(ageAfterLineChange([], 30)).toBeNull();
+  });
+
+  it('answers null when nothing was open to begin with -- nothing for a line change to move', () => {
+    expect(ageAfterLineChange([15, 24, 30], null)).toBeNull();
   });
 });
 

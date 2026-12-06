@@ -84,7 +84,7 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Modal, PanResponder, ScrollView, StyleSheet, Text } from 'react-native';
+import { FlatList, Modal, PanResponder, ScrollView, StyleSheet, Text } from 'react-native';
 
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -343,6 +343,37 @@ function chosenColumns(root) {
 async function goToSameAge(tree) {
   await press(tree.root, 'timeline-mode-same-age');
 }
+
+async function goToGenerations(tree) {
+  await press(tree.root, 'timeline-mode-generations');
+}
+
+// ---------------------------------------------------------------------------------------------
+// T017 (`contracts/kept-place.md`): the two scroll offsets -- the same helpers and the same
+// `FlatList.prototype.scrollToOffset` spy technique `TimelineScreen.sameYear.test.js` already
+// uses, for the reason that file's own comment gives: `react-test-renderer` never fires a native
+// `onScroll`/`onContentSizeChange` itself, so these are simulated directly.
+// ---------------------------------------------------------------------------------------------
+
+/** Simulates a native list reporting a scroll offset. */
+function reportScroll(node, y) {
+  act(() => {
+    node.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y } } });
+  });
+}
+
+/** Simulates a native list reporting its content size. */
+function reportContentSize(node) {
+  act(() => {
+    node.props.onContentSizeChange?.(390, 1200);
+  });
+}
+
+/** Same age's own list of ages: the `FlatList` `SameAgeAges.js` now forwards a ref to. */
+const sameAgeAgesList = (root) => nodeFor(root, 'same-age-ages');
+
+/** Same age's own age page: the `ScrollView` the highlights list scrolls in. */
+const sameAgeYearScroll = (root) => nodeFor(root, 'same-age-year-scroll');
 
 /** 041 T012: Same age, opened on age 30 with every person's own age-30 memory
  * (`withAge30Memories`, T008's own fixture) -- the shared starting point for the stepping,
@@ -2742,6 +2773,226 @@ describe('041 T016 (ledgered gap): readerProfileStatus === LOADING draws nothing
     await flush();
 
     expect(has(pane, 'same-age-reader-notice')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T017 (`contracts/kept-place.md`): the two scroll offsets -- "the list of ages' and the age
+// page's scroll", default top, otherwise kept across a tab switch (FR-018) and Same year's own
+// place left untouched.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T017 (contracts/kept-place.md): the list of ages\' own scroll position', () => {
+  it('re-applies the list of ages\' own offset every time the Same age pane comes back into view', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+
+    // This mount's own one restore, spent with nothing scrolled yet: a no-op.
+    reportContentSize(sameAgeAgesList(tree.root));
+    expect(scrollToOffset).not.toHaveBeenCalled();
+
+    reportScroll(sameAgeAgesList(tree.root), 320);
+    await goToGenerations(tree);
+    scrollToOffset.mockClear();
+    await goToSameAge(tree);
+
+    // Coming back re-applies the stored offset directly (the `visible`-based safety net)...
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 320, animated: false });
+
+    // ...and the one-shot guard was cleared on the way out, so the first content-size-change
+    // after the pane is laid out again restores as well.
+    scrollToOffset.mockClear();
+    reportContentSize(sameAgeAgesList(tree.root));
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 320, animated: false });
+
+    // Still only once per return.
+    scrollToOffset.mockClear();
+    reportContentSize(sameAgeAgesList(tree.root));
+    expect(scrollToOffset).not.toHaveBeenCalled();
+
+    scrollToOffset.mockRestore();
+  });
+
+  it('scrolls nothing when the pane comes back with nothing ever scrolled', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+
+    await goToSameAge(tree);
+    await goToGenerations(tree);
+    await goToSameAge(tree);
+
+    expect(scrollToOffset).not.toHaveBeenCalled();
+    scrollToOffset.mockRestore();
+  });
+
+  it('never touches Same year\'s own list offset, and vice versa', async () => {
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const tree = await mount();
+
+    await goToSameAge(tree);
+    reportScroll(sameAgeAgesList(tree.root), 150);
+    await goToGenerations(tree);
+    await press(tree.root, 'timeline-mode-same-year');
+    await flush();
+    scrollToOffset.mockClear();
+
+    // Same year's own list, never scrolled, restores to nothing -- Same age's own 150 never
+    // leaked across (041 T017's own "Switching between Same year and Same age leaves each
+    // side's place as it was.").
+    expect(scrollToOffset).not.toHaveBeenCalled();
+    scrollToOffset.mockRestore();
+  });
+});
+
+describe('041 T017 (contracts/kept-place.md): the age page\'s own scroll position', () => {
+  // ⚠ Not tested here: `visible` toggling false-then-true while an age page is open. `SameAge.js`'s
+  // own mode switch (`timeline-mode-*`) is drawn only while `openAge === null` (the same rule
+  // `SameYear.js` keeps for its own switch -- `showingModeSwitch`'s own T007 comment states it),
+  // so `tabMode` -- and so `showingSameAge`/`visible` -- cannot change while an age page is on
+  // screen: there is nothing left to press. `TimelineScreen.sameYear.test.js` does not test this
+  // path for the year page either, for the identical reason (its own "keeps the year list's
+  // place" test says so explicitly: "`visible` never changed here"). The `visible`-based restore
+  // wiring is still built, to match that file's own structure and for the same "builds for
+  // symmetry/completeness" reason -- see this task's own report.
+
+  it('keeps the age page\'s own place through "Back to ages" and straight back into the same age', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    reportScroll(sameAgeYearScroll(tree.root), 420);
+    await press(pane, 'same-year-header-back');
+    scrollTo.mockClear();
+    await press(pane, 'same-age-row-30');
+    await flush();
+    reportContentSize(sameAgeYearScroll(tree.root));
+
+    // T017's own rule, read off `useSameYearPlace.js`'s existing one: "changes" is measured
+    // against the last age *opened*, so going back to the list and straight into the same age is
+    // not an age change and keeps the place.
+    expect(scrollTo).toHaveBeenCalledWith({ y: 420, animated: false });
+    scrollTo.mockRestore();
+  });
+
+  it('opens a genuinely different age at the top of its own list', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    reportScroll(sameAgeYearScroll(tree.root), 300);
+    scrollTo.mockClear();
+
+    // `SameYearHeader.js`'s own shared control, reused verbatim here (see `SameAge.js`'s header).
+    await press(pane, 'same-year-header-next');
+    await flush();
+
+    // A genuinely different age (34, Nadia's own) starts at the top, even though nothing told
+    // this `ScrollView` to unmount.
+    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+
+    scrollTo.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T017 (`contracts/kept-place.md`): "A value that cannot be honoured is dropped silently: a
+// dropped person as `only`..."
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T017 (contracts/kept-place.md): a dropped person can never be shown alone', () => {
+  // The same `YUSUF_DROPPED` fixture `041 T014`'s own describe block uses (no birth year):
+  // `SameYearPhotos.js`'s own `same-year-photos-face-{column}` is drawn for every chosen column,
+  // dropped or not, and (unlike the rail's own `canChooseFace`) carries no "dropped" refusal of
+  // its own -- the gap this task closes.
+  const YUSUF_DROPPED = { ...YUSUF, birthYear: 0 };
+
+  function overviewWithYusufDropped(personId) {
+    const key = personId ?? 'p1';
+    if (key === 'p1') return { person: NADIA, years: ROWS_OF.p1, lineage: [NADIA, SAMI, YUSUF_DROPPED] };
+    if (key === 'p4') return { person: YUSUF_DROPPED, years: ROWS_OF.p4, lineage: [YUSUF_DROPPED] };
+    return overviewFor(personId);
+  }
+
+  beforeEach(() => {
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => Promise.resolve(overviewWithYusufDropped(personId ?? null)));
+  });
+
+  it('clears `only` -- back to everyone chosen -- when his row\'s own face is tapped', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30'); // Nadia's and Sami's own shared age
+    await flush();
+
+    // His row's own face control exists (drawn for every chosen column) and is tapped, the exact
+    // route that reached `place.showOnlyPerson` unguarded before this fix.
+    expect(has(pane, 'same-year-photos-face-2')).toBe(true);
+    await press(pane, 'same-year-photos-face-2');
+    await flush();
+
+    // Never narrowed to him: Nadia's and Sami's own rows are both still drawn, and there is no
+    // "Show all" link back (FR-006/FR-017's own control is only offered while `only` is set).
+    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-1')).toBe(true);
+    expect(has(pane, 'same-age-show-everyone')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T017 (`contracts/kept-place.md`): the father/mother switch's own "keeps `age`, otherwise opens
+// the nearest lower age with something" -- see this task's own report for why today's UI (the
+// switch only ever renders while `openAge === null`, the same structural choice `SameYear.js`
+// makes for its own rail) leaves the "otherwise" branch untriggerable through a rendered tap;
+// `sameAgeModel.test.js`'s own `ageAfterLineChange`/`everyChosenPersonReady` suites cover the
+// rule itself in full. This is the one case that *is* reachable today: a real switch while
+// nothing is open must never misbehave.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T017 (contracts/kept-place.md): a real father/mother switch while nothing is open', () => {
+  it('changes the columns and opens nothing -- there was no open age for the line change to move', async () => {
+    getLifelineChain.mockImplementation((personId, path) => {
+      const branch = Array.isArray(path) ? path[0] : undefined;
+      const second = branch === 'mother' ? YUSUF : SAMI;
+      return Promise.resolve({
+        steps: [
+          { person: NADIA, father: SAMI, mother: YUSUF },
+          { person: second, father: null, mother: null },
+        ],
+        path: (Array.isArray(path) && path.length > 0) ? path : ['father'],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // The father branch, resolved by default: Nadia and Sami.
+    expect(sameAgeRows(pane)).toEqual([34, 30, 27]);
+
+    await press(pane, 'people-rail-mother-0');
+    await flush();
+
+    // The line changed to Nadia and (this fixture's stand-in) Yusuf -- the columns genuinely
+    // moved, which is what makes this a real switch and not a no-op.
+    expect(sameAgeRows(pane)).toEqual([34, 30, 24]);
+
+    // Still on the list of ages: nothing was open when the switch was pressed, so the kept-place
+    // rule has nothing to move, and nothing opened on its own.
+    expect(has(pane, 'same-age-ages')).toBe(true);
+    expect(has(pane, 'same-age-year-scroll')).toBe(false);
   });
 });
 

@@ -508,6 +508,65 @@ export function shouldSaySameAgeNothingYet(input) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 041 T017 (`contracts/kept-place.md`): the father/mother switch, and the one judgment that
+// applies to it alone -- "keeps `age` when someone in the new line has something at it, otherwise
+// opens the nearest lower age with something." Same year has no equivalent (its own switch lives
+// on the years list the same way this one lives on the list of ages, so there is never an open
+// year under it to move); this is Same age's own.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The gate in front of {@link ageAfterLineChange}: `contracts/kept-place.md`'s own words are
+ * "judged only when every chosen person shown has loaded or failed ... nothing is dropped while
+ * anyone has failed." Read together, the two clauses are stricter than "not loading" -- a failed
+ * person is *settled*, but the second clause still refuses to act while one, so this answers
+ * `true` only once every chosen person shown is cleanly {@link SameAgeStatus.READY} (never
+ * loading, never failed): the same fail-closed reading `CLAUDE.md`'s "Sharing fails closed"
+ * states for an audience, applied here to a kept place instead -- acting on an uncertain answer
+ * is the one failure mode with no safe side, so this waits rather than guesses.
+ *
+ * <p>
+ * Reader's-own-birth-year-known is deliberately not re-checked here: a reader with none is
+ * already absent from {@link agePeople}'s own list (its birth-year floor), which would make
+ * `every(...)` vacuously true over the rest. Callers pair this with `sameAgeModel.readerState`
+ * (`SameAgeReaderState.OK`) for that half of the gate, the same two conditions
+ * `contracts/kept-place.md` lists side by side.
+ * </p>
+ *
+ * @param {object} [input] {@link agePeople}'s own input
+ */
+export function everyChosenPersonReady(input) {
+  return agePeople(input).every((person) => person.ready);
+}
+
+/**
+ * `contracts/kept-place.md`: "Changing the father/mother switch keeps `age` when someone in the
+ * new line has something at it, otherwise opens the nearest lower age with something." `ages` is
+ * {@link agesOffered}'s own answer for the <i>new</i> line's chosen people; `age` is the one that
+ * was open (or kept) before the line changed.
+ *
+ * <p>
+ * The one case {@link previousAgeWithSomething} cannot answer -- no lower age either -- falls to
+ * {@link defaultAge} (the highest), which is this table's own general rule for any value that
+ * cannot be honoured ("an age with nothing (opens the default)"): never a third, bespoke fallback
+ * for this one row. `null` in (nothing was open) answers `null` (nothing for a line change to
+ * move); `null` out (no age at all for the new line) is for the caller to read as "close the
+ * age" -- this function only ever says which age, never what a `null` answer should do about it.
+ * </p>
+ *
+ * @param {Array<number>} ages
+ * @param {number|null} age
+ * @returns {number|null}
+ */
+export function ageAfterLineChange(ages, age) {
+  if (!Number.isInteger(age)) return null;
+  const list = Array.isArray(ages) ? ages : [];
+  if (list.includes(age)) return age;
+  const lower = previousAgeWithSomething(list, age);
+  return lower !== null ? lower : defaultAge(list);
+}
+
+// ---------------------------------------------------------------------------------------------
 // State wording, in the order data-model.md states (FR-012, FR-015).
 // ---------------------------------------------------------------------------------------------
 

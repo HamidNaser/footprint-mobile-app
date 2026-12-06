@@ -1668,6 +1668,11 @@ export default function TimelineScreen({ navigation } = {}) {
               the same reason `SameYear.js`'s own call just above gives them. */}
           <SameAge
             readerBirthDate={authUser?.birthDate}
+            // 041 T017 (`contracts/kept-place.md`): the same `visible` prop `SameYear` already
+            // takes, and for the same reason -- a scroll report arriving while this pane is
+            // `display: 'none'` is the platform's, not the reader's, and the stored offset is
+            // re-applied once this pane is the one on screen again.
+            visible={showingSameAge}
             onViewChange={(nextView) => setSameAgeAtList(nextView === SAME_AGE_VIEW.AGES)}
             currentUserId={authUser?.id}
             onOpenInJournal={openInJournal}

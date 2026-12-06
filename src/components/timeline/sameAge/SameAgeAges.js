@@ -46,7 +46,7 @@
  * </p>
  */
 
-import React, { useMemo } from 'react';
+import React, { forwardRef, useMemo } from 'react';
 import {
   ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
@@ -199,8 +199,13 @@ export const SameAgeRow = React.memo(function SameAgeRow({
  *   person alone".
  * @param {Function} [props.onScroll]
  * @param {Function} [props.onContentSizeChange]
+ *
+ * 041 T017 (`contracts/kept-place.md`): forwards its own `ref` straight to the `FlatList` below,
+ * the same thing `SameYearYears.js`'s own `forwardRef` does and for the same reason -- so
+ * `SameAge.js` can call `scrollToOffset` on it directly to restore the list of ages' own kept
+ * scroll position, without this file growing an imperative API of its own.
  */
-export default function SameAgeAges({
+const SameAgeAges = forwardRef(function SameAgeAges({
   columns,
   chosen,
   overviewByColumn,
@@ -213,7 +218,7 @@ export default function SameAgeAges({
   onOpenCard,
   onScroll,
   onContentSizeChange,
-}) {
+}, ref) {
   const width = Math.min(Array.isArray(columns) ? columns.length : 0, YEAR_PLACES_PER_ROW);
 
   const { rows, anyFailed, nothingYet } = useMemo(() => buildAgeRows({
@@ -243,6 +248,7 @@ export default function SameAgeAges({
   if (rows.length > 0) {
     return (
       <FlatList
+        ref={ref}
         data={rows}
         keyExtractor={(row) => String(row.age)}
         renderItem={({ item, index }) => (
@@ -280,7 +286,9 @@ export default function SameAgeAges({
       <ActivityIndicator size="large" color={PRIMARY} />
     </View>
   );
-}
+});
+
+export default SameAgeAges;
 
 const styles = StyleSheet.create({
   list: {
