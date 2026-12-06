@@ -1562,6 +1562,16 @@ describe('CalendarSheet ageForm (041 T010)', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(onPick).not.toHaveBeenCalled();
     });
+
+    it('excludes Date on its own, even when the caller does not also restrict views', async () => {
+      // `ageForm` alone decides this (`viewsOffered`'s own `ages` branch), so a caller is not
+      // relying on remembering to pass `views: ['month', 'year']` as well.
+      const tree = await mountAges({ views: undefined });
+
+      expect(exists(tree, 'calendar-view-date')).toBe(false);
+      expect(exists(tree, 'calendar-view-month')).toBe(true);
+      expect(exists(tree, 'calendar-view-year')).toBe(true);
+    });
   });
 
   describe('the Month view', () => {
