@@ -331,4 +331,26 @@ describe('FamilyScreen menu: "Show X\'s family" (FR-007, FR-024, FR-025, prototy
     expectNoticeFor(root, 'Salma');
     stillShowsOwnFamily(root);
   });
+
+  // 038 T019 (FR-024, FR-025, SC-004): the one combination none of the cases above pin. The
+  // advisory `family/access` check came back `cannotCheck` -- both rows stayed enabled and the
+  // sheet explained nothing at all (research R6's whole justification for one generic notice is
+  // that the sheet already said why; here it did not). The real `family/of` request then comes
+  // back `private` ("not allowed", not "could not check"). Per FR-025's literal wording the
+  // screen still shows the one generic "Can't show Name's family right now" notice regardless of
+  // which non-ok status it is -- this is today's correct, intentional behaviour, not a bug, and
+  // this test exists only to pin and document that choice. (Whether the product wants more than
+  // this is a separate, already-escalated question -- not resolved here.)
+  it('cannotCheck advisory, then private on the real request: still the one generic notice (FR-025, intentional)', async () => {
+    getFamilyAccess.mockResolvedValue({ status: 'cannotCheck' });
+    getFamilyOf.mockResolvedValue({ status: 'private' });
+
+    const root = await mount();
+    await tapShowFamilyFor(root, 'Salma Nasser');
+
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    expectNoticeFor(root, 'Salma');
+    stillShowsOwnFamily(root);
+  });
 });
