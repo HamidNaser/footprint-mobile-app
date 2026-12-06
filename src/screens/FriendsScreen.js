@@ -28,6 +28,12 @@ import { getFriends } from '../services/SocialService';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import PersonSheet from '../components/family/PersonSheet';
 
+/** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules`/
+ * `FamilyScreen` use for the same purpose (038 T033, the PersonProfile failure notice). */
+function firstNameOf(name) {
+  return (name || '').split(' ')[0] || 'this person';
+}
+
 // Theme colors
 const PRIMARY_COLOR = '#4361ee';
 const BORDER_COLOR = '#e0e0e0';
@@ -617,7 +623,11 @@ export default function FriendsScreen({ navigation }) {
     handleMenuClose();
     navigation.navigate('PersonProfile', {
       userId: friend.id,
-      name: friend.name,
+      // First name only -- PersonProfileScreen's pre-load failure Notice renders this as
+      // "Can't show ${name}'s profile right now" (FR-025 / phone-screens.md's wording
+      // contract), and every sibling failure notice in this feature uses the first name.
+      // `friend.name` is the full name.
+      name: firstNameOf(friend.name),
       from: 'Friends',
     });
   }, [menuFriend, navigation, handleMenuClose]);

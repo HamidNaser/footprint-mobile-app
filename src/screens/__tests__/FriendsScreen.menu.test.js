@@ -149,9 +149,13 @@ describe('FriendsScreen menu: View profile navigates to PersonProfile with from:
     const viewProfile = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile')[0];
     await act(async () => { viewProfile.props.onPress(); });
 
+    // The failure Notice (PersonProfileScreen) renders this name as "Can't show
+    // ${name}'s profile right now" before the profile loads (FR-025 / phone-screens.md's
+    // wording contract) -- it must be Samir's first name only, not the full name the row
+    // (and person-sheet-name) shows.
     expect(navigation.navigate).toHaveBeenCalledWith('PersonProfile', {
       userId: 'u-samir',
-      name: 'Samir Nasser',
+      name: 'Samir',
       from: 'Friends',
     });
     expect(root.root.findAll((n) => n.props?.testID === 'person-sheet')).toHaveLength(0);

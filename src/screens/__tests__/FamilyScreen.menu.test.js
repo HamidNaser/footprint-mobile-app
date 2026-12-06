@@ -263,9 +263,13 @@ describe('FamilyScreen menu: View profile (038 T021, FR-016)', () => {
     const viewProfile = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile')[0];
     await act(async () => { viewProfile.props.onPress(); });
 
+    // The failure Notice (PersonProfileScreen) renders this name as "Can't show
+    // ${name}'s profile right now" before the profile loads (FR-025 / phone-screens.md's
+    // wording contract) -- it must be the first name only ("Salma"), matching every sibling
+    // failure notice in this feature, not the full name menuButtonFor found the row by.
     expect(navigation.navigate).toHaveBeenCalledWith('PersonProfile', {
       userId: 'u-salma',
-      name: 'Salma Nasser',
+      name: 'Salma',
       from: 'Family',
     });
     expect(navigation.push).not.toHaveBeenCalled();
@@ -350,9 +354,11 @@ describe('FamilyScreen menu: View profile in FamilyOf mode, with returning prese
     const viewProfile = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-viewProfile')[0];
     await act(async () => { viewProfile.props.onPress(); });
 
+    // Same wording-contract rule as above: the pre-load failure notice needs Karim's first
+    // name only, not the full name shown on the row that was tapped.
     expect(navigation.navigate).toHaveBeenCalledWith('PersonProfile', {
       userId: 'u-karim',
-      name: 'Karim Nasser',
+      name: 'Karim',
       from: 'Family',
     });
   });

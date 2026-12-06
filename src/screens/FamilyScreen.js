@@ -777,7 +777,12 @@ export default function FamilyScreen({ navigation, route }) {
     handleMenuClose();
     navigation.navigate('PersonProfile', {
       userId: person.linkedUserId,
-      name: person.name,
+      // First name only -- PersonProfileScreen's pre-load failure Notice renders this as
+      // "Can't show ${name}'s profile right now" (FR-025 / phone-screens.md's wording
+      // contract), and every sibling failure notice in this feature uses the first name.
+      // `person.name` is the full name; `firstNameOf` is the same helper used above for
+      // "Show X's family" and its own failure notice.
+      name: firstNameOf(person.name),
       from: 'Family',
     });
   }, [menuPerson, navigation, handleMenuClose]);
