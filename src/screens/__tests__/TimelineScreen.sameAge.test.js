@@ -256,8 +256,30 @@ const flush = () => act(async () => {
   await Promise.resolve();
 });
 
+// 041 T018 (FR-018): `addListener`/`emit` now actually track the 'focus' callback, the same
+// shape `TimelineScreen.sameYear.test.js`'s own `fakeNavigation` already uses, so a test can fire
+// the Timeline tab regaining focus (a "switching tabs away and back" round trip that never
+// touches `tabMode` at all, unlike the internal Generations/Same year/Same age switch) the way
+// React Navigation does. Purely additive: every existing call site here only ever called
+// `navigate`/`addListener` themselves, never `emit`, so nothing above this line is affected.
 function fakeNavigation() {
-  return { navigate: jest.fn(), addListener: jest.fn(() => () => {}) };
+  const listeners = { focus: [] };
+  return {
+    navigate: jest.fn(),
+    addListener: jest.fn((event, callback) => {
+      (listeners[event] = listeners[event] || []).push(callback);
+      return () => {
+        listeners[event] = listeners[event].filter((one) => one !== callback);
+      };
+    }),
+    emit: async (event) => {
+      await act(async () => {
+        (listeners[event] || []).forEach((callback) => callback());
+      });
+      await flush();
+      await flush();
+    },
+  };
 }
 
 const mounted = [];
@@ -288,6 +310,12 @@ const has = (root, testID) => root.findAllByProps({ testID }).length > 0;
 
 const generations = (tree) => nodeFor(tree.root, 'timeline-generations-pane');
 const sameAge = (tree) => nodeFor(tree.root, 'timeline-same-age-pane');
+// 041 T018 (FR-018): Same year's own pane, scoped the same way `sameAge`/`generations` already
+// are -- needed once a test presses a `people-rail-face-*`/`timeline-mode-*` control that exists
+// once per pane: pressing it unscoped against `tree.root` would find more than one match once
+// both Same year and Same age have been mounted, and `press`'s own `findByProps` (not
+// `findAllByProps`) throws on exactly that.
+const sameYear = (tree) => nodeFor(tree.root, 'timeline-same-year-pane');
 
 async function press(root, testID) {
   await act(async () => {
@@ -346,6 +374,13 @@ async function goToSameAge(tree) {
 
 async function goToGenerations(tree) {
   await press(tree.root, 'timeline-mode-generations');
+}
+
+// 041 T018 (FR-018): the third leg of the switch, needed for the Same year/Same age independence
+// tests below -- `timeline-mode-same-year` is drawn once, above both panes, same as the other two
+// mode buttons, so pressing it unscoped against `tree.root` is safe.
+async function goToSameYear(tree) {
+  await press(tree.root, 'timeline-mode-same-year');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3052,6 +3087,184 @@ describe('041 T017 fix round 1 (independent review): the racy in-flight-switch p
     // Still on the age page: the gate never passed, so the kept-place rule never acted at all.
     expect(has(pane, 'same-age-year-scroll')).toBe(true);
     expect(has(pane, 'same-age-ages')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T018 (FR-018): "Switching tabs, opening something in the Journal, or going back to the list of
+// ages MUST return to the same age, month, people and open memory; Same year and Same age MUST
+// each keep their own place; closing the app MUST start fresh."
+//
+// T017 already pins the two scroll offsets across the internal Generations/Same year/Same age
+// switch (above) and the father/mother switch. What this task adds is the three things that
+// switch alone cannot exercise, plus the one thing nothing here has pinned at all yet:
+//
+//   1. "Switching tabs" in FR-018's own sense is the bottom tab bar (Journal, Profile, ...), not
+//      the Generations/Same year/Same age switch -- and unlike that switch, it can happen with an
+//      age genuinely open (the switch itself is hidden the moment one is, so there is nothing to
+//      press). `TimelineScreen.js` never unmounts on it (`AppNavigator.js`'s `MainTabs` sets no
+//      `unmountOnBlur`, see that file's own header, "033 T016"), and `refreshOnFocus` deliberately
+//      returns early for Same age (that function's own comment: "Same age has no refresh-on-focus
+//      of its own yet") -- so the proof that this returns to the same place is that firing the
+//      tab's own 'focus' event touches nothing at all.
+//   2. "Opening something in the Journal" was already proven to navigate correctly (041 T009's
+//      own "Open in Journal" describe block, above); what was missing is the other half FR-018
+//      itself states -- confirming the screen is left exactly as it was, the way
+//      `TimelineScreen.sameYear.test.js`'s own "leaves Same year exactly where it was" test
+//      already pins for Same year.
+//   3. "Same year and Same age MUST each keep their own place" is already structurally true
+//      (each is its own `useSameYearPlace()` instance, per this task's own brief) and T017's own
+//      scroll test ("never touches Same year's own list offset, and vice versa") already proves
+//      it for scroll -- but nothing before this task pinned it for the chosen people themselves.
+//   4. "Closing the app MUST start fresh" has no code of its own to test (nothing here is
+//      persisted -- `SameAge.js`'s own `useSameYearPlace` holds no storage) -- so the test is the
+//      absence of any carry-over: tear a tree down, mount a fresh one, and check it is back to
+//      the defaults.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T018 (FR-018): switching tabs (the bottom tab bar) away from Same age and back', () => {
+  it('keeps the open age, the chosen people and the scroll offset when the Timeline tab regains focus', async () => {
+    withAge30Memories();
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    const navigation = fakeNavigation();
+    const tree = await mount(navigation);
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // Leave Yusuf out -- only Nadia and Sami chosen -- so a bleed back to "everyone" after the
+    // focus event would be visible, not just a scroll number.
+    await press(pane, 'people-rail-face-p4');
+    expect(chosenColumns(pane)).toEqual([0, 1]);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+    reportScroll(sameAgeYearScroll(tree.root), 250);
+
+    getLifeline.mockClear();
+    getLifelineYear.mockClear();
+    scrollTo.mockClear();
+
+    // The bottom tab bar's own equivalent of switching away (to Journal, to Profile) and back:
+    // React Navigation fires 'focus' on return, and nothing here ever unmounts.
+    await navigation.emit('focus');
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
+    // Yusuf (column 2) is still left out -- a row for him at all, even dimmed, would mean the
+    // chosen set silently reverted to "everyone".
+    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-1')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-2')).toBe(false);
+    // Nothing was read again and nothing was scrolled -- Same age simply did not react to the
+    // focus event, which is why there was nothing that could have moved it off this place.
+    expect(getLifeline).not.toHaveBeenCalled();
+    expect(getLifelineYear).not.toHaveBeenCalled();
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    scrollTo.mockRestore();
+  });
+});
+
+describe('041 T018 (FR-018): "Open in Journal" leaves Same age exactly where it was', () => {
+  it('keeps the open age, the open memory panel and the chosen people after the navigation call', async () => {
+    withAge30Memories();
+    JournalApi.getEntry.mockResolvedValue({
+      id: 'e-n-2022', journalId: 'j1', userId: 'viewer-1', date: '2022-01-08', datePrecision: 'day',
+      createdAt: '2022-01-08T09:00:00.000Z', visibility: 'family',
+      location: { lat: 31.95, lng: 35.93, name: 'Amman' },
+      contentBlocks: [{ id: 'b1', type: 'text', content: 'Breakfast, just us.' }],
+      commentsCount: 0,
+    });
+    const navigation = fakeNavigation();
+    const tree = await mount(navigation);
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'people-rail-face-p4'); // leave Yusuf out before the age is even opened
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year breakfast'), 'moment-row-expand'));
+    const openControl = pane.findAll(
+      (n) => n.props?.accessibilityLabel === TIMELINE_OPEN_IN_JOURNAL_TEXT
+        && typeof n.props?.onPress === 'function',
+      { deep: false },
+    )[0];
+    await pressFound(openControl);
+
+    expect(navigation.navigate).toHaveBeenCalledWith('Journal', {
+      openMemory: expect.objectContaining({ entryId: 'e-n-2022', returnTo: 'Timeline' }),
+    });
+
+    // FR-018: the navigation call itself reads and sets none of this screen's own state (the
+    // same pure-navigation `openInJournal` Generations and Same year already share, see
+    // `TimelineScreen.js`'s own header, "033 T016") -- so the open age, the open memory panel and
+    // the chosen people are all exactly as they were left, with nothing to restore on return.
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toContain('Age 30');
+    expect(findAllTestID(pane, 'memory-panel-memory')).toHaveLength(1);
+    expect(has(pane, 'same-year-photos-row-2')).toBe(false); // Yusuf: still left out
+  });
+});
+
+describe('041 T018 (FR-018): Same year and Same age keep each one\'s own place independently', () => {
+  it('a choice made on Same age never touches Same year\'s own chosen people, and vice versa', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    await press(sameAge(tree), 'people-rail-face-p4'); // Same age: leave Yusuf out
+    expect(chosenColumns(sameAge(tree))).toEqual([0, 1]);
+
+    await goToSameYear(tree);
+    await flush();
+    await press(sameYear(tree), 'people-rail-face-p2'); // Same year: leave the father out instead
+    expect(chosenColumns(sameYear(tree))).toEqual([0, 2]);
+
+    // Same age is untouched by Same year's own choosing...
+    expect(chosenColumns(sameAge(tree))).toEqual([0, 1]);
+
+    // ...and the reverse round trip shows neither side moved the other.
+    await goToSameAge(tree);
+    await flush();
+    expect(chosenColumns(sameAge(tree))).toEqual([0, 1]);
+    expect(chosenColumns(sameYear(tree))).toEqual([0, 2]);
+  });
+});
+
+describe('041 T018 (FR-018): closing the app starts fresh', () => {
+  it('a fresh mount of Same age starts back at the list of ages, with everyone chosen and nothing scrolled', async () => {
+    withAge30Memories();
+    const scrollToOffset = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+    const firstTree = await mount();
+    await goToSameAge(firstTree);
+    await flush();
+    const firstPane = sameAge(firstTree);
+    await press(firstPane, 'people-rail-face-p4'); // leave Yusuf out
+    await press(firstPane, 'same-age-row-30');
+    await flush();
+    reportScroll(sameAgeYearScroll(firstTree.root), 500);
+
+    // Nothing here is written to disk -- `SameAge.js`'s own `useSameYearPlace` holds no
+    // persistence of its own, the same as `SameYear.js`'s (see this file's own T017 header) --
+    // so tearing this tree down (the in-memory equivalent of closing the app) and mounting a
+    // brand new one is the whole test: there is no code path that could carry state across it.
+    act(() => { firstTree.unmount(); });
+    const keptIndex = mounted.indexOf(firstTree);
+    if (keptIndex >= 0) mounted.splice(keptIndex, 1); // already unmounted; afterEach must not repeat it
+
+    const secondTree = await mount();
+    await goToSameAge(secondTree);
+    await flush();
+    const secondPane = sameAge(secondTree);
+
+    expect(has(secondPane, 'same-age-ages')).toBe(true); // the list, not the age page left open before
+    expect(sameAgeRows(secondPane)).toEqual([34, 30, 27, 24]); // everyone chosen again, Yusuf included
+
+    scrollToOffset.mockClear();
+    reportContentSize(sameAgeAgesList(secondTree.root));
+    expect(scrollToOffset).not.toHaveBeenCalled(); // nothing to restore -- a genuinely fresh start
+
+    scrollToOffset.mockRestore();
   });
 });
 
