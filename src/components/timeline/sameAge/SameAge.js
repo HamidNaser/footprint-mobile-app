@@ -190,13 +190,37 @@ export default function SameAge({
    * here (see this file's header). */
   const openAge = place.year;
 
+  // Read once per render, never stored: `sameAgeModel.js`'s own rule for "now" (see its header).
+  // Moved above `yearForOpenAge` (T013): that function now needs it too, to decide whether a
+  // year is even read.
+  const now = new Date().getFullYear();
+
   /** Every chosen person's own year for the open age, `birthYear + N` -- `null` while no age is
-   * open, and `null` per person when their own birth year is not known. The one function this
-   * file hands to both `useSameYearData` (what to read) and `SameYearList` (what to group and
-   * word by), so the two can never resolve a person's year two different ways. */
-  const yearForOpenAge = useCallback((person) => (
-    openAge === null ? null : yearForAge(birthYearFor(person), openAge)
-  ), [openAge, birthYearFor]);
+   * open, `null` per person when their own birth year is not known, and (T013, the known gap
+   * carried forward from Task 8's review) `null` per person whose resolved year has not happened
+   * yet. The one function this file hands to `useSameYearData` (what to read) and `SameYearList`
+   * (what to group and word by), so the two can never resolve a person's year two different ways
+   * -- and, now, so a person who has not reached this age is never read by either.
+   *
+   * <p>
+   * `sameAgeModel.yearForAge` deliberately leaves "not read when after this year" to its caller
+   * (see that function's own doc): it only ever does the arithmetic, past or future, so that
+   * `ageGapWording`'s own case 3 can still word a future year as "Not {N} yet" from the plain
+   * year it is handed, whether or not a read was ever attempted. This is the one place that
+   * arithmetic answer is turned into "nothing to read" before it reaches a network call --
+   * `useSameYearData`'s own `yearAt` never starts a read for a `null` year (see that file's own
+   * header, "not yet that age, or not read -- not a failure"). `pageColumns` below computes this
+   * same year a second time, through `buildAgePageColumns`/`yearForAge` directly rather than
+   * through this function, which is deliberate: the header's line of years, the large photo's
+   * label and every row's own "30 · —" must keep saying "Not {N} yet" from the arithmetic alone,
+   * never from whether a read happened to be skipped.
+   * </p>
+   */
+  const yearForOpenAge = useCallback((person) => {
+    if (openAge === null) return null;
+    const year = yearForAge(birthYearFor(person), openAge);
+    return (year !== null && year > now) ? null : year;
+  }, [openAge, birthYearFor, now]);
 
   // The reads -- the very same `useSameYearData` Same year's own pane uses. `openYear` is this
   // file's own `yearForOpenAge`: a plain number for Same year's own case does not apply here, so
@@ -211,9 +235,6 @@ export default function SameAge({
   useEffect(() => {
     onViewChange?.(openAge === null ? SAME_AGE_VIEW.AGES : SAME_AGE_VIEW.AGE);
   }, [openAge, onViewChange]);
-
-  // Read once per render, never stored: `sameAgeModel.js`'s own rule for "now" (see its header).
-  const now = new Date().getFullYear();
 
   // ---------------------------------------------------------------------------------------------
   // T011, FR-010: the calendar the age opens -- `SameYear.js`'s own T022 wiring, to the letter
@@ -292,6 +313,43 @@ export default function SameAge({
     openAge, data.columns, place.chosen, data.overviewByColumn, birthYearFor, now, place.month,
     data.byColumn, data.statusByColumn,
   ]);
+
+  // ---------------------------------------------------------------------------------------------
+  // T013: the list's own per-person gap -- always the *whole* age, never the picked month. The
+  // top-of-list gap line (`SameYearList.js`'s own `describePerson`) never reads `month` at all --
+  // the same reason Same year's own list keeps this line about the whole year while its photo
+  // rows above are month-filtered -- so this is `pageColumns` recomputed with `month` fixed to
+  // `null`, reusing `pageColumns` itself outright while `place.month` already is `null` (when the
+  // two calls would answer identically) rather than paying for a second pass of the same work on
+  // every page with no month picked.
+  // ---------------------------------------------------------------------------------------------
+  const wholeAgeColumns = useMemo(() => {
+    if (openAge === null) return {};
+    if (place.month === null) return pageColumns;
+    return buildAgePageColumns({
+      columns: data.columns, chosen: place.chosen, overviewByColumn: data.overviewByColumn,
+      birthYearFor, now, age: openAge, month: null, byColumn: data.byColumn,
+      statusByColumn: data.statusByColumn,
+    });
+  }, [
+    openAge, place.month, pageColumns, data.columns, place.chosen, data.overviewByColumn,
+    birthYearFor, now, data.byColumn, data.statusByColumn,
+  ]);
+
+  /** `SameYearList.js`'s own `gapByColumn` override (T013): {@link wholeAgeColumns}' `kind`/
+   * `words`/`diedNote`, reshaped to `{kind, text, diedNote}` -- so the list's top gap line says
+   * `sameAgeModel.ageGapWording`'s own words ("Not {N} yet", "Died in {year}, at {age}",
+   * "Nothing saved at {N} ({year})") rather than falling through that file's own cascade, which
+   * -- fed a year this file no longer even reads once it is after `now` (this file's own
+   * `yearForOpenAge`, above) -- would otherwise land on "Nothing saved for {year}" for exactly
+   * the column this task's known gap is about. */
+  const gapByColumn = useMemo(() => {
+    const out = {};
+    Object.values(wholeAgeColumns).forEach((col) => {
+      out[col.column] = { kind: col.kind, text: col.words, diedNote: col.diedNote };
+    });
+    return out;
+  }, [wholeAgeColumns]);
 
   /** Every age a chosen person has something in, for the header's ‹ › -- `sameAgeModel.agesOffered`,
    * the very function the list of ages is built from (`sameAgeRows.buildAgeRows` calls it over the
@@ -552,6 +610,9 @@ export default function SameAge({
     // words, never Same year's "Sometime in {year}" (there is no one shared year here to name).
     sometimeLabel: TIMELINE_SAME_AGE_SOMETIME_TEXT,
     countLineTextOf,
+    // T013: the list's own per-person gap line, in Same age's own words -- see `gapByColumn`'s
+    // own doc above.
+    gapByColumn,
   };
   const fullListOpen = sameYearFullListOpen(listProps);
   const memoryOnScreen = sameYearOpenMemoryShown(listProps);

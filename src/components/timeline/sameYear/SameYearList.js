@@ -348,7 +348,7 @@ function firstKnownYear(...values) {
  */
 function describePerson(entry, input) {
   const { column, person } = entry;
-  const { byColumn, overviewByColumn, statusByColumn, year } = input;
+  const { byColumn, overviewByColumn, statusByColumn, year, gapByColumn } = input;
 
   const read = (overviewByColumn && overviewByColumn[column]) || LOADING_READ;
   const fromOverview = read.overview?.person || null;
@@ -372,19 +372,25 @@ function describePerson(entry, input) {
   // `timelineWording.js`.
   const whose = { isSelf: person?.isSelf ?? fromOverview?.isSelf, name: person?.name || fromOverview?.name || '' };
 
+  // 041 T013: a caller's own gap for this column, in place of this file's own cascade -- see
+  // `gapByColumn`'s own doc above for why Same age's caller needs this and Same year's does not.
+  const gap = (gapByColumn && Object.prototype.hasOwnProperty.call(gapByColumn, column))
+    ? gapByColumn[column]
+    : gapWording({
+      status,
+      hasSomething,
+      birthYear: firstKnownYear(fromOverview?.birthYear, person?.birthYear),
+      deathYear: firstKnownYear(fromOverview?.deathYear, person?.deathYear),
+      year: personYear,
+    });
+
   return {
     column,
     person,
     name: timelineRealName(whose),
     label: timelineShortName(whose),
     avatar: person?.avatar ?? fromOverview?.avatar ?? null,
-    gap: gapWording({
-      status,
-      hasSomething,
-      birthYear: firstKnownYear(fromOverview?.birthYear, person?.birthYear),
-      deathYear: firstKnownYear(fromOverview?.deathYear, person?.deathYear),
-      year: personYear,
-    }),
+    gap,
   };
 }
 
@@ -800,6 +806,17 @@ function Owner({ who, column, testID, onShowOnlyPerson }) {
  *   Same age's own "Sami: 2 memories · May 1993 →" has everything it needs off that one object.
  *   Omitted, or answering `undefined`, falls back to `item.text`, which is every 036 caller's own
  *   case today, unchanged.
+ * @param {Object<number, {kind: string, text: string, diedNote: string}>} [props.gapByColumn]
+ *   041 T013 -- a column's own gap part (the line drawn above the headings: "Not born yet",
+ *   "Died in {year}", "Nothing saved for {period}", or nothing at all for content), in place of
+ *   this file's own `gapWording` cascade below. The same key-presence override
+ *   `SameYearPhotos.js`'s `wordsByColumn`/`diedNoteByColumn` already use (041 T008), and for the
+ *   same reason: this file's own cascade knows a birth-year comparison only, never "has this
+ *   period even happened yet" (Same age's own case 3), so a column fed a *future* year would
+ *   otherwise read as "Nothing saved for {year}" rather than "Not {N} yet" (041 T013's own known
+ *   gap). A column present in the map wins outright, even for an empty `text`/`diedNote`; a
+ *   column absent falls back to this file's own `gapWording`, unchanged -- every 036 caller's own
+ *   case today.
  * @param {object} [props.style] merged onto the root view.
  */
 export default function SameYearList({
@@ -829,6 +846,7 @@ export default function SameYearList({
   onRestored,
   sometimeLabel,
   countLineTextOf,
+  gapByColumn,
   style,
 }) {
   const shownList = useMemo(() => shownEntries(shown), [shown]);
@@ -857,9 +875,9 @@ export default function SameYearList({
 
   const people = useMemo(
     () => shownList.map((entry) => describePerson(entry, {
-      byColumn, overviewByColumn, statusByColumn, year,
+      byColumn, overviewByColumn, statusByColumn, year, gapByColumn,
     })),
-    [shownList, byColumn, overviewByColumn, statusByColumn, year],
+    [shownList, byColumn, overviewByColumn, statusByColumn, year, gapByColumn],
   );
 
   /** Who one column is, for the face and name beside their listed items. */

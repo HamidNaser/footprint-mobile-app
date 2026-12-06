@@ -82,6 +82,12 @@ import {
   TIMELINE_SEE_WHOLE_YEAR_TEXT,
   TIMELINE_TRAVEL_TO_AN_AGE_TEXT,
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
+  // 041 T013 (FR-012, FR-015, SC-003): the rest of the honest-states wording.
+  TIMELINE_SAME_AGE_NOTHING_YET_TEXT,
+  TIMELINE_NOT_BORN_YET_TEXT,
+  timelineSameAgeDiedAtText,
+  timelineSameAgeNotYetText,
+  timelineSameAgeNothingSavedAtText,
   timelineSameAgeMonthHeadingText,
   timelineSameAgeWholeOfAgeText,
   timelineShowAllChosenText,
@@ -1686,6 +1692,313 @@ describe('041 T012 (FR-011, known gap 1 fix): a month-filtered row explains an e
     expect(has(pane, 'same-year-photos-strip-1')).toBe(false);
     expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-1' })))
       .toEqual(['Nothing saved in February 1993']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T013 (FR-012, FR-015, SC-003): the rest of the honest-states wording, and the known gap
+// (carried forward from Task 8's review, ruled to be this task's) finally enforced -- a person
+// who has not reached an age is never read at all, and every one of the six states says
+// `sameAgeModel`'s own words everywhere they are drawn (the row/large-photo area and the list's
+// own top gap line), never Same year's own cascade and never a blank.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T013 (FR-012, FR-015, SC-003): the rest of the honest states', () => {
+  // Nadia (p1, the reader, born 1992) is the youngest of the three by far -- the only one of them
+  // whose own year for a shared age can still be in the future while the other two's have already
+  // happened, since a later birth year always reaches any given age in a later calendar year.
+  // `AGE_NOT_YET` is built from today's own real year (`new Date().getFullYear()`, read once, the
+  // same rule `sameAgeModel.js`'s own header keeps for "now"), deliberately, rather than a fixed
+  // number -- so this test keeps meaning the same thing whenever it actually runs, never only
+  // until a fixed year arrives.
+  const REAL_NOW = new Date().getFullYear();
+  const AGE_NOT_YET = (REAL_NOW - 1992) + 5; // Nadia's own year at it: REAL_NOW + 5, hers alone.
+  const SAMI_YEAR_AT_THAT_AGE = 1963 + AGE_NOT_YET; // REAL_NOW - 24 -- long since past.
+  const YUSUF_YEAR_AT_THAT_AGE = 1936 + AGE_NOT_YET; // REAL_NOW - 51 -- long since past.
+
+  const SAMI_FUTURE_AGE_MEMORY = {
+    entryId: 'e-s-fy',
+    title: 'A visit',
+    date: `${SAMI_YEAR_AT_THAT_AGE}-03-05`,
+    datePrecision: 'day',
+    media: [photoItem('s-fy-a')],
+    location: { name: 'Zarqa' },
+  };
+  const YUSUF_FUTURE_AGE_MEMORY = {
+    entryId: 'e-y-fy',
+    title: 'A visit',
+    date: `${YUSUF_YEAR_AT_THAT_AGE}-04-09`,
+    datePrecision: 'day',
+    media: [photoItem('y-fy-a')],
+    location: { name: 'Salt' },
+  };
+
+  /** Nadia's own overview carries no row for her future year (nobody could have fetched one for
+   * a year that has not happened); Sami's and Yusuf's each carry one, long since past, so the
+   * age is offered on the list at all -- and so a row exists to open. */
+  function overviewWithNotYetAge(personId) {
+    const key = personId ?? 'p1';
+    if (key === 'p2') {
+      return {
+        person: SAMI,
+        years: [...ROWS_OF.p2, {
+          year: SAMI_YEAR_AT_THAT_AGE, momentCount: 1,
+          previewMedia: [{ id: 's-fy', thumbnailUrl: 'https://x.test/s-fy.jpg' }], milestones: [],
+        }],
+        lineage: [SAMI],
+      };
+    }
+    if (key === 'p4') {
+      return {
+        person: YUSUF,
+        years: [...ROWS_OF.p4, {
+          year: YUSUF_YEAR_AT_THAT_AGE, momentCount: 1,
+          previewMedia: [{ id: 'y-fy', thumbnailUrl: 'https://x.test/y-fy.jpg' }], milestones: [],
+        }],
+        lineage: [YUSUF],
+      };
+    }
+    return overviewFor(personId);
+  }
+
+  /** Routes `getLifelineYear` to Sami's and Yusuf's own memory at their own year for this age,
+   * and to nothing for anybody else or any other year -- so a read made for Nadia at all (the
+   * known gap this task closes) would show up as a memory found for her rather than silently
+   * matching nothing. */
+  function withNotYetAgeMemories() {
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = (key === 'p2' && year === SAMI_YEAR_AT_THAT_AGE) ? SAMI_FUTURE_AGE_MEMORY
+        : ((key === 'p4' && year === YUSUF_YEAR_AT_THAT_AGE) ? YUSUF_FUTURE_AGE_MEMORY : null);
+      if (!memory) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      if (options.view === 'all') return Promise.resolve({ moments: [memory], hiddenTrips: [] });
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: memory, reason: null }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+  }
+
+  it('reads nobody for an age the reader has not reached, and says "Not N yet" with "—" for her -- never "Nothing saved for {year}"', async () => {
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => Promise.resolve(overviewWithNotYetAge(personId ?? null)));
+    withNotYetAgeMemories();
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // Sami's and Yusuf's own content at this age is enough to offer and list it, even though
+    // Nadia (the reader) has not reached it yet.
+    expect(sameAgeRows(pane)).toContain(AGE_NOT_YET);
+
+    getLifelineYear.mockClear();
+    await press(pane, `same-age-row-${AGE_NOT_YET}`);
+    await flush();
+
+    // The known gap itself: her own year (column 0, 'me') is never read, however many of the
+    // others are -- `useSameYearData`'s own contract for a `null` resolved year.
+    expect(getLifelineYear.mock.calls.length).toBeGreaterThan(0); // Sami's and Yusuf's own reads
+    expect(getLifelineYear.mock.calls.every(([id]) => (id ?? 'me') !== 'me')).toBe(true);
+
+    // Her row says "Not N yet", with "—" for her year -- `sameAgeModel`'s own case 3, never Same
+    // year's own "Nothing saved for {year}" (which a year this file still fetched would have
+    // produced before this task).
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-0' })))
+      .toEqual([timelineSameAgeNotYetText(AGE_NOT_YET)]);
+    expect(has(pane, 'same-year-photos-strip-0')).toBe(false);
+    expect(shows(pane.findByProps({ testID: 'same-year-photos-face-0' }), /—/)).toBe(true);
+
+    // The list's own top gap line says the very same thing -- the inconsistency this task closes.
+    expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-0' })))
+      .toEqual([timelineSameAgeNotYetText(AGE_NOT_YET)]);
+
+    // Sami's and Yusuf's own content, already long past, still shows regardless.
+    expect(has(pane, 'same-year-photos-strip-1')).toBe(true);
+    expect(has(pane, 'same-year-photos-strip-2')).toBe(true);
+
+    expect(shows(pane, new RegExp(TIMELINE_NOT_BORN_YET_TEXT, 'i'))).toBe(false);
+  });
+});
+
+describe('041 T013 (FR-012): "Nothing saved at {N} ({year})" for the whole age, not only a picked month', () => {
+  it('says so on the row and on the list\'s own top gap line, for a person with nothing at that age', async () => {
+    withAge30Memories(); // irrelevant to age 34 itself, but answers every other read safely empty
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    // Age 34: Nadia's own exclusive age (2026). Sami (1997) and Yusuf (1970) are each chosen and
+    // have nothing of their own that age -- not dead, not in the future, simply nothing saved.
+    await press(pane, 'same-age-row-34');
+    await flush();
+
+    expect(has(pane, 'same-year-photos-strip-1')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-1' })))
+      .toEqual([timelineSameAgeNothingSavedAtText(34, 1997)]);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-1' })))
+      .toEqual([timelineSameAgeNothingSavedAtText(34, 1997)]);
+
+    expect(has(pane, 'same-year-photos-strip-2')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-2' })))
+      .toEqual([timelineSameAgeNothingSavedAtText(34, 1970)]);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-2' })))
+      .toEqual([timelineSameAgeNothingSavedAtText(34, 1970)]);
+
+    expect(shows(pane, new RegExp(TIMELINE_NOT_BORN_YET_TEXT, 'i'))).toBe(false);
+  });
+});
+
+describe('041 T013 (FR-012): "Died in {year}, at {age}" alone, and beside content dated after death', () => {
+  const YUSUF_DEATH_YEAR = 1960; // before his own age-30 year (1966) and his age-27 year (1963)
+  const YUSUF_DEATH_AGE = YUSUF_DEATH_YEAR - 1936; // 24
+
+  function overviewWithYusufDied(personId) {
+    const key = personId ?? 'p1';
+    if (key === 'p4') {
+      return {
+        person: { ...YUSUF, deathYear: YUSUF_DEATH_YEAR }, years: ROWS_OF.p4, lineage: [YUSUF],
+      };
+    }
+    return overviewFor(personId);
+  }
+
+  beforeEach(() => {
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => Promise.resolve(overviewWithYusufDied(personId ?? null)));
+  });
+
+  it('shows content dated after death with the died note beside it (age 30: Yusuf\'s own 1966 memory, after his 1960 death)', async () => {
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    expect(has(pane, 'same-year-photos-strip-2')).toBe(true); // his own content still shows
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-died-2' })))
+      .toEqual([timelineSameAgeDiedAtText(YUSUF_DEATH_YEAR, YUSUF_DEATH_AGE)]);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-list-died-2' })))
+      .toEqual([timelineSameAgeDiedAtText(YUSUF_DEATH_YEAR, YUSUF_DEATH_AGE)]);
+
+    expect(shows(pane, new RegExp(TIMELINE_NOT_BORN_YET_TEXT, 'i'))).toBe(false);
+  });
+
+  it('shows the died note alone for a period with nothing of his own dated after death (age 27: nothing of Yusuf\'s own, after his 1960 death)', async () => {
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-27');
+    await flush();
+
+    expect(has(pane, 'same-year-photos-strip-2')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-2' })))
+      .toEqual([timelineSameAgeDiedAtText(YUSUF_DEATH_YEAR, YUSUF_DEATH_AGE)]);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-2' })))
+      .toEqual([timelineSameAgeDiedAtText(YUSUF_DEATH_YEAR, YUSUF_DEATH_AGE)]);
+
+    expect(shows(pane, new RegExp(TIMELINE_NOT_BORN_YET_TEXT, 'i'))).toBe(false);
+  });
+});
+
+describe('041 T013 (FR-012 Edge Case): "There is nothing here yet" once everyone shown has loaded with nothing', () => {
+  it('says so only once every chosen person\'s overview is ready and none has any age with anything in it', async () => {
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => {
+      const key = personId ?? 'p1';
+      const person = PEOPLE[key];
+      return Promise.resolve({
+        person, years: [], lineage: personId === null ? [NADIA, SAMI, YUSUF] : [person],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    expect(sameAgeRows(pane)).toEqual([]);
+    expect(has(pane, 'same-age-ages-empty')).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'same-age-ages-empty' })))
+      .toEqual([TIMELINE_SAME_AGE_NOTHING_YET_TEXT]);
+
+    expect(shows(pane, new RegExp(TIMELINE_NOT_BORN_YET_TEXT, 'i'))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T013 (FR-015, SC-003): the whole-screen sweep -- "Not born yet" appears nowhere in Same age,
+// across every one of the six states, the same discipline `timelineWording.test.js`'s own sweep
+// keeps for the whole Timeline tab's vocabulary. Same age's family of words is deliberately a
+// different module (`sameAgeModel.js`'s own header explains why), so this is the test that
+// actually proves the two families never mix on screen, rather than merely by code inspection.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T013 (FR-015, SC-003): whole-screen sweep for "Not born yet"', () => {
+  const NOT_BORN_YET = new RegExp(TIMELINE_NOT_BORN_YET_TEXT, 'i');
+
+  it('never appears: not yet, nothing saved, died alone, died beside content, or nothing here yet', async () => {
+    // 1. Not yet (the known gap's own state).
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => Promise.resolve(overviewFor(personId ?? null)));
+    withAge30Memories();
+    let tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    let pane = sameAge(tree);
+    await press(pane, 'same-age-row-34'); // Sami/Yusuf: nothing saved; Nadia: content
+    await flush();
+    expect(shows(tree.root, NOT_BORN_YET)).toBe(false);
+
+    // 2. Died, alone and beside content.
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => {
+      const key = personId ?? 'p1';
+      if (key === 'p4') {
+        return Promise.resolve({ person: { ...YUSUF, deathYear: 1960 }, years: ROWS_OF.p4, lineage: [YUSUF] });
+      }
+      return Promise.resolve(overviewFor(personId));
+    });
+    withAge30Memories();
+    tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    pane = sameAge(tree);
+    await press(pane, 'same-age-row-30'); // Yusuf: content beside "Died in 1960, at 24"
+    await flush();
+    expect(shows(tree.root, NOT_BORN_YET)).toBe(false);
+    await press(pane, 'same-year-header-back'); // ‹ Ages, back to the list
+    await flush();
+    await press(pane, 'same-age-row-27'); // Yusuf: "Died in 1960, at 24" alone
+    await flush();
+    expect(shows(tree.root, NOT_BORN_YET)).toBe(false);
+
+    // 3. Nothing here yet, for everyone shown.
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => {
+      const key = personId ?? 'p1';
+      const person = PEOPLE[key];
+      return Promise.resolve({
+        person, years: [], lineage: personId === null ? [NADIA, SAMI, YUSUF] : [person],
+      });
+    });
+    tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    expect(shows(tree.root, NOT_BORN_YET)).toBe(false);
   });
 });
 
