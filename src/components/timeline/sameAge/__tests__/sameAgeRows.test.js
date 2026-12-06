@@ -31,7 +31,7 @@ import {
   timelineSameAgeNothingSavedInMonthText,
 } from '../../timelineWording';
 import { SameAgeGapKind, SameAgeStatus } from '../sameAgeModel';
-import { buildAgePageColumns } from '../sameAgeRows';
+import { buildAgePageColumns, buildAgeRows } from '../sameAgeRows';
 
 const NADIA = { personId: 'p-nadia', name: 'Nadia', birthYear: 1992, isSelf: true };
 const AGE = 30; // -> yearForAge(1992, 30) = 2022
@@ -107,5 +107,60 @@ describe('041 T012 fix round 1: a month-picked row reads the combined status, no
     });
 
     expect(out[0].kind).toBe(SameAgeGapKind.NOTHING_SAVED);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 041 T014 (FR-013): "ages and counts MUST come only from the people shown" -- a dropped column
+// (no resolvable birth year) must never contribute an age the list offers, a count on a shared
+// age's card, or an entry in `buildAgePageColumns`' own output, confirmed here at the pure-logic
+// level rather than only through the screen (`TimelineScreen.sameAge.test.js`'s own T014 block).
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T014 (FR-013): a dropped column contributes no age, no card and no count', () => {
+  const SAMI = { personId: 'p-sami', name: 'Sami', birthYear: 1963 };
+  // No resolvable birth year (`0`, the backend's own sentinel for unknown) -- `isDropped` reads
+  // this as dropped for anyone but the reader.
+  const YUSUF_DROPPED = { personId: 'p-yusuf', name: 'Yusuf', birthYear: 0 };
+  const birthYearFor = (person) => person?.birthYear;
+
+  // Sami: something at 30 (1993) and at his own exclusive 27 (1990). Yusuf (dropped): rows that
+  // *would* offer 30 and his own exclusive 24 (1960) if he were not dropped -- the row data
+  // itself is deliberately ordinary, so only `isDropped` can be what keeps it from counting.
+  const OVERVIEW_BY_COLUMN = {
+    0: { status: SameAgeStatus.READY, years: [{ year: 1993, momentCount: 5, milestones: [] }, { year: 1990, momentCount: 1, milestones: [] }] },
+    1: { status: SameAgeStatus.READY, years: [{ year: 1966, momentCount: 9, milestones: [] }, { year: 1960, momentCount: 3, milestones: [] }] },
+  };
+
+  const BASE = {
+    columns: [SAMI, YUSUF_DROPPED],
+    chosen: [true, true],
+    overviewByColumn: OVERVIEW_BY_COLUMN,
+    birthYearFor,
+    now: 2026,
+    width: 2,
+  };
+
+  it('buildAgeRows: the dropped column\'s own exclusive age (24) never appears, and his column is an empty slot, never a card or a count, on the shared age (30)', () => {
+    const { ages, rows } = buildAgeRows(BASE);
+
+    // Sami's own exclusive age (27) is offered; Yusuf's own exclusive age (24, from his 1960 row)
+    // is not -- it would be, were he not dropped.
+    expect(ages).toContain(27);
+    expect(ages).not.toContain(24);
+
+    const row30 = rows.find((r) => r.age === 30);
+    expect(row30.cards[0]).toMatchObject({ shown: true, count: 5 });
+    // Column 1 (Yusuf) is an empty slot: never a card, and in particular never a count that
+    // could be mistaken for his own (his overview's `momentCount: 9` at 1966 must not surface
+    // anywhere on this row).
+    expect(row30.cards[1]).toEqual({ column: 1, shown: false });
+  });
+
+  it('buildAgePageColumns: the dropped column is simply absent from the opened page\'s own columns', () => {
+    const out = buildAgePageColumns({ ...BASE, age: 30, month: null, byColumn: {}, statusByColumn: {} });
+
+    expect(Object.keys(out)).toEqual(['0']);
+    expect(out[1]).toBeUndefined();
   });
 });

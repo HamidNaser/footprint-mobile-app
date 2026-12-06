@@ -97,6 +97,23 @@
  * below for why leaving such a column to that file's own fallback `gapWording` cascade produced
  * a garbled message built from this file's own composite `periodText`.
  * </p>
+ * <p>
+ * <b>T014 closes FR-013's own gap: the dropped-person notice, and three places it had been
+ * silently inflating a count or a choice.</b> `SameAgeNotices.js` is the new file -- the line
+ * itself, and the two small predicates (`canChooseFace`, `chosenForRail`) that read
+ * `sameAgeModel.isDropped` at the one place a tap and a face's own display each need it. This
+ * file wires all three: `chooseOrLeaveOut` refuses a tap on a dropped face before it ever reaches
+ * `place.toggleColumn`; `PeopleRail`'s own `chosen` prop is now `chosenForFaceRow`, a display-only
+ * view with every dropped column forced out, never `place.chosen` directly, so a dropped face
+ * reads as unchosen and is faded by that component's own existing "the rest are dimmed" rule;
+ * and `showEveryoneText` (FR-006/FR-017's "Show all three") now excludes a dropped column from
+ * its own count, which it did not before -- a dropped person chosen by the "all chosen at first"
+ * default could otherwise still be counted into "Show all three" while narrowed to somebody else,
+ * promising a column that would never actually appear. The known inconsistency Task 13's review
+ * carried forward (the list's own top gap line disagreeing with its photo row for a dropped
+ * column) is fixed the same way: `droppedTextByColumn` is now read by `gapByColumn` too, not only
+ * by `wordsByColumn` -- see each of their own docs, above, for the fold.
+ * </p>
  */
 
 import React, {
@@ -133,9 +150,12 @@ import {
   timelineSameAgeWholeOfAgeText,
   timelineShowAllChosenText,
 } from '../timelineWording';
-import { agesOffered, droppedNotices, personBirthYear, yearForAge } from './sameAgeModel';
+import {
+  SameAgeGapKind, agesOffered, droppedNotices, personBirthYear, yearForAge,
+} from './sameAgeModel';
 import { buildAgePageColumns } from './sameAgeRows';
 import SameAgeAges from './SameAgeAges';
+import SameAgeNotices, { canChooseFace, chosenForRail } from './SameAgeNotices';
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
@@ -279,9 +299,23 @@ export default function SameAge({
   // FR-002: "exactly as Same year on the phone" -- the very function Same year's own face tap
   // calls, applied through `useSameYearPlace`'s own `toggleColumn` for the same reasons
   // `SameYear.js` uses it rather than reimplementing `toggleChosen` itself.
+  //
+  // T014 (FR-013, "not choosable in the row"): a dropped column's own face never reaches
+  // `toggleColumn` at all -- `SameAgeNotices.canChooseFace` is the one place that decision is
+  // made, so a tap and the face row's own display (`chosenForFaceRow`, below) can never disagree
+  // about which columns may be chosen.
   const chooseOrLeaveOut = useCallback((column) => {
+    if (!canChooseFace(data.columns, column)) return;
     place.toggleColumn(column);
-  }, [place.toggleColumn]);
+  }, [place.toggleColumn, data.columns]);
+
+  // T014 (FR-013, "their face MUST be faded"): `PeopleRail`'s own `chosen` prop, with every
+  // dropped column forced out -- see `SameAgeNotices.chosenForRail`'s own doc for why this is a
+  // display-only view and never written back to `place.chosen`.
+  const chosenForFaceRow = useMemo(
+    () => chosenForRail(place.chosen, data.columns),
+    [place.chosen, data.columns],
+  );
 
   // ---------------------------------------------------------------------------------------------
   // T008: the opened age's own per-column words -- label, each person's own year ("—" where
@@ -336,20 +370,62 @@ export default function SameAge({
     birthYearFor, now, data.byColumn, data.statusByColumn,
   ]);
 
+  /** T012 fix (known gap 2) / T014's own `SameAgeNotices`: every column `data.columns` holds a
+   * person in, keyed by column, to the words FR-013's own dropped notice gives them
+   * (`sameAgeModel.droppedNotices`) -- read by both {@link wordsByColumn} (the photo row, below)
+   * and {@link gapByColumn} (the list's own top line, next), so the two can never say two
+   * different things about the one dropped person. A dropped person (no resolvable birth year) is
+   * absent from `pageColumns`/`wholeAgeColumns` by construction ({@link buildAgePageColumns}'s own
+   * floor), but `SameYearPhotos.js`'s own `rowList` and `SameYearList.js`'s own `people` are each
+   * built from `chosen`, not from those maps' keys, and *include* a dropped column -- without an
+   * explicit entry here for every such column, each file's own `gapWording` cascade is reached
+   * instead, fed this file's own composite `periodText` or a `null`/`undefined` year, which is the
+   * garbled "January · Age 30" message Task 8's review found (the photo row, fixed at T012) and
+   * the "Nothing saved for {year}" the list's own top line still fell through to until now (Task
+   * 13's review, carried forward as this task's own known gap -- see {@link gapByColumn}'s own
+   * doc below for the other half of the fix). */
+  const droppedTextByColumn = useMemo(() => {
+    const out = {};
+    droppedNotices(data.columns).forEach((entry) => { out[entry.column] = entry.text; });
+    return out;
+  }, [data.columns]);
+
   /** `SameYearList.js`'s own `gapByColumn` override (T013): {@link wholeAgeColumns}' `kind`/
    * `words`/`diedNote`, reshaped to `{kind, text, diedNote}` -- so the list's top gap line says
    * `sameAgeModel.ageGapWording`'s own words ("Not {N} yet", "Died in {year}, at {age}",
    * "Nothing saved at {N} ({year})") rather than falling through that file's own cascade, which
    * -- fed a year this file no longer even reads once it is after `now` (this file's own
    * `yearForOpenAge`, above) -- would otherwise land on "Nothing saved for {year}" for exactly
-   * the column this task's known gap is about. */
+   * the column this task's known gap is about.
+   *
+   * <p>
+   * <b>T014 fix (the known inconsistency carried forward from Task 13's own review):</b> a
+   * dropped column is absent from `wholeAgeColumns` by construction (same reason as
+   * {@link droppedTextByColumn}'s own doc), so until this task it was simply left out of this map
+   * -- and so fell through to `SameYearList`'s own internal cascade, which produced Same-year-
+   * flavoured text ("Nothing saved for {year}", with `year` actually `undefined` for a dropped
+   * column, since nothing here ever resolves one) instead of FR-013's own words, while the photo
+   * row *beside* the very same column already said the right thing ({@link wordsByColumn}'s own
+   * `droppedTextByColumn` fallback, T012). Folding `droppedTextByColumn` into this map too, for
+   * every column `wholeAgeColumns` does not cover, is the fix: the list's own top line and the
+   * row/photo beside it now both read `sameAgeModel.droppedNotices`' one text, never two different
+   * cascades for the one dropped person. `SameAgeGapKind.DROPPED` labels the entry (never
+   * `FAILED`), so `SameYearList.js`'s own retry-button check keeps reading it correctly --
+   * there is nothing to retry for a dropped person; the fix is the birth year itself.
+   * </p>
+   */
   const gapByColumn = useMemo(() => {
     const out = {};
     Object.values(wholeAgeColumns).forEach((col) => {
       out[col.column] = { kind: col.kind, text: col.words, diedNote: col.diedNote };
     });
+    data.columns.forEach((person, column) => {
+      if (!person || Object.prototype.hasOwnProperty.call(out, column)) return;
+      const text = droppedTextByColumn[column];
+      if (text) out[column] = { kind: SameAgeGapKind.DROPPED, text, diedNote: '' };
+    });
     return out;
-  }, [wholeAgeColumns]);
+  }, [wholeAgeColumns, data.columns, droppedTextByColumn]);
 
   /** Every age a chosen person has something in, for the header's ‹ › -- `sameAgeModel.agesOffered`,
    * the very function the list of ages is built from (`sameAgeRows.buildAgeRows` calls it over the
@@ -387,24 +463,9 @@ export default function SameAge({
     return out;
   }, [pageColumns, openAge]);
 
-  /** T012 fix (known gap 2): every column `data.columns` holds a person in, keyed by column, to
-   * the words FR-013's own dropped notice gives them (`sameAgeModel.droppedNotices`) -- or `''`
-   * for a column `pageColumns` already covers, since a key already present there wins outright
-   * below and this is only ever read for the columns it does not. A dropped person (no resolvable
-   * birth year) is absent from `pageColumns` by construction ({@link buildAgePageColumns}'s own
-   * floor), but `SameYearPhotos.js`'s own `rowList` is `chosen`, not `pageColumns`' keys, and
-   * *includes* them -- without an override for that column too, that file's `describeRow` falls
-   * through to its own `gapWording` cascade, fed this file's own `periodText` (a composite like
-   * "January · Age 30") as if it were a plain month or year, which is the garbled message Task 8's
-   * review found and handed to this task. Giving every such column an explicit entry here --
-   * never leaving one to the fallback -- is what stops that path from ever being reached by Same
-   * age at all. */
-  const droppedTextByColumn = useMemo(() => {
-    const out = {};
-    droppedNotices(data.columns).forEach((entry) => { out[entry.column] = entry.text; });
-    return out;
-  }, [data.columns]);
-
+  /** T012 fix (known gap 2): the photo row's own words for a column `pageColumns` does not cover
+   * (a dropped person) -- {@link droppedTextByColumn}'s own doc, above, states the bug this
+   * avoids and why `gapByColumn` (also above) now reads the very same map for the list's line. */
   const wordsByColumn = useMemo(() => {
     const out = {};
     Object.values(pageColumns).forEach((col) => { out[col.column] = col.words; });
@@ -500,10 +561,19 @@ export default function SameAge({
   }, [pageColumns]);
 
   /** FR-006's "a way back to everyone chosen" / FR-017's "Show all three" -- `SameYear.js`'s own
-   * `showEveryoneText`, to the letter. */
+   * `showEveryoneText`, widened by one clause for FR-013's own "ages, counts, cards and 'Show
+   * all' MUST come only from the people actually shown": a dropped column counts for nothing
+   * here, whatever `place.chosen` happens to say for it (FR-003 starts every column chosen, a
+   * dropped one included) -- otherwise "Show all three" could still be offered, and could still
+   * be *wrong*, the moment the one person shown alone is narrowed to while a dropped relative sits
+   * in a third column, counted as if they would appear once shown. `canChooseFace` is the same
+   * predicate the face row's own tap and fading already apply, read here a third time so all
+   * three can never answer differently for the one column. */
   const showEveryoneText = place.only === null ? '' : timelineShowAllChosenText(
     data.columns.reduce(
-      (count, person, column) => (person && place.chosen[column] ? count + 1 : count),
+      (count, person, column) => (
+        person && place.chosen[column] && canChooseFace(data.columns, column) ? count + 1 : count
+      ),
       0,
     ),
   );
@@ -623,7 +693,10 @@ export default function SameAge({
         steps={data.line.steps}
         path={data.line.path}
         canSwitch={data.line.canSwitch}
-        chosen={place.chosen}
+        // T014 (FR-013): the display-only `chosen`, not `place.chosen` directly -- a dropped
+        // column is never ticked here, whatever the real state says for it (see
+        // `chosenForFaceRow`'s own doc, above).
+        chosen={chosenForFaceRow}
         onTapFace={(column) => chooseOrLeaveOut(column)}
         onChoose={data.line.choose}
         window={data.windowStart}
@@ -632,6 +705,11 @@ export default function SameAge({
         faceHint={TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT}
         note={note}
       />
+
+      {/* T014 (FR-013): the dropped-person notice, right under the face row -- the approved
+          prototype's own `phone-ages-gaps.png` places it there, above "TRAVEL TO AN AGE". Draws
+          nothing at all when nobody shown is dropped (the common case). */}
+      <SameAgeNotices columns={data.columns} />
 
       {/* Shared with Generations' and Same year's own copy of this heading. */}
       <Text style={TIMELINE_TRAVEL_HEADING_STYLE}>{TIMELINE_TRAVEL_TO_AN_AGE_TEXT}</Text>

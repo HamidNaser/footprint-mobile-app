@@ -402,7 +402,11 @@ describe('shouldSaySameAgeNothingYet', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('ageGapWording', () => {
-  it('SameAgeGapKind names the six cases', () => {
+  it('SameAgeGapKind names the six cases `ageGapWording` itself can produce, plus T014\'s own DROPPED', () => {
+    // DROPPED is never one of `ageGapWording`'s own cases (a dropped column is never read with a
+    // year or a status at all) -- it exists only so a caller building a `gapByColumn`-shaped entry
+    // from `droppedNotices` (`SameAge.js`) can label it with something other than FAILED. See
+    // `SameAgeGapKind`'s own doc.
     expect(SameAgeGapKind).toEqual({
       FAILED: 'failed',
       LOADING: 'loading',
@@ -410,6 +414,7 @@ describe('ageGapWording', () => {
       CONTENT: 'content',
       DIED: 'died',
       NOTHING_SAVED: 'nothingSaved',
+      DROPPED: 'dropped',
     });
   });
 

@@ -521,6 +521,14 @@ export const SameAgeGapKind = Object.freeze({
   CONTENT: 'content',
   DIED: 'died',
   NOTHING_SAVED: 'nothingSaved',
+  // 041 T014 (FR-013): a dropped person's own kind -- `ageGapWording` itself never produces this
+  // (a dropped column is never read with a year or a status at all, see `agePeople`'s own floor
+  // below), so it is not one of that function's six cases. It exists only so a caller building a
+  // `gapByColumn`-shaped entry from `droppedNotices` (`SameAge.js`'s own `gapByColumn`) can label
+  // the entry with *something* other than `FAILED` -- the one kind `SameYearList.js` reads out of
+  // a caller-supplied gap to decide whether to wire a retry button, which a dropped person never
+  // gets (there is nothing to retry; the one fix is the birth year itself).
+  DROPPED: 'dropped',
 });
 
 /**

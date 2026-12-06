@@ -91,6 +91,8 @@ import {
   timelineSameAgeMonthHeadingText,
   timelineSameAgeWholeOfAgeText,
   timelineShowAllChosenText,
+  // 041 T014 (FR-013): the dropped-person notice.
+  timelineSameAgeDroppedText,
 } from '../../components/timeline/timelineWording';
 
 // 041 T012 (FR-009): the sideways swipe's own `PanResponder.create` is mocked to hand its
@@ -1999,6 +2001,121 @@ describe('041 T013 (FR-015, SC-003): whole-screen sweep for "Not born yet"', () 
     await goToSameAge(tree);
     await flush();
     expect(shows(tree.root, NOT_BORN_YET)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 041 T014 (FR-013): "A relative with no birth year saved MUST NOT be shown; one line MUST name
+// them and say why; their face MUST be faded; ages and counts MUST come only from the people
+// shown." Yusuf (p4) is given no birth year (`0`, the backend's own sentinel for unknown);
+// Nadia and Sami are untouched, so their own content is the control that proves nothing of
+// theirs is disturbed by his being dropped.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T014 (FR-013): the dropped person -- the notice, the faded/unchoosable face, and shown-only counts', () => {
+  const YUSUF_DROPPED = { ...YUSUF, birthYear: 0 };
+  const DROPPED_TEXT = timelineSameAgeDroppedText(YUSUF.relationship, 'Yusuf');
+
+  function overviewWithYusufDropped(personId) {
+    const key = personId ?? 'p1';
+    if (key === 'p1') {
+      return { person: NADIA, years: ROWS_OF.p1, lineage: [NADIA, SAMI, YUSUF_DROPPED] };
+    }
+    if (key === 'p4') {
+      return { person: YUSUF_DROPPED, years: ROWS_OF.p4, lineage: [YUSUF_DROPPED] };
+    }
+    return overviewFor(personId);
+  }
+
+  beforeEach(() => {
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => Promise.resolve(overviewWithYusufDropped(personId ?? null)));
+  });
+
+  it('names him with one line, on the list of ages -- FR-013\'s own words, quoted by spec\'s acceptance scenario', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    expect(has(pane, 'same-age-notices')).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'same-age-notice-text-2' }))).toEqual([DROPPED_TEXT]);
+  });
+
+  it('fades his face and refuses to let it be chosen', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // Nadia and Sami are chosen (FR-003's own "all chosen at first"); Yusuf's own column never
+    // carries a tick, however the underlying state defaults it.
+    expect(chosenColumns(pane)).toEqual([0, 1]);
+
+    // The refused tap: nothing about the chooser or the list changes.
+    const rowsBefore = sameAgeRows(pane);
+    await press(pane, 'people-rail-face-p4');
+    expect(chosenColumns(pane)).toEqual([0, 1]);
+    expect(sameAgeRows(pane)).toEqual(rowsBefore);
+  });
+
+  it('excludes his own exclusive age from the list, and never gives his column a card or a count on a shared age', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // Nadia's (34) and Sami's (27) own exclusive ages are still offered; Yusuf's own (24) is not.
+    expect(sameAgeRows(pane)).toEqual([34, 30, 27]);
+
+    const row30 = pane.findByProps({ testID: 'same-age-row-30' });
+    expect(textsIn(row30.findByProps({ testID: 'same-age-30-count-0' }))).toEqual(['3']);
+    expect(textsIn(row30.findByProps({ testID: 'same-age-30-count-1' }))).toEqual(['5']);
+    // No card, and in particular no count, for his own column -- his own `momentCount: 1` at
+    // 1966 must never surface here.
+    expect(has(row30, 'same-age-30-count-2')).toBe(false);
+    expect(has(row30, 'same-age-30-picture-2')).toBe(false);
+  });
+
+  it('the age page: the row\'s own words and the list\'s own top line agree -- the known inconsistency this task closes', async () => {
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    getLifelineYear.mockClear();
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    // FR-013's own words, never Same year's "Nothing saved for {year}" cascade (the bug this task
+    // closes: before the fix, the row already said this but the list's own top line did not).
+    expect(has(pane, 'same-year-photos-strip-2')).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-2' }))).toEqual([DROPPED_TEXT]);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-2' }))).toEqual([DROPPED_TEXT]);
+
+    // Nadia's and Sami's own content is untouched by his being dropped.
+    expect(has(pane, 'same-year-photos-strip-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-strip-1')).toBe(true);
+
+    // He is never read at all -- FR-013's own "MUST NOT be shown" reaches the network too, the
+    // same floor T013 already keeps for a not-yet-reached age.
+    expect(getLifelineYear.mock.calls.some(([id]) => id === 'p4')).toBe(false);
+  });
+
+  it('"Show all" never counts him -- narrowed to Sami alone, it offers "Show both", not "Show all three"', async () => {
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-30-tap-1'); // Sami's own card
+    await flush();
+
+    expect(has(pane, 'same-age-show-everyone')).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'same-age-show-everyone' })))
+      .toEqual([timelineShowAllChosenText(2)]);
   });
 });
 
