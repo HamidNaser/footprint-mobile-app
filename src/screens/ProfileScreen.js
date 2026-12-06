@@ -490,6 +490,13 @@ export default function ProfileScreen({ navigation }) {
             </View>
           )}
           <Text style={styles.userEmail}>{user?.email}</Text>
+          <TouchableOpacity
+            style={styles.myPrivacyButton}
+            onPress={() => navigation.navigate('MyPrivacy')}
+          >
+            <Ionicons name="settings-outline" size={16} color="#007AFF" />
+            <Text style={styles.myPrivacyButtonText}>My privacy</Text>
+          </TouchableOpacity>
         </View>
 
         {/* General Information */}
@@ -976,6 +983,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#888',
     marginTop: 4,
+  },
+  myPrivacyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#007AFF',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    marginTop: 12,
+  },
+  myPrivacyButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#007AFF',
+    marginLeft: 6,
   },
 
   // Sections
