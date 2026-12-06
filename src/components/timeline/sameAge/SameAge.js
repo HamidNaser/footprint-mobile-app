@@ -311,18 +311,28 @@ export default function SameAge({
 
   // ---------------------------------------------------------------------------------------------
   // T017 (`contracts/kept-place.md`): "A value that cannot be honoured is dropped silently: a
-  // dropped person as `only`..." A column can become FR-013's own `isDropped` after `only` was
-  // already set to it -- a row's own face tap (`onShowOnlyPerson`, FR-017) reaches
-  // `place.showOnlyPerson` directly, unguarded by `canChooseFace` the way the rail's own tap
-  // already is (`chooseOrLeaveOut`, below), because `SameYearPhotos.js` draws a row for every
-  // chosen column, dropped or not, and has no notion of "dropped" to refuse one with. Left alone,
-  // `only` would narrow the whole age page down to the one column with nothing to show (FR-013's
-  // text and face faded; `shownColumns` collapsed to them regardless) -- the exact partial state
-  // this bullet forbids. `place.showEveryoneChosen()` is the same "way back" the explicit
-  // **Show all** link already uses, so clearing it this way can never disagree with what that
-  // link would have done by hand. Dropped-ness needs no network read to know (`isDropped` is pure
-  // over `person.birthYear`), so this runs the moment the columns say so, never waiting on a
-  // status the way the age rule below must.
+  // dropped person as `only`..." Left alone, such an `only` narrows the whole age page down to a
+  // column with nothing to show -- `shownColumns` collapses to it regardless of droppedness, so
+  // the list below loses every memory on the page -- which is the exact partial state that bullet
+  // forbids. `place.showEveryoneChosen()` is the same "way back" the explicit **Show all** link
+  // already uses, so clearing it this way can never disagree with what that link would have done
+  // by hand. Dropped-ness needs no network read to know (`isDropped` is pure over
+  // `person.birthYear`), so this runs the moment the columns say so, never waiting on a status
+  // the way the age rule below must.
+  //
+  // T020 fix round 1 narrowed what this is for. It was written as a catcher: `SameYearPhotos.js`
+  // drew a row -- and so a tappable face (`onShowOnlyPerson`, FR-017) -- for every chosen column,
+  // dropped or not, and that tap reached `place.showOnlyPerson` unguarded by `canChooseFace` the
+  // way the rail's own tap already is (`chooseOrLeaveOut`, below). FR-013's "MUST NOT be shown"
+  // now keeps a dropped column out of the photo area altogether (`shownForPhotos`/
+  // `chosenForPhotos`, below), which is the better answer: there is no control to tap. With the
+  // list of ages giving a dropped column no card either (`buildAgeRows`' untappable `emptyCard`)
+  // and `SameYearList` giving it no memory row (its year is never read), every *direct* route to
+  // this state is now closed by construction. What is left -- and what this still guards -- is a
+  // column that *becomes* dropped while `only` already names it: `closeYear` clears `only`, so it
+  // takes a line change landing while the age is open, which the in-flight switch below is
+  // genuinely able to do. `TimelineScreen.sameAge.test.js` pins that path, and pins it
+  // discriminatingly (its own comment records the check).
   // ---------------------------------------------------------------------------------------------
   useEffect(() => {
     if (place.only === null) return;
@@ -495,8 +505,8 @@ export default function SameAge({
    * different things about the one dropped person. A dropped person (no resolvable birth year) is
    * absent from `pageColumns`/`wholeAgeColumns` by construction ({@link buildAgePageColumns}'s own
    * floor), but `SameYearPhotos.js`'s own `rowList` and `SameYearList.js`'s own `people` are each
-   * built from `chosen`, not from those maps' keys, and *include* a dropped column -- without an
-   * explicit entry here for every such column, each file's own `gapWording` cascade is reached
+   * built from `chosen`/`shown`, not from those maps' keys, and *include* a dropped column --
+   * without an explicit entry here for every such column, each file's own `gapWording` cascade is reached
    * instead, fed this file's own composite `periodText` or a `null`/`undefined` year, which is the
    * garbled "January · Age 30" message Task 8's review found (the photo row, fixed at T012) and
    * the "Nothing saved for {year}" the list's own top line still fell through to until now (Task
@@ -614,6 +624,42 @@ export default function SameAge({
     [data.shown],
   );
 
+  // ---------------------------------------------------------------------------------------------
+  // T020 fix round 1 (independent review, Important -- FR-013: "A relative with no birth year saved
+  // MUST NOT be shown; **one** line MUST name them and say why").
+  //
+  // `SameYearPhotos.js` draws a row for every **chosen** column, dimmed rather than removed
+  // (036 T027/FR-017's "the other rows MUST be dimmed" -- a dimmed row is a drawn row, so its own
+  // `rowList` deliberately reads `chosen` and not `shown`). Both `data.shown` and
+  // `data.chosenPeople` come from `sameYearModel`'s own `shownColumns`/`chosenColumns`, which know
+  // nothing of droppedness -- so a dropped relative, chosen by FR-003's "all chosen at first"
+  // default, got a **second** row of his own in the photo area, saying the very same notice the
+  // list already says above the first month heading. The approved `no-birth-year` state draws no
+  // such row at all: only You and Sami have one, and the notice appears exactly once.
+  //
+  // The fix is a display-only filter here, never a write to `place.chosen` -- the same shape
+  // `chosenForRail`/`droppedFaceMask` already take for the face row (T014), and for the same
+  // reason: the real state keeps whatever it held for that column, this is only what one component
+  // is shown. `SameYearList` is deliberately **not** given these (it still gets `data.shown`), so
+  // its own per-person gap part keeps drawing FR-013's one line -- which is the single place this
+  // is now said, exactly as the prototype places it.
+  //
+  // Both props are filtered, not just `chosen`: `rowList` falls back to `shownList` when `chosen`
+  // comes through empty, and that is genuinely reachable here (tap every other face off one at a
+  // time and the real `chosen` can settle with only the dropped column `true` -- the trace
+  // `SameAgeNotices.js`'s own header sets out). Filtering one and not the other would put the row
+  // straight back in exactly that state.
+  // ---------------------------------------------------------------------------------------------
+  const shownForPhotos = useMemo(
+    () => data.shown.filter((entry) => !isDropped(entry?.person)),
+    [data.shown],
+  );
+
+  const chosenForPhotos = useMemo(
+    () => data.chosenPeople.filter((entry) => !isDropped(entry?.person)),
+    [data.chosenPeople],
+  );
+
   const yearsLine = useMemo(() => {
     if (openAge === null) return '';
     return Object.values(pageColumns)
@@ -633,7 +679,17 @@ export default function SameAge({
 
   /** T012 fix (known gap 2): the photo row's own words for a column `pageColumns` does not cover
    * (a dropped person) -- {@link droppedTextByColumn}'s own doc, above, states the bug this
-   * avoids and why `gapByColumn` (also above) now reads the very same map for the list's line. */
+   * avoids and why `gapByColumn` (also above) now reads the very same map for the list's line.
+   *
+   * <p>
+   * <b>T020 fix round 1:</b> a dropped column no longer reaches `SameYearPhotos.js` at all
+   * ({@link shownForPhotos}/{@link chosenForPhotos}, above), so its entry here is now inert rather
+   * than load-bearing. It is kept deliberately: this map is keyed by column and an unused key costs
+   * nothing, whereas dropping the fallback would leave that file's own `gapWording` cascade as the
+   * only answer the day a dropped row is drawn again for some other reason -- which is the exact
+   * garbled message T012 was written to close. `gapByColumn`'s own copy of the same fallback is
+   * still live, and still the one place FR-013's line is said on this page.
+   * </p> */
   const wordsByColumn = useMemo(() => {
     const out = {};
     Object.values(pageColumns).forEach((col) => { out[col.column] = col.words; });
@@ -1053,8 +1109,10 @@ export default function SameAge({
       <ReaderNotice state={readerSameAgeState} onAddBirthYear={onAddBirthYear} />
 
       <SameYearPhotos
-        shown={data.shown}
-        chosen={data.chosenPeople}
+        // T020 fix round 1 (FR-013): the dropped-free views -- see their own doc above for why
+        // both are filtered and why `SameYearList` below is deliberately not.
+        shown={shownForPhotos}
+        chosen={chosenForPhotos}
         only={place.only}
         byColumn={data.byColumn}
         overviewByColumn={data.overviewByColumn}

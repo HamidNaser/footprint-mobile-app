@@ -2238,7 +2238,7 @@ describe('041 T014 (FR-013): the dropped person -- the notice, the faded/unchoos
     expect(has(row30, 'same-age-30-picture-2')).toBe(false);
   });
 
-  it('the age page: the row\'s own words and the list\'s own top line agree -- the known inconsistency this task closes', async () => {
+  it('the age page: FR-013\'s line is said once, in the list, and he gets no row of his own at all', async () => {
     withAge30Memories();
     const tree = await mount();
     await goToSameAge(tree);
@@ -2249,19 +2249,58 @@ describe('041 T014 (FR-013): the dropped person -- the notice, the faded/unchoos
     await press(pane, 'same-age-row-30');
     await flush();
 
-    // FR-013's own words, never Same year's "Nothing saved for {year}" cascade (the bug this task
-    // closes: before the fix, the row already said this but the list's own top line did not).
+    // 041 T020 fix round 1 (independent review, Important -- FR-013: "A relative with no birth
+    // year saved MUST NOT be shown; **one** line MUST name them and say why"). `SameYearPhotos.js`
+    // draws a row per *chosen* column (036 T027: a dimmed row is a drawn row), and both
+    // `shownColumns`/`chosenColumns` know nothing of droppedness -- so until this fix Yusuf got a
+    // whole second row in the photo area, repeating the very notice the list already carries. The
+    // approved `phone-no-birth-year.png` draws no such row: only You and Sami have one.
+    expect(has(pane, 'same-year-photos-row-2')).toBe(false);
+    expect(has(pane, 'same-year-photos-face-2')).toBe(false);
+    expect(has(pane, 'same-year-photos-words-2')).toBe(false);
     expect(has(pane, 'same-year-photos-strip-2')).toBe(false);
-    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-words-2' }))).toEqual([DROPPED_TEXT]);
-    expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-2' }))).toEqual([DROPPED_TEXT]);
 
-    // Nadia's and Sami's own content is untouched by his being dropped.
+    // FR-013's own words, never Same year's "Nothing saved for {year}" cascade (T014's own fix),
+    // and now in exactly one place on the whole page.
+    expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-2' }))).toEqual([DROPPED_TEXT]);
+    expect(textsIn(pane).filter((text) => text === DROPPED_TEXT)).toHaveLength(1);
+
+    // Nadia's and Sami's own rows are untouched by his being dropped -- the fix takes out his
+    // column alone, never the dimming or the drawing of anybody else's.
+    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-1')).toBe(true);
     expect(has(pane, 'same-year-photos-strip-0')).toBe(true);
     expect(has(pane, 'same-year-photos-strip-1')).toBe(true);
 
     // He is never read at all -- FR-013's own "MUST NOT be shown" reaches the network too, the
     // same floor T013 already keeps for a not-yet-reached age.
     expect(getLifelineYear.mock.calls.some(([id]) => id === 'p4')).toBe(false);
+  });
+
+  it('fix round 1: the row fix is display-only -- the chooser still draws him, faded and unchoosable, and the one notice stays', async () => {
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // 041 T020 fix round 1: taking his *row* out of the photo area is a display-only filter local
+    // to `SameYearPhotos`'s own two people props -- the real `place.chosen` is never written. So
+    // the face row on the list of ages still draws him, still faded, still refusing a tap (T014 /
+    // T014 fix round 1), and the list of ages still carries FR-013's one line. Asserted here
+    // beside the row fix so a later change cannot quietly trade one for the other.
+    expect(flatStyle(pane.findByProps({ testID: 'people-rail-ring-2' })).opacity).toBeLessThan(1);
+    expect(textsIn(pane.findByProps({ testID: 'same-age-notice-text-2' }))).toEqual([DROPPED_TEXT]);
+
+    const rowsBefore = sameAgeRows(pane);
+    await press(pane, 'people-rail-face-p4');
+    expect(chosenColumns(pane)).toEqual([0, 1]);
+    expect(sameAgeRows(pane)).toEqual(rowsBefore);
+
+    // ...and opening an age from there still leaves him without a row of his own.
+    await press(pane, 'same-age-row-30');
+    await flush();
+    expect(has(pane, 'same-year-photos-row-2')).toBe(false);
   });
 
   it('"Show all" never counts him -- narrowed to Sami alone, it offers "Show both", not "Show all three"', async () => {
@@ -2969,25 +3008,101 @@ describe('041 T017 (contracts/kept-place.md): the age page\'s own scroll positio
 // ---------------------------------------------------------------------------------------------
 
 describe('041 T017 (contracts/kept-place.md): a dropped person can never be shown alone', () => {
-  // The same `YUSUF_DROPPED` fixture `041 T014`'s own describe block uses (no birth year):
-  // `SameYearPhotos.js`'s own `same-year-photos-face-{column}` is drawn for every chosen column,
-  // dropped or not, and (unlike the rail's own `canChooseFace`) carries no "dropped" refusal of
-  // its own -- the gap this task closes.
   const YUSUF_DROPPED = { ...YUSUF, birthYear: 0 };
 
-  function overviewWithYusufDropped(personId) {
-    const key = personId ?? 'p1';
-    if (key === 'p1') return { person: NADIA, years: ROWS_OF.p1, lineage: [NADIA, SAMI, YUSUF_DROPPED] };
-    if (key === 'p4') return { person: YUSUF_DROPPED, years: ROWS_OF.p4, lineage: [YUSUF_DROPPED] };
-    return overviewFor(personId);
-  }
+  // 041 T020 fix round 1 (independent review, Important) rewrote this test's own route.
+  //
+  // Until that fix, `SameYearPhotos.js` drew a row -- and so a `same-year-photos-face-{column}`
+  // control -- for every *chosen* column, dropped or not, and tapping a dropped person's own face
+  // there reached `place.showOnlyPerson` unguarded. That was the route this test used. It is gone:
+  // FR-013's "MUST NOT be shown" now keeps a dropped column out of the photo area altogether
+  // (`SameAge.js`'s own `shownForPhotos`/`chosenForPhotos`), which is a strictly better answer
+  // than catching the tap afterwards -- there is no longer a control to tap.
+  //
+  // So every *direct* route to `only = <a dropped column>` is now closed by construction: the list
+  // of ages gives a dropped column no card (`buildAgeRows` draws an untappable `emptyCard` for it),
+  // the photo area gives it no row, and `SameYearList` gives it no memory row to tap a face on
+  // (its year is never read, so it has no memories). The effect under test is therefore no longer
+  // a catcher of taps but a guard on the one path left: a column that *becomes* dropped while
+  // `only` already names it. `closeYear` clears `only`, so that cannot happen across a trip back
+  // to the list -- it needs the line to change while the age is still open, which is exactly the
+  // in-flight switch the next describe block below pins as genuinely reachable.
+  it('clears `only` when the column it names becomes dropped under an open age', async () => {
+    let resolveSwitch;
+    getLifelineChain.mockImplementation((personId, path) => {
+      if (Array.isArray(path) && path.length > 0) {
+        // The switch's own fetch, left pending so it can resolve only once an age is open and
+        // narrowed to the very column it is about to drop.
+        return new Promise((resolve) => { resolveSwitch = resolve; });
+      }
+      return Promise.resolve({
+        steps: [
+          { person: NADIA, father: SAMI, mother: YUSUF },
+          { person: SAMI, father: null, mother: null },
+        ],
+        path: ['father'],
+      });
+    });
 
-  beforeEach(() => {
-    getLifeline.mockReset();
-    getLifeline.mockImplementation((personId) => Promise.resolve(overviewWithYusufDropped(personId ?? null)));
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // The switch starts, still on the list of ages; its fetch does not resolve yet.
+    await press(pane, 'people-rail-mother-0');
+
+    // Sami's own card at the shared age narrows to him alone -- `only` is now column 1.
+    await press(pane, 'same-age-30-tap-1');
+    await flush();
+    expect(has(pane, 'same-age-show-everyone')).toBe(true); // genuinely narrowed, not vacuous
+    expect(has(pane, 'same-year-photos-row-1')).toBe(true);
+
+    // The switch resolves, and the person now standing in column 1 has no birth year at all --
+    // `only` names a dropped column, the state `contracts/kept-place.md` says must be dropped
+    // silently.
+    await act(async () => {
+      resolveSwitch({
+        steps: [
+          { person: NADIA, father: SAMI, mother: YUSUF },
+          { person: YUSUF_DROPPED, father: null, mother: null },
+        ],
+        path: ['mother'],
+      });
+      await flush();
+    });
+
+    // Back to everyone chosen. The sharpest signal is the **list**, which is deliberately given
+    // the unfiltered `data.shown` (so FR-013's one line still has somewhere to be drawn): with
+    // `only` still naming column 1, `shownColumns` collapses that list to the dropped person
+    // alone -- a page whose every memory has vanished, which is exactly the partial state
+    // `contracts/kept-place.md` forbids. Cleared, the list is the reader's own again.
+    //
+    // Verified discriminating: with the `isDropped(...)` guard in `SameAge.js` disabled, this
+    // assertion fails while the two below still pass (the photo rows are drawn from `chosen`,
+    // which keeps the reader either way, and "Show all" words itself to `''` for a lone chosen
+    // person either way) -- so it is the one that actually pins the guard.
+    expect(shows(pane.findByProps({ testID: 'same-year-list' }), /New Year breakfast/)).toBe(true);
+
+    expect(has(pane, 'same-age-show-everyone')).toBe(false);
+    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-1')).toBe(false);
   });
 
-  it('clears `only` -- back to everyone chosen -- when his row\'s own face is tapped', async () => {
+  it('gives a dropped column no face to tap in the photo area at all (T020 fix round 1)', async () => {
+    getLifeline.mockReset();
+    getLifeline.mockImplementation((personId) => {
+      const key = personId ?? 'p1';
+      if (key === 'p1') {
+        return Promise.resolve({ person: NADIA, years: ROWS_OF.p1, lineage: [NADIA, SAMI, YUSUF_DROPPED] });
+      }
+      if (key === 'p4') {
+        return Promise.resolve({ person: YUSUF_DROPPED, years: ROWS_OF.p4, lineage: [YUSUF_DROPPED] });
+      }
+      return Promise.resolve(overviewFor(personId));
+    });
+
     const tree = await mount();
     await goToSameAge(tree);
     await flush();
@@ -2995,16 +3110,9 @@ describe('041 T017 (contracts/kept-place.md): a dropped person can never be show
     await press(pane, 'same-age-row-30'); // Nadia's and Sami's own shared age
     await flush();
 
-    // His row's own face control exists (drawn for every chosen column) and is tapped, the exact
-    // route that reached `place.showOnlyPerson` unguarded before this fix.
-    expect(has(pane, 'same-year-photos-face-2')).toBe(true);
-    await press(pane, 'same-year-photos-face-2');
-    await flush();
-
-    // Never narrowed to him: Nadia's and Sami's own rows are both still drawn, and there is no
-    // "Show all" link back (FR-006/FR-017's own control is only offered while `only` is set).
-    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
-    expect(has(pane, 'same-year-photos-row-1')).toBe(true);
+    // The route this test used before the fix. There is now nothing there to press -- which is
+    // why the guard above is a guard and no longer a catcher.
+    expect(has(pane, 'same-year-photos-face-2')).toBe(false);
     expect(has(pane, 'same-age-show-everyone')).toBe(false);
   });
 });
