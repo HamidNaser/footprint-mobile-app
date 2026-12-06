@@ -8,11 +8,11 @@
  *   bottom tab bar stays visible while someone else's family is open;
  * - the capture "+" is still there on that tab (FR-001 is not quietly lost to the new wrapper);
  * - `PersonProfile` and `MyPrivacy` are registered on the **root** stack, above the tabs, so
- *   `navigate('PersonProfile', …)` cannot crash. `PersonProfile` is the real screen as of T020;
- *   `MyPrivacy` is still a placeholder until T023. This file only checks the registration itself
- *   (one `<Stack.Screen name="PersonProfile">`, as a card) and mocks every leaf screen, including
- *   `PersonProfileScreen` -- so it does not exercise T020's actual content; that is
- *   `PersonProfileScreen.test.js`'s job.
+ *   `navigate('PersonProfile', …)` cannot crash. `PersonProfile` is the real screen as of T020,
+ *   and `MyPrivacy` is the real screen as of T023/T024 (T026 is the registration swap for both).
+ *   This file only checks the registration itself (one `<Stack.Screen name="PersonProfile">`, as
+ *   a card) and mocks every leaf screen, including `PersonProfileScreen` -- so it does not
+ *   exercise T020's actual content; that is `PersonProfileScreen.test.js`'s job.
  *
  * The pattern -- `jest.doMock` + `jest.resetModules()` + `require`, leaf screens stood in, and a
  * dumb pass-through `createNativeStackNavigator` for the registration questions -- is

@@ -280,6 +280,44 @@ describe('SC-006: zero editable controls, zero empty headings, zero private fiel
   });
 });
 
+describe('US3-5: PersonProfile never shows ⚙ My privacy (T026, FR-020)', () => {
+  // Every state this screen can render -- SC-006's own list -- because the button must be
+  // absent in all of them, not merely the happy path. `MyPrivacy` is the button's own route
+  // name (ProfileScreen.js's `navigation.navigate('MyPrivacy')`); the own Profile screen is the
+  // *only* place that is ever asked for.
+  const cases = [
+    ['profile-salma', { status: 'ok', profile: SALMA_PROFILE }],
+    ['profile-friend', { status: 'ok', profile: FRIEND_PROFILE }],
+    ['profile-cannot', { status: 'cannotCheck' }],
+    ['profile-notAllowed', { status: 'notAllowed' }],
+    ['profile-notFound', { status: 'notFound' }],
+  ];
+
+  it.each(cases)('%s: no "My privacy" text anywhere on screen', async (_label, resolved) => {
+    getPersonProfile.mockResolvedValue(resolved);
+    const tree = await mount({ userId: 'u-salma', name: 'Salma', from: 'Family' });
+
+    expect(saysSomething(tree, 'My privacy', true)).toBe(false);
+  });
+
+  it('never calls navigation.navigate with MyPrivacy, in the one state that fully renders', async () => {
+    const navSpy = { goBack: jest.fn(), navigate: jest.fn() };
+    getPersonProfile.mockResolvedValue({ status: 'ok', profile: SALMA_PROFILE });
+
+    await act(async () => {
+      renderer.create(
+        <PersonProfileScreen
+          route={{ params: { userId: 'u-salma', name: 'Salma', from: 'Family' } }}
+          navigation={navSpy}
+        />,
+      );
+    });
+
+    expect(navSpy.navigate).not.toHaveBeenCalled();
+    expect(navSpy.navigate).not.toHaveBeenCalledWith('MyPrivacy');
+  });
+});
+
 describe('loading: the back pill is there from the first frame', () => {
   it('shows ← Back immediately, before the request resolves', async () => {
     let resolveFetch;

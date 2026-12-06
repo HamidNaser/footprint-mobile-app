@@ -189,9 +189,9 @@ export default function AppNavigator() {
               * Somebody else's profile, and your own privacy settings (038). On the **root**
               * stack, above the tabs, because neither belongs to one tab: a profile is opened
               * from Family and from Friends alike, and ← Back returns to whichever it was.
-              * `PersonProfile` is the real, read-only screen as of T020 -- this route's
-              * registration (T008) was the only placeholder it ever had. `MyPrivacy` is still
-              * a placeholder until T023.
+              * `PersonProfile` is the real, read-only screen as of T020, and `MyPrivacy` is the
+              * real screen as of T023/T024 -- this route's registration (T008) was the only
+              * placeholder either one ever had (T026).
               */}
             <Stack.Screen
               name="PersonProfile"
