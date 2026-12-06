@@ -238,16 +238,36 @@ export function buildAgeRows(input) {
  * otherwise -- and to pass that same month on as `ageGapWording`'s own `period`, so a month with
  * truly nothing produces "Nothing saved in {Month} {year}" rather than nothing at all.
  * </p>
+ *
+ * <h3>T012 fix round 1 (review Important): the <i>combined</i> status, not the overview's alone</h3>
+ * <p>
+ * `info.status` ({@link agePeople}'s own field) is only the <b>overview</b> read's status. That
+ * was the right thing to gate "Nothing saved" on while `hasSomething` came from the overview's own
+ * `momentCount` alone (the overview being ready is exactly when that number is trustworthy) --
+ * but a month-picked row's `hasSomething` now comes from {@link ageMonthHasSomething}, which reads
+ * `byColumn`/`monthCounts`, a <i>different</i> read (the open age's own year), populated only once
+ * the <b>combined</b> per-person status is ready. With the overview ready but the year read still
+ * loading or failed, `info.status` alone said READY and `ageGapWording` walked straight past cases
+ * 1 and 2 to "Nothing saved" -- reachable today: the calendar can open a different age with a
+ * month already picked in one move (`SameAge.js`'s own `openAgeFromCalendar`), and at that instant
+ * every overview is still ready while nobody's year has been read yet. So `statusByColumn` --
+ * `useSameYearData`'s own {@link combineStatus} of every read a person needs, the very thing
+ * `SameYearPhotos.js`'s own `describeRow` already prefers over its read's lone status for exactly
+ * this reason -- wins over `info.status` whenever it names this column, and `info.status` is kept
+ * only as the fallback for a column it does not (there is none today; kept for the same reason
+ * `describeRow`'s own `read.status` fallback is).
+ * </p>
  */
-function pageColumnOf(info, age, now, month, byColumn) {
+function pageColumnOf(info, age, now, month, byColumn, statusByColumn) {
   const year = yearForAge(info.birthYear, age);
   const yearRow = year !== null ? info.rowsByYear.get(year) : null;
   const periodMonth = Number.isInteger(month) ? month : null;
   const hasSomething = periodMonth !== null
     ? ageMonthHasSomething(yearRow, periodMonth, dataAt(byColumn, info.column).moments)
     : ageHasSomething(yearRow);
+  const status = (statusByColumn && statusByColumn[info.column]) || info.status;
   const gap = ageGapWording({
-    status: info.status,
+    status,
     hasSomething,
     birthYear: info.birthYear,
     deathYear: info.deathYear,
@@ -264,7 +284,7 @@ function pageColumnOf(info, age, now, month, byColumn) {
     avatar: info.person?.avatar ?? null,
     name: timelineRealName(whose),
     label: timelineShortName(whose),
-    status: info.status,
+    status,
     kind: gap.kind,
     year,
     // FR-005: "—" for a person who has not reached the age, or who died before it.
@@ -299,11 +319,17 @@ function pageColumnOf(info, age, now, month, byColumn) {
  * @param {Array<object>|object} [input.byColumn] the open age's own `moments`, present only for a
  *   person whose own year at `age` has been read -- read only when `month` names one, the same
  *   source {@link ageCalendarPeriodOpen} already reads a picked month's own memories from.
+ * @param {Object<number, string>} [input.statusByColumn] T012 fix round 1 (review Important) --
+ *   `useSameYearData().statusByColumn`, one <i>combined</i> status per column (overview and the
+ *   open age's year read together). Preferred over the overview-only status {@link pageColumnOf}
+ *   would otherwise fall back to -- see that function's own doc for the bug this closes: a column
+ *   whose year read is still loading or has failed must not read as "Nothing saved" merely because
+ *   its overview happened to land first.
  * @returns {Object<number, object>}
  */
 export function buildAgePageColumns(input) {
   const {
-    columns, chosen, overviewByColumn, birthYearFor, now, age, month, byColumn,
+    columns, chosen, overviewByColumn, birthYearFor, now, age, month, byColumn, statusByColumn,
   } = input || {};
   if (!Number.isInteger(age)) return {};
   const shown = shownColumns(columns, chosen, null);
@@ -311,7 +337,7 @@ export function buildAgePageColumns(input) {
 
   const out = {};
   for (const info of people) {
-    out[info.column] = pageColumnOf(info, age, now, month, byColumn);
+    out[info.column] = pageColumnOf(info, age, now, month, byColumn, statusByColumn);
   }
   return out;
 }

@@ -274,15 +274,23 @@ export default function SameAge({
   // month*, not always the whole age -- see that function's own doc for the bug this replaces (a
   // row with nothing in the picked month, but something elsewhere in the age, drew no words at
   // all, while its photo strip was correctly empty for that same month).
+  //
+  // T012 fix round 1 (review Important): `data.statusByColumn` -- the *combined* per-person
+  // status `SameYearPhotos.js` already prefers for exactly this reason -- is handed over too, so
+  // a column whose year read (not just its overview) is still loading or has failed reads as
+  // loading/failed rather than "Nothing saved": `buildAgePageColumns`'s own doc (and
+  // `pageColumnOf`'s beside it) states the bug this closes and why the overview's own status alone
+  // was not enough once a picked month's `hasSomething` started reading the year read too.
   const pageColumns = useMemo(() => {
     if (openAge === null) return {};
     return buildAgePageColumns({
       columns: data.columns, chosen: place.chosen, overviewByColumn: data.overviewByColumn,
       birthYearFor, now, age: openAge, month: place.month, byColumn: data.byColumn,
+      statusByColumn: data.statusByColumn,
     });
   }, [
     openAge, data.columns, place.chosen, data.overviewByColumn, birthYearFor, now, place.month,
-    data.byColumn,
+    data.byColumn, data.statusByColumn,
   ]);
 
   /** Every age a chosen person has something in, for the header's ‹ › -- `sameAgeModel.agesOffered`,
