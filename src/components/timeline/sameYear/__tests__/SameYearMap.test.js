@@ -886,6 +886,51 @@ describe('limited to one person when one is shown alone (FR-017)', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// 041 T003, FR-005: "each map place" shows the year beside it -- a brand new capability (no
+// `year` prop existed on this file before this task), so Same year's own caller passes nothing
+// and nothing changes, while a caller giving each person their own year (Same age's own case,
+// once it exists) is honoured per place.
+// ---------------------------------------------------------------------------------------------
+
+describe("041 T003: a caller's own year beside each map place (yearOf)", () => {
+  it('draws no year line at all when nothing is given -- Same year\'s own case, unchanged', () => {
+    const tree = render({ shown: ALL_SHOWN, media: mediaFor(threePlaces()) });
+
+    expect(allWith(tree, 'same-year-map-place-year')).toHaveLength(0);
+  });
+
+  it("draws each place's own person's own year, which can differ from the next place's", () => {
+    const byColumn = threePlaces();
+    const media = mediaFor(byColumn);
+    const years = { 0: '2022', 1: '1993', 2: '1966' };
+    const tree = render({
+      shown: ALL_SHOWN,
+      media,
+      yearOf: (person) => years[ALL_SHOWN.find((entry) => entry.person === person)?.column],
+    });
+
+    const lines = allWith(tree, 'same-year-map-place-year').map((node) => node.props.children);
+    // `threePlaces()` gives Nadia two places (Lisbon, Porto), and Sami and Hana one each -- so
+    // Nadia's own year appears twice over, and Sami's and Hana's each once, never mixed up with
+    // one another's.
+    expect(lines.filter((line) => line === '2022')).toHaveLength(2);
+    expect(lines.filter((line) => line === '1993')).toHaveLength(1);
+    expect(lines.filter((line) => line === '1966')).toHaveLength(1);
+  });
+
+  it('draws nothing extra for a place whose person the caller answers nothing for', () => {
+    const byColumn = { 0: { moments: [memory('n1', '2019-03-01', [photo('a', LISBON)])] } };
+    const tree = render({
+      shown: ALL_SHOWN,
+      media: mediaFor(byColumn),
+      yearOf: () => '',
+    });
+
+    expect(allWith(tree, 'same-year-map-place-year')).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // The web sibling.
 // ---------------------------------------------------------------------------------------------
 
@@ -926,6 +971,32 @@ describe('its web sibling', () => {
 
     expect(allWith(tree, 'same-year-map-view')).toHaveLength(0);
     expect(markers(tree)).toHaveLength(0);
+  });
+
+  it('041 T003: draws no year line at all when nothing is given, unchanged from before', async () => {
+    const byColumn = threePlaces();
+    const media = mediaFor(byColumn);
+    const porto = mapPlaces({ shown: ALL_SHOWN, media }).find((place) => place.name === 'Porto');
+    const tree = await mountWeb({
+      shown: ALL_SHOWN, media, currentColumn: porto.column, currentKey: porto.mediaKey,
+    });
+
+    expect(allWith(tree, 'same-year-map-year')).toHaveLength(0);
+  });
+
+  it("041 T003: draws the shown photo's own person's own year when the caller gives one", async () => {
+    const byColumn = threePlaces();
+    const media = mediaFor(byColumn);
+    const porto = mapPlaces({ shown: ALL_SHOWN, media }).find((place) => place.name === 'Porto');
+    const tree = await mountWeb({
+      shown: ALL_SHOWN,
+      media,
+      currentColumn: porto.column,
+      currentKey: porto.mediaKey,
+      yearOf: () => '2022',
+    });
+
+    expect(allWith(tree, 'same-year-map-year')[0].props.children).toBe('2022');
   });
 
   it('reserves the same height as the native file', () => {

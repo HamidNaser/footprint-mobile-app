@@ -173,6 +173,7 @@ import SameYearMap from './SameYearMap';
 import {
   SameYearGapKind,
   SameYearStatus,
+  ageText,
   captionDateText,
   firstLargeColumn,
   gapWording,
@@ -256,19 +257,10 @@ function firstKnownYear(...values) {
   return null;
 }
 
-/**
- * The age shown beside a name on a row (FR-009). Empty -- never a line with a missing or an
- * impossible number in it -- in three cases: no birth year the backend knows, no open year, and
- * any year before the birth year ("No age MUST show for a year before the birth year"). The birth
- * year itself is also empty, which is not FR-009's rule but 033's own, already applied by
- * `timelineModel.yearHeaderLine` on a person's own year page: "age 0" is said nowhere in this app.
- */
-function ageText(birthYear, year) {
-  const birth = firstKnownYear(birthYear);
-  if (birth === null || !Number.isInteger(year)) return '';
-  if (year <= birth) return '';
-  return `age ${year - birth}`;
-}
+// 041 T003: `ageText` moved to `sameYearModel.js` and is imported above -- the age segment of a
+// row's own line is now a prop a caller may override (`rowAgeTextByColumn`, see `describeRow`
+// below), and the default it falls back to must call the very same function a caller building
+// that prop itself would, never a second copy kept here.
 
 /** "7 memories", "1 memory", "0 memories" -- a row's own count for the shown period. */
 function memoriesText(count) {
@@ -294,7 +286,10 @@ function memoryCount(moments, year, month) {
  */
 function describeRow(entry, input) {
   const { column, person } = entry;
-  const { byColumn, media, overviewByColumn, statusByColumn, year, month, gapPeriod } = input;
+  const {
+    byColumn, media, overviewByColumn, statusByColumn, year, month, gapPeriod,
+    rowAgeTextByColumn, ownerLabelByColumn,
+  } = input;
 
   const read = (overviewByColumn && overviewByColumn[column]) || LOADING_READ;
   // The overview's own person first -- `data-model.md` makes the overview the source of the birth
@@ -346,7 +341,26 @@ function describeRow(entry, input) {
   // there is an actual photo to show; the no-photos badge (`phone-no-photos.png`) stays plain
   // "You". `label` above is untouched: the row caption and the full-screen caption still read
   // the reader's own states correctly as "You" alone.
-  const ownerLabel = whose.isSelf && items.length > 0 ? [label, name].filter(Boolean).join(' · ') : label;
+  const defaultOwnerLabel = whose.isSelf && items.length > 0
+    ? [label, name].filter(Boolean).join(' · ')
+    : label;
+  // 041 T003 (the large photo's label): a caller may hand over this column's own owner-badge
+  // text instead -- Same age's own caller, next, is expected to fold the age and the year into
+  // it ("You · 30 · 2022"). Checked by key, not by truthiness, so a caller may deliberately
+  // override to `''` (FR-005's "—") without that reading as "no override at all". Same year's
+  // own caller passes none, so every row keeps today's badge unchanged.
+  const ownerLabel = (ownerLabelByColumn && Object.prototype.hasOwnProperty.call(ownerLabelByColumn, column))
+    ? ownerLabelByColumn[column]
+    : defaultOwnerLabel;
+
+  // 041 T003 (each row's line): the age segment alone, which is as far as this file ever read
+  // "the year" on its own -- the memory count beside it is not a year display and stays this
+  // file's own (`memoriesText`, in `subtitle` below). Same rule as `ownerLabel` just above: a
+  // key present in the map wins, even when its value is `''`.
+  const defaultRowAgeText = ageText(firstKnownYear(fromOverview?.birthYear, person?.birthYear), year);
+  const rowAgeText = (rowAgeTextByColumn && Object.prototype.hasOwnProperty.call(rowAgeTextByColumn, column))
+    ? rowAgeTextByColumn[column]
+    : defaultRowAgeText;
 
   return {
     column,
@@ -366,7 +380,7 @@ function describeRow(entry, input) {
     // string `focusPerson` answers a tap on their face with (T002, FR-026).
     words: gap.text || gap.noPhotosNote || '',
     subtitle: [
-      ageText(firstKnownYear(fromOverview?.birthYear, person?.birthYear), year),
+      rowAgeText,
       // The count only once that person is actually ready, and never for a person who was not
       // born yet. A person still loading, or one whose read failed, has no count to give -- and
       // "0 memories" beside "Loading…" is exactly the "drawn as empty" FR-027 forbids. A person
@@ -487,6 +501,25 @@ function RowWords({ words, column, onRetry }) {
  *   picked month in the footer -- T007's `seeWholeYear`. Drawn only while a month is picked, and
  *   only when this is given. The page's other way back from a month is the picked month's own
  *   heading in `SameYearList.js`, tapped again.
+ * @param {Object<number, string>} [props.rowAgeTextByColumn] 041 T003 (FR-005's "each person's
+ *   row") -- one column's own age-and-year segment of its row's line, in the caller's own words
+ *   (`sameYearModel.ageText`'s own shape, "age 27", or Same age's own "27 · 1993" once that
+ *   caller exists). A column present in this object wins outright, even when its value is `''`
+ *   (FR-005's "—"); a column absent from it falls back to this file's own `ageText`, unchanged.
+ *   The memory count beside it is never part of this -- it is not a year display, and stays this
+ *   file's own either way.
+ * @param {Object<number, string>} [props.ownerLabelByColumn] 041 T003 (the large photo's label)
+ *   -- one column's own owner-badge text, read only for whichever column is the large one right
+ *   now. Same key-presence rule as {@link rowAgeTextByColumn}; falls back to this file's own
+ *   "You · Nadia" / "You" rule.
+ * @param {(item: object) => string|null} [props.captionOf] 041 T003 (the full-screen viewer's
+ *   caption) -- replaces this file's own caption builder outright when given a function, for a
+ *   caller that must word the date, the place and whose it is together with a year this file
+ *   does not have (Same age's own caller, per person). Falls back to this file's own rule, which
+ *   drops the open year from the date exactly as the header above it already said it.
+ * @param {(person: object) => string|null|undefined} [props.mapYearOf] 041 T003 (each map
+ *   place's year) -- forwarded straight through to `SameYearMap.js`'s own `yearOf`, see that
+ *   file's doc. This component has no per-person year of its own to build it from.
  * @param {object} [props.style] merged onto the root view.
  */
 export default function SameYearPhotos({
@@ -508,6 +541,10 @@ export default function SameYearPhotos({
   onShowOnlyPerson,
   onRetryPerson,
   onSeeWholeYear,
+  rowAgeTextByColumn,
+  ownerLabelByColumn,
+  captionOf: captionOfOverride,
+  mapYearOf,
   style,
 }) {
   const period = pickedMonth(month);
@@ -626,6 +663,7 @@ export default function SameYearPhotos({
 
   const rows = rowList.map((entry) => describeRow(entry, {
     byColumn, media, overviewByColumn, statusByColumn, year, month: period, gapPeriod, selection,
+    rowAgeTextByColumn, ownerLabelByColumn,
   }));
 
   // FR-010's "At first it MUST be the reader's ...", which is `firstLargeColumn`'s own answer.
@@ -737,8 +775,17 @@ export default function SameYearPhotos({
   /** FR-011: "with a caption saying whose it is". The memory's own words first, as the prototype's
    * full-screen state shows them, then whose it is, when it was and -- where the item carries one,
    * the same resolved `location` `YearMedia.js`'s own caption reads -- where. Nothing is invented:
-   * a part that is not there is simply left out. */
-  const captionOf = useCallback((item) => {
+   * a part that is not there is simply left out.
+   *
+   * <p>
+   * 041 T003: this is now the <i>fallback</i>, kept exactly as it always was for a caller that
+   * passes nothing -- every 036 caller, today. {@link captionOfOverride}, the `captionOf` prop,
+   * replaces it outright when given a function: Same age's own caller needs to word the age and
+   * each person's own year into this same caption ("You at 30 · 8 Jan 2022", the approved
+   * prototype's own words for it), which this file has no `age` or per-person `year` to build.
+   * </p>
+   */
+  const defaultCaptionOf = useCallback((item) => {
     if (!item) return null;
     const whose = [
       // 036 T030: "You" for the reader -- the approved `photo` state's own caption reads
@@ -750,6 +797,7 @@ export default function SameYearPhotos({
     ].filter(Boolean).join(' · ');
     return [item.caption, whose].filter(Boolean).join(' · ') || null;
   }, [largeRow?.label, year]);
+  const captionOf = typeof captionOfOverride === 'function' ? captionOfOverride : defaultCaptionOf;
 
   // ------------------------------------------------------------------------------------------
 
@@ -816,6 +864,11 @@ export default function SameYearPhotos({
           currentColumn={largeColumn}
           currentKey={current.key}
           onSelectPhoto={selectRowPhoto}
+          // 041 T003: forwarded straight through to `SameYearMap.js`'s own `yearOf` -- this file
+          // has no per-person year of its own to give it, only the one shared `year` prop, so
+          // the caller that does (Same age's own, once it exists) hands it over directly rather
+          // than through a second prop this file would have to relay by hand.
+          yearOf={mapYearOf}
           style={styles.map}
         />
       ) : (

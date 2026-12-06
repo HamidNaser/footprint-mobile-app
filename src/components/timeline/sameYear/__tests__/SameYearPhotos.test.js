@@ -874,6 +874,90 @@ describe('nothing listening, and nothing to draw', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// 041 T003: the row's age segment, the large photo's label and the full-screen caption are now
+// the caller's own words, Same year's own default unchanged. The capability this task adds is
+// a caller handing over *different* words per person -- Same age's own case, once it exists --
+// so each case below gives two columns two different overrides rather than one shared one.
+// ---------------------------------------------------------------------------------------------
+
+describe("041 T003: a caller's own age segment for a row (rowAgeTextByColumn)", () => {
+  it('overrides one column\'s age segment and leaves another column\'s default alone', () => {
+    const tree = render(baseProps({
+      rowAgeTextByColumn: { 0: '30 · 2022', 1: '56 · 1993' },
+    }));
+
+    const nadiaRow = texts(byTestID(tree, 'same-year-photos-row-0')).join(' | ');
+    const samiRow = texts(byTestID(tree, 'same-year-photos-row-1')).join(' | ');
+    const yusufRow = texts(byTestID(tree, 'same-year-photos-row-2')).join(' | ');
+
+    expect(nadiaRow).toContain('30 · 2022');
+    expect(samiRow).toContain('56 · 1993');
+    // Yusuf's column is not in the map at all, so he keeps the file's own "age N" rule.
+    expect(yusufRow).toMatch(/age \d+/);
+    expect(yusufRow).not.toMatch(/\d{4}/);
+  });
+
+  it('keeps today\'s default for every row when nothing is given at all', () => {
+    const tree = render(baseProps());
+
+    expect(texts(byTestID(tree, 'same-year-photos-row-1')).join(' | '))
+      .toContain(`age ${YEAR - SAMI.birthYear}`);
+  });
+
+  it('honours a deliberate override to an empty string, as FR-005\'s "—" will need', () => {
+    const tree = render(baseProps({ rowAgeTextByColumn: { 1: '' } }));
+
+    const samiRow = texts(byTestID(tree, 'same-year-photos-row-1')).join(' | ');
+    expect(samiRow).not.toMatch(/age/i);
+    // The memory count is not part of the override and still shows -- it is not a year display.
+    expect(samiRow).toContain('1 memory');
+  });
+});
+
+describe("041 T003: a caller's own owner-badge text for the large photo (ownerLabelByColumn)", () => {
+  it('overrides the large photo\'s own owner label, per column', () => {
+    const tree = render({
+      ...baseProps(),
+      selection: { keys: {}, largeColumn: 1 },
+      ownerLabelByColumn: { 0: 'You · 30 · 2022', 1: 'Sami · 56 · 1993' },
+    });
+
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('Sami · 56 · 1993');
+  });
+
+  it('keeps today\'s "You · Nadia" rule when nothing is given', () => {
+    const tree = render(baseProps());
+
+    expect(texts(byTestID(tree, 'same-year-photos-owner')).join(' | ')).toContain('Nadia');
+  });
+});
+
+describe('041 T003: a caller\'s own full-screen caption (captionOf)', () => {
+  it('replaces this file\'s own caption builder outright when given', () => {
+    const captionOf = jest.fn(() => 'You at 30 · 8 Jan 2022');
+    const tree = render(baseProps({ captionOf }));
+
+    press(tree, 'same-year-photos-current');
+    const viewer = viewerStub(tree);
+
+    expect(viewer.props.captionOf(viewer.props.media[0])).toBe('You at 30 · 8 Jan 2022');
+    expect(captionOf).toHaveBeenCalled();
+  });
+
+  it('keeps this file\'s own caption when nothing is given, unchanged from before', () => {
+    const tree = render(baseProps());
+
+    press(tree, 'same-year-photos-current');
+    const viewer = viewerStub(tree);
+    const caption = viewer.props.captionOf(viewer.props.media[0]);
+
+    expect(caption).toContain('You');
+    expect(caption).toContain('8 Jan');
+    expect(caption).not.toContain('8 Jan 2019');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // 036 T027 (FR-017, User Story 6 Scenario 4): one person shown alone.
 //
 // The whole of what is pinned here is the difference between the two readings of `only` that

@@ -172,8 +172,10 @@ function civilYearMonthOf(dateValue) {
 
 /** A year the backend actually knows: its `BirthYear`/`DeathYear` are plain ints and write the
  * literal `0` to mean "unknown", the same sentinel `PeopleRail.js`'s `!person?.birthYear` guard
- * and `timelineModel.js`'s `yearHeaderLine` already read that way. */
-function knownYear(value) {
+ * and `timelineModel.js`'s `yearHeaderLine` already read that way. Exported since 041 T003, for
+ * a caller resolving a birth year the same way this file always has (`SameYear.js`, building the
+ * per-column props `sy/SameYearPhotos.js` now takes instead of assuming one shared year). */
+export function knownYear(value) {
   return Number.isInteger(value) && value > 0 ? value : null;
 }
 
@@ -221,6 +223,32 @@ export function yearFor(year, person) {
     return Number.isInteger(value) ? value : null;
   }
   return Number.isInteger(year) ? year : null;
+}
+
+/**
+ * 041 T003 -- the age-and-year segment of a person's own row ("age 27", and -- once a caller
+ * hands it the resolved year -- "27 · 1993"'s own first half), moved here so that both the
+ * component that draws it by default (`sy/SameYearPhotos.js`) and a caller building it for
+ * itself (`SameYear.js` today, Same age's own caller next) apply the exact same rule rather than
+ * two copies that could drift apart.
+ *
+ * <p>
+ * Empty -- never a line with a missing or an impossible number in it -- in the same three cases
+ * `sy/SameYearPhotos.js`'s row building has always kept: no birth year the backend knows, no
+ * year to show the age for, and any year before the birth year ("No age MUST show for a year
+ * before the birth year"). The birth year itself is also empty, matching
+ * `timelineModel.yearHeaderLine`'s own "age 0" is said nowhere in this app.
+ * </p>
+ *
+ * @param {number} [birthYear] `0`, absent or not an integer means unknown
+ * @param {number} [year] the year to show the age for
+ * @returns {string} `"age 27"`, or `''`
+ */
+export function ageText(birthYear, year) {
+  const birth = knownYear(birthYear);
+  if (birth === null || !Number.isInteger(year)) return '';
+  if (year <= birth) return '';
+  return `age ${year - birth}`;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -144,7 +144,7 @@ import SameYearHeader from './SameYearHeader';
 import SameYearList, { sameYearFullListOpen, sameYearOpenMemoryShown } from './SameYearList';
 import SameYearPhotos from './SameYearPhotos';
 import SameYearYears from './SameYearYears';
-import { listedYears } from './sameYearModel';
+import { ageText, knownYear, listedYears } from './sameYearModel';
 import { useSameYearData } from './useSameYearData';
 import { SAME_YEAR_SCROLLS, SAME_YEAR_VIEW, useSameYearPlace } from './useSameYearPlace';
 
@@ -292,6 +292,36 @@ const SameYear = forwardRef(function SameYear({
    * because `SameYearHeader.js`'s own header says so: it steps by the very two functions T007's
    * `stepYear` steps by, which is what makes a drawn arrow and a taken step the same rule. */
   const years = listedYears(data.reads);
+
+  /**
+   * 041 T003 -- `sy/SameYearHeader.js` and `sy/SameYearPhotos.js` no longer assume one shared
+   * `year` for anything they draw; they take the heading and each row's own age segment as
+   * props instead, so that Same age's own caller (not this one) can give each person a
+   * different year. This caller's own job is the one this task names explicitly: keep passing
+   * exactly what was always drawn.
+   *
+   * <p>
+   * `heading` is `String(place.year)`, read here rather than left to `SameYearHeader`'s own
+   * fallback, so a caller reading this file has one place to see what the header says. Each
+   * row's own age segment is built from `sameYearModel.ageText` and `sameYearModel.knownYear` --
+   * both exported since this task for exactly this -- the very function and the very birth-year
+   * rule `SameYearPhotos.js` applied by itself before, so passing it down explicitly cannot
+   * disagree with what the default would have drawn. The memory count beside it is not part of
+   * this: it is not a year display, and `SameYearPhotos.js` still works it out for itself.
+   * </p>
+   */
+  const heading = Number.isInteger(place.year) ? String(place.year) : '';
+
+  const rowAgeTextByColumn = useMemo(() => {
+    const out = {};
+    data.columns.forEach((person, column) => {
+      if (!person) return;
+      const overviewPerson = data.overviewByColumn?.[column]?.overview?.person;
+      const birthYear = knownYear(overviewPerson?.birthYear) ?? knownYear(person.birthYear);
+      out[column] = ageText(birthYear, place.year);
+    });
+    return out;
+  }, [data.columns, data.overviewByColumn, place.year]);
 
   // ---------------------------------------------------------------------------------------------
   // T022: the year's own scroller, and FR-023's "MUST scroll the list to it".
@@ -696,6 +726,9 @@ const SameYear = forwardRef(function SameYear({
         // The raw list, for the reason `SameYearHeader.js` gives -- its arrows resolve the year
         // stepped to with the same two functions `openYear`'s own caller would.
         years={years}
+        // 041 T003: the word drawn in the middle, explicitly this file's own -- see `heading`
+        // above. No `yearsLine`: this side draws no such line, so none is passed.
+        heading={heading}
         onBackToYears={place.closeYear}
         // Handed the year landed on, so nothing is re-derived here: `openYear` is the one route
         // every year change goes through (FR-024's "a different year opens on its whole year").
@@ -726,6 +759,11 @@ const SameYear = forwardRef(function SameYear({
         year={place.year}
         month={place.month}
         selection={place.selection}
+        // 041 T003: each row's own age segment, explicitly this file's own -- see
+        // `rowAgeTextByColumn` above. No `ownerLabelByColumn` and no `captionOf`: this side's
+        // owner badge and full-screen caption are unchanged from before, so neither is given an
+        // override and `SameYearPhotos.js` keeps drawing its own default for both.
+        rowAgeTextByColumn={rowAgeTextByColumn}
         // FR-019's shrink: the large photo is half height while a memory is open. The flag is
         // the photo area's own prop and the open memory is `useSameYearPlace`'s own state, so
         // this page is the one place that knows both -- T019 wired it, and T025 is what finally

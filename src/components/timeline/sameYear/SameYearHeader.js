@@ -90,6 +90,19 @@
  * disables both arrows (there is nothing to step from) and offers no calendar, while keeping the
  * way back: a header that stranded the reader would be the worse failure of the two.
  * </p>
+ *
+ * <h3>041 T003: the heading and the line of years are the caller's own words, not this file's</h3>
+ * <p>
+ * Before this task the centre of the header drew `String(year)` itself -- a reasonable shortcut
+ * while every caller shared one year, and wrong the moment a caller does not: Same age's own
+ * heading is "Age 30", not a year at all, and the ‹ › still step over <i>ages</i>, the same
+ * `years` array by a different name. So the heading is now {@link heading}, a prop, with the old
+ * arithmetic kept only as the fallback a caller that passes nothing gets -- which is exactly
+ * `SameYear.js`'s own case, byte-identical to before. {@link yearsLine} is new rather than
+ * replacing anything: Same year never drew a second line under the heading, so its caller passes
+ * none and nothing appears, and it exists for Same age's own "each person's year under the age"
+ * line (FR-005) to use once that caller is built.
+ * </p>
  */
 
 import React from 'react';
@@ -112,10 +125,20 @@ const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
  * Same year's open-year header.
  *
  * @param {object} props
- * @param {number|null} [props.year] the open year -- `useSameYearPlace().year`.
+ * @param {number|null} [props.year] the open year -- `useSameYearPlace().year`. Still what the
+ *   ‹ › step over and what `onOpenCalendar` is handed; only what is *drawn* in the middle has
+ *   moved to {@link heading} (041 T003).
  * @param {Array<number>} [props.years] every year a shown person has something in --
  *   `sameYearModel.listedYears`' own answer, in any order, and the same array T007's `stepYear`
  *   is given (FR-004, FR-024).
+ * @param {string} [props.heading] 041 T003 -- the word drawn in the middle, in place of this
+ *   file's own `String(year)`: the caller's to word, since Same age's own is "Age 30" rather
+ *   than a year. Omitted (the only thing every 036 caller does today) falls back to
+ *   `String(year)`, so nothing here changes for a caller that passes nothing.
+ * @param {string} [props.yearsLine] 041 T003 -- a second line under the heading, for FR-005's
+ *   "the line of years under the age": each shown person's own year, already worded by the
+ *   caller. New, not a replacement -- Same year draws no such line and so its own caller passes
+ *   nothing, and nothing is drawn.
  * @param {Function} [props.onBackToYears] ‹ Years -- T007's `closeYear` (FR-008). This component
  *   performs no transition of its own.
  * @param {(year: number) => void} [props.onPreviousYear] ‹ -- handed the year landed on.
@@ -126,6 +149,8 @@ const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 export default function SameYearHeader({
   year,
   years,
+  heading,
+  yearsLine,
   onBackToYears,
   onPreviousYear,
   onNextYear,
@@ -134,6 +159,10 @@ export default function SameYearHeader({
   const openYear = Number.isInteger(year) ? year : null;
   const previousYear = previousYearWithSomething(years, openYear);
   const nextYear = nextYearWithSomething(years, openYear);
+
+  // 041 T003: the caller's own word for the middle of the header, falling back to this file's
+  // own `String(year)` for a caller that passes nothing -- every 036 caller, today.
+  const headingText = heading !== undefined ? heading : (openYear !== null ? String(openYear) : '');
 
   const opensCalendar = openYear !== null && typeof onOpenCalendar === 'function';
   const YearControl = opensCalendar ? TouchableOpacity : View;
@@ -148,67 +177,77 @@ export default function SameYearHeader({
     : {};
 
   return (
-    <View style={styles.container}>
-      <View style={styles.side}>
-        <TouchableOpacity
-          testID="same-year-header-back"
-          style={styles.back}
-          onPress={() => onBackToYears?.()}
-          accessibilityRole="button"
-          accessibilityLabel="Back to years"
-          hitSlop={HIT_SLOP}
-        >
-          <Ionicons name="arrow-back" size={16} color={LINK} />
-          <Text style={styles.backText}>{TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT}</Text>
-        </TouchableOpacity>
+    <View>
+      <View style={styles.container}>
+        <View style={styles.side}>
+          <TouchableOpacity
+            testID="same-year-header-back"
+            style={styles.back}
+            onPress={() => onBackToYears?.()}
+            accessibilityRole="button"
+            accessibilityLabel="Back to years"
+            hitSlop={HIT_SLOP}
+          >
+            <Ionicons name="arrow-back" size={16} color={LINK} />
+            <Text style={styles.backText}>{TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT}</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.yearRow}>
+          <TouchableOpacity
+            testID="same-year-header-previous"
+            style={styles.arrow}
+            // Guarded as well as disabled: `disabled` is what stops the touch, and the guard is
+            // what makes a programmatic press (a test, an accessibility action) fire nothing
+            // either -- "no previous year with something" must mean the same thing both ways.
+            onPress={() => previousYear !== null && onPreviousYear?.(previousYear)}
+            disabled={previousYear === null}
+            accessibilityRole="button"
+            accessibilityLabel="Previous year"
+            accessibilityState={{ disabled: previousYear === null }}
+            hitSlop={HIT_SLOP}
+          >
+            <Ionicons
+              name="chevron-back"
+              size={20}
+              color={previousYear === null ? DISABLED : MUTED}
+            />
+          </TouchableOpacity>
+
+          <YearControl testID="same-year-header-year" style={styles.yearWrap} {...yearControlProps}>
+            {/* 041 T003: the caller's own word (`headingText`), never this file's `String(year)`
+                any more -- see this file's header. */}
+            {!!headingText && <Text style={styles.year}>{headingText}</Text>}
+            {opensCalendar && <Ionicons name="chevron-down" size={14} color={MUTED} />}
+          </YearControl>
+
+          <TouchableOpacity
+            testID="same-year-header-next"
+            style={styles.arrow}
+            onPress={() => nextYear !== null && onNextYear?.(nextYear)}
+            disabled={nextYear === null}
+            accessibilityRole="button"
+            accessibilityLabel="Next year"
+            accessibilityState={{ disabled: nextYear === null }}
+            hitSlop={HIT_SLOP}
+          >
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={nextYear === null ? DISABLED : MUTED}
+            />
+          </TouchableOpacity>
+        </View>
+
+        {/* Balances the back control so the year stays centred; carries no control of its own. */}
+        <View style={styles.side} />
       </View>
 
-      <View style={styles.yearRow}>
-        <TouchableOpacity
-          testID="same-year-header-previous"
-          style={styles.arrow}
-          // Guarded as well as disabled: `disabled` is what stops the touch, and the guard is
-          // what makes a programmatic press (a test, an accessibility action) fire nothing
-          // either -- "no previous year with something" must mean the same thing both ways.
-          onPress={() => previousYear !== null && onPreviousYear?.(previousYear)}
-          disabled={previousYear === null}
-          accessibilityRole="button"
-          accessibilityLabel="Previous year"
-          accessibilityState={{ disabled: previousYear === null }}
-          hitSlop={HIT_SLOP}
-        >
-          <Ionicons
-            name="chevron-back"
-            size={20}
-            color={previousYear === null ? DISABLED : MUTED}
-          />
-        </TouchableOpacity>
-
-        <YearControl testID="same-year-header-year" style={styles.yearWrap} {...yearControlProps}>
-          {openYear !== null && <Text style={styles.year}>{String(openYear)}</Text>}
-          {opensCalendar && <Ionicons name="chevron-down" size={14} color={MUTED} />}
-        </YearControl>
-
-        <TouchableOpacity
-          testID="same-year-header-next"
-          style={styles.arrow}
-          onPress={() => nextYear !== null && onNextYear?.(nextYear)}
-          disabled={nextYear === null}
-          accessibilityRole="button"
-          accessibilityLabel="Next year"
-          accessibilityState={{ disabled: nextYear === null }}
-          hitSlop={HIT_SLOP}
-        >
-          <Ionicons
-            name="chevron-forward"
-            size={20}
-            color={nextYear === null ? DISABLED : MUTED}
-          />
-        </TouchableOpacity>
-      </View>
-
-      {/* Balances the back control so the year stays centred; carries no control of its own. */}
-      <View style={styles.side} />
+      {/* 041 T003, FR-005: "the line of years under the age" -- entirely the caller's words, and
+          drawn only when there are any (Same year's own caller passes none). */}
+      {!!yearsLine && (
+        <Text testID="same-year-header-years-line" style={styles.yearsLine}>{yearsLine}</Text>
+      )}
     </View>
   );
 }
@@ -219,6 +258,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 8,
+  },
+  // 041 T003: centred under the heading, the same width the heading itself sits in.
+  yearsLine: {
+    color: MUTED,
+    fontSize: 13,
+    textAlign: 'center',
+    paddingHorizontal: 16,
+    paddingBottom: 6,
   },
   // Equal on both sides, so the year sits in the middle of the header whatever the back
   // control's own width turns out to be.

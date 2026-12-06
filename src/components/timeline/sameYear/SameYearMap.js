@@ -379,7 +379,14 @@ function PlaceMarker({ place, current, layout }) {
 
 /** One place's words, under its faces: its name, and -- when the viewer may see it only roughly
  * -- whose area it is, one line per person there. Every line is a fixed height, so
- * {@link labelLayout} knows the whole block's size before the font does. */
+ * {@link labelLayout} knows the whole block's size before the font does.
+ *
+ * <p>
+ * 041 T003 (FR-005's "each map place"): a further line per person carrying a non-empty
+ * {@link who.year} -- the caller's own `yearOf`, see this file's own `SameYearMap` doc. Nothing
+ * is drawn here when no person at this place has one, which is Same year's own case today.
+ * </p>
+ */
 function PlaceLabel({ place, people, layout }) {
   const area = place.shape === SameYearMapShape.AREA;
 
@@ -406,16 +413,26 @@ function PlaceLabel({ place, people, layout }) {
           </Text>
         </View>
       ))}
+
+      {people.filter((who) => !!who.year).map((who) => (
+        <View key={`${who.key}-year`} style={styles.labelLine}>
+          <Text testID="same-year-map-place-year" style={styles.yearNote} numberOfLines={1}>
+            {who.year}
+          </Text>
+        </View>
+      ))}
     </View>
   );
 }
 
-/** How many lines one place's label draws -- the place's name, when it has one, and a line each
- * for the people whose rough area it is. Zero means there is no label to draw at all. */
+/** How many lines one place's label draws -- the place's name, when it has one, a line each for
+ * the people whose rough area it is, and (041 T003) a line each for the people carrying a
+ * non-empty `yearOf` year. Zero means there is no label to draw at all. */
 function labelLinesOf(group) {
   const named = group.place.name ? 1 : 0;
   const notes = group.place.shape === SameYearMapShape.AREA ? group.people.length : 0;
-  return named + notes;
+  const years = group.people.filter((who) => !!who.year).length;
+  return named + notes + years;
 }
 
 /**
@@ -437,6 +454,11 @@ function labelLinesOf(group) {
  * @param {(column: number, key: string) => void} [props.onSelectPhoto] T007's `selectPhoto`, as
  *   a tapped tile already reports it: "Tapping a face MUST make that person's photo from there
  *   the shown one."
+ * @param {(person: object) => string|null|undefined} [props.yearOf] 041 T003, FR-005's "each map
+ *   place": a further line under a place's name (or its own label, for a place with no name),
+ *   one per person there, in whatever words the caller gives for them. Omitted -- Same year's own
+ *   case, today -- draws no such line at all, unchanged from before; a later caller (Same age's
+ *   own) is expected to answer with that person's own year for the place's period.
  * @param {object} [props.style] merged onto the frame.
  * @returns {React.ReactElement|null} `null` when there is no place to plot -- the same "nothing
  *   to show, show nothing" rule `YearMap` keeps, and the state FR-012's last sentence means a
@@ -452,6 +474,7 @@ export default function SameYearMap({
   currentKey = null,
   height = SAME_YEAR_MAP_HEIGHT,
   onSelectPhoto,
+  yearOf,
   style,
 }) {
   const places = useMemo(
@@ -500,7 +523,11 @@ export default function SameYearMap({
   const labels = useMemo(() => {
     const byPlace = new Map();
     for (const place of places) {
-      const who = { key: place.key, name: timelineShortName(place.person) };
+      // 041 T003: `year`, read from the caller's own `yearOf` -- `''` where it is not given, or
+      // where the caller answers nothing for this person, so `labelLinesOf`'s own `!!who.year`
+      // test and `PlaceLabel`'s stay the one rule between them.
+      const year = typeof yearOf === 'function' ? (yearOf(place.person) || '') : '';
+      const who = { key: place.key, name: timelineShortName(place.person), year };
       const found = byPlace.get(place.placeKey);
       if (found) {
         found.people.push(who);
@@ -509,7 +536,7 @@ export default function SameYearMap({
       byPlace.set(place.placeKey, { place, people: [who] });
     }
     return Array.from(byPlace.values()).filter((group) => labelLinesOf(group) > 0);
-  }, [places]);
+  }, [places, yearOf]);
 
   if (places.length === 0 || !region) return null;
 
@@ -681,6 +708,14 @@ const styles = StyleSheet.create({
   areaNote: {
     maxWidth: NAME_WIDTH,
     color: AREA_LINE,
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  // 041 T003: the caller's own `yearOf` line, styled like the place name rather than the area
+  // note -- it is not about precision, it is the year itself.
+  yearNote: {
+    maxWidth: NAME_WIDTH,
+    color: TEXT,
     fontSize: 10,
     fontWeight: '600',
   },
