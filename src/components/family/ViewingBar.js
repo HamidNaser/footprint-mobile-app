@@ -8,6 +8,13 @@
  *
  * `sharedAsLabel` (`src/screens/privacyRows.js`, T007) already returns the full "shared as ..."
  * words -- this component does not add its own "shared as" prefix on top of it.
+ *
+ * It can also return nothing, and then the "shared as ..." part is **left out** rather than
+ * interpolated: `sharedAs` is not known on the first frame of a `FamilyOf` mount, and never
+ * becomes known when `family/of/{id}` fails -- where this bar is also the only way back, since
+ * the stack hides its own header (T013). Saying "· undefined" on screen is the one outcome ruled
+ * out; dropping the words costs nothing true, because whose family it is and that it is as they
+ * recorded it are both still said.
  */
 
 import React, { memo } from 'react';
@@ -15,9 +22,10 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { sharedAsLabel } from '../../screens/privacyRows';
 
 const ViewingBar = memo(({ ownerFirstName, sharedAs, backLabel, onBack, onHome }) => {
+  const sharedWords = sharedAsLabel(sharedAs);
   const viewingText =
-    `Viewing ${ownerFirstName}'s family · as ${ownerFirstName} recorded it · ` +
-    `${sharedAsLabel(sharedAs)}`;
+    `Viewing ${ownerFirstName}'s family · as ${ownerFirstName} recorded it` +
+    (sharedWords ? ` · ${sharedWords}` : '');
   const backWords = backLabel ? `← Back to ${backLabel}'s family` : '← Back';
 
   return (

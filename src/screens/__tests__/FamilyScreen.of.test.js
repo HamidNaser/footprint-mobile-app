@@ -451,6 +451,20 @@ describe('FamilyOf: a cold mount with nothing handed over loads the family itsel
     expect(mentionsOwnFamily(root)).toBe(false);
   });
 
+  it('keeps the bar, and the way out, with no "undefined" where the sharing setting would be', async () => {
+    getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });
+
+    const root = await mountOf({ handoff: null });
+
+    // The stack hides its own header, so this bar is the only way back off a family that could
+    // not be read -- it has to stay, and it has to read as English.
+    expect(textOf(root.root.findAll((n) => n.props?.testID === 'viewing-bar-text')[0]))
+      .toBe('Viewing Salma\'s family · as Salma recorded it');
+    expect(allTexts(root).some((t) => t.includes('undefined'))).toBe(false);
+    expect(says(root, '← Back')).toBe(true);
+    expect(says(root, 'My family')).toBe(true);
+  });
+
   it('fails closed on a thrown fetch too', async () => {
     getFamilyOf.mockRejectedValue(new Error('offline'));
 

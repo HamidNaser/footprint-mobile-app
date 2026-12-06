@@ -38,6 +38,28 @@ describe('ViewingBar', () => {
     );
   });
 
+  /**
+   * The bar is drawn before `family/of/{id}` has answered (one frame on the normal path), and it
+   * stays drawn when that request fails -- where it is the only way back, since the stack hides
+   * its own header. `sharedAsLabel` has nothing to return in either case, and interpolating that
+   * straight in read literally "· undefined" on screen. The words it cannot say are dropped
+   * instead: whose family it is, and that it is as they recorded it, are both still true.
+   */
+  it.each([
+    ['not given yet', undefined],
+    ['explicitly null', null],
+    ['a value with no words of its own', 'OnlyMe'],
+  ])('drops the "shared as" words rather than saying "undefined" (%s)', async (_n, sharedAs) => {
+    const tree = await render({ ownerFirstName: 'Salma', sharedAs });
+    expect(text(tree, 'viewing-bar-text')).toBe("Viewing Salma's family · as Salma recorded it");
+  });
+
+  it('still offers the way out when there is no "shared as" to say', async () => {
+    const tree = await render({ ownerFirstName: 'Salma', sharedAs: undefined });
+    expect(text(tree, 'viewing-bar-back-label')).toBe('← Back');
+    expect(text(tree, 'viewing-bar-home-label')).toBe('My family');
+  });
+
   it('reads "← Back" when no backLabel is given (one step)', async () => {
     const tree = await render({ ownerFirstName: 'Salma', sharedAs: 'CloseFamily' });
     expect(text(tree, 'viewing-bar-back-label')).toBe('← Back');
