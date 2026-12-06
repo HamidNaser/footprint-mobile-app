@@ -1804,6 +1804,47 @@ describe('CalendarSheet ageForm (041 T010)', () => {
     });
   });
 
+  // -------------------------------------------------------------------------
+  // Fix round 1 (Important, found by review before Task 11 existed to trigger it): a missing or
+  // unresolvable picked age must never fall through to `openingView`'s "nothing picked at all"
+  // answer, which is today's *calendar* year -- a sheet that opened on "Age 2026" because
+  // nobody had an age ready yet would read as a nonsense sheet, not a neutral one.
+  // -------------------------------------------------------------------------
+
+  describe('a missing or unresolvable picked age falls back to age 0, never today\'s calendar year', () => {
+    it('opens on Age 0 when nothing is picked yet', async () => {
+      const tree = await mountAges({ picked: undefined });
+
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 0');
+      expect(textOf(tree, 'calendar-age-header')).not.toContain('Age 2026');
+    });
+
+    it('opens on Age 0 when picked is given in the old {kind, year, month} shape by mistake', async () => {
+      // `agePickedAsPeriod` reads `.age`, which this shape does not have, so it must not be
+      // misread as `{ age: 2026, month: 11 }` either.
+      const tree = await mountAges({ picked: { kind: 'month', year: 2026, month: 11 } });
+
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 0');
+      expect(textOf(tree, 'calendar-age-header')).not.toContain('Age 2026');
+    });
+
+    it('the Age view windows 0 – 11, not a window around today\'s calendar year', async () => {
+      const tree = await mountAges({ picked: undefined });
+
+      tap(tree, 'calendar-view-year');
+      expect(textOf(tree, 'calendar-window-label')).toBe('Ages 0 – 11');
+    });
+
+    it('still falls back exactly as before -- the plain sheet is untouched', async () => {
+      // The same "nothing picked" path, without `ageForm`, still opens on today -- proving the
+      // fallback above is `ages`-gated and not a change to the plain sheet's own behaviour.
+      const tree = await mount(Sheet, { picked: undefined, onPick: jest.fn(), onClose: jest.fn() });
+
+      expect(textOf(tree, 'calendar-month-header')).toContain('November');
+      expect(textOf(tree, 'calendar-year-header')).toContain('2026');
+    });
+  });
+
   describe('with no ageForm, nothing changes (FR-020)', () => {
     it('renders identically to the same call with ageForm null or absent', async () => {
       const handlers = { onPick: jest.fn(), onClose: jest.fn() };

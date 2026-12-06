@@ -583,8 +583,15 @@ export const CalendarSheetBody = ({
   // age form only additionally never starts or steps it below 0 -- there is no age -1.
   const windowFor = (year) => (ages ? Math.max(0, windowStartFor(year)) : windowStartFor(year));
 
-  // 041 T010: `picked` read as an age under the age form -- see `agePickedAsPeriod`.
-  const effectivePicked = ages ? agePickedAsPeriod(picked) : picked;
+  // 041 T010: `picked` read as an age under the age form -- see `agePickedAsPeriod`. A missing
+  // or unresolvable age (nothing yet, or the old `{kind, year, month}` shape passed by mistake)
+  // falls back to age 0 rather than to `null` -- which `openingView` would otherwise read as
+  // "nothing picked at all" and answer with *today's calendar year*, the one fallback that
+  // exists for the plain sheet and makes no sense here: a reader would see "Age 2026" rather
+  // than a neutral or merely-not-yet-ready sheet. Fix round 1 (Important): found by review
+  // before any real caller existed to trigger it, but Task 11 opening the sheet while an age is
+  // still loading would have hit it immediately.
+  const effectivePicked = ages ? (agePickedAsPeriod(picked) || { kind: 'year', year: 0 }) : picked;
 
   const [state, setState] = useState(() => {
     const initial = initialView(effectivePicked, todayKey, offered, startView);
