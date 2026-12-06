@@ -27,19 +27,28 @@ jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),
   getLifelineChain: jest.fn(() => Promise.resolve(null)),
   getLifelineYear: jest.fn(() => Promise.resolve({ moments: [], hiddenTrips: [] })),
-  setTimelineMark: jest.fn(),
-  clearTimelineMark: jest.fn(),
+  setTimelineMark: jest.fn(() => Promise.resolve()),
+  clearTimelineMark: jest.fn(() => Promise.resolve()),
   hideTrip: jest.fn(),
   unhideTrip: jest.fn(),
-  dismissCandidate: jest.fn(),
-  restoreCandidate: jest.fn(),
+  dismissCandidate: jest.fn(() => Promise.resolve()),
+  restoreCandidate: jest.fn(() => Promise.resolve()),
 }));
 jest.mock('../../api/JournalApi', () => ({
   JournalApi: { getEntry: jest.fn() },
 }));
+// 041 T009: real ownership, not a hard-coded `false` -- T007/T008 never expanded a memory or
+// pressed a row's own star/Hide/"Not for me" (`isOwnMemory`'s only two callers,
+// `MomentRow.js`/`MemoryPanel.js`), so a constant answer was invisible to every test written so
+// far. T009's whole job is exercising exactly those controls through Same age's own wiring, which
+// this constant would silently fail for every one of them -- so it is replaced with the same real
+// rule `TimelineScreen.sameYear.test.js`/`SameYear.memory.test.js` already use: the fixture's own
+// `authorId`/`userId` decides, matched against the signed-in reader (`viewer-1`).
 jest.mock('../../components/journal/JournalEntryCard', () => ({
   __esModule: true,
-  isOwnMemory: () => false,
+  isOwnMemory: (entry, currentUserId) => (
+    !!currentUserId && (entry?.userId === currentUserId || entry?.authorId === currentUserId)
+  ),
 }));
 jest.mock('../../components/media/AudioPlayer', () => {
   const R = require('react');
@@ -56,14 +65,19 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { Modal, StyleSheet, Text } from 'react-native';
 
-import { getLifeline, getLifelineChain, getLifelineYear } from '../../api/LifelineApi';
+import {
+  getLifeline, getLifelineChain, getLifelineYear, setTimelineMark, dismissCandidate,
+  restoreCandidate,
+} from '../../api/LifelineApi';
+import { JournalApi } from '../../api/JournalApi';
 import TimelineScreen from '../TimelineScreen';
 import {
   TIMELINE_SAME_AGE_TAB_TEXT,
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
+  TIMELINE_OPEN_IN_JOURNAL_TEXT,
   TIMELINE_TRAVEL_TO_AN_AGE_TEXT,
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
   timelineShowAllChosenText,
@@ -200,10 +214,10 @@ function keep(tree) {
   return tree;
 }
 
-async function mount() {
+async function mount(navigation = fakeNavigation()) {
   let tree;
   await act(async () => {
-    tree = create(<TimelineScreen navigation={fakeNavigation()} />);
+    tree = create(<TimelineScreen navigation={navigation} />);
   });
   await flush();
   await flush();
@@ -265,6 +279,47 @@ function chosenColumns(root) {
 
 async function goToSameAge(tree) {
   await press(tree.root, 'timeline-mode-same-age');
+}
+
+// ---------------------------------------------------------------------------------------------
+// T009: helpers for controls whose own testID is not unique across three people's rows at
+// once -- the same shapes `TimelineScreen.sameYear.test.js` and `SameYear.memory.test.js` already
+// use for exactly this reason.
+// ---------------------------------------------------------------------------------------------
+
+/** Every memory row on the page, as its own wrapper node. */
+function memoryRowWrappers(root) {
+  return root.findAll((n) => n.props?.testID === 'moment-row-wrapper', { deep: false });
+}
+
+/** The one memory row whose own words carry this title. */
+function rowForTitle(root, title) {
+  return memoryRowWrappers(root).find((wrapper) => textsIn(wrapper).some((t) => t.includes(title)));
+}
+
+/** A pressable control inside one row's own wrapper, by its testID. */
+function controlIn(wrapper, testID) {
+  if (!wrapper) return undefined;
+  return wrapper.findAll(
+    (n) => n.props?.testID === testID && typeof n.props?.onPress === 'function',
+    { deep: false },
+  )[0];
+}
+
+async function pressFound(found) {
+  if (!found) throw new Error('no such control');
+  await act(async () => { await found.props.onPress(); });
+  await flush();
+  await flush();
+}
+
+/** Every node under `root` with exactly this `testID`, without descending further into a match's
+ * own subtree -- `{ deep: false }` is what stops a composite component and the host element it
+ * renders (both carrying the same forwarded `testID`) from being counted twice, the same reason
+ * `SameYear.memory.test.js`'s own `panels()`/`node()` helpers use it. Plain `findAllByProps` does
+ * not take that option, which is why this exists rather than calling it directly. */
+function findAllTestID(root, testID) {
+  return root.findAll((n) => n.props?.testID === testID, { deep: false });
 }
 
 beforeEach(() => {
@@ -678,6 +733,487 @@ describe('041 T008: the age page itself', () => {
     const list = pane.findByProps({ testID: 'same-year-list' });
     // Never a bare "Sami: 1 memory →" with no period at all -- his own year (1993) is on it.
     expect(shows(list, /Sami: 1 memory · March 1993 →/)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T009 (Acceptance Scenario 5): a thoroughness pass -- everything 036 gives a Same year page
+// also genuinely works on the age page, confirmed through Same age's own wiring rather than
+// trusted from Same year's own tests. `withAge30Memories` (T008's own fixture, above) is reused
+// wherever a test does not need to change it; several of these build their own `getLifelineYear`
+// mock instead, exactly as T008's own "words a count line" test already does, so each stays
+// readable as what it is testing rather than threading a shared builder through unrelated cases.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T009 (Acceptance Scenario 5): the large photo\'s own ‹ › and full screen', () => {
+  it('steps between one person\'s own photos, and opens/closes full screen scoped to them alone', async () => {
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      // Nadia's own moment carries a second photo, so her large photo can actually step.
+      const withExtra = key === 'p1'
+        ? { ...memory, media: [...memory.media, photoItem('n-2022-b')] }
+        : memory;
+      if (options.view === 'all') return Promise.resolve({ moments: [withExtra], hiddenTrips: [] });
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: withExtra, reason: null }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    // Nadia (the reader) is the default large photo (FR-010), with two of her own now.
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-position' }))).toEqual(['1 of 2']);
+
+    await press(pane, 'same-year-photos-next');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-position' }))).toEqual(['2 of 2']);
+
+    await press(pane, 'same-year-photos-previous');
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-position' }))).toEqual(['1 of 2']);
+
+    // Full screen: opens scoped to Nadia's own two photos of the period, nobody else's.
+    await press(pane, 'same-year-photos-current');
+    expect(textsIn(pane.findByProps({ testID: 'full-screen-media-viewer-counter' })))
+      .toEqual(['1 / 2']);
+
+    const modal = pane.findByType(Modal);
+    expect(modal.props.visible).toBe(true);
+    await act(async () => { modal.props.onRequestClose(); });
+    await flush();
+
+    expect(pane.findAllByProps({ testID: 'full-screen-media-viewer-counter' })).toHaveLength(0);
+  });
+});
+
+describe('041 T009 (Acceptance Scenario 5): each row keeps its own selection', () => {
+  it('a tap in one row never moves another row\'s own selected tile', async () => {
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      const withExtra = (key === 'p1' || key === 'p2')
+        ? { ...memory, media: [...memory.media, photoItem(`${key}-extra`)] }
+        : memory;
+      if (options.view === 'all') return Promise.resolve({ moments: [withExtra], hiddenTrips: [] });
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: withExtra, reason: null }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    // Sami (column 1) picks his own second tile.
+    await press(pane, 'same-year-photos-tile-1-1');
+    expect(pane.findByProps({ testID: 'same-year-photos-tile-1-1' }).props.accessibilityState.selected)
+      .toBe(true);
+    expect(pane.findByProps({ testID: 'same-year-photos-tile-1-0' }).props.accessibilityState.selected)
+      .toBe(false);
+
+    // Nadia (column 0) then picks her own second tile -- she becomes the large photo.
+    await press(pane, 'same-year-photos-tile-0-1');
+    expect(pane.findByProps({ testID: 'same-year-photos-tile-0-1' }).props.accessibilityState.selected)
+      .toBe(true);
+
+    // Sami's own row is untouched by that: still his own second tile, never reset to the first.
+    expect(pane.findByProps({ testID: 'same-year-photos-tile-1-1' }).props.accessibilityState.selected)
+      .toBe(true);
+    expect(pane.findByProps({ testID: 'same-year-photos-tile-1-0' }).props.accessibilityState.selected)
+      .toBe(false);
+  });
+});
+
+describe('041 T009 (Acceptance Scenario 5): "and N more" opens one person\'s own full list', () => {
+  it('opens scoped to that one person alone, with a way back to the highlights', async () => {
+    const samiExtra = {
+      entryId: 'e-s-1993-more',
+      title: 'Picnic day',
+      date: '1993-07-01',
+      datePrecision: 'day',
+      media: [],
+      location: { name: 'Zarqa' },
+    };
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      if (options.view === 'all') {
+        return Promise.resolve({
+          moments: key === 'p2' ? [memory, samiExtra] : [memory],
+          hiddenTrips: [],
+        });
+      }
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: memory, reason: null }],
+        moreCount: key === 'p2' ? 1 : 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    expect(has(pane, 'same-year-list-more-1')).toBe(true);
+    await press(pane, 'same-year-list-more-1');
+
+    expect(has(pane, 'same-year-list-show-all')).toBe(true);
+    // The *list* region is scoped to Sami alone -- nobody else's own memory is a row in it. (The
+    // large photo above is unaffected by "and N more": that is `only`'s own job, FR-006's card
+    // and FR-017's face in the list, neither of which this offer sets -- so it is deliberately not
+    // checked here.)
+    const list = pane.findByProps({ testID: 'same-year-list' });
+    expect(shows(list, /New Year call/)).toBe(true);
+    expect(shows(list, /Picnic day/)).toBe(true);
+    expect(shows(list, /New Year breakfast/)).toBe(false);
+    expect(shows(list, /New Year with the family/)).toBe(false);
+
+    await press(pane, 'show-all-back');
+
+    const listAgain = pane.findByProps({ testID: 'same-year-list' });
+    expect(has(pane, 'same-year-list-show-all')).toBe(false);
+    expect(shows(listAgain, /New Year breakfast/)).toBe(true);
+    expect(shows(listAgain, /New Year with the family/)).toBe(true);
+  });
+});
+
+describe('041 T009 (Acceptance Scenario 5): one person only, from a card', () => {
+  it('narrows the memory list to that one person too, not only the photos', async () => {
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-30-tap-1'); // Sami's own card
+    await flush();
+
+    const list = pane.findByProps({ testID: 'same-year-list' });
+    expect(shows(list, /New Year call/)).toBe(true);
+    expect(shows(list, /New Year breakfast/)).toBe(false);
+    expect(shows(list, /New Year with the family/)).toBe(false);
+
+    await press(pane, 'same-age-show-everyone');
+
+    const listAgain = pane.findByProps({ testID: 'same-year-list' });
+    expect(shows(listAgain, /New Year breakfast/)).toBe(true);
+    expect(shows(listAgain, /New Year with the family/)).toBe(true);
+  });
+});
+
+describe('041 T009 (Acceptance Scenario 5): a memory opens in place', () => {
+  const RAW_ENTRY_OF = {
+    'e-n-2022': {
+      id: 'e-n-2022', journalId: 'j1', userId: 'viewer-1', date: '2022-01-08', datePrecision: 'day',
+      createdAt: '2022-01-08T09:00:00.000Z', visibility: 'family',
+      location: { lat: 31.95, lng: 35.93, name: 'Amman' },
+      contentBlocks: [{ id: 'b1', type: 'text', content: 'Breakfast, just us.' }],
+      commentsCount: 0,
+    },
+    'e-s-1993': {
+      id: 'e-s-1993', journalId: 'j2', userId: 'p2', date: '1993-01-13', datePrecision: 'day',
+      createdAt: '1993-01-13T09:00:00.000Z', visibility: 'family',
+      location: { lat: 32.07, lng: 36.09, name: 'Zarqa' },
+      contentBlocks: [{ id: 'b1', type: 'text', content: 'A call home.' }],
+      commentsCount: 0,
+    },
+  };
+
+  beforeEach(() => {
+    withAge30Memories();
+    JournalApi.getEntry.mockImplementation((entryId) => Promise.resolve(RAW_ENTRY_OF[entryId]));
+  });
+
+  it('opens the panel in place with that memory\'s own place, date and words, shrinking the large photo', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    const full = StyleSheet.flatten(
+      pane.findByProps({ testID: 'same-year-photos-large' }).props.style,
+    ).height;
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year breakfast'), 'moment-row-expand'));
+
+    const panelWords = textsIn(pane.findByProps({ testID: 'memory-panel-memory' }));
+    expect(panelWords.some((t) => t.includes('Amman'))).toBe(true);
+    expect(panelWords.some((t) => t.includes('8 Jan 2022'))).toBe(true);
+    expect(panelWords.some((t) => t.includes('Breakfast, just us.'))).toBe(true);
+
+    const shrunk = StyleSheet.flatten(
+      pane.findByProps({ testID: 'same-year-photos-large' }).props.style,
+    ).height;
+    expect(shrunk).toBe(Math.round(full / 2));
+
+    // Closing it restores the full height.
+    await pressFound(controlIn(rowForTitle(pane, 'New Year breakfast'), 'moment-row-expand'));
+    expect(findAllTestID(pane, 'memory-panel-memory')).toHaveLength(0);
+    expect(StyleSheet.flatten(
+      pane.findByProps({ testID: 'same-year-photos-large' }).props.style,
+    ).height).toBe(full);
+  });
+
+  it('opening a relative\'s memory closes the reader\'s own -- one at a time across three people', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year breakfast'), 'moment-row-expand'));
+    expect(findAllTestID(pane, 'memory-panel-memory')).toHaveLength(1);
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year call'), 'moment-row-expand'));
+
+    expect(findAllTestID(pane, 'memory-panel-memory')).toHaveLength(1);
+    expect(findAllTestID(rowForTitle(pane, 'New Year call'), 'memory-panel-memory')).toHaveLength(1);
+    expect(findAllTestID(rowForTitle(pane, 'New Year breakfast'), 'memory-panel-memory'))
+      .toHaveLength(0);
+  });
+});
+
+describe('041 T009 (Acceptance Scenario 5): star, Hide, and "Not for me" with Undo', () => {
+  it('stars the reader\'s own memory, and the write reaches every shown person\'s own year', async () => {
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+    getLifelineYear.mockClear();
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year breakfast'), 'moment-row-star'));
+
+    expect(setTimelineMark).toHaveBeenCalledWith('e-n-2022', 'starred');
+    // `onAfterWrite` -> `announceTimelineChange` -> every shown person's own year, re-read.
+    expect(getLifelineYear).toHaveBeenCalled();
+    const asked = new Set(getLifelineYear.mock.calls.map(([id]) => id ?? 'me'));
+    expect(asked).toEqual(new Set(['me', 'p2', 'p4']));
+  });
+
+  it('hides the reader\'s own memory from the highlights', async () => {
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year breakfast'), 'moment-row-hide'));
+
+    expect(setTimelineMark).toHaveBeenCalledWith('e-n-2022', 'hidden');
+  });
+
+  it('offers no star or Hide on a relative\'s own memory (FR-020)', async () => {
+    withAge30Memories();
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    const samiRow = rowForTitle(pane, 'New Year call');
+    expect(controlIn(samiRow, 'moment-row-star')).toBeUndefined();
+    expect(controlIn(samiRow, 'moment-row-hide')).toBeUndefined();
+  });
+
+  it('offers "Not for me" on a relative\'s memory, with Undo that restores it', async () => {
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      if (options.view === 'all') return Promise.resolve({ moments: [memory], hiddenTrips: [] });
+      const reason = key === 'p2' ? { kind: 'gathering', dismissKey: 'g-s-1993' } : null;
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: memory, reason }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year call'), 'moment-row-not-for-me'));
+
+    expect(dismissCandidate).toHaveBeenCalledWith('g-s-1993', 'p2');
+    expect(has(pane, 'highlight-list-dismissed-placeholder')).toBe(true);
+    expect(has(pane, 'moment-row-not-for-me')).toBe(false);
+
+    await pressFound(pane.findByProps({ testID: 'highlight-list-dismissed-undo' }));
+
+    expect(restoreCandidate).toHaveBeenCalledWith('g-s-1993');
+    expect(has(pane, 'highlight-list-dismissed-placeholder')).toBe(false);
+    expect(rowForTitle(pane, 'New Year call')).toBeTruthy();
+  });
+});
+
+describe('041 T009 (Acceptance Scenario 5, FR-027/FR-028): a failed save is put back', () => {
+  it('reverts a failed star to its pre-attempt state, and says so', async () => {
+    withAge30Memories();
+    setTimelineMark.mockRejectedValueOnce(new Error('boom'));
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    const row = rowForTitle(pane, 'New Year breakfast');
+    await pressFound(controlIn(row, 'moment-row-star'));
+
+    expect(has(row, 'moment-row-mark-error')).toBe(true);
+    // Reverted: not left showing starred, since the moment's own mark was never starred.
+    expect(controlIn(row, 'moment-row-star').findByType(Text).props.children).toBe('☆');
+  });
+
+  it('reverts a failed "Not for me", leaving it in place rather than Undo', async () => {
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      if (options.view === 'all') return Promise.resolve({ moments: [memory], hiddenTrips: [] });
+      const reason = key === 'p2' ? { kind: 'gathering', dismissKey: 'g-s-1993' } : null;
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: memory, reason }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+    dismissCandidate.mockRejectedValueOnce(new Error('boom'));
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    const row = rowForTitle(pane, 'New Year call');
+    await pressFound(controlIn(row, 'moment-row-not-for-me'));
+
+    expect(has(row, 'moment-row-dismiss-error')).toBe(true);
+    expect(controlIn(row, 'moment-row-not-for-me')).toBeTruthy();
+    expect(has(pane, 'highlight-list-dismissed-placeholder')).toBe(false);
+  });
+});
+
+describe('041 T009 (Acceptance Scenario 5): Open in Journal', () => {
+  it('offers "Open in Journal" on the reader\'s own open memory, and navigates to it', async () => {
+    withAge30Memories();
+    JournalApi.getEntry.mockResolvedValue({
+      id: 'e-n-2022', journalId: 'j1', userId: 'viewer-1', date: '2022-01-08', datePrecision: 'day',
+      createdAt: '2022-01-08T09:00:00.000Z', visibility: 'family',
+      location: { lat: 31.95, lng: 35.93, name: 'Amman' },
+      contentBlocks: [{ id: 'b1', type: 'text', content: 'Breakfast, just us.' }],
+      commentsCount: 0,
+    });
+    const navigation = fakeNavigation();
+    const tree = await mount(navigation);
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year breakfast'), 'moment-row-expand'));
+
+    const openControl = pane.findAll(
+      (n) => n.props?.accessibilityLabel === TIMELINE_OPEN_IN_JOURNAL_TEXT
+        && typeof n.props?.onPress === 'function',
+      { deep: false },
+    )[0];
+    await pressFound(openControl);
+
+    expect(navigation.navigate).toHaveBeenCalledWith('Journal', {
+      openMemory: expect.objectContaining({ entryId: 'e-n-2022', returnTo: 'Timeline' }),
+    });
+  });
+
+  it('offers no "Open in Journal" on a relative\'s open memory', async () => {
+    withAge30Memories();
+    JournalApi.getEntry.mockResolvedValue({
+      id: 'e-s-1993', journalId: 'j2', userId: 'p2', date: '1993-01-13', datePrecision: 'day',
+      createdAt: '1993-01-13T09:00:00.000Z', visibility: 'family',
+      location: { lat: 32.07, lng: 36.09, name: 'Zarqa' },
+      contentBlocks: [{ id: 'b1', type: 'text', content: 'A call home.' }],
+      commentsCount: 0,
+    });
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year call'), 'moment-row-expand'));
+
+    expect(pane.findAll(
+      (n) => n.props?.accessibilityLabel === TIMELINE_OPEN_IN_JOURNAL_TEXT,
+    )).toHaveLength(0);
   });
 });
 
