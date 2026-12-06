@@ -21,6 +21,9 @@ export function adaptMember(m) {
     id: m.id,
     name: m.name,
     birthYear: m.birthYear ?? null,
+    // Omitted by the Hub when stored as 0 (living or unknown) -- absent reads as null,
+    // same as every other field here (hub-family-of.md).
+    deathYear: m.deathYear ?? null,
     avatar: m.avatarUrl ?? null,
     gender: m.gender ?? null,
     spouseId: m.spouseId ?? null,
@@ -76,19 +79,48 @@ function orderUnits(units) {
 }
 
 /**
- * Convert the flat normalized member list into BranchView's shape: the owner's direct line.
- * Owner first, then father (else mother) up, one card per person on the chain, each with its spouse and children.
+ * Whether `m` is the person the view should mark "me": in the caller's own tree that is
+ * whoever the Hub flagged as the owner (today's behaviour, unchanged); in someone else's
+ * tree it is whoever's account is the one asking to look, found by `linkedUserId` rather
+ * than by the Hub's `isOwner` flag (which there belongs to the tree's *owner*, not the
+ * viewer).
+ *
+ * `signedInUserId == null` (omitted, or explicitly `null`/`undefined` during a transient
+ * unauthenticated/loading state) never matches anybody -- without the guard, every member
+ * with no account of their own (`linkedUserId: null`, e.g. Ibrahim, Rana) would compare
+ * `null === null` and all come back "me" at once.
  */
-export function toBranchData(members) {
-  const owner = (members || []).find((m) => m.isMe);
+function isMeFor(m, { signedInUserId, ownTree }) {
+  return ownTree ? m.isMe : signedInUserId != null && m.linkedUserId === signedInUserId;
+}
+
+/**
+ * Convert the flat normalized member list into BranchView's shape: the tree owner's direct
+ * line. The chain always starts at the person the Hub flagged `isOwner` (today, that is
+ * also the caller; `adaptMember` carries it through as `isMe`) -- father (else mother) up,
+ * one card per person on the chain, each with its spouse and children.
+ *
+ * `opts.ownTree` (default `true`) controls only which person each card's `isMe` marks: the
+ * chain itself, and who heads each card, is always the tree owner's -- re-centring on
+ * someone else's tree never changes whose line is drawn, only who within it is "me".
+ *
+ * @param {Array} members - adapted members
+ * @param {{signedInUserId?: string, ownTree?: boolean}} [opts] - omit entirely for today's
+ *   own-tree behaviour, byte-for-byte.
+ */
+export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
+  const list = members || [];
+  const owner = list.find((m) => m.isMe);
   if (!owner) return { branches: [] };
 
+  const isMe = (m) => isMeFor(m, { signedInUserId, ownTree });
+
   const spouseOf = (p) =>
-    (p.spouseId && members.find((m) => m.id === p.spouseId)) ||
-    members.find((m) => m.spouseId === p.id) ||
+    (p.spouseId && list.find((m) => m.id === p.spouseId)) ||
+    list.find((m) => m.spouseId === p.id) ||
     null;
 
-  const byId = new Map(members.map((m) => [m.id, m]));
+  const byId = new Map(list.map((m) => [m.id, m]));
 
   // Father, else mother, else the first parent that resolves to a member.
   const nextUp = (p) => {
@@ -116,7 +148,7 @@ export function toBranchData(members) {
     const rawSpouse = spouseOf(p);
     const spouse = rawSpouse && !listed.has(rawSpouse.id) ? rawSpouse : null;
     if (spouse) listed.add(spouse.id);
-    const children = childrenOf(members, [p.id, spouse?.id]).filter((c) => !listed.has(c.id));
+    const children = childrenOf(list, [p.id, spouse?.id]).filter((c) => !listed.has(c.id));
     children.forEach((c) => listed.add(c.id));
     const next = chain[i + 1];
     return {
@@ -125,11 +157,18 @@ export function toBranchData(members) {
       birthYear: p.birthYear,
       avatar: p.avatar,
       linkedUserId: p.linkedUserId ?? null,
-      ...(i === 0 ? { isMe: true } : {}),
+      ...(isMe(p) ? { isMe: true } : {}),
       spouse: spouse
-        ? { id: spouse.id, name: spouse.name, avatar: spouse.avatar, linkedUserId: spouse.linkedUserId ?? null, gender: spouse.gender ?? null }
+        ? {
+            id: spouse.id,
+            name: spouse.name,
+            avatar: spouse.avatar,
+            linkedUserId: spouse.linkedUserId ?? null,
+            gender: spouse.gender ?? null,
+            ...(isMe(spouse) ? { isMe: true } : {}),
+          }
         : null,
-      children,
+      children: children.map((c) => (isMe(c) ? { ...c, isMe: true } : c)),
       linksDown: !!next && (p.parentIds || []).includes(next.id),
     };
   });
@@ -138,21 +177,36 @@ export function toBranchData(members) {
 
 /**
  * Convert the flat normalized member list into ListView's shape.
- * All units are listed (couples, singles, childless).
+ * All units are listed (couples, singles, childless), the tree owner's unit always first --
+ * that ordering (in `orderUnits`) is keyed on the Hub's own `isOwner` flag and never
+ * changes with `opts`; only each person's own `isMe` marker does (see `toBranchData`).
+ *
+ * @param {Array} members - adapted members
+ * @param {{signedInUserId?: string, ownTree?: boolean}} [opts] - omit entirely for today's
+ *   own-tree behaviour, byte-for-byte.
  */
-export function toListData(members) {
-  const units = orderUnits(buildUnits(members));
+export function toListData(members, { signedInUserId, ownTree = true } = {}) {
+  const list = members || [];
+  const isMe = (m) => isMeFor(m, { signedInUserId, ownTree });
+  const units = orderUnits(buildUnits(list));
   const families = units.map((u) => ({
     id: u.head.id,
     name: u.head.name,
     role: u.spouse ? 'Husband' : '',
     avatar: u.head.avatar,
     linkedUserId: u.head.linkedUserId ?? null,
-    ...(u.head.isMe ? { isMe: true } : {}),
+    ...(isMe(u.head) ? { isMe: true } : {}),
     spouse: u.spouse
-      ? { id: u.spouse.id, name: u.spouse.name, role: 'wife', avatar: u.spouse.avatar, linkedUserId: u.spouse.linkedUserId ?? null }
+      ? {
+          id: u.spouse.id,
+          name: u.spouse.name,
+          role: 'wife',
+          avatar: u.spouse.avatar,
+          linkedUserId: u.spouse.linkedUserId ?? null,
+          ...(isMe(u.spouse) ? { isMe: true } : {}),
+        }
       : null,
-    children: childrenOf(members, [u.head.id, u.spouse?.id]),
+    children: childrenOf(list, [u.head.id, u.spouse?.id]).map((c) => (isMe(c) ? { ...c, isMe: true } : c)),
   }));
 
   return { families };
@@ -178,9 +232,12 @@ export function toListData(members) {
  * are already built from.
  *
  * @param {Array} members - adapted members
+ * @param {{signedInUserId?: string, ownTree?: boolean}} [opts] - omit entirely for today's
+ *   own-tree behaviour, byte-for-byte.
  * @returns {{people: Array}}
  */
-export function toMembersData(members) {
+export function toMembersData(members, { signedInUserId, ownTree = true } = {}) {
+  const isMe = (m) => isMeFor(m, { signedInUserId, ownTree });
   const people = [...(members || [])]
     .sort((a, b) => (a.birthYear ?? Infinity) - (b.birthYear ?? Infinity))
     .map((m) => ({
@@ -192,7 +249,7 @@ export function toMembersData(members) {
       lat: m.lat ?? null,
       lng: m.lng ?? null,
       linkedUserId: m.linkedUserId ?? null,
-      ...(m.isMe ? { isMe: true } : {}),
+      ...(isMe(m) ? { isMe: true } : {}),
     }));
 
   return { people };
@@ -218,4 +275,94 @@ export async function getFamilyTree(accessToken) {
     list: toListData(members),
     people: toMembersData(members),
   };
+}
+
+function authHeaders(accessToken) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  return headers;
+}
+
+/**
+ * What the menu may offer for another account (`family/access/{userId}`): advisory, the real
+ * requests (`getFamilyOf`, the profile fetch) enforce again. Fails closed (FR-024): 404 is
+ * "no such user" and every other non-ok response or a thrown fetch (offline, timeout) is
+ * `cannotCheck`, distinguishable from both `ok` and `notFound` so a client never renders a
+ * guessed answer as a real one.
+ *
+ * @param {string} accessToken
+ * @param {string} userId - the account id whose family/profile the menu is about.
+ * @returns {Promise<{status:'ok', canOpenFamily:boolean, canViewProfile:boolean, familyReason:string|null}
+ *   | {status:'notFound'} | {status:'cannotCheck'}>}
+ */
+export async function getFamilyAccess(accessToken, userId) {
+  try {
+    const response = await fetch(`${FAMILY_ENDPOINT}/access/${encodeURIComponent(userId)}`, {
+      headers: authHeaders(accessToken),
+    });
+
+    if (response.status === 404) return { status: 'notFound' };
+    if (!response.ok) return { status: 'cannotCheck' };
+
+    const data = await response.json().catch(() => ({}));
+    return {
+      status: 'ok',
+      canOpenFamily: data.canOpenFamily,
+      canViewProfile: data.canViewProfile,
+      // The Hub omits a null familyReason; absent reads as null, never missing.
+      familyReason: data.familyReason ?? null,
+    };
+  } catch {
+    return { status: 'cannotCheck' };
+  }
+}
+
+/**
+ * `{userId}`'s own family tree, as they recorded it (`family/of/{userId}`) -- read live, used
+ * by "Show *Name*'s family" (FR-007: nothing copied into the viewer's tree, nothing cached on
+ * the phone). Fails closed (FR-024): 403 is "not admitted" (`private`), distinguishable from
+ * `notFound` and from `cannotCheck` (503, any other status, or a thrown fetch), so a client
+ * never shows a partial family.
+ *
+ * `branch`/`list`/`people` are built from `toBranchData`/`toListData`/`toMembersData` re-centred
+ * on `{userId}`'s tree (`ownTree: false`): the chain and every card still head on the tree
+ * owner, as that person recorded it, and `isMe` marks `signedInUserId` by `linkedUserId` rather
+ * than by the Hub's `isOwner` flag, which here belongs to the tree owner, not the caller
+ * (FR-008). Pass `signedInUserId` from the caller's own account (e.g. `AuthContext`'s `user.id`)
+ * -- omitted, nobody is marked `isMe` rather than guessing who is asking.
+ *
+ * @param {string} accessToken
+ * @param {string} userId
+ * @param {string} [signedInUserId] - the caller's own account id, for `isMe`.
+ * @returns {Promise<{status:'ok', ownerUserId:string|null, ownerName:string|null,
+ *   sharedAs:string|null, members:Array, branch:object, list:object, people:object}
+ *   | {status:'private'} | {status:'notFound'} | {status:'cannotCheck'}>}
+ */
+export async function getFamilyOf(accessToken, userId, signedInUserId) {
+  try {
+    const response = await fetch(`${FAMILY_ENDPOINT}/of/${encodeURIComponent(userId)}`, {
+      headers: authHeaders(accessToken),
+    });
+
+    if (response.status === 403) return { status: 'private' };
+    if (response.status === 404) return { status: 'notFound' };
+    if (!response.ok) return { status: 'cannotCheck' };
+
+    const data = await response.json().catch(() => ({}));
+    const members = (data.members || []).map(adaptMember);
+    const opts = { signedInUserId, ownTree: false };
+
+    return {
+      status: 'ok',
+      ownerUserId: data.ownerUserId ?? null,
+      ownerName: data.ownerName ?? null,
+      sharedAs: data.sharedAs ?? null,
+      members,
+      branch: toBranchData(members, opts),
+      list: toListData(members, opts),
+      people: toMembersData(members, opts),
+    };
+  } catch {
+    return { status: 'cannotCheck' };
+  }
 }

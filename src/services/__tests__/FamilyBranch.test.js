@@ -212,3 +212,41 @@ describe('toBranchData: the boxes list nobody twice (FR-006, SC-002)', () => {
     expect(spouse).not.toHaveProperty('role');
   });
 });
+
+describe('toBranchData: re-centred on someone else\'s tree (opts.ownTree:false, FR-008, 038 T003)', () => {
+  const salmaTree = () => [
+    person('salma', 'Salma Nasser', { isOwner: true, gender: 'female', spouseId: 'karim', parentIds: ['yusuf'] }),
+    person('karim', 'Karim Nasser', { gender: 'male', spouseId: 'salma' }),
+    person('hamid', 'Hamid Nasser', { gender: 'male', parentIds: ['salma', 'karim'], linkedUserId: 'user_hamid' }),
+    person('rana', 'Rana Nasser', { gender: 'female', parentIds: ['salma', 'karim'] }),
+    person('yusuf', 'Yusuf Nasser', { gender: 'male', parentIds: ['ibrahim'] }),
+    person('ibrahim', 'Ibrahim Nasser', { gender: 'male' }),
+  ];
+
+  it('starts the chain at the tree owner (isOwner), not at any isMe flag', () => {
+    const { branches } = toBranchData(adapted(salmaTree()), { signedInUserId: 'user_hamid', ownTree: false });
+    expect(branches.map((b) => b.id)).toEqual(['salma', 'yusuf', 'ibrahim']);
+  });
+
+  it('heads Salma\'s card with Karim beside her ("(husband)" via gender) and her children listed', () => {
+    const { branches } = toBranchData(adapted(salmaTree()), { signedInUserId: 'user_hamid', ownTree: false });
+    expect(branches[0].spouse).toMatchObject({ id: 'karim', gender: 'male' });
+    expect(branches[0].children.map((c) => c.id)).toEqual(['hamid', 'rana']);
+  });
+
+  it('marks isMe by linkedUserId === signedInUserId, not by isOwner', () => {
+    const { branches } = toBranchData(adapted(salmaTree()), { signedInUserId: 'user_hamid', ownTree: false });
+    // Salma heads the chain but is not the signed-in user.
+    expect(branches[0]).not.toHaveProperty('isMe');
+    expect(branches[0].spouse).not.toHaveProperty('isMe');
+    // Hamid, her child, is the signed-in user.
+    expect(branches[0].children.find((c) => c.id === 'hamid').isMe).toBe(true);
+    expect(branches[0].children.find((c) => c.id === 'rana')).not.toHaveProperty('isMe');
+  });
+
+  it('with the option omitted, behaves exactly as today -- byte-for-byte unchanged', () => {
+    const { branches } = toBranchData(adapted(exampleFamily()));
+    expect(branches[0].isMe).toBe(true);
+    expect(branches[0].spouse).toBeNull();
+  });
+});

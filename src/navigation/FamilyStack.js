@@ -1,0 +1,41 @@
+/**
+ * FamilyStack (038 T008, research R1) -- the Family tab's own small stack.
+ *
+ * Two routes, both the same screen:
+ *
+ * - `FamilyHome` -- the viewer's own family, exactly today's Family screen;
+ * - `FamilyOf` (`{ userId, firstName }`) -- somebody else's family, pushed by "Show *X*'s
+ *   family" and pushed again for each further step.
+ *
+ * Why a stack rather than a centre kept in the screen's own state: a real stack gives the Android
+ * hardware Back button and the iOS back swipe exactly "one family back" for nothing (FR-010), it
+ * keeps its history when the person switches tab and comes back (FR-015), and because it sits
+ * *inside* the Family tab the bottom tab bar stays visible -- which pushing `FamilyOf` onto the
+ * root stack would not. At `FamilyHome` the stack has nothing to pop, so the phone's Back behaves
+ * exactly as it does today.
+ *
+ * Headers are hidden: the screen draws its own header, and `FamilyOf` draws the viewing bar
+ * (T010) in place of a title.
+ *
+ * The chosen tab is provided above the navigator, not inside it, so it is not re-created by a
+ * push or a pop (see `FamilyViewContext`).
+ */
+
+import React from 'react';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+
+import FamilyScreen from '../screens/FamilyScreen';
+import { FamilyViewProvider } from '../context/FamilyViewContext';
+
+const Stack = createNativeStackNavigator();
+
+export default function FamilyStack() {
+  return (
+    <FamilyViewProvider>
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="FamilyHome" component={FamilyScreen} />
+        <Stack.Screen name="FamilyOf" component={FamilyScreen} />
+      </Stack.Navigator>
+    </FamilyViewProvider>
+  );
+}

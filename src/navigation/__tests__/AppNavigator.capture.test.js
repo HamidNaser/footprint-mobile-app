@@ -56,11 +56,18 @@ const SCREEN_NAMES = [
   'EventFormScreen',
 ];
 
-/** The six tabs, paired with the module name their `withCaptureFab` wrapper carries. */
+/**
+ * The six tabs, paired with the module name their `withCaptureFab` wrapper carries.
+ *
+ * Family's is `FamilyStack`, not `FamilyScreen`, since 038 T008: the Family tab holds a stack of
+ * its own (`FamilyHome` + `FamilyOf`) so that re-centring on somebody else's family pushes inside
+ * the tab and the tab bar stays visible. Only the *name this file looks the wrapper up by*
+ * changed -- what is being asserted about it, one capture FAB per tab, is untouched.
+ */
 const TABS = [
   ['Home', 'HomeScreen'],
   ['Journal', 'JournalScreen'],
-  ['Family', 'FamilyScreen'],
+  ['Family', 'FamilyStack'],
   ['Friends', 'FriendsScreen'],
   ['Places', 'PlacesScreen'],
   ['Timeline', 'TimelineScreen'],

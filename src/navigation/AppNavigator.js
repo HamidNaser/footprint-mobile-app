@@ -10,7 +10,6 @@ import HomeScreen from '../screens/HomeScreen';
 import JournalScreen from '../screens/JournalScreen';
 import PersonJournalScreen from '../screens/PersonJournalScreen';
 import FamilySummaryScreen from '../screens/FamilySummaryScreen';
-import FamilyScreen from '../screens/FamilyScreen';
 import FriendsScreen from '../screens/FriendsScreen';
 import PlacesScreen from '../screens/PlacesScreen';
 import TimelineScreen from '../screens/TimelineScreen';
@@ -24,7 +23,12 @@ import EventsScreen from '../screens/EventsScreen';
 import EventDetailScreen from '../screens/EventDetailScreen';
 import EventFormScreen from '../screens/EventFormScreen';
 import CaptureScreen from '../screens/capture/CaptureScreen';
+import PersonProfileScreen from '../screens/PersonProfileScreen';
+import MyPrivacyScreen from '../screens/MyPrivacyScreen';
 import CaptureFab from '../components/capture/CaptureFab';
+
+// The Family tab is a stack of its own (038 R1), not a single screen.
+import FamilyStack from './FamilyStack';
 
 // Auth context
 import { useAuth } from '../context/AuthContext';
@@ -54,7 +58,10 @@ function withCaptureFab(ScreenComponent) {
 
 const HomeTab = withCaptureFab(HomeScreen);
 const JournalTab = withCaptureFab(JournalScreen);
-const FamilyTab = withCaptureFab(FamilyScreen);
+// The Family tab holds `FamilyStack` (`FamilyHome` + `FamilyOf`), so re-centring on somebody
+// else's family pushes *inside* the tab: the phone's Back steps one family and the bottom tab bar
+// stays visible (038 FR-010, FR-015, research R1).
+const FamilyTab = withCaptureFab(FamilyStack);
 const FriendsTab = withCaptureFab(FriendsScreen);
 const PlacesTab = withCaptureFab(PlacesScreen);
 const TimelineTab = withCaptureFab(TimelineScreen);
@@ -174,6 +181,28 @@ export default function AppNavigator() {
             <Stack.Screen
               name="FamilySummary"
               component={FamilySummaryScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/*
+              * Somebody else's profile, and your own privacy settings (038). On the **root**
+              * stack, above the tabs, because neither belongs to one tab: a profile is opened
+              * from Family and from Friends alike, and ← Back returns to whichever it was.
+              * `PersonProfile` is the real, read-only screen as of T020, and `MyPrivacy` is the
+              * real screen as of T023/T024 -- this route's registration (T008) was the only
+              * placeholder either one ever had (T026).
+              */}
+            <Stack.Screen
+              name="PersonProfile"
+              component={PersonProfileScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="MyPrivacy"
+              component={MyPrivacyScreen}
               options={{
                 presentation: 'card',
               }}

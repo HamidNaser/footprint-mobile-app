@@ -642,6 +642,33 @@ describe('User Story 2: the family book is pages, not one long scroll', () => {
     expect(getCalendar).toHaveBeenCalledWith('token-1', ['u-huda', 'u-karim', 'u-lina']);
   });
 
+  // 038 T014 (FR-014, research R8): a tap made in `FamilyOf` carries `treeOwnerId` on the route,
+  // which this screen forwards to every `getJournalBook` call so the server resolves `memberId`
+  // -- a tree-node id -- against the tree it names rather than the caller's own. Jest's
+  // `toHaveBeenCalledWith` uses `toEqual`, which treats an object carrying `treeOwnerId: undefined`
+  // as equal to one with no such key at all -- so the exact-shape assertions above already prove
+  // FR-027 holds with this screen's call sites unconditionally forwarding the route's value.
+  it('forwards treeOwnerId to both the household read and the day read (FR-014)', async () => {
+    await mount({ ...ROUTE, treeOwnerId: 'u-salma' });
+
+    expect(getJournalBook).toHaveBeenCalledWith(
+      'token-1', { memberId: 'node-head', days: 1, treeOwnerId: 'u-salma' },
+    );
+    expect(getJournalBook).toHaveBeenCalledWith(
+      'token-1',
+      { memberId: 'node-head', before: '2026-03-11', days: 1, treeOwnerId: 'u-salma' },
+    );
+  });
+
+  it('adds no treeOwnerId to any call when the route carries none (FR-027)', async () => {
+    await mount(ROUTE);
+
+    expect(getJournalBook.mock.calls.length).toBeGreaterThan(0);
+    getJournalBook.mock.calls.forEach(([, options]) => {
+      expect(options.treeOwnerId).toBeUndefined();
+    });
+  });
+
   /** Scenario 5: a single day in the order the family book shows it today (FR-009, R6). */
   it('reads a single day in household order (scenario 5, FR-009)', async () => {
     const tree = await mount();

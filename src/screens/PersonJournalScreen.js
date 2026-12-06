@@ -263,6 +263,19 @@ export default function PersonJournalScreen({ route, navigation }) {
    */
   const isHousehold = isGroup === true && bookKind === 'household';
 
+  /*
+   * 038 T014 (FR-014, research R8): `FamilyOf` taps also carry `route.params.treeOwnerId`, the
+   * tree owner's account id -- but this screen has nothing to forward it to. `treeOwnerId` only
+   * matters where a request still resolves a *tree-node* id against "the caller's own tree"
+   * (`SocialService.getJournalBook`'s `memberId`, read by `FamilySummaryScreen`); every book this
+   * screen reads -- one person, a household opened from a head card, or a friend group -- is
+   * built from real account ids (`bookIdOf`, `askable`) and read through `getDay` /
+   * `usePeopleCalendar`, which the server already answers correctly for any account id regardless
+   * of whose tree it came from (the server's one sharing filter, not a tree lookup). So the
+   * param is accepted on the route and deliberately dropped here, not missed: there is no
+   * `getJournalBook` call on this screen to carry it, today.
+   */
+
   // Gallery modal state
   const [showEntryGallery, setShowEntryGallery] = useState(false);
   const [galleryEntry, setGalleryEntry] = useState(null);
