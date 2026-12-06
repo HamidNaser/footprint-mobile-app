@@ -28,7 +28,7 @@ jest.mock('@expo/vector-icons', () => {
 jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
-jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn() }));
+jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn(), getFamilyOf: jest.fn() }));
 
 import React from 'react';
 import { Text, TouchableOpacity } from 'react-native';
@@ -37,7 +37,8 @@ import renderer, { act } from 'react-test-renderer';
 import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
-import { getFamilyAccess } from '../../services/FamilyService';
+import { getFamilyAccess, getFamilyOf } from '../../services/FamilyService';
+import { takeFamilyOfData } from '../familyOfHandoff';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -94,7 +95,8 @@ beforeEach(() => {
     branchData, listData, peopleData, isLoading: false, isLive: true, error: null, refresh: jest.fn(),
   });
   getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
-  navigation = { navigate: jest.fn() };
+  getFamilyOf.mockReset();
+  navigation = { navigate: jest.fn(), push: jest.fn() };
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
 
@@ -211,5 +213,101 @@ describe('FamilyScreen menu: tapping ⋮ opens PersonSheet with menuFor\'s rows 
 
     expect(root.root.findAll((n) => n.props?.testID === 'person-sheet')).toHaveLength(0);
     expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// "Show X's family" (038 T012, FR-007/FR-024/FR-025, prototype cannot-check): getFamilyOf is
+// called before any navigation; only an `ok` answer pushes `FamilyOf` and hands the loaded tree
+// through the in-memory handoff (`familyOfHandoff`) -- never through navigation params and
+// never cached. Anything else leaves the screen exactly where it was, with a notice.
+// ---------------------------------------------------------------------------
+
+async function tapShowFamilyFor(root, name) {
+  await act(async () => { menuButtonFor(root, name).props.onPress(); });
+  await flush();
+  const row = root.root.findAll((n) => n.props?.testID === 'person-sheet-row-showFamily')[0];
+  await act(async () => { row.props.onPress(); });
+  await flush();
+}
+
+function stillShowsOwnFamily(root) {
+  expect(root.root.findAll((n) => n.type === Text && n.props.children === 'Karim').length)
+    .toBeGreaterThan(0);
+}
+
+function expectNoticeFor(root, name) {
+  expect(root.root.findAll(
+    (n) => n.type === Text && n.props.children === `Can't show ${name}'s family right now`,
+  ).length).toBeGreaterThan(0);
+}
+
+describe('FamilyScreen menu: "Show X\'s family" (FR-007, FR-024, FR-025, prototype cannot-check)', () => {
+  it('200/ok: calls getFamilyOf first, then pushes FamilyOf with {userId, firstName} and hands the data through the in-memory handoff', async () => {
+    const okResult = {
+      status: 'ok',
+      ownerUserId: 'u-salma',
+      ownerName: 'Salma Nasser',
+      sharedAs: 'Close family',
+      members: [],
+      branch: { branches: [] },
+      list: { families: [] },
+      people: { people: [] },
+    };
+    getFamilyOf.mockResolvedValue(okResult);
+
+    const root = await mount();
+    await tapShowFamilyFor(root, 'Salma Nasser');
+
+    expect(getFamilyOf).toHaveBeenCalledWith('tok', 'u-salma', 'u-hamid');
+    expect(navigation.push).toHaveBeenCalledWith('FamilyOf', { userId: 'u-salma', firstName: 'Salma' });
+    expect(takeFamilyOfData('u-salma')).toEqual(okResult);
+    // Read-once: a second read (e.g. a remount) finds nothing left behind.
+    expect(takeFamilyOfData('u-salma')).toBeUndefined();
+  });
+
+  it('403/private: stays on screen, shows the notice, keeps the family on screen', async () => {
+    getFamilyOf.mockResolvedValue({ status: 'private' });
+
+    const root = await mount();
+    await tapShowFamilyFor(root, 'Salma Nasser');
+
+    expect(navigation.push).not.toHaveBeenCalled();
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    expectNoticeFor(root, 'Salma');
+    stillShowsOwnFamily(root);
+  });
+
+  it('404/notFound: stays on screen, shows the notice, keeps the family on screen', async () => {
+    getFamilyOf.mockResolvedValue({ status: 'notFound' });
+
+    const root = await mount();
+    await tapShowFamilyFor(root, 'Salma Nasser');
+
+    expect(navigation.push).not.toHaveBeenCalled();
+    expectNoticeFor(root, 'Salma');
+    stillShowsOwnFamily(root);
+  });
+
+  it('503/cannotCheck: stays on screen, shows the notice, keeps the family on screen', async () => {
+    getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });
+
+    const root = await mount();
+    await tapShowFamilyFor(root, 'Salma Nasser');
+
+    expect(navigation.push).not.toHaveBeenCalled();
+    expectNoticeFor(root, 'Salma');
+    stillShowsOwnFamily(root);
+  });
+
+  it('thrown fetch (offline): stays on screen, shows the notice, keeps the family on screen', async () => {
+    getFamilyOf.mockRejectedValue(new Error('offline'));
+
+    const root = await mount();
+    await tapShowFamilyFor(root, 'Salma Nasser');
+
+    expect(navigation.push).not.toHaveBeenCalled();
+    expectNoticeFor(root, 'Salma');
+    stillShowsOwnFamily(root);
   });
 });

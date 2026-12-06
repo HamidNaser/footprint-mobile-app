@@ -35,7 +35,13 @@ import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import { menuFor } from './personMenuRules';
-import { getFamilyAccess } from '../services/FamilyService';
+import { getFamilyAccess, getFamilyOf } from '../services/FamilyService';
+import { putFamilyOfData } from './familyOfHandoff';
+
+/** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules` use. */
+function firstNameOf(name) {
+  return (name || '').split(' ')[0] || 'this person';
+}
 
 // Theme colors
 const PRIMARY_COLOR = '#4361ee';
@@ -546,6 +552,43 @@ export default function FamilyScreen({ navigation }) {
     return menuFor({ person: menuPerson, isCentre: isSignedIn, isSignedIn, access: menuAccess });
   }, [menuPerson, menuAccess]);
 
+  // "Show X's family" (038 T012, FR-007/FR-024/FR-025, prototype cannot-check): a notice shown
+  // in place of (never instead of) the family already on screen -- it is cleared, not replaced
+  // by a different family, the moment a new attempt starts or one succeeds.
+  const [familyNotice, setFamilyNotice] = useState(null);
+
+  const handleShowFamily = useCallback(() => {
+    const person = menuPerson;
+    if (!person?.linkedUserId) return;
+    const userId = person.linkedUserId;
+    const first = firstNameOf(person.name);
+    // The sheet closes the moment the choice is made, same as every other row -- what happens
+    // next (push, or the notice) is decided by the server's answer, never guessed from here.
+    handleMenuClose();
+    setFamilyNotice(null);
+
+    // getFamilyOf runs FIRST, before any navigation (FR-007): the viewer's own family on screen
+    // must not change until a result the viewer may actually see is in hand.
+    getFamilyOf(accessToken, userId, user?.id)
+      .then((result) => {
+        if (result?.status === 'ok') {
+          // Handed through the in-memory handoff, not navigation params (which stay small) and
+          // not any persistent cache (FR-007) -- `FamilyOf` (T013) reads it exactly once.
+          putFamilyOfData(userId, result);
+          navigation.push('FamilyOf', { userId, firstName: first });
+          return;
+        }
+        // `private`, `notFound`, `cannotCheck` -- fails closed (FR-024): stay here, say so
+        // (FR-025), and leave the family already on screen exactly as it was.
+        setFamilyNotice(first);
+      })
+      .catch(() => {
+        // A thrown fetch (offline, timeout) is `cannotCheck` by the same rule, whether or not
+        // the service itself already caught it.
+        setFamilyNotice(first);
+      });
+  }, [menuPerson, accessToken, user?.id, navigation, handleMenuClose]);
+
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
     console.log('Selected family:', head.name);
@@ -627,6 +670,14 @@ export default function FamilyScreen({ navigation }) {
       {/* View Toggle */}
       <ViewToggle activeView={activeView} onViewChange={setActiveView} />
 
+      {/* "Show X's family" couldn't be done (038 T012, FR-025, prototype cannot-check): the
+          family below is unchanged -- this is the only thing that appears or disappears. */}
+      {familyNotice && (
+        <View testID="family-notice" style={styles.notice}>
+          <Text style={styles.noticeText}>{`Can't show ${familyNotice}'s family right now`}</Text>
+        </View>
+      )}
+
       {/* Content */}
       {activeView === 'me' && (
         <BranchView
@@ -665,13 +716,14 @@ export default function FamilyScreen({ navigation }) {
       {/* Location FAB */}
       <LocationFAB onPress={handleLocationPress} />
 
-      {/* The ⋮ sheet (038 T011). onViewProfile/onShowFamily are wired by later tasks (T012,
-          T021); until then an enabled row's tap is a no-op, same as PersonSheet's own
+      {/* The ⋮ sheet (038 T011). onShowFamily is wired by this task (T012); onViewProfile is
+          T021's job -- until then that row's tap is a no-op, same as PersonSheet's own
           contract for a callback that was not passed. */}
       <PersonSheet
         visible={!!menuPerson}
         person={menuPerson}
         rows={menuRows}
+        onShowFamily={handleShowFamily}
         onClose={handleMenuClose}
       />
     </SafeAreaView>
@@ -711,6 +763,21 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 2,
     borderColor: PRIMARY_COLOR,
+  },
+
+  // "Show X's family" couldn't be done (038 T012, prototype cannot-check)
+  notice: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+    backgroundColor: '#fdecec',
+    borderWidth: 1,
+    borderColor: '#eab0b0',
+    borderRadius: 12,
+    padding: 10,
+  },
+  noticeText: {
+    fontSize: 13,
+    color: TEXT_COLOR,
   },
 
   // View Toggle
