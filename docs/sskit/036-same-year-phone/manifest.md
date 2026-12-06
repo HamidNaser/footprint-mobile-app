@@ -202,3 +202,48 @@ project principle is broken.
 - Artifact: `specs/036-same-year-phone` (spec.md, plan.md, tasks.md), re-checked after `sskit-docsync`
 - Notes: the five edits are additive clarifications of already-built, already-reviewed behaviour, not
   new decisions — none of them touch a requirement's text, a task's coverage, or the constitution.
+
+## sskit-verify, CI fix — 2026-12-05T23:57:03Z
+
+🟡 Update — a real CI-only failure found and fixed before the merge gate
+
+**What this means for the product:** nothing about the feature's behaviour changed. The pull request's
+own CI run failed three tests that all passed locally, which traced to a genuine, pre-existing flaw in
+how this project's test suite pins its testing timezone — a test file writing to `process.env.TZ`
+never reaches Jest's real environment, so the "test under a negative UTC offset" guarantee several
+files relied on was silently untested on any machine, like this feature's CI runner, whose own zone is
+not already negative. The fix moved the pin to the one place that genuinely works (Jest's own
+configuration, read before any worker starts) and removed every other copy of the broken pattern found
+in the repository, strengthening the underlying safety guarantee rather than working around the symptom.
+
+**Questions for you:** none — this was a pre-existing test-infrastructure gap unrelated to Same year
+itself, found and closed by this feature's own verification; no product decision was needed.
+
+**Decided for you:** fixed at the cause (how `TZ` reaches the test runner), not by weakening or
+removing the three failing assertions; every other file with the same broken pattern was corrected too,
+not just the three that happened to fail on this particular CI run.
+
+**Basic explanation:** this project's own rule is "a civil date is a day, not an instant" — several
+test files try to prove their code never shifts a date by time zone, by running part of the suite in a
+simulated negative-offset zone. The mechanism they used to request that zone from inside a test file
+silently did nothing; it only ever looked like it worked on a development machine whose own real time
+zone happened to already be negative. On the CI machine, whose own time zone is UTC, the same broken
+mechanism produced a real, visible failure. The fix sets the zone the one place that can actually
+reach the test runner before it starts, and checks that the zone really took effect — so a future
+removal of that one working line stops the whole suite with a clear message, rather than silently
+letting the tests drift back to testing nothing.
+
+- Gate decision: Passed — CI green on the real pull request run (run `47588917277`, "Lint & Test",
+  success) after the fix, re-verified against the merge commit (211 suites / 4284 tests, matching CI's
+  own count exactly)
+- Artifact: `jest.config.js` (new), `jest.setup.js` (extended), plus corrections to every test file
+  found using the same broken pattern (`sameYearModel.test.js`, `sameYearModel.openYear.test.js`,
+  `sameYearModel.map.test.js`, `sameYearModel.calendar.test.js`, `timelineModel.test.js`,
+  `FamilySummaryScreen.calendar.test.js`, `LocationService.exifDate.test.js`, `memoryPieces.test.js`)
+- Notes: this is pre-existing test infrastructure the feature's own new tests exposed, not a defect in
+  `sy/` or any Same year behaviour; `sameYearModel.js` itself was independently re-confirmed, again, to
+  construct no `Date` anywhere. Two review rounds: the first found the root cause and the general fix
+  correct but flagged the zone-check guard as silently disabling itself exactly when `TZ` is unset
+  (fixed: it now throws) and flagged that local verification covered 203 of CI's 211 suites because the
+  branch was behind `release/1.0` by an unrelated feature's files (fixed: merged `release/1.0` in, ran
+  211/4284 clean, confirmed the previously-unverified 8 suites pass).
