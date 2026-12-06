@@ -1,5 +1,5 @@
 /**
- * 038 T009 -- `PersonSheet`.
+ * 038 T009/T018 -- `PersonSheet`.
  *
  * What is pinned down here (FR-002, contract `phone-screens.md`):
  *   - the sheet shows the person's name and photo, then the rows `menuFor` handed it, then
@@ -11,10 +11,10 @@
  *     `showFamily` -> `onShowFamily`); a disabled row calls neither, however its `onPress` is
  *     reached.
  *
- * `viewDetails` rows are drawn (T018 renders their content inside this same sheet from the
- * `details` prop) but call nothing today -- there is no `onViewDetails` in the contract, so a
- * tap there is checked only for what it must NOT do: it never calls `onViewProfile` or
- * `onShowFamily`.
+ * T018 (FR-019, prototype `details-ibrahim`): an enabled `viewDetails` row's tap swaps the
+ * sheet's own content for a details view built from the `details` prop -- name and photo (from
+ * `person`), years, and "Recorded by …" -- never a callback (there is no `onViewDetails` in the
+ * contract).
  *
  * Modelled on `src/components/capture/__tests__/SaveAudienceSheet.test.js`'s helpers and its
  * "every dismissal route, checked together" shape.
@@ -243,6 +243,148 @@ describe('PersonSheet: an enabled row calls its own callback, and only its own',
 
     expect(onViewProfile).not.toHaveBeenCalled();
     expect(onShowFamily).not.toHaveBeenCalled();
+  });
+});
+
+describe('PersonSheet: View details renders in the same sheet (T018, FR-019, prototype details-ibrahim)', () => {
+  const IBRAHIM = { name: 'Ibrahim Khoury', avatar: null, linkedUserId: null, gender: 'male' };
+  const VIEW_DETAILS_ROWS = [{ kind: 'viewDetails', enabled: true, reason: null }];
+
+  const openDetails = async (props) => {
+    const tree = await render(props);
+    await tap(tree, 'person-sheet-row-viewDetails');
+    return tree;
+  };
+
+  it('shows the name, photo, "1908 – 1979" and "Recorded by Salma", replacing the menu', async () => {
+    const tree = await openDetails({
+      person: { ...IBRAHIM, avatar: 'https://example.com/ibrahim.jpg' },
+      rows: VIEW_DETAILS_ROWS,
+      details: { birthYear: 1908, deathYear: 1979, recordedByFirstName: 'Salma' },
+    });
+
+    expect(textIn(nodeAt(tree, 'person-sheet-details-name'))).toContain('Ibrahim Khoury');
+    expect(textIn(nodeAt(tree, 'person-sheet-details-years'))).toContain('1908 – 1979');
+    expect(textIn(nodeAt(tree, 'person-sheet-details-recorded-by'))).toContain('Recorded by Salma');
+
+    const avatar = tree.root.findAll((n) => n.type?.displayName === Avatar.displayName)[0];
+    expect(avatar.props.src).toBe('https://example.com/ibrahim.jpg');
+
+    // The menu itself is gone -- the details view replaces it, per the prototype.
+    expect(has(tree, 'person-sheet-row-viewDetails')).toBe(false);
+    expect(has(tree, 'person-sheet-cancel-button')).toBe(false);
+  });
+
+  it('handles no photo gracefully (falls back to initials, like the menu header does)', async () => {
+    const tree = await openDetails({
+      person: IBRAHIM,
+      rows: VIEW_DETAILS_ROWS,
+      details: { birthYear: 1908, deathYear: 1979, recordedByFirstName: 'Salma' },
+    });
+
+    const avatar = tree.root.findAll((n) => n.type?.displayName === Avatar.displayName)[0];
+    expect(avatar.props.src).toBeFalsy();
+    expect(textIn(nodeAt(tree, 'person-sheet-details-name'))).toContain('Ibrahim Khoury');
+  });
+
+  it('shows "Died 1979" when only the death year is known', async () => {
+    const tree = await openDetails({
+      person: IBRAHIM,
+      rows: VIEW_DETAILS_ROWS,
+      details: { birthYear: null, deathYear: 1979, recordedByFirstName: 'Salma' },
+    });
+
+    expect(textIn(nodeAt(tree, 'person-sheet-details-years'))).toContain('Died 1979');
+  });
+
+  it('shows no years line when neither year is known', async () => {
+    const tree = await openDetails({
+      person: IBRAHIM,
+      rows: VIEW_DETAILS_ROWS,
+      details: { recordedByFirstName: 'Salma' },
+    });
+
+    expect(has(tree, 'person-sheet-details-years')).toBe(false);
+    expect(textIn(nodeAt(tree, 'person-sheet-details-recorded-by'))).toContain('Recorded by Salma');
+  });
+
+  it('Close calls onClose, and nothing else', async () => {
+    const tree = await openDetails({
+      person: IBRAHIM,
+      rows: VIEW_DETAILS_ROWS,
+      details: { birthYear: 1908, deathYear: 1979, recordedByFirstName: 'Salma' },
+    });
+
+    await tap(tree, 'person-sheet-details-close-button');
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onViewProfile).not.toHaveBeenCalled();
+    expect(onShowFamily).not.toHaveBeenCalled();
+  });
+
+  it('a disabled "View details" row never opens the details view', async () => {
+    const tree = await render({
+      person: IBRAHIM,
+      rows: [{ kind: 'viewDetails', enabled: false, reason: null }],
+      details: { birthYear: 1908, deathYear: 1979, recordedByFirstName: 'Salma' },
+    });
+
+    const target = nodeAt(tree, 'person-sheet-row-viewDetails');
+    await act(async () => {
+      target.props.onPress();
+    });
+
+    expect(has(tree, 'person-sheet-details')).toBe(false);
+  });
+
+  it('reopening the sheet starts at the menu again, not mid-details', async () => {
+    let tree;
+    await act(async () => {
+      tree = renderer.create(
+        <PersonSheet
+          visible
+          person={IBRAHIM}
+          rows={VIEW_DETAILS_ROWS}
+          details={{ birthYear: 1908, deathYear: 1979, recordedByFirstName: 'Salma' }}
+          onClose={onClose}
+        />,
+      );
+    });
+    trees.push(tree);
+
+    await act(async () => {
+      tree.root.findAll(
+        (n) => n.props?.testID === 'person-sheet-row-viewDetails' && typeof n.props?.onPress === 'function',
+      )[0].props.onPress();
+    });
+    expect(has(tree, 'person-sheet-details')).toBe(true);
+
+    // Closed, then reopened -- same component instance, same as FamilyScreen reusing one sheet.
+    await act(async () => {
+      tree.update(
+        <PersonSheet
+          visible={false}
+          person={IBRAHIM}
+          rows={VIEW_DETAILS_ROWS}
+          details={{ birthYear: 1908, deathYear: 1979, recordedByFirstName: 'Salma' }}
+          onClose={onClose}
+        />,
+      );
+    });
+    await act(async () => {
+      tree.update(
+        <PersonSheet
+          visible
+          person={IBRAHIM}
+          rows={VIEW_DETAILS_ROWS}
+          details={{ birthYear: 1908, deathYear: 1979, recordedByFirstName: 'Salma' }}
+          onClose={onClose}
+        />,
+      );
+    });
+
+    expect(has(tree, 'person-sheet-details')).toBe(false);
+    expect(has(tree, 'person-sheet-row-viewDetails')).toBe(true);
   });
 });
 

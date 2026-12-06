@@ -678,6 +678,15 @@ export default function FamilyScreen({ navigation, route }) {
     setMenuAccess(null);
   }, []);
 
+  // The full tree-only shape for whoever the sheet is open for, in `FamilyOf` mode only
+  // (`familyOfTree.members`, from `getFamilyOf`) -- `menuRows` reads it for `gender`, `menuDetails`
+  // (T018, below) for `birthYear`/`deathYear`: neither rides along on the branch/list/members row
+  // itself (`toBranchData`/`toListData`/`toMembersData`, T003, carry a head's `birthYear` but
+  // never a `deathYear`, and a spouse/child row carries neither at all).
+  const menuFullMember = useMemo(() => (
+    isFamilyOf ? familyOfTree?.members?.find((m) => m.id === menuPerson?.id) : null
+  ), [isFamilyOf, familyOfTree?.members, menuPerson?.id]);
+
   const menuRows = useMemo(() => {
     if (!menuPerson) return [];
     const isSignedIn = Boolean(menuPerson.isMe);
@@ -696,14 +705,25 @@ export default function FamilyScreen({ navigation, route }) {
     // this task is about -- Omar, a child in his parents' branch card. In `FamilyOf` mode the
     // full tree, gender included, is already in hand (`familyOfTree.members`, from
     // `getFamilyOf`) -- fill it in from there rather than lose the pronoun the rule asks for.
-    const fullMember = isFamilyOf
-      ? familyOfTree?.members?.find((m) => m.id === menuPerson.id)
-      : null;
-    const person = fullMember && menuPerson.gender == null
-      ? { ...menuPerson, gender: fullMember.gender }
+    const person = menuFullMember && menuPerson.gender == null
+      ? { ...menuPerson, gender: menuFullMember.gender }
       : menuPerson;
     return menuFor({ person, isCentre, isSignedIn, access: menuAccess });
-  }, [menuPerson, menuAccess, isFamilyOf, familyOfTree?.ownerUserId, familyOfTree?.members]);
+  }, [menuPerson, menuAccess, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember]);
+
+  // T018 (FR-019): a no-account relative's "View details" content, carried into `PersonSheet`'s
+  // `details` prop -- only for a person with no account (`menuFor` offers `viewDetails` on
+  // exactly the same condition). "Recorded by" names the tree's owner: `familyOfFirstName` in
+  // `FamilyOf` mode, else the signed-in viewer's own first name -- on their own family, everyone
+  // in it is, by definition, who they recorded.
+  const menuDetails = useMemo(() => {
+    if (!menuPerson || menuPerson.linkedUserId) return undefined;
+    return {
+      birthYear: menuFullMember?.birthYear ?? menuPerson.birthYear ?? null,
+      deathYear: menuFullMember?.deathYear ?? null,
+      recordedByFirstName: isFamilyOf ? familyOfFirstName : firstNameOf(user?.firstName),
+    };
+  }, [menuPerson, menuFullMember, isFamilyOf, familyOfFirstName, user?.firstName]);
 
   // "Show X's family" (038 T012, FR-007/FR-024/FR-025, prototype cannot-check) -- `familyNotice`
   // is declared with the `FamilyOf` state above, which shares it.
@@ -896,11 +916,13 @@ export default function FamilyScreen({ navigation, route }) {
 
       {/* The ⋮ sheet (038 T011). onShowFamily is wired by this task (T012); onViewProfile is
           T021's job -- until then that row's tap is a no-op, same as PersonSheet's own
-          contract for a callback that was not passed. */}
+          contract for a callback that was not passed. `details` (T018, FR-019) feeds an
+          enabled `viewDetails` row's own content, drawn inside the sheet itself. */}
       <PersonSheet
         visible={!!menuPerson}
         person={menuPerson}
         rows={menuRows}
+        details={menuDetails}
         onShowFamily={handleShowFamily}
         onClose={handleMenuClose}
       />

@@ -444,6 +444,23 @@ describe('FamilyOf: the sheet\'s limit cases -- Omar, Ibrahim (FR-003, FR-004, p
     expect(reasonFor(root, 'showFamily').props.children).toBe("Ibrahim isn't on FootPrint");
   });
 
+  it('details-ibrahim (T018, FR-019): View details shows his name, photo, "1908 – 1979" and "Recorded by Salma"', async () => {
+    const root = await mountOf();
+    await openSheetFor(root, 'Ibrahim Nasser');
+
+    const viewDetails = rowFor(root, 'viewDetails');
+    await act(async () => { viewDetails.props.onPress(); });
+    await flush();
+
+    expect(root.root.findAll((n) => n.props?.testID === 'person-sheet-details-name').length)
+      .toBeGreaterThan(0);
+    expect(says(root, 'Ibrahim Nasser')).toBe(true);
+    expect(says(root, '1908 – 1979')).toBe(true);
+    expect(says(root, 'Recorded by Salma')).toBe(true);
+    // The details view replaces the menu, not a navigation away from it.
+    expect(rowFor(root, 'viewDetails')).toBeUndefined();
+  });
+
   it('US5-4: Omar still appears in Salma\'s family exactly as she recorded him, even though his own "Show Omar\'s family" is greyed', async () => {
     getFamilyAccess.mockResolvedValue({
       status: 'ok', canViewProfile: false, canOpenFamily: false, familyReason: null,
