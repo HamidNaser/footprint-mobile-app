@@ -262,9 +262,15 @@ describe("PersonProfileScreen.js: \"Can't show Name's profile right now\", \"Try
 // "Couldn't load this setting — try again".
 // ---------------------------------------------------------------------------
 describe('MyPrivacyScreen.js: header, section titles, choice labels, failure wording', () => {
-  it('"⚙ My privacy" (the settings-outline icon + the "My privacy" header text)', () => {
-    expect(MY_PRIVACY_SCREEN_SRC).toContain('name="settings-outline"');
-    expect(MY_PRIVACY_SCREEN_SRC).toContain('style={styles.title}>My privacy</Text>');
+  it('"⚙ My privacy" (the settings-outline icon immediately followed by the "My privacy" header text)', () => {
+    // One toContain on the two-line block, icon then text, so a future change that swaps or
+    // removes *this* icon (while some unrelated settings-outline icon elsewhere in the file
+    // stays untouched) fails this check -- two independent toContain calls would not notice,
+    // since each would still match the other icon.
+    expect(MY_PRIVACY_SCREEN_SRC).toContain(
+      '<Ionicons name="settings-outline" size={18} color="#000" />\n'
+      + '            <Text style={styles.title}>My privacy</Text>',
+    );
   });
 
   it('"Who can open my family?"', () => {
@@ -313,9 +319,19 @@ describe('MyPrivacyScreen.js: header, section titles, choice labels, failure wor
 // MyPrivacyScreen).
 // ---------------------------------------------------------------------------
 describe('ProfileScreen.js: "⚙ My privacy" button', () => {
-  it('the settings-outline icon + the "My privacy" label', () => {
-    expect(PROFILE_SCREEN_SRC).toContain('name="settings-outline"');
-    expect(PROFILE_SCREEN_SRC).toContain('style={styles.myPrivacyButtonText}>My privacy</Text>');
+  it('the settings-outline icon immediately followed by the "My privacy" label', () => {
+    // `ProfileScreen.js` has a SECOND, unrelated `settings-outline` icon (the header's own
+    // "Settings" button, `onPress={() => navigation.navigate('Settings')}`) -- two independent
+    // toContain calls (one for the icon name, one for the text) would each pass against either
+    // icon, so a regression that swapped or removed specifically the My privacy button's icon
+    // would go uncaught as long as the unrelated Settings button's icon stayed put. Tying them
+    // together as one two-line block, icon immediately followed by the "My privacy" text (the
+    // same way the FAMILY_CHOICES/SECTION_CHOICES blocks above are matched as one unit), closes
+    // that gap.
+    expect(PROFILE_SCREEN_SRC).toContain(
+      '<Ionicons name="settings-outline" size={16} color="#007AFF" />\n'
+      + '            <Text style={styles.myPrivacyButtonText}>My privacy</Text>',
+    );
   });
 });
 
