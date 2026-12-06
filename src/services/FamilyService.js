@@ -84,9 +84,14 @@ function orderUnits(units) {
  * tree it is whoever's account is the one asking to look, found by `linkedUserId` rather
  * than by the Hub's `isOwner` flag (which there belongs to the tree's *owner*, not the
  * viewer).
+ *
+ * `signedInUserId == null` (omitted, or explicitly `null`/`undefined` during a transient
+ * unauthenticated/loading state) never matches anybody -- without the guard, every member
+ * with no account of their own (`linkedUserId: null`, e.g. Ibrahim, Rana) would compare
+ * `null === null` and all come back "me" at once.
  */
 function isMeFor(m, { signedInUserId, ownTree }) {
-  return ownTree ? m.isMe : m.linkedUserId === signedInUserId;
+  return ownTree ? m.isMe : signedInUserId != null && m.linkedUserId === signedInUserId;
 }
 
 /**

@@ -280,4 +280,17 @@ describe('getFamilyOf: branch/list/people are re-centred on the tree owner (038 
     expect(branch.branches.every((b) => !b.isMe)).toBe(true);
     expect(people.people.some((p) => p.isMe)).toBe(false);
   });
+
+  it('with signedInUserId explicitly null, nobody is marked isMe -- unclaimed members (linkedUserId null) must not all match null', async () => {
+    respondWith(200, { ownerUserId: 'user_salma', ownerName: 'Salma Nasser', sharedAs: 'CloseFamily', members });
+
+    const { branch, people } = await getFamilyOf(token, 'user_salma', null);
+
+    // Karim, Rana, Yusuf and Ibrahim all have linkedUserId: null (no account of their own);
+    // a naive `===` would have matched every one of them against a null signedInUserId.
+    expect(branch.branches.every((b) => !b.isMe)).toBe(true);
+    expect(branch.branches.every((b) => !b.spouse?.isMe)).toBe(true);
+    expect(branch.branches.flatMap((b) => b.children).every((c) => !c.isMe)).toBe(true);
+    expect(people.people.some((p) => p.isMe)).toBe(false);
+  });
 });
