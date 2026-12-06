@@ -1502,3 +1502,312 @@ describe('CalendarSheet views / startView / isOpen / monthFooter (036)', () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// 041 T010 -- ageForm: contracts/calendar-sheet-age-form.md
+//
+// `CalendarSheet` / `CalendarSheetBody` gain one optional prop, `ageForm`. Without it the sheet
+// is exactly as 036 leaves it (FR-020, proved by the last describe block above and by the four
+// screens' own calendar suites). With it, the sheet's "year" is an age: the index is keyed by
+// age rather than by year, the views read Month and Age rather than Month and Year, and a pick
+// is `{ age, month }` rather than `{ kind, year, month }`.
+//
+// It is the phone counterpart of 040's web contract (`calendar-age-form.md`), mirrored here
+// rather than shared with it -- the two features share no code, only a design.
+// ---------------------------------------------------------------------------
+
+describe('CalendarSheet ageForm (041 T010)', () => {
+  /** Ages 24, 27, 30 and 34 hold something; age 30 holds six counted months of it -- the web
+   * counterpart's own fixture (`JournalCalendar.test.jsx`'s `ageIndex`), read the same way here:
+   * `years` keyed `"{age}"`, `months` keyed `"{age}-{MM}"`, and no `days` at all. */
+  const ageIndex = () => ({
+    years: new Map([['24', 1], ['27', 2], ['30', 26], ['34', 3]]),
+    months: new Map([
+      ['30-02', 2], ['30-03', 1], ['30-04', 1], ['30-05', 3], ['30-06', 10], ['30-10', 8],
+    ]),
+    days: new Map(),
+  });
+
+  const ageForm = (overrides = {}) => ({
+    yearLine: jest.fn((age) => `Nadia ${1992 + age} · Sami ${1963 + age}`),
+    wholeLabel: jest.fn((age) => `The whole of age ${age}`),
+    ...overrides,
+  });
+
+  /** Age 30, in Month view, exactly as `JournalCalendar.test.jsx`'s own `renderAges` opens. */
+  const mountAges = (overrides = {}) => mount(Sheet, {
+    index: ageIndex(),
+    picked: { age: 30, month: 6 },
+    views: ['month', 'year'],
+    startView: 'month',
+    ageForm: ageForm(),
+    ...overrides,
+  });
+
+  /** `anyNode`-based existence, for the non-`TouchableOpacity` ids this block asks about. */
+  const hasNode = (tree, testID) => anyNode(tree, testID) !== undefined;
+
+  describe('tabs and close', () => {
+    it('offers Month and Age only, not Date, and ✕ closes with nothing picked', async () => {
+      const onClose = jest.fn();
+      const onPick = jest.fn();
+      const tree = await mountAges({ onClose, onPick });
+
+      expect(exists(tree, 'calendar-view-month')).toBe(true);
+      expect(exists(tree, 'calendar-view-year')).toBe(true);
+      expect(exists(tree, 'calendar-view-date')).toBe(false);
+      expect(textOf(tree, 'calendar-view-year')).toBe('Age');
+
+      tap(tree, 'calendar-sheet-close');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onPick).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the Month view', () => {
+    it('heads with "Age N", draws yearLine(N) under it, and twelve counted months', async () => {
+      const form = ageForm();
+      const tree = await mountAges({ ageForm: form });
+
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 30');
+      expect(form.yearLine).toHaveBeenCalledWith(30);
+      expect(textOf(tree, 'calendar-age-year-line')).toBe('Nadia 2022 · Sami 1993');
+
+      expect(dayTileIds(tree)).toHaveLength(0);
+      expect(textOf(tree, monthTileId(30, 6))).toBe('Jun 10');
+      expect(textOf(tree, monthTileId(30, 1))).toBe('Jan'); // nothing in January
+    });
+
+    it('fades a month known to hold nothing, and picks a month as { age, month }', async () => {
+      const onPick = jest.fn();
+      const tree = await mountAges({ onPick });
+
+      expect(control(tree, monthTileId(30, 1)).props.disabled).toBe(true);
+      tapAnyway(tree, monthTileId(30, 1));
+      expect(onPick).not.toHaveBeenCalled();
+
+      tap(tree, monthTileId(30, 10));
+      expect(onPick).toHaveBeenCalledWith({ age: 30, month: 10 });
+    });
+
+    it('marks the month in focus', async () => {
+      const tree = await mountAges();
+
+      expect(control(tree, monthTileId(30, 6)).props.accessibilityState.selected).toBe(true);
+      expect(control(tree, monthTileId(30, 10)).props.accessibilityState.selected).toBe(false);
+    });
+
+    it('the heading switches to the Age view', async () => {
+      const tree = await mountAges();
+
+      tap(tree, 'calendar-age-header');
+      expect(textOf(tree, 'calendar-window-label')).toBe('Ages 24 – 35');
+      expect(control(tree, 'calendar-view-year').props.accessibilityState.selected).toBe(true);
+    });
+
+    it('never rings a month tile as today, even on the device\'s own date', async () => {
+      // Age 30, June -- and the device's own date set so that its civil year and month are the
+      // same two numbers, which is what would ring August... no, June, as "today" without the
+      // age form's own exception (an age is not a calendar year).
+      const tree = await mountAges({
+        picked: { age: 30, month: 10 }, // so June is not also the picked tile
+        today: '0030-06-15',
+      });
+
+      expect(styleOf(tree, monthTileId(30, 6)).borderColor).not.toBe(COLOURS.today);
+    });
+  });
+
+  describe('‹ › in the Month view go to the previous and next age with something', () => {
+    it('skips empty ages, and stays put past the last one', async () => {
+      const onPick = jest.fn();
+      const tree = await mountAges({ onPick });
+
+      tap(tree, 'calendar-next');
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 34');
+      tap(tree, 'calendar-next'); // nothing past 34
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 34');
+
+      tap(tree, 'calendar-prev');
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 30');
+      tap(tree, 'calendar-prev');
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 27');
+      tap(tree, 'calendar-prev');
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 24');
+      tap(tree, 'calendar-prev'); // nothing before 24
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 24');
+
+      expect(onPick).not.toHaveBeenCalled();
+    });
+
+    it('counts an age whose count is not known (isOpen) as something', async () => {
+      const tree = await mountAges({ isOpen: (p) => p.kind === 'year' && p.year === 32 });
+
+      tap(tree, 'calendar-next');
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 32');
+    });
+  });
+
+  describe('the foot', () => {
+    it('offers wholeLabel(N) when the age has something, and picks the whole age', async () => {
+      const onPick = jest.fn();
+      const tree = await mountAges({ onPick });
+
+      expect(textOf(tree, 'calendar-age-whole')).toBe('The whole of age 30');
+      tap(tree, 'calendar-age-whole');
+      expect(onPick).toHaveBeenCalledWith({ age: 30 });
+    });
+
+    it('is not offered for an age with nothing', async () => {
+      const tree = await mountAges({ picked: { age: 25, month: 1 } });
+
+      expect(hasNode(tree, 'calendar-age-whole')).toBe(false);
+    });
+
+    it('is offered for an age whose count is not known (isOpen)', async () => {
+      const tree = await mountAges({
+        picked: { age: 25, month: 1 },
+        isOpen: (p) => p.kind === 'year' && p.year === 25,
+      });
+
+      expect(textOf(tree, 'calendar-age-whole')).toBe('The whole of age 25');
+    });
+  });
+
+  describe('the Age view', () => {
+    it('heads "Ages {start} – {start + 11}", draws twelve counted ages, the current one marked', async () => {
+      const onPick = jest.fn();
+      const tree = await mountAges({ picked: { age: 30 }, onPick });
+
+      tap(tree, 'calendar-view-year');
+      expect(textOf(tree, 'calendar-window-label')).toBe('Ages 24 – 35');
+      for (let age = 24; age <= 35; age += 1) {
+        expect(exists(tree, yearTileId(age))).toBe(true);
+      }
+      expect(control(tree, yearTileId(30)).props.accessibilityState.selected).toBe(true);
+      expect(control(tree, yearTileId(24)).props.accessibilityState.selected).toBe(false);
+      expect(textOf(tree, yearTileId(34))).toBe('34 3');
+
+      tap(tree, yearTileId(34));
+      expect(onPick).toHaveBeenCalledWith({ age: 34 });
+    });
+
+    it('fades an age known to hold nothing; it cannot be picked', async () => {
+      const onPick = jest.fn();
+      const tree = await mountAges({ picked: { age: 30 }, onPick });
+      tap(tree, 'calendar-view-year');
+
+      expect(control(tree, yearTileId(25)).props.disabled).toBe(true);
+      tapAnyway(tree, yearTileId(25));
+      expect(onPick).not.toHaveBeenCalled();
+    });
+
+    it('draws an age whose count is not known without a count, not faded, and pickable', async () => {
+      const onPick = jest.fn();
+      const tree = await mountAges({
+        picked: { age: 30 },
+        isOpen: (p) => p.kind === 'year' && p.year === 31,
+        onPick,
+      });
+      tap(tree, 'calendar-view-year');
+
+      const tile = control(tree, yearTileId(31));
+      expect(tile.props.disabled).toBe(false);
+      expect(StyleSheet.flatten(textStyleIn(tile)).color).not.toBe(COLOURS.faded);
+      expect(textOf(tree, yearTileId(31))).toBe('31'); // no count alongside it
+
+      tap(tree, yearTileId(31));
+      expect(onPick).toHaveBeenCalledWith({ age: 31 });
+    });
+
+    it('pages by twelve, and draws no age below 0', async () => {
+      const tree = await mountAges({ picked: { age: 30 } });
+      tap(tree, 'calendar-view-year');
+
+      tap(tree, 'calendar-next');
+      expect(textOf(tree, 'calendar-window-label')).toBe('Ages 36 – 47');
+      tap(tree, 'calendar-prev');
+      tap(tree, 'calendar-prev');
+      expect(textOf(tree, 'calendar-window-label')).toBe('Ages 12 – 23');
+      tap(tree, 'calendar-prev');
+      expect(textOf(tree, 'calendar-window-label')).toBe('Ages 0 – 11');
+      tap(tree, 'calendar-prev'); // stays at 0, never negative
+      expect(textOf(tree, 'calendar-window-label')).toBe('Ages 0 – 11');
+      expect(exists(tree, yearTileId(0))).toBe(true);
+      expect(exists(tree, yearTileId(-1))).toBe(false);
+    });
+
+    it('starts at 0 for a young age, never showing a negative one', async () => {
+      const tree = await mountAges({ picked: { age: 3 } });
+      tap(tree, 'calendar-view-year');
+
+      expect(textOf(tree, 'calendar-window-label')).toBe('Ages 0 – 11');
+      expect(exists(tree, yearTileId(-1))).toBe(false);
+    });
+
+    it('the Month tab shows the age that was on screen', async () => {
+      const tree = await mountAges({ picked: { age: 30 } });
+      tap(tree, 'calendar-view-year');
+      tap(tree, 'calendar-view-month');
+
+      expect(textOf(tree, 'calendar-age-header')).toContain('Age 30');
+    });
+
+    it('never rings an age tile as today either', async () => {
+      const tree = await mountAges({ picked: { age: 30 }, today: '0027-01-05' });
+      tap(tree, 'calendar-view-year');
+
+      expect(styleOf(tree, yearTileId(27)).borderColor).not.toBe(COLOURS.today);
+    });
+  });
+
+  describe('a month whose count is not known', () => {
+    it('is drawn without a count, not faded, and pickable', async () => {
+      const onPick = jest.fn();
+      const tree = await mountAges({
+        isOpen: (p) => p.kind === 'month' && p.year === 30 && p.month === 7,
+        onPick,
+      });
+
+      const tile = control(tree, monthTileId(30, 7));
+      expect(tile.props.disabled).toBe(false);
+      expect(StyleSheet.flatten(textStyleIn(tile)).color).not.toBe(COLOURS.faded);
+      expect(textOf(tree, monthTileId(30, 7))).toBe('Jul'); // no count alongside it
+
+      tap(tree, monthTileId(30, 7));
+      expect(onPick).toHaveBeenCalledWith({ age: 30, month: 7 });
+    });
+  });
+
+  describe('ageForm edge cases', () => {
+    it('draws no year line when yearLine is absent, not a function, or says nothing', async () => {
+      const noFn = await mountAges({ ageForm: { wholeLabel: () => 'x' } });
+      expect(hasNode(noFn, 'calendar-age-year-line')).toBe(false);
+
+      const blank = await mountAges({ ageForm: { yearLine: () => '', wholeLabel: () => 'x' } });
+      expect(hasNode(blank, 'calendar-age-year-line')).toBe(false);
+    });
+
+    it('draws no foot when wholeLabel is absent or not a function, even with something to show', async () => {
+      const tree = await mountAges({ ageForm: { yearLine: () => 'x' } });
+      expect(hasNode(tree, 'calendar-age-whole')).toBe(false);
+    });
+  });
+
+  describe('with no ageForm, nothing changes (FR-020)', () => {
+    it('renders identically to the same call with ageForm null or absent', async () => {
+      const handlers = { onPick: jest.fn(), onClose: jest.fn() };
+      const shared = {
+        ...handlers,
+        views: ['month', 'year'],
+        startView: 'month',
+        picked: { kind: 'month', year: 2026, month: 11 },
+        index: fullWindowIndex(),
+      };
+      const without = await mount(Sheet, shared);
+      const withNullForm = await mount(Sheet, { ...shared, ageForm: null });
+
+      expect(JSON.stringify(withNullForm.toJSON())).toBe(JSON.stringify(without.toJSON()));
+    });
+  });
+});
