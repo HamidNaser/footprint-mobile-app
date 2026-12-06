@@ -29,6 +29,7 @@ const mockUser = {
     { id: 'em1', company: 'Acme', title: 'Engineer', arrangement: 'remote', place: { placeKey: null, text: 'Irbid, Jordan' } },
     { id: 'em2', company: 'Plain Co', title: 'Clerk' },
     { id: 'em3', company: 'Old Shop', title: 'Baker', location: 'Zahle' },
+    { id: 'em4', company: 'Blank Shop', title: 'Cook', location: '   ' },
   ],
 };
 jest.mock('../../context/AuthContext', () => ({
@@ -167,6 +168,15 @@ describe('ProfileScreen: school and job places (FR-034, FR-035)', () => {
     await pressId(tree, 'profile-edit-save');
     const sent = mockUpdateEmployment.mock.calls[0][2];
     expect(sent.place).toBeNull();
+    expect(sent.location).toBeNull();
+  });
+
+  it('an old job whose location is only spaces opens and saves with no place', async () => {
+    const tree = await mount();
+    await editCard(tree, 'Blank Shop');
+    await pressId(tree, 'profile-edit-save');
+    const sent = mockUpdateEmployment.mock.calls[0][2];
+    expect(sent.place ?? null).toBeNull(); // the service sends an absent place as null
     expect(sent.location).toBeNull();
   });
 

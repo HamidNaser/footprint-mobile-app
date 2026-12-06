@@ -721,8 +721,8 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving, accessToken
   useEffect(() => {
     const d = data || {};
     // An old job has a free-text location and no place: show it in the place field so it can be seen and removed.
-    if (type === 'employment' && d.location && !d.place) {
-      setFormData({ ...d, place: { placeKey: null, text: d.location } });
+    if (type === 'employment' && d.location?.trim() && !d.place) {
+      setFormData({ ...d, place: { placeKey: null, text: d.location.trim() } });
     } else {
       setFormData(d);
     }
