@@ -1,6 +1,7 @@
 /**
- * 041 T007 -- Same age's own screen: the people rail with any one, two or three chosen (FR-002),
- * and the list of ages below it (FR-003).
+ * 041 T007/T008 -- Same age's own screen: the people rail with any one, two or three chosen
+ * (FR-002), the list of ages below it (FR-003), and -- since T008 -- the opened age's own real
+ * page, built from 036's own parts.
  *
  * <p>
  * Built the same mount-once-hide way `sameYear/SameYear.js` is (036 T012, FR-029): `TimelineScreen.js`
@@ -23,58 +24,110 @@
  * makes exactly this choice for the same reason.
  * </p>
  *
- * <h3>What this task builds, and what it deliberately leaves for later ones</h3>
+ * <h3>T008: the opened age's own page, reusing `useSameYearPlace` for "age" where it says "year"</h3>
  * <p>
- * FR-002 (the face row, chooser, father/mother switch) and FR-003 (the list of ages, a tap
- * opening the chosen people or, from a card, one person alone) are the whole of it. The rich age
- * page -- the large photo with ‹ › and full screen, Photos | Map, highlights by month, a memory
- * opened in place -- is `tasks.md` T008's own job, built from 036's parts fed with
- * `yearFor = birthYear + N`; what this file draws once an age is open is deliberately minimal (a
- * back control, "Age N", and the very same row the list itself draws, forced open and narrowed
- * when a card was tapped rather than the row). Same age's own place-tracking hook
- * (`useSameAgePlace.js`, `tasks.md` T017) and the dropped-person notice
- * (`SameAgeNotices.js`, T014) are later tasks too; this file's own `chosen`/`openAge`/`only`
- * state is local and, because the component itself is mounted once and only hidden, already
- * survives a tab switch for free -- but nothing here persists it beyond the app staying open, and
- * a relative with no birth year is simply left out of the chooser's effect on the list rather
- * than given the notice line FR-013 asks for.
+ * T007 held `openAge`/`only` as this file's own local state, because at that point there was no
+ * richer page to drive and `useSameYearPlace` (036 T007) is written entirely in terms of a single
+ * open <i>year</i> -- `openYear`, `closeYear`, `stepYear`, the month picked <i>of</i> it, the one
+ * open memory, the dismissed picks, the photo selection. Every one of those is opaque state
+ * management: nothing in `useSameYearPlace.js` ever interprets the number it is holding as a
+ * calendar year (`state.year === year`, `nextYearWithSomething(years, from)` and friends are
+ * integer-list arithmetic, not year arithmetic) -- the only place a <i>year</i> is actually meant
+ * by it is in the name. So this file now calls that same hook and feeds it the open <b>age</b>
+ * through its `year` slot: `place.openYear(age)`, `place.closeYear()`, `place.month`,
+ * `place.selection`, `place.openEntryId`, `place.dismissed`, `place.showAllFor`, `place.only` are
+ * all exactly what Same age's own page needs, unchanged -- the month picked, the photo selection,
+ * the one open memory, the dismissed picks and the card narrowed to one person are none of them
+ * about what a "year" means, so there is nothing of Same year's own semantics left in them to be
+ * wrong for an age. This is reuse through an existing, already-generalised hook, not a second copy
+ * of it: see `useSameYearPlace.js`'s own header for the whole of what it holds and why.
+ * </p>
+ *
+ * <h3>T008: `SameYearHeader`/`SameYearPhotos`/`SameYearMap` take their words from this file, not
+ * from a fork of any of them</h3>
+ * <p>
+ * 041 T003 gave those three files caller-supplied `heading`, `yearsLine`, `rowAgeTextByColumn`,
+ * `ownerLabelByColumn`, `captionOf` and `mapYearOf` for exactly this caller. One real gap remained
+ * once this file actually tried to use them, and it is fixed here rather than worked around:
+ * `SameYearPhotos.js`'s own internal `gapWording` cascade (a no-photo row's own words, and its
+ * died note) is still read from the <i>one shared</i> `year` prop T003 left untouched -- right for
+ * Same year, wrong for Same age, whose columns do not share one year. This task's own fix is two
+ * more caller-supplied maps on that file, `wordsByColumn`/`diedNoteByColumn`, built here from
+ * `sameAgeModel.ageGapWording` (through `sameAgeRows.buildAgePageColumns`) exactly the way
+ * `rowAgeTextByColumn` already is -- see `SameYearPhotos.js`'s own header for the fix and why it
+ * is additive rather than a fork. The footer's own period line ("The whole of {year}") had the
+ * same gap (no one shared year to word it from) and is fixed the same way, with a plain
+ * `periodText` override. `SameYearHeader.js`'s own back control ("Years", hardcoded) is the third
+ * and last: a `backText` prop, the same treatment as `heading` beside it.
+ * </p>
+ * <p>
+ * Everything else -- the months a highlight or a memory falls under, "Sometime that year", the
+ * count lines, the gap wording above the month headings, the list's own full-list/dismiss/star/
+ * Hide/Open in Journal machinery -- already takes `year` as a <i>function</i> of the person
+ * (`sameYearModel.yearFor`, 041 T001/T004), so this file hands `SameYearList.js` exactly that:
+ * `(person) => yearForAge(birthYearFor(person), openAge)`. Nothing here recomputes a rule
+ * `sameYearModel.js` or `sameAgeModel.js` already states.
+ * </p>
+ *
+ * <h3>What this task still deliberately leaves out</h3>
+ * <p>
+ * The Journal's own calendar sheet (FR-005's "the calendar sheet's Month view") is a later task's
+ * own job, the same way `SameYear.js`'s own T019 left it unwired until T022 built the sheet to
+ * open -- `onOpenCalendar` is not given here, so the header draws no chevron and the year is not
+ * tappable ("nothing listening means nothing tappable"). The sideways swipe between ages and the
+ * scroll-to-a-picked-month mechanics (036 T022) are likewise not wired here: both are mechanism on
+ * top of a page this task is building for the first time, not something FR-004 to FR-007 ask for
+ * by name, and `tasks.md`'s own T009 ("check and complete ... everything 036 gives a Same year
+ * page") is where this page's remaining fit and finish belongs.
  * </p>
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 import {
-  StyleSheet, Text, TouchableOpacity, View,
+  StyleSheet, ScrollView, Text, TouchableOpacity, View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 
 import PeopleRail from '../PeopleRail';
+import { announceTimelineChange } from '../timelineChanges';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../timelineStyles';
 import {
+  captionDateText,
   isLastChosenPerson,
-  normalizeChosen,
-  toggleChosen,
+  shownColumns,
 } from '../sameYear/sameYearModel';
+import SameYearHeader from '../sameYear/SameYearHeader';
+import SameYearPhotos from '../sameYear/SameYearPhotos';
+import SameYearList, { sameYearFullListOpen, sameYearOpenMemoryShown } from '../sameYear/SameYearList';
 import { useSameYearData } from '../sameYear/useSameYearData';
+import { useSameYearPlace } from '../sameYear/useSameYearPlace';
 import {
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
   TIMELINE_SAME_AGE_BACK_TO_AGES_TEXT,
+  TIMELINE_SAME_AGE_SOMETIME_TEXT,
   TIMELINE_TRAVEL_TO_AN_AGE_TEXT,
   TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT,
+  timelineMonthYearHeadingText,
+  timelineSameAgeMonthHeadingText,
+  timelineSameAgeWholeOfAgeText,
   timelineShowAllChosenText,
 } from '../timelineWording';
-import { personBirthYear } from './sameAgeModel';
-import { buildAgeRows } from './sameAgeRows';
-import SameAgeAges, { SameAgeRow } from './SameAgeAges';
-
-const PRIMARY = '#4361ee';
-const TEXT = '#E8EEF7';
+import { agesOffered, personBirthYear, yearForAge } from './sameAgeModel';
+import { buildAgePageColumns } from './sameAgeRows';
+import SameAgeAges from './SameAgeAges';
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
 /** The two views this component can be on, told to whoever mounted it -- the mirror of
  * `sameYear/useSameYearPlace.js`'s own `SAME_YEAR_VIEW`. */
 export const SAME_AGE_VIEW = Object.freeze({ AGES: 'ages', AGE: 'age' });
+
+/** `useSameYearData`'s own first render has no `columns` yet -- shared, so this ref's own initial
+ * value is a stable identity rather than a fresh array per mount (`SameYear.js`'s own
+ * `NO_COLUMNS`). */
+const NO_COLUMNS = Object.freeze([]);
 
 /**
  * @param {object} props
@@ -84,114 +137,262 @@ export const SAME_AGE_VIEW = Object.freeze({ AGES: 'ages', AGE: 'age' });
  * @param {(view: string) => void} [props.onViewChange] told which of the two views this is on
  *   (`SAME_AGE_VIEW`) whenever it changes -- `TimelineScreen.js` draws the brand and the switch
  *   only over the list of ages (FR-001), the same reason `SameYear.js` reports its own view up.
+ * @param {string|null} [props.currentUserId] T008, FR-007: the reader's own id, for the ownership
+ *   check behind a memory row's star/Hide and `MemoryPanel`'s "Open in Journal" -- the same
+ *   `authUser?.id` `TimelineScreen.js` already gives Generations' and Same year's own lists.
+ * @param {(entryId: string) => void} [props.onOpenInJournal] T008, FR-007/FR-029: opening a memory
+ *   in the Journal -- `TimelineScreen.js`'s own `openInJournal`, handed down by identity for the
+ *   same reason `SameYear.js`'s own doc gives.
  */
-export default function SameAge({ readerBirthDate = null, onViewChange }) {
+export default function SameAge({
+  readerBirthDate = null, onViewChange, currentUserId = null, onOpenInJournal,
+}) {
   // The window of the line Same age shows -- its own, never Generations' or Same year's
   // (`data-model.md`: "Generations and Same year each keep their own"; Same age is a third).
   const [windowStart, setWindowStart] = useState(0);
-  // One boolean per column, or `null` before anyone has tapped a face -- `sameYearModel.js`'s own
-  // `normalizeChosen`/`toggleChosen` (FR-002: "exactly as Same year on the phone") treat `null`
-  // exactly as "nobody has chosen, so everyone with a person in their column is".
-  const [chosen, setChosen] = useState(null);
-  // The age open on the "age open" view, or `null` while the list of ages is showing.
-  const [openAge, setOpenAge] = useState(null);
-  // FR-003's "a card [opens] that age showing only that person" -- the one column narrowed to,
-  // while `openAge` is not null; cleared whenever the list of ages is showing again.
-  const [only, setOnly] = useState(null);
 
-  // The reads -- the very same `useSameYearData` Same year's own pane uses; Same age asks the
-  // server nothing new (`spec.md`'s own Assumptions: "each person's existing year requests are
-  // used at that person's own year"). `openYear` is left `null`: the list of ages is built from
-  // each column's own *overview* (every calendar year they have something, already fetched for
-  // the cards below), the same way Same year's own list of years needs no open year either --
-  // reading a particular age's own highlights/all is `tasks.md` T008's job, once there is a full
-  // age page to read them for.
-  const data = useSameYearData({ window: windowStart, chosen, openYear: null });
-
-  useEffect(() => {
-    onViewChange?.(openAge === null ? SAME_AGE_VIEW.AGES : SAME_AGE_VIEW.AGE);
-  }, [openAge, onViewChange]);
+  // T008: `useSameYearPlace` holds `chosen`, which age (if any) is open (in its own `year` slot --
+  // see this file's header), the picked month, the photo selection, the one open memory, the
+  // dismissed picks and the narrowed `only` -- everything `data-model.md` asks Same age to carry
+  // beyond the window above, and none of it is specific to a real calendar year. The one-render
+  // lag between the two hooks is `useSameYearPlace.js`'s own documented wiring (its header,
+  // "`columns` comes back through a ref, one render behind"), copied here exactly as `SameYear.js`
+  // copies it.
+  const columnsRef = useRef(NO_COLUMNS);
+  const place = useSameYearPlace({ columns: columnsRef.current });
 
   // `sameAgeModel.personBirthYear`, with the reader's own profile date applied.
   const birthYearFor = useCallback(
     (person) => personBirthYear(person, readerBirthDate),
     [readerBirthDate],
   );
+
+  /** The open age, or `null` on the list of ages -- `place.year`, named for what it actually holds
+   * here (see this file's header). */
+  const openAge = place.year;
+
+  /** Every chosen person's own year for the open age, `birthYear + N` -- `null` while no age is
+   * open, and `null` per person when their own birth year is not known. The one function this
+   * file hands to both `useSameYearData` (what to read) and `SameYearList` (what to group and
+   * word by), so the two can never resolve a person's year two different ways. */
+  const yearForOpenAge = useCallback((person) => (
+    openAge === null ? null : yearForAge(birthYearFor(person), openAge)
+  ), [openAge, birthYearFor]);
+
+  // The reads -- the very same `useSameYearData` Same year's own pane uses. `openYear` is this
+  // file's own `yearForOpenAge`: a plain number for Same year's own case does not apply here, so
+  // this is always the function form 041 T002 added `useSameYearData` for.
+  const data = useSameYearData({
+    window: windowStart, chosen: place.chosen, only: place.only, openYear: yearForOpenAge,
+  });
+  // During render, for the next one -- never in an effect (`useSameYearPlace.js`'s own header
+  // explains why).
+  columnsRef.current = data.columns;
+
+  useEffect(() => {
+    onViewChange?.(openAge === null ? SAME_AGE_VIEW.AGES : SAME_AGE_VIEW.AGE);
+  }, [openAge, onViewChange]);
+
   // Read once per render, never stored: `sameAgeModel.js`'s own rule for "now" (see its header).
   const now = new Date().getFullYear();
 
-  const chosenNormalized = normalizeChosen(chosen, data.columns);
   const note = useMemo(
-    () => (chosenNormalized.some(
-      (_isChosen, column) => isLastChosenPerson(chosen, data.columns, column),
-    ) ? TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT : ''),
-    [chosenNormalized, chosen, data.columns],
+    () => (data.columns.some((_person, column) => isLastChosenPerson(place.chosen, data.columns, column))
+      ? TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT
+      : ''),
+    [data.columns, place.chosen],
   );
 
   // FR-002: "exactly as Same year on the phone" -- the very function Same year's own face tap
-  // calls (`SameYear.js`'s `chooseOrLeaveOut`).
+  // calls, applied through `useSameYearPlace`'s own `toggleColumn` for the same reasons
+  // `SameYear.js` uses it rather than reimplementing `toggleChosen` itself.
   const chooseOrLeaveOut = useCallback((column) => {
-    setChosen((prev) => toggleChosen(prev, data.columns, column));
-  }, [data.columns]);
+    place.toggleColumn(column);
+  }, [place.toggleColumn]);
 
-  // FR-003: "tapping the age MUST open the chosen people" -- `only` stays `null`, so every
-  // chosen column's own card is drawn.
-  const openAgeForEveryone = useCallback((age) => {
-    setOpenAge(age);
-    setOnly(null);
-  }, []);
-
-  // FR-003: "a card [opens] that age showing only that person."
-  const openAgeForCard = useCallback((age, column) => {
-    setOpenAge(age);
-    setOnly(column);
-  }, []);
-
-  // The way back to the list of ages -- clears `only` too, so reopening any age (from the list,
-  // or from a card) never inherits a narrowing left over from the age before.
-  const closeAge = useCallback(() => {
-    setOpenAge(null);
-    setOnly(null);
-  }, []);
-
-  // FR-006's own "way back to everyone chosen" on Same year, carried over here for the same
-  // reason: tapping one card narrows to them, and nothing otherwise offers a way back to the
-  // rest once it has.
-  const showEveryone = useCallback(() => setOnly(null), []);
-
-  // The one row for the open age -- looked up from the very rows the list itself would draw
-  // (`buildAgeRows`, shared and pure), never a second, differently-filtered computation: the list
-  // and the opened row can therefore never disagree about what a given age holds.
-  const openRow = useMemo(() => {
-    if (openAge === null) return null;
-    const { rows } = buildAgeRows({
-      columns: data.columns,
-      chosen,
-      overviewByColumn: data.overviewByColumn,
-      birthYearFor,
-      now,
-      width: data.columns.length,
+  // ---------------------------------------------------------------------------------------------
+  // T008: the opened age's own per-column words -- label, each person's own year ("—" where
+  // FR-005 says), a no-photo row's own words and died note. One call, shared by the header's line
+  // of years, the large photo's label, every row's own "30 · 1993" and the map's own place years,
+  // so none of those can disagree about a column's year or its words (`sameAgeRows.js`'s own
+  // header states the same reasoning for `cardOf`, which this is built beside).
+  // ---------------------------------------------------------------------------------------------
+  const pageColumns = useMemo(() => {
+    if (openAge === null) return {};
+    return buildAgePageColumns({
+      columns: data.columns, chosen: place.chosen, overviewByColumn: data.overviewByColumn,
+      birthYearFor, now, age: openAge,
     });
-    return rows.find((row) => row.age === openAge) || { age: openAge, cards: [] };
-  }, [openAge, data.columns, chosen, data.overviewByColumn, birthYearFor, now]);
+  }, [openAge, data.columns, place.chosen, data.overviewByColumn, birthYearFor, now]);
 
-  // FR-003's narrowing: every other column's slot is drawn empty, not removed -- the same "a
-  // slot is kept, even empty" rule `SameAgeAges.js`'s own cards already follow for someone left
-  // out of the chooser.
-  const openCards = useMemo(() => {
-    if (!openRow) return [];
-    if (only === null) return openRow.cards;
-    return openRow.cards.map((card) => (
-      card.column === only ? card : { column: card.column, shown: false }
+  /** Every age a chosen person has something in, for the header's ‹ › -- `sameAgeModel.agesOffered`,
+   * the very function the list of ages is built from (`sameAgeRows.buildAgeRows` calls it over the
+   * same `shownColumns(columns, chosen, null)` set), so the header can never step to an age the
+   * list itself does not offer. `SameYearHeader.js`'s own `previousYearWithSomething`/
+   * `nextYearWithSomething` are what actually step it, given this list. */
+  const ages = useMemo(() => agesOffered({
+    shown: shownColumns(data.columns, place.chosen, null),
+    overviewByColumn: data.overviewByColumn,
+    birthYearFor,
+  }), [data.columns, place.chosen, data.overviewByColumn, birthYearFor]);
+
+  /** The columns actually on screen right now (`data.shown`, which `only` has already narrowed) --
+   * what the header's own line of years is scoped to. The rows below keep every chosen column
+   * (dimmed, not removed, per FR-017), which is `pageColumns` itself, unfiltered. */
+  const shownColumnSet = useMemo(
+    () => new Set(data.shown.map((entry) => entry.column)),
+    [data.shown],
+  );
+
+  const yearsLine = useMemo(() => {
+    if (openAge === null) return '';
+    return Object.values(pageColumns)
+      .filter((col) => shownColumnSet.has(col.column))
+      .sort((a, b) => a.column - b.column)
+      .map((col) => `${col.label} ${col.yearText || '—'}`)
+      .join('   ·   ');
+  }, [openAge, pageColumns, shownColumnSet]);
+
+  const rowAgeTextByColumn = useMemo(() => {
+    const out = {};
+    Object.values(pageColumns).forEach((col) => {
+      out[col.column] = `${openAge} · ${col.yearText || '—'}`;
+    });
+    return out;
+  }, [pageColumns, openAge]);
+
+  const wordsByColumn = useMemo(() => {
+    const out = {};
+    Object.values(pageColumns).forEach((col) => { out[col.column] = col.words; });
+    return out;
+  }, [pageColumns]);
+
+  const diedNoteByColumn = useMemo(() => {
+    const out = {};
+    Object.values(pageColumns).forEach((col) => { out[col.column] = col.diedNote; });
+    return out;
+  }, [pageColumns]);
+
+  const ownerLabelByColumn = useMemo(() => {
+    const out = {};
+    Object.values(pageColumns).forEach((col) => {
+      const suffix = [Number.isInteger(openAge) ? String(openAge) : '', col.yearText || '—']
+        .filter(Boolean).join(' · ');
+      out[col.column] = col.person?.isSelf === true
+        ? [col.label, col.name, suffix].filter(Boolean).join(' · ')
+        : [col.label, suffix].filter(Boolean).join(' · ');
+    });
+    return out;
+  }, [pageColumns, openAge]);
+
+  /** The column whose photo a caption is about, when the full-screen viewer has not been told one
+   * by a tap yet -- the reader's own column, or the first chosen one, the nearest approximation of
+   * `SameYearPhotos.js`'s own `firstLargeColumn` this file can make without its media. */
+  const defaultLargeColumn = useMemo(() => {
+    const columns = Object.values(pageColumns).sort((a, b) => a.column - b.column);
+    const self = columns.find((col) => col.person?.isSelf === true);
+    return (self || columns[0])?.column ?? null;
+  }, [pageColumns]);
+
+  // FR-005's "the full-screen viewer's caption": "You at 30 · 8 Jan 2022", the words
+  // `SameYearPhotos.js`'s own T003 doc names for this exact caller. `captionDateText` is given no
+  // year to strip (there is no one shared year here to duplicate), so the full date -- year
+  // included -- is what it returns.
+  const captionOf = useCallback((item) => {
+    if (!item) return null;
+    const largeColumn = Number.isInteger(place.selection?.largeColumn)
+      ? place.selection.largeColumn
+      : defaultLargeColumn;
+    const col = Number.isInteger(largeColumn) ? pageColumns[largeColumn] : null;
+    const who = col ? `${col.label} at ${openAge}` : '';
+    const dateText = captionDateText(item.date, item.datePrecision, null);
+    const whose = [who, dateText, item.location?.name].filter(Boolean).join(' · ');
+    return [item.caption, whose].filter(Boolean).join(' · ') || null;
+  }, [place.selection, pageColumns, openAge, defaultLargeColumn]);
+
+  /** FR-005's "each map place" -- a place's own owner's year for the open age, matched by person
+   * identity first (the common case: `mapPlaces` carries the very same person object this file's
+   * own `pageColumns` was built from) and by id/self otherwise, for a caller that has cloned it. */
+  const mapYearOf = useCallback((person) => {
+    if (!person) return '';
+    const match = Object.values(pageColumns).find((col) => (
+      col.person === person
+      || (person.personId && col.person?.personId === person.personId)
+      || (person.isSelf === true && col.person?.isSelf === true)
     ));
-  }, [openRow, only]);
+    return match ? (match.yearText || '') : '';
+  }, [pageColumns]);
 
-  const showEveryoneText = only === null ? '' : timelineShowAllChosenText(
+  /** The footer's own line -- "The whole of age 30", or "June · Age 30" for a picked month. Same
+   * age has no one shared year to build `SameYearPhotos.js`'s own default from (see this file's
+   * header), so this is worded here and handed over outright. */
+  const periodText = place.month === null
+    ? timelineSameAgeWholeOfAgeText(openAge)
+    : timelineSameAgeMonthHeadingText(place.month, openAge);
+
+  /** FR-007's "count lines ... each for that person's own year" -- `listGroups`' own `item.text`
+   * ("Sami: 2 memories →"), with that column's own period spliced in before the arrow: the month
+   * and that person's own year for a month group ("May 1993"), or just their own year for
+   * "Sometime that year". `undefined` (the no-override answer `SameYearList.js` already falls
+   * back on) when this column's own year is not known, so a loading/not-yet/died column keeps
+   * `listGroups`' own plain count rather than a line naming no period at all. */
+  const countLineTextOf = useCallback((item) => {
+    const base = item?.text;
+    if (!base) return undefined;
+    const col = pageColumns[item?.column];
+    const period = col && Number.isInteger(item.monthKey)
+      ? timelineMonthYearHeadingText(item.monthKey, col.year)
+      : (col?.yearText || '');
+    if (!period) return undefined;
+    return base.replace(/ →\s*$/, ` · ${period} →`);
+  }, [pageColumns]);
+
+  /** FR-006's "a way back to everyone chosen" / FR-017's "Show all three" -- `SameYear.js`'s own
+   * `showEveryoneText`, to the letter. */
+  const showEveryoneText = place.only === null ? '' : timelineShowAllChosenText(
     data.columns.reduce(
-      (count, person, column) => (person && chosenNormalized[column] ? count + 1 : count),
+      (count, person, column) => (person && place.chosen[column] ? count + 1 : count),
       0,
     ),
   );
+
+  /** T025/T026's own re-read on a landed write -- `announceTimelineChange()`, the one channel
+   * `useSameYearData` (and Generations' own cache) already subscribe to, never a second refetch
+   * route invented for this side. */
+  const refreshAfterWrite = useCallback(() => {
+    announceTimelineChange();
+  }, []);
+
+  const listProps = {
+    shown: data.shown,
+    byColumn: data.byColumn,
+    overviewByColumn: data.overviewByColumn,
+    statusByColumn: data.statusByColumn,
+    year: yearForOpenAge,
+    month: place.month,
+    selection: place.selection,
+    showAllFor: place.showAllFor,
+    onShowAllForPerson: place.showAllForPerson,
+    onShowOnlyPerson: place.showOnlyPerson,
+    onBackToHighlights: place.backToHighlights,
+    onRowTap: place.applyRowTap,
+    onRetryPerson: data.retryPerson,
+    onTapMonthHeading: place.tapMonthHeading,
+    openEntryId: place.openEntryId,
+    onToggleMemory: place.toggleMemory,
+    currentUserId,
+    onOpenInJournal,
+    onAfterWrite: refreshAfterWrite,
+    dismissed: place.dismissed,
+    onDismissed: place.dismiss,
+    onRestored: place.restore,
+    // FR-006 (quoted exactly): "a year-only memory under 'Sometime that year'" -- Same age's own
+    // words, never Same year's "Sometime in {year}" (there is no one shared year here to name).
+    sometimeLabel: TIMELINE_SAME_AGE_SOMETIME_TEXT,
+    countLineTextOf,
+  };
+  const fullListOpen = sameYearFullListOpen(listProps);
+  const memoryOnScreen = sameYearOpenMemoryShown(listProps);
 
   const body = openAge === null ? (
     <>
@@ -199,14 +400,12 @@ export default function SameAge({ readerBirthDate = null, onViewChange }) {
         steps={data.line.steps}
         path={data.line.path}
         canSwitch={data.line.canSwitch}
-        chosen={chosenNormalized}
+        chosen={place.chosen}
         onTapFace={(column) => chooseOrLeaveOut(column)}
         onChoose={data.line.choose}
         window={data.windowStart}
         onWindowChange={setWindowStart}
         heading={TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT}
-        // T008's own cross-task flag, carried over from Same year's own `SameYear.js`: the
-        // rail's default hint is Generations' meaning of a tap, which is wrong here too.
         faceHint={TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT}
         note={note}
       />
@@ -216,40 +415,62 @@ export default function SameAge({ readerBirthDate = null, onViewChange }) {
 
       <SameAgeAges
         columns={data.columns}
-        chosen={chosen}
+        chosen={place.chosen}
         overviewByColumn={data.overviewByColumn}
         birthYearFor={birthYearFor}
         now={now}
         readerStatus={data.readerOverview.status}
         onRetry={data.refresh}
         onRetryPerson={data.retryPerson}
-        onOpenAge={openAgeForEveryone}
-        onOpenCard={openAgeForCard}
+        onOpenAge={place.openYear}
+        onOpenCard={place.openCard}
       />
     </>
   ) : (
-    // The "age open" view. Minimal, deliberately -- see this file's own header for what is and
-    // is not built here yet.
+    // T008: the real age page, 036's own parts fed with each person's own year
+    // (`yearForOpenAge`) -- see this file's header for how each piece is wired.
     <>
-      <View style={styles.headerWrap}>
-        <TouchableOpacity
-          testID="same-age-back"
-          style={styles.back}
-          onPress={closeAge}
-          accessibilityRole="button"
-          accessibilityLabel={`Back to ${TIMELINE_SAME_AGE_BACK_TO_AGES_TEXT}`}
-          hitSlop={HIT_SLOP}
-        >
-          <Ionicons name="arrow-back" size={16} color={PRIMARY} />
-          <Text style={styles.backText}>{TIMELINE_SAME_AGE_BACK_TO_AGES_TEXT}</Text>
-        </TouchableOpacity>
-        <Text style={styles.heading} testID="same-age-heading">{`Age ${openAge}`}</Text>
-      </View>
+      <SameYearHeader
+        year={openAge}
+        years={ages}
+        heading={`Age ${openAge}`}
+        yearsLine={yearsLine}
+        backText={TIMELINE_SAME_AGE_BACK_TO_AGES_TEXT}
+        onBackToYears={place.closeYear}
+        onPreviousYear={place.openYear}
+        onNextYear={place.openYear}
+      />
+
+      <SameYearPhotos
+        shown={data.shown}
+        chosen={data.chosenPeople}
+        only={place.only}
+        byColumn={data.byColumn}
+        overviewByColumn={data.overviewByColumn}
+        statusByColumn={data.statusByColumn}
+        month={place.month}
+        selection={place.selection}
+        memoryOpen={memoryOnScreen}
+        onStepPhoto={place.stepPhoto}
+        onSelectPhoto={place.selectPhoto}
+        onFocusColumn={place.focusColumn}
+        onReconcile={place.reconcilePhotos}
+        onShowOnlyPerson={place.showOnlyPerson}
+        onRetryPerson={data.retryPerson}
+        onSeeWholeYear={place.seeWholeYear}
+        rowAgeTextByColumn={rowAgeTextByColumn}
+        ownerLabelByColumn={ownerLabelByColumn}
+        wordsByColumn={wordsByColumn}
+        diedNoteByColumn={diedNoteByColumn}
+        captionOf={captionOf}
+        mapYearOf={mapYearOf}
+        periodText={periodText}
+      />
 
       {!!showEveryoneText && (
         <TouchableOpacity
           style={styles.showEveryone}
-          onPress={showEveryone}
+          onPress={place.showEveryoneChosen}
           accessibilityRole="button"
           accessibilityLabel={showEveryoneText}
           hitSlop={HIT_SLOP}
@@ -259,13 +480,17 @@ export default function SameAge({ readerBirthDate = null, onViewChange }) {
         </TouchableOpacity>
       )}
 
-      <SameAgeRow
-        age={openAge}
-        position={0}
-        cards={openCards}
-        onOpenCard={(_age, column) => setOnly(column)}
-        onRetryPerson={data.retryPerson}
-      />
+      <View style={styles.listRegion} testID="same-age-list-region">
+        {fullListOpen ? (
+          <View style={styles.yearFill} testID="same-age-year-fill">
+            <SameYearList {...listProps} />
+          </View>
+        ) : (
+          <ScrollView style={styles.yearScroll} testID="same-age-year-scroll">
+            <SameYearList {...listProps} />
+          </ScrollView>
+        )}
+      </View>
     </>
   );
 
@@ -278,14 +503,10 @@ export default function SameAge({ readerBirthDate = null, onViewChange }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  headerWrap: { paddingHorizontal: 18, paddingTop: 8 },
-  // 041 T007: the "age open" view's own minimal header -- `SameYearHeader.js`'s own look (a back
-  // control, the word in the link colour), kept simple since the richer header with ‹ › and the
-  // calendar tap is `tasks.md` T008's own job.
-  back: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
-  backText: { color: PRIMARY, fontSize: 15 },
-  heading: { color: TEXT, fontSize: 22, fontWeight: '700', marginTop: 8 },
   // FR-006's own "way back to everyone chosen", carried over for Same age's own narrowing.
   showEveryone: { alignSelf: 'flex-start', paddingHorizontal: 18, paddingVertical: 8 },
-  showEveryoneText: { color: PRIMARY, fontSize: 14, fontWeight: '600' },
+  showEveryoneText: { color: '#4361ee', fontSize: 14, fontWeight: '600' },
+  listRegion: { flex: 1 },
+  yearScroll: { flex: 1 },
+  yearFill: { flex: 1 },
 });

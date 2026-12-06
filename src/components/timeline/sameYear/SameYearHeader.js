@@ -139,6 +139,12 @@ const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
  *   "the line of years under the age": each shown person's own year, already worded by the
  *   caller. New, not a replacement -- Same year draws no such line and so its own caller passes
  *   nothing, and nothing is drawn.
+ * @param {string} [props.backText] 041 T008 -- the word on the back control, in place of this
+ *   file's own `TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT` ("Years"). T003's own pass over this file
+ *   generalised the heading and the line of years but left this one word hardcoded -- Same age's
+ *   own back control reads "Ages", never "Years". Added as the same caller-supplied-prop
+ *   treatment rather than forking a second header file for one word. Omitted falls back to
+ *   "Years", which is every 036 caller's own case today, unchanged.
  * @param {Function} [props.onBackToYears] ‹ Years -- T007's `closeYear` (FR-008). This component
  *   performs no transition of its own.
  * @param {(year: number) => void} [props.onPreviousYear] ‹ -- handed the year landed on.
@@ -151,6 +157,7 @@ export default function SameYearHeader({
   years,
   heading,
   yearsLine,
+  backText,
   onBackToYears,
   onPreviousYear,
   onNextYear,
@@ -163,6 +170,10 @@ export default function SameYearHeader({
   // 041 T003: the caller's own word for the middle of the header, falling back to this file's
   // own `String(year)` for a caller that passes nothing -- every 036 caller, today.
   const headingText = heading !== undefined ? heading : (openYear !== null ? String(openYear) : '');
+
+  // 041 T008: the back control's own word, falling back to "Years" for a caller that passes
+  // nothing -- every 036 caller, today.
+  const backLabel = backText !== undefined ? backText : TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT;
 
   const opensCalendar = openYear !== null && typeof onOpenCalendar === 'function';
   const YearControl = opensCalendar ? TouchableOpacity : View;
@@ -185,11 +196,11 @@ export default function SameYearHeader({
             style={styles.back}
             onPress={() => onBackToYears?.()}
             accessibilityRole="button"
-            accessibilityLabel="Back to years"
+            accessibilityLabel={`Back to ${backLabel}`}
             hitSlop={HIT_SLOP}
           >
             <Ionicons name="arrow-back" size={16} color={LINK} />
-            <Text style={styles.backText}>{TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT}</Text>
+            <Text style={styles.backText}>{backLabel}</Text>
           </TouchableOpacity>
         </View>
 

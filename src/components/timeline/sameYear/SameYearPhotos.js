@@ -288,7 +288,7 @@ function describeRow(entry, input) {
   const { column, person } = entry;
   const {
     byColumn, media, overviewByColumn, statusByColumn, year, month, gapPeriod,
-    rowAgeTextByColumn, ownerLabelByColumn,
+    rowAgeTextByColumn, ownerLabelByColumn, wordsByColumn, diedNoteByColumn,
   } = input;
 
   const read = (overviewByColumn && overviewByColumn[column]) || LOADING_READ;
@@ -362,6 +362,23 @@ function describeRow(entry, input) {
     ? rowAgeTextByColumn[column]
     : defaultRowAgeText;
 
+  // 041 T008: a column's own words for a no-photo row, and its own died note, in place of this
+  // file's internal `gapWording` cascade -- which this caller cannot use as-is, the same reason
+  // `rowAgeTextByColumn` exists: `describeRow` is given one shared `year` for every row, and Same
+  // age's own per-person year differs by column, so this file's own `gap` (computed above from
+  // that one shared `year`, which Same age's own caller leaves `undefined`) can say only
+  // "Couldn't load"/"Loading…" correctly -- never the right "Not {N} yet"/"Died in {Y}, at
+  // {age}"/"Nothing saved at {N} ({Y})", which only `sameAgeModel.ageGapWording` knows, per
+  // column. Same key-presence rule as `rowAgeTextByColumn`/`ownerLabelByColumn`: a column present
+  // in the map wins outright, even for `''`; a column absent falls back to this file's own
+  // words/diedNote, unchanged -- every 036 caller's own case today.
+  const words = (wordsByColumn && Object.prototype.hasOwnProperty.call(wordsByColumn, column))
+    ? wordsByColumn[column]
+    : (gap.text || gap.noPhotosNote || '');
+  const diedNote = (diedNoteByColumn && Object.prototype.hasOwnProperty.call(diedNoteByColumn, column))
+    ? diedNoteByColumn[column]
+    : gap.diedNote;
+
   return {
     column,
     person,
@@ -377,8 +394,10 @@ function describeRow(entry, input) {
     selectedKey: selectedMedia(input.selection, column, items).key,
     // The words a row says instead of its photos: the gap's own text, or -- for a person who has
     // memories but nothing photographed -- `gapWording`'s `noPhotosNote`, which is the very
-    // string `focusPerson` answers a tap on their face with (T002, FR-026).
-    words: gap.text || gap.noPhotosNote || '',
+    // string `focusPerson` answers a tap on their face with (T002, FR-026). 041 T008: or a
+    // caller's own override -- see `words` above.
+    words,
+    diedNote,
     subtitle: [
       rowAgeText,
       // The count only once that person is actually ready, and never for a person who was not
@@ -520,6 +539,16 @@ function RowWords({ words, column, onRetry }) {
  * @param {(person: object) => string|null|undefined} [props.mapYearOf] 041 T003 (each map
  *   place's year) -- forwarded straight through to `SameYearMap.js`'s own `yearOf`, see that
  *   file's doc. This component has no per-person year of its own to build it from.
+ * @param {Object<number, string>} [props.wordsByColumn] 041 T008 -- one column's own words for a
+ *   row with no photos, in place of this file's own `gapWording` cascade applied to the one
+ *   shared `year` prop (which Same age's own caller cannot use -- see `describeRow`'s own
+ *   comment). Same key-presence rule as `rowAgeTextByColumn`.
+ * @param {Object<number, string>} [props.diedNoteByColumn] 041 T008 -- one column's own "Died in
+ *   {year}, at {age}" note, in place of this file's own computed one. Same key-presence rule.
+ * @param {string} [props.periodText] 041 T008 -- the footer's own line ("The whole of {year}" /
+ *   "{Month} {year}"), in place of this file's own computation from the one shared `year` prop.
+ *   Same age has no one shared year to build it from, so its own caller words it and hands it
+ *   over outright. Omitted falls back to this file's own computation, unchanged.
  * @param {object} [props.style] merged onto the root view.
  */
 export default function SameYearPhotos({
@@ -543,15 +572,21 @@ export default function SameYearPhotos({
   onSeeWholeYear,
   rowAgeTextByColumn,
   ownerLabelByColumn,
+  wordsByColumn,
+  diedNoteByColumn,
   captionOf: captionOfOverride,
   mapYearOf,
+  periodText: periodTextOverride,
   style,
 }) {
   const period = pickedMonth(month);
-  /** The footer's own line: "June 2019", or "The whole of 2019" for a year shown whole. */
-  const periodText = period === null
-    ? timelineWholeOfYearText(year)
-    : timelineMonthYearHeadingText(period, year);
+  /** The footer's own line: "June 2019", or "The whole of 2019" for a year shown whole. 041
+   * T008: or a caller's own `periodText` outright -- see that prop's own doc. Same age has no
+   * one shared year to build "The whole of {year}" from, so its own caller words this line
+   * itself and hands it over, the same additive pattern as `rowAgeTextByColumn`. */
+  const periodText = typeof periodTextOverride === 'string'
+    ? periodTextOverride
+    : (period === null ? timelineWholeOfYearText(year) : timelineMonthYearHeadingText(period, year));
   /**
    * 036 T023 -- the period **FR-026's own sentence** names, which is deliberately not the footer's
    * phrase above.
@@ -663,7 +698,7 @@ export default function SameYearPhotos({
 
   const rows = rowList.map((entry) => describeRow(entry, {
     byColumn, media, overviewByColumn, statusByColumn, year, month: period, gapPeriod, selection,
-    rowAgeTextByColumn, ownerLabelByColumn,
+    rowAgeTextByColumn, ownerLabelByColumn, wordsByColumn, diedNoteByColumn,
   }));
 
   // FR-010's "At first it MUST be the reader's ...", which is `firstLargeColumn`'s own answer.
@@ -995,13 +1030,13 @@ export default function SameYearPhotos({
               the same reason, before the no-photos note too: no approved picture shows that
               combination, but "right after the name" reads as one rule for the row, not one for
               a row with photos and a different one without. */}
-          {!!row.gap.diedNote && (
+          {!!row.diedNote && (
             <Text
               style={styles.rowNote}
               numberOfLines={1}
               testID={`same-year-photos-died-${row.column}`}
             >
-              {row.gap.diedNote}
+              {row.diedNote}
             </Text>
           )}
 

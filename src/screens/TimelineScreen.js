@@ -1598,9 +1598,14 @@ export default function TimelineScreen({ navigation } = {}) {
           accessibilityElementsHidden={!showingSameAge}
           importantForAccessibility={showingSameAge ? 'auto' : 'no-hide-descendants'}
         >
+          {/* 041 T008: the opened age page's own memory rows need the same two things Same
+              year's own do -- who is reading, and the way into the Journal -- handed down for
+              the same reason `SameYear.js`'s own call just above gives them. */}
           <SameAge
             readerBirthDate={authUser?.birthDate}
             onViewChange={(nextView) => setSameAgeAtList(nextView === SAME_AGE_VIEW.AGES)}
+            currentUserId={authUser?.id}
+            onOpenInJournal={openInJournal}
           />
         </View>
       )}

@@ -196,4 +196,86 @@ export function buildAgeRows(input) {
   return { ages, rows, anyFailed, nothingYet };
 }
 
-export default { buildAgeRows };
+/**
+ * 041 T008 -- one column's whole description for the opened age <i>page</i>, as distinct from
+ * {@link cardOf}'s own list-card description. A card on the list of ages draws "nothing saved" as
+ * an empty box with no words (`sameYearModel.gapWording`'s own convention, carried into
+ * {@link cardOf} for this list too, see that function's own `words`), but the opened age's own
+ * rows -- 036's `SameYearPhotos.js` row shape, reused unchanged by `SameAge.js` -- say the words,
+ * exactly as Same year's own rows do ("Nothing saved for June 2019"). The two therefore cannot
+ * share one `words` field, so this is built alongside {@link cardOf} rather than through it.
+ *
+ * <p>
+ * This is also the one place `SameAge.js` reads a column's own display year ({@link yearText},
+ * FR-005's "—" for not reached or died before it) for everything above the photo rows: the line
+ * of years under the age heading, and the large photo's own label -- the same `ageGapWording`
+ * cascade {@link cardOf} already applies, so none of these can disagree about a column's own
+ * year or words.
+ * </p>
+ */
+function pageColumnOf(info, age, now) {
+  const year = yearForAge(info.birthYear, age);
+  const yearRow = year !== null ? info.rowsByYear.get(year) : null;
+  const gap = ageGapWording({
+    status: info.status,
+    hasSomething: ageHasSomething(yearRow),
+    birthYear: info.birthYear,
+    deathYear: info.deathYear,
+    age,
+    year,
+    now,
+  });
+  const whose = { isSelf: info.person?.isSelf, name: info.person?.name || '' };
+
+  return {
+    column: info.column,
+    person: info.person,
+    avatar: info.person?.avatar ?? null,
+    name: timelineRealName(whose),
+    label: timelineShortName(whose),
+    status: info.status,
+    kind: gap.kind,
+    year,
+    // FR-005: "—" for a person who has not reached the age, or who died before it.
+    yearText: (gap.kind === SameAgeGapKind.NOT_YET || gap.kind === SameAgeGapKind.DIED)
+      ? '—'
+      : (year !== null ? String(year) : ''),
+    // Shown for a row with no photos -- never suppressed to an empty box the way a list card's
+    // own `words` is (`cardOf`'s own convention, which belongs to the card alone).
+    words: gap.text || '',
+    diedNote: gap.diedNote || '',
+  };
+}
+
+/**
+ * Every shown (chosen, unnarrowed) column's own {@link pageColumnOf} for one opened age, keyed by
+ * column -- what `SameAge.js` builds its header's line of years, its large photo's label, its
+ * rows' own age-and-year segment and its per-column "no photos" words from. A column with nobody
+ * shown, or with no resolvable birth year ({@link isDropped}), is simply absent from the result --
+ * the same floor {@link buildAgeRows} already keeps for the list of ages.
+ *
+ * @param {object} [input]
+ * @param {Array<object|null>} [input.columns]
+ * @param {Array<boolean>} [input.chosen]
+ * @param {Object<number, object>} [input.overviewByColumn]
+ * @param {(person: object) => number|null} [input.birthYearFor]
+ * @param {number} [input.now]
+ * @param {number} [input.age] the opened age
+ * @returns {Object<number, object>}
+ */
+export function buildAgePageColumns(input) {
+  const {
+    columns, chosen, overviewByColumn, birthYearFor, now, age,
+  } = input || {};
+  if (!Number.isInteger(age)) return {};
+  const shown = shownColumns(columns, chosen, null);
+  const people = agePeople(shown, overviewByColumn, birthYearFor);
+
+  const out = {};
+  for (const info of people) {
+    out[info.column] = pageColumnOf(info, age, now);
+  }
+  return out;
+}
+
+export default { buildAgeRows, buildAgePageColumns };

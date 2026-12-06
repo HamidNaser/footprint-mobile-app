@@ -15,7 +15,13 @@
 
 jest.mock('../../context/AuthContext', () => ({
   __esModule: true,
-  useAuth: () => ({ user: { id: 'viewer-1', name: 'Nadia' }, isAuthenticated: true }),
+  // T008: a profile birth *date*, born late in the year -- Nadia turns 30 on 20 Nov 2022, so a
+  // memory dated earlier that year (the January one the fixture below already carries) is exactly
+  // `data-model.md`'s own late-birthday edge case: it must still show at age 30, with 2022 beside
+  // it, because `yearForAge` is calendar-year arithmetic and never reads a birth *day*. The month
+  // (`1992-11-20`) parses to the same birth *year* (1992) the fixture's own `birthYear: 1992`
+  // already assumed, so every pre-existing assertion below is unaffected.
+  useAuth: () => ({ user: { id: 'viewer-1', name: 'Nadia', birthDate: '1992-11-20' }, isAuthenticated: true }),
 }));
 jest.mock('../../api/LifelineApi', () => ({
   getLifeline: jest.fn(),
@@ -52,7 +58,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { Text } from 'react-native';
 
-import { getLifeline, getLifelineChain } from '../../api/LifelineApi';
+import { getLifeline, getLifelineChain, getLifelineYear } from '../../api/LifelineApi';
 import TimelineScreen from '../TimelineScreen';
 import {
   TIMELINE_SAME_AGE_TAB_TEXT,
@@ -99,6 +105,78 @@ function overviewFor(personId) {
     // A relative's own lineage restarts at them, as the real endpoint answers it.
     lineage: personId === null ? [NADIA, SAMI, YUSUF] : [PEOPLE[key]],
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// T008: each person's own real memory at age 30, in their own year -- what the opened age page
+// itself reads (`GET .../year/{year}`), as distinct from the overview rows above (which only
+// the list of ages reads). Each carries a photo and a real place with coordinates, so the large
+// photo, the rows, the highlights list and the Photos | Map choice all have something to draw.
+// ---------------------------------------------------------------------------------------------
+
+const photoItem = (id) => ({
+  id, url: `https://x.test/${id}.jpg`, thumbnailUrl: `https://x.test/${id}-t.jpg`, kind: 'photo',
+});
+
+/** Nadia's own age-30 memory is dated in January 2022 -- months before her own birthday (20
+ * Nov) -- which is the late-birthday edge case itself (spec.md's Edge Cases): a memory before a
+ * person's birthday in the year they turn N must still show at N, with that real year beside it. */
+const AGE_30_MEMORY_OF = {
+  p1: {
+    entryId: 'e-n-2022',
+    title: 'New Year breakfast',
+    date: '2022-01-08',
+    datePrecision: 'day',
+    media: [photoItem('n-2022-a')],
+    authorId: 'viewer-1',
+    location: { name: 'Amman', lat: 31.95, lng: 35.93 },
+  },
+  p2: {
+    entryId: 'e-s-1993',
+    title: 'New Year call',
+    date: '1993-01-13',
+    datePrecision: 'day',
+    media: [photoItem('s-1993-a')],
+    location: { name: 'Zarqa', lat: 32.07, lng: 36.09 },
+  },
+  p4: {
+    entryId: 'e-y-1966',
+    title: 'New Year with the family',
+    date: '1966-01-18',
+    datePrecision: 'day',
+    media: [photoItem('y-1966-a')],
+    location: { name: 'Salt', lat: 32.04, lng: 35.73 },
+  },
+};
+
+/** The calendar year each person's own age-30 memory above is dated in -- `spec.md`'s own worked
+ * example (birth year + 30), used by the mock below to answer only the right `(person, year)`. */
+const AGE_30_YEAR_OF = { p1: 2022, p2: 1993, p4: 1966 };
+
+/** Routes `getLifelineYear` to each person's own age-30 memory, at their own year, and to nothing
+ * for any other year -- so a column read at the wrong year (a bug this task's whole point is to
+ * avoid) would show up as a missing memory rather than silently finding somebody else's. */
+function withAge30Memories() {
+  getLifelineYear.mockImplementation((personId, year, options = {}) => {
+    const key = personId ?? 'p1';
+    const memory = AGE_30_MEMORY_OF[key];
+    if (!memory || year !== AGE_30_YEAR_OF[key]) {
+      return Promise.resolve(
+        options.view === 'all'
+          ? { moments: [], hiddenTrips: [] }
+          : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+      );
+    }
+    if (options.view === 'all') {
+      return Promise.resolve({ moments: [memory], hiddenTrips: [] });
+    }
+    return Promise.resolve({
+      highlights: [{ kind: 'moment', moment: memory, reason: null }],
+      moreCount: 0,
+      caption: null,
+      gateway: [],
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -346,7 +424,12 @@ describe('041 T007 (FR-003): the list of ages\' own cards', () => {
 // FR-003: tapping the age, and tapping one card.
 // ---------------------------------------------------------------------------------------------
 
-describe('041 T007 (FR-003): tapping an age, and tapping one person\'s card', () => {
+describe('041 T007/T008 (FR-003): tapping an age, and tapping one person\'s card', () => {
+  // T008 replaced the minimal placeholder age-open view with the real page, built from 036's own
+  // `SameYearHeader`/`SameYearPhotos`/`SameYearList` -- so the back control and the heading are
+  // now those components' own testIDs (`same-year-header-back`/`same-year-header-year`), not the
+  // placeholder's `same-age-back`/`same-age-heading`. `same-age-show-everyone` is this file's own
+  // wrapper, carried over unchanged.
   it('opens the chosen people when the age itself is tapped', async () => {
     const tree = await mount();
     await goToSameAge(tree);
@@ -354,25 +437,27 @@ describe('041 T007 (FR-003): tapping an age, and tapping one person\'s card', ()
     const pane = sameAge(tree);
 
     await press(pane, 'same-age-row-30');
+    await flush();
 
-    expect(has(pane, 'same-age-heading')).toBe(true);
-    expect(textsIn(pane.findByProps({ testID: 'same-age-heading' }))).toEqual(['Age 30']);
+    expect(has(pane, 'same-year-header-year')).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toEqual(['Age 30']);
     // The brand/switch are hidden over an open age -- the same rule Same year's year page keeps.
     expect(has(tree.root, 'timeline-mode-switch')).toBe(false);
-    // All three chosen people's own years are still on screen.
-    expect(shows(pane, /^2022$/)).toBe(true);
-    expect(shows(pane, /^1993$/)).toBe(true);
-    expect(shows(pane, /^1966$/)).toBe(true);
+    // All three chosen people's own years are still on screen (the line of years, FR-005).
+    const yearsLine = pane.findByProps({ testID: 'same-year-header-years-line' });
+    expect(shows(yearsLine, /You 2022/)).toBe(true);
+    expect(shows(yearsLine, /Sami 1993/)).toBe(true);
+    expect(shows(yearsLine, /Yusuf 1966/)).toBe(true);
     // Nobody has been narrowed to, so there is no "Show all three" to offer.
     expect(has(pane, 'same-age-show-everyone')).toBe(false);
 
     // The way back.
-    await press(pane, 'same-age-back');
+    await press(pane, 'same-year-header-back');
     expect(has(pane, 'same-age-ages')).toBe(true);
     expect(has(tree.root, 'timeline-mode-switch')).toBe(true);
   });
 
-  it('opens that age showing only the tapped card\'s person', async () => {
+  it('opens that age showing only the tapped card\'s person, with the others\' rows dimmed, not gone (FR-017)', async () => {
     const tree = await mount();
     await goToSameAge(tree);
     await flush();
@@ -380,11 +465,22 @@ describe('041 T007 (FR-003): tapping an age, and tapping one person\'s card', ()
 
     // Sami's own card at age 30 -- column 1.
     await press(pane, 'same-age-30-tap-1');
+    await flush();
 
-    expect(textsIn(pane.findByProps({ testID: 'same-age-heading' }))).toEqual(['Age 30']);
-    expect(shows(pane, /^1993$/)).toBe(true); // Sami's own year
-    expect(shows(pane, /^2022$/)).toBe(false); // Nadia's card is not drawn at all
-    expect(shows(pane, /^1966$/)).toBe(false); // nor Yusuf's
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toEqual(['Age 30']);
+    // The header's own line of years narrows to the one person shown, exactly as the large photo
+    // and the highlights list do.
+    let yearsLine = pane.findByProps({ testID: 'same-year-header-years-line' });
+    expect(shows(yearsLine, /Sami 1993/)).toBe(true);
+    expect(shows(yearsLine, /You 2022/)).toBe(false);
+    expect(shows(yearsLine, /Yusuf 1966/)).toBe(false);
+    // But the photo *rows* are Same year's own FR-017: every chosen person's row is still drawn,
+    // dimmed rather than removed -- so Nadia's and Yusuf's own rows (and years) are still there.
+    expect(has(pane, 'same-year-photos-row-0')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-1')).toBe(true);
+    expect(has(pane, 'same-year-photos-row-2')).toBe(true);
+    expect(shows(pane, /2022/)).toBe(true);
+    expect(shows(pane, /1966/)).toBe(true);
 
     // FR-006's own "way back to everyone chosen", carried over.
     expect(has(pane, 'same-age-show-everyone')).toBe(true);
@@ -392,8 +488,9 @@ describe('041 T007 (FR-003): tapping an age, and tapping one person\'s card', ()
       .toEqual([timelineShowAllChosenText(3)]);
 
     await press(pane, 'same-age-show-everyone');
-    expect(shows(pane, /^2022$/)).toBe(true);
-    expect(shows(pane, /^1966$/)).toBe(true);
+    yearsLine = pane.findByProps({ testID: 'same-year-header-years-line' });
+    expect(shows(yearsLine, /You 2022/)).toBe(true);
+    expect(shows(yearsLine, /Yusuf 1966/)).toBe(true);
   });
 
   it('tapping a card from the list goes straight to that one person, not the whole age first', async () => {
@@ -403,11 +500,184 @@ describe('041 T007 (FR-003): tapping an age, and tapping one person\'s card', ()
     const pane = sameAge(tree);
 
     await press(pane, 'same-age-30-tap-2'); // Yusuf's own card
+    await flush();
 
-    expect(textsIn(pane.findByProps({ testID: 'same-age-heading' }))).toEqual(['Age 30']);
-    expect(shows(pane, /^1966$/)).toBe(true);
-    expect(shows(pane, /^2022$/)).toBe(false);
-    expect(shows(pane, /^1993$/)).toBe(false);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-header-year' }))).toEqual(['Age 30']);
+    const yearsLine = pane.findByProps({ testID: 'same-year-header-years-line' });
+    expect(shows(yearsLine, /Yusuf 1966/)).toBe(true);
+    expect(shows(yearsLine, /You 2022/)).toBe(false);
+    expect(shows(yearsLine, /Sami 1993/)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// T008 (FR-004-FR-007, SC-001, SC-005): the opened age's own real page, built from 036's parts.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T008: the age page itself', () => {
+  beforeEach(() => {
+    withAge30Memories();
+  });
+
+  it('labels the large photo with its owner, age and year (FR-005)', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-owner' })))
+      .toContain('You · Nadia · 30 · 2022');
+  });
+
+  it('reads each row as "age · year", with the real count beside it (FR-005)', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    expect(shows(pane.findByProps({ testID: 'same-year-photos-row-0' }), /^30 · 2022 · 1 memory$/)).toBe(true);
+    expect(shows(pane.findByProps({ testID: 'same-year-photos-row-1' }), /^30 · 1993 · 1 memory$/)).toBe(true);
+    expect(shows(pane.findByProps({ testID: 'same-year-photos-row-2' }), /^30 · 1966 · 1 memory$/)).toBe(true);
+  });
+
+  it('offers Photos | Map, each map place carrying its own owner\'s year (FR-005, FR-007)', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    expect(has(pane, 'same-year-photos-tabs')).toBe(true);
+    await press(pane, 'same-year-photos-tab-map');
+
+    expect(has(pane, 'same-year-map')).toBe(true);
+    // Each of the three places carries its own owner's own year beside it -- not one shared year.
+    expect(shows(pane.findByProps({ testID: 'same-year-map' }), /^2022$/)).toBe(true);
+    expect(shows(pane.findByProps({ testID: 'same-year-map' }), /^1993$/)).toBe(true);
+    expect(shows(pane.findByProps({ testID: 'same-year-map' }), /^1966$/)).toBe(true);
+  });
+
+  it('lists each person\'s own January memory, each with its own real date (FR-006, FR-007)', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    const list = pane.findByProps({ testID: 'same-year-list' });
+    expect(shows(list, /New Year breakfast/)).toBe(true);
+    expect(shows(list, /8 Jan 2022/)).toBe(true);
+    expect(shows(list, /New Year call/)).toBe(true);
+    expect(shows(list, /13 Jan 1993/)).toBe(true);
+    expect(shows(list, /New Year with the family/)).toBe(true);
+    expect(shows(list, /18 Jan 1966/)).toBe(true);
+  });
+
+  // spec.md's Edge Cases: "A person born late in the year: a memory before their birthday in the
+  // year they turn N shows at N; the real year beside the age makes this plain." Nadia's own
+  // profile birth date is 20 Nov 1992 (mocked `useAuth` above); her age-30 memory is dated 8 Jan
+  // 2022, nine months *before* that birthday in the year she turns 30. `yearForAge` is calendar-
+  // year arithmetic and never reads a birth day, so this already shows correctly by construction
+  // -- this test is what pins that it actually does.
+  it('shows a memory dated before a birthday in the year someone turns N, at N, with that real year (FR-006 edge case)', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    const list = pane.findByProps({ testID: 'same-year-list' });
+    expect(shows(list, /New Year breakfast/)).toBe(true);
+    expect(shows(list, /8 Jan 2022/)).toBe(true);
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-owner' })))
+      .toContain('You · Nadia · 30 · 2022');
+  });
+
+  // SC-005: "In a check with three people born in different years, every memory shown at an age
+  // belongs to that person's year for it, and none is missing."
+  it('shows all three people\'s own memories at age 30, each in their own year, none missing (SC-005)', async () => {
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    const list = pane.findByProps({ testID: 'same-year-list' });
+    // Each memory's own date carries its own person's own year -- 2022, 1993 and 1966 -- never
+    // the wrong one and never missing.
+    expect(shows(list, /8 Jan 2022/)).toBe(true);
+    expect(shows(list, /13 Jan 1993/)).toBe(true);
+    expect(shows(list, /18 Jan 1966/)).toBe(true);
+    // Confirmed with the reads themselves: each person was read at their own year, and never at
+    // the wrong one.
+    const calls = getLifelineYear.mock.calls.map(([id, year]) => `${id ?? 'me'}:${year}`);
+    calls.forEach((call) => expect(call).toMatch(/^(me:2022|p2:1993|p4:1966)$/));
+    expect(calls).toContain('me:2022');
+    expect(calls).toContain('p2:1993');
+    expect(calls).toContain('p4:1966');
+  });
+
+  it('words a count line with that person\'s own year (FR-007)', async () => {
+    const tree = await mount();
+
+    // Sami has a second, un-highlighted memory in March of his own age-30 year (1993) -- which
+    // `listGroups` draws as a count line, not a row of its own.
+    const samiExtra = {
+      entryId: 'e-s-1993-extra',
+      title: 'Birthday lunch',
+      date: '1993-03-02',
+      datePrecision: 'day',
+      media: [],
+      location: { name: 'Zarqa' },
+    };
+    getLifelineYear.mockImplementation((personId, year, options = {}) => {
+      const key = personId ?? 'p1';
+      const memory = AGE_30_MEMORY_OF[key];
+      if (!memory || year !== AGE_30_YEAR_OF[key]) {
+        return Promise.resolve(
+          options.view === 'all'
+            ? { moments: [], hiddenTrips: [] }
+            : { highlights: [], moreCount: 0, caption: null, gateway: [] },
+        );
+      }
+      if (options.view === 'all') {
+        return Promise.resolve({
+          moments: key === 'p2' ? [memory, samiExtra] : [memory],
+          hiddenTrips: [],
+        });
+      }
+      return Promise.resolve({
+        highlights: [{ kind: 'moment', moment: memory, reason: null }],
+        moreCount: 0,
+        caption: null,
+        gateway: [],
+      });
+    });
+
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    await press(pane, 'same-age-row-30');
+    await flush();
+
+    const list = pane.findByProps({ testID: 'same-year-list' });
+    // Never a bare "Sami: 1 memory →" with no period at all -- his own year (1993) is on it.
+    expect(shows(list, /Sami: 1 memory · March 1993 →/)).toBe(true);
   });
 });
 

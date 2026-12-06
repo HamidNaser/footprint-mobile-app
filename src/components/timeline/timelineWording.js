@@ -658,3 +658,30 @@ export const TIMELINE_TRAVEL_TO_AN_AGE_TEXT = 'Travel to an age';
  * {@link TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT} worded for ages (prototype: "‹ Ages"). Draft, not
  * quoted by spec.md. */
 export const TIMELINE_SAME_AGE_BACK_TO_AGES_TEXT = 'Ages';
+
+/**
+ * 041 T008 -- the opened age's own footer line for the whole age shown, Same year's own
+ * {@link timelineWholeOfYearText} worded for an age: there is no one shared year to name here, so
+ * the age itself is what the footer names ("The whole of age 30"). Draft, not quoted by spec.md.
+ */
+export function timelineSameAgeWholeOfAgeText(age) {
+  if (!Number.isInteger(age) || age < 0) return '';
+  return `The whole of age ${age}`;
+}
+
+/**
+ * 041 T008 -- the opened age's own footer line for a picked month, Same year's own
+ * {@link timelineMonthYearHeadingText} worded for an age ("June · Age 30") rather than a year,
+ * for the same reason {@link timelineSameAgeWholeOfAgeText} is its own function. Draft, not
+ * quoted by spec.md.
+ */
+export function timelineSameAgeMonthHeadingText(month, age) {
+  if (!Number.isInteger(month) || month < 1 || month > 12) return '';
+  if (!Number.isInteger(age) || age < 0) return '';
+  return `${SAME_YEAR_MONTH_NAMES[month - 1]} · Age ${age}`;
+}
+
+/** 041 T008, FR-006 (quoted exactly): "a year-only memory under 'Sometime that year'" -- Same
+ * age's own counterpart of Same year's {@link timelineSometimeInYearText}, which names a single
+ * shared year Same age does not have; each person's own year is already on their row above it. */
+export const TIMELINE_SAME_AGE_SOMETIME_TEXT = 'Sometime that year';
