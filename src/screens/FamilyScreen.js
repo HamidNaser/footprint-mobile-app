@@ -1,14 +1,22 @@
 /**
  * FamilyScreen - Family Tree View
- * 
+ *
  * Displays family connections in two views:
  * - List: Flat list of family members
  * - Me/Branch: Hierarchical tree showing generations
- * 
+ *
  * Matches web app (footprint-web-app) functionality.
+ *
+ * **Two routes, one screen (038 T008/T013).** `FamilyStack` renders this component as both
+ * `FamilyHome` -- the viewer's own family, everything below unchanged -- and `FamilyOf`, somebody
+ * else's. In `FamilyOf` mode the tree comes from `family/of/{userId}` (handed over in memory by
+ * T012, or loaded here), the tree owner heads their own card, a `ViewingBar` sits under the tabs,
+ * and the family is read-only: no + badge, no add button, and no ⋮ on whichever person in that
+ * tree is the signed-in viewer (FR-013). Nothing of another person's family is ever written to
+ * `useFamilyTree`'s cache, or to any other store (FR-007).
  */
 
-import React, { useState, memo, useCallback, useMemo, useRef } from 'react';
+import React, { useState, memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -34,9 +42,10 @@ import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
+import ViewingBar from '../components/family/ViewingBar';
 import { menuFor } from './personMenuRules';
 import { getFamilyAccess, getFamilyOf } from '../services/FamilyService';
-import { putFamilyOfData } from './familyOfHandoff';
+import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules` use. */
 function firstNameOf(name) {
@@ -106,8 +115,10 @@ const PersonMenuButton = memo(({ person, onPress, style }) => {
 
 /**
  * Family Member Row - Used in spouse/children list
+ *
+ * `readOnly` (038 T013, FR-013): somebody else's family carries no add button.
  */
-const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress }) => {
+const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, readOnly }) => {
   const { first, rest } = shortName(member.name);
   return (
     <TouchableOpacity
@@ -121,9 +132,11 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress }
         {role ? <Text style={styles.roleLabel}>({role})</Text> : null}
       </View>
       {renderStar?.(member)}
-      <TouchableOpacity style={styles.memberActionButton}>
-        <Ionicons name="person-add" size={14} color="#fff" />
-      </TouchableOpacity>
+      {!readOnly && (
+        <TouchableOpacity style={styles.memberActionButton}>
+          <Ionicons name="person-add" size={14} color="#fff" />
+        </TouchableOpacity>
+      )}
       <PersonMenuButton person={member} onPress={onMenuPress} />
     </TouchableOpacity>
   );
@@ -133,7 +146,7 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress }
  * Family Head Card - Left side card showing head of family unit
  * Tapping this opens the WHOLE FAMILY's journal (group mode)
  */
-const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress }) => {
+const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress, readOnly }) => {
   const { first: firstName, rest: lastName } = shortName(head.name);
 
   return (
@@ -144,10 +157,12 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress }) =
         onPress={() => onFamilyPress?.(head)}
         accessibilityLabel={head.birthYear ? `${head.name}, born ${head.birthYear}` : head.name}
       >
-        {/* Badge */}
-        <View style={styles.headBadge}>
-          <Ionicons name="person-add" size={12} color="#fff" />
-        </View>
+        {/* Badge -- not in somebody else's family (038 T013, FR-013) */}
+        {!readOnly && (
+          <View style={styles.headBadge}>
+            <Ionicons name="person-add" size={12} color="#fff" />
+          </View>
+        )}
 
         {/* The head person's star (028): the person's, while the card still opens the household */}
         {renderStar?.(head, styles.headStar)}
@@ -169,7 +184,7 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress }) =
 /**
  * Family Branch Members - Right side showing spouse and children
  */
-const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar, onMenuPress }) => {
+const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar, onMenuPress, readOnly }) => {
   return (
     <View testID="branch-box" style={styles.branchMembersContainer}>
       {/* Horizontal connector line */}
@@ -184,6 +199,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar,
             onPress={onMemberPress}
             renderStar={renderStar}
             onMenuPress={onMenuPress}
+            readOnly={readOnly}
           />
         )}
 
@@ -198,6 +214,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar,
                 onPress={onMemberPress}
                 renderStar={renderStar}
                 onMenuPress={onMenuPress}
+                readOnly={readOnly}
               />
             ))}
           </>
@@ -212,7 +229,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar,
  * - Tap head card = view family journal (group)
  * - Tap spouse/children = view individual journal
  */
-const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, onMenuPress }) => {
+const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
   return (
     <View style={styles.headGroup}>
       <FamilyHeadCard
@@ -220,6 +237,7 @@ const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, 
         onFamilyPress={onFamilyPress}
         renderStar={renderStar}
         onMenuPress={onMenuPress}
+        readOnly={readOnly}
       />
       {(head.spouse || head.children?.length > 0) && (
         <FamilyBranchMembers
@@ -228,6 +246,7 @@ const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, 
           onMemberPress={onMemberPress}
           renderStar={renderStar}
           onMenuPress={onMenuPress}
+          readOnly={readOnly}
         />
       )}
     </View>
@@ -239,6 +258,7 @@ const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, 
  */
 const BranchView = memo(({
   data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner, onMenuPress,
+  readOnly,
 }) => {
   // 027 FR-017..FR-020 (research R3): the tab is never blank.
   if (!data && isLoading) {
@@ -268,7 +288,10 @@ const BranchView = memo(({
 
   const fromTree = data?.branches || [];
   // The tree has no entry for the owner (or nothing at all): show the owner from the account (R4).
-  const branches = fromTree.length > 0 ? fromTree : [standInOwner];
+  // `standInOwner` is the *viewer*, so there is deliberately none in `FamilyOf` mode (038 T013):
+  // drawing the viewer's own card inside somebody else's family would be a lie about whose
+  // family is on screen. Nothing is shown there instead.
+  const branches = fromTree.length > 0 ? fromTree : standInOwner ? [standInOwner] : [];
   const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]);
 
   return (
@@ -282,6 +305,7 @@ const BranchView = memo(({
             onMemberPress={onMemberPress}
             renderStar={renderStar}
             onMenuPress={onMenuPress}
+            readOnly={readOnly}
           />
         ))}
         {ownerAlone && <Text style={styles.membersEmptyHint}>No family recorded yet.</Text>}
@@ -295,7 +319,7 @@ const BranchView = memo(({
  * - Tap primary (head) = view family journal (group)
  * - Tap spouse/children = view individual journal
  */
-const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar, onMenuPress }) => {
+const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
   const [expanded, setExpanded] = useState(family.isMe || false);
   const hasChildren = family.children && family.children.length > 0;
 
@@ -313,9 +337,11 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
         </Text>
         {/* The head person's star (028); the row's tap still opens the household */}
         {renderStar?.(family)}
-        <TouchableOpacity style={styles.memberActionButton}>
-          <Ionicons name="person-add" size={14} color="#fff" />
-        </TouchableOpacity>
+        {!readOnly && (
+          <TouchableOpacity style={styles.memberActionButton}>
+            <Ionicons name="person-add" size={14} color="#fff" />
+          </TouchableOpacity>
+        )}
         <PersonMenuButton person={family} onPress={onMenuPress} />
       </TouchableOpacity>
 
@@ -343,9 +369,11 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
               />
             </TouchableOpacity>
           )}
-          <TouchableOpacity style={styles.memberActionButton}>
-            <Ionicons name="person-add" size={14} color="#fff" />
-          </TouchableOpacity>
+          {!readOnly && (
+            <TouchableOpacity style={styles.memberActionButton}>
+              <Ionicons name="person-add" size={14} color="#fff" />
+            </TouchableOpacity>
+          )}
           <PersonMenuButton person={family.spouse} onPress={onMenuPress} />
         </TouchableOpacity>
       )}
@@ -365,9 +393,11 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
                 {child.name}
               </Text>
               {renderStar?.(child)}
-              <TouchableOpacity style={styles.memberActionButton}>
-                <Ionicons name="person-add" size={14} color="#fff" />
-              </TouchableOpacity>
+              {!readOnly && (
+                <TouchableOpacity style={styles.memberActionButton}>
+                  <Ionicons name="person-add" size={14} color="#fff" />
+                </TouchableOpacity>
+              )}
               <PersonMenuButton person={child} onPress={onMenuPress} />
             </TouchableOpacity>
           ))}
@@ -390,7 +420,7 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
  *
  * Ordered oldest first, so a family reads down the generations.
  */
-const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPress }) => {
+const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPress, readOnly }) => {
   const people = data?.people || [];
 
   if (people.length === 0) {
@@ -404,7 +434,8 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
         <Text style={styles.membersEmptyTitle}>
           {isLoading ? 'Loading your family…' : 'No family recorded yet'}
         </Text>
-        {!isLoading && (
+        {/* The hint is about *your* tree, so it has no business in somebody else's (T013). */}
+        {!isLoading && !readOnly && (
           <Text style={styles.membersEmptyHint}>
             People you add to your family tree will appear here.
           </Text>
@@ -447,7 +478,7 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
   );
 });
 
-const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuPress }) => {
+const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
   const families = data?.families || [];
 
   return (
@@ -461,6 +492,7 @@ const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuP
             onMemberPress={onMemberPress}
             renderStar={renderStar}
             onMenuPress={onMenuPress}
+            readOnly={readOnly}
           />
         ))}
       </View>
@@ -482,7 +514,7 @@ const LocationFAB = memo(({ onPress }) => {
 /**
  * Main FamilyScreen Component
  */
-export default function FamilyScreen({ navigation }) {
+export default function FamilyScreen({ navigation, route }) {
   const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading, error, refresh } = useFamilyTree();
 
@@ -515,11 +547,87 @@ export default function FamilyScreen({ navigation }) {
     );
   }, [starFor]);
 
+  // ---------------------------------------------------------------------------
+  // `FamilyOf` mode (038 T013): this same component, rendering somebody else's family.
+  // ---------------------------------------------------------------------------
+
+  // Which route is being rendered decides the mode, not any state of this screen's own: the two
+  // routes are registered in `FamilyStack` and a `FamilyOf` route always carries the `userId`
+  // whose family it is (T012 pushes nothing else). A `FamilyOf` route without one cannot be
+  // pushed; were it ever to be, the screen falls back to the viewer's own family rather than
+  // showing a family it cannot identify.
+  const familyOfUserId = route?.name === 'FamilyOf' ? route?.params?.userId ?? null : null;
+  const isFamilyOf = familyOfUserId != null;
+
+  // "Show X's family" couldn't be done (038 T012, FR-025, prototype cannot-check): a notice shown
+  // in place of (never instead of) the family already on screen -- it is cleared, not replaced
+  // by a different family, the moment a new attempt starts or one succeeds. In `FamilyOf` mode it
+  // is also how a cold mount that could not load the family says so.
+  const [familyNotice, setFamilyNotice] = useState(null);
+
+  // The family being viewed lives in this screen's own state and nowhere else: not in
+  // `useFamilyTree`'s AsyncStorage cache (which holds only the viewer's own family), not in any
+  // other store (FR-007). It is gone the moment this screen is popped.
+  const [familyOfTree, setFamilyOfTree] = useState(null);
+  const [familyOfLoading, setFamilyOfLoading] = useState(isFamilyOf);
+  const familyOfTreeRef = useRef(null);
+
+  useEffect(() => {
+    if (!isFamilyOf) return undefined;
+    // An effect torn down and set up again over a *mounted* screen (Fast Refresh) must not ask
+    // for the tree a second time: the handoff was emptied by the first read, so the ref -- not
+    // the handoff -- is what says "already loaded".
+    if (familyOfTreeRef.current) return undefined;
+
+    // The normal route in: T012 loaded the family before pushing, precisely so the viewer's own
+    // family stayed on screen until a family they may actually see was in hand. Read exactly
+    // once; nothing is re-requested for a family already loaded.
+    const handed = takeFamilyOfData(familyOfUserId);
+    if (handed?.status === 'ok') {
+      familyOfTreeRef.current = handed;
+      setFamilyOfTree(handed);
+      setFamilyOfLoading(false);
+      return undefined;
+    }
+
+    // A cold mount (nothing handed over) -- ask for it here instead. Fails closed exactly as
+    // T012 does: the notice, and nothing of the person (FR-024, FR-025).
+    let alive = true;
+    setFamilyOfLoading(true);
+    const failed = () => {
+      if (!alive) return;
+      setFamilyOfLoading(false);
+      setFamilyNotice(firstNameOf(route?.params?.firstName));
+    };
+    getFamilyOf(accessToken, familyOfUserId, user?.id)
+      .then((result) => {
+        if (!alive) return;
+        if (result?.status === 'ok') {
+          familyOfTreeRef.current = result;
+          setFamilyOfTree(result);
+          setFamilyOfLoading(false);
+          return;
+        }
+        failed();
+      })
+      .catch(failed);
+
+    return () => { alive = false; };
+  }, [isFamilyOf, familyOfUserId, accessToken, user?.id, route?.params?.firstName]);
+
+  // Whose family this is, for the bar and for the notice: the name the server gave, else the one
+  // the push carried.
+  const familyOfFirstName = firstNameOf(familyOfTree?.ownerName || route?.params?.firstName);
+
+  // Until the family is in hand there is nothing honest to draw: a tab drawn from no data would
+  // say "No family recorded yet" about a family nobody has managed to read yet.
+  const familyOfReady = !isFamilyOf || !!familyOfTree;
+  const branchSource = isFamilyOf ? familyOfTree?.branch : branchData;
+  const listSource = isFamilyOf ? familyOfTree?.list : listData;
+  const peopleSource = isFamilyOf ? familyOfTree?.people : peopleData;
+
   // The ⋮ sheet (038 T011, FR-001/FR-006): who it is open for, and the advisory access check
-  // for an account holder, fed into `menuFor` once it resolves. On this screen -- the viewer's
-  // own family -- the signed-in person is always the one heading it, so `isCentre` and
-  // `isSignedIn` coincide; re-centring on somebody else's family (FamilyOf, T013) is where they
-  // can differ, and is not this screen's job yet.
+  // for an account holder, fed into `menuFor` once it resolves.
   const [menuPerson, setMenuPerson] = useState(null);
   const [menuAccess, setMenuAccess] = useState(null);
   const menuRequestRef = useRef(0);
@@ -549,14 +657,18 @@ export default function FamilyScreen({ navigation }) {
   const menuRows = useMemo(() => {
     if (!menuPerson) return [];
     const isSignedIn = Boolean(menuPerson.isMe);
-    return menuFor({ person: menuPerson, isCentre: isSignedIn, isSignedIn, access: menuAccess });
-  }, [menuPerson, menuAccess]);
+    // The centre is whoever's family is on screen. On the viewer's own family that is the
+    // signed-in person, so the two coincide exactly as before. In `FamilyOf` mode they differ:
+    // the centre is the tree's owner, found by their account, and the signed-in viewer is just
+    // somebody within that tree -- there is no "Show Salma's family" while already in it.
+    const isCentre = isFamilyOf
+      ? familyOfTree?.ownerUserId != null && menuPerson.linkedUserId === familyOfTree.ownerUserId
+      : isSignedIn;
+    return menuFor({ person: menuPerson, isCentre, isSignedIn, access: menuAccess });
+  }, [menuPerson, menuAccess, isFamilyOf, familyOfTree?.ownerUserId]);
 
-  // "Show X's family" (038 T012, FR-007/FR-024/FR-025, prototype cannot-check): a notice shown
-  // in place of (never instead of) the family already on screen -- it is cleared, not replaced
-  // by a different family, the moment a new attempt starts or one succeeds.
-  const [familyNotice, setFamilyNotice] = useState(null);
-
+  // "Show X's family" (038 T012, FR-007/FR-024/FR-025, prototype cannot-check) -- `familyNotice`
+  // is declared with the `FamilyOf` state above, which shares it.
   const handleShowFamily = useCallback(() => {
     const person = menuPerson;
     if (!person?.linkedUserId) return;
@@ -678,38 +790,62 @@ export default function FamilyScreen({ navigation }) {
         </View>
       )}
 
+      {/* Whose family this is, under the tabs (038 T013, T010, FR-009). One step in, Back is
+          plain "← Back"; naming the family it returns to, after two or more steps, is T015's. */}
+      {isFamilyOf && (
+        <ViewingBar
+          ownerFirstName={familyOfFirstName}
+          sharedAs={familyOfTree?.sharedAs}
+          backLabel={undefined}
+          onBack={() => navigation.goBack?.()}
+          onHome={() => navigation.popToTop?.()}
+        />
+      )}
+
+      {/* Somebody else's family, on its way (038 T013). Normally one frame, since T012 loads it
+          before pushing; a cold mount is what makes it visible. */}
+      {isFamilyOf && !familyOfTree && familyOfLoading && (
+        <View style={styles.membersEmpty}>
+          <Ionicons name="hourglass-outline" size={34} color="#9aa3ad" />
+          <Text style={styles.membersEmptyTitle}>{`Loading ${familyOfFirstName}'s family…`}</Text>
+        </View>
+      )}
+
       {/* Content */}
-      {activeView === 'me' && (
+      {familyOfReady && activeView === 'me' && (
         <BranchView
-          data={branchData}
+          data={branchSource}
           onFamilyPress={handleChainCardPress}
           onMemberPress={handleMemberPress}
           renderStar={renderStar}
-          isLoading={isLoading}
-          error={error}
+          isLoading={isFamilyOf ? false : isLoading}
+          error={isFamilyOf ? null : error}
           onRetry={refresh}
-          standInOwner={standInOwner}
+          standInOwner={isFamilyOf ? null : standInOwner}
           onMenuPress={handleMenuPress}
+          readOnly={isFamilyOf}
         />
       )}
-      {activeView === 'list' && (
+      {familyOfReady && activeView === 'list' && (
         <ListView
-          data={listData}
+          data={listSource}
           onFamilyPress={handleFamilyPress}
           onMemberPress={handleMemberPress}
           renderStar={renderStar}
           onMenuPress={handleMenuPress}
+          readOnly={isFamilyOf}
         />
       )}
-      {activeView === 'members' && (
+      {familyOfReady && activeView === 'members' && (
         // handleMemberPress, deliberately: a row here is one person, never their
         // household. That distinction is the reason this view exists.
         <MembersView
-          data={peopleData}
+          data={peopleSource}
           onMemberPress={handleMemberPress}
-          isLoading={isLoading}
+          isLoading={isFamilyOf ? false : isLoading}
           renderStar={renderStar}
           onMenuPress={handleMenuPress}
+          readOnly={isFamilyOf}
         />
       )}
 

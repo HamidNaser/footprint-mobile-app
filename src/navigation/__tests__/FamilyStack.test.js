@@ -10,6 +10,12 @@
  * - **The rails exist.** `FamilyOf` is registered on the same stack, `push` / `goBack` /
  *   `popToTop` do what T012-T016 will drive them with, and the chosen tab survives all three.
  *
+ * Since T013 `FamilyOf` is no longer a placeholder that happened to draw the viewer's own family:
+ * it draws the family handed over to it, so the tab assertions here hand one over (the Nassers)
+ * and ask which tab *that* screen is on. What the two tests are about -- the tab is kept across a
+ * push and a pop -- is unchanged; what they can no longer be satisfied by is a pushed screen
+ * quietly showing the wrong family.
+ *
  * The real `@react-navigation/native-stack` is mounted (as `AppNavigator.capture.test.js` does):
  * the point of R1 is what a *real* stack gives for free, so a stood-in navigator would prove
  * nothing. `FamilyScreen`'s own data hooks are stood in -- the real ones reach the network,
@@ -51,6 +57,14 @@ jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 // Stars reach the network and the favourites store; nothing here is about them.
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
+/**
+ * `FamilyOf` is a real screen since 038 T013, so it reaches for a family: the one T012 handed
+ * over, else the server. Both requests are stood in -- a real one would leave the machine.
+ */
+jest.mock('../../services/FamilyService', () => ({
+  getFamilyAccess: jest.fn(),
+  getFamilyOf: jest.fn(),
+}));
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
@@ -61,6 +75,8 @@ import FamilyStack from '../FamilyStack';
 import FamilyScreen from '../../screens/FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
+import { getFamilyOf } from '../../services/FamilyService';
+import { putFamilyOfData } from '../../screens/familyOfHandoff';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -91,9 +107,34 @@ const hookValue = () => ({
   refresh: jest.fn(),
 });
 
+/**
+ * Somebody else's family, for the `FamilyOf` screen to draw (038 T013) -- the Nassers, named
+ * apart from the Haddads so "which family, on which screen, on which tab" stays one question.
+ * Each view again gets a name no other view draws: only Me says "Salma", only List says
+ * "Karim Nasser", only Members says "Rana Nasser".
+ */
+const OF_PARAMS = { userId: 'u-salma', firstName: 'Salma' };
+const ofTree = () => ({
+  status: 'ok',
+  ownerUserId: 'u-salma',
+  ownerName: 'Salma Nasser',
+  sharedAs: 'CloseFamily',
+  members: [],
+  branch: { branches: [{ id: 'n-salma', name: 'Salma Nasser', birthYear: 1962, avatar: null, linkedUserId: 'u-salma', spouse: null, children: [], linksDown: false }] },
+  list: { families: [{ id: 'n-karim', name: 'Karim Nasser', avatar: null, linkedUserId: 'u-karim', spouse: null, children: [] }] },
+  people: { people: [{ id: 'n-rana', name: 'Rana Nasser', avatar: null, linkedUserId: null, birthYear: 2015 }] },
+});
+
+/** The markers for each tab, per family: `viewShown`'s question is always "which tab". */
+const HADDAD_MARKS = { me: 'Sami', list: 'Karim Haddad', members: 'Dana Haddad' };
+const NASSER_MARKS = { me: 'Salma', list: 'Karim Nasser', members: 'Rana Nasser' };
+
 beforeEach(() => {
   jest.clearAllMocks();
   useFamilyTree.mockReturnValue(hookValue());
+  // A push with nothing handed over (the navigation-only tests below) must not reach the
+  // network; it fails closed, which those tests do not look at.
+  getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });
   useAuth.mockReturnValue({
     user: { id: 'u-owner', firstName: 'Sami', lastName: 'Haddad', avatarUrl: null },
     accessToken: null,
@@ -140,13 +181,16 @@ const navOf = (tree, routeName) => screenAt(tree, routeName).props.navigation;
 const historyOf = (tree, routeName = 'FamilyHome') =>
   navOf(tree, routeName).getState().routes.map((r) => r.name);
 
-/** Which of the three tabs a screen is showing, from text only one of them draws. */
-const viewShown = (instance) => {
+/**
+ * Which of the three tabs a screen is showing, from text only one of them draws. `marks` says
+ * whose family that screen is drawing -- the viewer's own by default, the Nassers' at `FamilyOf`.
+ */
+const viewShown = (instance, marks = HADDAD_MARKS) => {
   const texts = textsIn(instance);
   const shown = [
-    texts.includes('Sami') && 'me',
-    texts.includes('Karim Haddad') && 'list',
-    texts.includes('Dana Haddad') && 'members',
+    texts.includes(marks.me) && 'me',
+    texts.includes(marks.list) && 'list',
+    texts.includes(marks.members) && 'members',
   ].filter(Boolean);
   // Exactly one: "both at once" and "neither" are both failures, and a bare `toContain`
   // would miss them.
@@ -269,10 +313,12 @@ describe('the chosen tab is shared across the stack (FR-012)', () => {
     chooseTab(screenAt(tree, 'FamilyHome'), 'List');
     expect(viewShown(screenAt(tree, 'FamilyHome'))).toBe('list');
 
+    putFamilyOfData(OF_PARAMS.userId, ofTree());
     await act(async () => {
-      navOf(tree, 'FamilyHome').push('FamilyOf', { userId: 'u-salma', firstName: 'Salma' });
+      navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
     });
-    expect(viewShown(screenAt(tree, 'FamilyOf'))).toBe('list');
+    // Somebody else's family now, and still on the tab the viewer chose (FR-012, T013).
+    expect(viewShown(screenAt(tree, 'FamilyOf'), NASSER_MARKS)).toBe('list');
 
     await act(async () => { navOf(tree, 'FamilyOf').goBack(); });
     expect(viewShown(screenAt(tree, 'FamilyHome'))).toBe('list');
@@ -281,12 +327,13 @@ describe('the chosen tab is shared across the stack (FR-012)', () => {
   it('carries a tab chosen on a pushed family back home again', async () => {
     const tree = await mountStack();
 
+    putFamilyOfData(OF_PARAMS.userId, ofTree());
     await act(async () => {
-      navOf(tree, 'FamilyHome').push('FamilyOf', { userId: 'u-salma', firstName: 'Salma' });
+      navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
     });
     chooseTab(screenAt(tree, 'FamilyOf'), 'Members');
 
-    expect(viewShown(screenAt(tree, 'FamilyOf'))).toBe('members');
+    expect(viewShown(screenAt(tree, 'FamilyOf'), NASSER_MARKS)).toBe('members');
     // The screen underneath is still mounted, and already shows the same tab.
     expect(viewShown(screenAt(tree, 'FamilyHome'))).toBe('members');
 
