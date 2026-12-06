@@ -194,6 +194,23 @@ const screenAt = (tree, routeName) => {
   return hits[hits.length - 1];
 };
 
+/**
+ * One `FamilyOf` screen instance by the `userId` its own route carries (038 T015 fix) --
+ * `screenAt` above always picks the TOPMOST mounted `FamilyOf` (`hits[hits.length - 1]`), which is
+ * exactly wrong for telling apart "this screen's own stack position" from "the navigator's current
+ * top index": every `FamilyOf` screen stays mounted once pushed (T008), so a BURIED screen (one
+ * pushed on top of it) needs its own selector to be inspected at all.
+ */
+const screenForUserId = (tree, userId) => {
+  const hits = tree.root.findAll(
+    (n) => n.type === FamilyScreen
+      && n.props.route?.name === 'FamilyOf'
+      && n.props.route?.params?.userId === userId,
+  );
+  expect(hits.length).toBeGreaterThan(0);
+  return hits[hits.length - 1];
+};
+
 const navOf = (tree, routeName) => screenAt(tree, routeName).props.navigation;
 
 /** The routes the stack is holding, oldest first. */
@@ -410,6 +427,49 @@ describe('the bar\'s Back label names the previous family, two or more hops deep
     await act(async () => { navOf(tree, 'FamilyOf').goBack(); });
     expect(historyOf(tree)).toEqual(['FamilyHome']);
     expect(viewShown(screenAt(tree, 'FamilyHome'))).toBe('members');
+  });
+
+  /**
+   * Distinguishes "this screen's own position in the stack" from "the navigator's current top
+   * index" (038 T015 review fix) -- the two formulas agree for whichever screen is currently on
+   * top (trivially: the active route's own position IS the top index), so every assertion above,
+   * which only ever reads the active/topmost `FamilyOf` via `screenAt`, would pass unchanged even
+   * if the lookup regressed to using the top index everywhere. They diverge only for a BURIED
+   * screen -- one still mounted (native stack, T008) after another was pushed on top of it.
+   *
+   * A regressed, top-index lookup would make the buried Salma screen read `routes[topIndex - 1]`
+   * -- i.e. Salma's own route one before Yusuf's -- which is Salma's own entry, so it would
+   * wrongly point at itself: "← Back to Salma's family". The correct, own-position lookup reads
+   * `routes[ownIndex - 1]` where `ownIndex` is 1 (Salma's own slot), landing on `FamilyHome`, so
+   * it must still read plain "← Back".
+   *
+   * A blurred screen's render is otherwise frozen (it does not re-render just because a sibling
+   * was pushed on top of it) -- `chooseTab` here switches the tab from the ACTIVE screen, which
+   * flows through `FamilyViewContext` (shared above the whole stack, T008 R2) and so re-renders
+   * every mounted screen, including the buried one, giving its `backLabel` computation a fresh
+   * chance to run with the (possibly regressed) formula.
+   */
+  it('a BURIED FamilyOf screen reads its own position, not the top of the stack, after something is pushed on top of it', async () => {
+    const tree = await mountStack();
+
+    putFamilyOfData(OF_PARAMS.userId, ofTree());
+    await act(async () => {
+      navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
+    });
+    expect(backLabelTextOf(screenForUserId(tree, OF_PARAMS.userId))).toBe('← Back');
+
+    putFamilyOfData(OF_PARAMS_2.userId, ofTree2());
+    await act(async () => {
+      navOf(tree, 'FamilyOf').push('FamilyOf', OF_PARAMS_2);
+    });
+    // The now-active Yusuf screen is unaffected by this test's point -- covered above already.
+    expect(backLabelTextOf(screenForUserId(tree, OF_PARAMS_2.userId))).toBe("← Back to Salma's family");
+
+    // Force the buried Salma screen to re-render (see header comment): a tab switch from the
+    // currently active screen, propagated to it via the shared FamilyViewContext.
+    await act(async () => { chooseTab(screenAt(tree, 'FamilyOf'), 'List'); });
+
+    expect(backLabelTextOf(screenForUserId(tree, OF_PARAMS.userId))).toBe('← Back');
   });
 
   it('popToTop from three deep returns home in one step, keeping the chosen tab', async () => {
