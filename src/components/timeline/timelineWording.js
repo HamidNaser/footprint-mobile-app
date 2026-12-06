@@ -648,3 +648,13 @@ export const TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT = 'Same age needs your birt
 /** The button beside it (FR-014, quoted exactly: "Add your birth year"), which opens the
  * reader's Profile edit form at the birth date. */
 export const TIMELINE_ADD_BIRTH_YEAR_TEXT = 'Add your birth year';
+
+/** 041 T007 -- the heading over the list of ages, Same year's own
+ * {@link TIMELINE_TRAVEL_TO_A_YEAR_TEXT} worded for an age instead of a year (prototype:
+ * "TRAVEL TO AN AGE"). Draft, not quoted by spec.md. */
+export const TIMELINE_TRAVEL_TO_AN_AGE_TEXT = 'Travel to an age';
+
+/** 041 T007 -- the age page's own back control, Same year's own
+ * {@link TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT} worded for ages (prototype: "‹ Ages"). Draft, not
+ * quoted by spec.md. */
+export const TIMELINE_SAME_AGE_BACK_TO_AGES_TEXT = 'Ages';

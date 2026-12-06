@@ -1,0 +1,195 @@
+/**
+ * 041 T007 -- the non-React glue between Same age's rules (`sameAgeModel.js`, 041 T005) and the
+ * "list of ages" screen (FR-002, FR-003): one row per age at which a chosen person has something,
+ * a card per chosen person carrying a picture, a count and that person's own year for the age.
+ *
+ * <p>
+ * This is deliberately a pure module, no React, the same discipline `sameAgeModel.js` and
+ * `sameYear/sameYearModel.js` each keep -- it is read and tested on its own, and
+ * `screens/TimelineScreen.js`/`sameAge/SameAgeAges.js` call it rather than each working the rule
+ * out for themselves.
+ * </p>
+ *
+ * <h3>Why this cannot simply hand Same year's own `SameYearYears.js` a remapped row key</h3>
+ * <p>
+ * Same year's list draws every card on a row by looking a person's own overview up at the row's
+ * <i>one shared</i> year -- every column asks the same question because Same year has one year
+ * for everybody. Same age's row is one <i>age</i>, and each column's own real year for it differs
+ * (`birthYear + N`), so the lookup has to resolve each person's own year first and only then look
+ * their own overview up at it. `SameYearYears.js`'s own `cardOf` has no hook for that (it is asked
+ * a `year`, and reads `info.rowsByYear.get(year)` directly), and feeding it an age in place of a
+ * year would also run Same year's own birth/death comparisons against the wrong kind of number
+ * (an age of 30 read as "the year 30" would compare younger than any real birth year, and every
+ * row would misread as "Not born yet" -- exactly what FR-015 forbids Same age from ever showing).
+ * So this is new code, built on `sameAgeModel.js`'s own rules, rather than a remapping trick on
+ * top of Same year's.
+ * </p>
+ *
+ * <h3>What a caller hands in</h3>
+ * <ul>
+ *   <li><b>`columns`</b> -- `useSameYearData().columns`, the window of the line now on screen.</li>
+ *   <li><b>`chosen`</b> -- one boolean per column (FR-002, the same chooser Same year uses).</li>
+ *   <li><b>`overviewByColumn`</b> -- `useSameYearData().overviewByColumn`, one overview read per
+ *   column -- the same reads Same year's own list draws its cards from; Same age never asks the
+ *   server anything Same year did not already ask (the Assumptions in `spec.md`: "No server
+ *   change; each person's existing year requests are used at that person's own year").</li>
+ *   <li><b>`birthYearFor`</b> -- `(person) => number|null`, the caller's own resolved birth year
+ *   per person (`sameAgeModel.personBirthYear`, with the reader's profile date already applied).</li>
+ *   <li><b>`now`</b> -- the current calendar year, read once by the caller (never by this file;
+ *   see `sameAgeModel.js`'s own header for why).</li>
+ *   <li><b>`width`</b> -- how many column slots a row carries (FR-004's "cards MUST NOT grow or
+ *   move when others are left out", carried over from Same year's own list for the same reason:
+ *   a column left out keeps its slot rather than letting the others spread into it).</li>
+ * </ul>
+ */
+
+import {
+  SameAgeGapKind,
+  SameAgeStatus,
+  ageGapWording,
+  ageHasSomething,
+  agesOffered,
+  isDropped,
+  knownYear,
+  shouldSaySameAgeNothingYet,
+  yearForAge,
+} from './sameAgeModel';
+import { shownColumns } from '../sameYear/sameYearModel';
+import { timelineRealName, timelineShortName } from '../timelineWording';
+
+/** The overview's year rows out of either read shape `useSameYearData` hands back. */
+function yearRowsOf(read) {
+  if (Array.isArray(read?.years)) return read.years;
+  if (Array.isArray(read?.overview?.years)) return read.overview.years;
+  return [];
+}
+
+/**
+ * The shown people this file's own rows are built from: their column, their resolved birth year
+ * (never `null` -- a person whose birth year cannot be resolved is left out entirely here, the
+ * same floor `sameAgeModel.agePeople` keeps, FR-013's "ages and counts MUST come only from the
+ * people shown"), their combined read status, and their own overview rows by calendar year.
+ */
+function agePeople(shown, overviewByColumn, birthYearFor) {
+  return (Array.isArray(shown) ? shown : [])
+    .filter((entry) => entry && !isDropped(entry.person))
+    .map((entry) => {
+      const read = (overviewByColumn && overviewByColumn[entry.column]) || null;
+      const birthYear = knownYear(
+        typeof birthYearFor === 'function' ? birthYearFor(entry.person) : null,
+      );
+      const rowsByYear = new Map();
+      for (const row of yearRowsOf(read)) {
+        if (Number.isInteger(row?.year)) rowsByYear.set(row.year, row);
+      }
+      // The overview's own person first, then the line step's -- `SameYearYears.js`'s own
+      // `personInfo` keeps the same order, and for the same reason: the death year `035`'s server
+      // change sends lands on the overview read, which is richer than the line's own step and is
+      // all there is while the overview is still in flight.
+      const overviewPerson = read?.overview?.person || null;
+      return {
+        column: entry.column,
+        person: entry.person,
+        status: read?.status || SameAgeStatus.LOADING,
+        birthYear,
+        deathYear: knownYear(overviewPerson?.deathYear ?? entry.person?.deathYear),
+        rowsByYear,
+      };
+    })
+    .filter((info) => info.birthYear !== null);
+}
+
+/** One card's whole description, from `ageGapWording` and nothing else -- the Same age
+ * counterpart of `SameYearYears.js`'s own `cardOf`, built on `sameAgeModel.js`'s own cascade
+ * rather than `sameYearModel.gapWording` (see this file's own header for why the two cannot
+ * share one). */
+function cardOf(info, age, now) {
+  const year = yearForAge(info.birthYear, age);
+  const yearRow = year !== null ? info.rowsByYear.get(year) : null;
+  const gap = ageGapWording({
+    status: info.status,
+    hasSomething: ageHasSomething(yearRow),
+    birthYear: info.birthYear,
+    deathYear: info.deathYear,
+    age,
+    year,
+    now,
+  });
+
+  const isContent = gap.kind === SameAgeGapKind.CONTENT;
+  const pictures = Array.isArray(yearRow?.previewMedia) ? yearRow.previewMedia : [];
+  const count = Number.isInteger(yearRow?.momentCount) ? yearRow.momentCount : null;
+  const whose = { isSelf: info.person?.isSelf, name: info.person?.name || '' };
+
+  return {
+    column: info.column,
+    shown: true,
+    kind: gap.kind,
+    person: info.person,
+    name: timelineRealName(whose),
+    label: timelineShortName(whose),
+    // A picture, a face mark and a count belong to a card that holds something -- the same rule
+    // Same year's own card keeps (a gap card is a bare box).
+    media: isContent ? (pictures[0] || null) : null,
+    face: isContent ? { name: timelineRealName(whose), avatar: info.person?.avatar ?? null } : null,
+    count: isContent ? count : null,
+    words: (() => {
+      if (isContent) return gap.diedNote || '';
+      if (gap.kind === SameAgeGapKind.NOTHING_SAVED) return '';
+      return gap.text || '';
+    })(),
+    // FR-005: "that person's year for the age"; "—" for a person who has not reached it or died
+    // before it.
+    yearText: (gap.kind === SameAgeGapKind.NOT_YET || gap.kind === SameAgeGapKind.DIED)
+      ? '—'
+      : (year !== null ? String(year) : ''),
+  };
+}
+
+/** An empty slot for a column that is not shown -- the same size as a card, holding nothing
+ * (FR-004's "cards MUST NOT grow or move when others are left out"). */
+function emptyCard(column) {
+  return { column, shown: false };
+}
+
+/**
+ * Every row the list of ages draws, newest-age-first (the same descending order
+ * `sameAgeModel.agesOffered` already answers in), plus the three messages the list itself can
+ * carry instead of rows: still loading, nothing to list because everyone shown has nothing
+ * (FR-016's own floor -- `shouldSaySameAgeNothingYet` already keeps a loading or failed person
+ * from forcing that message), or a failure.
+ *
+ * @param {object} [input]
+ * @param {Array<object|null>} [input.columns]
+ * @param {Array<boolean>} [input.chosen]
+ * @param {Object<number, object>} [input.overviewByColumn]
+ * @param {(person: object) => number|null} [input.birthYearFor]
+ * @param {number} [input.now]
+ * @param {number} [input.width]
+ * @returns {{ages: Array<number>, rows: Array<{age: number, cards: Array<object>}>, anyFailed:
+ *   boolean, nothingYet: boolean}}
+ */
+export function buildAgeRows(input) {
+  const { columns, chosen, overviewByColumn, birthYearFor, now, width } = input || {};
+  const shown = shownColumns(columns, chosen, null);
+  const slots = Number.isInteger(width) ? width : (Array.isArray(columns) ? columns.length : 0);
+
+  const people = agePeople(shown, overviewByColumn, birthYearFor);
+
+  const ages = agesOffered({ shown, overviewByColumn, birthYearFor });
+
+  const rows = ages.map((age) => ({
+    age,
+    cards: Array.from({ length: slots }, (_, column) => {
+      const info = people.find((candidate) => candidate.column === column);
+      return info ? cardOf(info, age, now) : emptyCard(column);
+    }),
+  }));
+
+  const anyFailed = people.some((info) => info.status === SameAgeStatus.FAILED);
+  const nothingYet = shouldSaySameAgeNothingYet({ shown, overviewByColumn, birthYearFor });
+
+  return { ages, rows, anyFailed, nothingYet };
+}
+
+export default { buildAgeRows };

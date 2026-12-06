@@ -516,6 +516,35 @@
  * where `showingSameYear`'s two-way split needs to grow a third branch.
  * </p>
  *
+ * <h3>041 T007 (FR-002, FR-003): Same age's own pane -- the face row and the list of ages</h3>
+ * <p>
+ * `showingSameYear`'s two-way split is now three-way: `showingSameAge` and `generationsHidden`
+ * (`showingSameYear || showingSameAge`) are what the scroll guards, the restore effect and the
+ * generations pane's own hidden style actually need -- see each of their own comments, updated by
+ * this task. `sameAgeUsed` mounts `components/timeline/sameAge/SameAge.js` on first use and never
+ * unmounts it again, the same rule `sameYearUsed` keeps for `SameYear`; `sameAgeAtList` is its own
+ * mirror of `sameYearView`, read only for `showingModeSwitch` (the brand and the switch are drawn
+ * over a list of ages, never over an open one, FR-001).
+ * </p>
+ * <p>
+ * <b>Everything Same age itself holds lives inside `SameAge.js`, not here</b> -- the chooser, the
+ * window, which age (if any) is open, and for whom. An early draft of this task called
+ * `useSameYearData` straight from this function's own body instead, and it fetched Same age's
+ * three overviews on every render of this screen, from the very first one, regardless of
+ * `tabMode`: a Hook cannot itself be gated the way `{sameAgeUsed && <SameAge/>}` gates a child
+ * component's mounting. `TimelineScreen.sameYear.test.js`'s own "Same year has not been mounted at
+ * all yet: nothing is read for anybody else" check is what caught it (Same age's three extra reads
+ * showed up in a count that was supposed to be Generations' alone). `SameYear.js` already makes
+ * exactly this choice, for the same reason; `SameAge.js`'s own header states it in full.
+ * </p>
+ * <p>
+ * <b>Not built here, deliberately:</b> the rich age page (the large photo, Photos | Map,
+ * highlights by month) is `tasks.md` T008's own job, built from 036's parts fed with
+ * `yearFor = birthYear + N`; Same age's place-tracking hook (T017) and the dropped-person notice
+ * (T014) are later tasks too. What tapping an age or a card opens today is deliberately minimal --
+ * see `SameAge.js`'s own header for exactly what that is and is not.
+ * </p>
+ *
  * <h3>033 T026: `Gateway` (FR-017, FR-022) -- completes User Story 5</h3>
  * <p>
  * `Gateway` is rendered below `HighlightList`, inside the same highlights `ScrollView`, handed
@@ -556,6 +585,7 @@ import ShowAllList from '../components/timeline/ShowAllList';
 import JumpToYear from '../components/timeline/JumpToYear';
 import SameYear from '../components/timeline/sameYear/SameYear';
 import { SAME_YEAR_VIEW } from '../components/timeline/sameYear/useSameYearPlace';
+import SameAge, { SAME_AGE_VIEW } from '../components/timeline/sameAge/SameAge';
 import { momentsFromHighlights } from '../components/timeline/timelineModel';
 import { TIMELINE_TRAVEL_HEADING_STYLE } from '../components/timeline/timelineStyles';
 // 036 T022: 033 T025's own swipe rule, moved out of this file so Same year's list swipes the same
@@ -703,6 +733,22 @@ export default function TimelineScreen({ navigation } = {}) {
   // Same year's own `refresh` (research R8), handed up by `SameYear.js`. `null` until it is
   // mounted, which is the right answer for a focus with nothing cached to re-read.
   const sameYearRef = useRef(null);
+
+  // 041 T007 (FR-001/FR-002/FR-003): Same age's own pane, mounted the same mount-once-hide way as
+  // Same year above (`sameAgeUsed`, one-way). Everything Same age itself holds -- the chooser, the
+  // window, which age (if any) is open, and for whom -- lives inside `SameAge.js`, its own
+  // component, exactly as Same year's own state lives inside `SameYear.js` rather than here. It
+  // has to be a component of its own, not a Hook call inlined into this one, because a Hook
+  // cannot itself be gated the way a child component's mounting can -- an earlier draft called
+  // `useSameYearData` straight from this function body and it fetched Same age's three overviews
+  // on every render from the very first one, long before the reader had ever chosen Same age at
+  // all; `TimelineScreen.sameYear.test.js`'s own "Same year has not been mounted at all yet:
+  // nothing is read for anybody else" check is what caught it.
+  const [sameAgeUsed, setSameAgeUsed] = useState(false);
+  // 041 T007's own cross-task flag, the mirror of `sameYearView` above: which of Same age's two
+  // views it is on, as `SameAge.js` reports it, read only for the brand/switch above (FR-001 puts
+  // both over a list, never over an open age).
+  const [sameAgeAtList, setSameAgeAtList] = useState(true);
 
   // view: 'years' | 'year' (FR-001: starts on 'years').
   const [view, setView] = useState('years');
@@ -1079,6 +1125,11 @@ export default function TimelineScreen({ navigation } = {}) {
   // both read it, rather than down with the panes it also styles -- a `const` declared further
   // down would still be in its temporal dead zone when a handler's dependency list is built.
   const showingSameYear = tabMode === TIMELINE_MODES.SAME_YEAR;
+  // 041 T007: the third side. Generations' own pane is hidden for either of the other two, not
+  // only Same year -- `generationsHidden`, below, is what the scroll guards and the restore
+  // effect actually need: "is Generations' own pane the one on screen right now?"
+  const showingSameAge = tabMode === TIMELINE_MODES.SAME_AGE;
+  const generationsHidden = showingSameYear || showingSameAge;
 
   // 033 scroll follow-up (FR-022): the years list's own `onScroll`/`onContentSizeChange` -- see
   // `scrollRef`'s own comment above for why a ref, not state, and why "once per mount" is the
@@ -1093,9 +1144,9 @@ export default function TimelineScreen({ navigation } = {}) {
   // The guard costs nothing: while this side is hidden the reader cannot scroll it, so every
   // report arriving then is the platform's, not theirs, and none of them is worth keeping.
   const handleYearsScroll = useCallback((e) => {
-    if (showingSameYear) return;
+    if (generationsHidden) return;
     scrollRef.current.years = e.nativeEvent.contentOffset.y;
-  }, [showingSameYear]);
+  }, [generationsHidden]);
 
   const handleYearsContentSizeChange = useCallback(() => {
     if (yearsRestoredRef.current) return;
@@ -1113,9 +1164,9 @@ export default function TimelineScreen({ navigation } = {}) {
   // than scrolling to a specific row).
   // Fix round 2 guards this the same way, and for the same reason, as `handleYearsScroll` above.
   const handleHighlightsScroll = useCallback((e) => {
-    if (showingSameYear) return;
+    if (generationsHidden) return;
     scrollRef.current.year = e.nativeEvent.contentOffset.y;
-  }, [showingSameYear]);
+  }, [generationsHidden]);
 
   const handleHighlightsContentSizeChange = useCallback(() => {
     if (yearHighlightsRestoredRef.current) return;
@@ -1151,7 +1202,7 @@ export default function TimelineScreen({ navigation } = {}) {
   // year page. It is written anyway rather than left as a gap for whoever draws the switch
   // somewhere else -- and the `scrollRef.current.year > 0` guard makes it a no-op meanwhile.
   useEffect(() => {
-    if (showingSameYear) {
+    if (generationsHidden) {
       yearsRestoredRef.current = false;
       yearHighlightsRestoredRef.current = false;
       return;
@@ -1162,7 +1213,7 @@ export default function TimelineScreen({ navigation } = {}) {
     if (scrollRef.current.year > 0) {
       highlightsScrollRef.current?.scrollTo({ y: scrollRef.current.year, animated: false });
     }
-  }, [showingSameYear]);
+  }, [generationsHidden]);
 
   // 033 T016 (FR-021): "Open in Journal" -- `MemoryPanel`'s own button (gated there, to the
   // viewer's own memories, via `isOwnMemory`; nothing here re-checks that). A pure navigation
@@ -1191,6 +1242,8 @@ export default function TimelineScreen({ navigation } = {}) {
   // place is its own state, and touching any of it here is exactly what FR-029 forbids.
   const chooseMode = useCallback((next) => {
     if (next === TIMELINE_MODES.SAME_YEAR) setSameYearUsed(true);
+    // 041 T007: the same one-way mount gate as Same year's own, for Same age's pane.
+    if (next === TIMELINE_MODES.SAME_AGE) setSameAgeUsed(true);
     setTabMode(next);
   }, []);
 
@@ -1203,6 +1256,11 @@ export default function TimelineScreen({ navigation } = {}) {
       sameYearRef.current?.refresh?.();
       return;
     }
+    // 041 T007: Same age has no refresh-on-focus of its own yet -- that is `tasks.md` T018's job,
+    // alongside the place-tracking hook (T017) it belongs with. Returning here (rather than
+    // falling through) matters: without it, Generations' own `view`/`year` below would be read
+    // and acted on while Generations' pane is the one actually hidden.
+    if (tabMode === TIMELINE_MODES.SAME_AGE) return;
     // Generations. Only the open year, quietly (`dropAndRefetchYear` keeps the ready answer on
     // screen); its list of years is deliberately left alone -- see this file's own header,
     // "036 T012", for why a reload there would break FR-029.
@@ -1280,9 +1338,13 @@ export default function TimelineScreen({ navigation } = {}) {
   // Generations is showing, and `sameYearView` -- which `SameYear` reports up as it changes --
   // while Same year is. Reading only `showingSameYear` here, as this did until T019, would draw
   // the brand and the switch over Same year's new year page.
+  // 041 T007: a third branch -- the switch sits over Same age's own list of ages too, and is
+  // hidden the moment an age is open, the same rule Same year's year page already follows.
   const showingModeSwitch = showingSameYear
     ? sameYearView === SAME_YEAR_VIEW.YEARS
-    : view === 'years';
+    : showingSameAge
+      ? sameAgeAtList
+      : view === 'years';
 
   const generationsBody = view === 'years' ? (
       <>
@@ -1486,10 +1548,10 @@ export default function TimelineScreen({ navigation } = {}) {
           offsets alive while the other side is being read (see this file's own header). */}
       <View
         testID="timeline-generations-pane"
-        style={[styles.pane, showingSameYear && styles.hiddenPane]}
-        pointerEvents={showingSameYear ? 'none' : 'auto'}
-        accessibilityElementsHidden={showingSameYear}
-        importantForAccessibility={showingSameYear ? 'no-hide-descendants' : 'auto'}
+        style={[styles.pane, generationsHidden && styles.hiddenPane]}
+        pointerEvents={generationsHidden ? 'none' : 'auto'}
+        accessibilityElementsHidden={generationsHidden}
+        importantForAccessibility={generationsHidden ? 'no-hide-descendants' : 'auto'}
       >
         {generationsBody}
       </View>
@@ -1522,6 +1584,23 @@ export default function TimelineScreen({ navigation } = {}) {
             onViewChange={setSameYearView}
             currentUserId={authUser?.id}
             onOpenInJournal={openInJournal}
+          />
+        </View>
+      )}
+
+      {/* 041 T007: Same age's own pane, mounted on first use and never unmounted again
+          (`sameAgeUsed` is one-way, the same mount-once-hide rule as Same year's). */}
+      {sameAgeUsed && (
+        <View
+          testID="timeline-same-age-pane"
+          style={[styles.pane, !showingSameAge && styles.hiddenPane]}
+          pointerEvents={showingSameAge ? 'auto' : 'none'}
+          accessibilityElementsHidden={!showingSameAge}
+          importantForAccessibility={showingSameAge ? 'auto' : 'no-hide-descendants'}
+        >
+          <SameAge
+            readerBirthDate={authUser?.birthDate}
+            onViewChange={(nextView) => setSameAgeAtList(nextView === SAME_AGE_VIEW.AGES)}
           />
         </View>
       )}
