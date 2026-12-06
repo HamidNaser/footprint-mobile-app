@@ -181,6 +181,7 @@ import {
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
   TIMELINE_SAME_AGE_BACK_TO_AGES_TEXT,
+  TIMELINE_SAME_AGE_SEE_WHOLE_TEXT,
   TIMELINE_SAME_AGE_SOMETIME_TEXT,
   TIMELINE_TRAVEL_TO_AN_AGE_TEXT,
   TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT,
@@ -643,6 +644,23 @@ export default function SameAge({
     return out;
   }, [pageColumns, data.columns, droppedTextByColumn]);
 
+  /** T020 (the approved `not-yet` state; spec Edge Cases: "An age not yet known for someone must
+   * not show a count of 0 or be faded"): `SameYearPhotos.js`'s own `rowCountTextByColumn`, naming
+   * exactly the columns whose row must carry no count -- the ones at an age they have not reached.
+   * Their year is never read at all ({@link yearForOpenAge} returns `null` for it, T013), so the
+   * "0 memories" that file would otherwise draw beside "Not {N} yet" is a confident statement
+   * about data nobody fetched. Every other column is absent from this map and keeps that file's
+   * own count rule, including a died one -- whose year *is* read, and whose "0 memories" is
+   * therefore true (the approved `died-dated` state draws "50 · 1990 · 1" and "50 · 2013 · 0"
+   * side by side). FR-005's own "56 · —" segment is untouched: only the count goes. */
+  const rowCountTextByColumn = useMemo(() => {
+    const out = {};
+    Object.values(pageColumns).forEach((col) => {
+      if (col.kind === SameAgeGapKind.NOT_YET) out[col.column] = '';
+    });
+    return out;
+  }, [pageColumns]);
+
   const diedNoteByColumn = useMemo(() => {
     const out = {};
     Object.values(pageColumns).forEach((col) => { out[col.column] = col.diedNote; });
@@ -1055,9 +1073,15 @@ export default function SameAge({
         ownerLabelByColumn={ownerLabelByColumn}
         wordsByColumn={wordsByColumn}
         diedNoteByColumn={diedNoteByColumn}
+        rowCountTextByColumn={rowCountTextByColumn}
         captionOf={captionOf}
         mapYearOf={mapYearOf}
         periodText={periodText}
+        // T020 (FR-011's "a way back to **the whole age**"; the approved `month`/`no-photos`/
+        // `nothing-month` states): Same year's own "See whole year" names a year this page does
+        // not have -- the same gap `backText` and `periodText` above already close for their own
+        // lines, closed here for the last one that still said "year".
+        seeWholeText={TIMELINE_SAME_AGE_SEE_WHOLE_TEXT}
       />
 
       {!!showEveryoneText && (

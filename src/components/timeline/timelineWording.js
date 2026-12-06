@@ -681,6 +681,17 @@ export function timelineSameAgeMonthHeadingText(month, age) {
   return `${SAME_YEAR_MONTH_NAMES[month - 1]} · Age ${age}`;
 }
 
+/**
+ * 041 T020 -- the age page's own way back from a picked month to the whole age, Same year's own
+ * {@link TIMELINE_SEE_WHOLE_YEAR_TEXT} worded for an age, for the same reason
+ * {@link timelineSameAgeWholeOfAgeText} is its own function: there is no one shared year on this
+ * page to offer, so "See whole year" names a thing the screen does not have. FR-011 says the same
+ * in its own words ("with a way back to **the whole age**"), and the approved prototype's own
+ * `month`/`no-photos`/`nothing-month` states all draw "See whole age" here. Draft text, not quoted
+ * by spec.md.
+ */
+export const TIMELINE_SAME_AGE_SEE_WHOLE_TEXT = 'See whole age';
+
 /** 041 T008, FR-006 (quoted exactly): "a year-only memory under 'Sometime that year'" -- Same
  * age's own counterpart of Same year's {@link timelineSometimeInYearText}, which names a single
  * shared year Same age does not have; each person's own year is already on their row above it. */

@@ -108,6 +108,11 @@ import {
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
   TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
   TIMELINE_OPEN_IN_JOURNAL_TEXT,
+  // 041 T020 (FR-011's "a way back to **the whole age**"): Same age's own words for the way back
+  // from a picked month, in place of Same year's own "See whole year" -- which named a year this
+  // page does not have. `TIMELINE_SEE_WHOLE_YEAR_TEXT` is imported beside it so the two can be
+  // told apart here, rather than one being asserted for the other.
+  TIMELINE_SAME_AGE_SEE_WHOLE_TEXT,
   TIMELINE_SEE_WHOLE_YEAR_TEXT,
   TIMELINE_TRAVEL_TO_AN_AGE_TEXT,
   TIMELINE_TRAVEL_TO_A_YEAR_TEXT,
@@ -1641,8 +1646,12 @@ describe('041 T012 (FR-011): picking a month scrolls the list and limits the pho
 
     expect(textsIn(pane.findByProps({ testID: 'same-year-photos-period' })))
       .toEqual([timelineSameAgeMonthHeadingText(1, 30)]);
+    // 041 T020: Same age's own words, never Same year's -- this page has no one shared year to
+    // offer, so "See whole year" names a thing the screen does not have (the approved `month`,
+    // `no-photos` and `nothing-month` states all draw "See whole age" here).
     expect(textsIn(pane.findByProps({ testID: 'same-year-see-whole-year' })))
-      .toEqual([TIMELINE_SEE_WHOLE_YEAR_TEXT]);
+      .toEqual([TIMELINE_SAME_AGE_SEE_WHOLE_TEXT]);
+    expect(shows(pane, new RegExp(TIMELINE_SEE_WHOLE_YEAR_TEXT, 'i'))).toBe(false);
     // The list still holds the whole age -- every person's own January memory is still there.
     const list = pane.findByProps({ testID: 'same-year-list' });
     expect(shows(list, /New Year breakfast/)).toBe(true);
@@ -1936,6 +1945,16 @@ describe('041 T013 (FR-012, FR-015, SC-003): the rest of the honest states', () 
       .toEqual([timelineSameAgeNotYetText(AGE_NOT_YET)]);
     expect(has(pane, 'same-year-photos-strip-0')).toBe(false);
     expect(shows(pane.findByProps({ testID: 'same-year-photos-face-0' }), /—/)).toBe(true);
+
+    // 041 T020 (spec Edge Cases: "An age not yet known for someone must not show a count of 0 or
+    // be faded"; the approved `not-yet` state draws no count beside "Not N yet" at all). Her own
+    // year at this age is never read -- the very thing asserted three lines up -- so "0 memories"
+    // would be a confident statement about data nobody fetched. FR-005's own "{N} · —" stays.
+    expect(textsIn(pane.findByProps({ testID: 'same-year-photos-face-0' })))
+      .toContain(`${AGE_NOT_YET} · —`);
+    expect(shows(pane.findByProps({ testID: 'same-year-photos-face-0' }), /0 memories/)).toBe(false);
+    // Sami, at the same age, is ready and read -- his own count is untouched by this.
+    expect(shows(pane.findByProps({ testID: 'same-year-photos-face-1' }), /memor/)).toBe(true);
 
     // The list's own top gap line says the very same thing -- the inconsistency this task closes.
     expect(textsIn(pane.findByProps({ testID: 'same-year-list-words-0' })))

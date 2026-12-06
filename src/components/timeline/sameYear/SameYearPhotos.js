@@ -289,6 +289,7 @@ function describeRow(entry, input) {
   const {
     byColumn, media, overviewByColumn, statusByColumn, year, month, gapPeriod,
     rowAgeTextByColumn, ownerLabelByColumn, wordsByColumn, diedNoteByColumn,
+    rowCountTextByColumn,
   } = input;
 
   const read = (overviewByColumn && overviewByColumn[column]) || LOADING_READ;
@@ -379,6 +380,44 @@ function describeRow(entry, input) {
     ? diedNoteByColumn[column]
     : gap.diedNote;
 
+  /**
+   * The count beside the age on a row's own line -- "7 memories", or nothing at all.
+   *
+   * <p>
+   * It is given only once that person is actually ready, and never for a person who was not born
+   * yet. A person still loading, or one whose read failed, has no count to give -- and "0
+   * memories" beside "Loading…" is exactly the "drawn as empty" FR-027 forbids. A person who was
+   * not born is the sharper case of the same thing: "Nadia · 0 memories · Not born yet" is
+   * SC-004's "shown as having done nothing" in so many words, about somebody who did not exist to
+   * do anything (036 T023, found by the whole-screen sweep). The approved `not-born` state draws
+   * no count beside such a person at all -- `phone.html`'s own `sub()` answers "Not born yet" and
+   * nothing else for it, where for every other gap it answers the age and the count.
+   * </p>
+   * <p>
+   * Every <i>other</i> ready person does still say "0 memories", including one who has died: the
+   * approved `died` state draws "82 · 0" beside "Died in 2019", and the `no-photos` state draws
+   * "0 memories" for a person with nothing that month. Only the not-born step is excepted,
+   * because only it is about somebody who was not there.
+   * </p>
+   * <p>
+   * <b>041 T020:</b> a caller may hand this column's own count segment over instead
+   * ({@link rowCountTextByColumn}), by the same key-presence rule as `rowAgeTextByColumn` above --
+   * so `''` deliberately suppresses it rather than reading as "no override at all". Same age's own
+   * caller uses it for exactly one state, "Not {N} yet", whose year it never reads at all
+   * (`SameAge.js`'s own `yearForOpenAge`): "0 memories" there is a confident statement about data
+   * nobody fetched, and the same shape as the not-born exception just above -- a person who has
+   * not reached an age cannot have done anything in it either. Spec Edge Cases says it outright:
+   * "An age not yet known for someone must not show a count of 0 or be faded." Same year's own
+   * caller passes none, so every row of it keeps today's count unchanged.
+   * </p>
+   */
+  const countText = (rowCountTextByColumn
+    && Object.prototype.hasOwnProperty.call(rowCountTextByColumn, column))
+    ? rowCountTextByColumn[column]
+    : (status === SameYearStatus.READY && gap.kind !== SameYearGapKind.NOT_BORN
+      ? memoriesText(count)
+      : '');
+
   return {
     column,
     person,
@@ -398,26 +437,7 @@ function describeRow(entry, input) {
     // caller's own override -- see `words` above.
     words,
     diedNote,
-    subtitle: [
-      rowAgeText,
-      // The count only once that person is actually ready, and never for a person who was not
-      // born yet. A person still loading, or one whose read failed, has no count to give -- and
-      // "0 memories" beside "Loading…" is exactly the "drawn as empty" FR-027 forbids. A person
-      // who was not born is the sharper case of the same thing: "Nadia · 0 memories · Not born
-      // yet" is SC-004's "shown as having done nothing" in so many words, about somebody who did
-      // not exist to do anything (036 T023, found by the whole-screen sweep). The approved
-      // `not-born` state draws no count beside such a person at all -- `phone.html`'s own
-      // `sub()` answers "Not born yet" and nothing else for it, where for every other gap it
-      // answers the age and the count.
-      //
-      // Every *other* ready person does still say "0 memories", including one who has died:
-      // the approved `died` state draws "82 · 0" beside "Died in 2019", and the `no-photos`
-      // state draws "0 memories" for a person with nothing that month. Only step 4 is excepted,
-      // because only step 4 is about somebody who was not there.
-      status === SameYearStatus.READY && gap.kind !== SameYearGapKind.NOT_BORN
-        ? memoriesText(count)
-        : '',
-    ].filter(Boolean).join(' · '),
+    subtitle: [rowAgeText, countText].filter(Boolean).join(' · '),
   };
 }
 
@@ -549,6 +569,15 @@ function RowWords({ words, column, onRetry }) {
  *   "{Month} {year}"), in place of this file's own computation from the one shared `year` prop.
  *   Same age has no one shared year to build it from, so its own caller words it and hands it
  *   over outright. Omitted falls back to this file's own computation, unchanged.
+ * @param {Object<number, string>} [props.rowCountTextByColumn] 041 T020 -- one column's own count
+ *   segment on its row's line, in place of this file's own `memoriesText(count)` rule. Same
+ *   key-presence rule as {@link rowAgeTextByColumn}, so `''` suppresses it outright. See
+ *   `describeRow`'s own `countText` for what Same age uses it for and why.
+ * @param {string} [props.seeWholeText] 041 T020 -- the words on the way back from a picked period
+ *   to the whole one, in place of FR-023's own **See whole year**. Same age's own caller passes
+ *   "See whole age": its page has no one shared year, so "year" there names a thing the screen
+ *   does not have (the same gap `periodText` and `backText` already close for their own lines).
+ *   Omitted falls back to {@link TIMELINE_SEE_WHOLE_YEAR_TEXT}, every 036 caller's own case.
  * @param {object} [props.style] merged onto the root view.
  */
 export default function SameYearPhotos({
@@ -577,6 +606,9 @@ export default function SameYearPhotos({
   captionOf: captionOfOverride,
   mapYearOf,
   periodText: periodTextOverride,
+  rowCountTextByColumn,
+  // 041 T020: FR-023's own words, unless a caller has its own -- see this prop's own doc.
+  seeWholeText = TIMELINE_SEE_WHOLE_YEAR_TEXT,
   style,
 }) {
   const period = pickedMonth(month);
@@ -699,6 +731,7 @@ export default function SameYearPhotos({
   const rows = rowList.map((entry) => describeRow(entry, {
     byColumn, media, overviewByColumn, statusByColumn, year, month: period, gapPeriod, selection,
     rowAgeTextByColumn, ownerLabelByColumn, wordsByColumn, diedNoteByColumn,
+    rowCountTextByColumn,
   }));
 
   // FR-010's "At first it MUST be the reader's ...", which is `firstLargeColumn`'s own answer.
@@ -1094,11 +1127,11 @@ export default function SameYearPhotos({
             style={styles.seeWholeYear}
             onPress={() => onSeeWholeYear()}
             accessibilityRole="button"
-            accessibilityLabel={TIMELINE_SEE_WHOLE_YEAR_TEXT}
+            accessibilityLabel={seeWholeText}
             hitSlop={HIT_SLOP}
             testID="same-year-see-whole-year"
           >
-            <Text style={styles.seeWholeYearText}>{TIMELINE_SEE_WHOLE_YEAR_TEXT}</Text>
+            <Text style={styles.seeWholeYearText}>{seeWholeText}</Text>
           </TouchableOpacity>
         )}
 
