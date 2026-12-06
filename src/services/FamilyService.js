@@ -21,6 +21,9 @@ export function adaptMember(m) {
     id: m.id,
     name: m.name,
     birthYear: m.birthYear ?? null,
+    // Omitted by the Hub when stored as 0 (living or unknown) -- absent reads as null,
+    // same as every other field here (hub-family-of.md).
+    deathYear: m.deathYear ?? null,
     avatar: m.avatarUrl ?? null,
     gender: m.gender ?? null,
     spouseId: m.spouseId ?? null,
@@ -218,4 +221,90 @@ export async function getFamilyTree(accessToken) {
     list: toListData(members),
     people: toMembersData(members),
   };
+}
+
+function authHeaders(accessToken) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  return headers;
+}
+
+/**
+ * What the menu may offer for another account (`family/access/{userId}`): advisory, the real
+ * requests (`getFamilyOf`, the profile fetch) enforce again. Fails closed (FR-024): 404 is
+ * "no such user" and every other non-ok response or a thrown fetch (offline, timeout) is
+ * `cannotCheck`, distinguishable from both `ok` and `notFound` so a client never renders a
+ * guessed answer as a real one.
+ *
+ * @param {string} accessToken
+ * @param {string} userId - the account id whose family/profile the menu is about.
+ * @returns {Promise<{status:'ok', canOpenFamily:boolean, canViewProfile:boolean, familyReason:string|null}
+ *   | {status:'notFound'} | {status:'cannotCheck'}>}
+ */
+export async function getFamilyAccess(accessToken, userId) {
+  try {
+    const response = await fetch(`${FAMILY_ENDPOINT}/access/${encodeURIComponent(userId)}`, {
+      headers: authHeaders(accessToken),
+    });
+
+    if (response.status === 404) return { status: 'notFound' };
+    if (!response.ok) return { status: 'cannotCheck' };
+
+    const data = await response.json().catch(() => ({}));
+    return {
+      status: 'ok',
+      canOpenFamily: data.canOpenFamily,
+      canViewProfile: data.canViewProfile,
+      // The Hub omits a null familyReason; absent reads as null, never missing.
+      familyReason: data.familyReason ?? null,
+    };
+  } catch {
+    return { status: 'cannotCheck' };
+  }
+}
+
+/**
+ * `{userId}`'s own family tree, as they recorded it (`family/of/{userId}`) -- read live, used
+ * by "Show *Name*'s family" (FR-007: nothing copied into the viewer's tree, nothing cached on
+ * the phone). Fails closed (FR-024): 403 is "not admitted" (`private`), distinguishable from
+ * `notFound` and from `cannotCheck` (503, any other status, or a thrown fetch), so a client
+ * never shows a partial family.
+ *
+ * `branch`/`list`/`people` are built from today's `toBranchData`/`toListData`/`toMembersData`
+ * (owner-of-the-caller's-own-tree shape); a later task extends those functions to centre on
+ * `{userId}` instead -- this function only wires the three raw server fields and the member
+ * list through correctly.
+ *
+ * @param {string} accessToken
+ * @param {string} userId
+ * @returns {Promise<{status:'ok', ownerUserId:string|null, ownerName:string|null,
+ *   sharedAs:string|null, members:Array, branch:object, list:object, people:object}
+ *   | {status:'private'} | {status:'notFound'} | {status:'cannotCheck'}>}
+ */
+export async function getFamilyOf(accessToken, userId) {
+  try {
+    const response = await fetch(`${FAMILY_ENDPOINT}/of/${encodeURIComponent(userId)}`, {
+      headers: authHeaders(accessToken),
+    });
+
+    if (response.status === 403) return { status: 'private' };
+    if (response.status === 404) return { status: 'notFound' };
+    if (!response.ok) return { status: 'cannotCheck' };
+
+    const data = await response.json().catch(() => ({}));
+    const members = (data.members || []).map(adaptMember);
+
+    return {
+      status: 'ok',
+      ownerUserId: data.ownerUserId ?? null,
+      ownerName: data.ownerName ?? null,
+      sharedAs: data.sharedAs ?? null,
+      members,
+      branch: toBranchData(members),
+      list: toListData(members),
+      people: toMembersData(members),
+    };
+  } catch {
+    return { status: 'cannotCheck' };
+  }
 }
