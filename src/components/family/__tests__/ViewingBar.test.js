@@ -88,4 +88,23 @@ describe('ViewingBar', () => {
     await act(async () => control(tree, 'viewing-bar-home').props.onPress());
     expect(onHome).toHaveBeenCalledTimes(1);
   });
+
+  // 038 T029: an accessibility label on each button, matching the FamilyScreen convention of
+  // an explicit `accessibilityLabel` that mirrors the button's own visible text.
+  it('labels the Back button for assistive tech, "← Back" with no backLabel (one step)', async () => {
+    const tree = await render({ ownerFirstName: 'Salma', sharedAs: 'CloseFamily' });
+    expect(control(tree, 'viewing-bar-back').props.accessibilityLabel).toBe('← Back');
+  });
+
+  it('labels the Back button with the family name for assistive tech (two or more steps)', async () => {
+    const tree = await render({ ownerFirstName: 'Hamid', sharedAs: 'CloseFamily', backLabel: 'Salma' });
+    expect(control(tree, 'viewing-bar-back').props.accessibilityLabel).toBe(
+      "← Back to Salma's family",
+    );
+  });
+
+  it('labels the My family button for assistive tech', async () => {
+    const tree = await render({ ownerFirstName: 'Salma', sharedAs: 'CloseFamily' });
+    expect(control(tree, 'viewing-bar-home').props.accessibilityLabel).toBe('My family');
+  });
 });

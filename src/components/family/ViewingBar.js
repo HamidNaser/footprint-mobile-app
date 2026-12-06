@@ -38,6 +38,7 @@ const ViewingBar = memo(({ ownerFirstName, sharedAs, backLabel, onBack, onHome }
           style={styles.button}
           onPress={onBack}
           accessibilityRole="button"
+          accessibilityLabel={backWords}
           testID="viewing-bar-back"
         >
           <Text style={styles.buttonLabel} testID="viewing-bar-back-label">
@@ -48,6 +49,7 @@ const ViewingBar = memo(({ ownerFirstName, sharedAs, backLabel, onBack, onHome }
           style={styles.button}
           onPress={onHome}
           accessibilityRole="button"
+          accessibilityLabel="My family"
           testID="viewing-bar-home"
         >
           <Text style={styles.buttonLabel} testID="viewing-bar-home-label">
