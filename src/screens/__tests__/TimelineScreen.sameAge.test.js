@@ -84,7 +84,7 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { FlatList, Modal, PanResponder, ScrollView, StyleSheet, Text } from 'react-native';
+import { Dimensions, FlatList, Modal, PanResponder, ScrollView, StyleSheet, Text } from 'react-native';
 
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -97,6 +97,11 @@ import TimelineScreen from '../TimelineScreen';
 // describe block's own header for why).
 import { ReaderNotice } from '../../components/timeline/sameAge/SameAgeNotices';
 import { SameAgeReaderState } from '../../components/timeline/sameAge/sameAgeModel';
+// 041 T019 (FR-019): the large photo's own short-screen clamp -- confirmed, not forked. See the
+// describe block below for why Same age needs no wiring of its own for this.
+import {
+  SAME_YEAR_LARGE_MAX_HEIGHT, SAME_YEAR_LARGE_MIN_HEIGHT, sameYearLargeHeight,
+} from '../../components/timeline/sameYear/SameYearPhotos';
 import { monthKey } from '../../utils/calendarModel';
 import {
   TIMELINE_SAME_AGE_TAB_TEXT,
@@ -3265,6 +3270,88 @@ describe('041 T018 (FR-018): closing the app starts fresh', () => {
     expect(scrollToOffset).not.toHaveBeenCalled(); // nothing to restore -- a genuinely fresh start
 
     scrollToOffset.mockRestore();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 041 T019 (FR-019): a short iPhone -- the large photo shrinks exactly as Same year's own does.
+// ---------------------------------------------------------------------------------------------
+
+/** 041 T019: Same age's own age page reuses `SameYearPhotos.js` directly (T008's own doc), which
+ * reads `Dimensions.get('window').height` itself, at render time, through its own
+ * `sameYearLargeHeight` -- `SameAge.js` passes it no `windowHeight` prop (there is none to pass:
+ * that component takes none, by design, the same as every 036 caller). So there is nothing for
+ * this task to wire; what it has to do instead is confirm the inheritance is real, by actually
+ * mocking the window's own height and rendering Same age's real page -- not `SameYearPhotos.js`
+ * in isolation, which its own suite (`SameYearPhotos.test.js`) already covers for every window
+ * height, and not a plain call to `sameYearLargeHeight` on its own, which would prove the
+ * function works but say nothing about whether `SameAge.js` actually reaches it. */
+describe('041 T019 (FR-019): the large photo shrinks on a short screen, inherited from Same year', () => {
+  let getSpy;
+
+  afterEach(() => {
+    getSpy?.mockRestore();
+    getSpy = undefined;
+  });
+
+  // The real implementation, captured once before any test in this block replaces it -- so a
+  // call for a dimension other than 'window' (there are none today, but a stub that only ever
+  // answers 'window' would be a silent trap for the next caller) still gets a real answer.
+  const originalDimensionsGet = Dimensions.get.bind(Dimensions);
+
+  function mockWindowHeight(height) {
+    getSpy = jest.spyOn(Dimensions, 'get').mockImplementation((dim) => (
+      dim === 'window' ? { width: 320, height } : originalDimensionsGet(dim)
+    ));
+  }
+
+  function largePhotoHeight(pane) {
+    return StyleSheet.flatten(
+      pane.findByProps({ testID: 'same-year-photos-large' }).props.style,
+    ).height;
+  }
+
+  it("is clamped near the short end on an iPhone SE's own height, and matches Same year's own formula", async () => {
+    mockWindowHeight(568); // iPhone SE (1st gen) -- the shortest iPhone this feature still targets
+    const pane = await openAge30Page();
+
+    const height = largePhotoHeight(pane);
+    expect(height).toBe(sameYearLargeHeight(568, false));
+    expect(height).toBeGreaterThanOrEqual(SAME_YEAR_LARGE_MIN_HEIGHT);
+    expect(height).toBeLessThan(SAME_YEAR_LARGE_MAX_HEIGHT); // short enough that the clamp bites
+  });
+
+  it('is taller on a tall screen than on a short one -- the same shrink Same year already has', async () => {
+    mockWindowHeight(568);
+    const shortPane = await openAge30Page();
+    const shortHeight = largePhotoHeight(shortPane);
+
+    getSpy.mockRestore();
+    mockWindowHeight(1024); // a tall iPad-sized window -- iPad layout itself is out of scope
+    // (FR-019's own text), but the formula must still respond to a tall *phone* window the same
+    // way, and 1024 is comfortably past where the clamp maxes out.
+    const tallPane = await openAge30Page();
+    const tallHeight = largePhotoHeight(tallPane);
+
+    expect(tallHeight).toBeGreaterThan(shortHeight);
+    expect(tallHeight).toBe(SAME_YEAR_LARGE_MAX_HEIGHT);
+  });
+
+  it('still halves for an open memory on a short screen -- the two shrinks compose', async () => {
+    mockWindowHeight(568);
+    withAge30Memories();
+    JournalApi.getEntry.mockImplementation((entryId) => Promise.resolve({
+      id: entryId, journalId: 'j1', userId: 'viewer-1', date: '2022-01-08', datePrecision: 'day',
+      createdAt: '2022-01-08T09:00:00.000Z', visibility: 'family',
+      contentBlocks: [{ id: 'b1', type: 'text', content: 'Breakfast, just us.' }],
+      commentsCount: 0,
+    }));
+    const pane = await openAge30Page();
+    const full = largePhotoHeight(pane);
+
+    await pressFound(controlIn(rowForTitle(pane, 'New Year breakfast'), 'moment-row-expand'));
+
+    expect(largePhotoHeight(pane)).toBe(Math.round(full / 2));
   });
 });
 

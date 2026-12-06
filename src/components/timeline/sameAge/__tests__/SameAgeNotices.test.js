@@ -12,7 +12,10 @@ import React from 'react';
 import { create, act } from 'react-test-renderer';
 import { Text } from 'react-native';
 
-import SameAgeNotices, { canChooseFace, chosenForRail, droppedFaceMask } from '../SameAgeNotices';
+import SameAgeNotices, {
+  ReaderNotice, canChooseFace, chosenForRail, droppedFaceMask,
+} from '../SameAgeNotices';
+import { SameAgeReaderState } from '../sameAgeModel';
 
 const NADIA = { personId: 'p1', isSelf: true, name: 'Nadia', birthYear: 1992 };
 const SAMI = { personId: 'p2', isSelf: false, name: 'Sami', birthYear: 1963, relationship: 'father' };
@@ -112,6 +115,36 @@ describe('chosenForRail (FR-013: "their face MUST be faded")', () => {
   it('answers all-false for a missing chosen array or columns list, never throwing', () => {
     expect(chosenForRail(undefined, [NADIA, SAMI])).toEqual([false, false]);
     expect(chosenForRail([true, true], undefined)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 041 T019 (FR-019): every tappable control on Same age's own screens must be reachable by touch.
+// "Add your birth year" is this file's one real offender -- a bare `TouchableOpacity` around a
+// 13pt `Text`, with no padding and (unlike every other small text link this feature draws --
+// `SameAge.js`'s own "Show all three", `SameYearPhotos.js`'s "Try again"/‹ ›/"See whole year",
+// `PeopleRail.js`'s own face taps) no `hitSlop` either. The list of ages is exactly where a short
+// screen already crowds this line between the face row above and "TRAVEL TO AN AGE" below, so a
+// control with no slack at all is the one most likely to be missed or to catch a tap meant for a
+// neighbour.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T019 (FR-019): ReaderNotice\'s "Add your birth year" is a reachable touch target', () => {
+  async function renderOffer() {
+    let tree;
+    await act(async () => {
+      tree = create(
+        <ReaderNotice state={SameAgeReaderState.NEEDS_BIRTH_YEAR} onAddBirthYear={() => {}} />,
+      );
+    });
+    return tree.root.findByProps({ testID: 'same-age-add-birth-year' });
+  }
+
+  it("carries the app's own hit-slop convention, the same as every other small text link in this feature", async () => {
+    const button = await renderOffer();
+    // The one hit-slop value this app already uses everywhere a small text link needs one --
+    // `SameAge.js`'s own `HIT_SLOP`, `SameYearPhotos.js`'s own, `PeopleRail.js`'s own.
+    expect(button.props.hitSlop).toEqual({ top: 8, bottom: 8, left: 8, right: 8 });
   });
 });
 

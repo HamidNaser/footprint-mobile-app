@@ -107,6 +107,12 @@ import { SameAgeReaderState, droppedNotices, isDropped } from './sameAgeModel';
 const MUTED = '#8AA0BC';
 const FACE_SIZE = 24;
 
+// 041 T019 (FR-019): the same hit-slop every other small text link in this feature already
+// carries (`SameAge.js`'s own `HIT_SLOP`, `SameYearPhotos.js`'s own, `PeopleRail.js`'s own) --
+// "Add your birth year" is a bare `TouchableOpacity` around a 13pt `Text` with no padding of its
+// own, and this is the one place in Same age's own screens that convention had been left out.
+const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
+
 /**
  * Whether the face in this column may be chosen at all -- `false` only for a dropped relative
  * (FR-013); an empty column (nobody standing there yet) and anybody with a resolvable birth year
@@ -212,6 +218,7 @@ export function ReaderNotice({ state, onAddBirthYear }) {
           onPress={onAddBirthYear}
           accessibilityRole="button"
           accessibilityLabel={notice.offer}
+          hitSlop={HIT_SLOP}
           testID="same-age-add-birth-year"
         >
           <Text style={styles.offer}>{notice.offer}</Text>
