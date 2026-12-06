@@ -696,6 +696,17 @@ describe('"<name>: and N more", and the plain list it opens (FR-016)', () => {
     expect(words).not.toContain(reasonChipText(N1_REASON));
   });
 
+  // 036 docsync 036-Q1.3 (code review nit): pins the one-line `showOwner={!ownFullList}`
+  // hand-off itself, so dropping it would not pass silently -- `ShowAllList.test.js` already
+  // covers what `showOwner` does once it arrives there.
+  it('sets `showOwner` on `ShowAllList` for a relative\'s full list, never for the reader\'s own', () => {
+    const relative = render(baseProps({ showAllFor: { column: 1, month: null } }));
+    expect(showAll(relative).props.showOwner).toBe(true);
+
+    const own = render(baseProps({ showAllFor: { column: 0, month: null } }));
+    expect(showAll(own).props.showOwner).toBe(false);
+  });
+
   it('the month-grouped highlights are not drawn while a full list is open', () => {
     const tree = render(baseProps({ showAllFor: { column: 1, month: null } }));
     expect(allStarting(tree, 'same-year-list-heading-')).toHaveLength(0);

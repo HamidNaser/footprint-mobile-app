@@ -53,7 +53,8 @@
  *   whole of it. T030 settled this deliberately -- FR-029's list of what must survive does not
  *   name it, the survival it does owe holds anyway because that component stays mounted, and
  *   Generations' own `YearMedia.js` keeps the same choice locally -- and recorded that
- *   `data-model.md`'s row owes a one-line correction rather than the behaviour changing.
+ *   `data-model.md`'s row owed a one-line correction rather than the behaviour changing, which
+ *   docsync 036-Q1.1 applied.
  *   <b>This file implemented it as well</b>, as a `tab` field, a `setTab` case and three
  *   accessors, and nothing ever called any of them: the screen was driven entirely by the
  *   component's own copy. Fix round 1 (final review, Minor 7) removed the unused half, which

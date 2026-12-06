@@ -677,6 +677,65 @@ describe('listGroups (FR-013, FR-014, FR-015)', () => {
     expect(groups[0].items.map((item) => item.column)).toEqual([1, 2]);
   });
 
+  // 036 docsync 036-Q1.3: a month with the reader's own highlight and a count line for a middle
+  // column, beside a later column's highlight too -- the picture puts the count line in its own
+  // column's place, between the two highlights, never after both regardless of column.
+  it('interleaves a count line between two other columns\' highlights, in column order', () => {
+    const nadiaAug = memory('n-aug', '2019-08-10', [photo('na')]);
+    const hanaAug = memory('h-aug', '2019-08-20', [photo('ha')]);
+    const groups = listGroups({
+      shown: ALL_SHOWN,
+      year: YEAR,
+      byColumn: {
+        0: { highlights: [momentHighlight(nadiaAug)], moments: [nadiaAug] },
+        1: {
+          highlights: [],
+          moments: [
+            memory('s-aug-1', '2019-08-01', [photo('s1')]),
+            memory('s-aug-2', '2019-08-02', [photo('s2')]),
+          ],
+        },
+        2: { highlights: [momentHighlight(hanaAug)], moments: [hanaAug] },
+      },
+    });
+    const august = groups.find((group) => group.key === 8);
+    expect(august.items.map((item) => item.type)).toEqual(['highlight', 'count', 'highlight']);
+    expect(august.items.map((item) => item.column)).toEqual([0, 1, 2]);
+  });
+
+  // Code review C2: two columns' highlights, their dates running counter to column order (the
+  // later column dated earlier), plus a middle column's count line -- a single sort comparator
+  // that falls back to column whenever either side is a count line is not a strict order here
+  // (it disagrees with itself about where the count line goes relative to each highlight), so
+  // this pins the two-pass construction's own, well-defined answer: the highlights still
+  // interleave strictly by date (never reordered for a count line's sake), and the count line is
+  // spliced in at the first highlight whose column exceeds its own.
+  it('still orders two columns\' highlights strictly by date when their dates run counter to column order, with a count line between', () => {
+    const nadiaJun = memory('n-jun', '2019-06-20', [photo('nj')]);
+    const hanaJun = memory('h-jun', '2019-06-01', [photo('hj')]);
+    const groups = listGroups({
+      shown: ALL_SHOWN,
+      year: YEAR,
+      byColumn: {
+        0: { highlights: [momentHighlight(nadiaJun)], moments: [nadiaJun] },
+        1: {
+          highlights: [],
+          moments: [memory('s-jun-1', '2019-06-05', [photo('s1')])],
+        },
+        2: { highlights: [momentHighlight(hanaJun)], moments: [hanaJun] },
+      },
+    });
+    const june = groups.find((group) => group.key === 6);
+    // The two highlights keep date order (Hana's 1 June before Nadia's 20 June) however their
+    // columns compare -- the same rule the existing "orders a month's items by date" test pins.
+    expect(june.items.filter((item) => item.type === 'highlight').map((item) => item.column))
+      .toEqual([2, 0]);
+    // The count line (column 1) is spliced in at the first highlight whose column exceeds its
+    // own -- Hana's (column 2), which is also where the date order happens to put it first.
+    expect(june.items.map((item) => item.type)).toEqual(['count', 'highlight', 'highlight']);
+    expect(june.items.map((item) => item.column)).toEqual([1, 2, 0]);
+  });
+
   it('keeps a highlight whose date cannot be read, under "Sometime in <year>"', () => {
     const groups = listGroups({
       shown: ALL_SHOWN,

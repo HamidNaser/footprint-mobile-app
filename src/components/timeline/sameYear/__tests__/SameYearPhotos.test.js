@@ -495,6 +495,30 @@ describe('tapping a face or a name (FR-010)', () => {
     expect(words).toContain(TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT);
   });
 
+  // 036 docsync 036-Q1.5: on a row that *has* photos, the approved `died-dated` state
+  // (`phone-died-dated.png`) puts "Died in <year>" right after the name, before the thumbnails --
+  // never after them.
+  it('puts "Died in <year>" right after the name, before the thumbnails, on a row that has photos', () => {
+    const gone = person('p4', 'Hana', { birthYear: 1936, deathYear: 2015 });
+    const props = baseProps({
+      shown: [at(0, gone)],
+      byColumn: { 0: { highlights: [], moments: [memory('h1', '2019-05-05', [photo('h1a')], 'A visit')] } },
+      overviewByColumn: { 0: ready(gone, [yearRow(YEAR, 1)]) },
+      statusByColumn: { 0: SameYearStatus.READY },
+    });
+    const tree = render(props);
+
+    const row = byTestID(tree, 'same-year-photos-row-0');
+    const order = row.findAll(
+      (n) => n.props?.testID === 'same-year-photos-died-0' || n.props?.testID === 'same-year-photos-strip-0',
+      { deep: false },
+    );
+    expect(order.map((n) => n.props.testID)).toEqual([
+      'same-year-photos-died-0',
+      'same-year-photos-strip-0',
+    ]);
+  });
+
   it('gives no memory count for a person who is not ready (FR-027)', () => {
     const props = baseProps({
       byColumn: { 0: {}, 1: {}, 2: { highlights: [], moments: [] } },
@@ -533,11 +557,11 @@ describe('whose photo is large at first (FR-010)', () => {
 
     const media = mediaByColumn({ shown: props.shown, byColumn: props.byColumn, month: null });
     expect(firstLargeColumn(props.shown, media)).toBe(0);
-    // 036 T030: the badge names the reader "You", as the approved `year` state draws it -- and
-    // the face beside it still takes her own recorded name, which is where its initial comes
-    // from ("You" would make it a "Y"). The two must not drift into one.
-    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('You');
-    expect(texts(byTestID(tree, 'same-year-photos-owner'))).not.toContain('Nadia');
+    // 036 docsync 036-Q1.2: the badge names the reader "You · Nadia" when there is a photo to
+    // show, as six approved states draw it (`phone-year.png` among them) -- and the face beside
+    // it still takes her own recorded name, which is where its initial comes from ("You" would
+    // make it a "Y"). The two must not drift into one.
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('You · Nadia');
     const face = byTestID(tree, 'same-year-photos-owner')
       .findAll((n) => n.type && n.type.displayName === 'Avatar')[0];
     expect(face.props.name).toBe('Nadia');
@@ -955,7 +979,8 @@ describe('036 T027 (FR-017): the other chosen rows are dimmed, never removed', (
       selection: { keys: {}, largeColumn: 0 },
     }));
 
-    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('You');
+    // 036 docsync 036-Q1.2: `baseProps()`'s reader has a photo, so the badge reads "You · Nadia".
+    expect(texts(byTestID(tree, 'same-year-photos-owner'))).toContain('You · Nadia');
   });
 });
 

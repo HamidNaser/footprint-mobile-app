@@ -241,6 +241,78 @@ describe('ShowAllList (FR-016, read part)', () => {
 });
 
 // -------------------------------------------------------------------------------------------
+// 036 docsync 036-Q1.3: a relative's full list says whose it is and where, on every row --
+// the heading ("All of Sami's 2019") already says whose list this is, but the approved picture
+// (`phone-show-more.png`) still draws each row with the owner's face, name and place, the same
+// `ownerName`/`placeName` `MomentRow` already takes for Same year's own month-grouped rows
+// (`SameYearList.js`). The reader's own full list stays exactly as a person's own year page
+// always has -- plain, nothing added -- since there whose it is needs no saying.
+// -------------------------------------------------------------------------------------------
+
+describe('036 docsync 036-Q1.3: a relative\'s full list also names the owner and the place', () => {
+  it('gives every row the owner\'s name and the memory\'s place when showOwner is set', () => {
+    const tree = mount({
+      person: { name: 'Sami', avatar: 'sami.jpg' },
+      year: 2019,
+      moments: [moment({ entryId: 's1', location: { name: 'Zarqa' } })],
+      isOwnTimeline: false,
+      showOwner: true,
+    });
+
+    const [row] = tree.root.findAllByType(MomentRow);
+    expect(row.props.ownerName).toBe('Sami');
+    expect(row.props.placeName).toBe('Zarqa');
+  });
+
+  it('draws the owner\'s face beside each row when showOwner is set', () => {
+    const tree = mount({
+      person: { name: 'Sami', avatar: 'sami.jpg' },
+      year: 2019,
+      moments: [moment()],
+      isOwnTimeline: false,
+      showOwner: true,
+    });
+
+    const faces = tree.root.findAll((node) => node.type?.displayName === 'Avatar');
+    expect(faces.some((face) => face.props.name === 'Sami')).toBe(true);
+  });
+
+  it('leaves the reader\'s own full list exactly as it was -- no owner name, no place, no face', () => {
+    const tree = mount({
+      person: { name: 'Nadia', avatar: 'nadia.jpg' },
+      year: 2019,
+      moments: [moment({ location: { name: 'Amman' } })],
+      isOwnTimeline: true,
+    });
+
+    const [row] = tree.root.findAllByType(MomentRow);
+    expect(row.props.ownerName).toBe('');
+    expect(row.props.placeName).toBe('');
+    expect(tree.root.findAll((node) => node.type?.displayName === 'Avatar')).toHaveLength(0);
+  });
+
+  // Code review C1: `isOwnTimeline` means "this is the viewer's own Timeline", not "this is Same
+  // Year" -- `TimelineScreen.js`'s own (non-Same-Year) full list sets `isOwnTimeline={false}` for
+  // an ordinary relative's year page, which must stay exactly as it was (FR-031, SC-007). Without
+  // `showOwner`, that page's rows get no owner name, no place and no face, however
+  // `isOwnTimeline` reads.
+  it('stays exactly as it was on a relative\'s ordinary (non-Same-Year) full list -- no owner name, no place, no face, even though isOwnTimeline is false there too', () => {
+    const tree = mount({
+      person: { name: 'Sami', avatar: 'sami.jpg' },
+      year: 2019,
+      moments: [moment({ location: { name: 'Zarqa' } })],
+      isOwnTimeline: false,
+      // showOwner omitted -- TimelineScreen.js never sets it.
+    });
+
+    const [row] = tree.root.findAllByType(MomentRow);
+    expect(row.props.ownerName).toBe('');
+    expect(row.props.placeName).toBe('');
+    expect(tree.root.findAll((node) => node.type?.displayName === 'Avatar')).toHaveLength(0);
+  });
+});
+
+// -------------------------------------------------------------------------------------------
 // 033 T019 (FR-016, `029` FR-009/FR-010/FR-026): the owner's "Hidden trips" section -- to the
 // owner only, each hidden trip with "Show in highlights", and a trip the owner dismissed for
 // themselves only (the older per-viewer dismissal, `forEveryone: false`) marked "hidden for you

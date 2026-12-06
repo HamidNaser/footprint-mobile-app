@@ -892,6 +892,13 @@ export default function SameYearList({
             onOpenInJournal={onOpenInJournal}
             onAfterWrite={onAfterWrite}
             isOwnTimeline={ownFullList}
+            // 036 docsync 036-Q1.3: a relative's full list says whose row each one is (face, name,
+            // place) -- deliberately a different prop from `isOwnTimeline` above, which
+            // `TimelineScreen.js`'s own (non-Same-Year) full list also sets, for a page that is
+            // already one person's and must stay exactly as it was (FR-031, SC-007). Only here,
+            // where several people's rows can appear beneath one full list, does naming the owner
+            // on every row say something the heading alone does not.
+            showOwner={!ownFullList}
             hiddenTrips={ownFullList ? fullListData.hiddenTrips : undefined}
           />
         </View>
