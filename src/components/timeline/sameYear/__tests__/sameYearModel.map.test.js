@@ -16,11 +16,19 @@
  * </p>
  *
  * <p>
- * <b>Civil dates.</b> Pinned to a negative UTC offset at module top -- before any `Date` use
- * anywhere in the file, the placement T003's and T004's own test files already document
- * (`beforeAll` runs too late for Node to pick the zone up) -- and the last block goes further and
- * removes `Date` entirely. The map's own period scoping is `mediaByColumn`'s (T004), so this file
- * holds it to the same standard rather than taking it on trust.
+ * <b>Civil dates.</b> The last two blocks hold this to the rule that a stored date is a calendar
+ * day: the first installs a `Date` fixed west of Greenwich
+ * (`fixtures/westOfGreenwichDate.js`) and runs the real code path under it, the second removes
+ * `Date` entirely. The map's own period scoping is `mediaByColumn`'s (T004), so this file holds
+ * it to the same standard rather than taking it on trust.
+ * </p>
+ *
+ * <p>
+ * ⚠ This file used to ask for the zone with `process.env.TZ = 'America/Los_Angeles'` at module
+ * top. <b>That does nothing</b> -- jest's sandboxed `process.env` never reaches the environment
+ * store whose setter drops V8's cached zone, so the guard passed only because this laptop sits
+ * west of Greenwich anyway, and failed on CI's UTC runner. `jest.config.js` now pins the suite's
+ * zone for real, in the environment; the block below no longer depends on it either way.
  * </p>
  */
 
@@ -38,13 +46,7 @@ import {
   selectedMedia,
   shownColumns,
 } from '../sameYearModel';
-
-const ORIGINAL_TZ = process.env.TZ;
-process.env.TZ = 'America/Los_Angeles';
-afterAll(() => {
-  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
-  else process.env.TZ = ORIGINAL_TZ;
-});
+import { WestOfGreenwichDate } from './fixtures/westOfGreenwichDate';
 
 const YEAR = 2019;
 
@@ -579,14 +581,24 @@ describe('mapPlaces -- the shown period', () => {
 
 // ---------------------------------------------------------------------------------------------
 // Civil dates. A stored date is a calendar day (root CLAUDE.md: "A civil date is a day, not an
-// instant"), so nothing the map reaches may read a `Date`'s UTC fields -- under this file's pinned
-// UTC-8/-7, `new Date('2019-01-01').getMonth()` is December 2018.
+// instant"), so nothing the map reaches may read a `Date`'s local fields -- under the UTC-8 this
+// block installs, `new Date('2019-01-01').getMonth()` is December 2018.
 // ---------------------------------------------------------------------------------------------
 
 describe('civil dates under a negative UTC offset', () => {
+  // Installed rather than asked of the environment: a `process.env.TZ` pin inside a test file is
+  // inert (this file's header), and even a real ambient zone would make this block pass or fail
+  // on where it is run. See `fixtures/westOfGreenwichDate.js`.
+  beforeAll(() => { global.Date = WestOfGreenwichDate; });
+  afterAll(() => { global.Date = RealDate; });
+
   it('is really running in a negative-offset zone (otherwise this block proves nothing)', () => {
-    expect(new RealDate('2019-01-01T00:00:00Z').getFullYear()).toBe(2018);
-    expect(new RealDate('2019-01-01T00:00:00Z').getMonth()).toBe(11);
+    // `Date` as the code under test sees it -- not the captured real one, which is whatever the
+    // machine's zone says and so could never be evidence about this block.
+    expect(new Date('2019-01-01T00:00:00Z').getFullYear()).toBe(2018);
+    expect(new Date('2019-01-01T00:00:00Z').getMonth()).toBe(11);
+    expect(new Date('2019-01-01T00:00:00Z').getDate()).toBe(31);
+    expect(new Date('2019-06-01T00:00:00Z').getTimezoneOffset()).toBeGreaterThan(0);
   });
 
   it('keeps a place photographed on New Year Day on the January map', () => {

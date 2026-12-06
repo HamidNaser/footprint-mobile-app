@@ -33,14 +33,18 @@
  *
  * <h3>Civil dates</h3>
  * <p>
- * As `sameYearModel.test.js`: pinned to a negative UTC offset at module top -- before any `Date`
- * use anywhere in this file -- and a final block that removes `Date` altogether, which is the
- * stronger property. A month read through a `Date` west of Greenwich moves a New Year's morning
- * memory into the previous December.
+ * A month read through a `Date` west of Greenwich moves a New Year's morning memory into the
+ * previous December, so this file runs west of Greenwich (`America/Los_Angeles`, pinned by
+ * `jest.config.js`) and ends with a block that removes `Date` altogether, which is the stronger
+ * property.
+ * </p>
+ * <p>
+ * ⚠ The zone used to be asked for here, with `process.env.TZ = 'America/Los_Angeles'` at module
+ * top. <b>That does nothing</b> -- jest's sandboxed `process.env` never reaches the environment
+ * store whose setter drops V8's cached zone -- so this file was in fact running in whatever zone
+ * the machine was in, UTC on CI. `jest.config.js` has the measurements.
  * </p>
  */
-
-process.env.TZ = 'America/Los_Angeles';
 
 const RealDate = global.Date;
 

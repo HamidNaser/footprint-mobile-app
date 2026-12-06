@@ -9,12 +9,19 @@
  * </p>
  *
  * <p>
- * <b>Civil dates.</b> This file is pinned to a negative UTC offset at module top -- before any
- * `Date` use anywhere in it, the placement `timelineModel.test.js` and
- * `FamilySummaryScreen.calendar.test.js` both document (`beforeAll` runs too late for Node to
- * pick the zone up) -- and the last describe block goes further and removes `Date` entirely, the
- * stronger property `periodDate.test.js` asserts: a pinned zone can be defeated by Node having
- * already resolved its own, a `Date` that throws cannot.
+ * <b>Civil dates.</b> The last two describe blocks hold this module to the rule that a stored
+ * date is a calendar day. The first of them installs a `Date` fixed west of Greenwich
+ * (`fixtures/westOfGreenwichDate.js`) and exercises the real code path under it; the second goes
+ * further and removes `Date` entirely, the stronger property `periodDate.test.js` asserts.
+ * </p>
+ *
+ * <p>
+ * ⚠ This file used to ask for the zone with `process.env.TZ = 'America/Los_Angeles'` at module
+ * top. <b>That does nothing</b> -- jest's sandboxed `process.env` never reaches the environment
+ * store whose setter drops V8's cached zone, so the pin was inert on every platform and the
+ * block's own guard passed only because this laptop sits in `America/Chicago` anyway. It failed
+ * on CI's UTC runner, which is how it was found. The suite's zone is now pinned for real, in the
+ * environment, by `jest.config.js`; the block's premise no longer depends on it either way.
  * </p>
  */
 
@@ -62,13 +69,7 @@ import {
   TIMELINE_SAME_YEAR_NO_PHOTOS_TEXT,
   TIMELINE_SAME_YEAR_NOTHING_YET_TEXT,
 } from '../../timelineWording';
-
-const ORIGINAL_TZ = process.env.TZ;
-process.env.TZ = 'America/Los_Angeles';
-afterAll(() => {
-  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
-  else process.env.TZ = ORIGINAL_TZ;
-});
+import { WestOfGreenwichDate } from './fixtures/westOfGreenwichDate';
 
 const NADIA = { personId: 'p-nadia', name: 'Nadia', birthYear: 2010, isSelf: true };
 const SAMI = { personId: 'p-sami', name: 'Sami', birthYear: 1980 };
@@ -893,14 +894,24 @@ describe('gapWording: the order is the order, where two could apply (data-model.
 
 // ---------------------------------------------------------------------------------------------
 // Civil dates. A stored date is a calendar day (root CLAUDE.md: "A civil date is a day, not an
-// instant"), so nothing in this module may read a `Date`'s UTC fields -- under this file's
-// pinned UTC-8/-7, `new Date('2019-01-01').getMonth()` is December 2018.
+// instant"), so nothing in this module may read a `Date`'s local fields -- under the UTC-8 this
+// block installs, `new Date('2019-01-01').getMonth()` is December 2018.
 // ---------------------------------------------------------------------------------------------
 
 describe('civil dates under a negative UTC offset', () => {
+  // The offset is installed rather than asked of the environment: a `process.env.TZ` pin inside
+  // a test file is inert (see this file's header), and even a real ambient zone would make this
+  // block pass or fail on where it is run. See `fixtures/westOfGreenwichDate.js`.
+  beforeAll(() => { global.Date = WestOfGreenwichDate; });
+  afterAll(() => { global.Date = RealDate; });
+
   it('is really running in a negative-offset zone (otherwise this block proves nothing)', () => {
-    expect(new RealDate('2019-01-01T00:00:00Z').getFullYear()).toBe(2018);
-    expect(new RealDate('2019-01-01T00:00:00Z').getMonth()).toBe(11);
+    // `Date` as the code under test sees it -- not the captured real one, which is whatever the
+    // machine's zone says and so could never be evidence about this block.
+    expect(new Date('2019-01-01T00:00:00Z').getFullYear()).toBe(2018);
+    expect(new Date('2019-01-01T00:00:00Z').getMonth()).toBe(11);
+    expect(new Date('2019-01-01T00:00:00Z').getDate()).toBe(31);
+    expect(new Date('2019-06-01T00:00:00Z').getTimezoneOffset()).toBeGreaterThan(0);
   });
 
   it('keeps the first of January in January, not in December of the year before', () => {
@@ -932,8 +943,8 @@ describe('civil dates under a negative UTC offset', () => {
   /**
    * The stronger version of the same guarantee, as `periodDate.test.js` and
    * `timelineModel.test.js` both make it: not "right in one zone", but "cannot be reading a zone
-   * at all". A pinned `process.env.TZ` can be defeated by Node having resolved its zone before
-   * the pin took effect; a `Date` that throws cannot.
+   * at all". The block above catches a local-field read; a `Date` that throws catches any use of
+   * `Date` whatsoever, including the `toLocaleDateString` the block above cannot see.
    */
   describe('without constructing a Date at all', () => {
     beforeAll(() => {

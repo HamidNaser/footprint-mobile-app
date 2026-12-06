@@ -1,4 +1,45 @@
 /**
+ * The pinned timezone, checked rather than trusted.
+ *
+ * `jest.config.js` puts `TZ` in the environment of the process that starts jest, so every worker
+ * is born with it (see that file for why anywhere later does not work). This runs in each
+ * worker, before any test file's own module code, and asserts that the zone which was *asked
+ * for* is the zone V8 is actually in.
+ *
+ * It exists because the failure mode this guards against is silent and convincing: a pin that
+ * does nothing leaves a suite running in the machine's own zone, and a zone-sensitive suite then
+ * passes or fails on where the machine happens to be rather than on the code. That is exactly how
+ * six test files came to carry an inert `process.env.TZ` pin for months, and how feature 036's
+ * three suites passed on a laptop in `America/Chicago` while failing on a UTC runner. A loud
+ * failure here costs one clear message; a quiet one costs a day.
+ *
+ * Deliberately zone-agnostic: it compares against whatever was requested, so
+ * `scripts/test-tz.mjs`'s `UTC` and `Pacific/Auckland` runs satisfy it too.
+ */
+const requestedZone = process.env.TZ;
+if (requestedZone) {
+  // `UTC` is reported back under several names depending on the platform's ICU data, and they
+  // are the same zone -- the comparison must not fail on an alias.
+  const UTC_ALIASES = ['utc', 'gmt', 'etc/utc', 'etc/gmt', 'universal', 'zulu', 'z'];
+  const normalise = (zone) => {
+    const lower = String(zone).toLowerCase();
+    return UTC_ALIASES.includes(lower) ? 'utc' : lower;
+  };
+
+  const actualZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  if (normalise(actualZone) !== normalise(requestedZone)) {
+    throw new Error(
+      `Test timezone pin did not take effect: TZ asked for "${requestedZone}" but V8 resolved `
+      + `"${actualZone}". TZ must be in this process's environment at spawn (jest.config.js), `
+      + 'not assigned from inside a test file -- jest\'s sandboxed process.env never reaches '
+      + 'Node\'s real environment store, so such an assignment is silently inert. See '
+      + 'jest.config.js.',
+    );
+  }
+}
+
+/**
  * Shared jest setup.
  *
  * `MediaApi` reaches ApiClient -> AsyncStorage, which cannot load under jest. Since 007 the
