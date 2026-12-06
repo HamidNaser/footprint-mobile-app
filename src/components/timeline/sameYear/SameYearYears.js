@@ -229,7 +229,7 @@ function personInfo(entry, overviewByColumn) {
  * question for whatever assembles `overviewByColumn` in the first place (`useSameYearData`/a
  * future `useSameAgeData`, the same layer T001/T002 already made per-person for the rest of this
  * feature), never for a presentational card. What this file adds is purely visual, and FR-005's
- * own half of the requirement: {@link options.cardYearText}, the caller's own words for the badge
+ * own half of the requirement: `options.cardYearText`, the caller's own words for the badge
  * a *content* card wears with its own year on it. Given this card's own person and the row's own
  * `year`, so a caller can word it however FR-005 asks ("1993", or "—" for a person who has not
  * reached it) without this file inventing a year of its own. Omitted, or answering nothing, draws
