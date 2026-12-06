@@ -111,6 +111,71 @@ export async function getUserProfile(accessToken, userId) {
 }
 
 /**
+ * Shape the Hub's `UserProfileResponse` into the Profile screen's read-only profile (FR-016).
+ *
+ * `email` is on the wire -- the Hub includes it in every `UserProfileResponse` -- but is
+ * stripped here rather than trusted to the screen: FR-016 says the Profile screen must never
+ * show email, phone or an address, and this is the one place that can hold that line regardless
+ * of what the screen does with the rest.
+ *
+ * `location`, `birthDate`, `education` and `employment` are each a *section*, and FR-018 says a
+ * section the server does not return must be absent -- no heading, placeholder or hint. So each
+ * is an absent key here, not a present-but-null or present-but-empty one, when the server sent
+ * nothing for it: an absent key is one presence check (`'education' in profile`) for every
+ * section, rather than four different falsy shapes for the screen to special-case. An empty
+ * `education`/`employment` list reads the same as the key being missing outright -- a list with
+ * no entries is nothing to show, the same as no list at all.
+ *
+ * `location`, `birthDate`, `education` and `employment` are otherwise passed through exactly as
+ * the Hub sent them, the same rule `adaptBlock` holds for a memory's location: the server has
+ * already shaped these for this particular viewer, and reshaping them here would be a second,
+ * uncoordinated opinion about what the viewer may see.
+ */
+function adaptPersonProfile(data) {
+  const name = [data.firstName, data.lastName].filter(Boolean).join(' ').trim() || null;
+
+  const profile = {
+    id: data.id,
+    name,
+    avatarUrl: data.avatarUrl ?? null,
+  };
+
+  if (data.location) profile.location = data.location;
+  if (data.birthDate) profile.birthDate = data.birthDate;
+  if (Array.isArray(data.education) && data.education.length > 0) profile.education = data.education;
+  if (Array.isArray(data.employment) && data.employment.length > 0) profile.employment = data.employment;
+
+  return profile;
+}
+
+/**
+ * Fetch a single person's read-only profile for the Profile screen (FR-016, research R5).
+ *
+ * Unlike `getUserProfile` above (null on any failure, used only to hydrate Friends cards with
+ * whatever is available), this reports *why* a profile could not be read, so the screen can show
+ * the right message (FR-025) instead of guessing. It fails closed ("Sharing fails closed"):
+ * anything that is not a clean 200 answers `cannotCheck`, distinguishable from `notAllowed` (403,
+ * not connected to this person) and `notFound` (404) -- never a partial or guessed profile.
+ *
+ * @param {string} accessToken
+ * @param {string} userId
+ * @returns {Promise<{status:'ok', profile:object}
+ *   | {status:'notAllowed'|'notFound'|'cannotCheck'}>}
+ */
+export async function getPersonProfile(accessToken, userId) {
+  try {
+    const data = await authFetch(`/users/${encodeURIComponent(userId)}`, accessToken);
+    return { status: 'ok', profile: adaptPersonProfile(data || {}) };
+  } catch (err) {
+    if (err.status === 403) return { status: 'notAllowed' };
+    if (err.status === 404) return { status: 'notFound' };
+    // 503, any other non-ok status, and a thrown fetch (offline, timeout -- no `.status` at
+    // all) all land here: fails closed per "Sharing fails closed", never a guessed profile.
+    return { status: 'cannotCheck' };
+  }
+}
+
+/**
  * Fetch the current user's friends and hydrate each with their public profile.
  * @param {string} accessToken
  * @returns {Promise<Array>} friend cards { id, name, avatar, location, birthday, education, work }
@@ -285,13 +350,18 @@ export async function getUserEntries(accessToken, userId) {
  * @param {string} [options.before] - date cursor, `YYYY-MM-DD`. Pass the previous response's
  *   `oldestDate` to read further back.
  * @param {number} [options.days] - how many days-with-entries to fetch. The server clamps it.
+ * @param {string} [options.treeOwnerId] - re-centres the book on another tree (038, research R8).
+ *   Omitted means today's exact request (FR-027): the empty/all-zero `memberId` case this
+ *   endpoint already handles reads as the *caller's own* node, so leaving this out cannot be
+ *   mistaken for passing it.
  * @returns {Promise<{household: Array, days: Array, oldestDate: string|null, hasMore: boolean}>}
  */
-export async function getJournalBook(accessToken, { memberId, before, days } = {}) {
+export async function getJournalBook(accessToken, { memberId, before, days, treeOwnerId } = {}) {
   const params = [];
   if (memberId) params.push(`memberId=${encodeURIComponent(memberId)}`);
   if (before) params.push(`before=${encodeURIComponent(before)}`);
   if (days) params.push(`days=${encodeURIComponent(days)}`);
+  if (treeOwnerId) params.push(`treeOwnerId=${encodeURIComponent(treeOwnerId)}`);
   const query = params.length ? `?${params.join('&')}` : '';
 
   const data = await authFetch(`/journal/book${query}`, accessToken);

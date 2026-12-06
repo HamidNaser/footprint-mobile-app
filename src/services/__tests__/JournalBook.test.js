@@ -56,6 +56,28 @@ describe('getJournalBook', () => {
     expect(url).toContain('days=10');
   });
 
+  // 038 T004 -- treeOwnerId (research R8): the optional query parameter that lets the book
+  // centre on someone else's tree. Omitted entirely means today's exact request (FR-027);
+  // this test is the one that would catch a regression there (the "no query parameters" test
+  // above already covers the no-treeOwnerId case byte-for-byte).
+  it('adds treeOwnerId to the query when given', async () => {
+    respondWith({ household: [], days: [], oldestDate: null, hasMore: false });
+
+    await getJournalBook(token, { treeOwnerId: 'node_9' });
+
+    const [url] = global.fetch.mock.calls[0];
+    expect(url).toContain('treeOwnerId=node_9');
+  });
+
+  it('does not add treeOwnerId to the query when not given', async () => {
+    respondWith({ household: [], days: [], oldestDate: null, hasMore: false });
+
+    await getJournalBook(token, { memberId: 'node_7' });
+
+    const [url] = global.fetch.mock.calls[0];
+    expect(url).not.toContain('treeOwnerId');
+  });
+
   it('escapes a member id that would otherwise break the query string', async () => {
     // Ids are opaque to this client, so encoding them is load-bearing rather than
     // cosmetic: one containing & or = would truncate the query and send a different

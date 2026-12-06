@@ -26,7 +26,7 @@
  * `adaptEntry`'s `contentBlocks`.
  */
 
-import { adaptEntry } from '../SocialService';
+import { adaptEntry, getPersonProfile } from '../SocialService';
 
 // A location as the Hub returns it (`LocationResponse`): lat, lng, name, address -- already
 // coarsened for this viewer. The decimals are deliberate: they are what must survive.
@@ -251,5 +251,167 @@ describe('adaptFriend with sections withheld (032 T041)', () => {
 
   it('keeps a string location as it is', () => {
     expect(adaptFriend(link, { location: 'Amman, Jordan' }).location).toBe('Amman, Jordan');
+  });
+});
+
+// 038 T004 -- getPersonProfile, the Profile screen's read (FR-016, FR-018, FR-025, research R5/R6).
+//
+// Unlike getUserProfile (null on any failure, used only to hydrate Friends cards), this reports
+// *why* a profile could not be read, so the screen can show the right message. It fails closed
+// (R6, "Sharing fails closed"): anything that is not a clean 200 answers cannotCheck, never a
+// guessed or partial profile.
+describe('getPersonProfile', () => {
+  const token = 'test-token';
+  const userId = 'user_salma';
+
+  function respondWith(status, payload = {}) {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => payload,
+    });
+  }
+
+  function throwOnFetch() {
+    global.fetch = jest.fn().mockRejectedValue(new Error('offline'));
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('200 -> ok, with name and avatar always present', async () => {
+    respondWith(200, {
+      id: 'user_salma',
+      email: 'salma@example.com',
+      firstName: 'Salma',
+      lastName: 'Nasser',
+      avatarUrl: 'https://img.test/salma.jpg',
+    });
+
+    const result = await getPersonProfile(token, userId);
+
+    expect(result.status).toBe('ok');
+    expect(result.profile.id).toBe('user_salma');
+    expect(result.profile.name).toBe('Salma Nasser');
+    expect(result.profile.avatarUrl).toBe('https://img.test/salma.jpg');
+  });
+
+  it('200 -> never carries email, whatever the server sends (FR-016)', async () => {
+    respondWith(200, {
+      id: 'user_salma',
+      email: 'salma@example.com',
+      firstName: 'Salma',
+      lastName: 'Nasser',
+    });
+
+    const { profile } = await getPersonProfile(token, userId);
+
+    expect(profile).not.toHaveProperty('email');
+  });
+
+  it('200 -> includes location, birthDate, education and employment when the server sends them', async () => {
+    const location = { lat: 33.5, lng: 36.3, name: 'Damascus', address: null };
+    const education = [{ institution: 'AUB', degree: 'BA' }];
+    const employment = [{ company: 'Acme', title: 'Engineer', isCurrent: true }];
+    respondWith(200, {
+      id: 'user_salma',
+      firstName: 'Salma',
+      lastName: 'Nasser',
+      location,
+      birthDate: '1962-04-10T00:00:00.000Z',
+      education,
+      employment,
+    });
+
+    const { profile } = await getPersonProfile(token, userId);
+
+    expect(profile.location).toEqual(location);
+    expect(profile.birthDate).toBe('1962-04-10T00:00:00.000Z');
+    expect(profile.education).toEqual(education);
+    expect(profile.employment).toEqual(employment);
+  });
+
+  it('200 -> a section the server omits is an absent key, not null (FR-018)', async () => {
+    respondWith(200, {
+      id: 'user_salma',
+      firstName: 'Salma',
+      lastName: 'Nasser',
+    });
+
+    const { profile } = await getPersonProfile(token, userId);
+
+    expect(profile).not.toHaveProperty('location');
+    expect(profile).not.toHaveProperty('birthDate');
+    expect(profile).not.toHaveProperty('education');
+    expect(profile).not.toHaveProperty('employment');
+  });
+
+  it('200 -> an empty [] for education/employment is treated the same as absent', async () => {
+    respondWith(200, {
+      id: 'user_salma',
+      firstName: 'Salma',
+      lastName: 'Nasser',
+      education: [],
+      employment: [],
+    });
+
+    const { profile } = await getPersonProfile(token, userId);
+
+    expect(profile).not.toHaveProperty('education');
+    expect(profile).not.toHaveProperty('employment');
+  });
+
+  it('200 -> a null location is an absent key, not null', async () => {
+    respondWith(200, {
+      id: 'user_salma',
+      firstName: 'Salma',
+      lastName: 'Nasser',
+      location: null,
+    });
+
+    const { profile } = await getPersonProfile(token, userId);
+
+    expect(profile).not.toHaveProperty('location');
+  });
+
+  it('403 -> notAllowed', async () => {
+    respondWith(403, { reason: 'not_connected' });
+
+    expect(await getPersonProfile(token, userId)).toEqual({ status: 'notAllowed' });
+  });
+
+  it('404 -> notFound', async () => {
+    respondWith(404);
+
+    expect(await getPersonProfile(token, userId)).toEqual({ status: 'notFound' });
+  });
+
+  it('503 -> cannotCheck', async () => {
+    respondWith(503, { reason: 'could_not_check' });
+
+    expect(await getPersonProfile(token, userId)).toEqual({ status: 'cannotCheck' });
+  });
+
+  it('any other non-ok status -> cannotCheck', async () => {
+    respondWith(500);
+
+    expect(await getPersonProfile(token, userId)).toEqual({ status: 'cannotCheck' });
+  });
+
+  it('a thrown fetch (offline) -> cannotCheck', async () => {
+    throwOnFetch();
+
+    expect(await getPersonProfile(token, userId)).toEqual({ status: 'cannotCheck' });
+  });
+
+  it('requests GET users/{id}, escaping the id', async () => {
+    respondWith(200, { id: 'a b', firstName: 'A' });
+
+    await getPersonProfile(token, 'a b');
+
+    const [url, options] = global.fetch.mock.calls[0];
+    expect(url).toContain('users/a%20b');
+    expect(options?.method ?? 'GET').toBe('GET');
   });
 });
