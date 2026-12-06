@@ -174,6 +174,12 @@ export default function FamilySummaryScreen({ navigation, route }) {
   // Which household. A tree-node id, absent when it is your own.
   const memberId = route?.params?.memberId;
   const title = route?.params?.title || 'Family Journal';
+  // Re-centres the book on somebody else's tree (038 T014, FR-014, research R8): present only on
+  // a tap made while viewing that tree (`FamilyOf`), `undefined` on the viewer's own family. Both
+  // `getJournalBook` calls below forward it unconditionally -- `getJournalBook` itself adds it to
+  // the query only when it is given, so an `undefined` here keeps the request to the server
+  // byte-identical to today's (FR-027), exactly as not passing the key at all would.
+  const treeOwnerId = route?.params?.treeOwnerId;
 
   /**
    * The household, and the two things that can be said about reading it.
@@ -220,7 +226,7 @@ export default function FamilySummaryScreen({ navigation, route }) {
     setHouseholdReading(true);
 
     try {
-      const result = await getJournalBook(accessToken, { memberId, days: 1 });
+      const result = await getJournalBook(accessToken, { memberId, days: 1, treeOwnerId });
       if (myEpoch !== epochRef.current) return;
       const members = result?.household || [];
       setHousehold(members);
@@ -254,7 +260,7 @@ export default function FamilySummaryScreen({ navigation, route }) {
     } finally {
       if (myEpoch === epochRef.current) setHouseholdReading(false);
     }
-  }, [accessToken, memberId]);
+  }, [accessToken, memberId, treeOwnerId]);
 
   useEffect(() => {
     setHousehold(null);
@@ -317,11 +323,11 @@ export default function FamilySummaryScreen({ navigation, route }) {
     const before = nextDayKey(day);
     if (!before) return [];
 
-    const result = await getJournalBook(accessToken, { memberId, before, days: 1 });
+    const result = await getJournalBook(accessToken, { memberId, before, days: 1, treeOwnerId });
     const answered = result?.days?.[0];
     if (!answered || answered.date !== day) return [];
     return answered.entries || [];
-  }, [accessToken, memberId]);
+  }, [accessToken, memberId, treeOwnerId]);
 
   /** Where each person stands in the household, which is the order the server listed them in. */
   const positionInHousehold = useMemo(() => {

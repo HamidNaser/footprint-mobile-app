@@ -619,6 +619,16 @@ export default function FamilyScreen({ navigation, route }) {
   // the push carried.
   const familyOfFirstName = firstNameOf(familyOfTree?.ownerName || route?.params?.firstName);
 
+  // The tree owner's account id (038 T014, FR-014, research R8): the one extra thing a tap sends
+  // on in `FamilyOf` mode, so `FamilySummary`/`PersonJournal` can ask the server to resolve the
+  // tap against *this* tree rather than the viewer's own. `undefined` at `FamilyHome`, and until
+  // the tree has actually loaded here -- which is fine, because nothing is tappable before then
+  // (`familyOfReady` below gates every card and row). Spread with `treeOwnerIdParam` rather than
+  // handed over bare, so a `FamilyHome` tap's params carry no `treeOwnerId` key at all (FR-027) --
+  // not even one holding `undefined`, which `navigation.navigate` would still record on the route.
+  const treeOwnerId = isFamilyOf ? familyOfTree?.ownerUserId ?? undefined : undefined;
+  const treeOwnerIdParam = treeOwnerId != null ? { treeOwnerId } : undefined;
+
   // Until the family is in hand there is nothing honest to draw: a tab drawn from no data would
   // say "No family recorded yet" about a family nobody has managed to read yet.
   const familyOfReady = !isFamilyOf || !!familyOfTree;
@@ -713,10 +723,11 @@ export default function FamilyScreen({ navigation, route }) {
       navigation.navigate('FamilySummary', {
         memberId: summaryMemberId(head),
         title: head?.name ? `${head.name.split(' ')[0]}'s Family` : undefined,
+        ...treeOwnerIdParam,
       });
       return;
     }
-    
+
     // Collect this family unit's other members (spouse, children), in today's order.
     // householdRouteParams combines them with the head and adds a real `userId` (or null)
     // to every person, so PersonJournal can tell an account from a tree-only relative.
@@ -731,8 +742,8 @@ export default function FamilyScreen({ navigation, route }) {
     }
 
     // Navigate to PersonJournalScreen in group mode
-    navigation.navigate('PersonJournal', householdRouteParams(head, otherMembers));
-  }, [navigation, user?.id]);
+    navigation.navigate('PersonJournal', { ...householdRouteParams(head, otherMembers), ...treeOwnerIdParam });
+  }, [navigation, user?.id, treeOwnerIdParam]);
 
   // 027 FR-015: the Me tab's card tap. A lone owner's card opens only the owner's own journal;
   // every other card does what it always did. This lives here, NOT in handleFamilyPress, because
@@ -741,20 +752,22 @@ export default function FamilyScreen({ navigation, route }) {
   // card must never take the group-mode household path; today every chain card has an `id` and goes to FamilySummary.
   const handleChainCardPress = useCallback((head) => {
     if (isOwnLoneCard(head)) {
-      navigation.navigate('PersonJournal', ownJournalRouteParams(head, user?.id));
+      navigation.navigate('PersonJournal', { ...ownJournalRouteParams(head, user?.id), ...treeOwnerIdParam });
       return;
     }
     handleFamilyPress(head);
-  }, [navigation, user?.id, handleFamilyPress]);
+  }, [navigation, user?.id, handleFamilyPress, treeOwnerIdParam]);
 
   // Handle tapping spouse/children - opens individual journal
   const handleMemberPress = useCallback((member) => {
     console.log('Selected member:', member.name);
     // Navigate to PersonJournalScreen to view their individual journal. personRouteParams
     // adds a top-level `userId` (the real account id, or null) beside today's unchanged
-    // `person`, so the screen can tell "no account" from "no memories".
-    navigation.navigate('PersonJournal', personRouteParams(member));
-  }, [navigation]);
+    // `person`, so the screen can tell "no account" from "no memories". `treeOwnerIdParam`
+    // (038 T014) rides along only in `FamilyOf` mode -- `undefined` at `FamilyHome`, so this
+    // tap's params carry no `treeOwnerId` key there at all (FR-027).
+    navigation.navigate('PersonJournal', { ...personRouteParams(member), ...treeOwnerIdParam });
+  }, [navigation, treeOwnerIdParam]);
 
   const handleLocationPress = useCallback(() => {
     console.log('Location FAB pressed');

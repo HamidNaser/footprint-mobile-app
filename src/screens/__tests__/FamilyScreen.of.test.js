@@ -430,6 +430,118 @@ describe('FamilyOf: taps still open the same screens (FR-006)', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// 038 T014 -- treeOwnerId on these same taps (FR-014, research R8).
+// ---------------------------------------------------------------------------
+
+describe('FamilyOf: taps also carry treeOwnerId, the tree owner\'s account id (FR-014)', () => {
+  it('a head card\'s FamilySummary carries treeOwnerId', async () => {
+    const root = await mountOf();
+    const card = parentTouchable(textNode(root, 'Salma'));
+
+    act(() => { card.props.onPress(); });
+
+    expect(navigation.navigate).toHaveBeenCalledWith(
+      'FamilySummary', expect.objectContaining({ memberId: 'salma', treeOwnerId: OWNER_ID }),
+    );
+  });
+
+  it('a name\'s PersonJournal carries treeOwnerId', async () => {
+    const root = await mountOf();
+    const row = parentTouchable(textNode(root, 'Rana Nasser'));
+
+    act(() => { row.props.onPress(); });
+
+    expect(navigation.navigate).toHaveBeenCalledWith(
+      'PersonJournal', expect.objectContaining({ isGroup: false, userId: null, treeOwnerId: OWNER_ID }),
+    );
+  });
+
+  it('List tab: the primary row\'s FamilySummary carries treeOwnerId too', async () => {
+    const root = await mountOf({ view: 'list' });
+    // The List tab's primary row is the household's head (Karim here, labelled "(Husband)") --
+    // a different code path (`handleFamilyPress`, shared with the Me tab's non-lone cards) from
+    // the Me tab's head-card test above, worth pinning in its own right.
+    const row = parentTouchable(textNode(root, 'Karim Nasser (Husband)'));
+
+    act(() => { row.props.onPress(); });
+
+    expect(navigation.navigate).toHaveBeenCalledWith(
+      'FamilySummary', expect.objectContaining({ treeOwnerId: OWNER_ID }),
+    );
+  });
+});
+
+describe('FamilyHome: the very same taps carry no treeOwnerId at all (FR-027)', () => {
+  // Deliberately NOT `expect.objectContaining` for the negative half of each assertion: that
+  // matcher only checks the keys it is given, so it would pass just as happily whether
+  // `treeOwnerId` were absent or present. Checking the actual params object's own keys is the
+  // only way to prove the key never rides along on the viewer's own family, not even as
+  // `treeOwnerId: undefined`.
+  const paramsOf = (mockNavigate, routeName) => {
+    const call = mockNavigate.mock.calls.find(([name]) => name === routeName);
+    expect(call).toBeTruthy();
+    return call[1];
+  };
+
+  it('a head card\'s FamilySummary carries no treeOwnerId', async () => {
+    let root;
+    await act(async () => {
+      root = renderer.create(
+        <FamilyViewProvider initialView="list">
+          <FamilyScreen navigation={navigation} route={{ name: 'FamilyHome', params: undefined }} />
+        </FamilyViewProvider>,
+      );
+    });
+    await flush();
+
+    const card = parentTouchable(textNode(root, 'Hamid Haddad'));
+    act(() => { card.props.onPress(); });
+
+    const params = paramsOf(navigation.navigate, 'FamilySummary');
+    expect(Object.prototype.hasOwnProperty.call(params, 'treeOwnerId')).toBe(false);
+  });
+
+  it('a name\'s PersonJournal carries no treeOwnerId', async () => {
+    let root;
+    await act(async () => {
+      root = renderer.create(
+        <FamilyScreen navigation={navigation} route={{ name: 'FamilyHome', params: undefined }} />,
+      );
+    });
+    await flush();
+
+    // The Me tab's default view: the owner's lone card (no spouse, no children) is reached
+    // through `handleChainCardPress`'s own-lone-card branch, a different path from the List
+    // tab's head-card tap above -- both carry the same rule, so both are worth pinning. The Me
+    // tab splits a head card's name across two `Text`s ("Hamid" / "Haddad"), unlike the List
+    // tab's one-line row, so the first name alone is the node to find here.
+    const row = parentTouchable(textNode(root, 'Hamid'));
+    act(() => { row.props.onPress(); });
+
+    const params = paramsOf(navigation.navigate, 'PersonJournal');
+    expect(Object.prototype.hasOwnProperty.call(params, 'treeOwnerId')).toBe(false);
+  });
+
+  it('a Members-tab row\'s PersonJournal carries no treeOwnerId', async () => {
+    let root;
+    await act(async () => {
+      root = renderer.create(
+        <FamilyViewProvider initialView="members">
+          <FamilyScreen navigation={navigation} route={{ name: 'FamilyHome', params: undefined }} />
+        </FamilyViewProvider>,
+      );
+    });
+    await flush();
+
+    const row = parentTouchable(textNode(root, 'Hamid Haddad (you)'));
+    act(() => { row.props.onPress(); });
+
+    const params = paramsOf(navigation.navigate, 'PersonJournal');
+    expect(Object.prototype.hasOwnProperty.call(params, 'treeOwnerId')).toBe(false);
+  });
+});
+
 describe('FamilyOf: a cold mount with nothing handed over loads the family itself', () => {
   it('asks the server for it, and draws what comes back', async () => {
     getFamilyOf.mockResolvedValue(salmaResult());

@@ -597,6 +597,24 @@ describe('User Story 1: the calendar on one person’s journal', () => {
     expect(getCalendar).toHaveBeenCalledWith('token-1', ['u-sami']);
   });
 
+  /**
+   * 038 T014 (FR-014, FR-027): `FamilyOf` taps carry `treeOwnerId` on the route alongside this
+   * screen's usual params, but this screen's book is built from real account ids and read
+   * through `getCalendar`/`getPeriod` -- the server's one sharing filter, not a tree lookup --
+   * so there is no `getJournalBook` call here for the id to change. The own-family request must
+   * come out exactly as `FAMILY_ROUTE` alone produces it (FR-027): same calendar call, same
+   * router params read, nothing extra sent anywhere.
+   */
+  it('accepts a route carrying treeOwnerId without changing the request it makes (FR-014, FR-027)', async () => {
+    await mount({ ...FAMILY_ROUTE, treeOwnerId: 'u-salma' });
+
+    expect(getCalendar).toHaveBeenCalledWith('token-1', ['u-sami']);
+    expect(getCalendar.mock.calls.every(([, ids]) => !ids.includes('u-salma'))).toBe(true);
+    expect(getPeriod.mock.calls.every(
+      ([, options]) => !Object.prototype.hasOwnProperty.call(options, 'treeOwnerId'),
+    )).toBe(true);
+  });
+
   /** Scenario 1. */
   it('opens the calendar sheet from the date, marking only days the brother has (scenario 1)', async () => {
     const tree = await mount(FAMILY_ROUTE);
