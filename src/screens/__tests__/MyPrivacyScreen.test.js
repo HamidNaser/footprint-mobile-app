@@ -262,6 +262,78 @@ describe('"Who can open my family?" fails closed when the setting cannot be read
   });
 });
 
+describe(
+  '"Who can see each part of my profile?" fails closed when profileVisibility has not loaded '
+    + 'on first mount (final review finding, FR-023)',
+  () => {
+    it(
+      'shows the four known rows disabled with none selected, alongside Try again -- never '
+        + 'silently empty',
+      async () => {
+        useAuth.mockReturnValue(authWith(undefined));
+        getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
+
+        const tree = await mount();
+
+        expect(saysSomething(tree, 'Who can see each part of my profile?')).toBe(true);
+        expect(saysSomething(tree, "Couldn't load this setting — try again")).toBe(true);
+
+        for (const key of ['livesIn', 'birthday', 'education', 'work']) {
+          const closeChip = byTestId(tree, `my-privacy-${key}-CloseFamily`)[0];
+          expect(closeChip).toBeDefined();
+          expect(closeChip.props.accessibilityState.selected).toBe(false);
+          expect(closeChip.props.accessibilityState.disabled).toBe(true);
+          expect(closeChip.props.disabled).toBe(true);
+        }
+        // Never guessed at: origins only ever appears once the server actually reports it.
+        expect(byTestId(tree, 'my-privacy-origins-CloseFamily')).toHaveLength(0);
+      },
+    );
+
+    it('a disabled row does not save when pressed', async () => {
+      useAuth.mockReturnValue(authWith(undefined));
+      getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
+
+      const tree = await mount();
+      const livesInOnlyMe = byTestId(tree, 'my-privacy-livesIn-OnlyMe')[0];
+      await act(async () => livesInOnlyMe.props.onPress());
+
+      expect(setProfileVisibility).not.toHaveBeenCalled();
+    });
+
+    it(
+      'Try again re-reads via AuthContext.fetchProfile and clears the cannot-read state on '
+        + 'success',
+      async () => {
+        useAuth.mockReturnValue(authWith(undefined));
+        getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
+        mockFetchProfile.mockResolvedValue({ profileVisibility: FOUR_CLOSE_FAMILY });
+
+        const tree = await mount();
+        const retry = byTestId(tree, 'my-privacy-sections-retry')[0];
+        await act(async () => retry.props.onPress());
+
+        expect(mockFetchProfile).toHaveBeenCalledTimes(1);
+        const closeAfterRetry = byTestId(tree, 'my-privacy-livesIn-CloseFamily')[0];
+        expect(closeAfterRetry.props.accessibilityState.selected).toBe(true);
+        expect(closeAfterRetry.props.disabled).toBe(false);
+      },
+    );
+
+    it('the family group and the rest of the screen are unaffected', async () => {
+      useAuth.mockReturnValue(authWith(undefined));
+      getFamilyVisibility.mockResolvedValue({ status: 'ok', value: 'CloseFamily' });
+
+      const tree = await mount();
+
+      expect(saysSomething(tree, 'Who can open my family?')).toBe(true);
+      const close = byTestId(tree, 'my-privacy-family-CloseFamily')[0];
+      expect(close.props.accessibilityState.selected).toBe(true);
+      expect(close.props.disabled).toBe(false);
+    });
+  },
+);
+
 describe('picking "Who can open my family?" saves at once (FR-023, US3-2)', () => {
   beforeEach(() => {
     useAuth.mockReturnValue(authWith(FOUR_CLOSE_FAMILY));

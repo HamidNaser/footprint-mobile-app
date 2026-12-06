@@ -91,6 +91,15 @@ const PROFILE_HELP_TEXT =
 const NOT_LOADED_TEXT = "Couldn't load this setting — try again";
 const SAVE_FAILED_TEXT = "Couldn't save";
 
+/** The four keys the server always sends (FR-021) -- used only when `profileVisibility`
+ * itself hasn't loaded (final-review finding: a restored session whose `user` object hasn't
+ * picked it up yet, or any other reason the own profile came back without it). Handed to
+ * `privacyRows` itself, rather than a second copy of its row list, so the labels shown here can
+ * never drift from the real four. `origins` is deliberately left out: it only ever appears once
+ * the server actually reports it (FR-022), and nothing is known about it when `profileVisibility`
+ * itself is missing, so it is never guessed at. */
+const ALWAYS_PRESENT_KEYS = { livesIn: null, birthday: null, education: null, work: null };
+
 /** "Lets them use '“Show First’s family”' on you …" -- built the same way the web
  * page's `familyHelpName` builds it (`foot-print-web/src/pages/Profile/ProfilePage.jsx`). */
 function familyHelpText(firstName) {
@@ -207,14 +216,26 @@ export default function MyPrivacyScreen({ navigation }) {
   }, [accessToken, readFamily]);
 
   const [sectionOverrides, setSectionOverrides] = useState({});
-  const [sectionsCannotRead, setSectionsCannotRead] = useState(false);
+  // FR-023 (final-review finding): `profileVisibility` can be absent the moment this screen
+  // first mounts -- a restored session whose `user` object hasn't picked it up yet, or any
+  // other reason the own profile came back without it -- and that is exactly as unreadable as
+  // the post-save re-read failing below, so it starts this group in the same cannot-read state
+  // rather than silently rendering no rows at all. Checked once, lazily, at mount; every later
+  // change to this flag goes through `pickSection`'s catch block or `retrySections`, same as
+  // before.
+  const [sectionsCannotRead, setSectionsCannotRead] = useState(() => !user?.profileVisibility);
   const [sectionSaveFailed, setSectionSaveFailed] = useState(false);
 
   const handleBack = useCallback(() => {
     navigation.goBack();
   }, [navigation]);
 
-  const baseRows = privacyRows(user?.profileVisibility);
+  // When `profileVisibility` itself hasn't loaded, nothing is known about which rows the
+  // server would show (four or five, with or without `origins`) -- so the known row set is the
+  // four keys the server always sends, shown disabled rather than not shown at all.
+  const baseRows = user?.profileVisibility
+    ? privacyRows(user.profileVisibility)
+    : privacyRows(ALWAYS_PRESENT_KEYS);
   const rows = baseRows.map((row) => ({
     ...row,
     value: sectionsCannotRead
