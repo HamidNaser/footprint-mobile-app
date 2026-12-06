@@ -2997,6 +2997,65 @@ describe('041 T017 (contracts/kept-place.md): a real father/mother switch while 
 });
 
 // ---------------------------------------------------------------------------------------------
+// T017 fix round 1 (independent review, Important): the one genuinely racy path -- a switch
+// started while on the list, resolving only after a row has since been tapped and an age is
+// open under it -- must never close that age on the strength of a vacuously "ready" empty set.
+// ---------------------------------------------------------------------------------------------
+
+describe('041 T017 fix round 1 (independent review): the racy in-flight-switch path', () => {
+  it('never closes the open age when the new line resolves to nobody with a known birth year', async () => {
+    let resolveSwitch;
+    getLifelineChain.mockImplementation((personId, path) => {
+      if (Array.isArray(path) && path.length > 0) {
+        // The switch's own fetch -- deliberately left pending, so it can be resolved only once
+        // an age is already open under it (the race).
+        return new Promise((resolve) => { resolveSwitch = resolve; });
+      }
+      return Promise.resolve({
+        steps: [
+          { person: NADIA, father: SAMI, mother: YUSUF },
+          { person: SAMI, father: null, mother: null },
+        ],
+        path: ['father'],
+      });
+    });
+
+    const tree = await mount();
+    await goToSameAge(tree);
+    await flush();
+    const pane = sameAge(tree);
+
+    // Still on the list: the switch starts the fetch, which does not resolve yet.
+    await press(pane, 'people-rail-mother-0');
+    expect(has(pane, 'same-age-ages')).toBe(true);
+
+    // An age is opened while that switch is still in flight -- the race.
+    await press(pane, 'same-age-row-30');
+    await flush();
+    expect(has(pane, 'same-age-year-scroll')).toBe(true);
+
+    // The switch now resolves, to a line whose only shown person has no birth year at all --
+    // `agePeople` excludes them, leaving nobody to check. Before this fix,
+    // `everyChosenPersonReady` read `[].every(...)` as vacuously `true`, the gate passed,
+    // `ageAfterLineChange` found no age anywhere and answered `null`, and the settle effect
+    // called `place.closeYear()` -- closing the age the reader had open on the strength of a
+    // statement that was only true because there was nobody to check.
+    await act(async () => {
+      resolveSwitch({
+        steps: [{ person: { ...SAMI, birthYear: 0, isSelf: false }, father: null, mother: null }],
+        path: ['mother'],
+      });
+    });
+    await flush();
+    await flush();
+
+    // Still on the age page: the gate never passed, so the kept-place rule never acted at all.
+    expect(has(pane, 'same-age-year-scroll')).toBe(true);
+    expect(has(pane, 'same-age-ages')).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // FR-008: Generations and Same year keep their own switch label and tab.
 // ---------------------------------------------------------------------------------------------
 

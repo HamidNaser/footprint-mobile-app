@@ -533,10 +533,20 @@ export function shouldSaySameAgeNothingYet(input) {
  * `contracts/kept-place.md` lists side by side.
  * </p>
  *
+ * <p>
+ * <b>Fix round 1 (independent review, Important): an empty list is never "ready".</b>
+ * `[].every(...)` is `true` in JavaScript, which would read "everyone shown has loaded" the
+ * moment nobody shown has a resolvable birth year (the reader un-chosen plus every relative
+ * dropped) -- the exact opposite of what this gate exists to say. {@link
+ * shouldSaySameAgeNothingYet} already guards this same empty-set case for the same reason;
+ * this now does too, rather than vacuously passing a gate whose whole point is to fail closed.
+ * </p>
+ *
  * @param {object} [input] {@link agePeople}'s own input
  */
 export function everyChosenPersonReady(input) {
-  return agePeople(input).every((person) => person.ready);
+  const people = agePeople(input);
+  return people.length > 0 && people.every((person) => person.ready);
 }
 
 /**

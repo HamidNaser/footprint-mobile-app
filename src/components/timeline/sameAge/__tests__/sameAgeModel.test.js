@@ -393,8 +393,23 @@ describe('everyChosenPersonReady', () => {
     expect(everyChosenPersonReady({ shown, overviewByColumn, birthYearFor })).toBe(false);
   });
 
-  it('is true for an empty shown set -- nobody to wait for', () => {
-    expect(everyChosenPersonReady({ shown: [], overviewByColumn: {}, birthYearFor })).toBe(true);
+  it('fix round 1 (independent review): is false for an empty shown set, not vacuously true', () => {
+    expect(everyChosenPersonReady({ shown: [], overviewByColumn: {}, birthYearFor })).toBe(false);
+  });
+
+  it('fix round 1: is false when everyone shown resolves to nobody with a known birth year', () => {
+    // The reader un-chosen, plus every other shown column dropped (no birth year) -- `agePeople`
+    // filters all three out, leaving `[].every(...)` to vacuously (and wrongly) say "ready" if
+    // this did not also require somebody to actually be checked.
+    const droppedShown = [
+      { column: 0, person: SAMI },
+      { column: 1, person: YUSUF },
+    ];
+    const noBirthYearFor = () => null;
+    const overviewByColumn = { 0: readyRead([]), 1: readyRead([]) };
+    expect(everyChosenPersonReady({
+      shown: droppedShown, overviewByColumn, birthYearFor: noBirthYearFor,
+    })).toBe(false);
   });
 });
 
