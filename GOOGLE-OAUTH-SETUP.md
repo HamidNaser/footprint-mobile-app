@@ -81,7 +81,10 @@ This is a **Web application** type client ID used for development with Expo Go.
 6. Click **Create** and copy the Client ID
 7. In Expo, set the public variable `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` to that Client ID (it is not
    secret, but it is never written into a file in the repository), then make a **new build**: the value
-   is read when the app is built.
+   is read when the app is built. The value is baked into the JavaScript bundle, so it must also be present
+   for any `eas update` published to the preview or production channels (for example, the update uses the
+   same EAS environment as the build); otherwise the update ships an empty id and switches Google sign-in
+   off on Android.
 8. Optional, on the server: set `SocialAuth__Google__AndroidClientId` on the Auth service. The phone sends
    an access token, which the server checks with Google's userinfo endpoint, so the Android id is not
    consulted. Set it only to keep ID-token sign-ins working later.

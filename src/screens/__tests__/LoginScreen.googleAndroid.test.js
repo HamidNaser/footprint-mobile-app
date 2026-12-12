@@ -19,11 +19,13 @@ jest.mock('../../config/oauth.config', () => ({
 }));
 jest.mock('../../components/auth/ForgotPasswordModal', () => () => null);
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
+jest.mock('@react-native-community/netinfo', () => ({ __esModule: true, default: { fetch: jest.fn() } }));
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Alert, Platform, Text } from 'react-native';
 import * as Google from 'expo-auth-session/providers/google';
+import NetInfo from '@react-native-community/netinfo';
 import LoginScreen from '../LoginScreen';
 import { useAuth } from '../../context/AuthContext';
 import { isGoogleOAuthConfigured } from '../../config/oauth.config';
@@ -49,6 +51,7 @@ describe('LoginScreen: Continue with Google on Android (success path)', () => {
   let originalOS;
   beforeEach(() => {
     jest.clearAllMocks();
+    NetInfo.fetch.mockResolvedValue({ isConnected: true });
     isGoogleOAuthConfigured.mockReturnValue(true);
     originalOS = Platform.OS;
     Platform.OS = 'android';
@@ -105,6 +108,7 @@ describe('LoginScreen: Continue with Google when it does not work (US2)', () => 
   const shows = (tree, s) => texts(tree).some((t) => t.includes(s));
   beforeEach(() => {
     jest.clearAllMocks();
+    NetInfo.fetch.mockResolvedValue({ isConnected: true });
     isGoogleOAuthConfigured.mockReturnValue(true);
     originalOS = Platform.OS;
     Platform.OS = 'android';
@@ -177,5 +181,69 @@ describe('LoginScreen: Continue with Google when it does not work (US2)', () => 
     await press(off.tree, 'Continue with Google');
     expect(shows(off.tree, OFFLINE)).toBe(true);
     expect(shows(off.tree, 'Signing in...')).toBe(false);
+  });
+
+  it('declining consent (access_denied) says cancelled, not did not work', async () => {
+    const viaParams = await renderLogin(AUTH(), { type: 'error', params: { error: 'access_denied' }, error: new Error('x') });
+    expect(shows(viaParams.tree, CANCELLED_MSG)).toBe(true);
+    expect(shows(viaParams.tree, DID_NOT_WORK)).toBe(false);
+    expect(shows(viaParams.tree, 'Signing in...')).toBe(false);
+    const viaCode = await renderLogin(AUTH(), { type: 'error', error: { code: 'access_denied' } });
+    expect(shows(viaCode.tree, CANCELLED_MSG)).toBe(true);
+  });
+
+  it('offline before opening Google: offline sentence, prompt not opened, no spinner', async () => {
+    NetInfo.fetch.mockResolvedValue({ isConnected: false });
+    const { tree, promptAsync } = await renderLogin(AUTH());
+    await press(tree, 'Continue with Google');
+    expect(shows(tree, OFFLINE)).toBe(true);
+    expect(promptAsync).not.toHaveBeenCalled();
+    expect(shows(tree, 'Signing in...')).toBe(false);
+  });
+
+  it.each([
+    ['unknown (null)', () => NetInfo.fetch.mockResolvedValue({ isConnected: null })],
+    ['a failing check', () => NetInfo.fetch.mockRejectedValue(new Error('netinfo broke'))],
+  ])('network %s never blocks sign-in', async (_n, arrange) => {
+    arrange();
+    const { tree, promptAsync } = await renderLogin(AUTH());
+    await press(tree, 'Continue with Google');
+    expect(promptAsync).toHaveBeenCalledTimes(1);
+    expect(shows(tree, OFFLINE)).toBe(false);
+  });
+
+  it('a prompt that resolves without success clears the spinner (stuck-button fix)', async () => {
+    const { tree } = await renderLogin(AUTH(), null, jest.fn(async () => ({ type: 'error' })));
+    await press(tree, 'Continue with Google');
+    expect(shows(tree, 'Signing in...')).toBe(false);
+  });
+
+  describe('after a successful prompt, while the hook exchanges the code', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('keeps the spinner, then gives up with did not work if no response arrives in 30 seconds', async () => {
+      const { tree } = await renderLogin(AUTH(), null, jest.fn(async () => ({ type: 'success' })));
+      await press(tree, 'Continue with Google');
+      expect(shows(tree, 'Signing in...')).toBe(true);
+      await act(async () => { jest.advanceTimersByTime(29000); });
+      expect(shows(tree, 'Signing in...')).toBe(true);
+      await act(async () => { jest.advanceTimersByTime(2000); });
+      expect(shows(tree, 'Signing in...')).toBe(false);
+      expect(shows(tree, DID_NOT_WORK)).toBe(true);
+    });
+
+    it('a response arriving in time cancels the timer', async () => {
+      const auth = AUTH();
+      auth.loginWithGoogle.mockResolvedValue({});
+      const promptAsync = jest.fn(async () => ({ type: 'success' }));
+      const { tree } = await renderLogin(auth, null, promptAsync);
+      await press(tree, 'Continue with Google');
+      Google.useAuthRequest.mockReturnValue([{}, success, promptAsync]);
+      await act(async () => { tree.update(<LoginScreen />); });
+      await act(async () => { jest.advanceTimersByTime(60000); });
+      expect(shows(tree, DID_NOT_WORK)).toBe(false);
+      expect(auth.loginWithGoogle).toHaveBeenCalledWith(TOKEN);
+    });
   });
 });
