@@ -64,6 +64,16 @@ jobs:
     environment: production
 
     steps:
+      # Sending an Android build to Google Play is not set up yet (no service account), so a
+      # production + submit run for android or all would build for 15-30 minutes and then fail.
+      # Stop it here, before anything is checked out or built. Piece 3 (the Google Play
+      # channel) removes this step.
+      - name: Stop an Android upload (Google Play is not set up yet)
+        if: ${{ inputs.platform != 'ios' && inputs.profile == 'production' && inputs.submit }}
+        run: |
+          echo "::error::Sending to Google Play is not set up yet, so nothing was built. Run the iPhone upload on its own (platform ios), or run Android without the upload (submit off)."
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@v4
 

@@ -122,3 +122,45 @@ describe('Release workflow: the iPhone run-name is unchanged', () => {
     expect(runName).toContain("'(no upload)'");
   });
 });
+
+// Feature 044 T010: an Android (or "all") store upload stops before checkout, so no build starts.
+describe('Release workflow: the Android store-upload guard', () => {
+  const text = read(WORKFLOW);
+  const lines = text.split('\n');
+  const GUARD = 'Stop an Android upload (Google Play is not set up yet)';
+
+  // The existing preview guard, exactly as it is on origin/release/1.0.
+  const PREVIEW_GUARD = [
+    '      - name: Guard against submitting a preview build',
+    "        if: ${{ inputs.submit && inputs.profile != 'production' }}",
+    '        run: |',
+    "          echo \"::error::The '${{ inputs.profile }}' profile is distribution:internal (ad-hoc) and cannot be submitted to a store. Re-run with profile=production, or with submit=false.\"",
+    '          exit 1',
+  ].join('\n');
+
+  test('it is the first step of the release job, before Checkout code', () => {
+    const stepsAt = lines.indexOf('    steps:');
+    expect(stepsAt).toBeGreaterThan(-1);
+    const firstName = lines.slice(stepsAt + 1).find((l) => NAME_LINE.test(l));
+    expect(firstName).toBe(`      - name: ${GUARD}`);
+    expect(lines.indexOf(`      - name: ${GUARD}`)).toBeLessThan(lines.indexOf('      - name: Checkout code'));
+  });
+
+  test('its if: is exactly the Android + production + submit condition', () => {
+    const block = extractBlock(lines, GUARD).split('\n');
+    expect(block[1]).toBe("        if: ${{ inputs.platform != 'ios' && inputs.profile == 'production' && inputs.submit }}");
+  });
+
+  test('it prints a plain ::error:: about Google Play, then exit 1, with no interpolation', () => {
+    const block = extractBlock(lines, GUARD);
+    expect(block).toMatch(/::error::.*Google Play.*not set up yet/);
+    expect(block).toMatch(/iPhone upload on its own/);
+    expect(block).toMatch(/Android without the upload/);
+    expect(block.trimEnd().endsWith('exit 1')).toBe(true);
+    expect(block.split('\n').slice(2).join('\n')).not.toContain('${{');
+  });
+
+  test('the preview-build guard is unchanged', () => {
+    expect(extractBlock(lines, 'Guard against submitting a preview build')).toBe(PREVIEW_GUARD);
+  });
+});
