@@ -683,7 +683,7 @@ describe('the ⋮ on the person heading the family on screen: View profile, neve
 describe('sign-out resets the Family stack; leaving and returning to the Family tab keeps it (038 T016 closes a T013 debt, FR-015)', () => {
   const NON_FAMILY_SCREENS = [
     'HomeScreen', 'JournalScreen', 'PersonJournalScreen', 'FamilySummaryScreen',
-    'FriendsScreen', 'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen',
+    'FriendsScreen', 'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen', 'DeleteAccountScreen',
     'ImportScreen', 'UndatedPhotosScreen', 'LoginScreen', 'InterviewModeScreen',
     'EventsScreen', 'EventDetailScreen', 'EventFormScreen', 'capture/CaptureScreen',
     'PersonProfileScreen', 'MyPrivacyScreen',

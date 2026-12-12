@@ -74,6 +74,30 @@ class ApiClientClass {
     // Notified whenever the tokens change, so the other holder of them can keep its own
     // copy current. See onTokensChanged.
     this._tokenListeners = new Set();
+    // Notified when the server refuses a refresh with 401/403 (feature 042): the account is
+    // gone or the session revoked, so the phone must wipe itself. Never for 5xx / no network.
+    this._sessionRevokedListeners = new Set();
+  }
+
+  /**
+   * Subscribe to "the server refused our refresh token" (401/403 only).
+   * @param {() => (void|Promise<void>)} listener
+   * @returns {() => void} unsubscribe
+   */
+  onSessionRevoked(listener) {
+    this._sessionRevokedListeners.add(listener);
+    return () => this._sessionRevokedListeners.delete(listener);
+  }
+
+  _emitSessionRevoked() {
+    for (const listener of this._sessionRevokedListeners) {
+      try {
+        Promise.resolve(listener()).catch((error) =>
+          console.warn('[ApiClient] Session-revoked listener failed:', error?.message));
+      } catch (error) {
+        console.warn('[ApiClient] Session-revoked listener failed:', error?.message);
+      }
+    }
   }
 
   /**
@@ -200,6 +224,15 @@ class ApiClientClass {
   }
 
   /**
+   * The live access token (or null). For the few raw-fetch callers that must present the
+   * current token -- account deletion (042) -- rather than a copy that may have been rotated.
+   * @returns {string|null}
+   */
+  getAccessToken() {
+    return this._accessToken;
+  }
+
+  /**
    * Check if token is expired or about to expire
    * @returns {boolean} True if token needs refresh
    */
@@ -266,6 +299,7 @@ class ApiClientClass {
         // silently, since AuthContext keeps its own state.
         if (response.status === 401 || response.status === 403) {
           await this.clearTokens();
+          this._emitSessionRevoked();
         }
         return false;
       }

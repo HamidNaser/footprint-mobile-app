@@ -18,6 +18,12 @@
  */
 module.exports = ({ config }) => ({
   ...config,
+  // The web client's base address (feature 042): privacy and terms pages open from it.
+  // Default: the deployed web client (aqrava.com); FOOTPRINT_WEB_BASE_URL overrides it.
+  extra: {
+    ...(config.extra || {}),
+    webBaseUrl: process.env.FOOTPRINT_WEB_BASE_URL || 'https://aqrava.com',
+  },
   plugins: [
     ...(config.plugins || []),
     [

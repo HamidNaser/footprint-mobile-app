@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_CONFIG } from '../config/api.config';
 import { ApiClient } from '../api/ApiClient';
 import { startSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
+import { wipeLocalAccount } from '../services/AccountWipe';
 
 const AuthContext = createContext(null);
 
@@ -54,6 +55,13 @@ export function AuthProvider({ children }) {
   const [refreshToken, setRefreshToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // Feature 042 (FR-010): the erase date shown after a deletion request. Held here, above the
+  // navigator's signed-in/signed-out swap, so a sign-out underneath the done screen (a
+  // session-revoked refresh, say) cannot take the date away: the signed-out side shows it until
+  // the person dismisses it. logout() deliberately leaves it alone. Memory only.
+  const [deletionScheduled, setDeletionScheduled] = useState(null);
+  const noteDeletionScheduled = (info) => setDeletionScheduled(info ? { ...info } : null);
+  const dismissDeletionScheduled = () => setDeletionScheduled(null);
 
   // Load stored auth data on mount
   useEffect(() => {
@@ -105,6 +113,30 @@ export function AuthProvider({ children }) {
         }));
       } catch (error) {
         console.warn('[AuthContext] Failed to persist refreshed tokens:', error?.message);
+      }
+    });
+  }, []);
+
+  /**
+   * Feature 042: the server refused our refresh with 401/403 -- the account was deleted or the
+   * session revoked on another device. Wipe everything local and show the signed-out screen.
+   * AccountWipe calls logout() itself; logout never emits this event (ApiClient.clearTokens
+   * is silent), and the ref stops a second refusal starting a second wipe while one runs.
+   */
+  const wipingRef = useRef(false);
+  const logoutRef = useRef(null);
+  useEffect(() => {
+    if (typeof ApiClient.onSessionRevoked !== 'function') return undefined;
+    return ApiClient.onSessionRevoked(async () => {
+      if (wipingRef.current) return;
+      wipingRef.current = true;
+      try {
+        await wipeLocalAccount({ logout: () => logoutRef.current() });
+      } catch (error) {
+        console.warn('[AuthContext] Wipe after revoked session failed:', error?.message);
+        await logoutRef.current().catch(() => {});
+      } finally {
+        wipingRef.current = false;
       }
     });
   }, []);
@@ -284,6 +316,14 @@ export function AuthProvider({ children }) {
       }
 
       if (!response.ok) {
+        // Feature 042: the address belongs to an account whose deletion is waiting.
+        if (response.status === 409 && (data.code || data.errorCode) === 'AccountDeletionPending') {
+          const pending = new Error(
+            'This address belongs to an account whose deletion can be cancelled by signing in.'
+          );
+          pending.code = 'AccountDeletionPending';
+          throw pending;
+        }
         // Use message from API response, or code if message not available
         const errorMsg = data.message || data.error || data.code || 'Registration failed';
         throw new Error(errorMsg);
@@ -413,6 +453,8 @@ export function AuthProvider({ children }) {
     }
   };
 
+  logoutRef.current = logout;
+
   // Load the full user profile from the Users service and merge it into `user`.
   // Login only returns a sparse user (id/email), so without this the profile
   // screen shows "Not set" for every field even though the data exists server-side.
@@ -521,6 +563,9 @@ export function AuthProvider({ children }) {
     accessToken,
     isLoading,
     isAuthenticated,
+    deletionScheduled,
+    noteDeletionScheduled,
+    dismissDeletionScheduled,
     login,
     requestPasswordReset,
     resetPasswordWithCode,

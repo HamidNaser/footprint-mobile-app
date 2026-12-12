@@ -1,0 +1,114 @@
+/**
+ * AccountWipe: every local store listed in the T001 facts is empty afterwards.
+ * AsyncStorage and the file system are in-memory fakes; SettingsService, FileService,
+ * CaptureDraftStore and SyncBootstrap.teardownLocalData are the real ones.
+ */
+
+const mockStore = new Map();
+const mockFiles = new Set();
+const mockDb = { tables: { capture_drafts: [1] }, cleared: false };
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: jest.fn(async (k) => (mockStore.has(k) ? mockStore.get(k) : null)),
+    setItem: jest.fn(async (k, v) => { mockStore.set(k, v); }),
+    removeItem: jest.fn(async (k) => { mockStore.delete(k); }),
+    multiRemove: jest.fn(async (ks) => { ks.forEach((k) => mockStore.delete(k)); }),
+    getAllKeys: jest.fn(async () => [...mockStore.keys()]),
+    multiGet: jest.fn(async (ks) => ks.map((k) => [k, mockStore.has(k) ? mockStore.get(k) : null])),
+    multiSet: jest.fn(async (ps) => { ps.forEach(([k, v]) => mockStore.set(k, v)); }),
+  },
+}));
+
+jest.mock('expo-file-system/legacy', () => {
+  const under = (p) => [...mockFiles].filter((f) => f === p || f.startsWith(p));
+  return {
+    documentDirectory: 'file:///doc/',
+    cacheDirectory: 'file:///cache/',
+    getInfoAsync: jest.fn(async (p) => ({ exists: mockFiles.has(p) || under(p).length > 0 })),
+    makeDirectoryAsync: jest.fn(async (p) => { mockFiles.add(p); }),
+    deleteAsync: jest.fn(async (p) => { under(p).forEach((f) => mockFiles.delete(f)); }),
+    readDirectoryAsync: jest.fn(async (dir) => [...mockFiles]
+      .filter((f) => f.startsWith(dir) && !f.slice(dir.length).includes('/'))
+      .map((f) => f.slice(dir.length))),
+  };
+});
+
+jest.mock('../../database', () => ({
+  getDatabase: jest.fn(async () => ({
+    runAsync: jest.fn(async () => { mockDb.tables.capture_drafts = []; }),
+  })),
+}));
+jest.mock('../DatabaseService', () => ({
+  DatabaseService: { clearLocalData: jest.fn(async () => { mockDb.cleared = true; }) },
+}));
+jest.mock('../../api/ApiClient', () => ({ ApiClient: {} }));
+jest.mock('../../api/JournalApi', () => ({ JournalApi: {} }));
+jest.mock('../../sync/SyncEngine', () => ({ SyncEngine: { stop: jest.fn() } }));
+jest.mock('../../sync/NetworkMonitor', () => ({ NetworkMonitor: {} }));
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { wipeLocalAccount } from '../AccountWipe';
+import FileService from '../FileService';
+
+const SETTINGS = ['storage_mode', 'user_id', 'last_sync_time', 'default_journal_id', 'theme',
+  'notifications_enabled', 'auto_backup', 'onboarding_complete'].map((k) => `@footprint/${k}`);
+
+describe('AccountWipe.wipeLocalAccount', () => {
+  let logout;
+  beforeEach(() => {
+    mockStore.clear();
+    mockFiles.clear();
+    mockDb.tables.capture_drafts = [1];
+    mockDb.cleared = false;
+    logout = jest.fn(async () => { mockStore.delete('@footprint_auth'); });
+    SETTINGS.forEach((k) => mockStore.set(k, 'x'));
+    ['access_token', 'refresh_token', 'token_expiry', 'family_tree_v2', 'something_new']
+      .forEach((k) => mockStore.set(`@footprint/${k}`, 'x'));
+    mockStore.set('@footprint_auth', '{}');
+    mockStore.set('@other_lib/key', 'keep');
+    ['file:///doc/media/a.jpg', 'file:///doc/capture-drafts/new/p.jpg',
+      'file:///cache/footprint/t.jpg', 'file:///doc/footprint-export-2026-12-01.json',
+      'file:///doc/footprint-export-2026-12-10.json', 'file:///doc/other-app.json']
+      .forEach((f) => mockFiles.add(f));
+  });
+
+  it('leaves every store empty, including what plain logout keeps', async () => {
+    const res = await wipeLocalAccount({ logout });
+
+    expect(res).toEqual({ complete: true, failures: [] });
+    expect([...mockStore.keys()].filter((k) => k.startsWith('@footprint'))).toEqual([]);
+    expect(mockStore.get('@other_lib/key')).toBe('keep');
+    expect(mockDb.cleared).toBe(true);
+    expect(mockDb.tables.capture_drafts).toEqual([]);
+    expect([...mockFiles].filter((f) => f.includes('/media/') && f.endsWith('.jpg'))).toEqual([]);
+    expect([...mockFiles].filter((f) => f.includes('capture-drafts'))).toEqual([]);
+    expect([...mockFiles].filter((f) => f.endsWith('t.jpg'))).toEqual([]);
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes the Settings export files (they hold the user id and email), and only those', async () => {
+    const res = await wipeLocalAccount({ logout });
+    expect(res.complete).toBe(true);
+    expect([...mockFiles].filter((f) => f.includes('footprint-export-'))).toEqual([]);
+    expect(mockFiles.has('file:///doc/other-app.json')).toBe(true);
+  });
+
+  it('runs the normal logout last', async () => {
+    const order = [];
+    AsyncStorage.multiRemove.mockImplementationOnce(async () => { order.push('storage'); });
+    const lo = jest.fn(async () => { order.push('logout'); });
+    await wipeLocalAccount({ logout: lo });
+    expect(order[order.length - 1]).toBe('logout');
+  });
+
+  it('still logs out and keeps wiping when a step fails, and says so', async () => {
+    jest.spyOn(FileService, 'clearAllMedia').mockRejectedValueOnce(new Error('disk'));
+    const res = await wipeLocalAccount({ logout });
+    expect(res.complete).toBe(false);
+    expect(res.failures).toEqual(['clearAllMedia']);
+    expect([...mockStore.keys()].filter((k) => k.startsWith('@footprint'))).toEqual([]);
+    expect(logout).toHaveBeenCalled();
+  });
+});
