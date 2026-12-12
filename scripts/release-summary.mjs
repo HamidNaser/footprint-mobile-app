@@ -91,42 +91,28 @@ function building() {
 const FAILED_STATUSES = ['ERRORED', 'CANCELED', 'CANCELLED'];
 
 /**
- * What happened to the Android build: 'success' (finished, link readable), 'unreadable'
- * (looks successful but no usable build id) or 'failed'.
+ * What happened to one phone's build: 'success' (finished, link readable), 'unreadable'
+ * (looks successful but no usable build id) or 'failed'. `prefix` is ANDROID or IOS.
  */
-function androidOutcome(url) {
-  const status = env('ANDROID_BUILD_STATUS').trim().toUpperCase();
+function outcomeFor(prefix, url) {
+  const status = env(`${prefix}_BUILD_STATUS`).trim().toUpperCase();
   if (status === 'FINISHED') return url ? 'success' : 'unreadable';
   if (FAILED_STATUSES.includes(status)) return 'failed';
   return env('JOB_STATUS') === 'success' ? 'unreadable' : 'failed';
 }
 
-// Android section (T004). T011 adds the Maps-key line at the marked seam.
-function androidSection() {
-  const url = buildLink(env('ANDROID_BUILD_ID'));
-  const profile = env('PROFILE');
-  const outcome = androidOutcome(url);
-  const lines = ['### Android', ''];
-  if (outcome === 'failed') {
-    lines.push(
-      'The Android build failed. There is no link to install.',
-      '',
-      `Look in this run's log, and in the [list of builds](${BUILDS_URL}).`,
-    );
-  } else if (outcome === 'unreadable') {
-    lines.push(
-      'The Android build looks finished, but its link could not be read back.',
-      '',
-      `Find it in the [list of builds](${BUILDS_URL}).`,
-    );
-  } else if (profile === 'production') {
-    lines.push(
-      'This is a build artifact only, not an install link. It is an app bundle kept for Google Play later and cannot be installed straight onto a phone.',
-      '',
-      `[The build's page](${url})`,
-    );
-  } else {
-    lines.push(
+const PREFIXES = { android: 'ANDROID', ios: 'IOS' };
+
+// The words that differ per phone, for a build that finished and has a link.
+function readyLines(platform, profile, url) {
+  if (platform === 'android') {
+    if (profile === 'production')
+      return [
+        'This is a build artifact only, not an install link. It is an app bundle kept for Google Play later and cannot be installed straight onto a phone.',
+        '',
+        `[The build's page](${url})`,
+      ];
+    return [
       profile === 'development-device'
         ? 'This build is for a person with a development setup, not for family testers.'
         : 'The Android build is ready.',
@@ -134,19 +120,60 @@ function androidSection() {
       `[Open the build page](${url})`,
       '',
       'Open it on the Android phone and choose install.',
-    );
+    ];
   }
-  lines.push('', `Build number: ${cell(env('ANDROID_BUILD_NUMBER').trim() || 'unknown')}`);
-  // seam: T011 Maps-key line goes here
-  lines.push('');
-  return lines;
+  // iPhone: only ever written inside an `all` run (iPhone-only runs keep their own steps).
+  if (profile === 'production')
+    return [
+      'This is a build artifact only. Nothing reached TestFlight.',
+      '',
+      `[The build's page](${url})`,
+    ];
+  if (profile === 'development-device')
+    return [
+      'This build is for a person with a development setup, not for family testers.',
+      '',
+      `[Open the build page](${url})`,
+    ];
+  return [
+    'The iPhone build is ready. It is an ad-hoc build, so it will not appear in TestFlight.',
+    '',
+    `[Open the build page](${url})`,
+    '',
+    'Open it on the iPhone and press Install.',
+    '',
+    'Delete the existing FootPrint first. iOS will not replace an app signed a different way, and deleting takes the local database with it, so let sync finish before you do.',
+  ];
 }
 
-// Per-platform sections: T004 (Android); T007 (all) and the iPhone section follow.
-function platformSection(platform) {
-  if (platform === 'android') return androidSection();
-  const url = buildLink(env('IOS_BUILD_ID'));
-  return url ? [`### ${platformLabel(platform)}`, '', `[Open the build page](${url})`, ''] : [];
+// One phone's section (T004 Android, T007 iPhone). T011 adds the Maps-key line at the marked seam.
+function phoneSection(platform) {
+  const prefix = PREFIXES[platform];
+  const label = platformLabel(platform);
+  const url = buildLink(env(`${prefix}_BUILD_ID`));
+  const outcome = outcomeFor(prefix, url);
+  const lines = [`### ${label}`, ''];
+  if (outcome === 'failed') {
+    lines.push(
+      `The ${label} build failed. There is no link to install.`,
+      '',
+      `Look in this run's log, and in the [list of builds](${BUILDS_URL}).`,
+    );
+  } else if (outcome === 'unreadable') {
+    lines.push(
+      `The ${label} build looks finished, but its link could not be read back.`,
+      '',
+      `Find it in the [list of builds](${BUILDS_URL}).`,
+    );
+  } else {
+    lines.push(...readyLines(platform, env('PROFILE'), url));
+  }
+  lines.push('', `Build number: ${cell(env(`${prefix}_BUILD_NUMBER`).trim() || 'unknown')}`);
+  if (platform === 'android') {
+    // seam: T011 Maps-key line goes here
+  }
+  lines.push('');
+  return lines;
 }
 
 function result() {
@@ -163,8 +190,8 @@ function result() {
     `| Triggered by | @${cell(env('ACTOR'))} |`,
     '',
   ];
-  const platforms = platform === 'all' ? ['android', 'ios'] : platform === 'android' ? ['android'] : platform === 'ios' ? ['ios'] : [];
-  for (const p of platforms) lines.push(...platformSection(p));
+  const platforms = platform === 'all' ? ['ios', 'android'] : platform === 'android' ? ['android'] : platform === 'ios' ? ['ios'] : [];
+  for (const p of platforms) lines.push(...phoneSection(p));
   if (!['android', 'ios', 'all'].includes(platform))
     lines.push('Unknown platform: the summary cannot say what was built or where to find it.', '');
   return lines.join('\n');

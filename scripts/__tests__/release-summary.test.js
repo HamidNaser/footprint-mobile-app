@@ -255,3 +255,105 @@ describe('T004 Android section', () => {
     }
   });
 });
+
+describe('T007 all: one labelled section per phone', () => {
+  const LIST = 'https://expo.dev/accounts/hamid.naser/projects/footprint-mobile-app/builds';
+  const link = (id) => `${LIST}/${id}`;
+  const both = (o = {}) => ({
+    ...base,
+    PLATFORM: 'all',
+    JOB_STATUS: 'success',
+    SHA: 'abc',
+    ACTOR: 'octocat',
+    IOS_BUILD_STATUS: 'FINISHED',
+    IOS_BUILD_ID: 'fake-ios-id',
+    IOS_BUILD_NUMBER: '11',
+    ANDROID_BUILD_STATUS: 'FINISHED',
+    ANDROID_BUILD_ID: 'fake-droid-id',
+    ANDROID_BUILD_NUMBER: '22',
+    ...o,
+  });
+  const split = (out) => {
+    const i = out.indexOf('### iPhone');
+    const a = out.indexOf('### Android');
+    return { iphone: out.slice(i, a), android: out.slice(a), i, a };
+  };
+  const links = (s) => (s.match(/https:\/\/expo\.dev\S*/g) || []).length;
+
+  test('both succeed: two labelled sections, own link and number each', () => {
+    const r = run('result', both());
+    expect(r.status).toBe(0);
+    const { iphone, android, i, a } = split(r.out);
+    expect(i).toBeGreaterThan(-1);
+    expect(a).toBeGreaterThan(i);
+    expect(iphone).toContain(link('fake-ios-id'));
+    expect(iphone).not.toContain('fake-droid-id');
+    expect(links(iphone)).toBe(1);
+    expect(iphone).toMatch(/build number: 11/i);
+    expect(iphone).toMatch(/open it on the iphone/i);
+    expect(android).toContain(link('fake-droid-id'));
+    expect(android).not.toContain('fake-ios-id');
+    expect(links(android)).toBe(1);
+    expect(android).toMatch(/build number: 22/i);
+  });
+
+  test('iPhone fails, Android succeeds', () => {
+    const r = run('result', both({ JOB_STATUS: 'failure', IOS_BUILD_STATUS: 'ERRORED' }));
+    const { iphone, android } = split(r.out);
+    expect(iphone).toMatch(/iphone build failed/i);
+    expect(iphone).not.toContain('/builds/');
+    expect(android).toContain(link('fake-droid-id'));
+    expect(android).not.toMatch(/failed/i);
+  });
+
+  test('Android fails, iPhone succeeds', () => {
+    const r = run('result', both({ JOB_STATUS: 'failure', ANDROID_BUILD_STATUS: 'CANCELED' }));
+    const { iphone, android } = split(r.out);
+    expect(android).toMatch(/android build failed/i);
+    expect(android).not.toContain('/builds/');
+    expect(iphone).toContain(link('fake-ios-id'));
+    expect(iphone).not.toMatch(/failed/i);
+  });
+
+  test('both unreadable: each says so, no links', () => {
+    const r = run('result', both({ IOS_BUILD_ID: '', ANDROID_BUILD_ID: 'bad id' }));
+    const { iphone, android } = split(r.out);
+    expect(iphone).toMatch(/iphone build looks finished.*could not be read/i);
+    expect(android).toMatch(/android build looks finished.*could not be read/i);
+    expect(r.out).not.toContain('/builds/');
+  });
+
+  test('upload off: no section claims an upload, over every profile', () => {
+    for (const profile of ['preview', 'development-device', 'production']) {
+      const r = run('result', both({ PROFILE: profile, SUBMIT: 'false' }));
+      expect(r.out).not.toMatch(/uploaded|submitted to|sent to/i);
+    }
+    const prod = split(run('result', both({ PROFILE: 'production' })).out).iphone;
+    expect(prod).toMatch(/build artifact only/i);
+    expect(prod).toMatch(/nothing (was sent|reached) .*testflight/i);
+  });
+
+  test('all with production and upload on still claims no upload', () => {
+    const r = run('result', both({ PROFILE: 'production', SUBMIT: 'true' }));
+    expect(r.out).not.toMatch(/uploaded|submitted to|sent to/i);
+  });
+
+  test('iPhone development-device is for a person with a development setup', () => {
+    const { iphone } = split(run('result', both({ PROFILE: 'development-device' })).out);
+    expect(iphone).toMatch(/development setup/i);
+  });
+
+  test('Android slice never mentions TestFlight, iPhone or delete the existing', () => {
+    for (const profile of ['preview', 'development-device', 'production']) {
+      for (const o of [{}, { IOS_BUILD_STATUS: 'ERRORED', JOB_STATUS: 'failure' }, { IOS_BUILD_ID: '' }]) {
+        const { android } = split(run('result', both({ PROFILE: profile, ...o })).out);
+        expect(android).not.toMatch(/testflight|iphone|delete the existing/i);
+      }
+    }
+  });
+
+  test('platform android output has no iPhone section', () => {
+    const r = run('result', both({ PLATFORM: 'android' }));
+    expect(r.out).not.toMatch(/iphone/i);
+  });
+});
