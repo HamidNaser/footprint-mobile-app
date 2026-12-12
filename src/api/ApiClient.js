@@ -224,6 +224,15 @@ class ApiClientClass {
   }
 
   /**
+   * The live access token (or null). For the few raw-fetch callers that must present the
+   * current token -- account deletion (042) -- rather than a copy that may have been rotated.
+   * @returns {string|null}
+   */
+  getAccessToken() {
+    return this._accessToken;
+  }
+
+  /**
    * Check if token is expired or about to expire
    * @returns {boolean} True if token needs refresh
    */

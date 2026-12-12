@@ -75,3 +75,12 @@ describe('onSessionRevoked', () => {
     expect(good).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('getAccessToken (042 I-1)', () => {
+  it('returns the live access token, and null once cleared', async () => {
+    ApiClient._accessToken = 'live';
+    expect(ApiClient.getAccessToken()).toBe('live');
+    await ApiClient.clearTokens();
+    expect(ApiClient.getAccessToken()).toBeNull();
+  });
+});
