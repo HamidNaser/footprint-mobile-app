@@ -17,6 +17,12 @@ import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { useAuth } from '../context/AuthContext';
 import { googleAuthConfig, isGoogleOAuthConfigured, GOOGLE_SCOPES } from '../config/oauth.config';
+import {
+  GOOGLE_NOT_AVAILABLE,
+  GOOGLE_CANCELLED,
+  GOOGLE_DID_NOT_WORK,
+  googleFailureMessage,
+} from './googleSignInMessages';
 import ForgotPasswordModal from '../components/auth/ForgotPasswordModal';
 
 // Complete auth session for web browser redirect
@@ -65,17 +71,19 @@ export default function LoginScreen() {
           throw new Error('No access token received from Google');
         }
       } catch (err) {
-        console.error('Google login error:', err);
-        setError(err.message || 'Google login failed. Please try again.');
+        // Never show the error's own text: it can be the server's or a library's developer message.
+        console.error('Google login error:', err?.message);
+        setError(googleFailureMessage(err));
       } finally {
         setIsGoogleLoading(false);
       }
     } else if (response?.type === 'error') {
-      console.error('Google auth error:', response.error);
-      setError('Google login failed. Please try again.');
-    } else if (response?.type === 'dismiss') {
-      // User cancelled - no error needed
-      console.log('Google login cancelled by user');
+      console.error('Google auth error:', response.error?.message);
+      setError(GOOGLE_DID_NOT_WORK);
+      setIsGoogleLoading(false);
+    } else if (response?.type === 'dismiss' || response?.type === 'cancel') {
+      setError(GOOGLE_CANCELLED);
+      setIsGoogleLoading(false);
     }
   };
 
@@ -97,16 +105,9 @@ export default function LoginScreen() {
   };
 
   const handleGoogleLogin = async () => {
-    // Check if OAuth is configured
+    // Not set up in this build: say so plainly. No instructions, no spinner.
     if (!isGoogleOAuthConfigured()) {
-      showAlert(
-        'Google Sign In Not Configured',
-        'To enable Google Sign In, you need to:\n\n' +
-        '1. Go to Google Cloud Console\n' +
-        '2. Create OAuth 2.0 Client IDs\n' +
-        '3. Update src/config/oauth.config.js with your client IDs\n\n' +
-        'See the config file for detailed instructions.'
-      );
+      setError(GOOGLE_NOT_AVAILABLE);
       return;
     }
 
@@ -122,8 +123,8 @@ export default function LoginScreen() {
     try {
       await promptAsync();
     } catch (err) {
-      console.error('Google prompt error:', err);
-      setError('Failed to open Google Sign In. Please try again.');
+      console.error('Google prompt error:', err?.message);
+      setError(googleFailureMessage(err));
       setIsGoogleLoading(false);
     }
   };

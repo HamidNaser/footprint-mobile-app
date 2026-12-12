@@ -14,7 +14,7 @@ jest.mock('expo-auth-session/providers/google', () => ({ useAuthRequest: jest.fn
 jest.mock('expo-web-browser', () => ({ maybeCompleteAuthSession: jest.fn() }));
 jest.mock('../../config/oauth.config', () => ({
   googleAuthConfig: { androidClientId: 'fake-android-client-id' },
-  isGoogleOAuthConfigured: () => true,
+  isGoogleOAuthConfigured: jest.fn(() => true),
   GOOGLE_SCOPES: [],
 }));
 jest.mock('../../components/auth/ForgotPasswordModal', () => () => null);
@@ -26,6 +26,7 @@ import { Alert, Platform, Text } from 'react-native';
 import * as Google from 'expo-auth-session/providers/google';
 import LoginScreen from '../LoginScreen';
 import { useAuth } from '../../context/AuthContext';
+import { isGoogleOAuthConfigured } from '../../config/oauth.config';
 
 const TOKEN = 'fake-google-access-token';
 const CANCELLED = 'Your account deletion was cancelled';
@@ -48,6 +49,7 @@ describe('LoginScreen: Continue with Google on Android (success path)', () => {
   let originalOS;
   beforeEach(() => {
     jest.clearAllMocks();
+    isGoogleOAuthConfigured.mockReturnValue(true);
     originalOS = Platform.OS;
     Platform.OS = 'android';
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -55,6 +57,11 @@ describe('LoginScreen: Continue with Google on Android (success path)', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => { Platform.OS = originalOS; jest.restoreAllMocks(); });
+
+  it('gives Google the Android client id from the config', async () => {
+    await renderLogin({ login: jest.fn(), register: jest.fn(), loginWithGoogle: jest.fn() });
+    expect(Google.useAuthRequest).toHaveBeenCalledWith(expect.objectContaining({ androidClientId: 'fake-android-client-id' }));
+  });
 
   it('opens the Google prompt when Continue with Google is tapped', async () => {
     const { tree, promptAsync } = await renderLogin({ login: jest.fn(), register: jest.fn(), loginWithGoogle: jest.fn() });
@@ -84,5 +91,91 @@ describe('LoginScreen: Continue with Google on Android (success path)', () => {
     const loginWithGoogle = jest.fn(async () => ({ deletionCancelled: true }));
     await renderLogin({ login: jest.fn(), register: jest.fn(), loginWithGoogle }, success);
     expect(Alert.alert).toHaveBeenCalledWith(CANCELLED, expect.any(String));
+  });
+});
+
+describe('LoginScreen: Continue with Google when it does not work (US2)', () => {
+  let originalOS;
+  const AUTH = () => ({ login: jest.fn(), register: jest.fn(), loginWithGoogle: jest.fn() });
+  const NOT_AVAILABLE = 'Google sign-in is not available yet.';
+  const CANCELLED_MSG = 'Google sign-in was cancelled.';
+  const DID_NOT_WORK = 'Google sign-in did not work. Please try again.';
+  const OFFLINE = 'Cannot connect to the server. Please check your connection and try again.';
+  const texts = (tree) => tree.root.findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
+  const shows = (tree, s) => texts(tree).some((t) => t.includes(s));
+  beforeEach(() => {
+    jest.clearAllMocks();
+    isGoogleOAuthConfigured.mockReturnValue(true);
+    originalOS = Platform.OS;
+    Platform.OS = 'android';
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => { Platform.OS = originalOS; jest.restoreAllMocks(); });
+
+  it('not configured: plain message only, no alert, no developer text, no spinner, prompt not called', async () => {
+    isGoogleOAuthConfigured.mockReturnValue(false);
+    const { tree, promptAsync } = await renderLogin(AUTH());
+    await press(tree, 'Continue with Google');
+    expect(shows(tree, NOT_AVAILABLE)).toBe(true);
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(texts(tree).join('|')).not.toMatch(/Not Configured|Cloud Console|oauth\.config/);
+    expect(shows(tree, 'Signing in...')).toBe(false);
+    expect(promptAsync).not.toHaveBeenCalled();
+  });
+
+  it.each(['dismiss', 'cancel'])('a %s response says cancelled, clears the spinner, signs nobody in', async (type) => {
+    const auth = AUTH();
+    const { tree } = await renderLogin(auth, { type });
+    expect(shows(tree, CANCELLED_MSG)).toBe(true);
+    expect(shows(tree, 'Signing in...')).toBe(false);
+    expect(auth.loginWithGoogle).not.toHaveBeenCalled();
+  });
+
+  it('an error response says did not work and clears the spinner', async () => {
+    const { tree } = await renderLogin(AUTH(), { type: 'error', error: new Error('redirect_uri_mismatch') });
+    expect(shows(tree, DID_NOT_WORK)).toBe(true);
+    expect(shows(tree, 'redirect_uri_mismatch')).toBe(false);
+    expect(shows(tree, 'Signing in...')).toBe(false);
+  });
+
+  it('a refused sign-in shows the plain sentence, never the server text', async () => {
+    const auth = AUTH();
+    auth.loginWithGoogle.mockRejectedValue(new Error('Invalid Google token'));
+    const { tree } = await renderLogin(auth, success);
+    expect(shows(tree, DID_NOT_WORK)).toBe(true);
+    expect(shows(tree, 'Invalid Google token')).toBe(false);
+    expect(shows(tree, 'Signing in...')).toBe(false);
+  });
+
+  it('a missing access token says did not work and clears the spinner', async () => {
+    const auth = AUTH();
+    const { tree } = await renderLogin(auth, { type: 'success', authentication: {} });
+    expect(shows(tree, DID_NOT_WORK)).toBe(true);
+    expect(shows(tree, 'No access token')).toBe(false);
+    expect(auth.loginWithGoogle).not.toHaveBeenCalled();
+    expect(shows(tree, 'Signing in...')).toBe(false);
+  });
+
+  it('no network while signing in shows the offline sentence and clears the spinner', async () => {
+    const auth = AUTH();
+    auth.loginWithGoogle.mockRejectedValue(new Error('Network request failed'));
+    const { tree } = await renderLogin(auth, success);
+    expect(shows(tree, OFFLINE)).toBe(true);
+    expect(shows(tree, 'Signing in...')).toBe(false);
+  });
+
+  it('a throw from the prompt says did not work (offline throw says offline) and clears the spinner', async () => {
+    const boom = await renderLogin(AUTH(), null, jest.fn(async () => { throw new Error('boom internals'); }));
+    await press(boom.tree, 'Continue with Google');
+    expect(shows(boom.tree, DID_NOT_WORK)).toBe(true);
+    expect(shows(boom.tree, 'boom internals')).toBe(false);
+    expect(shows(boom.tree, 'Signing in...')).toBe(false);
+
+    const off = await renderLogin(AUTH(), null, jest.fn(async () => { throw new Error('Network request failed'); }));
+    await press(off.tree, 'Continue with Google');
+    expect(shows(off.tree, OFFLINE)).toBe(true);
+    expect(shows(off.tree, 'Signing in...')).toBe(false);
   });
 });
