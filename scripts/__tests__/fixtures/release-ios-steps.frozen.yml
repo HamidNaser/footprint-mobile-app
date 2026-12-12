@@ -2,7 +2,9 @@
 # Extraction rule (shared with the T002 test): a step block runs from its "      - name: <Step name>" line
 # up to the line before the next "      - name:" line (or end of file), with trailing blank lines and
 # trailing comment lines (they belong to the next step) stripped. Lines starting "#" at column 0 are skipped.
-# Blocks are byte-for-byte, LF endings, in order: What is building, Find the build, Read build number, Summary.
+# Blocks are byte-for-byte, LF endings, in order: What is building, Find the build, Read build number, Summary,
+# then the shared build steps (no difference allowed at all): Checkout code, Setup Node.js, Setup EAS,
+# Install dependencies, Guard against submitting a preview build, and the Build step (FR-005).
       - name: What is building
         run: |
           if [ "${{ inputs.profile }}" = "production" ]; then
@@ -101,3 +103,35 @@
             echo "- Builds (build number ↔ commit): https://expo.dev/accounts/hamid.naser/projects/footprint-mobile-app/builds"
             echo "- TestFlight: https://appstoreconnect.apple.com/apps/6796826616/testflight/ios"
           } >> $GITHUB_STEP_SUMMARY
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Guard against submitting a preview build
+        if: ${{ inputs.submit && inputs.profile != 'production' }}
+        run: |
+          echo "::error::The '${{ inputs.profile }}' profile is distribution:internal (ad-hoc) and cannot be submitted to a store. Re-run with profile=production, or with submit=false."
+          exit 1
+
+      - name: Build${{ inputs.submit && ' and submit' || '' }}
+        run: |
+          eas build \
+            --platform ${{ inputs.platform }} \
+            --profile ${{ inputs.profile }} \
+            --non-interactive \
+            ${{ inputs.submit && '--auto-submit' || '' }}

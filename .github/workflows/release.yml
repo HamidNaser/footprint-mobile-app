@@ -289,7 +289,7 @@ jobs:
           esac
           RESULT=unknown
           if OUT="$(eas env:list --environment "$ENVNAME" --non-interactive 2>/dev/null)"; then
-            if printf '%s\n' "$OUT" | grep -q 'GOOGLE_MAPS_ANDROID_API_KEY'; then RESULT=set; else RESULT=missing; fi
+            if grep -qE '(^|[^A-Za-z0-9_])GOOGLE_MAPS_ANDROID_API_KEY([^A-Za-z0-9_]|$)' <<< "$OUT"; then RESULT=set; else RESULT=missing; fi
           fi
           unset OUT
           echo "state=$RESULT" >> "$GITHUB_OUTPUT"

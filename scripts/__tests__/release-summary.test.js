@@ -415,3 +415,72 @@ describe('T011 Maps key line', () => {
       }
   });
 });
+
+// Final review fix 1: a build still running is neither "failed" nor "unreadable".
+describe('final review: a build that did not finish during this run', () => {
+  const LIST = 'https://expo.dev/accounts/hamid.naser/projects/footprint-mobile-app/builds';
+  const common = { ...base, SHA: 'abc', ACTOR: 'octocat' };
+  const UNFINISHED = ['IN_QUEUE', 'IN_PROGRESS', 'NEW', 'PENDING', 'in_progress'];
+  const section = (out, from, to) => {
+    const i = out.indexOf(from);
+    const j = to ? out.indexOf(to, i + 1) : -1;
+    return out.slice(i, j === -1 ? undefined : j);
+  };
+
+  test.each(UNFINISHED.flatMap((s) => ['success', 'failure', 'cancelled'].map((j) => [s, j])))(
+    'android %s with job %s: did not finish, no link, not failed',
+    (status, job) => {
+      const r = run('result', { ...common, PLATFORM: 'android', JOB_STATUS: job, ANDROID_BUILD_STATUS: status, ANDROID_BUILD_ID: 'fake-build-id' });
+      expect(r.out).toMatch(/android build did not finish during this run/i);
+      expect(r.out).toMatch(/check the \[?list of builds/i);
+      expect(r.out).toContain(LIST);
+      expect(r.out).not.toContain('/builds/');
+      expect(r.out).not.toMatch(/android build failed/i);
+      expect(r.out).not.toMatch(/could not be read/i);
+      expect(r.out).not.toMatch(/testflight|iphone|delete the existing/i);
+    },
+  );
+
+  test.each(['success', 'failure'])('all, job %s: each section says its own unfinished build, no links', (job) => {
+    const r = run('result', {
+      ...common, PLATFORM: 'all', JOB_STATUS: job,
+      IOS_BUILD_STATUS: 'IN_PROGRESS', IOS_BUILD_ID: 'fake-ios-id',
+      ANDROID_BUILD_STATUS: 'IN_QUEUE', ANDROID_BUILD_ID: 'fake-droid-id',
+    });
+    const iphone = section(r.out, '### iPhone', '### Android');
+    const android = section(r.out, '### Android');
+    expect(iphone).toMatch(/iphone build did not finish during this run/i);
+    expect(android).toMatch(/android build did not finish during this run/i);
+    expect(r.out).not.toContain('/builds/');
+    expect(r.out).not.toMatch(/build failed/i);
+  });
+
+  test('all: one unfinished phone does not touch the other finished phone', () => {
+    const r = run('result', {
+      ...common, PLATFORM: 'all', JOB_STATUS: 'success',
+      IOS_BUILD_STATUS: 'FINISHED', IOS_BUILD_ID: 'fake-ios-id',
+      ANDROID_BUILD_STATUS: 'IN_PROGRESS', ANDROID_BUILD_ID: 'fake-droid-id',
+    });
+    expect(section(r.out, '### iPhone', '### Android')).toContain('/builds/fake-ios-id');
+    expect(section(r.out, '### Android')).toMatch(/did not finish/i);
+  });
+
+  test('empty status is unchanged: failed when the job failed, unreadable when it succeeded', () => {
+    const f = run('result', { ...common, PLATFORM: 'android', JOB_STATUS: 'failure' });
+    expect(f.out).toMatch(/android build failed/i);
+    const s = run('result', { ...common, PLATFORM: 'android', JOB_STATUS: 'success' });
+    expect(s.out).toMatch(/could not be read/i);
+  });
+});
+
+// Final review fix 4: for `all`, the build-time table names each phone's own landing, with no
+// pointer to a section that does not exist yet and no claim of an upload.
+describe('final review: building table for all', () => {
+  test.each(['preview', 'development-device', 'production'])('%s: both phones named, no "own section", no TestFlight', (profile) => {
+    const r = run('building', { ...base, PLATFORM: 'all', PROFILE: profile, SUBMIT: 'false' });
+    const row = r.out.split('\n').find((l) => l.startsWith('| Where it lands'));
+    expect(row).toMatch(/Android: .+; iPhone: .+/);
+    expect(r.out).not.toMatch(/own section/i);
+    expect(r.out).not.toMatch(/testflight|upload/i);
+  });
+});

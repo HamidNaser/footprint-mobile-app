@@ -56,8 +56,15 @@ function whereItLands(platform, profile, submit) {
     if (profile === 'production') return 'a build artifact only';
     return 'the build page';
   };
+  // iPhone inside an `all` run: where the build can be found, never a claim of an upload.
+  const iphoneInAll = (p) => {
+    if (p === 'preview') return 'an install link on the build page';
+    if (p === 'development-device') return 'an install link on the build page, for a person with a development setup';
+    if (p === 'production') return 'a build artifact only';
+    return 'the build page';
+  };
   if (platform === 'android') return android();
-  if (platform === 'all') return `Android: ${android()}; iPhone: see its own section`;
+  if (platform === 'all') return `Android: ${android()}; iPhone: ${iphoneInAll(profile)}`;
   if (platform === 'ios') return submit === 'true' ? 'TestFlight' : 'a build on the build page';
   return 'unknown platform';
 }
@@ -92,12 +99,14 @@ const FAILED_STATUSES = ['ERRORED', 'CANCELED', 'CANCELLED'];
 
 /**
  * What happened to one phone's build: 'success' (finished, link readable), 'unreadable'
- * (looks successful but no usable build id) or 'failed'. `prefix` is ANDROID or IOS.
+ * (looks successful but no usable build id), 'unfinished' (EAS still has it queued or running)
+ * or 'failed'. `prefix` is ANDROID or IOS.
  */
 function outcomeFor(prefix, url) {
   const status = env(`${prefix}_BUILD_STATUS`).trim().toUpperCase();
   if (status === 'FINISHED') return url ? 'success' : 'unreadable';
   if (FAILED_STATUSES.includes(status)) return 'failed';
+  if (status !== '') return 'unfinished';
   return env('JOB_STATUS') === 'success' ? 'unreadable' : 'failed';
 }
 
@@ -158,6 +167,12 @@ function phoneSection(platform) {
       `The ${label} build failed. There is no link to install.`,
       '',
       `Look in this run's log, and in the [list of builds](${BUILDS_URL}).`,
+    );
+  } else if (outcome === 'unfinished') {
+    lines.push(
+      `The ${label} build did not finish during this run. There is no link to install.`,
+      '',
+      `Check the [list of builds](${BUILDS_URL}) for it.`,
     );
   } else if (outcome === 'unreadable') {
     lines.push(

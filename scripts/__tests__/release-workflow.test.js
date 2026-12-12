@@ -14,6 +14,17 @@ const IF_ALWAYS_IOS = "        if: ${{ always() && inputs.platform == 'ios' }}";
 
 const STEPS = ['What is building', 'Find the build', 'Read build number', 'Summary'];
 
+// FR-005: the shared build and upload steps, frozen with no allowed difference, in workflow order.
+const BUILD_STEP = "Build${{ inputs.submit && ' and submit' || '' }}";
+const SHARED_STEPS = [
+  'Checkout code',
+  'Setup Node.js',
+  'Setup EAS',
+  'Install dependencies',
+  'Guard against submitting a preview build',
+  BUILD_STEP,
+];
+
 const read = (p) => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 
 // Block = from its exact "      - name: <name>" line to the line before the next name line (or EOF),
@@ -98,6 +109,38 @@ describe('Release workflow: the four iPhone steps are frozen', () => {
       const bad = workflow + '\n      - name: Summary\n        run: echo hi\n';
       expect(() => liveStep(bad, 'Summary')).toThrow(/2 times/);
     });
+  });
+});
+
+describe('Release workflow: the shared build steps are frozen (FR-005)', () => {
+  const workflow = read(WORKFLOW);
+  const lines = workflow.split('\n');
+
+  test.each(SHARED_STEPS)('step "%s" matches the frozen copy exactly', (name) => {
+    expect(liveStep(workflow, name)).toBe(frozenStep(name));
+    expect(frozenStep(name).length).toBeGreaterThan(20);
+  });
+
+  test('their relative order is unchanged', () => {
+    const at = SHARED_STEPS.map((n) => lines.indexOf(`      - name: ${n}`));
+    for (const i of at) expect(i).toBeGreaterThan(-1);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  test('one changed character in the Build step is caught', () => {
+    const from = '--profile ${{ inputs.profile }}';
+    expect(workflow).toContain(from);
+    const bad = workflow.replace(from, '--profile ${{ inputs.profil3 }}');
+    expect(liveStep(bad, BUILD_STEP)).not.toBe(frozenStep(BUILD_STEP));
+  });
+
+  test('a changed order is caught', () => {
+    const swapped = lines.slice();
+    const a = swapped.indexOf('      - name: Setup Node.js');
+    const b = swapped.indexOf('      - name: Setup EAS');
+    [swapped[a], swapped[b]] = [swapped[b], swapped[a]];
+    const at = SHARED_STEPS.map((n) => swapped.indexOf(`      - name: ${n}`));
+    expect([...at].sort((x, y) => x - y)).not.toEqual(at);
   });
 });
 
@@ -188,15 +231,6 @@ describe('Release workflow: the Android store-upload guard', () => {
   const lines = text.split('\n');
   const GUARD = 'Stop an Android upload (Google Play is not set up yet)';
 
-  // The existing preview guard, exactly as it is on origin/release/1.0.
-  const PREVIEW_GUARD = [
-    '      - name: Guard against submitting a preview build',
-    "        if: ${{ inputs.submit && inputs.profile != 'production' }}",
-    '        run: |',
-    "          echo \"::error::The '${{ inputs.profile }}' profile is distribution:internal (ad-hoc) and cannot be submitted to a store. Re-run with profile=production, or with submit=false.\"",
-    '          exit 1',
-  ].join('\n');
-
   test('it is the first step of the release job, before Checkout code', () => {
     const stepsAt = lines.indexOf('    steps:');
     expect(stepsAt).toBeGreaterThan(-1);
@@ -220,7 +254,7 @@ describe('Release workflow: the Android store-upload guard', () => {
   });
 
   test('the preview-build guard is unchanged', () => {
-    expect(extractBlock(lines, 'Guard against submitting a preview build')).toBe(PREVIEW_GUARD);
+    expect(extractBlock(lines, 'Guard against submitting a preview build')).toBe(frozenStep('Guard against submitting a preview build'));
   });
 });
 
@@ -369,7 +403,7 @@ describe('Release workflow: Check the Android Maps key', () => {
     const refs = body.filter((l) => /\bOUT\b/.test(l));
     expect(refs.length).toBeGreaterThan(0);
     for (const l of refs) {
-      const ok = /^\s*(if )?OUT="\$\(eas env:list /.test(l) || /^\s*unset OUT\s*$/.test(l) || /printf '%s\\n' "\$OUT" \| grep -q /.test(l);
+      const ok = /^\s*(if )?OUT="\$\(eas env:list /.test(l) || /^\s*unset OUT\s*$/.test(l) || /^\s*if grep -qE '[^']*' <<< "\$OUT"; then RESULT=set; else RESULT=missing; fi\s*$/.test(l);
       expect(ok).toBe(true);
     }
     expect(body.join('\n')).not.toMatch(/echo[^\n]*\$\{?OUT/);
@@ -419,6 +453,26 @@ describe('Release workflow: Check the Android Maps key', () => {
     const { r, written } = exec('production', `echo "OTHER=${FAKE_VALUE}"`);
     expect(written.trim()).toBe('state=missing');
     expect(r.stdout + r.stderr).not.toContain(FAKE_VALUE);
+  });
+
+  t('a longer variable name that merely starts with the key name gives missing', () => {
+    for (const listed of ['GOOGLE_MAPS_ANDROID_API_KEY_OLD', 'X_GOOGLE_MAPS_ANDROID_API_KEY', 'GOOGLE_MAPS_ANDROID_API_KEY2']) {
+      const { r, written } = exec('preview', `echo "${listed}=${FAKE_VALUE}"`);
+      expect(written.trim()).toBe('state=missing');
+      expect(r.stdout + r.stderr).not.toContain(FAKE_VALUE);
+    }
+  });
+
+  t('the exact name among others, on one line or many, gives set', () => {
+    expect(exec('preview', `echo "A=1 GOOGLE_MAPS_ANDROID_API_KEY=${FAKE_VALUE} B=2"`).written.trim()).toBe('state=set');
+    expect(exec('preview', `echo "GOOGLE_MAPS_ANDROID_API_KEY_OLD=1"; echo "GOOGLE_MAPS_ANDROID_API_KEY=2"`).written.trim()).toBe('state=set');
+  });
+
+  t('a long list does not turn set into missing under pipefail (no pipe is used)', () => {
+    expect(body.join('\n')).not.toMatch(/\| *grep/);
+    const many = `for i in $(seq 1 20000); do echo "VAR_$i=${FAKE_VALUE}"; done`;
+    const { written } = exec('preview', `echo GOOGLE_MAPS_ANDROID_API_KEY; ${many}`);
+    expect(written.trim()).toBe('state=set');
   });
 
   t('a failing eas gives unknown, and the profile maps to the environment', () => {
