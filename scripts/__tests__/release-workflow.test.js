@@ -79,7 +79,7 @@ describe('Release workflow: the four iPhone steps are frozen', () => {
     });
 
     test('a different if: on Summary is caught', () => {
-      const bad = mutate(workflow, '      - name: Summary\n        if: always()', '      - name: Summary\n        if: failure()');
+      const bad = mutate(workflow, `      - name: Summary\n${IF_ALWAYS_IOS}`, '      - name: Summary\n        if: failure()');
       expect(liveStep(bad, 'Summary')).not.toBe(frozenStep('Summary'));
     });
 
@@ -90,7 +90,6 @@ describe('Release workflow: the four iPhone steps are frozen', () => {
 
     test('the allowed differences are accepted', () => {
       let ok = mutate(workflow, '      - name: What is building\n', `      - name: What is building\n${IF_IOS}\n`);
-      ok = mutate(ok, '      - name: Summary\n        if: always()', `      - name: Summary\n${IF_ALWAYS_IOS}`);
       expect(liveStep(ok, 'What is building')).toBe(frozenStep('What is building'));
       expect(liveStep(ok, 'Summary')).toBe(frozenStep('Summary'));
     });
