@@ -59,7 +59,8 @@ export default function LoginScreen() {
         
         if (authentication?.accessToken) {
           // Send the access token to our backend
-          await loginWithGoogle(authentication.accessToken);
+          const result = await loginWithGoogle(authentication.accessToken);
+          notifyIfDeletionCancelled(result);
         } else {
           throw new Error('No access token received from Google');
         }
@@ -84,6 +85,14 @@ export default function LoginScreen() {
       window.alert(`${title}\n\n${message}`);
     } else {
       Alert.alert(title, message);
+    }
+  };
+
+  // Feature 042: a sign-in during the 14 days cancels the deletion and the server says so.
+  // An alert, not an inline banner: this screen is replaced the moment sign-in succeeds.
+  const notifyIfDeletionCancelled = (result) => {
+    if (result?.deletionCancelled === true) {
+      showAlert('Your account deletion was cancelled', 'Everything is back as it was.');
     }
   };
 
@@ -166,7 +175,8 @@ export default function LoginScreen() {
       if (isSignUp) {
         await register(cleanEmail, password, cleanName);
       } else {
-        await login(cleanEmail, password);
+        const result = await login(cleanEmail, password);
+        notifyIfDeletionCancelled(result);
       }
     } catch (err) {
       setError(err.message || (isSignUp ? 'Registration failed' : 'Login failed'));

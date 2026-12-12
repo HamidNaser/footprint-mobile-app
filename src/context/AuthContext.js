@@ -309,6 +309,14 @@ export function AuthProvider({ children }) {
       }
 
       if (!response.ok) {
+        // Feature 042: the address belongs to an account whose deletion is waiting.
+        if (response.status === 409 && (data.code || data.errorCode) === 'AccountDeletionPending') {
+          const pending = new Error(
+            'This address belongs to an account whose deletion can be cancelled by signing in.'
+          );
+          pending.code = 'AccountDeletionPending';
+          throw pending;
+        }
         // Use message from API response, or code if message not available
         const errorMsg = data.message || data.error || data.code || 'Registration failed';
         throw new Error(errorMsg);
