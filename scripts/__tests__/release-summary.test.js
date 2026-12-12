@@ -357,3 +357,61 @@ describe('T007 all: one labelled section per phone', () => {
     expect(r.out).not.toMatch(/iphone/i);
   });
 });
+
+// 044 T011: the Maps key line, Android section only.
+describe('T011 Maps key line', () => {
+  const droid = (o = {}) => ({
+    ...base, JOB_STATUS: 'success', SHA: 'abc', ACTOR: 'octocat',
+    ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: 'fake-build-id', ...o,
+  });
+  const allRun = (o = {}) => droid({ PLATFORM: 'all', IOS_BUILD_STATUS: 'FINISHED', IOS_BUILD_ID: 'fake-ios-id', ...o });
+  const androidSlice = (out) => out.split('### Android')[1] || '';
+  const iphoneSlice = (out) => (out.split('### iPhone')[1] || '').split('### Android')[0];
+
+  test('missing: says the map will be blank until the key is set in Expo', () => {
+    const r = run('result', droid({ MAPS_KEY: 'missing' }));
+    expect(r.out).toMatch(/map will be blank/i);
+    expect(r.out).toContain('GOOGLE_MAPS_ANDROID_API_KEY');
+    expect(r.out).toMatch(/expo/i);
+  });
+
+  test.each(['unknown', '', 'banana'])('%j: a general reminder that this run could not check', (v) => {
+    const r = run('result', droid({ MAPS_KEY: v }));
+    expect(r.out).toContain('GOOGLE_MAPS_ANDROID_API_KEY');
+    expect(r.out).toMatch(/could not check/i);
+    expect(r.out).not.toMatch(/map will be blank/i);
+  });
+
+  test('absent MAPS_KEY behaves like unknown', () => {
+    expect(run('result', droid()).out).toMatch(/could not check/i);
+  });
+
+  test('set: adds nothing about the map', () => {
+    const r = run('result', droid({ MAPS_KEY: 'set' }));
+    expect(r.out).not.toMatch(/GOOGLE_MAPS|blank|map/i);
+  });
+
+  test('also shows on a failed Android build', () => {
+    const r = run('result', droid({ MAPS_KEY: 'missing', ANDROID_BUILD_STATUS: 'ERRORED', JOB_STATUS: 'failure' }));
+    expect(r.out).toMatch(/map will be blank/i);
+  });
+
+  test('all run: only the Android section carries it, never the iPhone one', () => {
+    const r = run('result', allRun({ MAPS_KEY: 'missing' }));
+    expect(androidSlice(r.out)).toMatch(/map will be blank/i);
+    expect(iphoneSlice(r.out)).not.toMatch(/map|GOOGLE_MAPS/i);
+  });
+
+  test('iPhone-only run never mentions the map', () => {
+    const r = run('result', allRun({ PLATFORM: 'ios', MAPS_KEY: 'missing' }));
+    expect(r.out).not.toMatch(/map|GOOGLE_MAPS/i);
+  });
+
+  test('banned words never appear in the Android section', () => {
+    for (const v of ['missing', 'unknown', 'set'])
+      for (const profile of ['preview', 'development-device', 'production']) {
+        const r = run('result', allRun({ MAPS_KEY: v, PROFILE: profile }));
+        expect(androidSlice(r.out)).not.toMatch(/testflight|iphone|delete the existing/i);
+      }
+  });
+});

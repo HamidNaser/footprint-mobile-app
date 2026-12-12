@@ -337,3 +337,94 @@ describe('Release workflow: Find the builds reads this run only', () => {
     expect(liveStep(read(WORKFLOW), 'Read build number')).toBe(frozenStep('Read build number'));
   });
 });
+
+// Feature 044 T011: best-effort Maps key check. It must only ever learn whether a name is present.
+describe('Release workflow: Check the Android Maps key', () => {
+  const NAME = 'Check the Android Maps key (Android / all)';
+  const lines = read(WORKFLOW).split('\n');
+  const block = extractBlock(lines, NAME).split('\n');
+  const text = block.join('\n');
+  const runAt = block.indexOf('        run: |');
+  const body = block.slice(runAt + 1).map((l) => l.replace(/^ {10}/, ''));
+  const IF = "        if: ${{ always() && inputs.platform != 'ios' && !(inputs.profile == 'production' && inputs.submit) }}";
+
+  test('exact if:, id, continue-on-error', () => {
+    expect(block.filter((l) => l.startsWith('        if:'))).toEqual([IF]);
+    expect(block).toContain('        id: mapskey');
+    expect(block).toContain('        continue-on-error: true');
+  });
+
+  test('sits between Find the builds and Summary (Android / all)', () => {
+    const at = (n) => lines.indexOf(`      - name: ${n}`);
+    expect(at(NAME)).toBeGreaterThan(at('Find the builds (Android / all)'));
+    expect(at(NAME)).toBeLessThan(at('Summary (Android / all)'));
+  });
+
+  test('no ${{ in the run body; profile arrives through env', () => {
+    expect(body.join('\n')).not.toContain('${{');
+    expect(text).toContain('PROFILE: ${{ inputs.profile }}');
+  });
+
+  test('the list is only ever held in OUT and grep -q-ed (FR-012)', () => {
+    const refs = body.filter((l) => /\bOUT\b/.test(l));
+    expect(refs.length).toBeGreaterThan(0);
+    for (const l of refs) {
+      const ok = /^\s*(if )?OUT="\$\(eas env:list /.test(l) || /^\s*unset OUT\s*$/.test(l) || /printf '%s\\n' "\$OUT" \| grep -q /.test(l);
+      expect(ok).toBe(true);
+    }
+    expect(body.join('\n')).not.toMatch(/echo[^\n]*\$\{?OUT/);
+    expect(body.join('\n')).toContain('2>/dev/null');
+    expect(body.join('\n')).not.toMatch(/tee |>\s*[^&\s]*\.(txt|log|json)/);
+  });
+
+  test('writes only state= to GITHUB_OUTPUT', () => {
+    const outs = body.filter((l) => l.includes('GITHUB_OUTPUT'));
+    expect(outs).toEqual(['echo "state=$RESULT" >> "$GITHUB_OUTPUT"']);
+  });
+
+  test('Summary passes MAPS_KEY from the check, not an empty string', () => {
+    const s = extractBlock(lines, 'Summary (Android / all)');
+    expect(s).toContain('MAPS_KEY: ${{ steps.mapskey.outputs.state }}');
+    expect(s).not.toContain("MAPS_KEY: ''");
+  });
+
+  // Run the real step body with a fake eas on PATH.
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const hasBash = spawnSync('bash', ['-c', 'true']).status === 0;
+  const FAKE_VALUE = 'fake-secret-value-not-a-key';
+  const exec = (profile, fakeEas) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fakeeas-'));
+    const out = path.join(dir, 'gh_output');
+    fs.writeFileSync(out, '');
+    fs.writeFileSync(path.join(dir, 'eas'), `#!/usr/bin/env bash\n${fakeEas}\n`, { mode: 0o755 });
+    const toPosix = (p) => p.replace(/\\/g, '/').replace(/^([A-Za-z]):/, '/$1');
+    const r = spawnSync('bash', ['-c', body.join('\n')], {
+      env: { ...process.env, PATH: `${toPosix(dir)}:${process.env.PATH}`, PROFILE: profile, GITHUB_OUTPUT: toPosix(out) },
+      encoding: 'utf8',
+    });
+    const written = fs.readFileSync(out, 'utf8');
+    fs.rmSync(dir, { recursive: true, force: true });
+    return { r, written };
+  };
+  const t = hasBash ? test : test.skip;
+
+  t('name present gives set, and nothing leaks', () => {
+    const { r, written } = exec('preview', `echo "GOOGLE_MAPS_ANDROID_API_KEY=${FAKE_VALUE}"; echo "OTHER=1"`);
+    expect(written.trim()).toBe('state=set');
+    expect(r.stdout + r.stderr).not.toContain(FAKE_VALUE);
+  });
+
+  t('name absent gives missing', () => {
+    const { r, written } = exec('production', `echo "OTHER=${FAKE_VALUE}"`);
+    expect(written.trim()).toBe('state=missing');
+    expect(r.stdout + r.stderr).not.toContain(FAKE_VALUE);
+  });
+
+  t('a failing eas gives unknown, and the profile maps to the environment', () => {
+    const { written } = exec('development-device', `echo "env=$*" >&2; echo "GOOGLE_MAPS_ANDROID_API_KEY=${FAKE_VALUE}"; exit 1`);
+    expect(written.trim()).toBe('state=unknown');
+    const ok = (p) => exec(p, `case "$*" in *"--environment ${{ production: 'production', preview: 'preview', 'development-device': 'development' }[p]} "*) echo GOOGLE_MAPS_ANDROID_API_KEY;; *) echo nope;; esac`).written.trim();
+    for (const p of ['production', 'preview', 'development-device']) expect(ok(p)).toBe('state=set');
+  });
+});

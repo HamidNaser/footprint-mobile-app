@@ -271,6 +271,29 @@ jobs:
             find_one "$PLATFORM"
           fi
 
+      # Best-effort: asks Expo (EAS) which variable names the build's environment has, so the summary
+      # can say when the Android map will be blank. Verified in the owner's real run (research R4); the
+      # exact command may need adjusting there. Never prints values (FR-012): the list is held in a
+      # variable and only grep -q looks for the name; a failed read gives "unknown".
+      - name: Check the Android Maps key (Android / all)
+        id: mapskey
+        if: ${{ always() && inputs.platform != 'ios' && !(inputs.profile == 'production' && inputs.submit) }}
+        continue-on-error: true
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          case "$PROFILE" in
+            production) ENVNAME=production ;;
+            development-device) ENVNAME=development ;;
+            *) ENVNAME=preview ;;
+          esac
+          RESULT=unknown
+          if OUT="$(eas env:list --environment "$ENVNAME" --non-interactive 2>/dev/null)"; then
+            if printf '%s\n' "$OUT" | grep -q 'GOOGLE_MAPS_ANDROID_API_KEY'; then RESULT=set; else RESULT=missing; fi
+          fi
+          unset OUT
+          echo "state=$RESULT" >> "$GITHUB_OUTPUT"
+
       - name: Summary (Android / all)
         if: ${{ always() && inputs.platform != 'ios' && !(inputs.profile == 'production' && inputs.submit) }}
         env:
@@ -287,7 +310,7 @@ jobs:
           IOS_BUILD_ID: ${{ steps.builds.outputs.ios_id }}
           IOS_BUILD_STATUS: ${{ steps.builds.outputs.ios_status }}
           IOS_BUILD_NUMBER: ${{ steps.builds.outputs.ios_number }}
-          MAPS_KEY: ''
+          MAPS_KEY: ${{ steps.mapskey.outputs.state }}
         run: |
           COMMIT="$(git rev-parse --short HEAD)"
           COMMIT_SUBJECT="$(git log -1 --pretty=%s)"

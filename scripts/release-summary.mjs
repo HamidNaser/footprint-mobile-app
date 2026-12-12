@@ -146,7 +146,7 @@ function readyLines(platform, profile, url) {
   ];
 }
 
-// One phone's section (T004 Android, T007 iPhone). T011 adds the Maps-key line at the marked seam.
+// One phone's section (T004 Android, T007 iPhone). T011 adds the Maps-key line.
 function phoneSection(platform) {
   const prefix = PREFIXES[platform];
   const label = platformLabel(platform);
@@ -170,7 +170,12 @@ function phoneSection(platform) {
   }
   lines.push('', `Build number: ${cell(env(`${prefix}_BUILD_NUMBER`).trim() || 'unknown')}`);
   if (platform === 'android') {
-    // seam: T011 Maps-key line goes here
+    // T011: the map needs the Android Maps key in Expo (FR-009). Shown whenever this section shows.
+    const mapsKey = env('MAPS_KEY').trim();
+    if (mapsKey === 'missing')
+      lines.push('', 'The map will be blank until the Android Maps key is set in Expo (GOOGLE_MAPS_ANDROID_API_KEY).');
+    else if (mapsKey !== 'set')
+      lines.push('', 'Reminder: the map needs the Android Maps key (GOOGLE_MAPS_ANDROID_API_KEY) set in Expo. This run could not check it.');
   }
   lines.push('');
   return lines;
