@@ -29,7 +29,9 @@ jest.mock('expo-file-system/legacy', () => {
     getInfoAsync: jest.fn(async (p) => ({ exists: mockFiles.has(p) || under(p).length > 0 })),
     makeDirectoryAsync: jest.fn(async (p) => { mockFiles.add(p); }),
     deleteAsync: jest.fn(async (p) => { under(p).forEach((f) => mockFiles.delete(f)); }),
-    readDirectoryAsync: jest.fn(async () => []),
+    readDirectoryAsync: jest.fn(async (dir) => [...mockFiles]
+      .filter((f) => f.startsWith(dir) && !f.slice(dir.length).includes('/'))
+      .map((f) => f.slice(dir.length))),
   };
 });
 
@@ -67,7 +69,9 @@ describe('AccountWipe.wipeLocalAccount', () => {
     mockStore.set('@footprint_auth', '{}');
     mockStore.set('@other_lib/key', 'keep');
     ['file:///doc/media/a.jpg', 'file:///doc/capture-drafts/new/p.jpg',
-      'file:///cache/footprint/t.jpg'].forEach((f) => mockFiles.add(f));
+      'file:///cache/footprint/t.jpg', 'file:///doc/footprint-export-2026-12-01.json',
+      'file:///doc/footprint-export-2026-12-10.json', 'file:///doc/other-app.json']
+      .forEach((f) => mockFiles.add(f));
   });
 
   it('leaves every store empty, including what plain logout keeps', async () => {
@@ -82,6 +86,13 @@ describe('AccountWipe.wipeLocalAccount', () => {
     expect([...mockFiles].filter((f) => f.includes('capture-drafts'))).toEqual([]);
     expect([...mockFiles].filter((f) => f.endsWith('t.jpg'))).toEqual([]);
     expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes the Settings export files (they hold the user id and email), and only those', async () => {
+    const res = await wipeLocalAccount({ logout });
+    expect(res.complete).toBe(true);
+    expect([...mockFiles].filter((f) => f.includes('footprint-export-'))).toEqual([]);
+    expect(mockFiles.has('file:///doc/other-app.json')).toBe(true);
   });
 
   it('runs the normal logout last', async () => {

@@ -10,6 +10,7 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system/legacy';
 import { teardownLocalData } from '../sync/SyncBootstrap';
 import FileService from './FileService';
 import SettingsService from './SettingsService';
@@ -17,6 +18,8 @@ import CaptureDraftStore from './CaptureDraftStore';
 
 const AUTH_STORAGE_KEY = '@footprint_auth';
 const APP_KEY_PREFIX = '@footprint/';
+// Settings > Export writes footprint-export-<date>.json (user id and email) to documentDirectory.
+const EXPORT_FILE_PREFIX = 'footprint-export-';
 
 /**
  * @param {{ logout: () => Promise<void> }} deps  the normal logout (AuthContext.logout)
@@ -38,6 +41,16 @@ export async function wipeLocalAccount({ logout }) {
   await step('clearCache', () => FileService.clearCache());
   await step('captureDrafts', () => CaptureDraftStore.clearAllDrafts());
   // All settings keys, not just the three logout clears.
+  await step('exportFiles', async () => {
+    const dir = FileSystem.documentDirectory;
+    if (!dir) return;
+    const names = await FileSystem.readDirectoryAsync(dir);
+    for (const name of names) {
+      if (name.startsWith(EXPORT_FILE_PREFIX) && name.endsWith('.json')) {
+        await FileSystem.deleteAsync(`${dir}${name}`, { idempotent: true });
+      }
+    }
+  });
   await step('settings', () => SettingsService.clearSettings(false));
   await step('asyncStorage', async () => {
     const keys = await AsyncStorage.getAllKeys();
