@@ -38,8 +38,12 @@ const GOOGLE_CLIENT_IDS = {
   // Client ID for standalone iOS app
   iosClientId: '895398829822-gujuid48t7d2lsadve1c427f7adekjac.apps.googleusercontent.com',
   
-  // Client ID for standalone Android app
-  androidClientId: 'YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com',
+  // Client ID for standalone Android app. Public by design, but never committed:
+  // it comes from the Expo build variable, written literally because Expo only inlines
+  // this exact expression. Empty when unset: expo-auth-session only throws for
+  // `undefined`, so '' keeps the sign-in screen from crashing while
+  // isGoogleOAuthConfigured() reports false.
+  androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '',
   
   // Client ID for web (Expo web)
   webClientId: '895398829822-ne770421bk555q45mta1sg97cik90amv.apps.googleusercontent.com',
@@ -48,7 +52,7 @@ const GOOGLE_CLIENT_IDS = {
 // Check if OAuth is properly configured
 export const isGoogleOAuthConfigured = () => {
   const clientId = getGoogleClientId();
-  return clientId && !clientId.startsWith('YOUR_');
+  return Boolean(clientId) && !clientId.startsWith('YOUR_');
 };
 
 // Get the appropriate client ID based on platform
