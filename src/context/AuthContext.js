@@ -1,9 +1,10 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_CONFIG } from '../config/api.config';
 import { ApiClient } from '../api/ApiClient';
 import { startSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
+import { wipeLocalAccount } from '../services/AccountWipe';
 
 const AuthContext = createContext(null);
 
@@ -105,6 +106,30 @@ export function AuthProvider({ children }) {
         }));
       } catch (error) {
         console.warn('[AuthContext] Failed to persist refreshed tokens:', error?.message);
+      }
+    });
+  }, []);
+
+  /**
+   * Feature 042: the server refused our refresh with 401/403 -- the account was deleted or the
+   * session revoked on another device. Wipe everything local and show the signed-out screen.
+   * AccountWipe calls logout() itself; logout never emits this event (ApiClient.clearTokens
+   * is silent), and the ref stops a second refusal starting a second wipe while one runs.
+   */
+  const wipingRef = useRef(false);
+  const logoutRef = useRef(null);
+  useEffect(() => {
+    if (typeof ApiClient.onSessionRevoked !== 'function') return undefined;
+    return ApiClient.onSessionRevoked(async () => {
+      if (wipingRef.current) return;
+      wipingRef.current = true;
+      try {
+        await wipeLocalAccount({ logout: () => logoutRef.current() });
+      } catch (error) {
+        console.warn('[AuthContext] Wipe after revoked session failed:', error?.message);
+        await logoutRef.current().catch(() => {});
+      } finally {
+        wipingRef.current = false;
       }
     });
   }, []);
@@ -412,6 +437,8 @@ export function AuthProvider({ children }) {
       setIsAuthenticated(false);
     }
   };
+
+  logoutRef.current = logout;
 
   // Load the full user profile from the Users service and merge it into `user`.
   // Login only returns a sparse user (id/email), so without this the profile
