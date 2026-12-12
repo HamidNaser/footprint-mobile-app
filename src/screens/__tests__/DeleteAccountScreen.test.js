@@ -29,9 +29,13 @@ const mockTriggerSync = jest.fn(async () => ({ success: true }));
 jest.mock('../../context', () => ({ useSync: () => ({ triggerSync: mockTriggerSync }) }));
 
 const mockCounts = { journal: 3, media: 0, queue: 0, drafts: 2 };
+let mockCountFails = false;
+const mockSql = [];
 jest.mock('../../database', () => ({
   getDatabase: async () => ({
     getFirstAsync: async (sql) => {
+      mockSql.push(sql);
+      if (mockCountFails) throw new Error('db locked');
       if (sql.includes('journal_entries')) return { count: mockCounts.journal };
       if (sql.includes('media_queue')) return { count: mockCounts.media };
       if (sql.includes('sync_queue')) return { count: mockCounts.queue };
@@ -45,9 +49,12 @@ const mockRequest = jest.fn();
 jest.mock('../../api/AccountApi', () => ({
   __esModule: true,
   requestAccountDeletion: (...a) => mockRequest(...a),
+  getDeletionProofOptions: (...a) => mockProofOptions(...a),
   AccountDeletionResult: { PENDING: 'pending', PROOF_FAILED: 'ProofFailed', HIDE_FAILED: 'HideFailed', NETWORK: 'network' },
 }));
-const mockWipe = jest.fn(async () => ({ complete: true, failures: [] }));
+const mockProofOptions = jest.fn();
+let mockWipeImpl;
+const mockWipe = jest.fn((...a) => mockWipeImpl(...a));
 jest.mock('../../services/AccountWipe', () => ({ wipeLocalAccount: (...a) => mockWipe(...a) }));
 
 const mockPrompt = jest.fn(async () => undefined);
@@ -80,6 +87,10 @@ async function toProof(r) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockGoogleResponse = null;
+  mockCountFails = false;
+  mockSql.length = 0;
+  mockProofOptions.mockResolvedValue({ ok: false });
+  mockWipeImpl = async () => ({ complete: true, failures: [] });
   Object.assign(mockCounts, { journal: 3, media: 0, queue: 0, drafts: 2 });
   Platform.OS = 'ios';
 });
@@ -118,20 +129,58 @@ test('Confirm stays disabled until a password and DELETE are given', async () =>
   expect(byId(r, 'confirm').props.disabled).toBe(false);
 });
 
-test('success shows the date, then wipes with the app logout', async () => {
-  mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueDateLocal: '26 December 2026' });
-  const r = await mount();
+async function submitPassword(r) {
   await toProof(r);
   await act(async () => { byId(r, 'password').props.onChangeText('pw'); });
   await act(async () => { byId(r, 'typed').props.onChangeText('DELETE'); });
   await act(async () => { await byId(r, 'confirm').props.onPress(); });
+}
+
+test('success wipes the phone at once, shows the date, and signs out only on Go to sign in', async () => {
+  mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueDateLocal: '26 December 2026' });
+  const r = await mount();
+  await submitPassword(r);
   expect(mockRequest).toHaveBeenCalledWith(expect.objectContaining({
     accessToken: 'tok', proof: { password: 'pw' },
   }));
+  expect(mockWipe).toHaveBeenCalledTimes(1);
+  expect(mockWipe.mock.calls[0][0].logout).not.toBe(mockLogout);
+  expect(mockLogout).not.toHaveBeenCalled();
   expect(texts(r)).toMatch(/26 December 2026/);
-  expect(mockWipe).not.toHaveBeenCalled();
+  expect(texts(r)).toMatch(/This phone has been wiped/);
   await act(async () => { await byId(r, 'finish').props.onPress(); });
-  expect(mockWipe).toHaveBeenCalledWith({ logout: mockLogout });
+  expect(mockLogout).toHaveBeenCalledTimes(1);
+});
+
+test('the wipe deferred logout step does nothing; the real one runs on finish', async () => {
+  mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueDateLocal: 'd' });
+  const r = await mount();
+  await submitPassword(r);
+  await mockWipe.mock.calls[0][0].logout();
+  expect(mockLogout).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['an incomplete wipe', async () => ({ complete: false, failures: ['clearAllMedia'] })],
+  ['a wipe that throws', async () => { throw new Error('boom'); }],
+])('%s does not claim the phone is wiped, still shows the date and still signs out', async (_n, impl) => {
+  mockWipeImpl = impl;
+  mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueDateLocal: '26 December 2026' });
+  const r = await mount();
+  await submitPassword(r);
+  expect(texts(r)).toMatch(/26 December 2026/);
+  expect(texts(r)).not.toMatch(/has been wiped/);
+  await act(async () => { await byId(r, 'finish').props.onPress(); });
+  expect(mockLogout).toHaveBeenCalledTimes(1);
+});
+
+test('a sign-out that throws does not leave the person stuck', async () => {
+  mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueDateLocal: 'd' });
+  mockLogout.mockRejectedValueOnce(new Error('x'));
+  const r = await mount();
+  await submitPassword(r);
+  await act(async () => { await byId(r, 'finish').props.onPress(); });
+  expect(mockLogout).toHaveBeenCalledTimes(1);
 });
 
 test('a wrong password changes nothing and says so', async () => {
@@ -166,4 +215,115 @@ test('on Android the Google proof is unavailable', async () => {
   expect(r.root.findAllByProps({ testID: 'use-google' }).length).toBe(0);
   expect(texts(r)).toMatch(/Google sign-in is not available on Android yet/);
   expect(texts(r)).toMatch(/password or sign in on the web/);
+});
+
+test('unsaved means any journal entry that is not synced', async () => {
+  await mount();
+  const q = mockSql.find((x) => x.includes('journal_entries'));
+  expect(q).toMatch(/sync_status/);
+  expect(q).toMatch(/!=\s*'synced'/);
+});
+
+test('a failed count query says it could not check, never 0', async () => {
+  mockCountFails = true;
+  const r = await mount();
+  expect(texts(r)).toMatch(/could not check/i);
+  expect(texts(r)).toMatch(/sync first to be safe/i);
+  expect(texts(r)).not.toMatch(/0 memories/);
+  expect(r.root.findAllByProps({ testID: 'sync-now' }).length).toBeGreaterThan(0);
+});
+
+test.each([
+  ['HideFailed', /could not complete the request/],
+  ['network', /No connection/],
+])('%s shows its own message and changes nothing', async (code, re) => {
+  mockRequest.mockResolvedValue({ ok: false, result: code });
+  const r = await mount();
+  await submitPassword(r);
+  expect(texts(r)).toMatch(re);
+  expect(mockWipe).not.toHaveBeenCalled();
+});
+
+test('a rejected Google token is cleared, so it cannot be sent again', async () => {
+  mockRequest.mockResolvedValue({ ok: false, result: 'ProofFailed' });
+  mockGoogleResponse = { type: 'success', authentication: { accessToken: 'gtok' } };
+  const r = await mount();
+  await toProof(r);
+  await act(async () => { byId(r, 'use-google').props.onPress(); });
+  await act(async () => { byId(r, 'typed').props.onChangeText('DELETE'); });
+  await act(async () => { await byId(r, 'confirm').props.onPress(); });
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+  expect(byId(r, 'confirm').props.disabled).toBe(true);
+});
+
+test('a Google error response shows a message and sends nothing', async () => {
+  const r = await mount();
+  await toProof(r);
+  await act(async () => { byId(r, 'use-google').props.onPress(); });
+  mockGoogleResponse = { type: 'error' }; // Google answers after the person taps
+  await act(async () => {
+    r.update(<DeleteAccountScreen navigation={{ goBack: jest.fn() }} />);
+  });
+  expect(texts(r)).toMatch(/Google sign-in did not work/);
+  expect(mockRequest).not.toHaveBeenCalled();
+});
+
+test('the switch moves between password and Google', async () => {
+  const r = await mount();
+  await toProof(r);
+  await act(async () => { byId(r, 'use-google').props.onPress(); });
+  expect(r.root.findAllByProps({ testID: 'password' }).length).toBe(0);
+  expect(byId(r, 'google-signin')).toBeTruthy();
+  await act(async () => { byId(r, 'use-password').props.onPress(); });
+  expect(byId(r, 'password')).toBeTruthy();
+});
+
+describe('proof options from Auth', () => {
+  test('a person with a password and Google gets the password field and the switch', async () => {
+    mockProofOptions.mockResolvedValue({ ok: true, password: true, providers: ['google'] });
+    const r = await mount();
+    await toProof(r);
+    await flush();
+    expect(byId(r, 'password')).toBeTruthy();
+    expect(byId(r, 'use-google')).toBeTruthy();
+  });
+
+  test('a person with only a password gets no Google switch', async () => {
+    mockProofOptions.mockResolvedValue({ ok: true, password: true, providers: [] });
+    const r = await mount();
+    await toProof(r);
+    await flush();
+    expect(byId(r, 'password')).toBeTruthy();
+    expect(r.root.findAllByProps({ testID: 'use-google' }).length).toBe(0);
+  });
+
+  test('a person with no password is never asked for one, and cannot switch to it', async () => {
+    mockProofOptions.mockResolvedValue({ ok: true, password: false, providers: ['google'] });
+    const r = await mount();
+    await toProof(r);
+    await flush();
+    expect(r.root.findAllByProps({ testID: 'password' }).length).toBe(0);
+    expect(r.root.findAllByProps({ testID: 'use-password' }).length).toBe(0);
+    expect(byId(r, 'google-signin')).toBeTruthy();
+  });
+
+  test('a Google-only person on Android is told to sign in on the web', async () => {
+    Platform.OS = 'android';
+    mockProofOptions.mockResolvedValue({ ok: true, password: false, providers: ['google'] });
+    const r = await mount();
+    await toProof(r);
+    await flush();
+    expect(r.root.findAllByProps({ testID: 'password' }).length).toBe(0);
+    expect(r.root.findAllByProps({ testID: 'google-signin' }).length).toBe(0);
+    expect(texts(r)).toMatch(/sign in on the web to delete/i);
+    expect(texts(r)).not.toMatch(/Use your password/);
+    expect(byId(r, 'confirm').props.disabled).toBe(true);
+  });
+
+  test('asks Auth with the access token when the proof step opens', async () => {
+    const r = await mount();
+    await toProof(r);
+    await flush();
+    expect(mockProofOptions).toHaveBeenCalledWith({ accessToken: 'tok' });
+  });
 });

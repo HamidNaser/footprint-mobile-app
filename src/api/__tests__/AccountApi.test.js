@@ -1,4 +1,4 @@
-import { requestAccountDeletion, AccountDeletionResult } from '../AccountApi';
+import { requestAccountDeletion, getDeletionProofOptions, AccountDeletionResult } from '../AccountApi';
 
 jest.mock('../../config/api.config', () => ({
   API_CONFIG: { AUTH_BASE_URL: 'https://auth.test' },
@@ -53,5 +53,33 @@ describe('AccountApi.requestAccountDeletion', () => {
   it('maps an unrecognised failure to unknown', async () => {
     global.fetch.mockReturnValue(reply(500, {}));
     expect((await requestAccountDeletion({ accessToken: 't', timeZone: 'UTC', proof: { password: 'p' } })).result).toBe(AccountDeletionResult.UNKNOWN);
+  });
+});
+
+describe('AccountApi.getDeletionProofOptions', () => {
+  beforeEach(() => { global.fetch = jest.fn(); });
+
+  it('GETs the proof route with the bearer token and returns the options', async () => {
+    global.fetch.mockReturnValue(reply(200, { password: false, providers: ['google'] }));
+    const r = await getDeletionProofOptions({ accessToken: 'tok' });
+    const [url, init] = global.fetch.mock.calls[0];
+    expect(url).toBe('https://auth.test/api/v1/Auth/account-deletion/proof');
+    expect(init.method).toBe('GET');
+    expect(init.headers.Authorization).toBe('Bearer tok');
+    expect(r).toEqual({ ok: true, password: false, providers: ['google'] });
+  });
+
+  it('defaults a missing providers list to empty', async () => {
+    global.fetch.mockReturnValue(reply(200, { password: true }));
+    expect(await getDeletionProofOptions({ accessToken: 't' })).toEqual({ ok: true, password: true, providers: [] });
+  });
+
+  it('reports not ok on an error status, a malformed body, or a thrown fetch', async () => {
+    global.fetch.mockReturnValue(reply(500, {}));
+    expect((await getDeletionProofOptions({ accessToken: 't' })).ok).toBe(false);
+    global.fetch.mockReturnValue(reply(200, { providers: [] }));
+    expect((await getDeletionProofOptions({ accessToken: 't' })).ok).toBe(false);
+    global.fetch.mockRejectedValue(new TypeError('Network request failed'));
+    expect((await getDeletionProofOptions({ accessToken: 't' })).ok).toBe(false);
   });
 });

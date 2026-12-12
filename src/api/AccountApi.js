@@ -70,4 +70,27 @@ export async function requestAccountDeletion({ accessToken, timeZone, proof }) {
   return { ok: false, result: known ?? AccountDeletionResult.UNKNOWN };
 }
 
-export default { requestAccountDeletion };
+/**
+ * How this person can prove who they are: GET api/v1/Auth/account-deletion/proof.
+ * Resolves (never throws) to { ok: true, password, providers } or { ok: false }.
+ */
+export async function getDeletionProofOptions({ accessToken }) {
+  try {
+    const response = await fetch(
+      `${API_CONFIG.AUTH_BASE_URL}/api/${API_VERSION}/Auth/account-deletion/proof`,
+      { method: 'GET', headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+    if (response.status !== 200) return { ok: false };
+    const data = await response.json();
+    if (typeof data?.password !== 'boolean') return { ok: false };
+    return {
+      ok: true,
+      password: data.password,
+      providers: Array.isArray(data.providers) ? data.providers : [],
+    };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export default { requestAccountDeletion, getDeletionProofOptions };

@@ -2,8 +2,9 @@
  * DeleteAccountScreen (feature 042)
  *
  * Three steps: what will happen (with the warning about what is not yet uploaded), proof plus the
- * typed word DELETE, and the date the account will be erased. The local wipe runs when the person
- * leaves the last step, because it signs them out and that ends this screen.
+ * typed word DELETE, and the date the account will be erased. The local wipe runs as soon as the
+ * request succeeds; only the final sign-out waits for "Go to sign in", because signing out ends
+ * this screen and the person still needs to read the date.
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -25,7 +26,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context';
 import { getDatabase } from '../database';
-import { requestAccountDeletion, AccountDeletionResult } from '../api/AccountApi';
+import { requestAccountDeletion, getDeletionProofOptions, AccountDeletionResult } from '../api/AccountApi';
 import { wipeLocalAccount } from '../services/AccountWipe';
 import { googleAuthConfig, GOOGLE_SCOPES } from '../config/oauth.config';
 
@@ -35,19 +36,18 @@ const PRIMARY_COLOR = '#4361ee';
 const DANGER_COLOR = '#FF3B30';
 
 async function count(db, sql) {
-  try {
-    const row = await db.getFirstAsync(sql);
-    return row?.count || 0;
-  } catch {
-    return 0;
-  }
+  const row = await db.getFirstAsync(sql);
+  return row?.count || 0;
 }
 
-/** Memories that exist only on this phone, and drafts that were never saved. */
+/**
+ * Memories that exist only on this phone, and drafts that were never saved. Throws if any count
+ * cannot be read: the caller must say "could not check", never show a wrong zero.
+ */
 export async function loadUnsavedCounts() {
   const db = await getDatabase();
   const [entries, media, queue, drafts] = await Promise.all([
-    count(db, "SELECT COUNT(*) as count FROM journal_entries WHERE sync_status IN ('pending','failed')"),
+    count(db, "SELECT COUNT(*) as count FROM journal_entries WHERE sync_status IS NULL OR sync_status != 'synced'"),
     count(db, "SELECT COUNT(*) as count FROM media_queue WHERE upload_status IN ('pending','uploading','failed')"),
     count(db, 'SELECT COUNT(*) as count FROM sync_queue'),
     count(db, 'SELECT COUNT(*) as count FROM capture_drafts'),
@@ -70,6 +70,9 @@ export default function DeleteAccountScreen({ navigation }) {
 
   const [step, setStep] = useState('warning'); // warning | proof | done
   const [counts, setCounts] = useState({ memories: 0, drafts: 0 });
+  const [countsFailed, setCountsFailed] = useState(false);
+  const [proofOptions, setProofOptions] = useState(null); // null until known; stays null if Auth cannot say
+  const [wiped, setWiped] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [useGoogle, setUseGoogle] = useState(false);
   const [password, setPassword] = useState('');
@@ -92,12 +95,27 @@ export default function DeleteAccountScreen({ navigation }) {
   const refreshCounts = useCallback(async () => {
     try {
       setCounts(await loadUnsavedCounts());
-    } catch {
-      // Unknown counts: show no warning rather than a wrong number.
+      setCountsFailed(false);
+    } catch (e) {
+      console.warn('[DeleteAccountScreen] Could not count unsaved memories:', e?.message);
+      setCountsFailed(true);
     }
   }, []);
 
   useEffect(() => { refreshCounts(); }, [refreshCounts]);
+
+  // How this person can prove who they are, asked when the proof step opens.
+  useEffect(() => {
+    if (step !== 'proof') return undefined;
+    let cancelled = false;
+    (async () => {
+      const options = await getDeletionProofOptions({ accessToken });
+      if (cancelled || !options?.ok) return; // fall back to password + Google switch
+      setProofOptions(options);
+      if (!options.password) setUseGoogle(true);
+    })();
+    return () => { cancelled = true; };
+  }, [step, accessToken]);
 
   useEffect(() => {
     if (response?.type === 'success' && response.authentication?.accessToken) {
@@ -120,10 +138,16 @@ export default function DeleteAccountScreen({ navigation }) {
     }
   }, [triggerSync, refreshCounts]);
 
-  const proof = useGoogle
+  const hasPassword = proofOptions ? proofOptions.password : true;
+  const providerGoogle = proofOptions ? proofOptions.providers.includes('google') : true;
+  const googleOffered = googleAvailable && providerGoogle;
+  const noWayToProve = !!proofOptions && !hasPassword && !googleOffered;
+  const showGoogle = useGoogle && googleOffered;
+
+  const proof = showGoogle
     ? (googleToken ? { provider: 'google', providerToken: googleToken } : null)
     : (password ? { password } : null);
-  const canConfirm = !!proof && typed === 'DELETE' && !submitting;
+  const canConfirm = !noWayToProve && !!proof && typed === 'DELETE' && !submitting;
 
   const handleConfirm = useCallback(async () => {
     if (!canConfirm) return;
@@ -136,19 +160,33 @@ export default function DeleteAccountScreen({ navigation }) {
         proof,
       });
       if (result.ok) {
+        // Capture the date first, then wipe the phone before showing it. Only the final
+        // sign-out is held back (a no-op here), so this screen stays up to show the date.
         setDueDate(result.dueDateLocal || '');
+        let complete = false;
+        try {
+          const wipe = await wipeLocalAccount({ logout: async () => undefined });
+          complete = !!wipe?.complete;
+        } catch (e) {
+          console.warn('[DeleteAccountScreen] Wipe failed:', e?.message);
+        }
+        setWiped(complete);
         setStep('done');
       } else {
-        if (useGoogle) setGoogleToken(null); // a spent or rejected token is not reused
+        if (showGoogle) setGoogleToken(null); // a spent or rejected token is not reused
         setError(ERROR_TEXT[result.result] || GENERIC_ERROR);
       }
     } finally {
       setSubmitting(false);
     }
-  }, [canConfirm, accessToken, proof, useGoogle]);
+  }, [canConfirm, accessToken, proof, showGoogle]);
 
   const handleFinish = useCallback(async () => {
-    await wipeLocalAccount({ logout });
+    try {
+      await logout();
+    } catch (e) {
+      console.warn('[DeleteAccountScreen] Sign-out failed:', e?.message);
+    }
   }, [logout]);
 
   if (step === 'done') {
@@ -160,8 +198,10 @@ export default function DeleteAccountScreen({ navigation }) {
             {dueDate ? `Your account will be deleted on ${dueDate}` : 'Your account will be deleted'}
           </Text>
           <Text style={styles.body}>
-            You have been signed out on every device, this phone will now be wiped, and we have
-            emailed you this date.
+            You have been signed out on every device and we have emailed you this date.{' '}
+            {wiped
+              ? 'This phone has been wiped.'
+              : 'We could not clear everything from this phone. Signing out will remove what it can.'}
           </Text>
           <Text style={styles.body}>
             Changed your mind? Sign in any time before then and it is cancelled.
@@ -185,7 +225,7 @@ export default function DeleteAccountScreen({ navigation }) {
   );
 
   if (step === 'warning') {
-    const hasUnsaved = counts.memories > 0 || counts.drafts > 0;
+    const hasUnsaved = countsFailed || counts.memories > 0 || counts.drafts > 0;
     return (
       <SafeAreaView style={styles.container}>
         {header}
@@ -213,18 +253,23 @@ export default function DeleteAccountScreen({ navigation }) {
           {hasUnsaved && (
             <View style={styles.warning}>
               <Text style={styles.warningTitle}>Not saved to FootPrint yet</Text>
-              {counts.memories > 0 && (
+              {countsFailed && (
+                <Text style={styles.warningText}>
+                  We could not check what is saved on this phone. Sync first to be safe.
+                </Text>
+              )}
+              {!countsFailed && counts.memories > 0 && (
                 <Text style={styles.warningText}>
                   {plural(counts.memories, 'memory has', 'memories have')} not uploaded yet.
                 </Text>
               )}
-              {counts.drafts > 0 && (
+              {!countsFailed && counts.drafts > 0 && (
                 <Text style={styles.warningText}>
                   {plural(counts.drafts, 'draft was', 'drafts were')} never saved.
                 </Text>
               )}
               <Text style={styles.warningText}>They will be lost when this phone is wiped.</Text>
-              {counts.memories > 0 && (
+              {(countsFailed || counts.memories > 0) && (
                 <TouchableOpacity
                   testID="sync-now"
                   style={styles.syncButton}
@@ -254,7 +299,13 @@ export default function DeleteAccountScreen({ navigation }) {
       {header}
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.sectionLabel}>1 · PROVE IT'S YOU</Text>
-        {useGoogle ? (
+        {noWayToProve ? (
+          <Text style={styles.body}>
+            {providerGoogle && !googleAvailable
+              ? 'Google sign-in is not available on Android yet. Sign in on the web to delete your account.'
+              : 'We cannot check who you are on this phone. Sign in on the web to delete your account.'}
+          </Text>
+        ) : showGoogle ? (
           <>
             <Text style={styles.body}>You sign in with Google, so there is no password to type.</Text>
             <TouchableOpacity
@@ -267,9 +318,11 @@ export default function DeleteAccountScreen({ navigation }) {
                 {googleToken ? 'Signed in with Google' : 'Sign in with Google again'}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => { setUseGoogle(false); setError(''); }}>
-              <Text style={styles.link}>Use my password instead</Text>
-            </TouchableOpacity>
+            {hasPassword && (
+              <TouchableOpacity testID="use-password" onPress={() => { setUseGoogle(false); setError(''); }}>
+                <Text style={styles.link}>Use my password instead</Text>
+              </TouchableOpacity>
+            )}
           </>
         ) : (
           <>
@@ -282,16 +335,16 @@ export default function DeleteAccountScreen({ navigation }) {
               value={password}
               onChangeText={setPassword}
             />
-            {googleAvailable ? (
+            {googleOffered ? (
               <TouchableOpacity testID="use-google" onPress={() => { setUseGoogle(true); setError(''); }}>
                 <Text style={styles.link}>I sign in with Google, not a password</Text>
               </TouchableOpacity>
-            ) : (
+            ) : !proofOptions && !googleAvailable ? (
               <Text style={styles.hint}>
                 Google sign-in is not available on Android yet. Use your password or sign in on the
                 web to delete your account.
               </Text>
-            )}
+            ) : null}
           </>
         )}
 
