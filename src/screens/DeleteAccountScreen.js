@@ -17,7 +17,6 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,7 +28,7 @@ import { useSync } from '../context';
 import { getDatabase } from '../database';
 import { requestAccountDeletion, getDeletionProofOptions, AccountDeletionResult } from '../api/AccountApi';
 import { wipeLocalAccount } from '../services/AccountWipe';
-import { googleAuthConfig, GOOGLE_SCOPES } from '../config/oauth.config';
+import { googleAuthConfig, GOOGLE_SCOPES, isGoogleOAuthConfigured } from '../config/oauth.config';
 import AccountDeletionDone from '../components/auth/AccountDeletionDone';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -93,7 +92,8 @@ export default function DeleteAccountScreen({ navigation }) {
   const [errorInProof, setErrorInProof] = useState(false);
   const [dueDate, setDueDate] = useState('');
 
-  const googleAvailable = Platform.OS !== 'android'; // until D46 (Android client id)
+  // Android offers Google once this build has an Android client id (045); iPhone/web always have theirs.
+  const googleAvailable = isGoogleOAuthConfigured();
 
   const [request, response, promptAsync] = Google.useAuthRequest({
     expoClientId: googleAuthConfig.expoClientId,

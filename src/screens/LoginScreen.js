@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -17,8 +17,16 @@ import * as Google from 'expo-auth-session/providers/google';
 import * as Facebook from 'expo-auth-session/providers/facebook';
 import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
+import NetInfo from '@react-native-community/netinfo';
 import { useAuth } from '../context/AuthContext';
 import { googleAuthConfig, isGoogleOAuthConfigured, GOOGLE_SCOPES } from '../config/oauth.config';
+import {
+  GOOGLE_NOT_AVAILABLE,
+  GOOGLE_CANCELLED,
+  GOOGLE_DID_NOT_WORK,
+  GOOGLE_OFFLINE,
+  googleFailureMessage,
+} from './googleSignInMessages';
 import ForgotPasswordModal from '../components/auth/ForgotPasswordModal';
 
 // Complete auth session for web browser redirect
@@ -59,6 +67,7 @@ const facebookFailureMessage = (err) => {
     default: return FACEBOOK_MESSAGES.didNotWork;
   }
 };
+const GOOGLE_EXCHANGE_TIMEOUT_MS = 30000;
 
 export default function LoginScreen() {
   const [isSignUp, setIsSignUp] = useState(true);
@@ -130,6 +139,16 @@ export default function LoginScreen() {
       setError(FACEBOOK_MESSAGES.didNotWork);
     }
   };
+  // After Google's window closes with a code, the hook exchanges it for a token and then updates
+  // `response`. If that exchange fails, `response` never changes, so this timer ends the wait.
+  const exchangeTimer = useRef(null);
+  const clearExchangeTimer = () => {
+    if (exchangeTimer.current) {
+      clearTimeout(exchangeTimer.current);
+      exchangeTimer.current = null;
+    }
+  };
+  useEffect(() => clearExchangeTimer, []);
 
   // Handle Google auth response
   useEffect(() => {
@@ -137,6 +156,7 @@ export default function LoginScreen() {
   }, [response]);
 
   const handleGoogleAuthResponse = async () => {
+    if (response) clearExchangeTimer();
     if (response?.type === 'success') {
       setIsGoogleLoading(true);
       setError('');
@@ -152,17 +172,21 @@ export default function LoginScreen() {
           throw new Error('No access token received from Google');
         }
       } catch (err) {
-        console.error('Google login error:', err);
-        setError(err.message || 'Google login failed. Please try again.');
+        // Never show the error's own text: it can be the server's or a library's developer message.
+        console.error('Google login error:', err?.message);
+        setError(googleFailureMessage(err));
       } finally {
         setIsGoogleLoading(false);
       }
     } else if (response?.type === 'error') {
-      console.error('Google auth error:', response.error);
-      setError('Google login failed. Please try again.');
-    } else if (response?.type === 'dismiss') {
-      // User cancelled - no error needed
-      console.log('Google login cancelled by user');
+      console.error('Google auth error:', response.error?.message);
+      // Declining consent is a cancel, not a failure.
+      const declined = response.params?.error === 'access_denied' || response.error?.code === 'access_denied';
+      setError(declined ? GOOGLE_CANCELLED : GOOGLE_DID_NOT_WORK);
+      setIsGoogleLoading(false);
+    } else if (response?.type === 'dismiss' || response?.type === 'cancel') {
+      setError(GOOGLE_CANCELLED);
+      setIsGoogleLoading(false);
     }
   };
 
@@ -184,16 +208,9 @@ export default function LoginScreen() {
   };
 
   const handleGoogleLogin = async () => {
-    // Check if OAuth is configured
+    // Not set up in this build: say so plainly. No instructions, no spinner.
     if (!isGoogleOAuthConfigured()) {
-      showAlert(
-        'Google Sign In Not Configured',
-        'To enable Google Sign In, you need to:\n\n' +
-        '1. Go to Google Cloud Console\n' +
-        '2. Create OAuth 2.0 Client IDs\n' +
-        '3. Update src/config/oauth.config.js with your client IDs\n\n' +
-        'See the config file for detailed instructions.'
-      );
+      setError(GOOGLE_NOT_AVAILABLE);
       return;
     }
 
@@ -203,15 +220,41 @@ export default function LoginScreen() {
       return;
     }
 
+    // Offline: say so now. Google's own window would only show a browser error page.
+    // An unknown state or a failing check never blocks sign-in.
+    // Not on web: the pop-up must open synchronously inside the click or browsers block it.
+    if (Platform.OS !== 'web') {
+      try {
+        const net = await NetInfo.fetch();
+        if (net?.isConnected === false) {
+          setError(GOOGLE_OFFLINE);
+          return;
+        }
+      } catch (err) {
+        // carry on
+      }
+    }
+
     setError('');
     setNotice('');
     setIsGoogleLoading(true);
     
     try {
-      await promptAsync();
+      const result = await promptAsync();
+      if (result?.type !== 'success') {
+        // The response effect sets the message; make sure the button is never left stuck.
+        setIsGoogleLoading(false);
+      } else {
+        clearExchangeTimer();
+        exchangeTimer.current = setTimeout(() => {
+          exchangeTimer.current = null;
+          setError(GOOGLE_DID_NOT_WORK);
+          setIsGoogleLoading(false);
+        }, GOOGLE_EXCHANGE_TIMEOUT_MS);
+      }
     } catch (err) {
-      console.error('Google prompt error:', err);
-      setError('Failed to open Google Sign In. Please try again.');
+      console.error('Google prompt error:', err?.message);
+      setError(googleFailureMessage(err));
       setIsGoogleLoading(false);
     }
   };

@@ -8,9 +8,9 @@ This guide explains how to set up Google Sign-In for the FootPrint mobile app.
 |----------|--------|-----------|
 | Web / Expo Go | ✅ Configured | `895398829822-ne770421bk555q45mta1sg97cik90amv.apps.googleusercontent.com` |
 | iOS | ✅ Configured | `895398829822-gujuid48t7d2lsadve1c427f7adekjac.apps.googleusercontent.com` |
-| Android | ⏳ Pending | Needs SHA-1 fingerprint |
+| Android | ⏳ Pending the owner's Android client | Read from the Expo variable `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` (not written in any file) |
 
-**Last Updated:** June 2, 2026
+**Last Updated:** December 12, 2026
 
 ---
 
@@ -62,7 +62,7 @@ This is a **Web application** type client ID used for development with Expo Go.
 1. Create another OAuth 2.0 Client ID
 2. Select **iOS**
 3. Name: `FootPrint iOS`
-4. Bundle ID: `com.footprint.app`
+4. Bundle ID: `com.aqrava.footprint`
 5. Click **Create** and copy the Client ID
 
 **✅ Already configured:** `895398829822-gujuid48t7d2lsadve1c427f7adekjac.apps.googleusercontent.com`
@@ -72,13 +72,26 @@ This is a **Web application** type client ID used for development with Expo Go.
 1. Create another OAuth 2.0 Client ID
 2. Select **Android**
 3. Name: `FootPrint Android`
-4. Package name: `com.footprint.app`
-5. SHA-1 certificate fingerprint: 
-   - For development: Run `eas credentials` to get this
-   - For production: Use your release keystore fingerprint
+4. Package name: `com.aqrava.footprint`
+5. SHA-1 certificate fingerprint: run `eas credentials --platform android` and copy the SHA-1 of the
+   build that is installed on the phone.
+   - The install-link build is signed with the key Expo created for the project: one fingerprint.
+   - Google Play re-signs the app with its own key, so once the Play channel exists, register a second
+     client (or a second fingerprint) for that key.
 6. Click **Create** and copy the Client ID
+7. In Expo, set the public variable `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID` to that Client ID (it is not
+   secret, but it is never written into a file in the repository), then make a **new build**: the value
+   is read when the app is built. The value is baked into the JavaScript bundle, so it must also be present
+   for any `eas update` published to the preview or production channels (for example, the update uses the
+   same EAS environment as the build); otherwise the update ships an empty id and switches Google sign-in
+   off on Android.
+8. Optional, on the server: set `SocialAuth__Google__AndroidClientId` on the Auth service. The phone sends
+   an access token, which the server checks with Google's userinfo endpoint, so the Android id is not
+   consulted. Set it only to keep ID-token sign-ins working later.
+9. Consent screen: while its publishing status is **Testing**, only the listed test users (up to 100) can
+   sign in. Publish the app to let anyone sign in.
 
-**⏳ Not yet configured** - Needs SHA-1 fingerprint from EAS build
+**⏳ Not yet configured** - waiting for the owner's Android client and a new build
 
 ### For Web (if using Expo Web)
 
@@ -101,9 +114,10 @@ This is a **Web application** type client ID used for development with Expo Go.
 
 ## Step 4: Update the Config File
 
-Open `src/config/oauth.config.js` and replace the placeholder values with your actual client IDs.
+Open `src/config/oauth.config.js` and put the Expo Go, iOS and web client IDs in it. The Android client ID is
+**not** written in the file: it comes from the Expo public variable `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`.
 
-**Current Configuration (already set up):**
+**Current Configuration:**
 
 ```javascript
 const GOOGLE_CLIENT_IDS = {
@@ -113,8 +127,8 @@ const GOOGLE_CLIENT_IDS = {
   // Client ID for standalone iOS app
   iosClientId: '895398829822-gujuid48t7d2lsadve1c427f7adekjac.apps.googleusercontent.com',
   
-  // Client ID for standalone Android app - NEEDS SETUP
-  androidClientId: 'YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com',
+  // Client ID for standalone Android app: from the Expo variable, empty when unset
+  androidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '',
   
   // Client ID for web (Expo web)
   webClientId: '895398829822-ne770421bk555q45mta1sg97cik90amv.apps.googleusercontent.com',
@@ -173,7 +187,13 @@ This can happen if:
 
 For standalone builds (not Expo Go), you need:
 - The correct iOS Client ID with matching Bundle ID
-- The correct Android Client ID with matching package name and SHA-1 fingerprint
+- The correct Android Client ID (variable `EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID`) with package `com.aqrava.footprint` and the SHA-1 fingerprint of the installed build
+
+### Google's Window Never Returns to the App (Android)
+
+On Android the return address uses the package name (`com.aqrava.footprint:/oauthredirect`). If Google's
+window finishes but the app is never reopened, add `com.aqrava.footprint` to `scheme` in `app.json`
+(array form, next to `"footprint"`) as a follow-up change, and make a new build.
 
 ### Network Errors
 
