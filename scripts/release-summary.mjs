@@ -58,11 +58,13 @@ function whereItLands(platform, profile, submit) {
   };
   if (platform === 'android') return android();
   if (platform === 'all') return `Android: ${android()}; iPhone: see its own section`;
-  return submit === 'true' ? 'TestFlight' : 'a build on the build page';
+  if (platform === 'ios') return submit === 'true' ? 'TestFlight' : 'a build on the build page';
+  return 'unknown platform';
 }
 
 function platformLabelFor(platform) {
-  return platform === 'all' ? `${platformLabel('android')} and ${platformLabel('ios')}` : platformLabel(platform);
+  if (platform === 'all') return `${platformLabel('android')} and ${platformLabel('ios')}`;
+  return Object.hasOwn(PLATFORM_LABELS, platform) ? platformLabel(platform) : 'unknown platform';
 }
 
 function commitCell() {
@@ -86,10 +88,64 @@ function building() {
   ].join('\n');
 }
 
-// Per-platform sections: T004 (Android), T007 (all) and T011 (Maps key) fill these out.
+const FAILED_STATUSES = ['ERRORED', 'CANCELED', 'CANCELLED'];
+
+/**
+ * What happened to the Android build: 'success' (finished, link readable), 'unreadable'
+ * (looks successful but no usable build id) or 'failed'.
+ */
+function androidOutcome(url) {
+  const status = env('ANDROID_BUILD_STATUS').trim().toUpperCase();
+  if (status === 'FINISHED') return url ? 'success' : 'unreadable';
+  if (FAILED_STATUSES.includes(status)) return 'failed';
+  return env('JOB_STATUS') === 'success' ? 'unreadable' : 'failed';
+}
+
+// Android section (T004). T011 adds the Maps-key line at the marked seam.
+function androidSection() {
+  const url = buildLink(env('ANDROID_BUILD_ID'));
+  const profile = env('PROFILE');
+  const outcome = androidOutcome(url);
+  const lines = ['### Android', ''];
+  if (outcome === 'failed') {
+    lines.push(
+      'The Android build failed. There is no link to install.',
+      '',
+      `Look in this run's log, and in the [list of builds](${BUILDS_URL}).`,
+    );
+  } else if (outcome === 'unreadable') {
+    lines.push(
+      'The Android build looks finished, but its link could not be read back.',
+      '',
+      `Find it in the [list of builds](${BUILDS_URL}).`,
+    );
+  } else if (profile === 'production') {
+    lines.push(
+      'This is a build artifact only, not an install link. It is an app bundle kept for Google Play later and cannot be installed straight onto a phone.',
+      '',
+      `[The build's page](${url})`,
+    );
+  } else {
+    lines.push(
+      profile === 'development-device'
+        ? 'This build is for a person with a development setup, not for family testers.'
+        : 'The Android build is ready.',
+      '',
+      `[Open the build page](${url})`,
+      '',
+      'Open it on the Android phone and choose install.',
+    );
+  }
+  lines.push('', `Build number: ${cell(env('ANDROID_BUILD_NUMBER').trim() || 'unknown')}`);
+  // seam: T011 Maps-key line goes here
+  lines.push('');
+  return lines;
+}
+
+// Per-platform sections: T004 (Android); T007 (all) and the iPhone section follow.
 function platformSection(platform) {
-  const id = env(platform === 'android' ? 'ANDROID_BUILD_ID' : 'IOS_BUILD_ID');
-  const url = buildLink(id);
+  if (platform === 'android') return androidSection();
+  const url = buildLink(env('IOS_BUILD_ID'));
   return url ? [`### ${platformLabel(platform)}`, '', `[Open the build page](${url})`, ''] : [];
 }
 
@@ -107,8 +163,10 @@ function result() {
     `| Triggered by | @${cell(env('ACTOR'))} |`,
     '',
   ];
-  const platforms = platform === 'all' ? ['android', 'ios'] : platform === 'android' ? ['android'] : [];
+  const platforms = platform === 'all' ? ['android', 'ios'] : platform === 'android' ? ['android'] : platform === 'ios' ? ['ios'] : [];
   for (const p of platforms) lines.push(...platformSection(p));
+  if (!['android', 'ios', 'all'].includes(platform))
+    lines.push('Unknown platform: the summary cannot say what was built or where to find it.', '');
   return lines.join('\n');
 }
 

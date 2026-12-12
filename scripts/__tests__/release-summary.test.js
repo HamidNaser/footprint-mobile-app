@@ -96,7 +96,7 @@ describe('build page link helper', () => {
     `https://expo.dev/accounts/hamid.naser/projects/footprint-mobile-app/builds/${id}`;
 
   test('result links a well-formed id', () => {
-    const r = run('result', { ...base, JOB_STATUS: 'success', ANDROID_BUILD_ID: 'fake-build-id' });
+    const r = run('result', { ...base, JOB_STATUS: 'success', ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: 'fake-build-id' });
     expect(r.out).toContain(link('fake-build-id'));
   });
   test('malformed ids give no link', () => {
@@ -144,5 +144,114 @@ describe('FR-012 secret guard', () => {
   test('the builds url and ordinary text are not redacted', () => {
     const r = run('result', { ...base, JOB_STATUS: 'success', ANDROID_BUILD_ID: 'fake-build-id' });
     expect(r.out).not.toContain('[redacted]');
+  });
+});
+
+describe('T004 Android section', () => {
+  const LIST = 'https://expo.dev/accounts/hamid.naser/projects/footprint-mobile-app/builds';
+  const link = (id) => `${LIST}/${id}`;
+  const droid = (o = {}) => ({ ...base, JOB_STATUS: 'success', SHA: 'abc', ACTOR: 'octocat', ...o });
+  const links = (out) => (out.match(/https:\/\/expo\.dev\S*/g) || []).length;
+  const BANNED = /testflight|iphone|delete the existing/i;
+
+  test('success: one build link, open on the Android phone, build number', () => {
+    const r = run('result', droid({ ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: 'fake-build-id', ANDROID_BUILD_NUMBER: '7' }));
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(link('fake-build-id'));
+    expect(links(r.out)).toBe(1);
+    expect(r.out).toMatch(/open (it|this link|the link).*android phone/i);
+    expect(r.out).toMatch(/install/i);
+    expect(r.out).toMatch(/build number.*7/i);
+  });
+
+  test('status is compared case-insensitively', () => {
+    const r = run('result', droid({ ANDROID_BUILD_STATUS: 'finished', ANDROID_BUILD_ID: 'fake-build-id' }));
+    expect(r.out).toContain(link('fake-build-id'));
+  });
+
+  test('empty build number shows unknown', () => {
+    const r = run('result', droid({ ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: 'fake-build-id' }));
+    expect(r.out).toMatch(/build number.*unknown/i);
+  });
+
+  test.each(['ERRORED', 'CANCELED'])('%s: failed, no build link, says where to look', (st) => {
+    const r = run('result', droid({ JOB_STATUS: 'failure', ANDROID_BUILD_STATUS: st, ANDROID_BUILD_ID: 'fake-build-id' }));
+    expect(r.out).toMatch(/android build failed/i);
+    expect(r.out).not.toContain('/builds/');
+    expect(r.out).toContain(LIST);
+    expect(r.out).toMatch(/log/i);
+    expect(r.out).not.toMatch(/open it on the android phone/i);
+  });
+
+  test('job not success and no finished status: failed, no link', () => {
+    const r = run('result', droid({ JOB_STATUS: 'failure', ANDROID_BUILD_ID: 'fake-build-id' }));
+    expect(r.out).toMatch(/android build failed/i);
+    expect(r.out).not.toContain('/builds/');
+  });
+
+  test('success but id not read: says so and points to the builds list', () => {
+    for (const o of [
+      { ANDROID_BUILD_STATUS: '' },
+      { ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: '' },
+      { ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: 'bad id' },
+    ]) {
+      const r = run('result', droid(o));
+      expect(r.out).toMatch(/could not be read/i);
+      expect(r.out).toContain(LIST);
+      expect(r.out).not.toContain('/builds/');
+      expect(r.out).not.toMatch(/android build failed/i);
+    }
+  });
+
+  test('development-device: for a person with a development setup, not family testers', () => {
+    const r = run('result', droid({ PROFILE: 'development-device', ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: 'fake-build-id' }));
+    expect(r.out).toMatch(/development setup/i);
+    expect(r.out).toMatch(/not for family testers/i);
+    expect(r.out).toContain(link('fake-build-id'));
+  });
+
+  test('production: build artifact only, not an install link, no install instruction', () => {
+    const r = run('result', droid({ PROFILE: 'production', ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: 'fake-build-id' }));
+    expect(r.out).toMatch(/build artifact only/i);
+    expect(r.out).toMatch(/not an install link/i);
+    expect(r.out).not.toMatch(/open it on the android phone/i);
+    expect(links(r.out)).toBe(1);
+  });
+
+  test('preview does not carry the development wording', () => {
+    const r = run('result', droid({ ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: 'fake-build-id' }));
+    expect(r.out).not.toMatch(/development setup/i);
+  });
+
+  test('banned words never appear, over every profile and status, both modes', () => {
+    const profiles = ['preview', 'development-device', 'production'];
+    const cases = [
+      { ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: 'fake-build-id', ANDROID_BUILD_NUMBER: '3' },
+      { ANDROID_BUILD_STATUS: 'FINISHED', ANDROID_BUILD_ID: '' },
+      { ANDROID_BUILD_STATUS: 'ERRORED', JOB_STATUS: 'failure' },
+      { ANDROID_BUILD_STATUS: 'CANCELED', JOB_STATUS: 'cancelled' },
+      { ANDROID_BUILD_STATUS: '' },
+      { JOB_STATUS: 'failure' },
+    ];
+    for (const profile of profiles) {
+      for (const c of cases) {
+        for (const mode of ['building', 'result']) {
+          const r = run(mode, droid({ PROFILE: profile, ...c }));
+          expect(r.status).toBe(0);
+          expect(r.out).not.toMatch(BANNED);
+        }
+      }
+    }
+  });
+
+  test('unknown or empty platform: plain unknown-platform line, no iPhone or TestFlight', () => {
+    for (const platform of ['', 'windows']) {
+      for (const mode of ['building', 'result']) {
+        const r = run(mode, droid({ PLATFORM: platform }));
+        expect(r.status).toBe(0);
+        expect(r.out).not.toMatch(/testflight|iphone/i);
+      }
+      expect(run('result', droid({ PLATFORM: platform })).out).toMatch(/unknown platform/i);
+    }
   });
 });
