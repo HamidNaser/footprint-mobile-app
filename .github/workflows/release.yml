@@ -113,6 +113,7 @@ jobs:
       # Android / all: the summary is written by scripts/release-summary.mjs. Placed after
       # Setup Node.js so the pinned node runs it. Values reach bash through env:, never ${{ }} in run:.
       - name: What is building (Android / all)
+        id: started
         if: ${{ inputs.platform != 'ios' }}
         env:
           PLATFORM: ${{ inputs.platform }}
@@ -124,6 +125,9 @@ jobs:
           COMMIT_SUBJECT="$(git log -1 --pretty=%s)"
           export COMMIT COMMIT_SUBJECT
           node scripts/release-summary.mjs building >> "$GITHUB_STEP_SUMMARY"
+          # When this run began building: Find the builds accepts only a build created at or after it,
+          # so a failed run never shows an older build's install link.
+          echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
       - name: Setup EAS
         uses: expo/expo-github-action@v8
@@ -236,21 +240,27 @@ jobs:
             echo "- TestFlight: https://appstoreconnect.apple.com/apps/6796826616/testflight/ios"
           } >> $GITHUB_STEP_SUMMARY
 
-      # Android / all: the newest build per platform this run built. Never prints the raw JSON;
-      # if eas fails the outputs stay empty and the summary says the link could not be read.
+      # Android / all: the newest build per platform, accepted only if EAS created it at or after
+      # this run started (a job that fails before EAS makes a build would otherwise pick up an older
+      # finished one). Never prints the raw JSON; if eas fails or nothing is fresh the id and status
+      # stay empty and the summary says failed / the link could not be read.
       - name: Find the builds (Android / all)
         id: builds
         if: ${{ always() && inputs.platform != 'ios' && !(inputs.profile == 'production' && inputs.submit) }}
         continue-on-error: true
         env:
           PLATFORM: ${{ inputs.platform }}
+          RUN_STARTED: ${{ steps.started.outputs.started }}
         run: |
+          PICK='try{const b=JSON.parse(process.argv[1])[0];console.log(Date.parse(b.createdAt)>=Date.parse(process.env.RUN_STARTED)?(b.id||"")+" "+(b.status||""):"")}catch(e){console.log("")}'
           find_one() {
             JSON="$(eas build:list --platform "$1" --limit 1 --json --non-interactive 2>/dev/null || echo '[]')"
-            ID="$(node -p "try{JSON.parse(process.argv[1])[0].id||''}catch(e){''}" "$JSON")"
-            STATUS="$(node -p "try{JSON.parse(process.argv[1])[0].status||''}catch(e){''}" "$JSON")"
+            ID=""; STATUS=""
+            read -r ID STATUS <<< "$(node -e "$PICK" "$JSON")" || true
+            NUMBER="$(eas build:version:get --platform "$1" --non-interactive 2>/dev/null | grep -oE '[0-9]+' | tail -1 || true)"
             echo "$1_id=$ID" >> "$GITHUB_OUTPUT"
             echo "$1_status=$STATUS" >> "$GITHUB_OUTPUT"
+            echo "$1_number=$NUMBER" >> "$GITHUB_OUTPUT"
           }
           if [ "$PLATFORM" = "all" ]; then
             find_one ios
@@ -271,10 +281,10 @@ jobs:
           SHA: ${{ github.sha }}
           ANDROID_BUILD_ID: ${{ steps.builds.outputs.android_id }}
           ANDROID_BUILD_STATUS: ${{ steps.builds.outputs.android_status }}
-          ANDROID_BUILD_NUMBER: ''
+          ANDROID_BUILD_NUMBER: ${{ steps.builds.outputs.android_number }}
           IOS_BUILD_ID: ${{ steps.builds.outputs.ios_id }}
           IOS_BUILD_STATUS: ${{ steps.builds.outputs.ios_status }}
-          IOS_BUILD_NUMBER: ''
+          IOS_BUILD_NUMBER: ${{ steps.builds.outputs.ios_number }}
           MAPS_KEY: ''
         run: |
           COMMIT="$(git rev-parse --short HEAD)"

@@ -215,3 +215,65 @@ describe('Release workflow: ios gates and the Android / all steps', () => {
     expect(lines.indexOf('      - name: What is building (Android / all)')).toBeGreaterThan(lines.indexOf('      - name: Checkout code'));
   });
 });
+
+// Feature 044 T008: both phones' builds and numbers for "all", only from this run.
+describe('Release workflow: Find the builds reads this run only', () => {
+  const lines = read(WORKFLOW).split('\n');
+  const find = extractBlock(lines, 'Find the builds (Android / all)');
+  const summary = extractBlock(lines, 'Summary (Android / all)');
+  const building = extractBlock(lines, 'What is building (Android / all)');
+  const pick = (find.match(/^\s*PICK='(.*)'$/m) || [])[1];
+  const run = (json, started) =>
+    require('child_process').execFileSync('node', ['-e', pick, json], { env: { ...process.env, RUN_STARTED: started }, encoding: 'utf8' }).trim();
+  const started = '2026-12-11T10:00:00Z';
+
+  test('it reads both platforms for all, and each platform number', () => {
+    expect(find).toContain('find_one ios');
+    expect(find).toContain('find_one android');
+    expect(find).toContain('eas build:version:get --platform "$1" --non-interactive');
+    expect(find).toContain("grep -oE '[0-9]+' | tail -1");
+    expect(find).toContain('_number=');
+    expect(find).toContain('_id=');
+    expect(find).toContain('_status=');
+  });
+
+  test('the run start time is recorded before the build and passed in', () => {
+    expect(building).toContain('id: started');
+    expect(building).toContain('date -u +%Y-%m-%dT%H:%M:%SZ');
+    expect(find).toContain('RUN_STARTED: ${{ steps.started.outputs.started }}');
+    expect(find).toContain('createdAt');
+  });
+
+  test('Summary passes both build numbers from steps.builds.outputs', () => {
+    expect(summary).toContain('ANDROID_BUILD_NUMBER: ${{ steps.builds.outputs.android_number }}');
+    expect(summary).toContain('IOS_BUILD_NUMBER: ${{ steps.builds.outputs.ios_number }}');
+    expect(summary).toContain('IOS_BUILD_ID: ${{ steps.builds.outputs.ios_id }}');
+    expect(summary).toContain('IOS_BUILD_STATUS: ${{ steps.builds.outputs.ios_status }}');
+  });
+
+  test('the parsing snippet is found', () => {
+    expect(pick).toBeTruthy();
+  });
+
+  test('a fresh build gives id and status', () => {
+    expect(run('[{"id":"abc","status":"FINISHED","createdAt":"2026-12-11T10:05:00.000Z"}]', started)).toBe('abc FINISHED');
+  });
+
+  test('a build created exactly at the start is accepted', () => {
+    expect(run('[{"id":"abc","status":"FINISHED","createdAt":"2026-12-11T10:00:00.000Z"}]', started)).toBe('abc FINISHED');
+  });
+
+  test.each([
+    ['a stale build', '[{"id":"old","status":"FINISHED","createdAt":"2026-12-10T10:00:00.000Z"}]', started],
+    ['no createdAt', '[{"id":"old","status":"FINISHED"}]', started],
+    ['empty RUN_STARTED', '[{"id":"abc","status":"FINISHED","createdAt":"2026-12-11T10:05:00.000Z"}]', ''],
+    ['an empty list', '[]', started],
+    ['not JSON', 'oops', started],
+  ])('%s gives nothing', (_n, json, st) => {
+    expect(run(json, st)).toBe('');
+  });
+
+  test('Read build number is still frozen', () => {
+    expect(liveStep(read(WORKFLOW), 'Read build number')).toBe(frozenStep('Read build number'));
+  });
+});
