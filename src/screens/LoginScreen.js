@@ -137,14 +137,17 @@ export default function LoginScreen() {
 
     // Offline: say so now. Google's own window would only show a browser error page.
     // An unknown state or a failing check never blocks sign-in.
-    try {
-      const net = await NetInfo.fetch();
-      if (net?.isConnected === false) {
-        setError(GOOGLE_OFFLINE);
-        return;
+    // Not on web: the pop-up must open synchronously inside the click or browsers block it.
+    if (Platform.OS !== 'web') {
+      try {
+        const net = await NetInfo.fetch();
+        if (net?.isConnected === false) {
+          setError(GOOGLE_OFFLINE);
+          return;
+        }
+      } catch (err) {
+        // carry on
       }
-    } catch (err) {
-      // carry on
     }
 
     setError('');

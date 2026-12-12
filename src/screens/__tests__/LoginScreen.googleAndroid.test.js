@@ -212,6 +212,15 @@ describe('LoginScreen: Continue with Google when it does not work (US2)', () => 
     expect(shows(tree, OFFLINE)).toBe(false);
   });
 
+  it('on web the offline pre-check is skipped so the pop-up opens inside the click (FR-011)', async () => {
+    Platform.OS = 'web';
+    NetInfo.fetch.mockResolvedValue({ isConnected: false });
+    const { tree, promptAsync } = await renderLogin(AUTH());
+    await press(tree, 'Continue with Google');
+    expect(NetInfo.fetch).not.toHaveBeenCalled();
+    expect(promptAsync).toHaveBeenCalledTimes(1);
+  });
+
   it('a prompt that resolves without success clears the spinner (stuck-button fix)', async () => {
     const { tree } = await renderLogin(AUTH(), null, jest.fn(async () => ({ type: 'error' })));
     await press(tree, 'Continue with Google');
