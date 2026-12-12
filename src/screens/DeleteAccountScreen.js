@@ -4,7 +4,8 @@
  * Three steps: what will happen (with the warning about what is not yet uploaded), proof plus the
  * typed word DELETE, and the date the account will be erased. The local wipe runs as soon as the
  * request succeeds; only the final sign-out waits for "Go to sign in", because signing out ends
- * this screen and the person still needs to read the date.
+ * this screen and the person still needs to read the date. The date is also handed to
+ * AuthContext, so a sign-out underneath this screen shows it on the signed-out side (I-2).
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -29,11 +30,14 @@ import { getDatabase } from '../database';
 import { requestAccountDeletion, getDeletionProofOptions, AccountDeletionResult } from '../api/AccountApi';
 import { wipeLocalAccount } from '../services/AccountWipe';
 import { googleAuthConfig, GOOGLE_SCOPES } from '../config/oauth.config';
+import AccountDeletionDone from '../components/auth/AccountDeletionDone';
 
 WebBrowser.maybeCompleteAuthSession();
 
 const PRIMARY_COLOR = '#4361ee';
 const DANGER_COLOR = '#FF3B30';
+const WARNING_COLOR = '#FF9500'; // the app's warning colour (Settings, sync badges)
+const PLACEHOLDER_COLOR = '#999'; // the app's usual placeholder colour
 
 async function count(db, sql) {
   const row = await db.getFirstAsync(sql);
@@ -63,9 +67,15 @@ const ERROR_TEXT = {
   [AccountDeletionResult.NETWORK]: 'No connection. Nothing was changed. Please try again.',
 };
 const GENERIC_ERROR = 'Something went wrong. Nothing was changed. Please try again.';
+// Errors about the proof itself are shown in the proof step, under the field they are about.
+const PROOF_ERRORS = [
+  AccountDeletionResult.PROOF_FAILED,
+  AccountDeletionResult.PROOF_MISSING,
+  AccountDeletionResult.PROOF_AMBIGUOUS,
+];
 
 export default function DeleteAccountScreen({ navigation }) {
-  const { accessToken, logout } = useAuth();
+  const { accessToken, logout, noteDeletionScheduled, dismissDeletionScheduled } = useAuth();
   const { triggerSync } = useSync();
 
   const [step, setStep] = useState('warning'); // warning | proof | done
@@ -80,6 +90,7 @@ export default function DeleteAccountScreen({ navigation }) {
   const [typed, setTyped] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [errorInProof, setErrorInProof] = useState(false);
   const [dueDate, setDueDate] = useState('');
 
   const googleAvailable = Platform.OS !== 'android'; // until D46 (Android client id)
@@ -123,6 +134,7 @@ export default function DeleteAccountScreen({ navigation }) {
       setError('');
     } else if (response?.type === 'error') {
       setError('Google sign-in did not work. Nothing was changed.');
+      setErrorInProof(true);
     }
   }, [response]);
 
@@ -170,53 +182,52 @@ export default function DeleteAccountScreen({ navigation }) {
         } catch (e) {
           console.warn('[DeleteAccountScreen] Wipe failed:', e?.message);
         }
+        // Held in AuthContext as well (I-2): if the phone is signed out underneath this screen,
+        // the signed-out side shows the same date until the person dismisses it (FR-010).
+        noteDeletionScheduled?.({ dueAt: result.dueAt, dueDateLocal: result.dueDateLocal, wiped: complete });
         setWiped(complete);
         setStep('done');
       } else {
         if (showGoogle) setGoogleToken(null); // a spent or rejected token is not reused
         setError(ERROR_TEXT[result.result] || GENERIC_ERROR);
+        setErrorInProof(PROOF_ERRORS.includes(result.result));
       }
     } finally {
       setSubmitting(false);
     }
-  }, [canConfirm, accessToken, proof, showGoogle]);
+  }, [canConfirm, accessToken, proof, showGoogle, noteDeletionScheduled]);
 
   const handleFinish = useCallback(async () => {
+    // The person has read the date: the signed-out side goes straight to Login.
+    dismissDeletionScheduled?.();
     try {
       await logout();
     } catch (e) {
       console.warn('[DeleteAccountScreen] Sign-out failed:', e?.message);
     }
-  }, [logout]);
+  }, [logout, dismissDeletionScheduled]);
 
   if (step === 'done') {
     return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.doneWrap}>
-          <Ionicons name="checkmark-circle" size={72} color="#34C759" />
-          <Text style={styles.doneTitle}>
-            {dueDate ? `Your account will be deleted on ${dueDate}` : 'Your account will be deleted'}
-          </Text>
-          <Text style={styles.body}>
-            You have been signed out on every device and we have emailed you this date.{' '}
-            {wiped
-              ? 'This phone has been wiped.'
-              : 'We could not clear everything from this phone. Signing out will remove what it can.'}
-          </Text>
-          <Text style={styles.body}>
-            Changed your mind? Sign in any time before then and it is cancelled.
-          </Text>
-          <TouchableOpacity testID="finish" style={styles.primaryButton} onPress={handleFinish}>
-            <Text style={styles.primaryButtonText}>Go to sign in</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+      <AccountDeletionDone dueDate={dueDate} wiped={wiped} onFinish={handleFinish} navigation={navigation} />
     );
   }
 
+  // Back on the proof step returns to the warning; on the warning it leaves the flow (M-3).
+  const handleBack = () => {
+    if (step === 'proof') {
+      setError('');
+      setStep('warning');
+    } else {
+      navigation.goBack();
+    }
+  };
+
+  const errorText = !!error && <Text style={styles.error}>{error}</Text>;
+
   const header = (
     <View style={styles.header}>
-      <TouchableOpacity onPress={() => navigation.goBack()} testID="back">
+      <TouchableOpacity onPress={handleBack} testID="back">
         <Text style={styles.link}>{step === 'proof' ? '‹ Back' : '‹ Settings'}</Text>
       </TouchableOpacity>
       <Text style={styles.headerTitle}>{step === 'proof' ? 'Confirm' : 'Delete my account'}</Text>
@@ -234,16 +245,15 @@ export default function DeleteAccountScreen({ navigation }) {
           <Text style={styles.body}>Here is exactly what will happen.</Text>
           <View style={styles.card}>
             <Text style={styles.point}>
-              <Text style={styles.bold}>Straight away</Text> you are signed out on every device, and
-              nobody else can see you or your memories.
+              <Text style={styles.bold}>Straight away</Text> you are signed out on every device,
+              nobody else can see you or your memories, and this phone is wiped.
             </Text>
             <Text style={styles.point}>
               <Text style={styles.bold}>For 14 days</Text> you can sign in again to cancel.
               Everything comes back.
             </Text>
             <Text style={styles.point}>
-              <Text style={styles.bold}>After 14 days</Text> everything of yours is erased for good,
-              and this phone is wiped.
+              <Text style={styles.bold}>After 14 days</Text> everything of yours is erased for good.
             </Text>
             <Text style={styles.point}>
               Memories you kept for a relative who has died disappear with you.
@@ -318,6 +328,7 @@ export default function DeleteAccountScreen({ navigation }) {
                 {googleToken ? 'Signed in with Google' : 'Sign in with Google again'}
               </Text>
             </TouchableOpacity>
+            {errorInProof && errorText}
             {hasPassword && (
               <TouchableOpacity testID="use-password" onPress={() => { setUseGoogle(false); setError(''); }}>
                 <Text style={styles.link}>Use my password instead</Text>
@@ -330,11 +341,14 @@ export default function DeleteAccountScreen({ navigation }) {
               testID="password"
               style={styles.input}
               placeholder="Your password"
+              placeholderTextColor={PLACEHOLDER_COLOR}
+              accessibilityLabel="Your password"
               secureTextEntry
               autoCapitalize="none"
               value={password}
               onChangeText={setPassword}
             />
+            {errorInProof && errorText}
             {googleOffered ? (
               <TouchableOpacity testID="use-google" onPress={() => { setUseGoogle(true); setError(''); }}>
                 <Text style={styles.link}>I sign in with Google, not a password</Text>
@@ -353,6 +367,8 @@ export default function DeleteAccountScreen({ navigation }) {
           testID="typed"
           style={styles.input}
           placeholder="DELETE"
+          placeholderTextColor={PLACEHOLDER_COLOR}
+          accessibilityLabel="Type DELETE to confirm"
           autoCapitalize="characters"
           autoCorrect={false}
           value={typed}
@@ -360,13 +376,15 @@ export default function DeleteAccountScreen({ navigation }) {
         />
         <Text style={styles.hint}>Capital letters, exactly as shown.</Text>
 
-        {!!error && <Text style={styles.error}>{error}</Text>}
+        {!errorInProof && errorText}
 
         <TouchableOpacity
           testID="confirm"
           style={[styles.dangerButton, !canConfirm && styles.disabled]}
           onPress={handleConfirm}
           disabled={!canConfirm}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canConfirm }}
         >
           {submitting ? <ActivityIndicator color="#fff" />
             : <Text style={styles.primaryButtonText}>Delete my account</Text>}
@@ -394,12 +412,13 @@ const styles = StyleSheet.create({
   card: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginTop: 12 },
   point: { fontSize: 15, color: '#000', lineHeight: 21, marginBottom: 10 },
   bold: { fontWeight: '700' },
+  // The app's warning colour, and its tint as used for warning badges (ProfileScreen).
   warning: {
-    backgroundColor: '#FFF8E1', borderRadius: 12, padding: 16, marginTop: 14,
-    borderWidth: 1, borderColor: '#FFE082',
+    backgroundColor: `${WARNING_COLOR}20`, borderRadius: 12, padding: 16, marginTop: 14,
+    borderWidth: 1, borderColor: WARNING_COLOR,
   },
-  warningTitle: { fontSize: 16, fontWeight: '700', color: '#8A5A00', marginBottom: 6 },
-  warningText: { fontSize: 15, color: '#5D4037', lineHeight: 21 },
+  warningTitle: { fontSize: 16, fontWeight: '700', color: WARNING_COLOR, marginBottom: 6 },
+  warningText: { fontSize: 15, color: '#3C3C43', lineHeight: 21 },
   syncButton: {
     alignSelf: 'flex-start', marginTop: 10, paddingHorizontal: 16, paddingVertical: 8,
     borderRadius: 8, backgroundColor: '#ECECF0',
@@ -408,10 +427,6 @@ const styles = StyleSheet.create({
   dangerButton: {
     backgroundColor: DANGER_COLOR, borderRadius: 14, paddingVertical: 16,
     alignItems: 'center', marginTop: 20,
-  },
-  primaryButton: {
-    backgroundColor: PRIMARY_COLOR, borderRadius: 14, paddingVertical: 16,
-    alignItems: 'center', marginTop: 24, alignSelf: 'stretch',
   },
   primaryButtonText: { color: '#fff', fontSize: 17, fontWeight: '700' },
   disabled: { opacity: 0.4 },
@@ -431,6 +446,4 @@ const styles = StyleSheet.create({
     borderColor: '#C7C7CC', paddingVertical: 14, marginTop: 8,
   },
   googleText: { fontSize: 16, color: '#000' },
-  doneWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  doneTitle: { fontSize: 24, fontWeight: '700', textAlign: 'center', marginVertical: 16 },
 });

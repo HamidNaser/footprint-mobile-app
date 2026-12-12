@@ -22,8 +22,13 @@ jest.mock('@expo/vector-icons', () => {
 });
 
 const mockLogout = jest.fn(async () => undefined);
+const mockNote = jest.fn();
+const mockDismiss = jest.fn();
 jest.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({ user: { email: 'a@b.c' }, accessToken: 'tok', logout: mockLogout }),
+  useAuth: () => ({
+    user: { email: 'a@b.c' }, accessToken: 'tok', logout: mockLogout,
+    noteDeletionScheduled: mockNote, dismissDeletionScheduled: mockDismiss,
+  }),
 }));
 const mockTriggerSync = jest.fn(async () => ({ success: true }));
 jest.mock('../../context', () => ({ useSync: () => ({ triggerSync: mockTriggerSync }) }));
@@ -72,10 +77,12 @@ const texts = (r) => leaves(r.toJSON()).join('');
 const byId = (r, id) => r.root.findByProps({ testID: id });
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
+let mockNav;
 async function mount() {
   let r;
+  mockNav = { goBack: jest.fn(), setOptions: jest.fn() };
   await act(async () => {
-    r = TestRenderer.create(<DeleteAccountScreen navigation={{ goBack: jest.fn() }} />);
+    r = TestRenderer.create(<DeleteAccountScreen navigation={mockNav} />);
   });
   await flush();
   return r;
@@ -325,5 +332,96 @@ describe('proof options from Auth', () => {
     await toProof(r);
     await flush();
     expect(mockProofOptions).toHaveBeenCalledWith({ accessToken: 'tok' });
+  });
+});
+
+
+describe('final review fixes', () => {
+  test('I-2: success records the date above the navigator, so a sign-out cannot take it away', async () => {
+    mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueAt: '2026-12-26T00:00:00Z', dueDateLocal: '26 December 2026' });
+    const r = await mount();
+    await submitPassword(r);
+    expect(mockNote).toHaveBeenCalledWith({ dueAt: '2026-12-26T00:00:00Z', dueDateLocal: '26 December 2026', wiped: true });
+    expect(texts(r)).toMatch(/26 December 2026/);
+  });
+
+  test('I-2: an incomplete wipe is recorded as such', async () => {
+    mockWipeImpl = async () => ({ complete: false, failures: ['x'] });
+    mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueAt: 'a', dueDateLocal: 'b' });
+    const r = await mount();
+    await submitPassword(r);
+    expect(mockNote).toHaveBeenCalledWith({ dueAt: 'a', dueDateLocal: 'b', wiped: false });
+  });
+
+  test('I-2: Go to sign in dismisses the recorded date and signs out', async () => {
+    mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueDateLocal: 'd' });
+    const r = await mount();
+    await submitPassword(r);
+    await act(async () => { await byId(r, 'finish').props.onPress(); });
+    expect(mockDismiss).toHaveBeenCalledTimes(1);
+    expect(mockLogout).toHaveBeenCalledTimes(1);
+  });
+
+  test('M-4: the done step turns the back gesture off', async () => {
+    mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueDateLocal: 'd' });
+    const r = await mount();
+    await submitPassword(r);
+    expect(mockNav.setOptions).toHaveBeenCalledWith(expect.objectContaining({ gestureEnabled: false }));
+  });
+
+  test('M-2: the done step does not claim the email was sent', async () => {
+    mockRequest.mockResolvedValue({ ok: true, result: 'pending', dueDateLocal: 'd' });
+    const r = await mount();
+    await submitPassword(r);
+    expect(texts(r)).not.toMatch(/we have emailed you/);
+    expect(texts(r)).toMatch(/emailing you this date/);
+  });
+
+  test('M-1: the warning says the phone is wiped straight away, not after 14 days', async () => {
+    const r = await mount();
+    const t = texts(r);
+    expect(t).toMatch(/Straight away[^.]*this phone is wiped/);
+    expect(t).not.toMatch(/After 14 days[^.]*this phone is wiped/);
+  });
+
+  test('M-3: Back on the proof step returns to the warning, not out of the flow', async () => {
+    const r = await mount();
+    await toProof(r);
+    await act(async () => { byId(r, 'back').props.onPress(); });
+    expect(mockNav.goBack).not.toHaveBeenCalled();
+    expect(byId(r, 'continue')).toBeTruthy();
+    await act(async () => { byId(r, 'back').props.onPress(); });
+    expect(mockNav.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  test('prototype (b)2: a wrong proof is shown in the proof step, under the password', async () => {
+    mockRequest.mockResolvedValue({ ok: false, result: 'ProofFailed' });
+    const r = await mount();
+    await submitPassword(r);
+    const t = texts(r);
+    expect(t.indexOf('did not match')).toBeGreaterThan(-1);
+    expect(t.indexOf('did not match')).toBeLessThan(t.indexOf('2 · TYPE DELETE'));
+  });
+
+  test('M-6: inputs are labelled, Confirm reports disabled, placeholders use the app colour', async () => {
+    const r = await mount();
+    await toProof(r);
+    expect(byId(r, 'password').props.accessibilityLabel).toBeTruthy();
+    expect(byId(r, 'typed').props.accessibilityLabel).toBeTruthy();
+    expect(byId(r, 'password').props.placeholderTextColor).toBe('#999');
+    expect(byId(r, 'typed').props.placeholderTextColor).toBe('#999');
+    expect(byId(r, 'confirm').props.accessibilityState).toEqual({ disabled: true });
+    await act(async () => { byId(r, 'password').props.onChangeText('pw'); });
+    await act(async () => { byId(r, 'typed').props.onChangeText('DELETE'); });
+    expect(byId(r, 'confirm').props.accessibilityState).toEqual({ disabled: false });
+  });
+
+  test('I-6: the unsaved warning uses the app warning colour, nothing copied from the prototype', async () => {
+    const { StyleSheet, Text } = require('react-native');
+    const r = await mount();
+    const title = r.root.findAll((n) => n.type === Text && leaves(n.props.children).join('') === 'Not saved to FootPrint yet')[0];
+    expect(StyleSheet.flatten(title.props.style).color).toBe('#FF9500');
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'DeleteAccountScreen.js'), 'utf8');
+    ['#8A5A00', '#FFF8E6', '#FFE2A3', '#FFF8E1', '#FFE082', '#5D4037'].forEach((c) => expect(src).not.toContain(c));
   });
 });

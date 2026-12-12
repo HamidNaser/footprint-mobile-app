@@ -72,4 +72,22 @@ describe('AuthContext when the session is revoked by the server', () => {
     await act(async () => { await ref.auth.logout(); });
     expect(wipeLocalAccount).not.toHaveBeenCalled();
   });
+
+  // 042 I-2 (FR-010, US1-AS5): the date must stay on screen even if the session-revoked path
+  // signs the phone out underneath the done screen.
+  it('keeps a scheduled deletion through a session-revoked sign-out, until dismissed', async () => {
+    const ref = await mount();
+    const info = { dueAt: '2026-12-26T00:00:00Z', dueDateLocal: '26 December 2026', wiped: true };
+    await act(async () => { ref.auth.noteDeletionScheduled(info); });
+    await act(async () => { await ApiClient.__fire(); });
+
+    expect(ref.auth.isAuthenticated).toBe(false);
+    expect(ref.auth.deletionScheduled).toEqual(info);
+
+    await act(async () => { await ref.auth.logout(); });
+    expect(ref.auth.deletionScheduled).toEqual(info);
+
+    await act(async () => { ref.auth.dismissDeletionScheduled(); });
+    expect(ref.auth.deletionScheduled).toBeNull();
+  });
 });

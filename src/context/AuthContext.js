@@ -55,6 +55,13 @@ export function AuthProvider({ children }) {
   const [refreshToken, setRefreshToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // Feature 042 (FR-010): the erase date shown after a deletion request. Held here, above the
+  // navigator's signed-in/signed-out swap, so a sign-out underneath the done screen (a
+  // session-revoked refresh, say) cannot take the date away: the signed-out side shows it until
+  // the person dismisses it. logout() deliberately leaves it alone. Memory only.
+  const [deletionScheduled, setDeletionScheduled] = useState(null);
+  const noteDeletionScheduled = (info) => setDeletionScheduled(info ? { ...info } : null);
+  const dismissDeletionScheduled = () => setDeletionScheduled(null);
 
   // Load stored auth data on mount
   useEffect(() => {
@@ -556,6 +563,9 @@ export function AuthProvider({ children }) {
     accessToken,
     isLoading,
     isAuthenticated,
+    deletionScheduled,
+    noteDeletionScheduled,
+    dismissDeletionScheduled,
     login,
     requestPasswordReset,
     resetPasswordWithCode,

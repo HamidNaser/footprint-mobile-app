@@ -19,6 +19,7 @@ import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
 import LoginScreen from '../screens/LoginScreen';
+import AccountDeletionDoneScreen from '../screens/AccountDeletionDoneScreen';
 import InterviewModeScreen from '../screens/InterviewModeScreen';
 import EventsScreen from '../screens/EventsScreen';
 import EventDetailScreen from '../screens/EventDetailScreen';
@@ -115,7 +116,7 @@ function MainTabs() {
 }
 
 export default function AppNavigator() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, deletionScheduled } = useAuth();
 
   // Show loading screen while checking auth status
   if (isLoading) {
@@ -244,6 +245,14 @@ export default function AppNavigator() {
               }}
             />
           </>
+        ) : deletionScheduled ? (
+          // Feature 042 (FR-010): a deletion was just requested. Keep its date on screen until
+          // the person dismisses it, even if the phone was signed out underneath the flow.
+          <Stack.Screen
+            name="AccountDeletionDone"
+            component={AccountDeletionDoneScreen}
+            options={{ gestureEnabled: false }}
+          />
         ) : (
           // Not authenticated: Show login
           <Stack.Screen 
