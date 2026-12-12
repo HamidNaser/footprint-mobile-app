@@ -1,0 +1,52 @@
+/**
+ * AccountWipe (feature 042): the full local wipe used when an account is deleted.
+ *
+ * Plain logout keeps some things on purpose (settings, downloaded media, the family-tree
+ * cache). A deleted account must leave nothing of the person on the phone, so this does
+ * everything logout does and then the rest, before the normal logout runs.
+ *
+ * Every step is attempted whatever happens to the others; the first failure is reported
+ * in the result so the caller can say the wipe was incomplete, but it never stops the logout.
+ */
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { teardownLocalData } from '../sync/SyncBootstrap';
+import FileService from './FileService';
+import SettingsService from './SettingsService';
+import CaptureDraftStore from './CaptureDraftStore';
+
+const AUTH_STORAGE_KEY = '@footprint_auth';
+const APP_KEY_PREFIX = '@footprint/';
+
+/**
+ * @param {{ logout: () => Promise<void> }} deps  the normal logout (AuthContext.logout)
+ * @returns {Promise<{ complete: boolean, failures: string[] }>}
+ */
+export async function wipeLocalAccount({ logout }) {
+  const failures = [];
+  const step = async (name, fn) => {
+    try {
+      await fn();
+    } catch (error) {
+      console.warn(`[AccountWipe] ${name} failed:`, error?.message);
+      failures.push(name);
+    }
+  };
+
+  await step('teardownLocalData', () => teardownLocalData());
+  await step('clearAllMedia', () => FileService.clearAllMedia());
+  await step('clearCache', () => FileService.clearCache());
+  await step('captureDrafts', () => CaptureDraftStore.clearAllDrafts());
+  // All settings keys, not just the three logout clears.
+  await step('settings', () => SettingsService.clearSettings(false));
+  await step('asyncStorage', async () => {
+    const keys = await AsyncStorage.getAllKeys();
+    const mine = keys.filter((k) => k === AUTH_STORAGE_KEY || k.startsWith(APP_KEY_PREFIX));
+    if (mine.length) await AsyncStorage.multiRemove(mine);
+  });
+  await step('logout', () => logout());
+
+  return { complete: failures.length === 0, failures };
+}
+
+export default { wipeLocalAccount };
