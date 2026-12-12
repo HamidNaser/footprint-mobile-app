@@ -10,9 +10,9 @@ const { getWebBaseUrl, privacyPolicyUrl, termsUrl, DEFAULT_WEB_BASE_URL } = requ
 describe('web.config', () => {
   afterEach(() => { Constants.expoConfig.extra = {}; });
 
-  it('defaults to the address the app already used', () => {
-    expect(getWebBaseUrl()).toBe('https://footprint.app');
-    expect(DEFAULT_WEB_BASE_URL).toBe('https://footprint.app');
+  it('defaults to the deployed web address (aqrava.com)', () => {
+    expect(getWebBaseUrl()).toBe('https://aqrava.com');
+    expect(DEFAULT_WEB_BASE_URL).toBe('https://aqrava.com');
   });
 
   it('reads extra.webBaseUrl and drops a trailing slash', () => {
@@ -23,16 +23,16 @@ describe('web.config', () => {
 
   it('falls back to the default when the value is empty', () => {
     Constants.expoConfig.extra = { webBaseUrl: '' };
-    expect(privacyPolicyUrl()).toBe('https://footprint.app/privacy.html');
+    expect(privacyPolicyUrl()).toBe('https://aqrava.com/privacy.html');
   });
 });
 
 describe('app.config.js extra.webBaseUrl', () => {
-  it('is set from FOOTPRINT_WEB_BASE_URL, with the current address as default', () => {
+  it('is set from FOOTPRINT_WEB_BASE_URL, with the deployed web address as default', () => {
     const cfg = require('../../../app.config.js');
     delete process.env.FOOTPRINT_WEB_BASE_URL;
     expect(cfg({ config: { extra: { eas: { projectId: 'x' } } } }).extra).toEqual({
-      eas: { projectId: 'x' }, webBaseUrl: 'https://footprint.app',
+      eas: { projectId: 'x' }, webBaseUrl: 'https://aqrava.com',
     });
     process.env.FOOTPRINT_WEB_BASE_URL = 'https://staging.example.com';
     expect(cfg({ config: {} }).extra.webBaseUrl).toBe('https://staging.example.com');
