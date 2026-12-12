@@ -14,12 +14,16 @@
  * 
  *    For Android standalone:
  *    - Application type: Android
- *    - Package name: com.footprint.app
- *    - SHA-1 certificate fingerprint: (get from `expo credentials:manager`)
+ *    - Package name: com.aqrava.footprint
+ *    - SHA-1 certificate fingerprint: (get from `eas credentials --platform android`,
+ *      for the build that is installed; Google Play signs with its own key, so it
+ *      needs its own fingerprint later)
+ *    - The client id is NOT written in this file: set it as the Expo public variable
+ *      EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID (for the preview and production builds)
  * 
  *    For iOS standalone:
  *    - Application type: iOS
- *    - Bundle ID: com.footprint.app
+ *    - Bundle ID: com.aqrava.footprint
  * 
  *    For Web (if using Expo web):
  *    - Application type: Web application
@@ -30,7 +34,8 @@
 import { Platform } from 'react-native';
 
 // Google OAuth Client IDs
-// Replace these with your actual client IDs from Google Cloud Console
+// The Expo Go, iPhone and web ids are set below. The Android id is not written here: it is read
+// from the Expo public variable EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID (not secret, never in a file).
 const GOOGLE_CLIENT_IDS = {
   // Client ID for Expo Go development (Web type OAuth client)
   expoClientId: '895398829822-ne770421bk555q45mta1sg97cik90amv.apps.googleusercontent.com',
