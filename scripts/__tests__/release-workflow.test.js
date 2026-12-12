@@ -114,11 +114,71 @@ describe('Release workflow: the iPhone run-name is unchanged', () => {
     expect(runName).toContain('${{ inputs.profile }} ${{ inputs.platform }} from ${{ github.ref_name }}');
   });
 
-  test('the TestFlight / no-upload tail keeps its conditions and outcome strings', () => {
-    const original = "inputs.profile == 'production' && inputs.submit && '-> TestFlight' || '(no upload)'";
-    const r7 = "inputs.platform == 'ios' && inputs.profile == 'production' && inputs.submit && '-> TestFlight'";
-    expect(runName.includes(original) || runName.includes(r7)).toBe(true);
-    expect(runName).toContain("'(no upload)'");
+  const HEAD = '${{ inputs.profile }} ${{ inputs.platform }} from ${{ github.ref_name }}';
+  const ORIGINAL = "inputs.profile == 'production' && inputs.submit && '-> TestFlight' || '(no upload)'";
+
+  // Tiny evaluator for the GitHub expression subset used: strings, inputs.x, ==, !=, !, &&, ||, ().
+  // && and || return an operand (not a boolean), as GitHub does; non-empty strings and true are truthy.
+  function evaluate(expr, inputs) {
+    const toks = expr.match(/'[^']*'|inputs\.\w+|==|!=|&&|\|\||[()!]|true|false/g) || [];
+    let i = 0;
+    const truthy = (v) => !(v === false || v === '' || v === null || v === 0);
+    const primary = () => {
+      const t = toks[i++];
+      if (t === '(') { const v = or(); i++; return v; }
+      if (t === '!') return !truthy(primary());
+      if (t === 'true') return true;
+      if (t === 'false') return false;
+      if (t.startsWith("'")) return t.slice(1, -1);
+      if (t.startsWith('inputs.')) return inputs[t.slice(7)];
+      throw new Error(`unexpected token ${t}`);
+    };
+    const eq = () => {
+      let v = primary();
+      while (toks[i] === '==' || toks[i] === '!=') {
+        const op = toks[i++];
+        const r = primary();
+        v = op === '==' ? v === r : v !== r;
+      }
+      return v;
+    };
+    const and = () => { let v = eq(); while (toks[i] === '&&') { i++; const r = eq(); v = truthy(v) ? r : v; } return v; };
+    const or = () => { let v = and(); while (toks[i] === '||') { i++; const r = and(); v = truthy(v) ? v : r; } return v; };
+    const out = or();
+    if (i !== toks.length) throw new Error(`unparsed tokens in ${expr}`);
+    return out;
+  }
+
+  const tailMatch = runName.startsWith(HEAD) ? runName.slice(HEAD.length).trim().match(/^\$\{\{ (.*) \}\}$/) : null;
+  const tail = tailMatch ? tailMatch[1] : '';
+
+  test('the head is unchanged and the tail is one expression', () => {
+    expect(runName.startsWith(HEAD)).toBe(true);
+    expect(tail).not.toBe('');
+  });
+
+  const cases = [];
+  for (const platform of ['ios', 'android', 'all']) {
+    for (const profile of ['production', 'preview', 'development']) {
+      for (const submit of [true, false]) cases.push([platform, profile, submit]);
+    }
+  }
+
+  test.each(cases)('tail for %s / %s / submit=%s', (platform, profile, submit) => {
+    const inputs = { platform, profile, submit };
+    const got = evaluate(tail, inputs);
+    const guarded = profile === 'production' && submit;
+    if (platform === 'ios') {
+      expect(got).toBe(evaluate(ORIGINAL, inputs));
+      expect(got).toBe(guarded ? '-> TestFlight' : '(no upload)');
+    } else {
+      expect(got).not.toContain('TestFlight');
+      expect(got).toBe(guarded ? '-> blocked: Play not set up' : '(no upload)');
+    }
+  });
+
+  test('the evaluator itself distinguishes the original from a naive tail', () => {
+    expect(evaluate(ORIGINAL, { platform: 'android', profile: 'production', submit: true })).toBe('-> TestFlight');
   });
 });
 

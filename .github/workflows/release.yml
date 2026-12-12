@@ -2,9 +2,11 @@ name: Release
 
 # Identifies the run in the Actions list without having to open it, e.g.
 # "production ios from main -> TestFlight" vs "preview ios from fix/x (no upload)".
+# An Android or both-phones production upload is stopped by the guard below, so it says so,
+# never TestFlight: "production android from main -> blocked: Play not set up".
 run-name: >-
   ${{ inputs.profile }} ${{ inputs.platform }} from ${{ github.ref_name }}
-  ${{ inputs.profile == 'production' && inputs.submit && '-> TestFlight' || '(no upload)' }}
+  ${{ inputs.profile == 'production' && inputs.submit && (inputs.platform == 'ios' && '-> TestFlight' || '-> blocked: Play not set up') || '(no upload)' }}
 
 # The release button. Manual only -- shipping is a decision, not a side effect
 # of merging. Actions tab -> Release -> Run workflow.
