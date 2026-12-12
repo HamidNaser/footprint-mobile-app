@@ -18,6 +18,12 @@
  */
 module.exports = ({ config }) => ({
   ...config,
+  // The web client's base address (feature 042): privacy and terms pages open from it.
+  // The default is the address the app already used; the owner confirms the real one (T053).
+  extra: {
+    ...(config.extra || {}),
+    webBaseUrl: process.env.FOOTPRINT_WEB_BASE_URL || 'https://footprint.app',
+  },
   plugins: [
     ...(config.plugins || []),
     [

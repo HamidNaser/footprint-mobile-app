@@ -31,6 +31,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import SettingsService, { StorageMode, Theme } from '../services/SettingsService';
 import { SettingsApi, LOCATION_PRECISION_OPTIONS } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { privacyPolicyUrl, termsUrl } from '../config/web.config';
 import { useSync } from '../context';
 import { syncBadgeStatus, SyncBadgeStatus } from '../utils/syncStatus';
 
@@ -589,14 +590,14 @@ export default function SettingsScreen({ navigation }) {
    * Open privacy policy
    */
   const handlePrivacyPolicy = useCallback(() => {
-    Linking.openURL('https://footprint.app/privacy');
+    Linking.openURL(privacyPolicyUrl());
   }, []);
 
   /**
    * Open terms of service
    */
   const handleTermsOfService = useCallback(() => {
-    Linking.openURL('https://footprint.app/terms');
+    Linking.openURL(termsUrl());
   }, []);
 
   const storageModeConfig = STORAGE_MODE_CONFIG[storageMode];
