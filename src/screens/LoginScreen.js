@@ -47,8 +47,7 @@ const getFacebookAppId = () => {
 
 // fetch in React Native rejects with a TypeError "Network request failed" when offline.
 const isNetworkError = (err) =>
-  err instanceof TypeError ||
-  /Network request failed|Failed to fetch|NetworkError/i.test(err?.message || '');
+  /network request failed|network error|failed to fetch/i.test(err?.message || '');
 
 // The person only ever sees one of the plain sentences above -- never a status code or
 // the raw error text.
@@ -91,6 +90,8 @@ export default function LoginScreen() {
   const [fbRequest, fbResponse, fbPromptAsync] = Facebook.useAuthRequest({
     clientId: facebookAppId || FACEBOOK_PLACEHOLDER_APP_ID,
     scopes: FACEBOOK_SCOPES,
+    // Ask again for a permission (email) the person declined earlier.
+    extraParams: { auth_type: 'rerequest' },
   });
 
   useEffect(() => {
@@ -114,7 +115,12 @@ export default function LoginScreen() {
       } finally {
         setIsFacebookLoading(false);
       }
-    } else if (fbResponse.type === 'cancel' || fbResponse.type === 'dismiss') {
+    } else if (
+      fbResponse.type === 'cancel' ||
+      fbResponse.type === 'dismiss' ||
+      (fbResponse.type === 'error' &&
+        (fbResponse.params?.error === 'access_denied' || fbResponse.error?.code === 'access_denied'))
+    ) {
       // Cancelled at Facebook: nothing is sent, no alarm, just a short line (FR-006).
       setIsFacebookLoading(false);
       setError('');

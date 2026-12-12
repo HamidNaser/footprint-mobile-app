@@ -62,6 +62,13 @@ describe('LoginScreen: Continue with Facebook', () => {
     expect(config.scopes).toEqual(['public_profile', 'email']);
   });
 
+  it('re-asks for the email permission a person once declined (auth_type rerequest)', async () => {
+    await setup();
+    const config = Facebook.useAuthRequest.mock.calls[0][0];
+    expect(config.extraParams).toEqual({ auth_type: 'rerequest' });
+    expect(config.scopes).toEqual(['public_profile', 'email']);
+  });
+
   it('keeps the button in place and opens Facebook when tapped', async () => {
     const { tree } = await setup();
     expect(textOf(tree)).toContain('Continue with Facebook');
@@ -87,6 +94,30 @@ describe('LoginScreen: Continue with Facebook', () => {
     expect(loginWithFacebook).not.toHaveBeenCalled();
     expect(Alert.alert).not.toHaveBeenCalled();
     expect(textOf(tree)).toContain('Facebook sign-in was cancelled.');
+  });
+
+  it('declining at Facebook (error access_denied) shows the grey cancelled notice and sends nothing', async () => {
+    const { tree, loginWithFacebook } = await setup({
+      fbResponse: { type: 'error', params: { error: 'access_denied' }, error: { code: 'access_denied' } },
+    });
+    expect(loginWithFacebook).not.toHaveBeenCalled();
+    expect(textOf(tree)).toContain('Facebook sign-in was cancelled.');
+    expect(textOf(tree)).not.toContain('did not work');
+  });
+
+  it('other error responses keep the generic message', async () => {
+    const { tree, loginWithFacebook } = await setup({
+      fbResponse: { type: 'error', params: { error: 'server_error' }, error: { code: 'server_error' } },
+    });
+    expect(loginWithFacebook).not.toHaveBeenCalled();
+    expect(textOf(tree)).toContain('Facebook sign-in did not work. Please try again.');
+  });
+
+  it('a TypeError that is not a network failure is not shown as offline', async () => {
+    const loginWithFacebook = jest.fn(async () => { throw new TypeError("Cannot read properties of undefined (reading 'x')"); });
+    const { tree } = await setup({ fbResponse: { type: 'success', authentication: { accessToken: FAKE_TOKEN } }, loginWithFacebook });
+    expect(textOf(tree)).toContain('Facebook sign-in did not work. Please try again.');
+    expect(textOf(tree)).not.toContain('check your connection');
   });
 
   it('says plainly that an email address is needed when Facebook gave none', async () => {
