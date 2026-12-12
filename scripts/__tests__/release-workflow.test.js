@@ -164,3 +164,55 @@ describe('Release workflow: the Android store-upload guard', () => {
     expect(extractBlock(lines, 'Guard against submitting a preview build')).toBe(PREVIEW_GUARD);
   });
 });
+
+// Feature 044 T005: the iPhone-worded steps are gated to ios; Android / all have their own steps.
+describe('Release workflow: ios gates and the Android / all steps', () => {
+  const lines = read(WORKFLOW).split('\n');
+  const block = (name) => extractBlock(lines, name).split('\n');
+  const NOT_IOS = "inputs.platform != 'ios'";
+  const NOT_GUARDED = "!(inputs.profile == 'production' && inputs.submit)";
+  const ANDROID_STEPS = {
+    'What is building (Android / all)': `        if: \${{ ${NOT_IOS} }}`,
+    'Find the builds (Android / all)': `        if: \${{ always() && ${NOT_IOS} && ${NOT_GUARDED} }}`,
+    'Summary (Android / all)': `        if: \${{ always() && ${NOT_IOS} && ${NOT_GUARDED} }}`,
+  };
+
+  test('the three iPhone-worded steps carry their exact ios gate', () => {
+    expect(block('What is building')[1]).toBe(IF_IOS);
+    expect(block('Find the build')).toContain(IF_ALWAYS_IOS);
+    expect(block('Summary')).toContain(IF_ALWAYS_IOS);
+  });
+
+  test('Read build number has no ios gate', () => {
+    expect(block('Read build number').join('\n')).not.toContain("inputs.platform == 'ios'");
+  });
+
+  test.each(Object.entries(ANDROID_STEPS))('step "%s" exists with its exact if:', (name, cond) => {
+    expect(block(name)).toContain(cond);
+    expect(block(name).filter((l) => l.startsWith('        if:'))).toEqual([cond]);
+  });
+
+  test('Find the builds is continue-on-error with id builds', () => {
+    const b = block('Find the builds (Android / all)');
+    expect(b).toContain('        id: builds');
+    expect(b).toContain('        continue-on-error: true');
+  });
+
+  test.each(Object.keys(ANDROID_STEPS))('run body of "%s" has no ${{ (inputs go through env:)', (name) => {
+    const b = block(name);
+    const runAt = b.indexOf('        run: |');
+    expect(runAt).toBeGreaterThan(-1);
+    expect(b.slice(runAt).join('\n')).not.toContain('${{');
+  });
+
+  test('Summary (Android / all) passes ANDROID_BUILD_STATUS and runs the result mode', () => {
+    const b = block('Summary (Android / all)').join('\n');
+    expect(b).toContain('ANDROID_BUILD_STATUS: ${{ steps.builds.outputs.android_status }}');
+    expect(b).toContain('node scripts/release-summary.mjs result >> "$GITHUB_STEP_SUMMARY"');
+  });
+
+  test('What is building (Android / all) runs the building mode after checkout', () => {
+    expect(block('What is building (Android / all)').join('\n')).toContain('node scripts/release-summary.mjs building >> "$GITHUB_STEP_SUMMARY"');
+    expect(lines.indexOf('      - name: What is building (Android / all)')).toBeGreaterThan(lines.indexOf('      - name: Checkout code'));
+  });
+});

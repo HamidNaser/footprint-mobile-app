@@ -80,6 +80,7 @@ jobs:
       # Written before the build so the run page identifies itself immediately,
       # rather than only once the 15-30 min build finishes.
       - name: What is building
+        if: ${{ inputs.platform == 'ios' }}
         run: |
           if [ "${{ inputs.profile }}" = "production" ]; then
             if [ "${{ inputs.submit }}" = "true" ]; then
@@ -108,6 +109,21 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
+
+      # Android / all: the summary is written by scripts/release-summary.mjs. Placed after
+      # Setup Node.js so the pinned node runs it. Values reach bash through env:, never ${{ }} in run:.
+      - name: What is building (Android / all)
+        if: ${{ inputs.platform != 'ios' }}
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          PROFILE: ${{ inputs.profile }}
+          SUBMIT: ${{ inputs.submit }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          COMMIT="$(git rev-parse --short HEAD)"
+          COMMIT_SUBJECT="$(git log -1 --pretty=%s)"
+          export COMMIT COMMIT_SUBJECT
+          node scripts/release-summary.mjs building >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup EAS
         uses: expo/expo-github-action@v8
@@ -147,7 +163,7 @@ jobs:
       # will not shift with the CLI's console formatting.
       - name: Find the build
         id: builtat
-        if: always()
+        if: ${{ always() && inputs.platform == 'ios' }}
         continue-on-error: true
         run: |
           JSON="$(eas build:list --limit 1 --json --non-interactive 2>/dev/null || echo '[]')"
@@ -173,7 +189,7 @@ jobs:
           echo "label=${LABEL:-unknown}" >> $GITHUB_OUTPUT
 
       - name: Summary
-        if: always()
+        if: ${{ always() && inputs.platform == 'ios' }}
         run: |
           BUILD="${{ steps.buildnum.outputs.label }}"
           VERSION="$(node -p "require('./app.json').expo.version" 2>/dev/null || echo '?')"
@@ -219,3 +235,49 @@ jobs:
             echo "- Builds (build number ↔ commit): https://expo.dev/accounts/hamid.naser/projects/footprint-mobile-app/builds"
             echo "- TestFlight: https://appstoreconnect.apple.com/apps/6796826616/testflight/ios"
           } >> $GITHUB_STEP_SUMMARY
+
+      # Android / all: the newest build per platform this run built. Never prints the raw JSON;
+      # if eas fails the outputs stay empty and the summary says the link could not be read.
+      - name: Find the builds (Android / all)
+        id: builds
+        if: ${{ always() && inputs.platform != 'ios' && !(inputs.profile == 'production' && inputs.submit) }}
+        continue-on-error: true
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          find_one() {
+            JSON="$(eas build:list --platform "$1" --limit 1 --json --non-interactive 2>/dev/null || echo '[]')"
+            ID="$(node -p "try{JSON.parse(process.argv[1])[0].id||''}catch(e){''}" "$JSON")"
+            STATUS="$(node -p "try{JSON.parse(process.argv[1])[0].status||''}catch(e){''}" "$JSON")"
+            echo "$1_id=$ID" >> "$GITHUB_OUTPUT"
+            echo "$1_status=$STATUS" >> "$GITHUB_OUTPUT"
+          }
+          if [ "$PLATFORM" = "all" ]; then
+            find_one ios
+            find_one android
+          else
+            find_one "$PLATFORM"
+          fi
+
+      - name: Summary (Android / all)
+        if: ${{ always() && inputs.platform != 'ios' && !(inputs.profile == 'production' && inputs.submit) }}
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          PROFILE: ${{ inputs.profile }}
+          SUBMIT: ${{ inputs.submit }}
+          BRANCH: ${{ github.ref_name }}
+          JOB_STATUS: ${{ job.status }}
+          ACTOR: ${{ github.actor }}
+          SHA: ${{ github.sha }}
+          ANDROID_BUILD_ID: ${{ steps.builds.outputs.android_id }}
+          ANDROID_BUILD_STATUS: ${{ steps.builds.outputs.android_status }}
+          ANDROID_BUILD_NUMBER: ''
+          IOS_BUILD_ID: ${{ steps.builds.outputs.ios_id }}
+          IOS_BUILD_STATUS: ${{ steps.builds.outputs.ios_status }}
+          IOS_BUILD_NUMBER: ''
+          MAPS_KEY: ''
+        run: |
+          COMMIT="$(git rev-parse --short HEAD)"
+          COMMIT_SUBJECT="$(git log -1 --pretty=%s)"
+          export COMMIT COMMIT_SUBJECT
+          node scripts/release-summary.mjs result >> "$GITHUB_STEP_SUMMARY"
