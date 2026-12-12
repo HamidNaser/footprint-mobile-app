@@ -47,6 +47,7 @@ const SCREEN_NAMES = [
   'TimelineScreen',
   'ProfileScreen',
   'SettingsScreen',
+  'DeleteAccountScreen',
   'ImportScreen',
   'UndatedPhotosScreen',
   'LoginScreen',

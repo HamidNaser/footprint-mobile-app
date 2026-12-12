@@ -4,7 +4,7 @@
  * Settings and privacy management:
  * - Storage mode toggle (Cloud Sync / WiFi Only / Local Only)
  * - Data export functionality
- * - Delete cloud data option
+ * - Delete my account (opens DeleteAccountScreen)
  * - Sync status indicator
  * - Theme selection
  * - Notification settings
@@ -322,7 +322,6 @@ export default function SettingsScreen({ navigation }) {
   const [isOnline, setIsOnline] = useState(true);
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
 
   // Location privacy (per-audience precision)
   // On by default, and notifications off by default: seeing a suggestion when you go
@@ -546,57 +545,6 @@ export default function SettingsScreen({ navigation }) {
   }, [user, storageMode, theme, notificationsEnabled, autoBackup]);
 
   /**
-   * Delete cloud data
-   */
-  const handleDeleteCloudData = useCallback(() => {
-    Alert.alert(
-      'Delete Cloud Data?',
-      'This will permanently delete all your data from our servers. Local data on this device will be kept.\n\nThis action cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            Alert.alert(
-              'Are you absolutely sure?',
-              'Type "DELETE" to confirm.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Yes, Delete Everything',
-                  style: 'destructive',
-                  onPress: async () => {
-                    setIsDeleting(true);
-                    try {
-                      // TODO: Call API to delete cloud data
-                      await new Promise(resolve => setTimeout(resolve, 2000));
-                      
-                      // Switch to local only mode
-                      await SettingsService.setStorageMode(StorageMode.LOCAL_ONLY);
-                      setStorageMode(StorageMode.LOCAL_ONLY);
-                      
-                      Alert.alert(
-                        'Cloud Data Deleted',
-                        'All your cloud data has been deleted. Your storage mode has been set to Local Only.'
-                      );
-                    } catch (error) {
-                      console.error('[SettingsScreen] Delete error:', error);
-                      Alert.alert('Delete Failed', 'Unable to delete cloud data. Please try again.');
-                    } finally {
-                      setIsDeleting(false);
-                    }
-                  },
-                },
-              ]
-            );
-          },
-        },
-      ]
-    );
-  }, []);
-
-  /**
    * Handle logout
    */
   const handleLogout = useCallback(() => {
@@ -730,18 +678,6 @@ export default function SettingsScreen({ navigation }) {
             rightComponent={isExporting ? <ActivityIndicator size="small" color={PRIMARY_COLOR} /> : null}
             showChevron={!isExporting}
           />
-          {storageMode !== StorageMode.LOCAL_ONLY && user && (
-            <SettingsRow
-              icon="trash-outline"
-              iconColor="#FF3B30"
-              title="Delete Cloud Data"
-              subtitle="Remove all data from servers"
-              onPress={handleDeleteCloudData}
-              danger
-              rightComponent={isDeleting ? <ActivityIndicator size="small" color="#FF3B30" /> : null}
-              showChevron={!isDeleting}
-            />
-          )}
         </View>
 
         {/* Location Privacy */}
@@ -848,6 +784,14 @@ export default function SettingsScreen({ navigation }) {
                 iconColor="#FF3B30"
                 title="Log Out"
                 onPress={handleLogout}
+                danger
+              />
+              <SettingsRow
+                icon="trash-outline"
+                iconColor="#FF3B30"
+                title="Delete my account"
+                subtitle="Sign out and erase your account"
+                onPress={() => navigation.navigate('DeleteAccount')}
                 danger
               />
             </View>
