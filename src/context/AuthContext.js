@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_CONFIG } from '../config/api.config';
+import { API_CONFIG, AUTH_ENDPOINTS } from '../config/api.config';
 import { ApiClient } from '../api/ApiClient';
 import { startSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
@@ -401,26 +401,42 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const loginWithFacebook = async (accessTokenFb) => {
+  const loginWithFacebook = async (facebookToken) => {
+    // A missing token must never be sent to the server.
+    if (!facebookToken) {
+      throw new Error('Facebook sign-in did not return a token.');
+    }
     try {
-      const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/facebook`, {
+      // Same social route as Google: POST { provider, token }.
+      const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}${AUTH_ENDPOINTS.SOCIAL_FACEBOOK}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ accessToken: accessTokenFb }),
+        body: JSON.stringify({ provider: 'facebook', token: facebookToken }),
       });
 
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Facebook login failed');
+      const text = await response.text();
+      let data = {};
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          throw new Error('Invalid server response');
+        }
       }
 
-      const data = await response.json();
+      if (!response.ok) {
+        const error = new Error(data.message || data.error || `Facebook login failed (${response.status})`);
+        error.errorCode = data.code || data.errorCode;
+        error.status = response.status;
+        throw error;
+      }
+
       await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
       return data;
     } catch (error) {
-      console.error('Facebook login error:', error);
+      console.error('Facebook login error:', error?.message);
       throw error;
     }
   };
