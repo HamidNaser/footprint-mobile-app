@@ -14,6 +14,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Google from 'expo-auth-session/providers/google';
+import * as Facebook from 'expo-auth-session/providers/facebook';
+import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
 import NetInfo from '@react-native-community/netinfo';
 import { useAuth } from '../context/AuthContext';
@@ -30,6 +32,41 @@ import ForgotPasswordModal from '../components/auth/ForgotPasswordModal';
 // Complete auth session for web browser redirect
 WebBrowser.maybeCompleteAuthSession();
 
+// Feature 043: Facebook sign-in. The app id reaches the app only through the EAS variable
+// FACEBOOK_APP_ID, exposed by app.config.js as `extra.facebookAppId`. Only these two
+// permissions are asked for (FR-012): no friends, posts or photos.
+const FACEBOOK_SCOPES = ['public_profile', 'email'];
+// The hook cannot be skipped when no app id is set (hooks are unconditional) and it throws
+// without a client id, so it gets an obviously fake one; promptAsync is never called then.
+const FACEBOOK_PLACEHOLDER_APP_ID = 'facebook-not-configured';
+
+const FACEBOOK_MESSAGES = {
+  notAvailable: 'Facebook sign-in is not available yet.',
+  emailRequired: 'FootPrint needs an email address. Please use email and password, or Google, instead.',
+  didNotWork: 'Facebook sign-in did not work. Please try again.',
+  cancelled: 'Facebook sign-in was cancelled.',
+  offline: 'Cannot connect to the server. Please check your connection and try again.',
+};
+
+const getFacebookAppId = () => {
+  const id = Constants.expoConfig?.extra?.facebookAppId;
+  return typeof id === 'string' && id.trim() ? id.trim() : null;
+};
+
+// fetch in React Native rejects with a TypeError "Network request failed" when offline.
+const isNetworkError = (err) =>
+  /network request failed|network error|failed to fetch/i.test(err?.message || '');
+
+// The person only ever sees one of the plain sentences above -- never a status code or
+// the raw error text.
+const facebookFailureMessage = (err) => {
+  if (isNetworkError(err)) return FACEBOOK_MESSAGES.offline;
+  switch (err?.errorCode) {
+    case 'SOCIAL_EMAIL_REQUIRED': return FACEBOOK_MESSAGES.emailRequired;
+    case 'PROVIDER_NOT_CONFIGURED': return FACEBOOK_MESSAGES.notAvailable;
+    default: return FACEBOOK_MESSAGES.didNotWork;
+  }
+};
 const GOOGLE_EXCHANGE_TIMEOUT_MS = 30000;
 
 export default function LoginScreen() {
@@ -40,6 +77,9 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [isFacebookLoading, setIsFacebookLoading] = useState(false);
+  // A calm, non-error line (cancelled, not available) -- shown in grey, not red.
+  const [notice, setNotice] = useState('');
   const [forgotVisible, setForgotVisible] = useState(false);
   const [error, setError] = useState('');
 
@@ -54,6 +94,51 @@ export default function LoginScreen() {
     scopes: GOOGLE_SCOPES,
   });
 
+  // Facebook Auth Request setup (feature 043)
+  const facebookAppId = getFacebookAppId();
+  const [fbRequest, fbResponse, fbPromptAsync] = Facebook.useAuthRequest({
+    clientId: facebookAppId || FACEBOOK_PLACEHOLDER_APP_ID,
+    scopes: FACEBOOK_SCOPES,
+    // Ask again for a permission (email) the person declined earlier.
+    extraParams: { auth_type: 'rerequest' },
+  });
+
+  useEffect(() => {
+    handleFacebookAuthResponse();
+  }, [fbResponse]);
+
+  const handleFacebookAuthResponse = async () => {
+    if (!fbResponse) return;
+    if (fbResponse.type === 'success') {
+      const token = fbResponse.authentication?.accessToken || fbResponse.params?.access_token;
+      setIsFacebookLoading(true);
+      setError('');
+      setNotice('');
+      try {
+        const result = await loginWithFacebook(token);
+        notifyIfDeletionCancelled(result);
+      } catch (err) {
+        const message = facebookFailureMessage(err);
+        if (message === FACEBOOK_MESSAGES.notAvailable) setNotice(message);
+        else setError(message);
+      } finally {
+        setIsFacebookLoading(false);
+      }
+    } else if (
+      fbResponse.type === 'cancel' ||
+      fbResponse.type === 'dismiss' ||
+      (fbResponse.type === 'error' &&
+        (fbResponse.params?.error === 'access_denied' || fbResponse.error?.code === 'access_denied'))
+    ) {
+      // Cancelled at Facebook: nothing is sent, no alarm, just a short line (FR-006).
+      setIsFacebookLoading(false);
+      setError('');
+      setNotice(FACEBOOK_MESSAGES.cancelled);
+    } else {
+      setIsFacebookLoading(false);
+      setError(FACEBOOK_MESSAGES.didNotWork);
+    }
+  };
   // After Google's window closes with a code, the hook exchanges it for a token and then updates
   // `response`. If that exchange fails, `response` never changes, so this timer ends the wait.
   const exchangeTimer = useRef(null);
@@ -151,6 +236,7 @@ export default function LoginScreen() {
     }
 
     setError('');
+    setNotice('');
     setIsGoogleLoading(true);
     
     try {
@@ -215,6 +301,7 @@ export default function LoginScreen() {
 
     setIsLoading(true);
     setError('');
+    setNotice('');
 
     try {
       if (isSignUp) {
@@ -240,12 +327,24 @@ export default function LoginScreen() {
   };
 
   const handleFacebookLogin = async () => {
-    // Facebook Sign In will be implemented later
-    // Requires expo-facebook package
-    showAlert(
-      'Facebook Sign In',
-      'Facebook Sign In is coming soon. Please use email/password or Google Sign In for now.'
-    );
+    setError('');
+    // No app id in this build: the button still shows, and says so plainly (FR-008).
+    if (!facebookAppId) {
+      setNotice(FACEBOOK_MESSAGES.notAvailable);
+      return;
+    }
+    if (!fbRequest) {
+      setNotice('Facebook sign-in is getting ready. Please try again.');
+      return;
+    }
+    setNotice('');
+    setIsFacebookLoading(true);
+    try {
+      await fbPromptAsync();
+    } catch {
+      setError(FACEBOOK_MESSAGES.didNotWork);
+      setIsFacebookLoading(false);
+    }
   };
 
   return (
@@ -326,6 +425,9 @@ export default function LoginScreen() {
           {error ? (
             <Text style={styles.errorText}>{error}</Text>
           ) : null}
+          {notice ? (
+            <Text style={styles.noticeText}>{notice}</Text>
+          ) : null}
 
           {/* Submit Button */}
           <TouchableOpacity 
@@ -360,6 +462,7 @@ export default function LoginScreen() {
             onPress={() => {
               setIsSignUp(!isSignUp);
               setError('');
+              setNotice('');
             }}
           >
             <Text style={styles.toggleText}>
@@ -404,11 +507,18 @@ export default function LoginScreen() {
           </TouchableOpacity>
 
           <TouchableOpacity 
-            style={styles.socialButton}
+            style={[styles.socialButton, isFacebookLoading && styles.socialButtonDisabled]}
             onPress={handleFacebookLogin}
+            disabled={isLoading || isFacebookLoading}
           >
-            <Ionicons name="logo-facebook" size={22} color="#1877F2" style={styles.socialIcon} />
-            <Text style={styles.socialButtonText}>Continue with Facebook</Text>
+            {isFacebookLoading ? (
+              <ActivityIndicator color="#1877F2" style={styles.socialIcon} />
+            ) : (
+              <Ionicons name="logo-facebook" size={22} color="#1877F2" style={styles.socialIcon} />
+            )}
+            <Text style={styles.socialButtonText}>
+              {isFacebookLoading ? 'Signing in...' : 'Continue with Facebook'}
+            </Text>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -487,6 +597,12 @@ const styles = StyleSheet.create({
   },
   errorText: {
     color: '#E53935',
+    fontSize: 14,
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  noticeText: {
+    color: '#666',
     fontSize: 14,
     marginBottom: 16,
     textAlign: 'center',

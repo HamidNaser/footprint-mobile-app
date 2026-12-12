@@ -16,13 +16,23 @@
  * defaults (see `@expo/config`'s `getConfig`) -- so spreading it and appending to its
  * `plugins` is "extending app.json", not replacing it.
  */
+// Feature 043 (research R3): the Facebook app id comes only from the EAS variable FACEBOOK_APP_ID,
+// never from a file. When set, the return scheme `fb<id>` joins `footprint` in `scheme` (Expo
+// accepts an array), so a standalone iPhone build receives the provider's redirect; the id also
+// reaches the app as `extra.facebookAppId` (read via expo-constants). Unset or blank: nothing added.
+const facebookAppId = (process.env.FACEBOOK_APP_ID || '').trim();
+
 module.exports = ({ config }) => ({
   ...config,
+  ...(facebookAppId
+    ? { scheme: [...[].concat(config.scheme || []), `fb${facebookAppId}`] }
+    : {}),
   // The web client's base address (feature 042): privacy and terms pages open from it.
   // Default: the deployed web client (aqrava.com); FOOTPRINT_WEB_BASE_URL overrides it.
   extra: {
     ...(config.extra || {}),
     webBaseUrl: process.env.FOOTPRINT_WEB_BASE_URL || 'https://aqrava.com',
+    ...(facebookAppId ? { facebookAppId } : {}),
   },
   plugins: [
     ...(config.plugins || []),

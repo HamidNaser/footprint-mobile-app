@@ -11,6 +11,7 @@ jest.mock('react-native-safe-area-context', () => {
 });
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('expo-auth-session/providers/google', () => ({ useAuthRequest: jest.fn() }));
+jest.mock('expo-auth-session/providers/facebook', () => ({ useAuthRequest: () => [null, null, jest.fn()] }));
 jest.mock('expo-web-browser', () => ({ maybeCompleteAuthSession: jest.fn() }));
 jest.mock('../../config/oauth.config', () => ({
   googleAuthConfig: { androidClientId: 'fake-android-client-id' },
