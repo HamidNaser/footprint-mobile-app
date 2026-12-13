@@ -1000,15 +1000,117 @@ describe('write mode: leaving with unsaved words asks first', () => {
     expect(navigation.dispatch).toHaveBeenCalledWith(event.data.action);
   });
 
-  it('Next with unsaved words goes through the same question (replace removes this screen)', async () => {
+  it('Next with unsaved words asks FIRST, before fetching anything; Keep writing stays (M1)', async () => {
     const tree = await openWriting();
     await writeWords(tree, 'Half a sentence');
+
     await tap(tree, 'write-next-button');
 
-    // The screen asked to be replaced; react-navigation then fires beforeRemove.
-    expect(navigation.replace).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(openMemoryToWrite).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+
+    await answerAlert('Keep writing');
+
+    expect(openMemoryToWrite).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(CaptureDraftStore.__slots().edit).toBeDefined();
+  });
+
+  it('Next with unsaved words, Leave: opens the next, discards, and asks exactly once (M1)', async () => {
+    const tree = await openWriting();
+    await writeWords(tree, 'Half a sentence');
+
+    await tap(tree, 'write-next-button');
+    await answerAlert('Leave without saving');
+    await flush();
+
+    expect(navigation.replace).toHaveBeenCalledWith(
+      'Capture',
+      writeParams({ localId: 'loc-srv-paris' }, PARIS),
+    );
+    // react-navigation then fires beforeRemove for the replaced screen.
+    const event = await tryToLeave();
+    await flush();
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(CaptureDraftStore.__slots().edit).toBeUndefined();
+    expect(navigation.dispatch).toHaveBeenCalledWith(event.data.action);
+  });
+
+  it('Next with unsaved words, Leave, but the next cannot be opened: the words stay and a later leave asks again', async () => {
+    openMemoryToWrite.mockRejectedValue(new Error('No internet connection'));
+    const tree = await openWriting();
+    await writeWords(tree, 'Half a sentence');
+
+    await tap(tree, 'write-next-button');
+    await answerAlert('Leave without saving');
+    await flush();
+
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(textAt(tree, 'write-notice')).toMatch(/couldn’t open/i);
+    expect(CaptureDraftStore.__slots().edit).toBeDefined();
+
     const event = await tryToLeave();
     expect(event.preventDefault).toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledTimes(2);
+    expect(navigation.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('Skip with unsaved words asks BEFORE calling the server; Keep writing skips nothing (I1)', async () => {
+    const tree = await openWriting();
+    await writeWords(tree, 'Half a sentence');
+
+    await tap(tree, 'write-skip-button');
+
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(skipStory).not.toHaveBeenCalled();
+
+    await answerAlert('Keep writing');
+
+    expect(skipStory).not.toHaveBeenCalled();
+    expect(storyBacklogSession.isDone('srv-zoo')).toBe(false);
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(CaptureDraftStore.__slots().edit).toBeDefined();
+  });
+
+  it('Skip with unsaved words, Leave: skips, opens the next, discards, exactly one question (I1)', async () => {
+    const tree = await openWriting();
+    await writeWords(tree, 'Half a sentence');
+
+    await tap(tree, 'write-skip-button');
+    await answerAlert('Leave without saving');
+    await flush();
+
+    expect(skipStory).toHaveBeenCalledWith('srv-zoo');
+    expect(storyBacklogSession.isDone('srv-zoo')).toBe(true);
+    expect(navigation.replace).toHaveBeenCalledWith(
+      'Capture',
+      writeParams({ localId: 'loc-srv-paris' }, PARIS),
+    );
+    const event = await tryToLeave();
+    await flush();
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(CaptureDraftStore.__slots().edit).toBeUndefined();
+    expect(navigation.dispatch).toHaveBeenCalledWith(event.data.action);
+  });
+
+  it('Skip with unsaved words, Leave, but the skip fails: shown, words kept, nothing discarded (I1)', async () => {
+    skipStory.mockRejectedValue(new Error('No internet connection'));
+    const tree = await openWriting();
+    await writeWords(tree, 'Half a sentence');
+
+    await tap(tree, 'write-skip-button');
+    await answerAlert('Leave without saving');
+    await flush();
+
+    expect(textAt(tree, 'write-notice')).toMatch(/couldn’t skip/i);
+    expect(storyBacklogSession.isDone('srv-zoo')).toBe(false);
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(CaptureDraftStore.__slots().edit).toBeDefined();
+    const [input] = noteInputs(tree);
+    expect(nodeAt(tree, input).props.value).toBe('Half a sentence');
   });
 
   it('does not ask once the words are saved', async () => {

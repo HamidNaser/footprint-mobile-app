@@ -692,6 +692,12 @@ export default function CaptureScreen({ route, navigation }) {
   unsavedWordsRef.current = isWriteMode && hasEditChanges && !writeSaved;
   /** Set once leaving has been agreed to, so the question is not asked twice. */
   const leavingAllowedRef = useRef(false);
+  /**
+   * Skip or Next asked the leave question and the person chose to leave: the `beforeRemove` that
+   * their `replace` fires discards the words without asking again. Cleared when they do not
+   * navigate after all (a failed fetch, nothing left), so the words stay.
+   */
+  const leaveConfirmedRef = useRef(false);
 
   const mountedRef = useRef(true);
   /**
@@ -1924,15 +1930,49 @@ export default function CaptureScreen({ route, navigation }) {
   }, [isWriteMode]);
 
   /**
+   * The leave question (FR-010), asked BEFORE anything a leave would set off -- Skip's server
+   * call, Next's fetch -- so "Keep writing" really leaves everything as it was. With no unsaved
+   * words it is not asked and `onLeave` runs at once. One helper for Skip, Next and the
+   * `beforeRemove` listener, so the question is asked exactly once whichever way the person leaves.
+   */
+  const confirmLeave = useCallback((onLeave) => {
+    if (!unsavedWordsRef.current) {
+      onLeave();
+      return;
+    }
+    if (saveInFlightRef.current) {
+      setCaptureError(SAVE_IN_FLIGHT_MESSAGE);
+      return;
+    }
+    Alert.alert(
+      'Leave without saving?',
+      'What you’ve written on this memory isn’t saved yet. If you leave, it will be removed ' +
+        'from this phone.',
+      [
+        { text: 'Keep writing', style: 'cancel' },
+        { text: 'Leave without saving', style: 'destructive', onPress: () => onLeave() },
+      ],
+    );
+  }, []);
+
+  /**
    * Next: the following memory still to write, picked from the session list (date newest first,
    * then id; wrapping; skipping what was written or skipped this session), opened on a FRESH
    * screen with `navigation.replace` so pieces of one memory never show under another.
+   *
+   * Called only once leaving is agreed (`leaveConfirmedRef` set by its callers). Every path that
+   * does not navigate clears that agreement, so the words stay on screen, kept, and a later
+   * leave asks again.
    */
   const openNext = useCallback(async () => {
-    if (writeBusyRef.current) return;
+    if (writeBusyRef.current) {
+      leaveConfirmedRef.current = false;
+      return;
+    }
     writeBusyRef.current = true;
     setWriteBusy(true);
     setWriteNotice(null);
+    let navigated = false;
     try {
       const { storyBacklogSession, openMemoryToWrite, writeParams } = storyWriting();
       try {
@@ -1966,19 +2006,30 @@ export default function CaptureScreen({ route, navigation }) {
         return;
       }
 
-      // Unsaved words here are asked about by the `beforeRemove` listener below.
+      navigated = true;
       navigation?.replace?.('Capture', writeParams(entry, next));
     } finally {
+      if (!navigated) leaveConfirmedRef.current = false;
       writeBusyRef.current = false;
       if (mountedRef.current) setWriteBusy(false);
     }
   }, [navigation, serverEntryId, writeMemory?.date]);
 
+  /** Next, after the leave question when there are unsaved words (M1). */
+  const handleNext = useCallback(() => {
+    if (writeBusyRef.current) return;
+    confirmLeave(() => {
+      leaveConfirmedRef.current = true;
+      void openNext();
+    });
+  }, [confirmLeave, openNext]);
+
   /**
-   * Skip: the server first, and only if it worked is it recorded and the next memory opened.
-   * Offline it says so (FR-016) rather than pretending -- the list would bring it back.
+   * Skip, after the leave question when there are unsaved words (I1): "Keep writing" calls
+   * nothing. Then the server first, and only if it worked is it recorded and the next memory
+   * opened. Offline it says so (FR-016) rather than pretending, and the words stay.
    */
-  const handleSkip = useCallback(async () => {
+  const skipThenNext = useCallback(async () => {
     if (writeBusyRef.current) return;
     writeBusyRef.current = true;
     setWriteBusy(true);
@@ -1995,8 +2046,16 @@ export default function CaptureScreen({ route, navigation }) {
       if (mountedRef.current) setWriteBusy(false);
     }
     storyBacklogSession.markSkipped(serverEntryId);
+    leaveConfirmedRef.current = true;
     await openNext();
   }, [openNext, serverEntryId]);
+
+  const handleSkip = useCallback(() => {
+    if (writeBusyRef.current) return;
+    confirmLeave(() => {
+      void skipThenNext();
+    });
+  }, [confirmLeave, skipThenNext]);
 
   /** Back to the list: the list screen once it is registered (T013), and back until then. */
   const handleBackToList = useCallback(() => {
@@ -2024,9 +2083,10 @@ export default function CaptureScreen({ route, navigation }) {
   }, [entryLocalId, slot]);
 
   /**
-   * FR-010: leaving the writing page with unsaved words asks first -- Close, the back gesture,
-   * Next and Skip alike, because each removes this screen. The words are discarded if the person
-   * leaves: there is one edit slot, so words kept here would be replaced, unseen, by the first
+   * FR-010: leaving the writing page with unsaved words asks first -- Close and the back gesture
+   * here; Skip and Next ask before they start (`confirmLeave`) and arrive with the leave already
+   * agreed, so they are not asked twice. The words are discarded only once the screen is really
+   * going: there is one edit slot, so words kept here would be replaced, unseen, by the first
    * change on the next memory.
    */
   useEffect(() => {
@@ -2034,30 +2094,21 @@ export default function CaptureScreen({ route, navigation }) {
     const unsubscribe = navigation.addListener('beforeRemove', (event) => {
       if (leavingAllowedRef.current || !unsavedWordsRef.current) return;
       event.preventDefault();
-      if (saveInFlightRef.current) {
-        setCaptureError(SAVE_IN_FLIGHT_MESSAGE);
+      const leave = async () => {
+        await discardThisEdit();
+        leavingAllowedRef.current = true;
+        navigation.dispatch(event.data.action);
+      };
+      if (leaveConfirmedRef.current) {
+        void leave();
         return;
       }
-      Alert.alert(
-        'Leave without saving?',
-        'What you’ve written on this memory isn’t saved yet. If you leave, it will be removed ' +
-          'from this phone.',
-        [
-          { text: 'Keep writing', style: 'cancel' },
-          {
-            text: 'Leave without saving',
-            style: 'destructive',
-            onPress: async () => {
-              await discardThisEdit();
-              leavingAllowedRef.current = true;
-              navigation.dispatch(event.data.action);
-            },
-          },
-        ],
-      );
+      confirmLeave(() => {
+        void leave();
+      });
     });
     return unsubscribe;
-  }, [discardThisEdit, isWriteMode, navigation]);
+  }, [confirmLeave, discardThisEdit, isWriteMode, navigation]);
 
   // ============================================================
   // Render
@@ -2272,7 +2323,7 @@ export default function CaptureScreen({ route, navigation }) {
                 accessibilityState={{ disabled: writeBusy || (isSaving && !writeSaved) }}
                 disabled={writeBusy || (isSaving && !writeSaved)}
                 style={[styles.saveButton, (writeBusy || (isSaving && !writeSaved)) && styles.saveButtonDisabled]}
-                onPress={openNext}
+                onPress={handleNext}
               >
                 <Text style={styles.saveLabel}>Next ›</Text>
               </TouchableOpacity>
