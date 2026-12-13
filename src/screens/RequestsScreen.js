@@ -1,0 +1,353 @@
+/**
+ * RequestsScreen (039 T024, FR-027) -- Requests: For you · Sent · Declined.
+ *
+ * "For you" lists every waiting request (`GET requests/waiting`) as a RequestCard, answerable in
+ * place. Other waiting item types get their cards in later tasks; until then they are not shown.
+ * Sent (T028) shows what the caller sent -- an ID, "Invitation" or "Request", never a name or address --
+ * with Withdraw. Declined shows what the caller declined, with Accept and Remove and the 37-day line.
+ * Fails closed: a list that cannot be read says so, and is never shown as an empty list.
+ */
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../context/AuthContext';
+import {
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block, changeMyWord, letGo, sendAgain, confirmClaim, rejectClaim, confirmProposal, declineProposal,
+} from '../services/RequestsService';
+import { shareInvitation, senderNameOf } from '../components/requests/invitationShare';
+import RequestCard from '../components/requests/RequestCard';
+import { checkInvitation } from '../components/requests/blockRules';
+import {
+  ACCEPT_BUTTON,
+  BACK_LABEL,
+  DECLINED_EMAIL_LINE,
+  NOTHING_DECLINED_TEXT,
+  NOTHING_SENT_TEXT,
+  NOTHING_WAITING_TEXT,
+  REQUESTS_LOAD_FAILED_TEXT,
+  REQUESTS_PRIVACY_LINE,
+  REMOVE_BUTTON,
+  SEND_AGAIN_BUTTON,
+  REQUESTS_TITLE,
+  REQUEST_ACTION_FAILED_TEXT,
+  RETRY_BUTTON,
+  SEGMENT_DECLINED,
+  SEGMENT_SENT,
+  SENT_NOT_FOR_THEM_TEXT,
+  WITHDRAW_BUTTON,
+  declinedLine,
+  segmentDeclined,
+  segmentForYou,
+  segmentSent,
+  sentLine,
+  sentTitle,
+  willBeAskedToAgree,
+} from '../components/requests/requestsWording';
+
+const PRIMARY_COLOR = '#4361ee';
+const TEXT_MUTED = '#64748b';
+const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question' || item.type === 'word_change' || item.type === 'claim';
+
+export default function RequestsScreen({ navigation }) {
+  const { accessToken, user } = useAuth();
+  const [tab, setTab] = useState('forYou');
+  const [items, setItems] = useState(null); // null = loading
+  const [failed, setFailed] = useState(false);
+  const [busyId, setBusyId] = useState(null);
+  const [failedId, setFailedId] = useState(null);
+  const [blockFailedId, setBlockFailedId] = useState(null);
+  const [wordRequiredId, setWordRequiredId] = useState(null); // a word change whose answer needs my own word (T056)
+  const [agreeNotes, setAgreeNotes] = useState([]); // answered, now waiting on the sender (FR-013)
+  const [sent, setSent] = useState(null); // null = not loaded
+  const [sentFailed, setSentFailed] = useState(false);
+  const [declined, setDeclined] = useState(null);
+  const [declinedFailed, setDeclinedFailed] = useState(false);
+  const mounted = useRef(true);
+  const ticket = useRef(0);
+  useEffect(() => () => { mounted.current = false; }, []);
+
+  const load = useCallback(async () => {
+    setAgreeNotes([]);
+    ticket.current += 1;
+    const mine = ticket.current;
+    try {
+      const list = await getWaiting(accessToken);
+      if (mounted.current && mine === ticket.current) { setItems(list); setFailed(false); }
+    } catch {
+      if (mounted.current && mine === ticket.current) { setItems(null); setFailed(true); }
+    }
+  }, [accessToken]);
+
+  const loadSent = useCallback(async () => {
+    try {
+      const list = await getSent(accessToken);
+      if (mounted.current) { setSent(list); setSentFailed(false); }
+    } catch {
+      if (mounted.current) { setSent(null); setSentFailed(true); }
+    }
+  }, [accessToken]);
+
+  const loadDeclined = useCallback(async () => {
+    try {
+      const list = await getDeclined(accessToken);
+      if (mounted.current) { setDeclined(list); setDeclinedFailed(false); }
+    } catch {
+      if (mounted.current) { setDeclined(null); setDeclinedFailed(true); }
+    }
+  }, [accessToken]);
+
+  useEffect(() => { load(); loadSent(); loadDeclined(); }, [load, loadSent, loadDeclined]);
+
+  // One action on a Sent or Declined row: the row leaves on success (or when it is already gone: 404).
+  const act = useCallback(async (item, run, setList, reload) => {
+    if (busyId) return;
+    setBusyId(item.id);
+    setFailedId(null);
+    const leave = () => setList((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev));
+    try {
+      await run();
+      if (mounted.current) leave();
+    } catch (err) {
+      if (!mounted.current) return;
+      if (err?.status === 404) { leave(); reload(); } else setFailedId(item.id);
+    } finally {
+      if (mounted.current) setBusyId(null);
+    }
+  }, [busyId]);
+
+  const doWithdraw = (item) => act(
+    item,
+    () => (item.type === 'invitation' ? withdrawInvitation(item.id, accessToken) : withdraw(item.id, accessToken)),
+    setSent,
+    loadSent,
+  );
+  // Send again (T053, FR-006b): a new link on the same entry, then the share list. The entry stays; the old link stops.
+  const doSendAgain = async (item) => {
+    if (busyId) return;
+    setBusyId(item.id);
+    setFailedId(null);
+    try {
+      const link = await sendAgain(item.id, accessToken);
+      if (mounted.current) {
+        setBusyId(null);
+        loadSent();
+      }
+      try { await shareInvitation(senderNameOf(user), link?.url); } catch { /* share list dismissed */ }
+    } catch (err) {
+      if (!mounted.current) return;
+      if (err?.status === 404) { setSent((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev)); loadSent(); } else setFailedId(item.id);
+    } finally {
+      if (mounted.current) setBusyId(null);
+    }
+  };
+  const doAcceptLater = (item, body) => {
+    const { accept: _accept, ...word } = body || {};
+    return act(item, () => acceptLater(item.id, word, accessToken), setDeclined, loadDeclined);
+  };
+  // Block (T034): the sender is blocked, and the card leaves the list it was in.
+  const doBlock = useCallback(async (item, setList) => {
+    if (busyId) return;
+    setBusyId(item.id);
+    setBlockFailedId(null);
+    try {
+      await block(item.from?.userId, accessToken);
+      if (mounted.current) setList((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev));
+    } catch {
+      if (mounted.current) setBlockFailedId(item.id);
+    } finally {
+      if (mounted.current) setBusyId(null);
+    }
+  }, [accessToken, busyId]);
+  const blockProps = (item, setList) => ({
+    onBlock: () => doBlock(item, setList),
+    blockFailed: blockFailedId === item.id,
+    checkInvitation: () => checkInvitation(accessToken),
+  });
+  const doRemove = (item) => act(item, () => remove(item.id, accessToken), setDeclined, loadDeclined);
+
+  const answer = useCallback(async (item, body) => {
+    if (busyId) return;
+    setBusyId(item.id);
+    setFailedId(null);
+    const leave = () => setItems((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev));
+    try {
+      let result;
+      if (item.type === 'claim') {
+        // Yes, that's them (body) or Not them (accept: false) (T065). A rejected person is never told.
+        result = body?.accept === false ? await rejectClaim(item.id, accessToken) : await confirmClaim(item.id, body, accessToken);
+      } else if (item.type === 'word_change') {
+        // Confirm (a body, my own word once it was asked for) or Decline (accept: false): the other person's proposal (T056). item.id is the link.
+        result = body?.accept === false ? await declineProposal(item.id, accessToken) : await confirmProposal(item.id, body, accessToken);
+      } else if (item.type === 'counter_question') {
+        // Change my word (body is the word) or Withdraw request (no body): the sender's two answers (T044).
+        result = body ? await changeMyWord(item.id, body, accessToken) : await letGo(item.id, accessToken);
+      } else {
+        result = await (item.kind === 'family' ? respondFamily : respondFriend)(item.id, body, accessToken);
+      }
+      if (mounted.current) {
+        if (result?.status === 'awaiting_sender') setAgreeNotes((prev) => [...prev, { id: item.id, name: item.from?.name }]);
+        leave();
+      }
+    } catch (err) {
+      if (!mounted.current) return;
+      if (item.type === 'word_change' && err?.status === 400 && err?.code === 'word_required') setWordRequiredId(item.id);
+      else if (err?.status === 404) { leave(); load(); } else setFailedId(item.id);
+    } finally {
+      if (mounted.current) setBusyId(null);
+    }
+  }, [accessToken, busyId, load]);
+
+  const cards = (items || []).filter(isCarded);
+
+  const segments = [
+    ['forYou', segmentForYou(cards.length)],
+    ['sent', sent ? segmentSent(sent.length) : SEGMENT_SENT],
+    ['declined', declined ? segmentDeclined(declined.length) : SEGMENT_DECLINED],
+  ];
+
+  const renderFailed = (retry) => (
+    <View style={styles.center}>
+      <Text style={styles.muted}>{REQUESTS_LOAD_FAILED_TEXT}</Text>
+      <TouchableOpacity onPress={retry} accessibilityRole="button" testID="requests-retry">
+        <Text style={styles.link}>{RETRY_BUTTON}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderSent = () => {
+    if (sentFailed) return renderFailed(loadSent);
+    if (sent === null) return null;
+    if (sent.length === 0) return <Text style={styles.empty}>{NOTHING_SENT_TEXT}</Text>;
+    return sent.map((item) => (
+      <View key={item.id} style={styles.sentRow} testID={`sent-row-${item.id}`}>
+        <Text style={styles.sentTitle}>{sentTitle(item)}</Text>
+        <Text style={styles.sentLine}>{sentLine(item)}</Text>
+        {item.notForThem === true && <Text style={styles.sentLine}>{SENT_NOT_FOR_THEM_TEXT}</Text>}
+        {failedId === item.id && <Text style={styles.failed} testID={`sent-failed-${item.id}`}>{REQUEST_ACTION_FAILED_TEXT}</Text>}
+        {item.type === 'invitation' && (
+          <TouchableOpacity
+            style={[styles.sentButton, busyId === item.id && styles.sentButtonDisabled]}
+            onPress={() => doSendAgain(item)}
+            disabled={busyId === item.id}
+            accessibilityRole="button"
+            testID={`sent-send-again-${item.id}`}
+          >
+            <Text style={styles.sentButtonText}>{SEND_AGAIN_BUTTON}</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity
+          style={[styles.sentButton, busyId === item.id && styles.sentButtonDisabled]}
+          onPress={() => doWithdraw(item)}
+          disabled={busyId === item.id}
+          accessibilityRole="button"
+          testID={`sent-withdraw-${item.id}`}
+        >
+          <Text style={styles.sentButtonText}>{WITHDRAW_BUTTON}</Text>
+        </TouchableOpacity>
+      </View>
+    ));
+  };
+
+  const renderDeclined = () => {
+    if (declinedFailed) return renderFailed(loadDeclined);
+    if (declined === null) return null;
+    if (declined.length === 0) return <Text style={styles.empty}>{NOTHING_DECLINED_TEXT}</Text>;
+    return declined.map((item) => (
+      <RequestCard
+        key={item.id}
+        item={item}
+        subtitle={declinedLine(item)}
+        confirmLabel={ACCEPT_BUTTON}
+        declineLabel={REMOVE_BUTTON}
+        busy={busyId === item.id}
+        failed={failedId === item.id}
+        onConfirm={(body) => doAcceptLater(item, body)}
+        onDecline={() => doRemove(item)}
+        {...blockProps(item, setDeclined)}
+      />
+    ));
+  };
+
+  const renderForYou = () => {
+    if (failed) return renderFailed(load);
+    if (items === null) return null;
+    const notes = agreeNotes.map((n) => (
+      <Text key={n.id} style={styles.muted} testID={`request-agree-${n.id}`}>{willBeAskedToAgree(n.name)}</Text>
+    ));
+    if (cards.length === 0) return <>{notes}<Text style={styles.empty}>{NOTHING_WAITING_TEXT}</Text></>;
+    return [...notes, ...cards.map((item) => (
+      <RequestCard
+        key={item.id}
+        item={item}
+        busy={busyId === item.id}
+        failed={failedId === item.id}
+        onConfirm={(body) => answer(item, body)}
+        onDecline={() => answer(item, { accept: false })}
+        onWithdraw={() => answer(item, null)}
+        wordRequired={wordRequiredId === item.id}
+        {...(item.type === 'counter_question' ? {} : blockProps(item, setItems))}
+      />
+    ))];
+  };
+
+  return (
+    <SafeAreaView style={styles.container} testID="requests-screen">
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel={BACK_LABEL} testID="requests-back">
+          <Ionicons name="chevron-back" size={26} color={PRIMARY_COLOR} />
+        </TouchableOpacity>
+        <Text style={styles.title}>{REQUESTS_TITLE}</Text>
+      </View>
+      <View style={styles.segments}>
+        {segments.map(([key, label]) => (
+          <TouchableOpacity
+            key={key}
+            style={[styles.segment, tab === key && styles.segmentActive]}
+            onPress={() => setTab(key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === key }}
+            testID={`requests-tab-${key === 'forYou' ? 'for-you' : key}`}
+          >
+            <Text style={[styles.segmentText, tab === key && styles.segmentTextActive]}>{label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      <ScrollView contentContainerStyle={styles.body}>
+        <Text style={styles.muted}>{REQUESTS_PRIVACY_LINE}</Text>
+        {tab === 'forYou' && renderForYou()}
+        {tab === 'sent' && renderSent()}
+        {tab === 'declined' && (
+          <>
+            <Text style={styles.muted}>{DECLINED_EMAIL_LINE}</Text>
+            {renderDeclined()}
+          </>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#f5f5f7' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8 },
+  title: { fontSize: 26, fontWeight: '700', color: '#1a1a2e', marginLeft: 4 },
+  segments: { flexDirection: 'row', marginHorizontal: 16, backgroundColor: '#e5e7eb', borderRadius: 10, padding: 3 },
+  segment: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 8 },
+  segmentActive: { backgroundColor: '#fff' },
+  segmentText: { fontSize: 14, color: TEXT_MUTED, fontWeight: '500' },
+  segmentTextActive: { color: '#1a1a2e', fontWeight: '700' },
+  body: { padding: 16 },
+  muted: { fontSize: 13, color: TEXT_MUTED, marginBottom: 12 },
+  empty: { fontSize: 15, color: TEXT_MUTED, textAlign: 'center', marginVertical: 24 },
+  center: { alignItems: 'center', marginVertical: 24 },
+  sentRow: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+  sentTitle: { fontSize: 16, fontWeight: '600', color: '#1a1a2e' },
+  sentLine: { fontSize: 14, color: TEXT_MUTED, marginTop: 2 },
+  sentButton: { alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: '#F2F2F7', marginTop: 12 },
+  sentButtonDisabled: { backgroundColor: '#e2e8f0' },
+  sentButtonText: { fontSize: 15, fontWeight: '600', color: TEXT_MUTED },
+  failed: { fontSize: 13, color: '#dc2626', marginTop: 8 },
+  link: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR, paddingVertical: 8 },
+});

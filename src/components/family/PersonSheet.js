@@ -38,6 +38,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Avatar from '../Avatar';
+import { BLOCK_ACTION, CHANGE_WORD_ROW, REMOVE_FAMILY_ROW, REMOVE_FRIEND_ROW } from '../requests/requestsWording';
 
 /** "Salma Haddad" -> "Salma"; an empty/missing name reads as "this person" (personMenuRules). */
 function firstName(name) {
@@ -51,6 +52,14 @@ function labelFor(kind, person) {
       return 'View profile';
     case 'viewDetails':
       return 'View details';
+    case 'block':
+      return BLOCK_ACTION;
+    case 'changeWord':
+      return CHANGE_WORD_ROW;
+    case 'removeFamily':
+      return REMOVE_FAMILY_ROW;
+    case 'removeFriend':
+      return REMOVE_FRIEND_ROW;
     case 'showFamily':
       return `Show ${firstName(person?.name)}'s family`;
     default:
@@ -59,8 +68,15 @@ function labelFor(kind, person) {
 }
 
 /** Which prop callback a row's `kind` reports to, or `undefined` for `viewDetails` (T018). */
-function callbackFor(kind, { onViewProfile, onShowFamily }) {
+function callbackFor(kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove }) {
   switch (kind) {
+    case 'changeWord':
+      return onChangeWord;
+    case 'removeFamily':
+    case 'removeFriend':
+      return onRemove;
+    case 'block':
+      return onBlock;
     case 'viewProfile':
       return onViewProfile;
     case 'showFamily':
@@ -134,6 +150,9 @@ function PersonDetails({ person, details, onClose }) {
  *   and photo -- `details` carries only what the menu's `person` shape does not.
  * @param {() => void} [props.onViewProfile] - called for an enabled `viewProfile` row.
  * @param {() => void} [props.onShowFamily] - called for an enabled `showFamily` row.
+ * @param {() => void} [props.onBlock] - 039 T034: called for the `block` row.
+ * @param {() => void} [props.onChangeWord] - 039 T056: called for the `changeWord` row.
+ * @param {() => void} [props.onRemove] - 039 T056: called for the `removeFamily` / `removeFriend` row.
  * @param {() => void} props.onClose - Cancel, the backdrop, `onRequestClose` (Android Back), or
  *   (T018) Close on the details view. Nothing else changes on any of these routes.
  */
@@ -144,6 +163,9 @@ export default function PersonSheet({
   details,
   onViewProfile,
   onShowFamily,
+  onBlock,
+  onChangeWord,
+  onRemove,
   onClose,
 }) {
   // T018: which content the sheet shows -- the menu (rows + Cancel) or the details view a
@@ -198,7 +220,7 @@ export default function PersonSheet({
 
                 {rows.map((row) => {
                   const label = labelFor(row.kind, person);
-                  const callback = callbackFor(row.kind, { onViewProfile, onShowFamily });
+                  const callback = callbackFor(row.kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove });
                   const rowTestId = `person-sheet-row-${row.kind}`;
 
                   return (

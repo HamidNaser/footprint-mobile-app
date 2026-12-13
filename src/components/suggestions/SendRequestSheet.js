@@ -72,7 +72,7 @@ const Option = ({ id, label, isSelected, onPress }) => (
   </TouchableOpacity>
 );
 
-export default function SendRequestSheet({ visible, suggestion, sending = false, failed = false, onSend, onDismiss }) {
+export default function SendRequestSheet({ visible, suggestion, sending = false, failed = false, failedText = null, onSend, onDismiss }) {
   const [selected, setSelected] = useState(null);
   const [ownWord, setOwnWord] = useState('');
   const [kind, setKind] = useState(suggestion?.kind === 'friend' ? 'friend' : 'family');
@@ -183,7 +183,7 @@ export default function SendRequestSheet({ visible, suggestion, sending = false,
               </ScrollView>
             )}
 
-            {failed && <Text style={styles.failed} testID="send-request-failed">{SEND_REQUEST_FAILED_TEXT}</Text>}
+            {failed && <Text style={styles.failed} testID="send-request-failed">{failedText || SEND_REQUEST_FAILED_TEXT}</Text>}
 
             <TouchableOpacity
               testID="send-request-send"

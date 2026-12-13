@@ -18,6 +18,7 @@
 
 import React, { useState, memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
+  Alert,
   View,
   Text,
   StyleSheet,
@@ -42,6 +43,16 @@ import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
+import BlockPersonSheet from '../components/requests/BlockPersonSheet';
+import ChangeWordSheet from '../components/requests/ChangeWordSheet';
+import { REMOVE_CONFIRM_BUTTON, REMOVE_FAILED_TEXT, REMOVE_FAMILY_ROW, CANCEL_BUTTON, removeConfirmText, proposedWordOf } from '../components/requests/requestsWording';
+import { findFamilyLink } from '../services/RequestsService';
+import { deleteFamilyLink } from '../services/ProfileService';
+import RequestsBanner from '../components/requests/RequestsBanner';
+import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
+import InviteLinkSheet from '../components/requests/InviteLinkSheet';
+import { senderNameOf } from '../components/requests/invitationShare';
+import { useWaitingCount } from '../hooks/useWaitingCount';
 import ViewingBar from '../components/family/ViewingBar';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
 import { getFamilyAccess, getFamilyOf } from '../services/FamilyService';
@@ -145,11 +156,6 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, 
         {role ? <Text style={styles.roleLabel}>({role})</Text> : null}
       </View>
       {renderStar?.(member)}
-      {!readOnly && (
-        <TouchableOpacity style={styles.memberActionButton}>
-          <Ionicons name="person-add" size={14} color="#fff" />
-        </TouchableOpacity>
-      )}
       <PersonMenuButton person={member} onPress={onMenuPress} />
     </TouchableOpacity>
   );
@@ -170,12 +176,6 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress, rea
         onPress={() => onFamilyPress?.(head)}
         accessibilityLabel={head.birthYear ? `${head.name}, born ${head.birthYear}` : head.name}
       >
-        {/* Badge -- not in somebody else's family (038 T013, FR-013) */}
-        {!readOnly && (
-          <View style={styles.headBadge}>
-            <Ionicons name="person-add" size={12} color="#fff" />
-          </View>
-        )}
 
         {/* The head person's star (028): the person's, while the card still opens the household */}
         {renderStar?.(head, styles.headStar)}
@@ -350,11 +350,6 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
         </Text>
         {/* The head person's star (028); the row's tap still opens the household */}
         {renderStar?.(family)}
-        {!readOnly && (
-          <TouchableOpacity style={styles.memberActionButton}>
-            <Ionicons name="person-add" size={14} color="#fff" />
-          </TouchableOpacity>
-        )}
         <PersonMenuButton person={family} onPress={onMenuPress} />
       </TouchableOpacity>
 
@@ -382,11 +377,6 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
               />
             </TouchableOpacity>
           )}
-          {!readOnly && (
-            <TouchableOpacity style={styles.memberActionButton}>
-              <Ionicons name="person-add" size={14} color="#fff" />
-            </TouchableOpacity>
-          )}
           <PersonMenuButton person={family.spouse} onPress={onMenuPress} />
         </TouchableOpacity>
       )}
@@ -406,11 +396,6 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
                 {child.name}
               </Text>
               {renderStar?.(child)}
-              {!readOnly && (
-                <TouchableOpacity style={styles.memberActionButton}>
-                  <Ionicons name="person-add" size={14} color="#fff" />
-                </TouchableOpacity>
-              )}
               <PersonMenuButton person={child} onPress={onMenuPress} />
             </TouchableOpacity>
           ))}
@@ -530,6 +515,9 @@ const LocationFAB = memo(({ onPress }) => {
 export default function FamilyScreen({ navigation, route }) {
   const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading, error, refresh } = useFamilyTree();
+  const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
+  const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
+  const [linkOpen, setLinkOpen] = useState(false); // 039 T053: Send invitation's link mode
 
   // 027 R4: the card for the owner when the tree has no entry for them, built from the account.
   const standInOwner = useMemo(() => ({
@@ -670,11 +658,14 @@ export default function FamilyScreen({ navigation, route }) {
   // for an account holder, fed into `menuFor` once it resolves.
   const [menuPerson, setMenuPerson] = useState(null);
   const [menuAccess, setMenuAccess] = useState(null);
+  // 039 T056: the viewer's confirmed family link to the person, once found -- Change my word and Remove from family wait for it.
+  const [menuLink, setMenuLink] = useState(null);
   const menuRequestRef = useRef(0);
 
   const handleMenuPress = useCallback((person) => {
     setMenuPerson(person);
     setMenuAccess(null);
+    setMenuLink(null);
     const requestId = ++menuRequestRef.current;
     // Only an account holder has anything for `getFamilyAccess` to check (contract
     // `phone-screens.md`); a tree-only relative gets "View details" with no check at all.
@@ -686,12 +677,20 @@ export default function FamilyScreen({ navigation, route }) {
           setMenuAccess(result);
         }
       });
+      // A link that cannot be read offers neither word row (never a guess); the rest of the menu is unaffected.
+      Promise.resolve()
+        .then(() => findFamilyLink(person.linkedUserId, accessToken))
+        .then((link) => {
+          if (menuRequestRef.current === requestId && link?.id) setMenuLink(link);
+        })
+        .catch(() => {});
     }
   }, [accessToken]);
 
   const handleMenuClose = useCallback(() => {
     setMenuPerson(null);
     setMenuAccess(null);
+    setMenuLink(null);
   }, []);
 
   // The full tree-only shape for whoever the sheet is open for, in `FamilyOf` mode only
@@ -724,8 +723,8 @@ export default function FamilyScreen({ navigation, route }) {
     const person = menuFullMember && menuPerson.gender == null
       ? { ...menuPerson, gender: menuFullMember.gender }
       : menuPerson;
-    return menuFor({ person, isCentre, isSignedIn, access: menuAccess });
-  }, [menuPerson, menuAccess, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember]);
+    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink });
+  }, [menuPerson, menuAccess, menuLink, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember]);
 
   // T018 (FR-019): a no-account relative's "View details" content, carried into `PersonSheet`'s
   // `details` prop -- only for a person with no account (`menuFor` offers `viewDetails` on
@@ -807,6 +806,56 @@ export default function FamilyScreen({ navigation, route }) {
     });
   }, [menuPerson, navigation, handleMenuClose]);
 
+  // Block (039 T034, FR-022): offered only for a person with an account (`menuFor`). The sheet
+  // closes, the confirmation opens on the REAL account id (`linkedUserId`, never the tree-node
+  // id), and a confirmed block reads the family again -- it ends any link between the two.
+  const [blockTarget, setBlockTarget] = useState(null);
+  const handleBlock = useCallback(() => {
+    const person = menuPerson;
+    if (!person?.linkedUserId) return;
+    handleMenuClose();
+    setBlockTarget({ userId: person.linkedUserId, name: person.name, avatar: person.avatar });
+  }, [menuPerson, handleMenuClose]);
+  const handleBlockClose = useCallback(() => setBlockTarget(null), []);
+
+  // Change my word (039 T056, FR-015): the sheet closes and the word sheet opens on the confirmed link.
+  const [wordTarget, setWordTarget] = useState(null);
+  const handleChangeWord = useCallback(() => {
+    const person = menuPerson;
+    if (!person || !menuLink?.id) return;
+    handleMenuClose();
+    setWordTarget({
+      linkId: menuLink.id,
+      name: person.name,
+      avatar: person.avatar,
+      pendingWord: proposedWordOf(menuLink),
+    });
+  }, [menuPerson, menuLink, handleMenuClose]);
+  const handleWordClose = useCallback(() => setWordTarget(null), []);
+
+  // Remove from family (039 T056, FR-032): asked first; both sides go, silently, and the family is read again.
+  const handleRemove = useCallback(() => {
+    const person = menuPerson;
+    const linkId = menuLink?.id;
+    if (!person || !linkId) return;
+    handleMenuClose();
+    Alert.alert(REMOVE_FAMILY_ROW, removeConfirmText('family', person.name), [
+      { text: CANCEL_BUTTON, style: 'cancel' },
+      {
+        text: REMOVE_CONFIRM_BUTTON,
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteFamilyLink(accessToken, linkId);
+            refresh();
+          } catch {
+            Alert.alert(REMOVE_FAILED_TEXT);
+          }
+        },
+      },
+    ]);
+  }, [menuPerson, menuLink, handleMenuClose, accessToken, refresh]);
+
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
     console.log('Selected family:', head.name);
@@ -887,6 +936,19 @@ export default function FamilyScreen({ navigation, route }) {
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* 039 T048 (FR-026c): the solid primary Invite family, never on somebody else's family. First, then
+          Requests (prototype add-family). */}
+      {!isFamilyOf && (
+        <View style={styles.inviteWrap}>
+          <InviteButton kind="family" onPress={() => setInviteOpen(true)} />
+        </View>
+      )}
+
+      {/* 039 T041 (FR-026): Requests n >, never on somebody else's family (read-only). */}
+      {!isFamilyOf && (
+        <RequestsBanner count={waitingCount} onPress={() => navigation.navigate('Requests')} />
+      )}
 
       {/* View Toggle */}
       <ViewToggle activeView={activeView} onViewChange={setActiveView} />
@@ -973,7 +1035,32 @@ export default function FamilyScreen({ navigation, route }) {
         details={menuDetails}
         onShowFamily={handleShowFamily}
         onViewProfile={handleViewProfile}
+        onBlock={handleBlock}
+        onChangeWord={handleChangeWord}
+        onRemove={handleRemove}
         onClose={handleMenuClose}
+      />
+      <AddSomeoneSheet
+        visible={inviteOpen}
+        kind="family"
+        accessToken={accessToken}
+        senderName={senderNameOf(user)}
+        onClose={() => setInviteOpen(false)}
+        onSendInvitation={() => { setInviteOpen(false); setLinkOpen(true); }}
+      />
+      <InviteLinkSheet
+        visible={linkOpen}
+        kind="family"
+        accessToken={accessToken}
+        senderName={senderNameOf(user)}
+        onClose={() => setLinkOpen(false)}
+      />
+      <ChangeWordSheet target={wordTarget} accessToken={accessToken} pending={wordTarget?.pendingWord ? { word: wordTarget.pendingWord } : null} onClose={handleWordClose} />
+      <BlockPersonSheet
+        target={blockTarget}
+        accessToken={accessToken}
+        onBlocked={refresh}
+        onClose={handleBlockClose}
       />
     </SafeAreaView>
   );
@@ -986,6 +1073,7 @@ const styles = StyleSheet.create({
   },
 
   // Header
+  inviteWrap: { paddingHorizontal: 16, paddingBottom: 8 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

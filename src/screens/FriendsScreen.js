@@ -18,6 +18,7 @@ import {
   Image,
   ActivityIndicator,
   RefreshControl,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,6 +28,13 @@ import { useAuth } from '../context/AuthContext';
 import { getFriends } from '../services/SocialService';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import PersonSheet from '../components/family/PersonSheet';
+import BlockPersonSheet from '../components/requests/BlockPersonSheet';
+import { CANCEL_BUTTON, REMOVE_CONFIRM_BUTTON, REMOVE_FAILED_TEXT, REMOVE_FRIEND_ROW, removeConfirmText } from '../components/requests/requestsWording';
+import { findFriendLinkId } from '../services/RequestsService';
+import { removeFriend } from '../services/ProfileService';
+import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
+import InviteLinkSheet from '../components/requests/InviteLinkSheet';
+import { senderNameOf } from '../components/requests/invitationShare';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules`/
  * `FamilyScreen` use for the same purpose (038 T033, the PersonProfile failure notice). */
@@ -46,7 +54,13 @@ const LINK_COLOR = '#2563eb';
 // Family's `menuFor` there is no access check and no "Show family" row -- a friend is not a
 // family-tree person, so there is no family of theirs to show. The row is a fixed constant
 // rather than something computed per-friend.
-const FRIEND_MENU_ROWS = [{ kind: 'viewProfile', enabled: true, reason: null }];
+const FRIEND_MENU_ROWS = [
+  { kind: 'viewProfile', enabled: true, reason: null },
+  // 039 T056 (FR-032): Remove friend -- the list holds confirmed friends only.
+  { kind: 'removeFriend', enabled: true, reason: null },
+  // 039 T034 (FR-022): a friend always has an account, so Block is always offered.
+  { kind: 'block', enabled: true, reason: null },
+];
 
 /**
  * View Toggle Component
@@ -133,9 +147,6 @@ const FriendListCard = memo(({ friend, isSelected, onPress, onMenuPress, starFor
         {/* The friend's star (028), its own touch target; the card's tap still opens the journal */}
         {starFor?.(friend.id, friend.name)}
         <FriendMenuButton friend={friend} onPress={onMenuPress} />
-        <TouchableOpacity style={styles.addButton}>
-          <Ionicons name="person-add" size={14} color="#fff" />
-        </TouchableOpacity>
       </View>
 
       {/* Details */}
@@ -495,6 +506,8 @@ const LocationFAB = memo(({ onPress }) => {
  */
 export default function FriendsScreen({ navigation }) {
   const { user, accessToken } = useAuth();
+  const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
+  const [linkOpen, setLinkOpen] = useState(false); // 039 T053: Send invitation's link mode
   const [activeView, setActiveView] = useState('list');
   const [selectedFriend, setSelectedFriend] = useState(null);
 
@@ -612,6 +625,43 @@ export default function FriendsScreen({ navigation }) {
     setMenuFriend(null);
   }, []);
 
+  // Block (039 T034, FR-022): the sheet closes and the confirmation opens; confirming blocks the
+  // account and reads the list again (blocking ends the friendship).
+  const [blockTarget, setBlockTarget] = useState(null);
+  const handleBlock = useCallback(() => {
+    const friend = menuFriend;
+    if (!friend?.id) return;
+    handleMenuClose();
+    setBlockTarget({ userId: friend.id, name: friend.name, avatar: friend.avatar });
+  }, [menuFriend, handleMenuClose]);
+  const handleBlockClose = useCallback(() => setBlockTarget(null), []);
+
+  // Remove friend (039 T056, FR-032): asked first; both sides go, silently, and the list is read again.
+  // The link is found when confirmed; a link that cannot be found or read removes nothing.
+  const handleRemove = useCallback(() => {
+    const friend = menuFriend;
+    if (!friend?.id) return;
+    handleMenuClose();
+    const failedAlert = () => Alert.alert(REMOVE_FAILED_TEXT);
+    Alert.alert(REMOVE_FRIEND_ROW, removeConfirmText('friend', friend.name), [
+      { text: CANCEL_BUTTON, style: 'cancel' },
+      {
+        text: REMOVE_CONFIRM_BUTTON,
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            const linkId = await findFriendLinkId(friend.id, accessToken);
+            if (!linkId) { failedAlert(); return; }
+            await removeFriend(accessToken, linkId);
+            loadFriends();
+          } catch {
+            failedAlert();
+          }
+        },
+      },
+    ]);
+  }, [menuFriend, handleMenuClose, accessToken, loadFriends]);
+
   // "View profile" (038 T022, FR-005): opens the same read-only PersonProfile screen Family's
   // View profile does (T020), with `from: 'Friends'` so the back pill and the pushed screen's
   // own goBack both return here. The sheet closes the moment the choice is made, same as
@@ -648,6 +698,11 @@ export default function FriendsScreen({ navigation }) {
             />
           </TouchableOpacity>
         </View>
+      </View>
+
+      {/* 039 T048 (FR-026c): the solid primary Invite a friend. */}
+      <View style={styles.inviteWrap}>
+        <InviteButton kind="friend" onPress={() => setInviteOpen(true)} />
       </View>
 
       {/* View Toggle */}
@@ -692,7 +747,30 @@ export default function FriendsScreen({ navigation }) {
         person={menuFriend}
         rows={FRIEND_MENU_ROWS}
         onViewProfile={handleViewProfile}
+        onBlock={handleBlock}
+        onRemove={handleRemove}
         onClose={handleMenuClose}
+      />
+      <AddSomeoneSheet
+        visible={inviteOpen}
+        kind="friend"
+        accessToken={accessToken}
+        senderName={senderNameOf(user)}
+        onClose={() => setInviteOpen(false)}
+        onSendInvitation={() => { setInviteOpen(false); setLinkOpen(true); }}
+      />
+      <InviteLinkSheet
+        visible={linkOpen}
+        kind="friend"
+        accessToken={accessToken}
+        senderName={senderNameOf(user)}
+        onClose={() => setLinkOpen(false)}
+      />
+      <BlockPersonSheet
+        target={blockTarget}
+        accessToken={accessToken}
+        onBlocked={loadFriends}
+        onClose={handleBlockClose}
       />
     </SafeAreaView>
   );
@@ -714,6 +792,7 @@ const styles = StyleSheet.create({
   },
 
   // Header
+  inviteWrap: { paddingHorizontal: 16, paddingBottom: 8 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

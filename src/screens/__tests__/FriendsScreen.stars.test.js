@@ -177,10 +177,9 @@ describe('FriendsScreen stars -- List view', () => {
     expect(navigation.navigate).toHaveBeenLastCalledWith(...personRoute(eve));
   });
 
-  it('nothing else changes: person-add buttons and the detail rows', async () => {
+  it('nothing else changes: no decorative person-add (039 T048) and the detail rows', async () => {
     const root = await mount();
-    expect(icons(root, 'person-add')).toHaveLength(5);
-    expect(within(cardOf(root, 'Lina Haddad'), icons(root, 'person-add')[0])).toBe(true);
+    expect(icons(root, 'person-add')).toHaveLength(0);
     expect(hasText(root, 'Lives in')).toBe(true);
     expect(hasText(root, 'Leeds')).toBe(true);
     expect(hasText(root, '4 May 1991')).toBe(true);
@@ -273,7 +272,7 @@ describe('FriendsScreen stars -- who decides', () => {
     HomeService.getConnections.mockRejectedValue(new Error('ConnectionsUnavailableError'));
     const root = await mount();
     expect(stars(root)).toHaveLength(0);
-    expect(icons(root, 'person-add')).toHaveLength(5);
+    expect(icons(root, 'person-add')).toHaveLength(0);
     act(() => { cardOf(root, 'Lina Haddad').props.onPress(); });
     expect(navigation.navigate).toHaveBeenLastCalledWith(...personRoute(lina));
 

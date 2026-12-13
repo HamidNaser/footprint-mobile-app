@@ -213,10 +213,9 @@ describe('FamilyScreen stars -- Me view', () => {
     expect(navigation.navigate).toHaveBeenLastCalledWith('PersonJournal', personRouteParams(adam));
   });
 
-  it('nothing else changes: badges, person-add buttons, Children, Born lines', async () => {
+  it('nothing else changes: no decorative person-add (039 T048), Children, Born lines', async () => {
     const root = await mount();
-    // 2 head badges + 6 member rows.
-    expect(icons(root, 'person-add')).toHaveLength(8);
+    expect(icons(root, 'person-add')).toHaveLength(0);
     expect(hasText(root, 'Children')).toBe(true);
     expect(hasText(root, 'Born 1990')).toBe(true);
     expect(hasText(root, 'Born 1962')).toBe(true);
@@ -277,10 +276,9 @@ describe('FamilyScreen stars -- List view', () => {
     expect(navigation.navigate).toHaveBeenLastCalledWith('PersonJournal', personRouteParams(yara));
   });
 
-  it('nothing else changes: person-add buttons, chevrons, Children', async () => {
+  it('nothing else changes: no decorative person-add (039 T048), chevrons, Children', async () => {
     const root = await mount('List');
-    // Nadia: head, Tarek, Yara, Adam. Huda (collapsed): head, Fadi.
-    expect(icons(root, 'person-add')).toHaveLength(6);
+    expect(icons(root, 'person-add')).toHaveLength(0);
     expect(icons(root, 'chevron-up')).toHaveLength(1);
     expect(icons(root, 'chevron-down')).toHaveLength(1);
     expect(hasText(root, 'Children')).toBe(true);
@@ -339,7 +337,7 @@ describe('FamilyScreen stars -- who decides', () => {
     HomeService.getConnections.mockRejectedValue(new Error('ConnectionsUnavailableError'));
     const root = await mount();
     expect(stars(root)).toHaveLength(0);
-    expect(icons(root, 'person-add')).toHaveLength(8);
+    expect(icons(root, 'person-add')).toHaveLength(0);
 
     const toView = async (label) => {
       const t = root.root.findAll((n) => n.type === Text && n.props.children === label)[0];
@@ -347,7 +345,7 @@ describe('FamilyScreen stars -- who decides', () => {
     };
     await toView('List');
     expect(stars(root)).toHaveLength(0);
-    expect(icons(root, 'person-add')).toHaveLength(6);
+    expect(icons(root, 'person-add')).toHaveLength(0);
     await toView('Members');
     expect(stars(root)).toHaveLength(0);
     expect(icons(root, 'chevron-forward')).toHaveLength(8);

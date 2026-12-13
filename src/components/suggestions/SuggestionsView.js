@@ -2,7 +2,7 @@
  * SuggestionsView -- Home's Suggestions tab on the phone (037 FR-027): people who may be family
  * or a friend, with Maybe later beside them (FR-018).
  *
- * Top to bottom: Suggestions | Maybe later; a line saying what the list is; the cards. Each list
+ * Top to bottom: Waiting for you (039); Suggestions | Maybe later; a line saying what the list is; the cards. Each list
  * is asked for when it is opened, and only then (FR-028: pull-only).
  *
  * - **Not now** takes the card off the main list at once and tells the server; the card is in
@@ -15,8 +15,10 @@
  *   request; a 201 -- or a final answer (409 `link_exists`, 409 `already_answered`, 404
  *   `not_suggestable`, FR-020: a retry could never succeed) -- takes the card off both lists. Any other failure keeps the card and the sheet and says so.
  * - **Fails closed:** a list that cannot be read is a failure with Try again, never an empty list.
+ * - **Waiting for you** (039) sits at the very top, above the switch, on both lists and while they load
+ *   (prototype home-suggestions), with `onSeeAll` opening Requests.
  * - **Off:** a server with the setting off (`{ off: true }`) shows `offContent` -- Home passes its
- *   coming-soon note -- and nothing else.
+ *   coming-soon note -- below Waiting for you and the confirmed notes, which stay.
  * - **Nobody:** the empty line and the invitation to add a missing detail, which opens
  *   `onAddDetail` when given (FR-029: invited, never required).
  *
@@ -26,9 +28,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { getSuggestions, later, dismiss, accept } from '../../services/SuggestionsService';
+import WaitingForYou from '../requests/WaitingForYou';
 import SuggestionCard from './SuggestionCard';
 import MaybeLaterList from './MaybeLaterList';
 import SendRequestSheet from './SendRequestSheet';
+import AddSomeoneSheet, { InviteButton } from '../requests/AddSomeoneSheet';
+import InviteLinkSheet from '../requests/InviteLinkSheet';
+import { TOO_MANY_WAITING_TEXT } from '../requests/requestsWording';
 import {
   MAYBE_LATER_TEXT,
   SUGGESTION_ANSWER_FAILED_TEXT,
@@ -62,7 +68,7 @@ const restore = (items, suggestion, index) => {
   return [...items.slice(0, at), suggestion, ...items.slice(at)];
 };
 
-export default function SuggestionsView({ accessToken, offContent = null, onAddDetail }) {
+export default function SuggestionsView({ accessToken, senderName = '', offContent = null, onAddDetail, onSeeAll }) {
   const [tab, setTab] = useState('main');
   const [lists, setLists] = useState({ main: NOT_LOADED, later: NOT_LOADED });
   const [off, setOff] = useState(false);
@@ -73,6 +79,10 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
   const [sheet, setSheet] = useState(null);
   const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
+  /** 039 T048: the invite sheet (null, 'family' or 'friend'); its Send invitation is wired in T053. */
+  const [inviteKind, setInviteKind] = useState(null);
+  const [linkKind, setLinkKind] = useState(null); // 039 T053: Send invitation's link mode
+  const [tooManyWaiting, setTooManyWaiting] = useState(false);
 
   const mounted = useRef(true);
   const requests = useRef({ main: 0, later: 0 });
@@ -144,12 +154,14 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
   const noFromLater = useCallback((s) => answer('later', s, dismiss), [answer]);
   const yes = useCallback((s) => {
     setSendFailed(false);
+    setTooManyWaiting(false);
     setSheet(s);
   }, []);
   const closeSheet = useCallback(() => {
     if (sending) return;
     setSheet(null);
     setSendFailed(false);
+    setTooManyWaiting(false);
   }, [sending]);
 
   /** After a request is sent (or found already linked) the person is on neither list. */
@@ -165,6 +177,7 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
     };
     setSending(true);
     setSendFailed(false);
+    setTooManyWaiting(false);
     try {
       const result = await accept(suggestion.userId, body, accessToken);
       if (!mounted.current) return;
@@ -177,19 +190,50 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
     } catch (err) {
       if (!mounted.current) return;
       if (FINAL_ANSWERS.has(err?.code)) gone();
-      else setSendFailed(true);
+      else {
+        // 039 FR-008: the same line as the invite sheet; the card stays.
+        setTooManyWaiting(err?.code === 'too_many_waiting');
+        setSendFailed(true);
+      }
     } finally {
       if (mounted.current) setSending(false);
     }
   }, [accessToken, sheet, sending]);
 
-  if (off) return offContent;
-
-  if (!answered) {
-    return (
-      <View style={styles.centred}>
-        <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+  // 039 FR-026a: Waiting for you is drawn above everything, also when suggestions are off.
+  const waiting = <WaitingForYou accessToken={accessToken} onSeeAll={onSeeAll} />;
+  // 039 FR-026c: Invite family / Invite a friend at the foot, also when suggestions are off.
+  const invite = (
+    <>
+      <View style={styles.inviteRow}>
+        <InviteButton kind="family" onPress={() => setInviteKind('family')} style={styles.inviteItem} />
+        <InviteButton kind="friend" onPress={() => setInviteKind('friend')} style={styles.inviteItem} />
       </View>
+      <AddSomeoneSheet
+        visible={inviteKind !== null}
+        kind={inviteKind ?? 'family'}
+        accessToken={accessToken}
+        senderName={senderName}
+        onClose={() => setInviteKind(null)}
+        onSendInvitation={(k) => { setInviteKind(null); setLinkKind(k); }}
+      />
+      <InviteLinkSheet
+        visible={linkKind !== null}
+        kind={linkKind ?? 'family'}
+        accessToken={accessToken}
+        senderName={senderName}
+        onClose={() => setLinkKind(null)}
+      />
+    </>
+  );
+
+  if (off) {
+    return (
+      <ScrollView contentContainerStyle={styles.content} testID="suggestions-off">
+        {waiting}
+        {offContent}
+        {invite}
+      </ScrollView>
     );
   }
 
@@ -249,34 +293,45 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
 
   return (
     <View style={styles.container} testID="suggestions-view">
-      <View style={styles.switchRow}>
-        {LISTS.map(({ key, label }) => {
-          const selected = key === tab;
-          return (
-            <TouchableOpacity
-              key={key}
-              style={[styles.switchItem, selected && styles.switchItemSelected]}
-              onPress={() => setTab(key)}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              testID={`suggestions-tab-${key}`}
-            >
-              <Text style={[styles.switchLabel, selected && styles.switchLabelSelected]}>{label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-      {answerFailed && (
-        <Text style={styles.answerFailed} testID="suggestions-answer-failed">{SUGGESTION_ANSWER_FAILED_TEXT}</Text>
-      )}
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {renderList()}
+        {waiting}
+        <View style={styles.switchRow}>
+          {LISTS.map(({ key, label }) => {
+            const selected = key === tab;
+            return (
+              <TouchableOpacity
+                key={key}
+                style={[styles.switchItem, selected && styles.switchItemSelected]}
+                onPress={() => setTab(key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                testID={`suggestions-tab-${key}`}
+              >
+                <Text style={[styles.switchLabel, selected && styles.switchLabelSelected]}>{label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        {answerFailed && (
+          <Text style={styles.answerFailed} testID="suggestions-answer-failed">{SUGGESTION_ANSWER_FAILED_TEXT}</Text>
+        )}
+        {answered ? (
+          <>
+            {renderList()}
+            {invite}
+          </>
+        ) : (
+          <View style={styles.centred}>
+            <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          </View>
+        )}
       </ScrollView>
       <SendRequestSheet
         visible={sheet !== null}
         suggestion={sheet}
         sending={sending}
         failed={sendFailed}
+        failedText={tooManyWaiting ? TOO_MANY_WAITING_TEXT : null}
         onSend={sendRequest}
         onDismiss={closeSheet}
       />
@@ -286,7 +341,8 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  switchRow: { flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 8, gap: 8 },
+  // Inside the scrolling content, which already has the side padding.
+  switchRow: { flexDirection: 'row', paddingVertical: 8, gap: 8 },
   switchItem: {
     flex: 1,
     alignItems: 'center',
@@ -297,8 +353,10 @@ const styles = StyleSheet.create({
   switchItemSelected: { backgroundColor: '#007AFF' },
   switchLabel: { fontSize: 14, fontWeight: '600', color: '#3C3C43' },
   switchLabelSelected: { color: '#fff' },
-  answerFailed: { fontSize: 13, color: '#dc2626', paddingHorizontal: 16, paddingVertical: 4 },
+  answerFailed: { fontSize: 13, color: '#dc2626', paddingVertical: 4 },
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, flexGrow: 1 },
+  inviteRow: { flexDirection: 'row', gap: 8, marginTop: 20 },
+  inviteItem: { flex: 1 },
   intro: { fontSize: 14, color: TEXT_MUTED, marginBottom: 12 },
   empty: { fontSize: 15, color: TEXT_MUTED, textAlign: 'center', paddingVertical: 24 },
   centred: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 60 },

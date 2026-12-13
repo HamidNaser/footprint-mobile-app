@@ -29,6 +29,7 @@ jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
 jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn(), getFamilyOf: jest.fn() }));
+jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn() }));
 
 import React from 'react';
 import { Text, TouchableOpacity } from 'react-native';
@@ -38,6 +39,7 @@ import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
 import { getFamilyAccess, getFamilyOf } from '../../services/FamilyService';
+import { block, getSent } from '../../services/RequestsService';
 import { putFamilyOfData, takeFamilyOfData } from '../familyOfHandoff';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
 
@@ -97,6 +99,8 @@ beforeEach(() => {
   });
   getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
   getFamilyOf.mockReset();
+  block.mockReset(); block.mockResolvedValue(undefined);
+  getSent.mockReset(); getSent.mockResolvedValue([]);
   navigation = { navigate: jest.fn(), push: jest.fn() };
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
@@ -495,5 +499,49 @@ describe('FamilyScreen menu: "Show X\'s family" (FR-007, FR-024, FR-025, prototy
     expect(navigation.navigate).not.toHaveBeenCalled();
     expect(includesText(root, 'Salma keeps her family private')).toBe(true);
     stillShowsOwnFamily(root);
+  });
+});
+
+describe('FamilyScreen menu: Block (039 T034, FR-022)', () => {
+  const byTestId = (root, id) => root.root.findAll((n) => n.props?.testID === id);
+
+  it('a person with an account has Block in the sheet; a person with none does not', async () => {
+    const root = await mount();
+    await act(async () => { menuButtonFor(root, 'Salma Nasser').props.onPress(); });
+    await flush();
+    expect(byTestId(root, 'person-sheet-row-block').length).toBeGreaterThan(0);
+    await act(async () => { byTestId(root, 'person-sheet-cancel-button')[0].props.onPress(); });
+    await act(async () => { menuButtonFor(root, 'Maya Nasser').props.onPress(); });
+    await flush();
+    expect(byTestId(root, 'person-sheet-row-block')).toHaveLength(0);
+  });
+
+  it('Block closes the sheet and asks for confirmation (not total); confirming blocks the account and reloads the family', async () => {
+    const refresh = jest.fn();
+    useFamilyTree.mockReturnValue({ branchData, listData, peopleData, isLoading: false, isLive: true, error: null, refresh });
+    const root = await mount();
+    await act(async () => { menuButtonFor(root, 'Salma Nasser').props.onPress(); });
+    await flush();
+    await act(async () => { byTestId(root, 'person-sheet-row-block')[0].props.onPress(); });
+    await flush();
+    expect(byTestId(root, 'person-sheet')).toHaveLength(0);
+    expect(includesText(root, 'What was already shared stays visible')).toBe(true);
+    expect(block).not.toHaveBeenCalled();
+    await act(async () => { byTestId(root, 'block-sheet-confirm')[0].props.onPress(); });
+    await flush();
+    expect(block).toHaveBeenCalledWith('u-salma', 'tok');
+    expect(refresh).toHaveBeenCalled();
+    expect(byTestId(root, 'block-sheet-confirm')).toHaveLength(0);
+  });
+
+  it('Cancel on the confirmation blocks nobody', async () => {
+    const root = await mount();
+    await act(async () => { menuButtonFor(root, 'Salma Nasser').props.onPress(); });
+    await flush();
+    await act(async () => { byTestId(root, 'person-sheet-row-block')[0].props.onPress(); });
+    await flush();
+    await act(async () => { byTestId(root, 'block-sheet-cancel')[0].props.onPress(); });
+    expect(block).not.toHaveBeenCalled();
+    expect(byTestId(root, 'block-sheet-confirm')).toHaveLength(0);
   });
 });

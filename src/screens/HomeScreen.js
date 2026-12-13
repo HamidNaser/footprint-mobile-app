@@ -113,12 +113,14 @@ import { useHomeBook } from '../hooks/useHomeBook';
 import { useHomeEvents } from '../hooks/useHomeEvents';
 import { getDay } from '../services/JournalCalendarService';
 import { buildRows, compareCreated } from '../utils/calendarModel';
+import { useWaitingCount } from '../hooks/useWaitingCount';
 import HomeFilterBar from '../components/home/HomeFilterBar';
 import HomeChips from '../components/home/HomeChips';
 import StoryCard from '../components/home/StoryCard';
 import HomeEventLine from '../components/home/HomeEventLine';
 import { FacesRow } from '../components/journal/FacesRow';
 import SuggestionsView from '../components/suggestions/SuggestionsView';
+import { senderNameOf } from '../components/requests/invitationShare';
 import {
   HOME_CALENDAR_ERROR_TEXT,
   HOME_CONNECTIONS_ERROR_TEXT,
@@ -195,6 +197,7 @@ const Note = ({ text, testID }) => (
 
 export default function HomeScreen({ navigation }) {
   const { user, accessToken } = useAuth();
+  const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
 
   const [view, setView] = useState('foryou');
   const [chip, setChip] = useState('all');
@@ -549,8 +552,10 @@ export default function HomeScreen({ navigation }) {
       return (
         <SuggestionsView
           accessToken={accessToken}
+          senderName={senderNameOf(user)}
           offContent={<Note text={HOME_SUGGESTIONS_OFF_TEXT} testID="home-coming-soon" />}
           onAddDetail={openProfile}
+          onSeeAll={() => navigation.navigate('Requests')}
         />
       );
     }
@@ -693,7 +698,7 @@ export default function HomeScreen({ navigation }) {
         </View>
       </View>
 
-      <HomeFilterBar value={view} onChange={setView} />
+      <HomeFilterBar value={view} onChange={setView} suggestionsCount={waitingCount} />
 
       {renderBody()}
     </SafeAreaView>

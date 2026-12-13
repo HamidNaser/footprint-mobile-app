@@ -15,6 +15,8 @@ import PlacesScreen from '../screens/PlacesScreen';
 import TimelineScreen from '../screens/TimelineScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
+import RequestsScreen from '../screens/RequestsScreen';
+import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
 import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
@@ -145,6 +147,20 @@ export default function AppNavigator() {
             <Stack.Screen 
               name="Settings" 
               component={SettingsScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="Requests"
+              component={RequestsScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="BlockedPeople"
+              component={BlockedPeopleScreen}
               options={{
                 presentation: 'card',
               }}

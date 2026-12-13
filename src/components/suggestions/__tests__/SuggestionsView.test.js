@@ -14,6 +14,14 @@ jest.mock('../../../services/SuggestionsService', () => ({
   accept: jest.fn(),
 }));
 
+jest.mock('../../../services/RequestsService', () => ({
+  getSummary: jest.fn(),
+  getWaiting: jest.fn(),
+  respondFamily: jest.fn(),
+  respondFriend: jest.fn(),
+  dismissNote: jest.fn(),
+}));
+
 import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
@@ -21,6 +29,7 @@ import renderer, { act } from 'react-test-renderer';
 import SuggestionsView from '../SuggestionsView';
 import SuggestionCard from '../SuggestionCard';
 import { getSuggestions, later, dismiss, accept } from '../../../services/SuggestionsService';
+import { getSummary, respondFamily, dismissNote } from '../../../services/RequestsService';
 import {
   MAYBE_LATER_TEXT,
   MAYBE_LATER_INTRO_TEXT,
@@ -130,6 +139,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   lists.main = [YUSUF, OMAR, RAMI];
   lists.later = [];
+  getSummary.mockResolvedValue({ waitingCount: 0, newest: [], confirmedNotes: [] });
   getSuggestions.mockImplementation(async (list) => ({ off: false, suggestions: [...lists[list === 'later' ? 'later' : 'main']] }));
   later.mockImplementation(async (id) => {
     const moved = lists.main.find((s) => s.userId === id);
@@ -438,5 +448,97 @@ describe('switched off on the server', () => {
     expect(tree.root.findAll((n) => n.props?.testID === 'off-note')).not.toHaveLength(0);
     expect(shows(tree, SUGGESTIONS_TAB_TEXT)).toBe(false);
     expect(shows(tree, SUGGESTIONS_EMPTY_TEXT)).toBe(false);
+  });
+});
+
+describe('Waiting for you (039 FR-026a, FR-026b)', () => {
+  const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u-lina', name: 'Lina Haddad', avatarUrl: null }, theirWord: 'Parent', preFilledWord: 'Child' };
+  const RAMI_REQ = { id: 'r2', type: 'request', kind: 'friend', from: { userId: 'u-rami', name: 'Rami Saleh', avatarUrl: null } };
+
+  it('is absent when nothing waits', async () => {
+    const tree = await mount();
+    expect(tree.root.findAllByProps({ testID: 'waiting-for-you' })).toHaveLength(0);
+  });
+
+  it('sits above the suggestions with the request answerable in place', async () => {
+    getSummary.mockResolvedValueOnce({ waitingCount: 1, newest: [LINA], confirmedNotes: [] });
+    respondFamily.mockResolvedValue({ status: 'connected' });
+    const tree = await mount();
+    expect(shows(tree, 'Waiting for you (1)')).toBe(true);
+    expect(shows(tree, 'Lina says: \u201CYou\'re my parent.\u201D')).toBe(true);
+    const all = texts(tree.root);
+    expect(all.indexOf('Waiting for you (1)')).toBeLessThan(all.indexOf(SUGGESTIONS_INTRO_TEXT));
+    await press(tree.root.findByProps({ testID: 'request-confirm-r1' }));
+    expect(respondFamily).toHaveBeenCalledWith('r1', { accept: true, relationship: 'Child' }, 'token-1');
+    expect(tree.root.findAllByProps({ testID: 'request-card-r1' })).toHaveLength(0);
+  });
+
+  it('shows the newest two and "See all n", which opens Requests (US1.6)', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 3, newest: [LINA, RAMI_REQ], confirmedNotes: [] });
+    const onSeeAll = jest.fn();
+    const tree = await mount({ onSeeAll });
+    expect(tree.root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: 'request-card-r2' }).length).toBeGreaterThan(0);
+    await press(pressableIn(tree.root, 'See all 3'));
+    expect(onSeeAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a confirmed note and dismisses it', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 0, newest: [], confirmedNotes: [{ linkId: 'l1', kind: 'family', name: 'Karim', relationship: 'Parent' }] });
+    dismissNote.mockResolvedValue();
+    const tree = await mount();
+    expect(shows(tree, 'Karim confirmed. Karim is now your parent.')).toBe(true);
+    await press(tree.root.findByProps({ testID: 'confirmed-note-dismiss-l1' }));
+    expect(dismissNote).toHaveBeenCalledWith('l1', 'token-1');
+    expect(shows(tree, 'Karim confirmed. Karim is now your parent.')).toBe(false);
+  });
+
+  it('fails closed: an unreadable summary draws no list but says it could not be loaded, and the suggestions stay', async () => {
+    getSummary.mockRejectedValue(Object.assign(new Error('down'), { status: 503 }));
+    const tree = await mount();
+    expect(tree.root.findAllByProps({ testID: 'waiting-for-you' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'waiting-for-you-failed' }).length).toBeGreaterThan(0);
+    expect(names(tree)).toEqual(['Yusuf Haddad', 'Omar Haddad', 'Rami Saleh']);
+  });
+
+  // Final review item 7 (prototype home-suggestions): Waiting for you is at the very top, above the switch.
+  it('sits above the Suggestions | Maybe later switch', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 1, newest: [LINA], confirmedNotes: [] });
+    const tree = await mount();
+    const order = [];
+    tree.root.findAll((n) => {
+      const id = n.props?.testID;
+      if ((id === 'waiting-for-you' || id === 'suggestions-tab-main') && order[order.length - 1] !== id) order.push(id);
+      return false;
+    });
+    expect(order).toEqual(['waiting-for-you', 'suggestions-tab-main']);
+  });
+
+  it('stays on Maybe later too', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 1, newest: [LINA], confirmedNotes: [] });
+    const tree = await mount();
+    await press(tree.root.findAll((n) => n.props?.testID === 'suggestions-tab-later' && typeof n.props.onPress === 'function')[0]);
+    expect(shows(tree, MAYBE_LATER_INTRO_TEXT) || shows(tree, MAYBE_LATER_EMPTY_TEXT)).toBe(true);
+    expect(shows(tree, 'Waiting for you (1)')).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
+  });
+
+  it('is shown while the suggestions are still loading', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 1, newest: [LINA], confirmedNotes: [] });
+    getSuggestions.mockImplementation(() => new Promise(() => {}));
+    const tree = await mount();
+    expect(shows(tree, 'Waiting for you (1)')).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
+  });
+
+  it('is drawn with the off content when suggestions are off', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 1, newest: [LINA], confirmedNotes: [{ linkId: 'l1', kind: 'friend', name: 'Rami' }] });
+    getSuggestions.mockResolvedValue({ off: true, suggestions: [] });
+    const Off = () => <Text>coming soon</Text>;
+    const tree = await mount({ offContent: <Off /> });
+    expect(shows(tree, 'coming soon')).toBe(true);
+    expect(shows(tree, 'Waiting for you (1)')).toBe(true);
+    expect(shows(tree, 'Rami confirmed. You are now friends.')).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
   });
 });

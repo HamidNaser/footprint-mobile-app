@@ -215,12 +215,11 @@ describe('Me tab: boxes and cards without the old faults (FR-007 to FR-011, FR-0
     expect(tree.root.findAllByType(Image)).toHaveLength(1);
   });
 
-  it('keeps the "+" badge on every card and the "+" button on every box row', async () => {
+  it('draws no decorative "+" on cards or box rows (039 T048 removed them; Invite family is the way in)', async () => {
     const tree = await mount({
       branchData: { branches: [card({ spouse: wife('female'), children: [kid('k', 'Omar Haddad')] })] },
     });
-    // One badge on the card, one button each on the spouse and the child.
-    expect(textByContent(tree, 'person-add')).toHaveLength(3);
+    expect(textByContent(tree, 'person-add')).toHaveLength(0);
   });
 });
 
