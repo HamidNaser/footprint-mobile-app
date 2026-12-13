@@ -1,7 +1,9 @@
 /**
- * Feature 042 (T030): a refresh the server refuses with 401 or 403 means the account is
- * gone or the session revoked. ApiClient publishes that so AuthContext can wipe the phone.
- * A 5xx or a network failure never does: the person stays signed in.
+ * Feature 042 (T030, question 042-Q1 item 4): a refresh the server refuses with 401 or 403 ends
+ * the session. ApiClient publishes that with a reason: `accountDeleted` only when the server's
+ * code says the account is being deleted (`AccountDeleted`), so AuthContext wipes the phone;
+ * `expired` for every other refusal, so AuthContext signs out and keeps unsynced memories.
+ * A 5xx or a network failure never fires: the person stays signed in.
  */
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(async () => null),
@@ -22,7 +24,13 @@ beforeEach(() => {
   ApiClient._isRefreshing = false;
 });
 
-const refuseWith = (status) => { global.fetch = jest.fn(async () => ({ ok: false, status })); };
+const refuseWith = (status, body) => {
+  global.fetch = jest.fn(async () => ({
+    ok: false,
+    status,
+    json: async () => { if (body === undefined) throw new SyntaxError('no body'); return body; },
+  }));
+};
 
 describe('onSessionRevoked', () => {
   it.each([401, 403])('fires once when the refresh is refused with %s', async (status) => {
@@ -33,6 +41,42 @@ describe('onSessionRevoked', () => {
     expect(await ApiClient.refreshAccessToken()).toBe(false);
 
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([401, 403])('says the account is deleted when a %s carries the code AccountDeleted', async (status) => {
+    refuseWith(status, { code: 'AccountDeleted', message: 'This account is being deleted' });
+    const listener = jest.fn();
+    ApiClient.onSessionRevoked(listener);
+
+    await ApiClient.refreshAccessToken();
+
+    expect(listener).toHaveBeenCalledWith({ reason: 'accountDeleted' });
+  });
+
+  it.each([
+    ['INVALID_TOKEN', { code: 'INVALID_TOKEN', message: 'Invalid or expired refresh token' }],
+    ['USER_NOT_FOUND', { code: 'USER_NOT_FOUND', message: 'User not found' }],
+    ['no code', {}],
+    ['no readable body', undefined],
+  ])('says only that the session expired for a 401 with %s', async (_label, body) => {
+    refuseWith(401, body);
+    const listener = jest.fn();
+    ApiClient.onSessionRevoked(listener);
+
+    await ApiClient.refreshAccessToken();
+
+    expect(listener).toHaveBeenCalledWith({ reason: 'expired' });
+    expect(ApiClient._refreshToken).toBeNull();
+  });
+
+  it('still fires (as expired) when the refused response has no json() at all', async () => {
+    global.fetch = jest.fn(async () => ({ ok: false, status: 401 }));
+    const listener = jest.fn();
+    ApiClient.onSessionRevoked(listener);
+
+    await ApiClient.refreshAccessToken();
+
+    expect(listener).toHaveBeenCalledWith({ reason: 'expired' });
   });
 
   it.each([500, 502, 503])('does not fire for a %s, and the tokens are kept', async (status) => {

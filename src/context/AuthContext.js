@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_CONFIG, AUTH_ENDPOINTS } from '../config/api.config';
 import { ApiClient } from '../api/ApiClient';
-import { startSync, teardownLocalData } from '../sync/SyncBootstrap';
+import { startSync, stopSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
 import { wipeLocalAccount } from '../services/AccountWipe';
 
@@ -118,16 +118,29 @@ export function AuthProvider({ children }) {
   }, []);
 
   /**
-   * Feature 042: the server refused our refresh with 401/403 -- the account was deleted or the
-   * session revoked on another device. Wipe everything local and show the signed-out screen.
-   * AccountWipe calls logout() itself; logout never emits this event (ApiClient.clearTokens
-   * is silent), and the ref stops a second refusal starting a second wipe while one runs.
+   * The server refused our refresh with 401/403, so the session is over.
+   *
+   * Feature 042 (FR-026): when it says the account is being deleted (`accountDeleted`), wipe
+   * everything local and show the signed-out screen. AccountWipe calls logout() itself; logout
+   * never emits this event (ApiClient.clearTokens is silent), and the ref stops a second refusal
+   * starting a second wipe while one runs.
+   *
+   * Question 042-Q1 item 4: any other refusal -- a sign-in that simply ran out, for example after
+   * 7 days unopened -- is not a deletion. Sign out, but keep the local database, drafts and the
+   * record of whose data it is: the person's memories not yet uploaded are sent once they sign
+   * in again, and if someone else signs in instead, startSync's account-switch check wipes it.
    */
   const wipingRef = useRef(false);
   const logoutRef = useRef(null);
+  const endSessionRef = useRef(null);
   useEffect(() => {
     if (typeof ApiClient.onSessionRevoked !== 'function') return undefined;
-    return ApiClient.onSessionRevoked(async () => {
+    return ApiClient.onSessionRevoked(async (event) => {
+      if (event?.reason !== 'accountDeleted') {
+        await endSessionRef.current?.().catch((error) =>
+          console.warn('[AuthContext] Sign-out after an expired session failed:', error?.message));
+        return;
+      }
       if (wipingRef.current) return;
       wipingRef.current = true;
       try {
@@ -470,6 +483,28 @@ export function AuthProvider({ children }) {
   };
 
   logoutRef.current = logout;
+
+  /**
+   * Signed out because the session ran out (question 042-Q1 item 4) -- not a logout and not a
+   * deletion. Stops syncing and forgets the sign-in, but leaves the local store as it is: no
+   * teardownLocalData, so memories not yet uploaded survive until the person signs in again.
+   * The tokens are already refused, so there is no logout call to make.
+   */
+  const endSessionKeepingData = async () => {
+    try {
+      stopSync();
+      clearHomeCaches(); // in memory only, and per person: the next sign-in may be someone else
+      await ApiClient.clearTokens().catch(() => {});
+      await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+    } finally {
+      setUser(null);
+      setAccessToken(null);
+      setRefreshToken(null);
+      setIsAuthenticated(false);
+    }
+  };
+
+  endSessionRef.current = endSessionKeepingData;
 
   // Load the full user profile from the Users service and merge it into `user`.
   // Login only returns a sparse user (id/email), so without this the profile
