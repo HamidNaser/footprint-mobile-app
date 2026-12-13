@@ -464,10 +464,10 @@ describe('Waiting for you (039 FR-026a, FR-026b)', () => {
     getSummary.mockResolvedValueOnce({ waitingCount: 1, newest: [LINA], confirmedNotes: [] });
     respondFamily.mockResolvedValue({ status: 'connected' });
     const tree = await mount();
-    expect(shows(tree, 'Waiting for you')).toBe(true);
+    expect(shows(tree, 'Waiting for you (1)')).toBe(true);
     expect(shows(tree, 'Lina says: \u201CYou\'re my parent.\u201D')).toBe(true);
     const all = texts(tree.root);
-    expect(all.indexOf('Waiting for you')).toBeLessThan(all.indexOf(SUGGESTIONS_INTRO_TEXT));
+    expect(all.indexOf('Waiting for you (1)')).toBeLessThan(all.indexOf(SUGGESTIONS_INTRO_TEXT));
     await press(tree.root.findByProps({ testID: 'request-confirm-r1' }));
     expect(respondFamily).toHaveBeenCalledWith('r1', { accept: true, relationship: 'Child' }, 'token-1');
     expect(tree.root.findAllByProps({ testID: 'request-card-r1' })).toHaveLength(0);
@@ -493,10 +493,11 @@ describe('Waiting for you (039 FR-026a, FR-026b)', () => {
     expect(shows(tree, 'Karim confirmed. Karim is now your parent.')).toBe(false);
   });
 
-  it('fails closed: an unreadable summary draws no Waiting for you, and the suggestions stay', async () => {
+  it('fails closed: an unreadable summary draws no list but says it could not be loaded, and the suggestions stay', async () => {
     getSummary.mockRejectedValue(Object.assign(new Error('down'), { status: 503 }));
     const tree = await mount();
     expect(tree.root.findAllByProps({ testID: 'waiting-for-you' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: 'waiting-for-you-failed' }).length).toBeGreaterThan(0);
     expect(names(tree)).toEqual(['Yusuf Haddad', 'Omar Haddad', 'Rami Saleh']);
   });
 
@@ -506,7 +507,7 @@ describe('Waiting for you (039 FR-026a, FR-026b)', () => {
     const Off = () => <Text>coming soon</Text>;
     const tree = await mount({ offContent: <Off /> });
     expect(shows(tree, 'coming soon')).toBe(true);
-    expect(shows(tree, 'Waiting for you')).toBe(true);
+    expect(shows(tree, 'Waiting for you (1)')).toBe(true);
     expect(shows(tree, 'Rami confirmed. You are now friends.')).toBe(true);
     expect(tree.root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
   });

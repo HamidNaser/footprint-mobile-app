@@ -8,6 +8,12 @@
  */
 
 export const WAITING_FOR_YOU_TITLE = 'Waiting for you';
+export const WAITING_LOAD_FAILED_TEXT = "Requests waiting for you couldn't be loaded right now.";
+
+/** "Waiting for you (4)" -- the Home section's heading with how many wait (US9). */
+export function waitingForYouHeading(count) {
+  return `${WAITING_FOR_YOU_TITLE} (${Number.isFinite(count) ? count : 0})`;
+}
 export const REQUESTS_TITLE = 'Requests';
 export const CONFIRM_BUTTON = 'Confirm';
 export const DECLINE_BUTTON = 'Decline';

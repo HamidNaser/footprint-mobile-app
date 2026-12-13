@@ -3,7 +3,9 @@
  * newest two waiting requests answerable in place, then "See all n" opening Requests.
  *
  * Reads `GET requests/summary` once on mount. Absent (renders nothing) when nothing waits and no
- * note is due -- and when the summary cannot be read: it fails closed, never a made-up list.
+ * note is due. When the summary cannot be read it fails closed: no list, but a line saying it couldn't be
+ * loaded with Try again (US9.2) -- never a made-up list, never a silently missing section. The heading
+ * carries the count: "Waiting for you (4)" (US9).
  * An answered card leaves at once and the summary is read again; an answer the server did not
  * take keeps the card and says so.
  */
@@ -14,10 +16,11 @@ import { block, changeMyWord, confirmClaim, confirmProposal, declineProposal, di
 import RequestCard from './RequestCard';
 import { checkInvitation } from './blockRules';
 import ConfirmedNote from './ConfirmedNote';
-import { WAITING_FOR_YOU_TITLE, seeAll, willBeAskedToAgree } from './requestsWording';
+import { RETRY_BUTTON, WAITING_FOR_YOU_TITLE, WAITING_LOAD_FAILED_TEXT, seeAll, waitingForYouHeading, willBeAskedToAgree } from './requestsWording';
 
 export default function WaitingForYou({ accessToken, onSeeAll }) {
   const [summary, setSummary] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [failedId, setFailedId] = useState(null);
   const [blockFailedId, setBlockFailedId] = useState(null);
@@ -33,9 +36,9 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
     const mine = ticket.current;
     try {
       const result = await getSummary(accessToken);
-      if (mounted.current && mine === ticket.current) setSummary(result);
+      if (mounted.current && mine === ticket.current) { setSummary(result); setLoadFailed(false); }
     } catch {
-      if (mounted.current && mine === ticket.current) setSummary(null);
+      if (mounted.current && mine === ticket.current) { setSummary(null); setLoadFailed(true); }
     }
   }, [accessToken]);
 
@@ -116,7 +119,18 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
     }
   }, [accessToken, load]);
 
-  if (!summary) return null;
+  if (!summary) {
+    if (!loadFailed) return null;
+    return (
+      <View style={styles.container} testID="waiting-for-you-failed">
+        <Text style={styles.title}>{WAITING_FOR_YOU_TITLE}</Text>
+        <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
+        <TouchableOpacity onPress={() => load()} accessibilityRole="button" testID="waiting-for-you-retry">
+          <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
   // Requests, counter-questions, word changes and claims have a card; the other types get theirs in later tasks.
   const cards = summary.newest.filter((n) => !n.type || n.type === 'request' || n.type === 'counter_question' || n.type === 'word_change' || n.type === 'claim').slice(0, 2);
   if (summary.waitingCount <= 0 && cards.length === 0 && summary.confirmedNotes.length === 0 && agreeNotes.length === 0) return null;
@@ -131,7 +145,7 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
       ))}
       {cards.length > 0 && (
         <>
-          <Text style={styles.title}>{WAITING_FOR_YOU_TITLE}</Text>
+          <Text style={styles.title}>{waitingForYouHeading(summary.waitingCount)}</Text>
           {cards.map((item) => (
             <RequestCard
               key={item.id}
@@ -162,5 +176,6 @@ const styles = StyleSheet.create({
   container: { marginBottom: 8 },
   title: { fontSize: 16, fontWeight: '700', color: '#1a1a2e', marginBottom: 8 },
   agree: { fontSize: 14, color: '#64748b', marginBottom: 8 },
+  failedText: { fontSize: 14, color: '#64748b' },
   seeAll: { fontSize: 15, fontWeight: '600', color: '#4361ee', paddingVertical: 8, marginBottom: 8 },
 });
