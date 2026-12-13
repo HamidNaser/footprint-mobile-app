@@ -360,6 +360,17 @@ describe('media-item shape (contracts/media-item.md)', () => {
   });
 });
 
+describe('046 T022: the memory-level Added later flag', () => {
+  it('keeps addedLater on a memory, false when the Hub sends none', async () => {
+    const detail = detailFixture();
+    detail.years[0].memories[0].addedLater = true;
+    ApiClient.get.mockResolvedValue(detail);
+    const place = await getPlace('paris');
+    expect(place.years[0].memories[0].addedLater).toBe(true);
+    expect(place.years[1].memories[0].addedLater).toBe(false);
+  });
+});
+
 describe('getPlace', () => {
   it('calls the versioned detail endpoint and adapts the response', async () => {
     ApiClient.get.mockResolvedValue(detailFixture());

@@ -43,6 +43,8 @@ import { pinColour } from '../map/NumberedPin';
 // badges the pieces from it and `MemoryRouteMap` draws the pins from it, which is what makes a
 // badge and a pin agree (FR-023, research R10).
 import { toNumberedPieces } from '../../utils/memoryPieces';
+import AddedLaterMark from './AddedLaterMark';
+import { pieceIsAddedLater } from '../../utils/addedLater';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -279,7 +281,7 @@ const SyncStatusBadge = ({ status }) => {
 /**
  * Text block component
  */
-const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure }) => {
+const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const MAX_LENGTH = 300;
   const shouldTruncate = content.length > MAX_LENGTH;
@@ -294,6 +296,7 @@ const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure }) => 
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
     >
+      {addedLater && <AddedLaterMark />}
       <Text style={styles.textContent}>
         {displayText}
         {shouldTruncate && !isExpanded && '...'}
@@ -523,7 +526,7 @@ const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLay
  * `journalBlocks.js` puts a clip's levels. The item is what the old code read
  * (`waveformData={audio.waveform}`), which was always `undefined`.
  */
-const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID }) => {
+const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater }) => {
   if (!audio) return null;
 
   return (
@@ -535,6 +538,7 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
     >
+      {addedLater && <AddedLaterMark />}
       <View style={styles.audioWrapper}>
         <View style={styles.audioIcon}>
           <Ionicons name="mic" size={18} color="#FFF" />
@@ -805,6 +809,7 @@ export const JournalEntryCard = memo(({
             badge={blockBadge}
             highlighted={isLit(blockBadge)}
             onMeasure={onPieceLayout}
+            addedLater={pieceIsAddedLater(block, entry)}
           />
         );
 
@@ -848,6 +853,7 @@ export const JournalEntryCard = memo(({
               primaryColor={primaryColor}
               badge={badge}
               highlighted={isLit(badge)}
+              addedLater={pieceIsAddedLater(block, entry)}
               // A voice clip's own view is its block, so it reports straight to the card.
               onMeasure={onPieceLayout}
               // Two clips in one memory are two players, so each needs its own testID.

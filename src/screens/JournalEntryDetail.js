@@ -35,6 +35,8 @@ import { formatPeriodDate } from '../utils/periodDate';
 // The card's own words for a memory the server would not share, so this screen says the same
 // thing the card that opened it said (SC-010).
 import { NOT_SHARED_YET } from '../components/journal/shareLabels';
+import AddedLaterMark from '../components/journal/AddedLaterMark';
+import { pieceIsAddedLater } from '../utils/addedLater';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -240,7 +242,7 @@ export const JournalEntryDetail = ({
   // wins where it has one, so a shape that ever carries it there is not overwritten.
   const audioItems = entry.contentBlocks
     ?.filter(b => b.type === 'audio')
-    .flatMap(b => (b.media || []).map(m => ({ ...m, waveform: m.waveform ?? b.waveform }))) || [];
+    .flatMap(b => (b.media || []).map(m => ({ ...m, waveform: m.waveform ?? b.waveform, addedLater: pieceIsAddedLater(b, entry) }))) || [];
   const location = entry.location || entry.contentBlocks?.find(b => b.type === 'location')?.location;
 
   const syncConfig = getSyncStatusConfig(entry.syncStatus);
@@ -341,6 +343,7 @@ export const JournalEntryDetail = ({
         {/* Text content */}
         {textBlocks.map((block, index) => (
           <View key={index} style={styles.textBlock}>
+            {pieceIsAddedLater(block, entry) && <AddedLaterMark />}
             <Text style={styles.textContent}>{block.content}</Text>
           </View>
         ))}
@@ -407,13 +410,15 @@ export const JournalEntryDetail = ({
           <View style={styles.mediaSection}>
             <Text style={styles.mediaSectionTitle}>Voice Recordings</Text>
             {audioItems.map((audio, index) => (
+              <React.Fragment key={audio.localId || index}>
+              {audio.addedLater && <AddedLaterMark />}
               <AudioPlayer
-                key={audio.localId || index}
                 uri={audio.localPath || audio.serverUrl}
                 waveformData={audio.waveform}
                 primaryColor={primaryColor}
                 style={styles.audioPlayer}
               />
+              </React.Fragment>
             ))}
           </View>
         )}

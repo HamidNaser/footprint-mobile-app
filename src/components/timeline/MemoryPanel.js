@@ -48,6 +48,8 @@ import { JournalApi } from '../../api/JournalApi';
 import { adaptEntry } from '../../services/SocialService';
 import { isOwnMemory } from '../journal/JournalEntryCard';
 import { AudioPlayer } from '../media/AudioPlayer';
+import AddedLaterMark from '../journal/AddedLaterMark';
+import { pieceIsAddedLater } from '../../utils/addedLater';
 import { formatMomentDate } from './timelineModel';
 import {
   TIMELINE_OPEN_IN_JOURNAL_TEXT,
@@ -83,12 +85,14 @@ function textBlocksOf(entry) {
  * entry, so this in practice always falls through to the block's).
  */
 function audioItemsOf(entry) {
+  // `entry` is also the memory whose day an unsynced piece is judged against.
   return (entry?.contentBlocks || [])
     .filter((block) => block.type === 'audio')
     .flatMap((block) =>
       (block.media || []).map((media) => ({
         ...media,
         waveform: media.waveform ?? block.waveform,
+        addedLater: pieceIsAddedLater(block, entry),
       }))
     );
 }
@@ -198,9 +202,10 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
       {!!metaLine && <Text style={styles.meta}>{metaLine}</Text>}
 
       {textBlocks.map((block, index) => (
-        <Text key={block.id || index} style={styles.text}>
-          {block.content}
-        </Text>
+        <View key={block.id || index}>
+          {pieceIsAddedLater(block, entry) && <AddedLaterMark color={MUTED} />}
+          <Text style={styles.text}>{block.content}</Text>
+        </View>
       ))}
 
       {/* No `duration` prop: `JournalEntryDetail.js`'s own voice-note rendering passes none
@@ -209,14 +214,16 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
           carried onto a server-adapted media item (`adaptBlock`, `SocialService.js`), so passing
           it here would risk showing a wrong duration rather than none at all. */}
       {audioItems.map((audio, index) => (
+        <React.Fragment key={audio.id || index}>
+        {audio.addedLater && <AddedLaterMark color={MUTED} />}
         <AudioPlayer
-          key={audio.id || index}
           uri={audio.localPath || audio.serverUrl}
           waveformData={audio.waveform}
           primaryColor={PRIMARY}
           compact
           style={styles.audioPlayer}
         />
+        </React.Fragment>
       ))}
 
       {showOpenInJournal && (
@@ -232,6 +239,8 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
     </View>
   );
 }
+
+const MUTED = '#8AA0BC';
 
 const styles = StyleSheet.create({
   panel: {
