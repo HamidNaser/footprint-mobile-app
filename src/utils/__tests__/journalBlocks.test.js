@@ -620,3 +620,46 @@ describe('a photo run never merges two stored blocks into one (FR-021, review Im
     expect(blocks[0].media).toHaveLength(3);
   });
 });
+
+describe('writing time and the stored block it came from (046 FR-012)', () => {
+  const textPiece = (overrides = {}) => ({
+    localId: 'n1', kind: 'text', content: 'we walked to the sea',
+    capturedAt: '2026-12-12T09:00:00.000Z', writtenOn: '2026-12-12', ...overrides,
+  });
+  const audioPiece = (overrides = {}) => ({
+    localId: 'a1', kind: 'audio', uri: 'file:///a.m4a', duration: 4,
+    capturedAt: '2026-12-12T09:00:00.000Z', writtenOn: '2026-12-12', ...overrides,
+  });
+
+  it('puts writtenOn, the day it was captured, on a new text block', () => {
+    const [block] = buildContentBlocks([textPiece()]);
+    expect(block.writtenOn).toBe('2026-12-12');
+    expect(block).not.toHaveProperty('id');
+  });
+
+  it('puts writtenOn on a new voice block', () => {
+    const [block] = buildContentBlocks([audioPiece()]);
+    expect(block.type).toBe('audio');
+    expect(block.writtenOn).toBe('2026-12-12');
+  });
+
+  it('keeps a stored piece\'s id, writtenOn and addedLater across an edit, never re-dating it', () => {
+    const [text, voice] = buildContentBlocks([
+      textPiece({ blockId: 'b-1', writtenOn: '2019-03-02', addedLater: true, content: 'edited today' }),
+      audioPiece({ blockId: 'b-2', writtenOn: '2019-03-03', addedLater: false, remote: { id: 'm', url: 'u' } }),
+    ]);
+    expect(text).toMatchObject({ id: 'b-1', writtenOn: '2019-03-02', addedLater: true, content: 'edited today' });
+    expect(voice).toMatchObject({ id: 'b-2', writtenOn: '2019-03-03', addedLater: false });
+  });
+
+  it('adds no writtenOn or addedLater key to a piece that has none (older pieces, photos)', () => {
+    const blocks = buildContentBlocks([
+      { localId: 'p1', kind: 'photo', uri: 'file:///p.jpg', capturedAt: '2026-12-12T09:00:00.000Z' },
+      textPiece({ writtenOn: undefined }),
+    ]);
+    blocks.forEach((block) => {
+      expect(block).not.toHaveProperty('writtenOn');
+      expect(block).not.toHaveProperty('addedLater');
+    });
+  });
+});

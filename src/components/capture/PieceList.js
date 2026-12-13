@@ -110,6 +110,7 @@ function PieceRow({
   canRemove,
   focusNonce,
   isRecording,
+  readOnly,
 }) {
   const inputRef = useRef(null);
 
@@ -166,6 +167,7 @@ function PieceRow({
           testID={`piece-note-input-${index}`}
           style={styles.note}
           value={piece.content ?? ''}
+          editable={!readOnly}
           onChangeText={(content) => onChangeText?.(piece, content)}
           onBlur={() => onBlurText?.(piece)}
           placeholder="What's happening?"
@@ -241,6 +243,7 @@ function PieceRow({
  *   that empties a memory.
  * @param {{localId: string, nonce: number}|null} [props.focusRequest] Which note should take
  *   the keyboard, and a nonce so the same note can be asked for twice.
+ * @param {boolean} [props.readOnly] 046: notes cannot be typed in and nothing offers Remove.
  * @param {boolean} [props.isRecording] True while a voice recording is running on this screen,
  *   which stops a clip already on the list from being played over it (FR-007).
  */
@@ -251,10 +254,12 @@ export default function PieceList({
   onRemove,
   focusRequest,
   isRecording = false,
+  readOnly = false,
 }) {
   // How many pieces there are, and nothing about what kind the last one is: a one-piece memory
-  // offers no Remove at all, because the memory it would empty cannot be saved.
-  const canRemove = pieces.length > 1;
+  // offers no Remove at all, because the memory it would empty cannot be saved. Nothing is
+  // removable on a read-only list (046: a memory just saved from the writing page).
+  const canRemove = !readOnly && pieces.length > 1;
 
   return (
     <View testID="capture-piece-list" style={styles.list}>
@@ -269,6 +274,7 @@ export default function PieceList({
           canRemove={canRemove}
           focusNonce={focusRequest?.localId === piece.localId ? focusRequest.nonce : 0}
           isRecording={isRecording}
+          readOnly={readOnly}
         />
       ))}
     </View>

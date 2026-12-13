@@ -432,3 +432,44 @@ describe('location geography (030, FR-012)', () => {
     expect((await JournalRepository.getByLocalId(entry.localId)).location).toEqual(place);
   });
 });
+
+describe('baseUpdatedAt, the copy an edit was read from (046 stale-save rule)', () => {
+  const T1 = '2026-11-08T17:42:09.123Z';
+  const T2 = '2026-12-11T09:00:00.000Z';
+
+  const queuedPayload = () => JSON.parse(queueRows()[0].payload);
+
+  it('goes on the queued UPDATE_ENTRY as given, and is not stored on the row', async () => {
+    const entry = await heldByTheServer();
+
+    await JournalService.updateEntry(entry.localId, { contentBlocks: EDITED, baseUpdatedAt: T1 });
+
+    expect(queuedPayload().baseUpdatedAt).toBe(T1);
+    expect(Object.keys(storedRow(entry.localId))).not.toContain('base_updated_at');
+  });
+
+  it('is not moved forward by a pull that lands after the save (the web words survive)', async () => {
+    const entry = await heldByTheServer();
+
+    await JournalService.updateEntry(entry.localId, { contentBlocks: EDITED, baseUpdatedAt: T1 });
+    // A pull brings the web's words into the row: its serverUpdatedAt is T2 now.
+    await JournalRepository.applyServerUpdate(entry.localId, {
+      contentBlocks: [...EDITED, { id: 'b-web', type: 'text', content: 'from the web' }],
+      updatedAt: T2,
+    });
+
+    const [op] = await SyncQueue.getPendingOperations();
+    expect(op.data.baseUpdatedAt).toBe(T1);
+  });
+
+  it('is absent when the edit had none -- never filled in from the row', async () => {
+    const entry = await heldByTheServer();
+
+    await JournalRepository.update(entry.localId, { contentBlocks: EDITED });
+
+    expect(queuedPayload()).not.toHaveProperty('baseUpdatedAt');
+    // The row's own serverUpdatedAt rides along in the snapshot, as it always has; it is not
+    // what the send paths read (JournalApi._baseUpdatedAtOf).
+    expect(queuedPayload().serverUpdatedAt).toBe(T1);
+  });
+});

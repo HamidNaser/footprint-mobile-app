@@ -116,6 +116,7 @@ import { buildRows, compareCreated } from '../utils/calendarModel';
 import { useWaitingCount } from '../hooks/useWaitingCount';
 import HomeFilterBar from '../components/home/HomeFilterBar';
 import HomeChips from '../components/home/HomeChips';
+import StoryCard from '../components/home/StoryCard';
 import HomeEventLine from '../components/home/HomeEventLine';
 import { FacesRow } from '../components/journal/FacesRow';
 import SuggestionsView from '../components/suggestions/SuggestionsView';
@@ -659,6 +660,7 @@ export default function HomeScreen({ navigation }) {
     return (
       <>
         <HomeChips value={chip} onChange={setChip} />
+        <StoryCard navigation={navigation} />
         {bookReady && book.capped && people.length > 0 && (
           <Note text={homeCappedNoteFor(chip)} testID="home-capped-note" />
         )}

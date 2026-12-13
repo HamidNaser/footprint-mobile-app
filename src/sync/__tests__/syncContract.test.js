@@ -317,6 +317,9 @@ function primitiveDivergences(value, shape, path) {
       return typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? [] : mismatch();
 
     case 'civil-date(CivilDateJsonConverter)':
+    // 046: `writtenOn` -- the same civil day, through the Hub's nullable converter. A null is
+    // handled above; anything else must be a bare day, never an instant.
+    case 'custom(NullableCivilDateJsonConverter)':
       // A day, NOT an instant. The converter's whole reason for existing: naive timezone
       // handling on a date-only value has caused production bugs here, so a full ISO instant
       // in this position is a defect even though it would parse.
@@ -684,6 +687,51 @@ describe('every field this app sends exists in the record', () => {
     // not on the media would pass the walk for the text note and silently drop every photo's.
     expect(fieldsOf('ContentBlockRequest').get('capturedAt').shape).toBe('date-time');
     expect(fieldsOf('MediaInfoRequest').get('capturedAt').shape).toBe('date-time');
+  });
+
+  it('sends block id, writtenOn and baseUpdatedAt, and never addedLater (046 FR-012)', async () => {
+    // writtenOn is the day a typed or spoken piece was written; the block id is what lets the
+    // Hub keep that time across an edit; baseUpdatedAt is what stops an older phone copy
+    // erasing words added on the web. addedLater is the Hub's own verdict and has no request
+    // field, so sending it would be a field the Hub does not bind.
+    ApiClient.post.mockResolvedValue({
+      created: [], updated: [], deleted: [], conflicts: [], serverTimestamp: 'x',
+    });
+    ApiClient.patch.mockResolvedValue({ id: 'srv-1' });
+
+    const entry = {
+      ...fullyPopulatedLocalEntry(),
+      content_blocks: [
+        { id: 'b-1', type: 'text', content: 'words', writtenOn: '2026-12-12', addedLater: true },
+      ],
+    };
+    const edit = { ...entry, baseUpdatedAt: '2026-12-10T08:00:00.000Z' };
+
+    await JournalApi.batchSync({
+      creates: [entry],
+      updates: [{ entry: edit, serverId: 'srv-1', lastModifiedAt: entry.updated_at }],
+      deletes: [],
+    });
+    await JournalApi.updateEntry('srv-1', edit, entry.updated_at);
+
+    const body = asSentOnTheWire(ApiClient.post.mock.calls[0][1]);
+    const patched = asSentOnTheWire(ApiClient.patch.mock.calls[0][1]);
+
+    expect([...new Set(divergencesIn(body, 'BatchSyncRequest'))]).toEqual([]);
+    expect(divergencesIn(patched, 'UpdateJournalEntryRequest')).toEqual([]);
+
+    for (const block of [body.creates[0].contentBlocks[0], body.updates[0].contentBlocks[0],
+      patched.contentBlocks[0]]) {
+      expect(block).toEqual({ id: 'b-1', type: 'text', content: 'words', writtenOn: '2026-12-12' });
+    }
+    expect(body.updates[0].baseUpdatedAt).toBe('2026-12-10T08:00:00.000Z');
+    expect(patched.baseUpdatedAt).toBe('2026-12-10T08:00:00.000Z');
+    expect(body.creates[0].baseUpdatedAt).toBeUndefined();
+
+    expect(fieldsOf('ContentBlockRequest').has('writtenOn')).toBe(true);
+    expect(fieldsOf('ContentBlockRequest').has('id')).toBe(true);
+    expect(fieldsOf('UpdateSyncEntry').has('baseUpdatedAt')).toBe(true);
+    expect(fieldsOf('UpdateJournalEntryRequest').has('baseUpdatedAt')).toBe(true);
   });
 });
 

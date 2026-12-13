@@ -156,7 +156,12 @@ describe('migration numbering', () => {
     expect(versionAdding('capture_drafts')).toBe(8);
     expect(versionAdding('share_state')).toBe(8);
     expect(versionAdding('server_updated_at')).toBe(8);
-    expect(SCHEMA_VERSION).toBe(9);
+  });
+
+  it("046 lands capture_drafts.base_updated_at as v10, on top of 030's v9", () => {
+    expect(versionAdding('location_country_code')).toBe(9);
+    expect(versionAdding('base_updated_at')).toBe(10);
+    expect(SCHEMA_VERSION).toBe(10);
   });
 });
 
@@ -239,6 +244,30 @@ describe('upgrade paths', () => {
     expect(entry.date).toBe('2018-07-04');
     expect(entry.share_state).toBeNull();
     expect(entry.server_updated_at).toBeNull();
+  });
+
+  it("046's v10: a v9 database's unsaved edit gains base_updated_at, its pieces intact", async () => {
+    // capture_drafts as v8 made it and v9 left it: v8's own statement, not CREATE_TABLES (whose
+    // last column cannot be taken out by deleting its line without leaving a dangling comma).
+    const raw = installedAt(9, { dropColumns: {}, dropTables: ['capture_drafts'] });
+    raw.exec(
+      migrations.find((m) => m.version === 8).up.find((sql) => /CREATE TABLE.*capture_drafts/is.test(sql))
+    );
+    expect(columns(raw, 'capture_drafts')).not.toContain('base_updated_at');
+    raw
+      .prepare(
+        `INSERT INTO capture_drafts (id, entry_local_id, created_at, updated_at, pieces_json)
+         VALUES ('edit', 'e1', 'a', 'b', '[{"localId":"t1","kind":"text","content":"half-written"}]')`
+      )
+      .run();
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const draft = raw.prepare("SELECT * FROM capture_drafts WHERE id = 'edit'").get();
+    // A draft from before has no base, and sends none -- the Hub then keeps every web change.
+    expect(draft.base_updated_at).toBeNull();
+    expect(JSON.parse(draft.pieces_json)[0].content).toBe('half-written');
   });
 
   it('opening an up-to-date database again changes nothing', async () => {

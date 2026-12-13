@@ -133,6 +133,10 @@ jest.mock('../../services/SuggestionsService', () => ({
   dismiss: jest.fn(),
 }));
 
+/** 046 T014: the imported-memories card reads the story backlog; none by default. */
+jest.mock('../../api/StoryBacklogApi', () => ({ getStoryBacklog: jest.fn() }));
+jest.mock('../../services/openMemoryToWrite', () => ({ openMemoryToWrite: jest.fn() }));
+
 jest.mock('../../api', () => ({
   EventsApi: { getEvents: jest.fn() },
 }));
@@ -187,6 +191,7 @@ import { JournalDateBar } from '../../components/journal/JournalDateBar';
 import { getConnections, getFavourites, ConnectionsUnavailableError } from '../../services/HomeService';
 import { EventsApi } from '../../api';
 import { usePeopleCalendar } from '../../hooks/usePeopleCalendar';
+import { getStoryBacklog } from '../../api/StoryBacklogApi';
 import { getSuggestions } from '../../services/SuggestionsService';
 import SuggestionsView from '../../components/suggestions/SuggestionsView';
 import { buildRows } from '../../utils/calendarModel';
@@ -350,6 +355,8 @@ beforeEach(() => {
   getFavourites.mockResolvedValue([]);
   EventsApi.getEvents.mockReset();
   EventsApi.getEvents.mockResolvedValue([]);
+  getStoryBacklog.mockReset();
+  getStoryBacklog.mockResolvedValue({ count: 0, skippedCount: 0, latestImportId: null, next: null, places: [], skipped: [] });
 });
 
 afterEach(() => {
@@ -1905,5 +1912,65 @@ describe('the Suggestions count (039 SC-006)', () => {
     await press(byTestId(tree, 'block-sheet-confirm')[0]);
     expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/blocks\/u-rami$/), expect.objectContaining({ method: 'POST' }));
     expect(chip(tree)).toBe('Suggestions 1');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 046 T014: the card for imported memories that still need words (FR-005)
+// ---------------------------------------------------------------------------
+
+describe('T014: the imported-memories card', () => {
+  const storyBacklog = (o = {}) => ({
+    count: 6, skippedCount: 0, latestImportId: 'imp-1', places: [], skipped: [],
+    next: { entryId: 'e1', journalId: 'j1', placeName: 'Toronto', date: '2019-06-14', datePrecision: 'day', photoCount: 3 },
+    ...o,
+  });
+
+  it('sits under the filter chips, with the count, the next memory and the four actions', async () => {
+    getStoryBacklog.mockResolvedValue(storyBacklog());
+    const tree = await mount();
+
+    const order = [];
+    tree.root.findAll((node) => {
+      const id = node.props?.testID;
+      const part = id === 'home-chip-all' ? 'chips' : id === 'home-story-card' ? 'storyCard' : null;
+      if (part && typeof node.type !== 'string' && order[order.length - 1] !== part) order.push(part);
+      return false;
+    });
+    expect(order).toEqual(['chips', 'storyCard']);
+    expect(shows(tree, '6 memories have no story yet')).toBe(true);
+    expect(shows(tree, /Toronto/)).toBe(true);
+    for (const label of ['Write it', 'See all', 'Later', 'Don’t show again']) {
+      expect(shows(tree, label)).toBe(true);
+    }
+  });
+
+  it('See all opens the list', async () => {
+    getStoryBacklog.mockResolvedValue(storyBacklog());
+    const navigate = jest.fn();
+    const tree = await mount({ navigate });
+    await press(pressable(tree, 'See all'));
+    expect(navigate).toHaveBeenCalledWith('StoryBacklog');
+  });
+
+  it('draws no card when nothing is left, and none (and no error) when the load fails', async () => {
+    const none = await mount();
+    expect(byTestId(none, 'home-story-card')).toHaveLength(0);
+
+    getStoryBacklog.mockRejectedValue(new Error('offline'));
+    const failed = await mount();
+    expect(byTestId(failed, 'home-story-card')).toHaveLength(0);
+    expect(shows(failed, /Couldn.t load/)).toBe(false);
+  });
+
+  it('re-reads when Home is focused again, so the count is the current one (FR-002)', async () => {
+    getStoryBacklog.mockResolvedValue(storyBacklog());
+    const tree = await mount();
+    expect(shows(tree, '6 memories have no story yet')).toBe(true);
+
+    getStoryBacklog.mockResolvedValue(storyBacklog({ count: 5 }));
+    await act(async () => { __refocus(); });
+    await settle();
+    expect(shows(tree, '5 memories have no story yet')).toBe(true);
   });
 });

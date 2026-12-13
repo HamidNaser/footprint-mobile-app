@@ -1157,8 +1157,20 @@ class SyncEngineClass {
       ? await DatabaseService.getEntryByLocalId(operation.entityId).catch(() => null)
       : null;
     // The fresh row, with the blocks _withoutHeldEntries prepared for sending (when it ran).
+    //
+    // ⚠ Except `baseUpdatedAt` (046 stale-save rule): it is the server `updatedAt` of the copy
+    // the edit's blocks were READ from, so it comes from the queued operation and from nowhere
+    // else. The row's `serverUpdatedAt` is never a substitute -- a pull since the edit moves it
+    // forward, and sending that later time would let this save erase words added on the web.
+    // An edit queued without one sends none, and the Hub then keeps every server-changed block.
     const payload = currentEntry
-      ? { ...currentEntry, contentBlocks: operation.data?.contentBlocks ?? currentEntry.contentBlocks }
+      ? {
+        ...currentEntry,
+        contentBlocks: operation.data?.contentBlocks ?? currentEntry.contentBlocks,
+        baseUpdatedAt: operation.type === SyncOperationType.UPDATE_ENTRY
+          ? operation.data?.baseUpdatedAt
+          : undefined,
+      }
       : operation.data;
 
     switch (operation.type) {
@@ -1344,6 +1356,16 @@ class SyncEngineClass {
       if (source[f] !== undefined && source[f] !== null) position[f] = source[f];
     }
     return position;
+  }
+
+  /**
+   * Store one server copy of a memory exactly as a pull would (046 `openMemoryToWrite`): a new
+   * memory is created locally, a stored one is updated by the pull's own rules (held entries
+   * and conflicts included). One door, so a memory fetched to write on lands the same way as
+   * one that arrived by sync.
+   */
+  async storeServerEntry(serverEntry) {
+    await this._processServerEntry(serverEntry);
   }
 
   /**

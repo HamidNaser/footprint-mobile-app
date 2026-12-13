@@ -20,6 +20,7 @@ import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
 import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
+import StoryBacklogScreen from '../screens/StoryBacklogScreen';
 import LoginScreen from '../screens/LoginScreen';
 import AccountDeletionDoneScreen from '../screens/AccountDeletionDoneScreen';
 import InterviewModeScreen from '../screens/InterviewModeScreen';
@@ -253,6 +254,9 @@ export default function AppNavigator() {
                 presentation: 'fullScreenModal',
               }}
             />
+            {/* 046: Memories still to write. Registered beside Capture so Capture's "Back to the
+                list" finds it in its own navigator's route names. */}
+            <Stack.Screen name="StoryBacklog" component={StoryBacklogScreen} />
             <Stack.Screen
               name="Capture"
               component={CaptureScreen}

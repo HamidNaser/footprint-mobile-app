@@ -175,7 +175,10 @@ class JournalApiClass {
   async updateEntry(entryId, entry, lastModifiedAt = null) {
     const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.UPDATE_ENTRY, { id: entryId });
     
-    const payload = this._formatEntryForApi(entry);
+    const payload = {
+      ...this._formatEntryForApi(entry),
+      ...this._baseUpdatedAtOf(entry),
+    };
     
     // Add version info for conflict detection
     if (lastModifiedAt) {
@@ -265,6 +268,7 @@ class JournalApiClass {
       creates: (syncPayload.creates || []).map(e => this._formatEntryForApi(e)),
       updates: (syncPayload.updates || []).map(e => ({
         ...this._formatEntryForApi(e.entry),
+        ...this._baseUpdatedAtOf(e.entry),
         serverId: e.serverId,
         lastModifiedAt: e.lastModifiedAt,
       })),
@@ -352,9 +356,11 @@ class JournalApiClass {
       title: entry.title,
       // The server's durations are int? seconds; a measured 4.37 is refused with a 400.
       // Rounded here, on the wire only -- local storage keeps the precise value.
-      contentBlocks: this._roundDurations(
-        this._withReportedLocations(
-          this._parseContentBlocks(entry.content_blocks || entry.contentBlocks)
+      contentBlocks: this._withoutServerVerdicts(
+        this._roundDurations(
+          this._withReportedLocations(
+            this._parseContentBlocks(entry.content_blocks || entry.contentBlocks)
+          )
         )
       ),
       visibility: entry.visibility,
@@ -366,6 +372,35 @@ class JournalApiClass {
       createdAt: entry.created_at || entry.createdAt,
       updatedAt: entry.updated_at || entry.updatedAt,
     };
+  }
+
+  /**
+   * The edit's `baseUpdatedAt`, for an update and never a create (046, data-model stale-save rule).
+   *
+   * It is the server `updatedAt` of the copy the edit's blocks were READ from -- taken by the
+   * editor when it loaded them and carried with the edit, the queued operation and its `data`.
+   * It is deliberately never the row's `serverUpdatedAt` at send time: a pull between the edit and
+   * the send moves that forward, and sending the later time would tell the server the phone had
+   * seen words it never saw, letting this save erase them. Absent when the edit had none, so an
+   * older draft (and every other kind of update) sends exactly what it always sent -- and the
+   * Hub then keeps every server-changed block.
+   */
+  _baseUpdatedAtOf(entry) {
+    return entry?.baseUpdatedAt ? { baseUpdatedAt: entry.baseUpdatedAt } : {};
+  }
+
+  /**
+   * Leave the server's own verdicts off the wire. `addedLater` is computed by the Hub and read
+   * back onto a stored block, where the phone keeps it for display; `ContentBlockRequest` has no
+   * such field, so it is not sent (046).
+   */
+  _withoutServerVerdicts(blocks) {
+    if (!Array.isArray(blocks)) return blocks;
+    return blocks.map((block) => {
+      if (!block || typeof block !== 'object' || !('addedLater' in block)) return block;
+      const { addedLater, ...rest } = block;
+      return rest;
+    });
   }
 
   /**

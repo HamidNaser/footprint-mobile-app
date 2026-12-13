@@ -152,11 +152,12 @@ jest.mock('../../../services/CaptureDraftStore', () => {
     /** Every slot the store is holding a draft for, as a plain object. */
     __slots: () => Object.fromEntries(slots),
     /** An unsaved edit of `entryLocalId` already in the slot, as a previous session left it. */
-    __seedEdit: (entryLocalId, pieces) => {
+    __seedEdit: (entryLocalId, pieces, extra = {}) => {
       slots.set('edit', {
         id: 'edit',
         entryLocalId,
         pieces: pieces.map((piece) => ({ ...piece })),
+        ...extra,
       });
     },
     __reset: () => {
@@ -211,8 +212,15 @@ jest.mock('../../../services/CaptureDraftStore', () => {
     store.flush.mockImplementation(async () => {});
     // Replaces the slot outright, which is how the real one takes a previous edit of a
     // different memory away, folder and all, on its way past.
-    store.startEdit.mockImplementation(async (entryLocalId, pieces = []) => {
-      const draft = { id: 'edit', entryLocalId, pieces: pieces.map((piece) => ({ ...piece })) };
+    // 046: the real store keeps `baseUpdatedAt` with the draft (`CaptureDraftStore.startEdit`),
+    // so the stand-in does too -- the cases below ask the slot what it is holding.
+    store.startEdit.mockImplementation(async (entryLocalId, pieces = [], options = {}) => {
+      const draft = {
+        id: 'edit',
+        entryLocalId,
+        pieces: pieces.map((piece) => ({ ...piece })),
+        baseUpdatedAt: options.baseUpdatedAt ?? null,
+      };
       slots.set('edit', draft);
       return draft;
     });
@@ -1507,6 +1515,8 @@ describe('CaptureScreen: Save asks only who can see it (FR-010)', () => {
         content: 'On the 34 bus',
         location: undefined,
         capturedAt: CaptureDraftStore.addPiece.mock.calls[0][1].capturedAt,
+        // 046 FR-012: the local day the note was written, stamped at capture.
+        writtenOn: CaptureDraftStore.addPiece.mock.calls[0][1].writtenOn,
       },
     ]);
   });
@@ -4974,5 +4984,131 @@ describe('CaptureScreen: the keyboard never covers the note being typed (013 fix
     expect(subs.length).toBeGreaterThan(0);
     await act(async () => { tree.unmount(); });
     subs.forEach((s) => expect(s.remove).toHaveBeenCalled());
+  });
+});
+
+// ============================================================
+// 046 -- when words were written, and the copy an edit was read from (FR-012)
+// ============================================================
+
+describe('CaptureScreen: writtenOn and baseUpdatedAt (046 FR-012, stale-save rule)', () => {
+  const T0 = '2026-12-01T10:00:00.000Z'; // an older session's copy
+  const T1 = '2026-12-10T08:00:00.000Z'; // the copy the editor reads
+  const T2 = '2026-12-11T09:00:00.000Z'; // the copy a later pull writes into the row
+  const pad = (n) => String(n).padStart(2, '0');
+  const localToday = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  };
+  const textBlocks = (blocks) => blocks.filter((block) => block.type === 'text');
+
+  /** The saved memory with its text block dated and marked as the server sends it. */
+  const writtenEntry = (overrides = {}) => ({
+    serverUpdatedAt: T1,
+    contentBlocks: SAVED_BLOCKS.map((block) =>
+      block.type === 'text' ? { ...block, writtenOn: '2026-11-08', addedLater: false } : { ...block },
+    ),
+    ...overrides,
+  });
+
+  const addNote = async (tree, words, index) => {
+    await tap(tree, 'capture-type-button');
+    await type(tree, `piece-note-input-${index}`, words);
+  };
+
+  it('stamps a new note and a new voice clip with the local day they were captured', async () => {
+    const tree = await render();
+
+    await addNote(tree, 'On the 34 bus', 0);
+    await tap(tree, 'voice-record-button');
+    await tap(tree, 'voice-stop-button');
+
+    const [note, clip] = CaptureDraftStore.__slots().new.pieces;
+    expect(note.writtenOn).toBe(localToday());
+    // The clip's own capture instant (recording start), read as a LOCAL day.
+    expect(clip.writtenOn).toBe('2026-11-08');
+
+    await tap(tree, 'capture-save-button');
+    await tap(tree, 'audience-option-family');
+
+    const sent = createEntry.mock.calls[0][0];
+    expect(textBlocks(sent.contentBlocks)[0].writtenOn).toBe(localToday());
+    expect(sent.contentBlocks.find((block) => block.type === 'audio').writtenOn).toBe('2026-11-08');
+    // A new memory is not an edit of any copy: no base.
+    expect(sent).not.toHaveProperty('baseUpdatedAt');
+  });
+
+  it('saves with the copy the editor READ, although a pull has since moved the row on', async () => {
+    const tree = await openEdit(writtenEntry());
+
+    // A pull lands while the editor is open: the row now has the web's words, at T2.
+    JournalService.getEntry.mockImplementation(async () => savedEntry(writtenEntry({
+      serverUpdatedAt: T2,
+      contentBlocks: [
+        ...writtenEntry().contentBlocks,
+        { id: 'b-web', type: 'text', content: 'Added on the web', writtenOn: '2026-12-11' },
+      ],
+    })));
+
+    await addNote(tree, 'Written on the phone', 3);
+    expect(CaptureDraftStore.__slots().edit.baseUpdatedAt).toBe(T1);
+
+    await tap(tree, 'capture-save-button');
+
+    const [localId, updates] = updateEntry.mock.calls[0];
+    expect(localId).toBe(ENTRY_LOCAL_ID);
+    // T1, not T2: the Hub keeps the web's words, which this copy never saw.
+    expect(updates.baseUpdatedAt).toBe(T1);
+
+    const [stored, added] = textBlocks(updates.contentBlocks);
+    // The stored note keeps its id, its writing day and its mark -- an edit never re-dates it.
+    expect(stored).toMatchObject({ id: 'b2', writtenOn: '2026-11-08', addedLater: false });
+    expect(added).toMatchObject({ content: 'Written on the phone', writtenOn: localToday() });
+    expect(added).not.toHaveProperty('id');
+  });
+
+  it('saves an unsaved edit reopened later with the base it was kept with', async () => {
+    CaptureDraftStore.__seedEdit(
+      ENTRY_LOCAL_ID,
+      [{ localId: 't-kept', kind: 'text', content: 'From last time', blockId: 'b2', writtenOn: '2026-11-08' }],
+      { baseUpdatedAt: T0 },
+    );
+    const tree = await openEdit(writtenEntry());
+
+    await tap(tree, 'capture-save-button');
+
+    expect(updateEntry.mock.calls[0][1].baseUpdatedAt).toBe(T0);
+  });
+
+  it('sends no base for a kept edit that has none, never the row\'s', async () => {
+    CaptureDraftStore.__seedEdit(ENTRY_LOCAL_ID, [
+      { localId: 't-kept', kind: 'text', content: 'From an older app', blockId: 'b2' },
+    ]);
+    const tree = await openEdit(writtenEntry());
+
+    await tap(tree, 'capture-save-button');
+
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('baseUpdatedAt');
+  });
+
+  it('does not stamp where the phone is now on words written years after the memory', async () => {
+    captureLocationModule.__setPlace(ARCADE);
+    const tree = await openEdit(writtenEntry({ date: '2019-03-01' }));
+
+    await addNote(tree, 'Remembering it now', 3);
+
+    const added = CaptureDraftStore.__slots().edit.pieces[3];
+    expect(added.writtenOn).toBe(localToday());
+    expect(added.location ?? null).toBeNull();
+    expect(CaptureLocation.withLocation).not.toHaveBeenCalled();
+  });
+
+  it('still stamps it on words written within 2 days of the memory', async () => {
+    captureLocationModule.__setPlace(ARCADE);
+    const tree = await openEdit(writtenEntry({ date: localToday() }));
+
+    await addNote(tree, 'Same day', 3);
+
+    expect(CaptureDraftStore.__slots().edit.pieces[3].location).toEqual(ARCADE);
   });
 });

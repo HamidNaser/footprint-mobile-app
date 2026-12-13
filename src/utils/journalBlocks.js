@@ -238,6 +238,7 @@ function blocksFromPieces(pieces) {
 
     audio: (piece) => ({
       ...blockIdOf(piece),
+      ...writingOf(piece),
       type: 'audio',
       location: piece.location,
       media: [mediaItemFor(piece)],
@@ -251,6 +252,7 @@ function blocksFromPieces(pieces) {
     text: (piece) => (piece.content?.trim()
       ? {
         ...blockIdOf(piece),
+        ...writingOf(piece),
         type: 'text',
         content: piece.content,
         location: piece.location,
@@ -272,6 +274,25 @@ function blocksFromPieces(pieces) {
  */
 function blockIdOf(piece) {
   return piece?.blockId ? { id: piece.blockId } : {};
+}
+
+/**
+ * When a typed or spoken piece was written, and the server's "Added later" mark (046 FR-012).
+ *
+ * `writtenOn` is the phone's LOCAL calendar day at the moment the piece was captured (a civil
+ * date, `YYYY-MM-DD`, never derived from a UTC instant), stamped once by the Capture screen and
+ * carried unchanged on every later edit -- the server never rewrites it either. `addedLater` is
+ * the server's verdict, read back on a stored block; it is kept on the block so the phone can
+ * show it, and `JournalApi` leaves it off the wire (the request has no such field).
+ *
+ * Only text and audio blocks carry them, as on the server. Each key is omitted rather than set to
+ * undefined when the piece has none, so a block's shape is unchanged for everything older.
+ */
+function writingOf(piece) {
+  return {
+    ...(piece?.writtenOn ? { writtenOn: piece.writtenOn } : {}),
+    ...(typeof piece?.addedLater === 'boolean' ? { addedLater: piece.addedLater } : {}),
+  };
 }
 
 /**

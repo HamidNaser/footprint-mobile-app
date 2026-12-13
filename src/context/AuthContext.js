@@ -4,6 +4,7 @@ import { API_CONFIG, AUTH_ENDPOINTS } from '../config/api.config';
 import { ApiClient } from '../api/ApiClient';
 import { startSync, stopSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
+import { storyBacklogSession } from '../services/storyBacklogSession';
 import { wipeLocalAccount } from '../services/AccountWipe';
 
 const AuthContext = createContext(null);
@@ -472,6 +473,7 @@ export function AuthProvider({ children }) {
       // Stop background sync, clear the Hub API client's tokens, and wipe the
       // local offline store so no journal data bleeds into the next session.
       await teardownLocalData();
+      storyBacklogSession.reset(); // the writing list is per person too
       clearHomeCaches(); // favourites are per person: the next sign-in must not see these
       await ApiClient.clearTokens().catch(() => {});
       // Clear local storage
