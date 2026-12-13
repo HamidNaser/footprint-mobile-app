@@ -217,3 +217,53 @@ describe('SyncEngine.settle', () => {
   });
 });
 
+describe('a wipe cancels the sync in flight, even with the same person still signed in', () => {
+  const realPerformSync = Object.getPrototypeOf(SyncEngine)._performSync;
+  beforeEach(() => {
+    SyncEngine._performSync = realPerformSync;
+    SettingsService.getUserId.mockResolvedValue(null);
+    ApiClient.getAccessToken.mockImplementation(() => tokenFor('user-a'));
+  });
+  afterEach(() => {
+    delete SyncEngine._uploadPendingMedia;
+    delete SyncEngine._pushLocalChanges;
+    delete SyncEngine._pullRemoteChanges;
+  });
+
+  it('stops before the next step once cancelRunningSync is called (the deletion screen keeps the token)', async () => {
+    SyncEngine._uploadPendingMedia = jest.fn(async () => {
+      SyncEngine.cancelRunningSync(); // the account wipe began during a long upload
+      return { uploaded: 0, failed: 0 };
+    });
+    SyncEngine._pushLocalChanges = jest.fn(async () => ({ succeeded: 0, failed: 0, conflicts: 0, conflictDetails: [] }));
+    SyncEngine._pullRemoteChanges = jest.fn(async () => ({ count: 0, conflicts: 0 }));
+
+    const result = await SyncEngine.sync();
+
+    expect(result).toEqual(expect.objectContaining({ reason: 'session_changed' }));
+    expect(SyncEngine._pushLocalChanges).not.toHaveBeenCalled();
+  });
+
+  it('does not affect the next sync', async () => {
+    SyncEngine.cancelRunningSync();
+    SyncEngine._uploadPendingMedia = jest.fn(async () => ({ uploaded: 0, failed: 0 }));
+    SyncEngine._pushLocalChanges = jest.fn(async () => ({ succeeded: 0, failed: 0, conflicts: 0, conflictDetails: [] }));
+    SyncEngine._pullRemoteChanges = jest.fn(async () => ({ count: 0, conflicts: 0 }));
+
+    const result = await SyncEngine.sync();
+
+    expect(result).toEqual(expect.objectContaining({ success: true }));
+  });
+
+  it("treats ApiClient's SESSION_CHANGED error as a session change, not a failed sync", async () => {
+    const err = Object.assign(new Error('The signed-in account changed'), { code: 'SESSION_CHANGED', status: 401 });
+    SyncEngine._uploadPendingMedia = jest.fn(async () => { throw err; });
+    SyncEngine._pushLocalChanges = jest.fn();
+    SyncEngine._pullRemoteChanges = jest.fn();
+
+    const result = await SyncEngine.sync();
+
+    expect(result).toEqual(expect.objectContaining({ reason: 'session_changed' }));
+  });
+});
+

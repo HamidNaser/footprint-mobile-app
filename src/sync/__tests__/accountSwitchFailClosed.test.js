@@ -32,6 +32,7 @@ jest.mock('../SyncEngine', () => ({
     startAutoSync: jest.fn(),
     stopAutoSync: jest.fn(),
     settle: jest.fn(async () => {}),
+    cancelRunningSync: jest.fn(),
   },
 }));
 
@@ -132,18 +133,19 @@ describe('a wipe waits for the sync in flight', () => {
   beforeEach(() => {
     order.length = 0;
     SyncEngine.settle.mockImplementation(async () => { order.push('settle'); });
+    SyncEngine.cancelRunningSync.mockImplementation(() => { order.push('cancel'); });
     DatabaseService.clearLocalData.mockImplementation(async () => { order.push('wipe'); });
   });
 
   it('on an account switch', async () => {
     SettingsService.getUserId.mockResolvedValueOnce('user-a');
     await startSync('user-b');
-    expect(order).toEqual(['settle', 'wipe']);
+    expect(order).toEqual(['cancel', 'settle', 'wipe']);
   });
 
   it('on a sign-out', async () => {
     await teardownLocalData();
-    expect(order).toEqual(['settle', 'wipe']);
+    expect(order).toEqual(['cancel', 'settle', 'wipe']);
   });
 });
 

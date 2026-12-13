@@ -23,9 +23,14 @@ import * as CaptureDraftStore from '../services/CaptureDraftStore';
 
 let _started = false;
 
-/** Wait for a sync in flight to finish before a wipe (042-Q1 item 4). Never throws. */
+/**
+ * Before a wipe (042-Q1 item 4): stop the sync in flight at its next check, then wait for it to
+ * finish. Cancelling first makes the wait short and means a sync that outlives it still cannot
+ * write into the wiped store. Never throws.
+ */
 async function settleRunningSync() {
   try {
+    if (typeof SyncEngine.cancelRunningSync === 'function') SyncEngine.cancelRunningSync();
     if (typeof SyncEngine.settle === 'function') await SyncEngine.settle();
   } catch (error) {
     console.warn('[SyncBootstrap] waiting for the running sync failed:', error?.message);

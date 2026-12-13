@@ -35,6 +35,12 @@ export class SessionChangedError extends Error {
   }
 }
 
+/** A session change, whether raised here or by ApiClient / MediaApi as an ApiError. */
+// The literal, not ApiClient's export: the match must not depend on that module's shape.
+const SESSION_CHANGED = 'SESSION_CHANGED'; // = ApiClient.SESSION_CHANGED_CODE
+const isSessionChange = (error) =>
+  error instanceof SessionChangedError || (!!error && error.code === SESSION_CHANGED);
+
 const currentSubject = () =>
   (typeof ApiClient?.getAccessToken === 'function' ? subjectOf(ApiClient.getAccessToken()) : null);
 
@@ -285,6 +291,7 @@ class SyncEngineClass {
     // sync outlives a sign-out: a person whose session ended while it ran must not have the rest
     // of their store sent under the next person's token (042-Q1 item 4).
     this._syncSubject = currentSubject();
+    this._syncGeneration = this._generation ?? 0;
 
     try {
       // Step 1: Upload pending media.
@@ -326,8 +333,8 @@ class SyncEngineClass {
         ...results,
       };
     } catch (error) {
-      if (error instanceof SessionChangedError) {
-        console.log('[SyncEngine] Signed-in account changed mid-sync; stopped', results);
+      if (isSessionChange(error)) {
+        console.log('[SyncEngine] Signed-in account changed (or a wipe began) mid-sync; stopped', results);
         return { success: false, reason: 'session_changed', ...results };
       }
       throw error;
@@ -359,7 +366,18 @@ class SyncEngineClass {
 
   _assertSameSession() {
     if (this._syncSubject === undefined) return;
+    if ((this._generation ?? 0) !== this._syncGeneration) throw new SessionChangedError();
     if (currentSubject() !== this._syncSubject) throw new SessionChangedError();
+  }
+
+  /**
+   * Stop the sync in flight at its next check, whoever is signed in. A wipe calls this before it
+   * waits (settle) and wipes, so a sync that outlives the wait -- a long upload on the deletion
+   * screen, where the person's own token is still in place -- can never write into the wiped
+   * store (042-Q1 item 4). The next sync starts afresh.
+   */
+  cancelRunningSync() {
+    this._generation = (this._generation ?? 0) + 1;
   }
 
   /**
@@ -696,7 +714,7 @@ class SyncEngineClass {
         await this._processSingleOperation(op);
         result.succeeded++;
       } catch (opError) {
-        if (opError instanceof SessionChangedError) throw opError;
+        if (isSessionChange(opError)) throw opError;
         // Before anything generic, and before this is logged as an error at all: an audience
         // the server could not apply is not an operation that failed. It is settled on the
         // memory itself, counted nowhere, and does not spend a retry (FR-011, round-3 H1).
@@ -1526,7 +1544,7 @@ class SyncEngineClass {
         });
 
       } catch (error) {
-        if (error instanceof SessionChangedError) throw error;
+        if (isSessionChange(error)) throw error;
         console.error('[SyncEngine] Media upload failed:', media.id, error);
         await DatabaseService.updateMediaQueueItem(media.id, {
           status: 'failed',

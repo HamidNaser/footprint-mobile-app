@@ -86,3 +86,7 @@ it('does not retry a 401 for a request sent with no sign-in at all', async () =>
   expect(refresh).not.toHaveBeenCalled();
   expect(global.fetch).toHaveBeenCalledTimes(1);
 });
+
+it("keeps the code SyncEngine matches on (SyncEngine uses the literal so its match never depends on this module's mock)", () => {
+  expect(SESSION_CHANGED_CODE).toBe('SESSION_CHANGED');
+});
