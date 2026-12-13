@@ -52,6 +52,64 @@ describe('counter-question with my word', () => {
   });
 });
 
+describe('counter-question with my word, where their word fits two of mine (aunt / uncle, niece / nephew)', () => {
+  const AUNT = { id: 'c3', type: 'counter_question', kind: 'family', from: { userId: 'u1', name: 'Karim Haddad' }, theirWord: 'Aunt', yourWord: 'Cousin' };
+  const NEPHEW = { id: 'c4', type: 'counter_question', kind: 'family', from: { userId: 'u1', name: 'Karim Haddad' }, theirWord: 'Nephew', yourWord: 'Cousin' };
+
+  it('offers both words as two equal buttons, with Withdraw request, and no single guessed word', () => {
+    const root = mount(AUNT, { onConfirm: jest.fn(), onWithdraw: jest.fn() });
+    expect(texts(root)).toContain('Change my word to niece');
+    expect(texts(root)).toContain('Change my word to nephew');
+    expect(texts(root)).toContain('Withdraw request');
+    const niece = byId(root, 'request-change-c3-Niece');
+    const nephew = byId(root, 'request-change-c3-Nephew');
+    // Neither is the recommended one: both plain, the same as each other.
+    expect(niece.props.primary).toBeFalsy();
+    expect(nephew.props.primary).toBeFalsy();
+    const host = (testID) => root.findAll((n) => n.props.testID === testID && typeof n.type === 'string');
+    for (const testID of ['request-change-c3-Niece', 'request-change-c3-Nephew']) {
+      const [h] = host(testID);
+      expect(h.props.accessibilityRole).toBe('button');
+      expect(h.props.accessibilityState).toEqual({ disabled: false });
+    }
+    expect(host('request-change-c3-Niece')[0].props.style).toEqual(host('request-change-c3-Nephew')[0].props.style);
+    expect(root.findAllByProps({ testID: 'request-confirm-c3' })).toHaveLength(0);
+  });
+  it('each button sends its own word', () => {
+    const onConfirm = jest.fn();
+    const root = mount(AUNT, { onConfirm });
+    act(() => byId(root, 'request-change-c3-Niece').props.onPress());
+    expect(onConfirm).toHaveBeenLastCalledWith({ relationship: 'Niece' });
+    act(() => byId(root, 'request-change-c3-Nephew').props.onPress());
+    expect(onConfirm).toHaveBeenLastCalledWith({ relationship: 'Nephew' });
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+  it("a niece's or nephew's word offers aunt and uncle", () => {
+    const onConfirm = jest.fn();
+    const root = mount(NEPHEW, { onConfirm });
+    expect(texts(root)).toContain('Change my word to aunt');
+    expect(texts(root)).toContain('Change my word to uncle');
+    act(() => byId(root, 'request-change-c4-Uncle').props.onPress());
+    expect(onConfirm).toHaveBeenCalledWith({ relationship: 'Uncle' });
+  });
+  it('while busy, both buttons are unavailable and send nothing', () => {
+    const onConfirm = jest.fn();
+    const root = mount(AUNT, { onConfirm, busy: true });
+    for (const rel of ['Niece', 'Nephew']) {
+      const b = byId(root, `request-change-c3-${rel}`);
+      expect(b.props.disabled).toBe(true);
+      act(() => b.props.onPress());
+    }
+    expect(byId(root, 'request-withdraw-c3').props.disabled).toBe(true);
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+  it("a parent's word still offers the one button", () => {
+    const root = mount({ ...AUNT, id: 'c5', theirWord: 'Parent' }, { onConfirm: jest.fn() });
+    expect(texts(root).filter((t) => t.startsWith('Change my word to'))).toEqual(['Change my word to child']);
+    expect(byId(root, 'request-confirm-c5')).toBeTruthy();
+  });
+});
+
 describe('counter-question with no word of mine', () => {
   it('shows what they said, an empty list, Confirm unavailable and Withdraw request', () => {
     const root = mount(NO_WORD, { onConfirm: jest.fn(), onWithdraw: jest.fn() });

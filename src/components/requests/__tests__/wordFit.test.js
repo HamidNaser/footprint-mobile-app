@@ -1,22 +1,30 @@
 /** 039 T044 -- the phone's mirror of the backend WordFit (spec: Table: Fitting words). Words arrive as enum names (ruling E-1). */
-import { fitsWord, fittingWord } from '../wordFit';
+import { fitsWord, fittingWords } from '../wordFit';
 
-describe('fittingWord (the word that fits the other person\'s word)', () => {
+const rels = (their) => fittingWords(their).map((c) => c.relationship);
+
+describe("fittingWords (the words that fit the other person's word; mirrors backend WordFit.FittingChoices)", () => {
   it.each([
     ['Parent', 'Child'], ['StepParent', 'Child'], ['Child', 'Parent'], ['StepChild', 'Parent'],
     ['Grandparent', 'Grandchild'], ['Grandchild', 'Grandparent'],
-    ['Aunt', 'Niece'], ['Uncle', 'Nephew'], ['Niece', 'Aunt'], ['Nephew', 'Uncle'],
     ['Sibling', 'Sibling'], ['HalfSibling', 'HalfSibling'], ['StepSibling', 'StepSibling'],
     ['Spouse', 'Spouse'], ['Cousin', 'Cousin'], ['InLaw', 'InLaw'],
-  ])('%s -> %s', (their, rel) => {
-    expect(fittingWord(their).relationship).toBe(rel);
+  ])('%s -> only %s', (their, rel) => {
+    expect(rels(their)).toEqual([rel]);
   });
-  it('has a displayable word', () => {
-    expect(fittingWord('Child').word).toBe('parent');
+  it.each([
+    ['Aunt', ['Niece', 'Nephew']], ['Uncle', ['Niece', 'Nephew']],
+    ['Niece', ['Aunt', 'Uncle']], ['Nephew', ['Aunt', 'Uncle']],
+  ])('%s -> a choice of %j, never a guess at gender', (their, expected) => {
+    expect(rels(their)).toEqual(expected);
   });
-  it('an own label or unknown word has no single fitting word', () => {
-    expect(fittingWord('grandmother')).toBeNull();
-    expect(fittingWord(null)).toBeNull();
+  it('each choice has a displayable word', () => {
+    expect(fittingWords('Child')).toEqual([{ relationship: 'Parent', word: 'parent' }]);
+    expect(fittingWords('Aunt').map((c) => c.word)).toEqual(['niece', 'nephew']);
+  });
+  it('an own label or unknown word has no fitting word', () => {
+    expect(fittingWords('grandmother')).toEqual([]);
+    expect(fittingWords(null)).toEqual([]);
   });
 });
 

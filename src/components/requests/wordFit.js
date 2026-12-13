@@ -30,19 +30,22 @@ function keyOf(word) {
   return name && FAMILY_WORD_CHOICES.some((c) => c.relationship === name) ? name : null;
 }
 
-// The word offered by "Change my word to ...": mirrors the backend WordFit.Fitting exactly; other words map to themselves.
-const FITTING = {
-  Parent: 'Child', StepParent: 'Child', Child: 'Parent', StepChild: 'Parent',
-  Grandparent: 'Grandchild', Grandchild: 'Grandparent',
-  Aunt: 'Niece', Uncle: 'Nephew', Niece: 'Aunt', Nephew: 'Uncle',
+// The words offered by "Change my word to ...": mirrors the backend WordFit.FittingChoices exactly; other words map
+// to themselves. Aunt / uncle and niece / nephew offer both words (039 Q1): the card never guesses a person's gender.
+const FITTING_CHOICES = {
+  Parent: ['Child'], StepParent: ['Child'], Child: ['Parent'], StepChild: ['Parent'],
+  Grandparent: ['Grandchild'], Grandchild: ['Grandparent'],
+  Aunt: NIECES, Uncle: NIECES, Niece: AUNTS, Nephew: AUNTS,
 };
 
-/** The word to offer in "Change my word to ...": `{ relationship, word }`, or null when theirs is an own label. */
-export function fittingWord(theirWord) {
+/** The words to offer in "Change my word to ...": `[{ relationship, word }]`, or [] when theirs is an own label. */
+export function fittingWords(theirWord) {
   const key = keyOf(theirWord);
-  const first = key && (FITTING[key] ?? key);
-  const choice = first && FAMILY_WORD_CHOICES.find((c) => c.relationship === first);
-  return choice ? { relationship: choice.relationship, word: choice.word } : null;
+  if (!key) return [];
+  return (FITTING_CHOICES[key] ?? [key])
+    .map((name) => FAMILY_WORD_CHOICES.find((c) => c.relationship === name))
+    .filter(Boolean)
+    .map((c) => ({ relationship: c.relationship, word: c.word }));
 }
 
 /** Does my word (`relationship`, or `Other` with a `customLabel`) fit theirs? */
