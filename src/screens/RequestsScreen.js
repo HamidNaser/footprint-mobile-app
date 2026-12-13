@@ -14,8 +14,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import {
-  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block, changeMyWord, letGo,
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block, changeMyWord, letGo, sendAgain,
 } from '../services/RequestsService';
+import { shareInvitation, senderNameOf } from '../components/requests/invitationShare';
 import RequestCard from '../components/requests/RequestCard';
 import { checkInvitation } from '../components/requests/blockRules';
 import {
@@ -28,6 +29,7 @@ import {
   REQUESTS_LOAD_FAILED_TEXT,
   REQUESTS_PRIVACY_LINE,
   REMOVE_BUTTON,
+  SEND_AGAIN_BUTTON,
   REQUESTS_TITLE,
   REQUEST_ACTION_FAILED_TEXT,
   RETRY_BUTTON,
@@ -49,7 +51,7 @@ const TEXT_MUTED = '#64748b';
 const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question';
 
 export default function RequestsScreen({ navigation }) {
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const [tab, setTab] = useState('forYou');
   const [items, setItems] = useState(null); // null = loading
   const [failed, setFailed] = useState(false);
@@ -120,6 +122,25 @@ export default function RequestsScreen({ navigation }) {
     setSent,
     loadSent,
   );
+  // Send again (T053, FR-006b): a new link on the same entry, then the share list. The entry stays; the old link stops.
+  const doSendAgain = async (item) => {
+    if (busyId) return;
+    setBusyId(item.id);
+    setFailedId(null);
+    try {
+      const link = await sendAgain(item.id, accessToken);
+      if (mounted.current) {
+        setBusyId(null);
+        loadSent();
+      }
+      try { await shareInvitation(senderNameOf(user), link?.url); } catch { /* share list dismissed */ }
+    } catch (err) {
+      if (!mounted.current) return;
+      if (err?.status === 404) { setSent((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev)); loadSent(); } else setFailedId(item.id);
+    } finally {
+      if (mounted.current) setBusyId(null);
+    }
+  };
   const doAcceptLater = (item, body) => {
     const { accept: _accept, ...word } = body || {};
     return act(item, () => acceptLater(item.id, word, accessToken), setDeclined, loadDeclined);
@@ -197,6 +218,17 @@ export default function RequestsScreen({ navigation }) {
         <Text style={styles.sentLine}>{sentLine(item)}</Text>
         {item.notForThem === true && <Text style={styles.sentLine}>{SENT_NOT_FOR_THEM_TEXT}</Text>}
         {failedId === item.id && <Text style={styles.failed} testID={`sent-failed-${item.id}`}>{REQUEST_ACTION_FAILED_TEXT}</Text>}
+        {item.type === 'invitation' && (
+          <TouchableOpacity
+            style={[styles.sentButton, busyId === item.id && styles.sentButtonDisabled]}
+            onPress={() => doSendAgain(item)}
+            disabled={busyId === item.id}
+            accessibilityRole="button"
+            testID={`sent-send-again-${item.id}`}
+          >
+            <Text style={styles.sentButtonText}>{SEND_AGAIN_BUTTON}</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
           style={[styles.sentButton, busyId === item.id && styles.sentButtonDisabled]}
           onPress={() => doWithdraw(item)}

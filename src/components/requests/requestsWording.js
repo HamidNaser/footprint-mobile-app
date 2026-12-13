@@ -260,3 +260,22 @@ export function sendErrorText(code) {
     default: return SEND_FAILED_TEXT;
   }
 }
+
+// Send invitation (T053, FR-005a, FR-006, FR-006b): the link mode, the pre-written message and Send again.
+export const THIS_PERSON_IS_MY_OPTIONAL_LABEL = 'This person is my (optional):';
+export const FRIEND_CATEGORY_LABEL = 'Friend category (optional):';
+export const SEND_AGAIN_BUTTON = 'Send again';
+export const FRIEND_CATEGORY_CHOICES = [
+  { category: 'Close', label: 'Close friend' },
+  { category: 'Work', label: 'Work' },
+  { category: 'School', label: 'School' },
+  { category: 'Childhood', label: 'Childhood' },
+  { category: 'Hobby', label: 'Hobby' },
+  { category: 'Online', label: 'Online' },
+];
+
+/** The pre-written message: it names only the sender and FootPrint, with the link (contracts/invitation-link.md). */
+export function invitationMessage(senderName, url) {
+  const name = typeof senderName === 'string' && senderName.trim() ? senderName.trim() : 'Someone';
+  return `${name} invited you to FootPrint. Join here: ${url}`;
+}

@@ -7,7 +7,7 @@ jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('../../../services/RequestsService', () => ({ sendFamily: jest.fn(), sendFriend: jest.fn() }));
 
 import React from 'react';
-import { Text } from 'react-native';
+import { Text, Share } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import AddSomeoneSheet from '../AddSomeoneSheet';
 import { sendFamily, sendFriend } from '../../../services/RequestsService';
@@ -24,7 +24,7 @@ const flush = async () => { await act(async () => { await Promise.resolve(); awa
 async function mount(props = {}) {
   let t;
   await act(async () => {
-    t = renderer.create(<AddSomeoneSheet visible kind="family" accessToken="tok" onClose={jest.fn()} onSendInvitation={jest.fn()} {...props} />);
+    t = renderer.create(<AddSomeoneSheet visible kind="family" accessToken="tok" senderName="Lina Haddad" onClose={jest.fn()} onSendInvitation={jest.fn()} {...props} />);
   });
   return t;
 }
@@ -32,7 +32,9 @@ const type = (t, v) => act(() => byId(t, 'add-someone-identifier').props.onChang
 const pressId = async (t, id) => { await act(async () => byId(t, id).props.onPress()); await flush(); };
 const failure = (status, code) => Object.assign(new Error('x'), { status, code });
 
-beforeEach(() => { sendFamily.mockReset(); sendFriend.mockReset(); });
+let shareSpy;
+beforeEach(() => { sendFamily.mockReset(); sendFriend.mockReset(); shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' }); });
+afterEach(() => shareSpy.mockRestore());
 
 describe('AddSomeoneSheet content and order', () => {
   it('family: titled Invite family; Send invitation first, then the heading, then the form', async () => {
@@ -77,6 +79,19 @@ describe('sending', () => {
     expect(sendFamily).toHaveBeenCalledWith({ relatedUserIdentifier: 'dana.m@example.com' }, 'tok');
     expect(texts(t)).toContain("Request sent. If they aren't on FootPrint yet, send them your invitation.");
     await pressId(t, 'add-someone-sent-invitation');
+    // T053: the answer already carries the link -- share it, do not make a second one.
+    expect(shareSpy).toHaveBeenCalledWith({ message: 'Lina Haddad invited you to FootPrint. Join here: u' });
+    expect(onSendInvitation).not.toHaveBeenCalled();
+  });
+
+  it('an email send whose answer has no invitation falls back to the link mode', async () => {
+    sendFamily.mockResolvedValue({ status: 'sent' });
+    const onSendInvitation = jest.fn();
+    const t = await mount({ onSendInvitation });
+    await type(t, 'dana.m@example.com');
+    await pressId(t, 'add-someone-send');
+    await pressId(t, 'add-someone-sent-invitation');
+    expect(shareSpy).not.toHaveBeenCalled();
     expect(onSendInvitation).toHaveBeenCalledWith('family');
   });
 

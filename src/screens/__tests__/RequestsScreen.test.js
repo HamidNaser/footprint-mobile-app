@@ -1,6 +1,6 @@
 /** 039 T024 -- the phone Requests screen, segment For you (FR-027). */
 import React from 'react';
-import { Text } from 'react-native';
+import { Text, Share } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 jest.mock('react-native-safe-area-context', () => {
@@ -13,14 +13,14 @@ jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/RequestsService', () => ({
   getWaiting: jest.fn(), respondFamily: jest.fn(), respondFriend: jest.fn(),
   getSent: jest.fn(), getDeclined: jest.fn(), withdraw: jest.fn(), withdrawInvitation: jest.fn(),
-  acceptLater: jest.fn(), remove: jest.fn(), block: jest.fn(),
+  acceptLater: jest.fn(), remove: jest.fn(), block: jest.fn(), sendAgain: jest.fn(),
 }));
 jest.mock('../../components/Avatar', () => () => null);
 
 import RequestsScreen from '../RequestsScreen';
 import { useAuth } from '../../context/AuthContext';
 import {
-  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block,
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block, sendAgain,
 } from '../../services/RequestsService';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -44,7 +44,7 @@ const mount = async (props = {}) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  useAuth.mockReturnValue({ accessToken: 'tok' });
+  useAuth.mockReturnValue({ accessToken: 'tok', user: { firstName: 'Lina', lastName: 'Haddad' } });
   getWaiting.mockResolvedValue([LINA, RAMI, OTHER]);
   respondFamily.mockResolvedValue({ status: 'connected' });
   respondFriend.mockResolvedValue({ status: 'connected' });
@@ -319,5 +319,63 @@ describe('Block (T034, FR-022/023b/023c)', () => {
     await flush();
     expect(block).toHaveBeenCalledWith('u9', 'tok');
     expect(texts(root)).toContain('Nothing declined.');
+  });
+});
+
+describe('Send again (T053, FR-006b)', () => {
+  let shareSpy;
+  beforeEach(() => { shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' }); });
+  afterEach(() => shareSpy.mockRestore());
+
+  it('only an invitation offers Send again', async () => {
+    getSent.mockResolvedValue(SENT);
+    const root = await mount();
+    openTab(root, 'sent');
+    expect(root.findAllByProps({ testID: 'sent-send-again-s2' }).length).toBeGreaterThan(0);
+    for (const id of ['s1', 's3', 's4']) expect(root.findAllByProps({ testID: `sent-send-again-${id}` })).toHaveLength(0);
+    expect(texts(root)).toContain('Send again');
+  });
+  it('Send again opens the share list with the new link, and the entry stays (one entry)', async () => {
+    getSent.mockResolvedValue(SENT);
+    sendAgain.mockResolvedValue({ code: 'AAA-BBB-CCC', url: 'https://x/invite/AAA-BBB-CCC', expiresAt: 'e' });
+    const root = await mount();
+    openTab(root, 'sent');
+    await act(async () => { byId(root, 'sent-send-again-s2').props.onPress(); });
+    await flush();
+    expect(sendAgain).toHaveBeenCalledWith('s2', 'tok');
+    expect(shareSpy).toHaveBeenCalledWith({ message: 'Lina Haddad invited you to FootPrint. Join here: https://x/invite/AAA-BBB-CCC' });
+    expect(texts(root)).toContain('Sent (4)');
+  });
+  it('a Send again the server did not take shares nothing and says so', async () => {
+    getSent.mockResolvedValue(SENT);
+    sendAgain.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }));
+    const root = await mount();
+    openTab(root, 'sent');
+    await act(async () => { byId(root, 'sent-send-again-s2').props.onPress(); });
+    await flush();
+    expect(shareSpy).not.toHaveBeenCalled();
+    expect(texts(root).some((s) => /try again/.test(s))).toBe(true);
+  });
+  it('a Send again that answers 404 (already opened or answered) drops the row', async () => {
+    getSent.mockResolvedValue(SENT);
+    sendAgain.mockRejectedValue(Object.assign(new Error('x'), { status: 404 }));
+    const root = await mount();
+    openTab(root, 'sent');
+    getSent.mockResolvedValue(SENT.filter((n) => n.id !== 's2')); // the reload after the 404 no longer has it
+    await act(async () => { byId(root, 'sent-send-again-s2').props.onPress(); });
+    await flush();
+    expect(shareSpy).not.toHaveBeenCalled();
+    expect(root.findAllByProps({ testID: 'sent-send-again-s2' })).toHaveLength(0);
+  });
+  it("\"This didn't reach the right person\" shows only when notForThem is true, and Send again and Withdraw remain", async () => {
+    getSent.mockResolvedValue([
+      { id: 'n1', type: 'invitation', kind: 'family', createdAt: '2026-12-03T12:00:00Z', expiresAt: '2026-12-10T12:00:00Z', notForThem: true },
+      { id: 'n2', type: 'invitation', kind: 'family', createdAt: '2026-12-03T12:00:00Z', expiresAt: '2026-12-10T12:00:00Z', notForThem: false },
+    ]);
+    const root = await mount();
+    openTab(root, 'sent');
+    expect(texts(root).filter((s) => s === "This didn't reach the right person")).toHaveLength(1);
+    expect(root.findAllByProps({ testID: 'sent-send-again-n1' }).length).toBeGreaterThan(0);
+    expect(root.findAllByProps({ testID: 'sent-withdraw-n1' }).length).toBeGreaterThan(0);
   });
 });

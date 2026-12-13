@@ -17,10 +17,10 @@ jest.mock('../../services/SocialService', () => ({ getFriends: jest.fn() }));
 jest.mock('../../services/HomeService', () => ({
   getConnections: jest.fn(), getFavourites: jest.fn(), setFavourite: jest.fn(), subscribeFavourites: jest.fn(() => () => {}),
 }));
-jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), getSummary: jest.fn(), sendFamily: jest.fn(), sendFriend: jest.fn() }));
+jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), getSummary: jest.fn(), sendFamily: jest.fn(), sendFriend: jest.fn(), createLink: jest.fn() }));
 
 import React from 'react';
-import { Text } from 'react-native';
+import { Text, Share } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import FamilyScreen from '../FamilyScreen';
 import FriendsScreen from '../FriendsScreen';
@@ -29,7 +29,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getFamilyOf } from '../../services/FamilyService';
 import { getFriends } from '../../services/SocialService';
 import * as HomeService from '../../services/HomeService';
-import { getSummary } from '../../services/RequestsService';
+import { getSummary, createLink } from '../../services/RequestsService';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -84,5 +84,35 @@ describe('Friends', () => {
     await act(async () => t.root.findByProps({ testID: 'invite-friend-button' }).props.onPress());
     expect(texts(t)).toContain('Already on FootPrint? Add by email or FootPrint ID');
     expect(texts(t)).not.toContain('This person is my:');
+  });
+});
+
+describe('Send invitation (T053): the sheet opens the link mode and then the share list', () => {
+  it('Family: Send invitation -> optional word -> Skip -> createLink and Share', async () => {
+    const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    createLink.mockResolvedValue({ code: 'c', url: 'https://x/invite/c', expiresAt: 'e' });
+    let t;
+    await act(async () => { t = renderer.create(<FamilyViewProvider><FamilyScreen navigation={nav()} route={{}} /></FamilyViewProvider>); });
+    await act(async () => t.root.findByProps({ testID: 'invite-family-button' }).props.onPress());
+    await act(async () => t.root.findByProps({ testID: 'add-someone-send-invitation' }).props.onPress());
+    expect(texts(t)).toContain('This person is my (optional):');
+    await act(async () => { t.root.findByProps({ testID: 'invite-link-skip' }).props.onPress(); await Promise.resolve(); await Promise.resolve(); });
+    expect(createLink).toHaveBeenCalledWith({ kind: 'family' }, 'tok');
+    expect(shareSpy).toHaveBeenCalledWith({ message: 'A B invited you to FootPrint. Join here: https://x/invite/c' });
+    shareSpy.mockRestore();
+  });
+  it('Friends: Send invitation -> optional category -> Skip -> createLink', async () => {
+    const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    createLink.mockResolvedValue({ code: 'c', url: 'https://x/invite/c', expiresAt: 'e' });
+    let t;
+    await act(async () => { t = renderer.create(<FriendsScreen navigation={nav()} />); });
+    await act(async () => {});
+    await act(async () => t.root.findByProps({ testID: 'invite-friend-button' }).props.onPress());
+    await act(async () => t.root.findByProps({ testID: 'add-someone-send-invitation' }).props.onPress());
+    expect(texts(t)).toContain('Friend category (optional):');
+    await act(async () => { t.root.findByProps({ testID: 'invite-link-skip' }).props.onPress(); await Promise.resolve(); await Promise.resolve(); });
+    expect(createLink).toHaveBeenCalledWith({ kind: 'friend' }, 'tok');
+    expect(shareSpy).toHaveBeenCalled();
+    shareSpy.mockRestore();
   });
 });

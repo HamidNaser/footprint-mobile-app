@@ -32,6 +32,7 @@ import SuggestionCard from './SuggestionCard';
 import MaybeLaterList from './MaybeLaterList';
 import SendRequestSheet from './SendRequestSheet';
 import AddSomeoneSheet, { InviteButton } from '../requests/AddSomeoneSheet';
+import InviteLinkSheet from '../requests/InviteLinkSheet';
 import { TOO_MANY_WAITING_TEXT } from '../requests/requestsWording';
 import {
   MAYBE_LATER_TEXT,
@@ -66,7 +67,7 @@ const restore = (items, suggestion, index) => {
   return [...items.slice(0, at), suggestion, ...items.slice(at)];
 };
 
-export default function SuggestionsView({ accessToken, offContent = null, onAddDetail, onSeeAll }) {
+export default function SuggestionsView({ accessToken, senderName = '', offContent = null, onAddDetail, onSeeAll }) {
   const [tab, setTab] = useState('main');
   const [lists, setLists] = useState({ main: NOT_LOADED, later: NOT_LOADED });
   const [off, setOff] = useState(false);
@@ -79,6 +80,7 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
   const [sendFailed, setSendFailed] = useState(false);
   /** 039 T048: the invite sheet (null, 'family' or 'friend'); its Send invitation is wired in T053. */
   const [inviteKind, setInviteKind] = useState(null);
+  const [linkKind, setLinkKind] = useState(null); // 039 T053: Send invitation's link mode
   const [tooManyWaiting, setTooManyWaiting] = useState(false);
 
   const mounted = useRef(true);
@@ -210,7 +212,16 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
         visible={inviteKind !== null}
         kind={inviteKind ?? 'family'}
         accessToken={accessToken}
+        senderName={senderName}
         onClose={() => setInviteKind(null)}
+        onSendInvitation={(k) => { setInviteKind(null); setLinkKind(k); }}
+      />
+      <InviteLinkSheet
+        visible={linkKind !== null}
+        kind={linkKind ?? 'family'}
+        accessToken={accessToken}
+        senderName={senderName}
+        onClose={() => setLinkKind(null)}
       />
     </>
   );

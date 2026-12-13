@@ -45,6 +45,8 @@ import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 import RequestsBanner from '../components/requests/RequestsBanner';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
+import InviteLinkSheet from '../components/requests/InviteLinkSheet';
+import { senderNameOf } from '../components/requests/invitationShare';
 import { useWaitingCount } from '../hooks/useWaitingCount';
 import ViewingBar from '../components/family/ViewingBar';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
@@ -510,6 +512,7 @@ export default function FamilyScreen({ navigation, route }) {
   const { branchData, listData, peopleData, isLoading, error, refresh } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
   const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
+  const [linkOpen, setLinkOpen] = useState(false); // 039 T053: Send invitation's link mode
 
   // 027 R4: the card for the owner when the tree has no entry for them, built from the account.
   const standInOwner = useMemo(() => ({
@@ -984,7 +987,16 @@ export default function FamilyScreen({ navigation, route }) {
         visible={inviteOpen}
         kind="family"
         accessToken={accessToken}
+        senderName={senderNameOf(user)}
         onClose={() => setInviteOpen(false)}
+        onSendInvitation={() => { setInviteOpen(false); setLinkOpen(true); }}
+      />
+      <InviteLinkSheet
+        visible={linkOpen}
+        kind="family"
+        accessToken={accessToken}
+        senderName={senderNameOf(user)}
+        onClose={() => setLinkOpen(false)}
       />
       <BlockPersonSheet
         target={blockTarget}

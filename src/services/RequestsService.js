@@ -140,3 +140,16 @@ export function sendFamily(body, accessToken) {
 export function sendFriend(body, accessToken) {
   return post(`${USERS}/friends`, body, accessToken);
 }
+
+/**
+ * Makes an invitation link (Send invitation). `body` is `{ kind, relationship?, customLabel?, category? }`.
+ * Resolves `{ code, url, expiresAt }`; rejects with `code` too_many_waiting, too_many_requests or relationships_unavailable.
+ */
+export function createLink(body, accessToken) {
+  return post(`${USERS}/invitations/link`, body, accessToken);
+}
+
+/** Send again on an invitation nobody opened: a new link on the same entry, the old one stops. Resolves `{ code, url, expiresAt }`; 404 when it can no longer be sent again. */
+export function sendAgain(id, accessToken) {
+  return post(`${USERS}/invitations/${encodeURIComponent(id)}/send-again`, null, accessToken);
+}

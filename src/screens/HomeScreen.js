@@ -119,6 +119,7 @@ import HomeChips from '../components/home/HomeChips';
 import HomeEventLine from '../components/home/HomeEventLine';
 import { FacesRow } from '../components/journal/FacesRow';
 import SuggestionsView from '../components/suggestions/SuggestionsView';
+import { senderNameOf } from '../components/requests/invitationShare';
 import {
   HOME_CALENDAR_ERROR_TEXT,
   HOME_CONNECTIONS_ERROR_TEXT,
@@ -550,6 +551,7 @@ export default function HomeScreen({ navigation }) {
       return (
         <SuggestionsView
           accessToken={accessToken}
+          senderName={senderNameOf(user)}
           offContent={<Note text={HOME_SUGGESTIONS_OFF_TEXT} testID="home-coming-soon" />}
           onAddDetail={openProfile}
           onSeeAll={() => navigation.navigate('Requests')}

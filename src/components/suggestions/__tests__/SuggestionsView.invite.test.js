@@ -7,15 +7,15 @@ jest.mock('react-native-safe-area-context', () => {
 jest.mock('../../../services/SuggestionsService', () => ({ getSuggestions: jest.fn(), later: jest.fn(), dismiss: jest.fn(), accept: jest.fn() }));
 jest.mock('../../../services/RequestsService', () => ({
   getSummary: jest.fn(), getWaiting: jest.fn(), respondFamily: jest.fn(), respondFriend: jest.fn(), dismissNote: jest.fn(),
-  sendFamily: jest.fn(), sendFriend: jest.fn(),
+  sendFamily: jest.fn(), sendFriend: jest.fn(), createLink: jest.fn(),
 }));
 
 import React from 'react';
-import { Text } from 'react-native';
+import { Text, Share } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import SuggestionsView from '../SuggestionsView';
 import { getSuggestions, accept } from '../../../services/SuggestionsService';
-import { getSummary } from '../../../services/RequestsService';
+import { getSummary, createLink } from '../../../services/RequestsService';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -69,5 +69,20 @@ describe('too_many_waiting on a suggestion Yes', () => {
     expect(has(t, 'send-request-sheet')).toBe(true);
     expect(texts(t)).toContain('You have 50 requests waiting. Please wait for some to be answered, then try again.');
     expect(texts(t)).toContain('Yusuf Haddad');
+  });
+});
+
+describe('Send invitation (T053)', () => {
+  it('opens the link mode for the kind of the button, then the share list', async () => {
+    const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+    createLink.mockResolvedValue({ code: 'c', url: 'https://x/invite/c', expiresAt: 'e' });
+    const t = await mount();
+    await act(async () => t.root.findByProps({ testID: 'invite-friend-button' }).props.onPress());
+    await act(async () => t.root.findByProps({ testID: 'add-someone-send-invitation' }).props.onPress());
+    expect(texts(t)).toContain('Friend category (optional):');
+    await act(async () => { t.root.findByProps({ testID: 'invite-link-skip' }).props.onPress(); await Promise.resolve(); await Promise.resolve(); });
+    expect(createLink).toHaveBeenCalledWith({ kind: 'friend' }, 'tok');
+    expect(shareSpy).toHaveBeenCalled();
+    shareSpy.mockRestore();
   });
 });

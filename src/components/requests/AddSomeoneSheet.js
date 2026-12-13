@@ -2,7 +2,7 @@
  * AddSomeoneSheet (039 T048, FR-001, FR-005b, FR-026c) -- "Invite family" / "Invite a friend".
  *
  * Top to bottom: the title, **Send invitation** (the primary button; its action is `onSendInvitation(kind)`,
- * wired in T053), **Already on FootPrint? Add by email or FootPrint ID**, then the form: an exact email or
+ * which the screen wires to the link mode, `InviteLinkSheet`, T053), **Already on FootPrint? Add by email or FootPrint ID**, then the form: an exact email or
  * FootPrint ID, for family "This person is my:" with a word, and **Send request**. There is no name search.
  * An identifier containing "@" is an email: the word may then be left empty, and the answer offers the
  * invitation. A FootPrint ID needs a word (family) and is answered "Request sent." with no invitation.
@@ -14,6 +14,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { sendFamily, sendFriend } from '../../services/RequestsService';
+import { shareInvitation } from './invitationShare';
 import {
   ADD_BY_EMAIL_OR_ID_HEADING,
   CANCEL_BUTTON,
@@ -56,7 +57,7 @@ export function InviteButton({ kind, onPress, style }) {
 
 const isEmail = (identifier) => identifier.includes('@');
 
-export default function AddSomeoneSheet({ visible, kind = 'family', accessToken, onClose, onSendInvitation }) {
+export default function AddSomeoneSheet({ visible, kind = 'family', accessToken, senderName, onClose, onSendInvitation }) {
   const family = kind !== 'friend';
   const [identifier, setIdentifier] = useState('');
   const [word, setWord] = useState(null); // a relationship name, ELSE, or null
@@ -90,15 +91,16 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
     setFailed(false);
     setErrorCode(null);
     try {
+      let answer;
       if (family) {
         const body = { relatedUserIdentifier: trimmed };
         if (word === ELSE && ownTrimmed) { body.relationship = 'Other'; body.customLabel = ownTrimmed; }
         else if (word) body.relationship = word;
-        await sendFamily(body, accessToken);
+        answer = await sendFamily(body, accessToken);
       } else {
-        await sendFriend({ friendIdentifier: trimmed }, accessToken);
+        answer = await sendFriend({ friendIdentifier: trimmed }, accessToken);
       }
-      setSent({ email });
+      setSent({ email, url: answer?.invitation?.url ?? null });
     } catch (err) {
       setErrorCode(err?.code ?? null);
       setFailed(true);
@@ -108,6 +110,11 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
   };
 
   const invite = () => onSendInvitation?.(kind);
+  // After an email send the answer already carries a link: share that one rather than make a second (T053).
+  const inviteSent = () => {
+    if (!sent?.url) { invite(); return; }
+    Promise.resolve(shareInvitation(senderName, sent.url)).catch(() => {});
+  };
 
   return (
     <Modal testID="add-someone-modal" visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -122,7 +129,7 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
               <View testID="add-someone-sent">
                 <Text style={styles.sentText}>{sent.email ? REQUEST_SENT_EMAIL_TEXT : REQUEST_SENT_TEXT}</Text>
                 {sent.email && (
-                  <TouchableOpacity testID="add-someone-sent-invitation" accessibilityRole="button" style={styles.primary} onPress={invite}>
+                  <TouchableOpacity testID="add-someone-sent-invitation" accessibilityRole="button" style={styles.primary} onPress={inviteSent}>
                     <Text style={styles.primaryLabel}>{SEND_INVITATION_BUTTON}</Text>
                   </TouchableOpacity>
                 )}

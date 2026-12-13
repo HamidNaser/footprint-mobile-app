@@ -29,6 +29,8 @@ import { useConnectionStars } from '../hooks/useConnectionStars';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
+import InviteLinkSheet from '../components/requests/InviteLinkSheet';
+import { senderNameOf } from '../components/requests/invitationShare';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules`/
  * `FamilyScreen` use for the same purpose (038 T033, the PersonProfile failure notice). */
@@ -499,6 +501,7 @@ const LocationFAB = memo(({ onPress }) => {
 export default function FriendsScreen({ navigation }) {
   const { user, accessToken } = useAuth();
   const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
+  const [linkOpen, setLinkOpen] = useState(false); // 039 T053: Send invitation's link mode
   const [activeView, setActiveView] = useState('list');
   const [selectedFriend, setSelectedFriend] = useState(null);
 
@@ -719,7 +722,16 @@ export default function FriendsScreen({ navigation }) {
         visible={inviteOpen}
         kind="friend"
         accessToken={accessToken}
+        senderName={senderNameOf(user)}
         onClose={() => setInviteOpen(false)}
+        onSendInvitation={() => { setInviteOpen(false); setLinkOpen(true); }}
+      />
+      <InviteLinkSheet
+        visible={linkOpen}
+        kind="friend"
+        accessToken={accessToken}
+        senderName={senderNameOf(user)}
+        onClose={() => setLinkOpen(false)}
       />
       <BlockPersonSheet
         target={blockTarget}
