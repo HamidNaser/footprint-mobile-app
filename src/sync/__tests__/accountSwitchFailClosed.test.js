@@ -33,6 +33,8 @@ jest.mock('../SyncEngine', () => ({
     stopAutoSync: jest.fn(),
     settle: jest.fn(async () => {}),
     cancelRunningSync: jest.fn(),
+    holdSyncs: jest.fn(),
+    releaseSyncs: jest.fn(),
   },
 }));
 
@@ -133,19 +135,40 @@ describe('a wipe waits for the sync in flight', () => {
   beforeEach(() => {
     order.length = 0;
     SyncEngine.settle.mockImplementation(async () => { order.push('settle'); });
-    SyncEngine.cancelRunningSync.mockImplementation(() => { order.push('cancel'); });
+    SyncEngine.holdSyncs.mockImplementation(() => { order.push('hold'); });
     DatabaseService.clearLocalData.mockImplementation(async () => { order.push('wipe'); });
   });
 
   it('on an account switch', async () => {
     SettingsService.getUserId.mockResolvedValueOnce('user-a');
     await startSync('user-b');
-    expect(order).toEqual(['cancel', 'settle', 'wipe']);
+    expect(order).toEqual(['hold', 'settle', 'wipe']);
   });
 
   it('on a sign-out', async () => {
     await teardownLocalData();
-    expect(order).toEqual(['cancel', 'settle', 'wipe']);
+    expect(order).toEqual(['hold', 'settle', 'wipe']);
+  });
+});
+
+describe('the hold a wipe puts on syncing', () => {
+  it("is released only once startSync has confirmed the store is the new person's", async () => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a');
+    await startSync('user-b');
+    expect(SyncEngine.releaseSyncs).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays on when the account-switch wipe fails', async () => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a');
+    DatabaseService.clearLocalData.mockRejectedValueOnce(new Error('locked'));
+    await startSync('user-b');
+    expect(SyncEngine.releaseSyncs).not.toHaveBeenCalled();
+  });
+
+  it('is not released by a sign-out', async () => {
+    await teardownLocalData();
+    expect(SyncEngine.holdSyncs).toHaveBeenCalled();
+    expect(SyncEngine.releaseSyncs).not.toHaveBeenCalled();
   });
 });
 

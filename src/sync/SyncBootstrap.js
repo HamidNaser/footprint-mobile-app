@@ -30,7 +30,8 @@ let _started = false;
  */
 async function settleRunningSync() {
   try {
-    if (typeof SyncEngine.cancelRunningSync === 'function') SyncEngine.cancelRunningSync();
+    if (typeof SyncEngine.holdSyncs === 'function') SyncEngine.holdSyncs();
+    else if (typeof SyncEngine.cancelRunningSync === 'function') SyncEngine.cancelRunningSync();
     if (typeof SyncEngine.settle === 'function') await SyncEngine.settle();
   } catch (error) {
     console.warn('[SyncBootstrap] waiting for the running sync failed:', error?.message);
@@ -121,6 +122,9 @@ export async function startSync(userId) {
   try {
     await DatabaseService.initialize();
     await ensureFreshLocalStore(userId);
+    // A wipe (here, at sign-out, or on account deletion) holds every sync until the store is
+    // confirmed to be this person's; only now may syncs start again (042-Q1 item 4).
+    if (typeof SyncEngine.releaseSyncs === 'function') SyncEngine.releaseSyncs();
     await ApiClient.initialize();
     await NetworkMonitor.initialize();
     await reconcileDefaultJournal();

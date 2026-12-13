@@ -267,3 +267,49 @@ describe('a wipe cancels the sync in flight, even with the same person still sig
   });
 });
 
+describe('a cancel while a sync is still starting, and the hold', () => {
+  const realPerformSync = Object.getPrototypeOf(SyncEngine)._performSync;
+  beforeEach(() => {
+    SyncEngine._performSync = realPerformSync;
+    SettingsService.getUserId.mockResolvedValue(null);
+    ApiClient.getAccessToken.mockImplementation(() => tokenFor('user-a'));
+    SyncEngine._uploadPendingMedia = jest.fn(async () => ({ uploaded: 0, failed: 0 }));
+    SyncEngine._pushLocalChanges = jest.fn(async () => ({ succeeded: 0, failed: 0, conflicts: 0, conflictDetails: [] }));
+    SyncEngine._pullRemoteChanges = jest.fn(async () => ({ count: 0, conflicts: 0 }));
+  });
+  afterEach(() => {
+    SyncEngine.releaseSyncs();
+    delete SyncEngine._uploadPendingMedia;
+    delete SyncEngine._pushLocalChanges;
+    delete SyncEngine._pullRemoteChanges;
+  });
+
+  it("honours a cancel that lands during sync()'s own start-up checks", async () => {
+    SettingsService.getUserId.mockImplementationOnce(async () => {
+      SyncEngine.cancelRunningSync(); // the wipe begins while this sync is checking the owner
+      return null;
+    });
+
+    const result = await SyncEngine.sync();
+
+    expect(result).toEqual(expect.objectContaining({ reason: 'session_changed' }));
+    expect(SyncEngine._uploadPendingMedia).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing while held, and syncs again once released', async () => {
+    SyncEngine.holdSyncs();
+    expect(await SyncEngine.sync()).toEqual({ success: false, reason: 'wiping' });
+    expect(SyncEngine._uploadPendingMedia).not.toHaveBeenCalled();
+
+    SyncEngine.releaseSyncs();
+    expect(await SyncEngine.sync()).toEqual(expect.objectContaining({ success: true }));
+  });
+
+  it('does not take a server error that merely carries the code for a session change', async () => {
+    const serverSaid = Object.assign(new Error('odd'), { code: 'SESSION_CHANGED', status: 500 });
+    SyncEngine._uploadPendingMedia = jest.fn(async () => { throw serverSaid; });
+
+    await expect(SyncEngine.sync()).rejects.toBe(serverSaid);
+  });
+});
+

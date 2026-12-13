@@ -39,7 +39,8 @@ export class SessionChangedError extends Error {
 // The literal, not ApiClient's export: the match must not depend on that module's shape.
 const SESSION_CHANGED = 'SESSION_CHANGED'; // = ApiClient.SESSION_CHANGED_CODE
 const isSessionChange = (error) =>
-  error instanceof SessionChangedError || (!!error && error.code === SESSION_CHANGED);
+  error instanceof SessionChangedError
+  || (!!error && error.code === SESSION_CHANGED && error.status === 401);
 
 const currentSubject = () =>
   (typeof ApiClient?.getAccessToken === 'function' ? subjectOf(ApiClient.getAccessToken()) : null);
@@ -224,6 +225,16 @@ class SyncEngineClass {
   async sync(options = {}) {
     const { force = false } = options;
 
+    // Taken before the first await (042-Q1 item 4): a wipe that cancels while this sync is still
+    // starting must stop it, not be overwritten by a snapshot taken later.
+    const generation = this._generation ?? 0;
+
+    // A wipe is under way: start nothing until it is done.
+    if (this._held) {
+      console.log('[SyncEngine] A local wipe is under way; not syncing');
+      return { success: false, reason: 'wiping' };
+    }
+
     // Check if sync is allowed
     const canSync = await NetworkMonitor.shouldSync();
     if (!canSync && !force) {
@@ -249,7 +260,7 @@ class SyncEngineClass {
     await this._updateState();
     this._emit(SyncEvent.SYNC_STARTED);
 
-    this._syncPromise = this._performSync()
+    this._syncPromise = this._performSync(generation)
       .then(result => {
         // A sync stopped because the signed-in person changed did not finish: not "last synced".
         if (result?.reason !== 'session_changed') this._lastSyncTime = new Date();
@@ -272,7 +283,7 @@ class SyncEngineClass {
   /**
    * Perform the actual sync
    */
-  async _performSync() {
+  async _performSync(generation) {
     console.log('[SyncEngine] Starting sync...');
     const startTime = Date.now();
     const results = {
@@ -291,7 +302,7 @@ class SyncEngineClass {
     // sync outlives a sign-out: a person whose session ended while it ran must not have the rest
     // of their store sent under the next person's token (042-Q1 item 4).
     this._syncSubject = currentSubject();
-    this._syncGeneration = this._generation ?? 0;
+    this._syncGeneration = generation ?? this._generation ?? 0;
 
     try {
       // Step 1: Upload pending media.
@@ -378,6 +389,16 @@ class SyncEngineClass {
    */
   cancelRunningSync() {
     this._generation = (this._generation ?? 0) + 1;
+  }
+
+  /** While held, sync() starts nothing (a wipe is under way). Cancels what is running. */
+  holdSyncs() {
+    this._held = true;
+    this.cancelRunningSync();
+  }
+
+  releaseSyncs() {
+    this._held = false;
   }
 
   /**
@@ -1517,6 +1538,8 @@ class SyncEngineClass {
           entryId: media.entry_id,
           filename: media.filename,
         });
+        // The answer belongs to whoever this sync started for, and no wipe may have begun since.
+        this._assertSameSession();
 
         // No media id means nothing the entry can safely reference (007 R12). Failed, not
         // completed: it is retried, and the entry stays held until an upload returns one.
