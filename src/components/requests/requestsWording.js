@@ -95,6 +95,22 @@ export const OWN_WORD_LABEL = 'Your own word';
 export const REQUEST_ANSWER_FAILED_TEXT = "Couldn't send your answer \u2014 try again";
 export const DISMISS_NOTE_LABEL = 'Dismiss';
 
+// The Requests screen (T024): its three segments, the privacy line and the empty / unreadable states.
+export const SEGMENT_SENT = 'Sent';
+export const SEGMENT_DECLINED = 'Declined';
+export const REQUESTS_PRIVACY_LINE = 'Only you see these. Nobody is told if you decline.';
+export const NOTHING_WAITING_TEXT = 'Nothing is waiting for you.';
+export const NOTHING_SENT_TEXT = 'Nothing sent yet.';
+export const NOTHING_DECLINED_TEXT = 'Nothing declined.';
+export const REQUESTS_LOAD_FAILED_TEXT = "Couldn't load your requests \u2014 try again";
+export const RETRY_BUTTON = 'Try again';
+export const BACK_LABEL = 'Back';
+
+/** "For you (5)" -- the first segment with how many wait. */
+export function segmentForYou(count) {
+  return `For you (${Number.isFinite(count) ? count : 0})`;
+}
+
 /** The family words offered when answering: every relationship, by its own word. */
 export const FAMILY_WORD_CHOICES = [
   ['Parent', 'parent'], ['Child', 'child'], ['Sibling', 'sibling'], ['Spouse', 'spouse'],
