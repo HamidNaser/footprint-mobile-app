@@ -6,7 +6,8 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { ApiClient, ApiError } from './ApiClient';
+import { ApiClient, ApiError, SESSION_CHANGED_CODE } from './ApiClient';
+import { subjectOf } from '../utils/jwtSubject';
 import {
   API_CONFIG,
   MEDIA_ENDPOINTS,
@@ -103,6 +104,15 @@ class MediaApiClass {
   async uploadMedia(mediaInfo, onProgress = null) {
     const { localUri, type, entryId, filename } = mediaInfo;
 
+    // One upload is three calls; all three belong to whoever started it (042-Q1 item 4). If the
+    // signed-in person changes between them, stop rather than finish the upload under the new one.
+    const startedAs = subjectOf(typeof ApiClient.getAccessToken === 'function' ? ApiClient.getAccessToken() : null);
+    const sameSession = () => {
+      if (!startedAs) return;
+      const now = subjectOf(typeof ApiClient.getAccessToken === 'function' ? ApiClient.getAccessToken() : null);
+      if (now !== startedAs) throw new ApiError('The signed-in account changed', 401, SESSION_CHANGED_CODE);
+    };
+
     // Check network
     const canUpload = await NetworkMonitor.shouldUploadMedia();
     if (!canUpload) {
@@ -135,6 +145,7 @@ class MediaApiClass {
     });
 
     // Step 2: Upload to S3 using presigned URL. Signed content type, not our own guess.
+    sameSession();
     await this._uploadToS3(
       presignedData.uploadUrl,
       localUri,
@@ -144,6 +155,7 @@ class MediaApiClass {
     );
 
     // Step 3: Notify backend that upload is complete
+    sameSession();
     const result = await this._completeUpload({
       s3Key: presignedData.s3Key,
       width: mediaInfo.width,

@@ -27,7 +27,9 @@ jest.mock('../../services/JournalService', () => ({ JournalService: {} }));
 jest.mock('../../api/JournalApi', () => ({ JournalApi: {} }));
 jest.mock('../../api/MediaApi', () => ({ MediaApi: {} }));
 
-import { SyncEngine } from '../SyncEngine';
+import { SyncEngine, SessionChangedError } from '../SyncEngine';
+import { DatabaseService } from '../../services/DatabaseService';
+import { JournalApi } from '../../api/JournalApi';
 import { storeBelongsToSignedInPerson, subjectOf } from '../storeOwner';
 import { SettingsService } from '../../services/SettingsService';
 import { ApiClient } from '../../api/ApiClient';
@@ -161,6 +163,57 @@ describe('SyncEngine.sync gate ordering', () => {
 
     expect(result).toEqual({ success: false, reason: 'store_owner_mismatch' });
     SyncEngine._isSyncing = false;
+  });
+});
+
+describe('an answer that arrives after the signed-in person changed', () => {
+  afterEach(() => { SyncEngine._syncSubject = undefined; delete SyncEngine._processServerEntry; });
+
+  it("is never written into the store: the pull stops before applying the previous person's changes", async () => {
+    let token = tokenFor('user-a');
+    ApiClient.getAccessToken.mockImplementation(() => token);
+    DatabaseService.getSyncMetadata = jest.fn(async () => null);
+    DatabaseService.setSyncMetadata = jest.fn(async () => {});
+    JournalApi.getChanges = jest.fn(async () => {
+      token = tokenFor('user-b'); // B signed in while A's pull was in flight
+      return { entries: [{ id: 'a-entry' }], deletedIds: [], serverTimestamp: 't1' };
+    });
+    SyncEngine._processServerEntry = jest.fn(async () => {});
+    SyncEngine._syncSubject = 'user-a';
+
+    await expect(SyncEngine._pullRemoteChanges()).rejects.toBeInstanceOf(SessionChangedError);
+    expect(SyncEngine._processServerEntry).not.toHaveBeenCalled();
+    expect(DatabaseService.setSyncMetadata).not.toHaveBeenCalled();
+  });
+});
+
+describe('SyncEngine.settle', () => {
+  afterEach(() => { SyncEngine._isSyncing = false; SyncEngine._syncPromise = null; });
+
+  it('waits for the sync in flight to finish', async () => {
+    let finish;
+    SyncEngine._isSyncing = true;
+    SyncEngine._syncPromise = new Promise((r) => { finish = r; });
+    let settled = false;
+    const waiting = SyncEngine.settle(5000).then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    finish({});
+    await waiting;
+    expect(settled).toBe(true);
+  });
+
+  it('gives up after its limit rather than hang a sign-out', async () => {
+    SyncEngine._isSyncing = true;
+    SyncEngine._syncPromise = new Promise(() => {});
+    await expect(SyncEngine.settle(10)).resolves.toBeUndefined();
+  });
+
+  it('returns at once, and never throws, when nothing is running or the sync failed', async () => {
+    await expect(SyncEngine.settle(10)).resolves.toBeUndefined();
+    SyncEngine._isSyncing = true;
+    SyncEngine._syncPromise = Promise.reject(new Error('boom'));
+    await expect(SyncEngine.settle(10)).resolves.toBeUndefined();
   });
 });
 

@@ -8,6 +8,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_CONFIG, AUTH_ENDPOINTS, buildUrl } from '../config/api.config';
 import { NetworkMonitor } from '../sync/NetworkMonitor';
+import { subjectOf } from '../utils/jwtSubject';
 
 // Storage keys for tokens
 const TOKEN_KEYS = {
@@ -62,6 +63,9 @@ export class ApiError extends Error {
   }
 }
 
+
+/** A request refused because the signed-in person changed while it waited (042-Q1 item 4). */
+export const SESSION_CHANGED_CODE = 'SESSION_CHANGED';
 
 /** The refresh refusal's code when the account is waiting for deletion or being erased (feature 042). */
 export const ACCOUNT_DELETED_CODE = 'AccountDeleted';
@@ -353,6 +357,9 @@ class ApiClientClass {
    * @returns {Promise<object>} Response data
    */
   async request(url, options = {}) {
+    // Whose request this is, read before the first await (042-Q1 item 4): if the signed-in
+    // person changes while this call waits, it must not go out -- or be retried -- as the new one.
+    const subjectAtCall = subjectOf(this._accessToken);
     await this.initialize();
 
     const {
@@ -384,6 +391,12 @@ class ApiClientClass {
       ...headers,
     };
 
+    if (requiresAuth && subjectAtCall && subjectOf(this._accessToken) !== subjectAtCall) {
+      throw new ApiError('The signed-in account changed', 401, SESSION_CHANGED_CODE);
+    }
+
+    // The identity this request is actually sent as; a retry may never change it.
+    const sentSubject = requiresAuth && this._accessToken ? subjectOf(this._accessToken) : null;
     if (requiresAuth && this._accessToken) {
       requestHeaders['Authorization'] = `Bearer ${this._accessToken}`;
     }
@@ -406,9 +419,11 @@ class ApiClientClass {
       // This is the counterpart to isTokenExpired() no longer pre-empting --
       // the server is the authority on whether a token is dead, and without
       // this retry an expired token would simply fail the request.
-      if (response.status === 401 && requiresAuth && !options.isRetry) {
+      if (response.status === 401 && requiresAuth && !options.isRetry && sentSubject) {
         const refreshed = await this.refreshAccessToken();
-        if (refreshed) {
+        // Only as the same person: a refresh that now holds someone else's session (they signed
+        // in while this was in flight) must not re-send this body under their name (042-Q1).
+        if (refreshed && subjectOf(this._accessToken) === sentSubject) {
           return this.request(url, { ...options, isRetry: true });
         }
       }

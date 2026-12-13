@@ -31,6 +31,7 @@ jest.mock('../SyncEngine', () => ({
     sync: jest.fn(async () => {}),
     startAutoSync: jest.fn(),
     stopAutoSync: jest.fn(),
+    settle: jest.fn(async () => {}),
   },
 }));
 
@@ -123,6 +124,26 @@ describe('teardownLocalData and the store owner', () => {
     await teardownLocalData();
 
     expect(SettingsService.clearSettings).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('a wipe waits for the sync in flight', () => {
+  const order = [];
+  beforeEach(() => {
+    order.length = 0;
+    SyncEngine.settle.mockImplementation(async () => { order.push('settle'); });
+    DatabaseService.clearLocalData.mockImplementation(async () => { order.push('wipe'); });
+  });
+
+  it('on an account switch', async () => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a');
+    await startSync('user-b');
+    expect(order).toEqual(['settle', 'wipe']);
+  });
+
+  it('on a sign-out', async () => {
+    await teardownLocalData();
+    expect(order).toEqual(['settle', 'wipe']);
   });
 });
 

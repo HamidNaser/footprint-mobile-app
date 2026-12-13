@@ -23,6 +23,15 @@ import * as CaptureDraftStore from '../services/CaptureDraftStore';
 
 let _started = false;
 
+/** Wait for a sync in flight to finish before a wipe (042-Q1 item 4). Never throws. */
+async function settleRunningSync() {
+  try {
+    if (typeof SyncEngine.settle === 'function') await SyncEngine.settle();
+  } catch (error) {
+    console.warn('[SyncBootstrap] waiting for the running sync failed:', error?.message);
+  }
+}
+
 /**
  * Make the local default journal point at the user's server journal so that
  * entries pulled from the server (which carry the server journal id) line up
@@ -83,6 +92,9 @@ async function ensureFreshLocalStore(userId) {
       previousOwner,
       userId,
     });
+    // A sync still running for the previous person finishes (or stops) first, so nothing of
+    // theirs is written into the store after it is wiped.
+    await settleRunningSync();
     // The unsaved memories first: they are the one piece of local data a *screen* reads
     // straight back and offers to save, so they are the one that cannot be left behind.
     // See `clearLocalDrafts`. Strict here, unlike sign-out: a failure must stop the sync.
@@ -173,6 +185,7 @@ async function clearLocalDrafts() {
  */
 export async function teardownLocalData() {
   stopSync();
+  await settleRunningSync();
   await clearLocalDrafts();
   try {
     await DatabaseService.clearLocalData();

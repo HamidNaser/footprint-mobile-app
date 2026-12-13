@@ -245,7 +245,8 @@ class SyncEngineClass {
 
     this._syncPromise = this._performSync()
       .then(result => {
-        this._lastSyncTime = new Date();
+        // A sync stopped because the signed-in person changed did not finish: not "last synced".
+        if (result?.reason !== 'session_changed') this._lastSyncTime = new Date();
         this._isSyncing = false;
         this._updateState();
         this._emit(SyncEvent.SYNC_COMPLETED, result);
@@ -340,6 +341,22 @@ class SyncEngineClass {
    * Outside a full sync (`_syncSubject` undefined -- a step driven on its own) there is nothing
    * to compare, so it does nothing.
    */
+  /**
+   * Wait for the sync in flight, if any, to finish (at most `maxMs`). The account-switch wipe and
+   * the sign-out wipe call this first, so an answer still arriving for the previous person cannot
+   * land in the store after it was wiped (042-Q1 item 4). Never throws.
+   */
+  async settle(maxMs = 10000) {
+    const running = this._isSyncing ? this._syncPromise : null;
+    if (!running) return;
+    let timer;
+    await Promise.race([
+      Promise.resolve(running).catch(() => {}),
+      new Promise((resolve) => { timer = setTimeout(resolve, maxMs); }),
+    ]);
+    clearTimeout(timer);
+  }
+
   _assertSameSession() {
     if (this._syncSubject === undefined) return;
     if (currentSubject() !== this._syncSubject) throw new SessionChangedError();
@@ -407,6 +424,9 @@ class SyncEngineClass {
     } catch (error) {
       return await this._fallbackToSingleOperations(operations, result, error);
     }
+
+    // The answer belongs to the person this sync started for; never apply it to another's store.
+    this._assertSameSession();
 
     try {
       // Process results.
@@ -676,6 +696,7 @@ class SyncEngineClass {
         await this._processSingleOperation(op);
         result.succeeded++;
       } catch (opError) {
+        if (opError instanceof SessionChangedError) throw opError;
         // Before anything generic, and before this is logged as an error at all: an audience
         // the server could not apply is not an operation that failed. It is settled on the
         // memory itself, counted nowhere, and does not spend a retry (FR-011, round-3 H1).
@@ -1226,15 +1247,20 @@ class SyncEngineClass {
     this._assertSameSession();
     try {
       const changes = await JournalApi.getChanges(lastPullTimestamp);
+      // After the answer too, not only before the call: an answer for the person whose session
+      // ended must never be written into the next person's store (042-Q1 item 4).
+      this._assertSameSession();
 
       // Process new/updated entries
       for (const serverEntry of changes.entries) {
+        this._assertSameSession();
         await this._processServerEntry(serverEntry);
         result.count++;
       }
 
       // Process deletions
       for (const deletedId of changes.deletedIds) {
+        this._assertSameSession();
         const localEntry = await JournalRepository.getByServerId(deletedId);
         if (localEntry) {
           await JournalRepository.hardDelete(localEntry.localId);
@@ -1243,6 +1269,7 @@ class SyncEngineClass {
       }
 
       // Update last pull timestamp
+      this._assertSameSession();
       if (changes.serverTimestamp) {
         await DatabaseService.setSyncMetadata('last_pull_timestamp', changes.serverTimestamp);
       }
@@ -1499,6 +1526,7 @@ class SyncEngineClass {
         });
 
       } catch (error) {
+        if (error instanceof SessionChangedError) throw error;
         console.error('[SyncEngine] Media upload failed:', media.id, error);
         await DatabaseService.updateMediaQueueItem(media.id, {
           status: 'failed',

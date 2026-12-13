@@ -10,26 +10,9 @@
  */
 import { ApiClient } from '../api/ApiClient';
 import { SettingsService } from '../services/SettingsService';
+import { subjectOf } from '../utils/jwtSubject';
 
-function decodeBase64Url(part) {
-  const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
-  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-  if (typeof global.atob === 'function') return global.atob(padded);
-  return Buffer.from(padded, 'base64').toString('binary');
-}
-
-/** The `sub` claim (the user id) of an access token, or null when it cannot be read. */
-export function subjectOf(accessToken) {
-  try {
-    if (typeof accessToken !== 'string') return null;
-    const payload = accessToken.split('.')[1];
-    if (!payload) return null;
-    const sub = JSON.parse(decodeBase64Url(payload))?.sub;
-    return typeof sub === 'string' && sub ? sub : null;
-  } catch {
-    return null;
-  }
-}
+export { subjectOf };
 
 /**
  * True when the local store may be synced with the signed-in account: it has no recorded owner
