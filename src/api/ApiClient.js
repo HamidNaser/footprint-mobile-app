@@ -8,6 +8,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_CONFIG, AUTH_ENDPOINTS, buildUrl } from '../config/api.config';
 import { NetworkMonitor } from '../sync/NetworkMonitor';
+import { subjectOf } from '../utils/jwtSubject';
 
 // Storage keys for tokens
 const TOKEN_KEYS = {
@@ -62,6 +63,24 @@ export class ApiError extends Error {
   }
 }
 
+
+/** A request refused because the signed-in person changed while it waited (042-Q1 item 4). */
+export const SESSION_CHANGED_CODE = 'SESSION_CHANGED';
+
+/** The refresh refusal's code when the account is waiting for deletion or being erased (feature 042). */
+export const ACCOUNT_DELETED_CODE = 'AccountDeleted';
+
+/** The `code` of an error response, or null when there is no readable JSON body. Never throws. */
+async function readErrorCode(response) {
+  try {
+    if (typeof response?.json !== 'function') return null;
+    const body = await response.json();
+    return body?.code ?? body?.errorCode ?? null;
+  } catch {
+    return null;
+  }
+}
+
 class ApiClientClass {
   constructor() {
     this._accessToken = null;
@@ -74,14 +93,17 @@ class ApiClientClass {
     // Notified whenever the tokens change, so the other holder of them can keep its own
     // copy current. See onTokensChanged.
     this._tokenListeners = new Set();
-    // Notified when the server refuses a refresh with 401/403 (feature 042): the account is
-    // gone or the session revoked, so the phone must wipe itself. Never for 5xx / no network.
+    // Notified when the server refuses a refresh with 401/403 (feature 042): the session is over.
+    // The event says why -- `accountDeleted` (wipe the phone) or `expired` (sign out, keep the
+    // phone's data). Never for 5xx / no network.
     this._sessionRevokedListeners = new Set();
   }
 
   /**
-   * Subscribe to "the server refused our refresh token" (401/403 only).
-   * @param {() => (void|Promise<void>)} listener
+   * Subscribe to "the server refused our refresh token" (401/403 only). The listener gets
+   * `{ reason }`: `'accountDeleted'` when the server's code is `AccountDeleted` (the account is
+   * waiting for deletion or being erased, feature 042 FR-026), otherwise `'expired'`.
+   * @param {(event: { reason: 'accountDeleted'|'expired' }) => (void|Promise<void>)} listener
    * @returns {() => void} unsubscribe
    */
   onSessionRevoked(listener) {
@@ -89,10 +111,10 @@ class ApiClientClass {
     return () => this._sessionRevokedListeners.delete(listener);
   }
 
-  _emitSessionRevoked() {
+  _emitSessionRevoked(event) {
     for (const listener of this._sessionRevokedListeners) {
       try {
-        Promise.resolve(listener()).catch((error) =>
+        Promise.resolve(listener(event)).catch((error) =>
           console.warn('[ApiClient] Session-revoked listener failed:', error?.message));
       } catch (error) {
         console.warn('[ApiClient] Session-revoked listener failed:', error?.message);
@@ -298,8 +320,13 @@ class ApiClientClass {
         // and wiping tokens for that logs the user out of a working account --
         // silently, since AuthContext keeps its own state.
         if (response.status === 401 || response.status === 403) {
+          // Only the server's explicit code means the account is being deleted (question 042-Q1,
+          // item 4). Anything else -- a sign-in that ran out after 7 days unopened, an unreadable
+          // body -- is a plain expiry, and must never cost the person their unsynced memories.
+          const code = await readErrorCode(response);
+          const reason = code === ACCOUNT_DELETED_CODE ? 'accountDeleted' : 'expired';
           await this.clearTokens();
-          this._emitSessionRevoked();
+          this._emitSessionRevoked({ reason });
         }
         return false;
       }
@@ -330,6 +357,9 @@ class ApiClientClass {
    * @returns {Promise<object>} Response data
    */
   async request(url, options = {}) {
+    // Whose request this is, read before the first await (042-Q1 item 4): if the signed-in
+    // person changes while this call waits, it must not go out -- or be retried -- as the new one.
+    const subjectAtCall = subjectOf(this._accessToken);
     await this.initialize();
 
     const {
@@ -361,6 +391,12 @@ class ApiClientClass {
       ...headers,
     };
 
+    if (requiresAuth && subjectAtCall && subjectOf(this._accessToken) !== subjectAtCall) {
+      throw new ApiError('The signed-in account changed', 401, SESSION_CHANGED_CODE);
+    }
+
+    // The identity this request is actually sent as; a retry may never change it.
+    const sentSubject = requiresAuth && this._accessToken ? subjectOf(this._accessToken) : null;
     if (requiresAuth && this._accessToken) {
       requestHeaders['Authorization'] = `Bearer ${this._accessToken}`;
     }
@@ -383,9 +419,11 @@ class ApiClientClass {
       // This is the counterpart to isTokenExpired() no longer pre-empting --
       // the server is the authority on whether a token is dead, and without
       // this retry an expired token would simply fail the request.
-      if (response.status === 401 && requiresAuth && !options.isRetry) {
+      if (response.status === 401 && requiresAuth && !options.isRetry && sentSubject) {
         const refreshed = await this.refreshAccessToken();
-        if (refreshed) {
+        // Only as the same person: a refresh that now holds someone else's session (they signed
+        // in while this was in flight) must not re-send this body under their name (042-Q1).
+        if (refreshed && subjectOf(this._accessToken) === sentSubject) {
           return this.request(url, { ...options, isRetry: true });
         }
       }

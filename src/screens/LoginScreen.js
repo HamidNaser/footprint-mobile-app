@@ -10,6 +10,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,6 +29,7 @@ import {
   googleFailureMessage,
 } from './googleSignInMessages';
 import ForgotPasswordModal from '../components/auth/ForgotPasswordModal';
+import { privacyPolicyUrl, termsUrl } from '../config/web.config';
 
 // Complete auth session for web browser redirect
 WebBrowser.maybeCompleteAuthSession();
@@ -444,6 +446,25 @@ export default function LoginScreen() {
             )}
           </TouchableOpacity>
 
+          {/* Feature 042 (FR-031, question 042-Q1 item 6): the same agreement as the web's sign-up,
+              opening the published pages. Sign-up only. */}
+          {isSignUp && (
+            <Text style={styles.termsText}>
+              By signing up you agree to the{' '}
+              <Text
+                style={styles.termsLink}
+                accessibilityRole="link"
+                onPress={() => Linking.openURL(termsUrl()).catch(() => {})}
+              >Terms of Use</Text>
+              {' & '}
+              <Text
+                style={styles.termsLink}
+                accessibilityRole="link"
+                onPress={() => Linking.openURL(privacyPolicyUrl()).catch(() => {})}
+              >Data & Privacy Policy</Text>
+            </Text>
+          )}
+
           {/* Forgot password -- sign-in only. There was no way to reset a password on a
               phone at all, though the endpoints have been declared in the config the
               whole time. */}
@@ -624,6 +645,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   forgotContainer: { alignItems: 'center', marginTop: 14 },
+  termsText: { color: '#666', fontSize: 13, textAlign: 'center', marginTop: 14, lineHeight: 18 },
+  termsLink: { color: '#4361EE', fontWeight: '600' },
   forgotText: { color: '#4361EE', fontSize: 14 },
   toggleContainer: {
     marginTop: 20,
