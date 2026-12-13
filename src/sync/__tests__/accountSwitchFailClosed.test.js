@@ -34,7 +34,7 @@ jest.mock('../SyncEngine', () => ({
   },
 }));
 
-import { startSync, stopSync } from '../SyncBootstrap';
+import { startSync, stopSync, teardownLocalData } from '../SyncBootstrap';
 import { DatabaseService } from '../../services/DatabaseService';
 import { SettingsService } from '../../services/SettingsService';
 import { clearAllDrafts } from '../../services/CaptureDraftStore';
@@ -109,3 +109,20 @@ describe('startSync account-switch check', () => {
     expect(syncStarted()).toBe(true);
   });
 });
+
+describe('teardownLocalData and the store owner', () => {
+  it('keeps the owner recorded when the database wipe fails, so the next sign-in wipes it again', async () => {
+    DatabaseService.clearLocalData.mockRejectedValueOnce(new Error('locked'));
+
+    await teardownLocalData(); // never throws: a sign-out must complete
+
+    expect(SettingsService.clearSettings).not.toHaveBeenCalled();
+  });
+
+  it('clears the settings, owner included, once the database is wiped', async () => {
+    await teardownLocalData();
+
+    expect(SettingsService.clearSettings).toHaveBeenCalledWith(true);
+  });
+});
+

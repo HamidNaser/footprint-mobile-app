@@ -100,3 +100,67 @@ describe('SyncEngine.sync and the store owner', () => {
     expect(SyncEngine._performSync).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('SyncEngine.sync and a sign-in that changes mid-sync', () => {
+  const realPerformSync = Object.getPrototypeOf(SyncEngine)._performSync;
+
+  beforeEach(() => {
+    SyncEngine._performSync = realPerformSync;
+    SettingsService.getUserId.mockResolvedValue(null);
+  });
+  afterEach(() => {
+    delete SyncEngine._uploadPendingMedia;
+    delete SyncEngine._pushLocalChanges;
+    delete SyncEngine._pullRemoteChanges;
+  });
+
+  it("stops before the next step when the token changes to another person's", async () => {
+    let token = tokenFor('user-a');
+    ApiClient.getAccessToken.mockImplementation(() => token);
+    SyncEngine._uploadPendingMedia = jest.fn(async () => {
+      token = tokenFor('user-b'); // A's session ended and B signed in while media uploaded
+      return { uploaded: 1, failed: 0 };
+    });
+    SyncEngine._pushLocalChanges = jest.fn(async () => ({ succeeded: 0, failed: 0, conflicts: 0, conflictDetails: [] }));
+    SyncEngine._pullRemoteChanges = jest.fn(async () => ({ count: 0, conflicts: 0 }));
+
+    const result = await SyncEngine.sync();
+
+    expect(result).toEqual(expect.objectContaining({ success: false, reason: 'session_changed' }));
+    expect(SyncEngine._pushLocalChanges).not.toHaveBeenCalled();
+    expect(SyncEngine._pullRemoteChanges).not.toHaveBeenCalled();
+    expect(SyncEngine._syncSubject).toBeUndefined();
+  });
+
+  it('runs every step while the same person stays signed in', async () => {
+    ApiClient.getAccessToken.mockImplementation(() => tokenFor('user-a'));
+    SyncEngine._uploadPendingMedia = jest.fn(async () => ({ uploaded: 0, failed: 0 }));
+    SyncEngine._pushLocalChanges = jest.fn(async () => ({ succeeded: 1, failed: 0, conflicts: 0, conflictDetails: [] }));
+    SyncEngine._pullRemoteChanges = jest.fn(async () => ({ count: 2, conflicts: 0 }));
+
+    const result = await SyncEngine.sync();
+
+    expect(result).toEqual(expect.objectContaining({ success: true, pushed: 1, pulled: 2 }));
+  });
+
+  it('a step driven on its own (no full sync running) is never stopped by the check', () => {
+    SyncEngine._syncSubject = undefined;
+    ApiClient.getAccessToken.mockImplementation(() => tokenFor('user-b'));
+    expect(() => SyncEngine._assertSameSession()).not.toThrow();
+  });
+});
+
+describe('SyncEngine.sync gate ordering', () => {
+  it("refuses a mismatched caller even while a sync is in flight, rather than handing it that sync's promise", async () => {
+    SettingsService.getUserId.mockResolvedValue('user-a');
+    ApiClient.getAccessToken.mockReturnValue(tokenFor('user-b'));
+    SyncEngine._isSyncing = true;
+    SyncEngine._syncPromise = Promise.resolve({ pushed: 5 });
+
+    const result = await SyncEngine.sync();
+
+    expect(result).toEqual({ success: false, reason: 'store_owner_mismatch' });
+    SyncEngine._isSyncing = false;
+  });
+});
+

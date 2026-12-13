@@ -177,7 +177,11 @@ export async function teardownLocalData() {
   try {
     await DatabaseService.clearLocalData();
   } catch (error) {
-    console.warn('[SyncBootstrap] clearLocalData failed:', error?.message);
+    // Keep the settings -- the store owner above all. Clearing it would leave this person's rows
+    // with no owner, and an ownerless store is one the next person syncs without a wipe
+    // (042-Q1 item 4). With the owner kept, the next sign-in's account-switch check wipes it.
+    console.warn('[SyncBootstrap] clearLocalData failed; keeping the store owner:', error?.message);
+    return;
   }
   try {
     await SettingsService.clearSettings(true);

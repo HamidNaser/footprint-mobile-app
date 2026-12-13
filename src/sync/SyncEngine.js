@@ -11,7 +11,7 @@ import { SyncQueue, SyncOperationType, OperationStatus } from './SyncQueue';
 import { ConflictResolver, ResolutionResult } from './ConflictResolver';
 import { JournalApi } from '../api/JournalApi';
 import { MediaApi } from '../api/MediaApi';
-import { ApiError } from '../api/ApiClient';
+import { ApiClient, ApiError } from '../api/ApiClient';
 import { JournalRepository } from '../repositories';
 import { JournalService } from '../services/JournalService';
 import { SettingsService, StorageMode } from '../services/SettingsService';
@@ -21,7 +21,22 @@ import { DatabaseService } from '../services/DatabaseService';
 // sync engine would be a dependency pointing the wrong way.
 import { SyncStatus, ShareState } from '../database/schema';
 import { API_CONFIG } from '../config/api.config';
-import { storeBelongsToSignedInPerson } from './storeOwner';
+import { storeBelongsToSignedInPerson, subjectOf } from './storeOwner';
+
+/**
+ * The signed-in person changed while a sync was running (042-Q1 item 4). Thrown between network
+ * calls, so nothing more of the store is sent under the new person's token; sync() reports it as
+ * `session_changed`, and the next sync -- gated on the store's owner -- starts afresh.
+ */
+export class SessionChangedError extends Error {
+  constructor() {
+    super('The signed-in account changed during the sync');
+    this.name = 'SessionChangedError';
+  }
+}
+
+const currentSubject = () =>
+  (typeof ApiClient?.getAccessToken === 'function' ? subjectOf(ApiClient.getAccessToken()) : null);
 
 /**
  * The closed vocabulary `unresolvedAudience[].reason` uses
@@ -265,6 +280,11 @@ class SyncEngineClass {
       conflictDetails: [],
     };
 
+    // Whose token this sync started with. Checked before every network call below, because a
+    // sync outlives a sign-out: a person whose session ended while it ran must not have the rest
+    // of their store sent under the next person's token (042-Q1 item 4).
+    this._syncSubject = currentSubject();
+
     try {
       // Step 1: Upload pending media.
       //
@@ -272,11 +292,13 @@ class SyncEngineClass {
       // media has a url the server can resolve -- push first and the payload still holds
       // local file paths, which the server rejects as invalid, and the entry burns a retry
       // on every sync while its media sits waiting for a step that runs afterwards.
+      this._assertSameSession();
       const mediaResult = await this._uploadPendingMedia();
       results.mediaUploaded = mediaResult.uploaded;
       results.errors += mediaResult.failed;
 
       // Step 2: Process outgoing queue (push local changes)
+      this._assertSameSession();
       const pushResult = await this._pushLocalChanges();
       results.pushed = pushResult.succeeded;
       results.errors += pushResult.failed;
@@ -284,6 +306,7 @@ class SyncEngineClass {
       results.conflictDetails.push(...pushResult.conflictDetails);
 
       // Step 3: Pull remote changes
+      this._assertSameSession();
       const pullResult = await this._pullRemoteChanges();
       results.pulled = pullResult.count;
       results.conflicts += pullResult.conflicts;
@@ -302,8 +325,24 @@ class SyncEngineClass {
         ...results,
       };
     } catch (error) {
+      if (error instanceof SessionChangedError) {
+        console.log('[SyncEngine] Signed-in account changed mid-sync; stopped', results);
+        return { success: false, reason: 'session_changed', ...results };
+      }
       throw error;
+    } finally {
+      this._syncSubject = undefined;
     }
+  }
+
+  /**
+   * Throws SessionChangedError when the token now in use is not the one this sync started with.
+   * Outside a full sync (`_syncSubject` undefined -- a step driven on its own) there is nothing
+   * to compare, so it does nothing.
+   */
+  _assertSameSession() {
+    if (this._syncSubject === undefined) return;
+    if (currentSubject() !== this._syncSubject) throw new SessionChangedError();
   }
 
   /**
@@ -354,6 +393,7 @@ class SyncEngineClass {
     // the local row then carried the retry's server id the first copy was orphaned and
     // pulled back down as a brand-new entry: two memories on the person's own phone.
     let batchResult;
+    this._assertSameSession();
     try {
       batchResult = await JournalApi.batchSync({
         creates: creates.map(op => op.data),
@@ -619,6 +659,7 @@ class SyncEngineClass {
     const safeToResendCreates = this._batchFailureProvesNothingWasSent(error);
 
     for (const op of operations) {
+      this._assertSameSession(); // outside the per-operation try: a session change stops the loop
       // Updates and deletes are idempotent -- a repeated PATCH or DELETE cannot make a
       // second memory -- so they always fall back. A create cannot, unless we know the
       // batch never landed.
@@ -1182,6 +1223,7 @@ class SyncEngineClass {
 
     console.log('[SyncEngine] Pulling changes since:', lastPullTimestamp);
 
+    this._assertSameSession();
     try {
       const changes = await JournalApi.getChanges(lastPullTimestamp);
 
@@ -1418,6 +1460,7 @@ class SyncEngineClass {
     console.log('[SyncEngine] Uploading', pending.length, 'media files');
 
     for (const media of pending) {
+      this._assertSameSession(); // outside the per-file try, so it stops the loop
       try {
         // Mark as uploading
         await DatabaseService.updateMediaQueueItem(media.id, { status: 'uploading' });
