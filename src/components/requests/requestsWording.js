@@ -279,3 +279,12 @@ export function invitationMessage(senderName, url) {
   const name = typeof senderName === 'string' && senderName.trim() ? senderName.trim() : 'Someone';
   return `${name} invited you to FootPrint. Join here: ${url}`;
 }
+
+// Claim card (T065, FR-007a): someone opened the sender's invitation link; the sender says whether it is who they meant.
+export const CLAIM_YES_BUTTON = "Yes, that's them";
+export const CLAIM_NOT_THEM_BUTTON = 'Not them';
+
+/** "Dana M. opened your invitation. Is this who you meant?" */
+export function claimLine(name) {
+  return `${typeof name === 'string' && name.trim() ? name.trim() : 'Someone'} opened your invitation. Is this who you meant?`;
+}

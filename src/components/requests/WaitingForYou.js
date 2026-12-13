@@ -10,7 +10,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { block, changeMyWord, dismissNote, getSummary, letGo, respondFamily, respondFriend } from '../../services/RequestsService';
+import { block, changeMyWord, confirmClaim, dismissNote, getSummary, letGo, rejectClaim, respondFamily, respondFriend } from '../../services/RequestsService';
 import RequestCard from './RequestCard';
 import { checkInvitation } from './blockRules';
 import ConfirmedNote from './ConfirmedNote';
@@ -46,7 +46,10 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
     setFailedId(null);
     try {
       let result;
-      if (item.type === 'counter_question') {
+      if (item.type === 'claim') {
+        // Yes, that's them (body) or Not them (accept: false): the inviter's two answers (T065). A rejected person is never told.
+        result = body?.accept === false ? await rejectClaim(item.id, accessToken) : await confirmClaim(item.id, body, accessToken);
+      } else if (item.type === 'counter_question') {
         // Change my word (body is the word) or Withdraw request (no body): the sender's two answers (T044).
         result = body ? await changeMyWord(item.id, body, accessToken) : await letGo(item.id, accessToken);
       } else {
@@ -107,8 +110,8 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
   }, [accessToken, load]);
 
   if (!summary) return null;
-  // Requests and counter-questions have a card; the other types get theirs in later tasks.
-  const cards = summary.newest.filter((n) => !n.type || n.type === 'request' || n.type === 'counter_question').slice(0, 2);
+  // Requests, counter-questions and claims have a card; the other types get theirs in later tasks.
+  const cards = summary.newest.filter((n) => !n.type || n.type === 'request' || n.type === 'counter_question' || n.type === 'claim').slice(0, 2);
   if (summary.waitingCount <= 0 && cards.length === 0 && summary.confirmedNotes.length === 0 && agreeNotes.length === 0) return null;
 
   return (

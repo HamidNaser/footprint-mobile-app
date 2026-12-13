@@ -20,6 +20,9 @@ import BlockSheet from './BlockSheet';
 import { fittingWord, fitsWord } from './wordFit';
 import {
   CHOOSE_WORD_PLACEHOLDER,
+  CLAIM_NOT_THEM_BUTTON,
+  CLAIM_YES_BUTTON,
+  claimLine,
   CONFIRM_BUTTON,
   WITHDRAW_REQUEST_BUTTON,
   changeMyWordButton,
@@ -72,9 +75,14 @@ export default function RequestCard({
   // Counter-question (T044): I am the sender and the two words do not fit. With my word and a word that fits
   // theirs, one button changes it; otherwise (no word of mine yet) the picker offers words and Confirm waits for a fitting one.
   const counter = item?.type === 'counter_question';
+  const claim = item?.type === 'claim';
   const fitting = counter ? fittingWord(item?.theirWord) : null;
   const quick = counter && !!item?.yourWord && !!fitting;
-  const unset = !subtitle && isFamily && (item?.wordUnset === true || !item?.theirWord);
+  const unset = !subtitle && isFamily && !claim && (item?.wordUnset === true || !item?.theirWord);
+  // A claim (T065): the sender's own word; with none on a family link, the word list on the same card (FR-007a).
+  const claimUnset = claim && isFamily && (item?.wordUnset === true || !item?.theirWord);
+  const showPicker = isFamily && !quick && (!claim || claimUnset);
+  const needsWord = isFamily && (!claim || claimUnset);
   const [choice, setChoice] = useState(() => initialChoice(unset ? null : item?.preFilledWord));
   const [open, setOpen] = useState(false);
   const [own, setOwn] = useState(() => choice.own);
@@ -82,7 +90,7 @@ export default function RequestCard({
   const ownTrimmed = own.trim();
   const chosen = FAMILY_WORD_CHOICES.find((c) => c.relationship === choice.key);
   const hasWord = choice.key === ELSE ? ownTrimmed.length > 0 : !!chosen;
-  const canConfirm = !busy && (!isFamily || hasWord)
+  const canConfirm = !busy && (!needsWord || hasWord)
     && (!counter || fitsWord(item?.theirWord, chosen?.relationship, choice.key === ELSE ? ownTrimmed : null));
   const shownWord = choice.key === ELSE ? ownTrimmed : chosen?.word;
 
@@ -92,7 +100,10 @@ export default function RequestCard({
       return;
     }
     if (!canConfirm) return;
-    if (counter) {
+    if (claim) {
+      if (!claimUnset) onConfirm?.({});
+      else onConfirm?.(choice.key === ELSE ? { relationship: 'Other', customLabel: ownTrimmed } : { relationship: chosen.relationship });
+    } else if (counter) {
       onConfirm?.(choice.key === ELSE ? { relationship: 'Other', customLabel: ownTrimmed } : { relationship: chosen.relationship });
     } else if (!isFamily) {
       onConfirm?.({ accept: true });
@@ -115,7 +126,7 @@ export default function RequestCard({
         <View style={styles.who}>
           {!unset && <Text style={styles.name}>{from.name}</Text>}
           <Text style={styles.line} testID={`request-line-${id}`}>
-            {subtitle ?? (quick
+            {subtitle ?? (claim ? claimLine(from.name) : quick
               ? counterQuestionLine(from.name, item.theirWord, item.yourWord)
               : requestLine(from.name, item?.kind, unset ? null : item?.theirWord))}
           </Text>
@@ -132,7 +143,7 @@ export default function RequestCard({
           </TouchableOpacity>
         )}
       </View>
-      {isFamily && !quick && (
+      {showPicker && (
         <View style={styles.pickerRow}>
           <Text style={styles.pickerLabel}>{yourWordLabel(from.name)}</Text>
           <TouchableOpacity
@@ -147,7 +158,7 @@ export default function RequestCard({
           </TouchableOpacity>
         </View>
       )}
-      {isFamily && !quick && open && (
+      {showPicker && open && (
         <View style={styles.options} testID={`request-options-${id}`}>
           {FAMILY_WORD_CHOICES.map((c) => (
             <TouchableOpacity
@@ -172,7 +183,7 @@ export default function RequestCard({
           </TouchableOpacity>
         </View>
       )}
-      {isFamily && !quick && choice.key === ELSE && (
+      {showPicker && choice.key === ELSE && (
         <TextInput
           style={styles.ownInput}
           value={own}
@@ -186,7 +197,7 @@ export default function RequestCard({
       {failed && <Text style={styles.failed} testID={`request-failed-${id}`}>{REQUEST_ANSWER_FAILED_TEXT}</Text>}
       <View style={styles.answers}>
         <Answer
-          label={quick ? changeMyWordButton(fitting.word) : confirmLabel}
+          label={claim ? CLAIM_YES_BUTTON : quick ? changeMyWordButton(fitting.word) : confirmLabel}
           primary
           disabled={quick ? busy : !canConfirm}
           onPress={confirm}
@@ -195,7 +206,7 @@ export default function RequestCard({
         {counter ? (
           <Answer label={WITHDRAW_REQUEST_BUTTON} disabled={busy} onPress={() => onWithdraw?.()} testID={`request-withdraw-${id}`} />
         ) : (
-          <Answer label={declineLabel} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
+          <Answer label={claim ? CLAIM_NOT_THEM_BUTTON : declineLabel} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
         )}
       </View>
       {onBlock && (

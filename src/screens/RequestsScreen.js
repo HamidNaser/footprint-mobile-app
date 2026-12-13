@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import {
-  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block, changeMyWord, letGo, sendAgain,
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block, changeMyWord, letGo, sendAgain, confirmClaim, rejectClaim,
 } from '../services/RequestsService';
 import { shareInvitation, senderNameOf } from '../components/requests/invitationShare';
 import RequestCard from '../components/requests/RequestCard';
@@ -48,7 +48,7 @@ import {
 
 const PRIMARY_COLOR = '#4361ee';
 const TEXT_MUTED = '#64748b';
-const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question';
+const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question' || item.type === 'claim';
 
 export default function RequestsScreen({ navigation }) {
   const { accessToken, user } = useAuth();
@@ -173,7 +173,10 @@ export default function RequestsScreen({ navigation }) {
     const leave = () => setItems((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev));
     try {
       let result;
-      if (item.type === 'counter_question') {
+      if (item.type === 'claim') {
+        // Yes, that's them (body) or Not them (accept: false) (T065). A rejected person is never told.
+        result = body?.accept === false ? await rejectClaim(item.id, accessToken) : await confirmClaim(item.id, body, accessToken);
+      } else if (item.type === 'counter_question') {
         // Change my word (body is the word) or Withdraw request (no body): the sender's two answers (T044).
         result = body ? await changeMyWord(item.id, body, accessToken) : await letGo(item.id, accessToken);
       } else {

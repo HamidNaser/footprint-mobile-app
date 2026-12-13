@@ -153,3 +153,13 @@ export function createLink(body, accessToken) {
 export function sendAgain(id, accessToken) {
   return post(`${USERS}/invitations/${encodeURIComponent(id)}/send-again`, null, accessToken);
 }
+
+/** The inviter says "yes, that's them" to someone who opened their link. `body` is `{ relationship?, customLabel? }` (required for a family link with no word: 400 word_required). */
+export function confirmClaim(id, body, accessToken) {
+  return post(`${USERS}/invitations/${encodeURIComponent(id)}/confirm`, body, accessToken);
+}
+
+/** The inviter says "not them". The person who opened the link is never told. */
+export async function rejectClaim(id, accessToken) {
+  await post(`${USERS}/invitations/${encodeURIComponent(id)}/reject`, null, accessToken);
+}
