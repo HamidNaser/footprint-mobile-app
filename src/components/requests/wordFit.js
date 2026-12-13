@@ -13,7 +13,7 @@ const SIBLINGS = ['Sibling', 'HalfSibling', 'StepSibling'];
 const AUNTS = ['Aunt', 'Uncle'];
 const NIECES = ['Niece', 'Nephew'];
 
-// The words that fit a given word, the first being the one offered.
+// The words that fit a given word (used by fitsWord).
 const FITS = {
   Parent: CHILDREN, StepParent: CHILDREN, Child: PARENTS, StepChild: PARENTS,
   Grandparent: ['Grandchild'], Grandchild: ['Grandparent'],
@@ -29,10 +29,17 @@ function keyOf(word) {
   return FAMILY_WORD_CHOICES.find((c) => norm(c.relationship) === wanted || norm(c.word) === wanted)?.relationship ?? null;
 }
 
+// The word offered by "Change my word to ...": mirrors the backend WordFit.Fitting exactly; other words map to themselves.
+const FITTING = {
+  Parent: 'Child', StepParent: 'Child', Child: 'Parent', StepChild: 'Parent',
+  Grandparent: 'Grandchild', Grandchild: 'Grandparent',
+  Aunt: 'Niece', Uncle: 'Nephew', Niece: 'Aunt', Nephew: 'Uncle',
+};
+
 /** The word to offer in "Change my word to ...": `{ relationship, word }`, or null when theirs is an own label. */
 export function fittingWord(theirWord) {
   const key = keyOf(theirWord);
-  const first = key && FITS[key]?.[0];
+  const first = key && (FITTING[key] ?? key);
   const choice = first && FAMILY_WORD_CHOICES.find((c) => c.relationship === first);
   return choice ? { relationship: choice.relationship, word: choice.word } : null;
 }

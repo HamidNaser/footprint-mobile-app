@@ -66,6 +66,7 @@ export default function RequestsScreen({ navigation }) {
   useEffect(() => () => { mounted.current = false; }, []);
 
   const load = useCallback(async () => {
+    setAgreeNotes([]);
     ticket.current += 1;
     const mine = ticket.current;
     try {

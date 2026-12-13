@@ -3,10 +3,10 @@ import { fitsWord, fittingWord } from '../wordFit';
 
 describe('fittingWord (the word that fits the other person\'s word)', () => {
   it.each([
-    ['child', 'Parent'], ['step-child', 'Parent'], ['parent', 'Child'], ['step-parent', 'Child'],
+    ['parent', 'Child'], ['step-parent', 'Child'], ['child', 'Parent'], ['step-child', 'Parent'],
     ['grandparent', 'Grandchild'], ['grandchild', 'Grandparent'],
-    ['aunt', 'Niece'], ['uncle', 'Niece'], ['niece', 'Aunt'], ['nephew', 'Aunt'],
-    ['sibling', 'Sibling'], ['half-sibling', 'Sibling'], ['step-sibling', 'Sibling'],
+    ['aunt', 'Niece'], ['uncle', 'Nephew'], ['niece', 'Aunt'], ['nephew', 'Uncle'],
+    ['sibling', 'Sibling'], ['half-sibling', 'HalfSibling'], ['step-sibling', 'StepSibling'],
     ['spouse', 'Spouse'], ['cousin', 'Cousin'], ['in-law', 'InLaw'],
   ])('%s -> %s', (their, rel) => {
     expect(fittingWord(their).relationship).toBe(rel);

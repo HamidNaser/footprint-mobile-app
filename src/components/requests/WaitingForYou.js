@@ -26,7 +26,8 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
   const ticket = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (keepNotes = false) => {
+    if (keepNotes !== true) setAgreeNotes([]);
     ticket.current += 1;
     const mine = ticket.current;
     try {
@@ -60,7 +61,7 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
         waitingCount: Math.max(0, prev.waitingCount - 1),
         newest: prev.newest.filter((n) => n.id !== item.id),
       } : prev));
-      load();
+      load(true);
     } catch (err) {
       if (!mounted.current) return;
       if (err?.status === 404) {
