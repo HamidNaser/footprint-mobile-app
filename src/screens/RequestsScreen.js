@@ -14,9 +14,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import {
-  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove,
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block,
 } from '../services/RequestsService';
 import RequestCard from '../components/requests/RequestCard';
+import { checkInvitation } from '../components/requests/blockRules';
 import {
   ACCEPT_BUTTON,
   BACK_LABEL,
@@ -53,6 +54,7 @@ export default function RequestsScreen({ navigation }) {
   const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [failedId, setFailedId] = useState(null);
+  const [blockFailedId, setBlockFailedId] = useState(null);
   const [sent, setSent] = useState(null); // null = not loaded
   const [sentFailed, setSentFailed] = useState(false);
   const [declined, setDeclined] = useState(null);
@@ -119,6 +121,25 @@ export default function RequestsScreen({ navigation }) {
     const { accept: _accept, ...word } = body || {};
     return act(item, () => acceptLater(item.id, word, accessToken), setDeclined, loadDeclined);
   };
+  // Block (T034): the sender is blocked, and the card leaves the list it was in.
+  const doBlock = useCallback(async (item, setList) => {
+    if (busyId) return;
+    setBusyId(item.id);
+    setBlockFailedId(null);
+    try {
+      await block(item.from?.userId, accessToken);
+      if (mounted.current) setList((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev));
+    } catch {
+      if (mounted.current) setBlockFailedId(item.id);
+    } finally {
+      if (mounted.current) setBusyId(null);
+    }
+  }, [accessToken, busyId]);
+  const blockProps = (item, setList) => ({
+    onBlock: () => doBlock(item, setList),
+    blockFailed: blockFailedId === item.id,
+    checkInvitation: () => checkInvitation(accessToken),
+  });
   const doRemove = (item) => act(item, () => remove(item.id, accessToken), setDeclined, loadDeclined);
 
   const answer = useCallback(async (item, body) => {
@@ -193,6 +214,7 @@ export default function RequestsScreen({ navigation }) {
         failed={failedId === item.id}
         onConfirm={(body) => doAcceptLater(item, body)}
         onDecline={() => doRemove(item)}
+        {...blockProps(item, setDeclined)}
       />
     ));
   };
@@ -209,6 +231,7 @@ export default function RequestsScreen({ navigation }) {
         failed={failedId === item.id}
         onConfirm={(body) => answer(item, body)}
         onDecline={() => answer(item, { accept: false })}
+        {...blockProps(item, setItems)}
       />
     ));
   };

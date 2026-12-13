@@ -13,14 +13,14 @@ jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/RequestsService', () => ({
   getWaiting: jest.fn(), respondFamily: jest.fn(), respondFriend: jest.fn(),
   getSent: jest.fn(), getDeclined: jest.fn(), withdraw: jest.fn(), withdrawInvitation: jest.fn(),
-  acceptLater: jest.fn(), remove: jest.fn(),
+  acceptLater: jest.fn(), remove: jest.fn(), block: jest.fn(),
 }));
 jest.mock('../../components/Avatar', () => () => null);
 
 import RequestsScreen from '../RequestsScreen';
 import { useAuth } from '../../context/AuthContext';
 import {
-  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove,
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block,
 } from '../../services/RequestsService';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,6 +54,7 @@ beforeEach(() => {
   withdrawInvitation.mockResolvedValue(null);
   acceptLater.mockResolvedValue(null);
   remove.mockResolvedValue(null);
+  block.mockResolvedValue(undefined);
 });
 afterEach(() => { act(() => tree.unmount()); });
 
@@ -253,4 +254,70 @@ it('the back button goes back', async () => {
   const root = await mount({ navigation: { goBack } });
   act(() => byId(root, 'requests-back').props.onPress());
   expect(goBack).toHaveBeenCalled();
+});
+
+describe('Block (T034, FR-022/023b/023c)', () => {
+  const openConfirm = async (root, id) => {
+    act(() => byId(root, `request-more-${id}`).props.onPress());
+    act(() => byId(root, 'block-sheet-block').props.onPress());
+    await flush();
+  };
+
+  it("Block is in the card's ⋯, not a button on the card", async () => {
+    const root = await mount();
+    expect(root.findAllByProps({ testID: 'request-more-r1' }).length).toBeGreaterThan(0);
+    expect(texts(root)).not.toContain('Block');
+  });
+
+  it('blocking a waiting card blocks that person and the card leaves', async () => {
+    const root = await mount();
+    await openConfirm(root, 'r1');
+    expect(texts(root).join(' ')).toMatch(/What was already shared stays visible/);
+    expect(texts(root)).not.toContain('Did you send them an invitation? Withdraw it in Sent by you.');
+    expect(block).not.toHaveBeenCalled();
+    await act(async () => { byId(root, 'block-sheet-confirm').props.onPress(); await Promise.resolve(); });
+    await flush();
+    expect(block).toHaveBeenCalledWith('u1', 'tok');
+    expect(root.findAllByProps({ testID: 'request-card-r1' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'request-card-r3' }).length).toBeGreaterThan(0);
+    expect(respondFamily).not.toHaveBeenCalled();
+  });
+
+  it('an unopened, unexpired invitation adds the reminder to the confirmation', async () => {
+    getSent.mockResolvedValue([{ id: 'i1', type: 'invitation', expired: false, notForThem: false }]);
+    const root = await mount();
+    await openConfirm(root, 'r1');
+    expect(texts(root)).toContain('Did you send them an invitation? Withdraw it in Sent by you.');
+  });
+
+  it('an expired or opened-by-someone-else invitation adds none', async () => {
+    getSent.mockResolvedValue([
+      { id: 'i1', type: 'invitation', expired: true }, { id: 'i2', type: 'invitation', notForThem: true },
+    ]);
+    const root = await mount();
+    await openConfirm(root, 'r1');
+    expect(texts(root)).not.toContain('Did you send them an invitation? Withdraw it in Sent by you.');
+  });
+
+  it('a block that fails keeps the card and says so', async () => {
+    block.mockRejectedValue(Object.assign(new Error('x'), { status: 503 }));
+    const root = await mount();
+    await openConfirm(root, 'r1');
+    await act(async () => { byId(root, 'block-sheet-confirm').props.onPress(); await Promise.resolve(); });
+    await flush();
+    expect(root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
+    expect(texts(root).join(' ')).toMatch(/Couldn't block/);
+  });
+
+  it('a declined card can be blocked too, and leaves the Declined list', async () => {
+    getDeclined.mockResolvedValue([NADIA]);
+    const root = await mount();
+    openTab(root, 'declined');
+    await flush();
+    await openConfirm(root, 'd1');
+    await act(async () => { byId(root, 'block-sheet-confirm').props.onPress(); await Promise.resolve(); });
+    await flush();
+    expect(block).toHaveBeenCalledWith('u9', 'tok');
+    expect(texts(root)).toContain('Nothing declined.');
+  });
 });

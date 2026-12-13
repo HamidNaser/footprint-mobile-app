@@ -27,6 +27,7 @@ import { useAuth } from '../context/AuthContext';
 import { getFriends } from '../services/SocialService';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import PersonSheet from '../components/family/PersonSheet';
+import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules`/
  * `FamilyScreen` use for the same purpose (038 T033, the PersonProfile failure notice). */
@@ -46,7 +47,11 @@ const LINK_COLOR = '#2563eb';
 // Family's `menuFor` there is no access check and no "Show family" row -- a friend is not a
 // family-tree person, so there is no family of theirs to show. The row is a fixed constant
 // rather than something computed per-friend.
-const FRIEND_MENU_ROWS = [{ kind: 'viewProfile', enabled: true, reason: null }];
+const FRIEND_MENU_ROWS = [
+  { kind: 'viewProfile', enabled: true, reason: null },
+  // 039 T034 (FR-022): a friend always has an account, so Block is always offered.
+  { kind: 'block', enabled: true, reason: null },
+];
 
 /**
  * View Toggle Component
@@ -612,6 +617,17 @@ export default function FriendsScreen({ navigation }) {
     setMenuFriend(null);
   }, []);
 
+  // Block (039 T034, FR-022): the sheet closes and the confirmation opens; confirming blocks the
+  // account and reads the list again (blocking ends the friendship).
+  const [blockTarget, setBlockTarget] = useState(null);
+  const handleBlock = useCallback(() => {
+    const friend = menuFriend;
+    if (!friend?.id) return;
+    handleMenuClose();
+    setBlockTarget({ userId: friend.id, name: friend.name, avatar: friend.avatar });
+  }, [menuFriend, handleMenuClose]);
+  const handleBlockClose = useCallback(() => setBlockTarget(null), []);
+
   // "View profile" (038 T022, FR-005): opens the same read-only PersonProfile screen Family's
   // View profile does (T020), with `from: 'Friends'` so the back pill and the pushed screen's
   // own goBack both return here. The sheet closes the moment the choice is made, same as
@@ -692,7 +708,14 @@ export default function FriendsScreen({ navigation }) {
         person={menuFriend}
         rows={FRIEND_MENU_ROWS}
         onViewProfile={handleViewProfile}
+        onBlock={handleBlock}
         onClose={handleMenuClose}
+      />
+      <BlockPersonSheet
+        target={blockTarget}
+        accessToken={accessToken}
+        onBlocked={loadFriends}
+        onClose={handleBlockClose}
       />
     </SafeAreaView>
   );

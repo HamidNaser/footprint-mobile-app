@@ -23,7 +23,7 @@
  * @param {('ok'|'notFound'|'cannotCheck')|{status: string, canViewProfile?: boolean,
  *   canOpenFamily?: boolean}|null|undefined} args.access - `FamilyService.getFamilyAccess`'s
  *   result, or `null`/`undefined` while it is still loading.
- * @returns {{kind: 'viewProfile'|'viewDetails'|'showFamily', enabled: boolean, reason: (string|null)}[]}
+ * @returns {{kind: 'viewProfile'|'viewDetails'|'showFamily'|'block', enabled: boolean, reason: (string|null)}[]}
  */
 export function menuFor({ person, isCentre, isSignedIn, access }) {
   // FR-001/research R4: the signed-in person's own card gets no ⋮ at all -- a menu with
@@ -46,6 +46,11 @@ export function menuFor({ person, isCentre, isSignedIn, access }) {
   // greyed, for the person already heading the family on screen.
   if (!isCentre) {
     rows.push(showFamilyRow(first, person, hasAccount, access));
+  }
+
+  // 039 T034 (FR-022): Block, last, for a person with an account -- there is nobody to block without one.
+  if (hasAccount) {
+    rows.push({ kind: 'block', enabled: true, reason: null });
   }
 
   return rows;

@@ -5,15 +5,18 @@
  * pre-filled from `preFilledWord`, changeable to any family word or Something else with an own
  * label. Family with no word (`wordUnset`): the no-word line, the picker empty and Confirm
  * unavailable until a word is chosen (FR-012a). Friend: "Rami wants to be friends." and no picker.
- * Buttons: Confirm · Decline. Block (in a ⋯ menu) comes in a later task.
+ * Buttons: Confirm · Decline. Block lives in a ⋯ on the card (T034, FR-022) opening `BlockSheet` -- never a button
+ * on the card itself; the ⋯ shows only when `onBlock` is given, `checkInvitation` feeds the FR-023c reminder.
  *
  * Presentational: `onConfirm(body)` gets the respond body, `onDecline()` none; the parent owns
  * the calls. Every line comes from `requestsWording.js`.
  */
 
 import React, { useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { View, Text, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
 import Avatar from '../Avatar';
+import BlockSheet from './BlockSheet';
 import {
   CHOOSE_WORD_PLACEHOLDER,
   CONFIRM_BUTTON,
@@ -22,6 +25,7 @@ import {
   OWN_WORD_LABEL,
   REQUEST_ANSWER_FAILED_TEXT,
   SOMETHING_ELSE_TEXT,
+  moreOptionsLabel,
   requestLine,
   yourWordLabel,
 } from './requestsWording';
@@ -54,7 +58,9 @@ const Answer = ({ label, onPress, primary, disabled, testID }) => (
 export default function RequestCard({
   item, busy = false, failed = false, onConfirm, onDecline,
   subtitle, confirmLabel = CONFIRM_BUTTON, declineLabel = DECLINE_BUTTON,
+  onBlock, blockBusy = false, blockFailed = false, checkInvitation,
 }) {
+  const [blockOpen, setBlockOpen] = useState(false);
   const id = item?.id;
   const from = item?.from ?? {};
   const isFamily = item?.kind === 'family';
@@ -96,6 +102,17 @@ export default function RequestCard({
             {subtitle ?? requestLine(from.name, item?.kind, unset ? null : item?.theirWord)}
           </Text>
         </View>
+        {onBlock && (
+          <TouchableOpacity
+            style={styles.more}
+            onPress={() => setBlockOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={moreOptionsLabel(from.name)}
+            testID={`request-more-${id}`}
+          >
+            <Ionicons name="ellipsis-horizontal" size={20} color={TEXT_MUTED} />
+          </TouchableOpacity>
+        )}
       </View>
       {isFamily && (
         <View style={styles.pickerRow}>
@@ -153,6 +170,18 @@ export default function RequestCard({
         <Answer label={confirmLabel} primary disabled={!canConfirm} onPress={confirm} testID={`request-confirm-${id}`} />
         <Answer label={declineLabel} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
       </View>
+      {onBlock && (
+        <BlockSheet
+          visible={blockOpen}
+          name={from.name}
+          avatar={from.avatarUrl}
+          checkInvitation={checkInvitation}
+          busy={blockBusy}
+          failed={blockFailed}
+          onConfirm={() => onBlock()}
+          onClose={() => setBlockOpen(false)}
+        />
+      )}
     </View>
   );
 }
@@ -161,6 +190,7 @@ const styles = StyleSheet.create({
   card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
   person: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   who: { marginLeft: 12, flex: 1 },
+  more: { padding: 8 },
   name: { fontSize: 16, fontWeight: '600', color: '#1a1a2e' },
   line: { fontSize: 14, color: '#333', marginTop: 2 },
   pickerRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4 },

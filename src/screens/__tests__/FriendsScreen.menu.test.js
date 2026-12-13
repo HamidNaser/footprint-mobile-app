@@ -29,6 +29,7 @@ jest.mock('@expo/vector-icons', () => {
 
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/SocialService', () => ({ getFriends: jest.fn() }));
+jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
 
 import React from 'react';
@@ -38,6 +39,7 @@ import renderer, { act } from 'react-test-renderer';
 import FriendsScreen from '../FriendsScreen';
 import { useAuth } from '../../context/AuthContext';
 import * as SocialService from '../../services/SocialService';
+import { block, getSent } from '../../services/RequestsService';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,6 +57,8 @@ let navigation;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  block.mockResolvedValue(undefined);
+  getSent.mockResolvedValue([]);
   useAuth.mockReturnValue({ user: { id: 'u-hamid', avatarUrl: null }, accessToken: 'tok' });
   navigation = { navigate: jest.fn() };
   jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -175,5 +179,35 @@ describe('FriendsScreen menu: View profile navigates to PersonProfile with from:
     expect(includesText(root, 'Samir Nasser')).toBe(true);
     expect(includesText(root, 'Lina Barakat')).toBe(true);
     expect(includesText(root, 'Not in a group (1)')).toBe(true);
+  });
+});
+
+describe('FriendsScreen menu: Block (039 T034, FR-022)', () => {
+  const byTestId = (root, id) => root.root.findAll((n) => n.props?.testID === id);
+
+  it("the sheet gains Block; confirming blocks the friend's account and reloads the list", async () => {
+    const root = await mount([samir]);
+    await act(async () => { menuButtonFor(root, 'Samir Nasser').props.onPress(); });
+    await flush();
+    expect(byTestId(root, 'person-sheet-row-block').length).toBeGreaterThan(0);
+    await act(async () => { byTestId(root, 'person-sheet-row-block')[0].props.onPress(); });
+    await flush();
+    expect(byTestId(root, 'person-sheet')).toHaveLength(0);
+    expect(includesText(root, 'What was already shared stays visible')).toBe(true);
+    SocialService.getFriends.mockClear();
+    await act(async () => { byTestId(root, 'block-sheet-confirm')[0].props.onPress(); });
+    await flush();
+    expect(block).toHaveBeenCalledWith('u-samir', 'tok');
+    expect(SocialService.getFriends).toHaveBeenCalled();
+  });
+
+  it('an unopened invitation adds the reminder', async () => {
+    getSent.mockResolvedValue([{ id: 'i1', type: 'invitation', expired: false }]);
+    const root = await mount([samir]);
+    await act(async () => { menuButtonFor(root, 'Samir Nasser').props.onPress(); });
+    await flush();
+    await act(async () => { byTestId(root, 'person-sheet-row-block')[0].props.onPress(); });
+    await flush();
+    expect(includesText(root, 'Did you send them an invitation? Withdraw it in Sent by you.')).toBe(true);
   });
 });

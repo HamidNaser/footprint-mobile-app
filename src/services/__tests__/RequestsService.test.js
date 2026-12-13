@@ -128,3 +128,33 @@ describe('Sent and Declined (T028)', () => {
     await expect(acceptLater('d1', {}, 't')).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe('blocks (T034)', () => {
+  it('block POSTs users/me/blocks/{userId} and resolves on 204', async () => {
+    global.fetch.mockResolvedValue(reply(204));
+    await expect(require('../RequestsService').block('u 1', 'tok')).resolves.toBeUndefined();
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/users/me/blocks/u%201');
+    expect(opts.method).toBe('POST');
+    expect(opts.headers.Authorization).toBe('Bearer tok');
+  });
+  it('unblock DELETEs it', async () => {
+    global.fetch.mockResolvedValue(reply(204));
+    await require('../RequestsService').unblock('u1', 'tok');
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/users/me/blocks/u1');
+    expect(opts.method).toBe('DELETE');
+  });
+  it('getBlocks GETs the list; a non-list answer is empty', async () => {
+    const { getBlocks } = require('../RequestsService');
+    global.fetch.mockResolvedValue(reply(200, [{ userId: 'u1', name: 'Tarek', avatarUrl: null, blockedAt: 'x' }]));
+    expect(await getBlocks('tok')).toHaveLength(1);
+    expect(global.fetch.mock.calls[0][0]).toMatch(/\/users\/me\/blocks$/);
+    global.fetch.mockResolvedValue(reply(200, {}));
+    expect(await getBlocks('tok')).toEqual([]);
+  });
+  it('a failed block rejects with its status', async () => {
+    global.fetch.mockResolvedValue(reply(503, { code: 'relationships_unavailable' }));
+    await expect(require('../RequestsService').block('u1', 't')).rejects.toMatchObject({ status: 503 });
+  });
+});

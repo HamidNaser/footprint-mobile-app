@@ -100,3 +100,16 @@ export async function acceptLater(id, body, accessToken) {
 export async function remove(id, accessToken) {
   await post(`${USERS}/requests/${encodeURIComponent(id)}/remove`, null, accessToken);
 }
+
+/** Blocks a person (idempotent). Also stops the caller's invitations meant for or opened by them. */
+export async function block(userId, accessToken) {
+  await post(`${USERS}/blocks/${encodeURIComponent(userId)}`, null, accessToken);
+}
+
+/** Lifts a block; the two are strangers again. */
+export async function unblock(userId, accessToken) {
+  await request(`${USERS}/blocks/${encodeURIComponent(userId)}`, accessToken, { method: 'DELETE' });
+}
+
+/** The people the caller blocked: `[ { userId, name, avatarUrl, blockedAt } ]`. */
+export const getBlocks = (accessToken) => list(`${USERS}/blocks`, accessToken);

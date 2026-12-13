@@ -47,6 +47,7 @@ describe('menuFor', () => {
     expect(rows).toEqual([
       { kind: 'viewProfile', enabled: false, reason: "You're not connected to Yusuf" },
       { kind: 'showFamily', enabled: true, reason: null },
+      { kind: 'block', enabled: true, reason: null },
     ]);
   });
 
@@ -57,6 +58,7 @@ describe('menuFor', () => {
     expect(rows).toEqual([
       { kind: 'viewProfile', enabled: true, reason: null },
       { kind: 'showFamily', enabled: false, reason: 'Yusuf keeps his family private' },
+      { kind: 'block', enabled: true, reason: null },
     ]);
   });
 
@@ -75,7 +77,10 @@ describe('menuFor', () => {
   it('offers no Show family row at all for the centre person', () => {
     const rows = menuFor({ person: withAccount, isCentre: true, isSignedIn: false, access: okBoth });
 
-    expect(rows).toEqual([{ kind: 'viewProfile', enabled: true, reason: null }]);
+    expect(rows).toEqual([
+      { kind: 'viewProfile', enabled: true, reason: null },
+      { kind: 'block', enabled: true, reason: null },
+    ]);
   });
 
   it('a person with no account at the centre still gets no Show family row', () => {
@@ -90,6 +95,7 @@ describe('menuFor', () => {
     expect(rows).toEqual([
       { kind: 'viewProfile', enabled: false, reason: null },
       { kind: 'showFamily', enabled: false, reason: null },
+      { kind: 'block', enabled: true, reason: null },
     ]);
   });
 
@@ -104,6 +110,7 @@ describe('menuFor', () => {
     expect(rows).toEqual([
       { kind: 'viewProfile', enabled: true, reason: null },
       { kind: 'showFamily', enabled: true, reason: null },
+      { kind: 'block', enabled: true, reason: null },
     ]);
   });
 
@@ -113,11 +120,26 @@ describe('menuFor', () => {
     expect(rows).toEqual([
       { kind: 'viewProfile', enabled: true, reason: null },
       { kind: 'showFamily', enabled: true, reason: null },
+      { kind: 'block', enabled: true, reason: null },
     ]);
   });
 
   it('tolerates a missing person without throwing', () => {
     expect(() => menuFor({ person: undefined, isCentre: false, isSignedIn: false, access: null }))
       .not.toThrow();
+  });
+});
+
+describe('Block row (039 T034, FR-022)', () => {
+  const rowsFor = (person) => menuFor({ person, isCentre: false, isSignedIn: false, access: { status: 'ok', canViewProfile: true, canOpenFamily: true } });
+  it('a person with an account has Block last, enabled, no reason', () => {
+    const rows = rowsFor({ name: 'Yusuf Haddad', linkedUserId: 'u1' });
+    expect(rows[rows.length - 1]).toEqual({ kind: 'block', enabled: true, reason: null });
+  });
+  it('a person with no account has no Block', () => {
+    expect(rowsFor({ name: 'Huda Haddad' }).map((r) => r.kind)).not.toContain('block');
+  });
+  it('the signed-in person has no menu at all', () => {
+    expect(menuFor({ person: { linkedUserId: 'u1' }, isCentre: false, isSignedIn: true, access: null })).toEqual([]);
   });
 });

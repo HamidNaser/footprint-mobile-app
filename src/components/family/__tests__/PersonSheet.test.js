@@ -440,3 +440,23 @@ describe('PersonSheet: Cancel, the backdrop and the phone\'s Back all close it w
     expect(onShowFamily).not.toHaveBeenCalled();
   });
 });
+
+describe('Block row (039 T034)', () => {
+  it('draws Block and calls onBlock, never the others', () => {
+    const onBlock = jest.fn();
+    const onViewProfile = jest.fn();
+    let t;
+    act(() => {
+      t = renderer.create(
+        <PersonSheet visible person={PERSON} rows={[{ kind: 'viewProfile', enabled: true, reason: null }, { kind: 'block', enabled: true, reason: null }]}
+          onViewProfile={onViewProfile} onBlock={onBlock} onClose={jest.fn()} />,
+      );
+    });
+    const row = t.root.findByProps({ testID: 'person-sheet-row-block' });
+    expect(row.props.accessibilityLabel).toBe('Block');
+    act(() => row.props.onPress());
+    expect(onBlock).toHaveBeenCalledTimes(1);
+    expect(onViewProfile).not.toHaveBeenCalled();
+    act(() => t.unmount());
+  });
+});

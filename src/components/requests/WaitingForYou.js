@@ -10,8 +10,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { dismissNote, getSummary, respondFamily, respondFriend } from '../../services/RequestsService';
+import { block, dismissNote, getSummary, respondFamily, respondFriend } from '../../services/RequestsService';
 import RequestCard from './RequestCard';
+import { checkInvitation } from './blockRules';
 import ConfirmedNote from './ConfirmedNote';
 import { WAITING_FOR_YOU_TITLE, seeAll } from './requestsWording';
 
@@ -19,6 +20,7 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
   const [summary, setSummary] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [failedId, setFailedId] = useState(null);
+  const [blockFailedId, setBlockFailedId] = useState(null);
   const mounted = useRef(true);
   const ticket = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
@@ -64,6 +66,27 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
     }
   }, [accessToken, busyId, load]);
 
+  // Block (T034, FR-022): the sender is blocked; the card leaves and the summary is read again.
+  const blockSender = useCallback(async (item) => {
+    if (busyId) return;
+    setBusyId(item.id);
+    setBlockFailedId(null);
+    try {
+      await block(item.from?.userId, accessToken);
+      if (!mounted.current) return;
+      setSummary((prev) => (prev ? {
+        ...prev,
+        waitingCount: Math.max(0, prev.waitingCount - 1),
+        newest: prev.newest.filter((n) => n.id !== item.id),
+      } : prev));
+      load();
+    } catch {
+      if (mounted.current) setBlockFailedId(item.id);
+    } finally {
+      if (mounted.current) setBusyId(null);
+    }
+  }, [accessToken, busyId, load]);
+
   const dismiss = useCallback(async (note) => {
     setSummary((prev) => (prev ? { ...prev, confirmedNotes: prev.confirmedNotes.filter((n) => n.linkId !== note.linkId) } : prev));
     try {
@@ -94,6 +117,9 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
               failed={failedId === item.id}
               onConfirm={(body) => answer(item, body)}
               onDecline={() => answer(item, { accept: false })}
+              onBlock={() => blockSender(item)}
+              blockFailed={blockFailedId === item.id}
+              checkInvitation={() => checkInvitation(accessToken)}
             />
           ))}
           {summary.waitingCount > 2 && (

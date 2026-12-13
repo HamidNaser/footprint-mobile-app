@@ -167,3 +167,19 @@ export function declinedLine(item) {
   const declined = shortDate(item?.declinedAt);
   return [item?.kind === 'family' ? 'Family' : 'Friend', declined ? `declined ${declined}` : 'declined'].join(' \u00B7 ');
 }
+
+// Block (T034): the ⋯ on a request card, the bottom sheet and its confirmation (FR-022, FR-023b, FR-023c).
+export const CANCEL_BUTTON = 'Cancel';
+export const BLOCK_CONFIRM_BUTTON = 'Block';
+export const BLOCK_INVITATION_REMINDER = 'Did you send them an invitation? Withdraw it in Sent by you.';
+export const BLOCK_FAILED_TEXT = "Couldn't block \u2014 try again";
+
+/** The accessibility label of the ⋯ on a card, and of the ⋮ beside a person. */
+export function moreOptionsLabel(name) {
+  return `More options for ${name}`;
+}
+
+/** The confirmation's question. What was already shared stays visible: Block is never described as total (FR-023b). */
+export function blockConfirmText(name) {
+  return `Block ${name}? ${BLOCK_NOTE}`;
+}

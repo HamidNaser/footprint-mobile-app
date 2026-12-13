@@ -42,6 +42,7 @@ import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
+import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 import ViewingBar from '../components/family/ViewingBar';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
 import { getFamilyAccess, getFamilyOf } from '../services/FamilyService';
@@ -807,6 +808,18 @@ export default function FamilyScreen({ navigation, route }) {
     });
   }, [menuPerson, navigation, handleMenuClose]);
 
+  // Block (039 T034, FR-022): offered only for a person with an account (`menuFor`). The sheet
+  // closes, the confirmation opens on the REAL account id (`linkedUserId`, never the tree-node
+  // id), and a confirmed block reads the family again -- it ends any link between the two.
+  const [blockTarget, setBlockTarget] = useState(null);
+  const handleBlock = useCallback(() => {
+    const person = menuPerson;
+    if (!person?.linkedUserId) return;
+    handleMenuClose();
+    setBlockTarget({ userId: person.linkedUserId, name: person.name, avatar: person.avatar });
+  }, [menuPerson, handleMenuClose]);
+  const handleBlockClose = useCallback(() => setBlockTarget(null), []);
+
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
     console.log('Selected family:', head.name);
@@ -973,7 +986,14 @@ export default function FamilyScreen({ navigation, route }) {
         details={menuDetails}
         onShowFamily={handleShowFamily}
         onViewProfile={handleViewProfile}
+        onBlock={handleBlock}
         onClose={handleMenuClose}
+      />
+      <BlockPersonSheet
+        target={blockTarget}
+        accessToken={accessToken}
+        onBlocked={refresh}
+        onClose={handleBlockClose}
       />
     </SafeAreaView>
   );

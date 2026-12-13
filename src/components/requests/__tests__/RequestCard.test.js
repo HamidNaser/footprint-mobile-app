@@ -4,6 +4,11 @@ import { Text, TouchableOpacity, TextInput } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 jest.mock('../../Avatar', () => () => null);
+jest.mock('react-native-safe-area-context', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return { SafeAreaView: ({ children, ...rest }) => ReactLib.createElement(View, rest, children) };
+});
 
 import RequestCard from '../RequestCard';
 
@@ -115,5 +120,26 @@ describe('state', () => {
     expect(texts(root)).toContain("Couldn't send your answer \u2014 try again");
     expect(byId(root, 'request-confirm-r1').props.disabled).toBe(true);
     expect(root.findAllByType(TouchableOpacity).length).toBeGreaterThan(2);
+  });
+});
+
+describe('Block in the ⋯ menu (T034, FR-022)', () => {
+  it('no ⋯ without an onBlock; with one the card has a ⋯ and no Block button of its own', () => {
+    const plain = mount(FRIEND);
+    expect(plain.findAllByProps({ testID: 'request-more-r3' })).toHaveLength(0);
+    act(() => tree.unmount());
+    const root = mount(FRIEND, { onBlock: jest.fn(), checkInvitation: jest.fn().mockResolvedValue(false) });
+    expect(byId(root, 'request-more-r3').props.accessibilityLabel).toBe('More options for Rami Saleh');
+    expect(texts(root)).not.toContain('Block');
+  });
+  it('⋯ opens the sheet, Block then Block again calls onBlock', async () => {
+    const onBlock = jest.fn();
+    const root = mount(FRIEND, { onBlock, checkInvitation: jest.fn().mockResolvedValue(false) });
+    act(() => byId(root, 'request-more-r3').props.onPress());
+    expect(texts(root)).toContain('Block');
+    act(() => byId(root, 'block-sheet-block').props.onPress());
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    act(() => byId(root, 'block-sheet-confirm').props.onPress());
+    expect(onBlock).toHaveBeenCalledTimes(1);
   });
 });
