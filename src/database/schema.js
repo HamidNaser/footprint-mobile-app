@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /**
  * SQL statements to create all tables
@@ -146,6 +146,10 @@ export const CREATE_TABLES = {
    * FR-013). Exactly two rows ever: id 'new' and id 'edit', `entry_local_id` naming the memory
    * being edited (NULL for 'new'). Held only on the phone: never read by `SyncEngine`, never
    * enqueued, and a row and its media folder are deleted once the save it describes resolves.
+   *
+   * `base_updated_at` (046, v10): for an edit, the server `updatedAt` of the copy its pieces were
+   * read from, sent with the save so the Hub never lets this older copy erase words added on the
+   * web since. NULL for a new memory and for any draft written before v10, which then sends none.
    */
   capture_drafts: `
     CREATE TABLE IF NOT EXISTS capture_drafts (
@@ -153,7 +157,8 @@ export const CREATE_TABLES = {
       entry_local_id TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      pieces_json TEXT NOT NULL
+      pieces_json TEXT NOT NULL,
+      base_updated_at TEXT
     );
   `,
 

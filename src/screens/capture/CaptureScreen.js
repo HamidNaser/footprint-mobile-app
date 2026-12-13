@@ -125,6 +125,7 @@ import { SettingsService } from '../../services/SettingsService';
 import { useAuth } from '../../context/AuthContext';
 import { useJournal } from '../../hooks/useJournal';
 import { buildContentBlocks } from '../../utils/journalBlocks';
+import { isWrittenLater, writtenOnAt } from '../../utils/writtenOn';
 import CaptureDock from '../../components/capture/CaptureDock';
 import PieceList, { kindLabel } from '../../components/capture/PieceList';
 import VoiceRecorderBar from '../../components/capture/VoiceRecorderBar';
@@ -361,7 +362,7 @@ function pieceFromMediaItem(kind, block, item) {
     // A clip's length and levels sit on the block (`journalBlocks.js`); a video's are on the
     // item, with the block as the fallback the old composer's shape needs.
     ...(kind === 'audio'
-      ? { duration: block.duration ?? item.duration, waveform: block.waveform }
+      ? { duration: block.duration ?? item.duration, waveform: block.waveform, ...writingOfBlock(block) }
       : {}),
     ...(kind === 'video' ? { duration: item.duration ?? block.duration } : {}),
     // The item as the memory already has it, carried back on save so an edit cannot erase an
@@ -393,6 +394,21 @@ function pieceFromMediaItem(kind, block, item) {
       : { uri: item.localPath ?? item.uri }),
   };
 }
+
+/**
+ * A stored text or audio block's `writtenOn` and `addedLater`, for the piece rebuilt from it
+ * (046 FR-012). Each is omitted when the block has none -- a block stored before 046 stays
+ * undated, as the server keeps it -- and `buildContentBlocks` writes both back out unchanged.
+ */
+function writingOfBlock(block) {
+  return {
+    ...(block?.writtenOn ? { writtenOn: block.writtenOn } : {}),
+    ...(typeof block?.addedLater === 'boolean' ? { addedLater: block.addedLater } : {}),
+  };
+}
+
+/** The kinds whose pieces are WRITTEN -- typed or spoken -- and so carry `writtenOn` (046). */
+const WRITTEN_KINDS = new Set(['text', 'audio']);
 
 /**
  * A saved memory, as the pieces this screen edits plus the blocks that are not pieces.
@@ -431,6 +447,9 @@ function piecesOfEntry(entry) {
         // A block with no media is where its own capture time is a recorded fact (contract C3).
         capturedAt: block.capturedAt ?? null,
         location: block.location ?? null,
+        // When the words were written, and the server's "Added later" mark (046 FR-012): carried
+        // back out unchanged, so an edit never re-dates words written before it.
+        ...writingOfBlock(block),
         // The same mark `pieceFromMediaItem` stamps, and this is the branch that needs it:
         // `remote`, `savedItem` and `sourceUri` are media-only, so a note rebuilt from a
         // stored text block carries none of them and is indistinguishable by its own fields
@@ -627,6 +646,21 @@ export default function CaptureScreen({ route, navigation }) {
   const carriedBlocksRef = useRef([]);
   /** The audience the memory already has, which an edit keeps (FR-010). */
   const entryVisibilityRef = useRef(undefined);
+  /**
+   * What an edit was read from, as a promise: `{baseUpdatedAt, date, datePrecision}` (046).
+   *
+   * `baseUpdatedAt` is the server `updatedAt` of the copy this edit's pieces came from -- the
+   * row's `serverUpdatedAt` **as the editor read it**, or, for an unsaved edit reopened, the one
+   * that edit was kept with. It is taken once, here, and never read from the row again: a pull
+   * while the editor is open moves the row on, and saving with that later time would tell the
+   * server this phone had seen the web's words, so the save could erase them (data-model,
+   * stale-save rule). Null when there is none, and then nothing is sent. `date` and
+   * `datePrecision` are the memory's own day, for the "no wrong place" rule.
+   *
+   * A promise for the same reason as `savedPiecesRef`: a change can arrive before the read.
+   * Null for a new memory, which is not an edit of any copy.
+   */
+  const editBasisRef = useRef(null);
   /**
    * Whether the `edit` slot exists and is in the draft store's hand. Until it is, `updateText`
    * has nothing to write into -- it is synchronous and throws on a cold cache, by design -- so
@@ -913,6 +947,19 @@ export default function CaptureScreen({ route, navigation }) {
     savedPieces.catch(() => {});
     savedPiecesRef.current = savedPieces;
 
+    // Which copy this edit is of (see `editBasisRef`). An unsaved edit of this memory that is
+    // being picked up again was read from an earlier copy, and keeps that one -- or none, for a
+    // draft kept before 046, which then sends none.
+    const basis = reading.then(({ entry, existing }) => ({
+      baseUpdatedAt: existing?.pieces?.length
+        ? existing.baseUpdatedAt ?? null
+        : entry.serverUpdatedAt ?? null,
+      date: entry.date ?? null,
+      datePrecision: entry.datePrecision ?? 'day',
+    }));
+    basis.catch(() => {});
+    editBasisRef.current = basis;
+
     (async () => {
       let memory;
       try {
@@ -970,7 +1017,12 @@ export default function CaptureScreen({ route, navigation }) {
               'nothing to start this edit from',
           );
         }
-        await CaptureDraftStore.startEdit(entryLocalId, saved);
+        // The copy those pieces were read from goes into the draft with them, so an edit kept
+        // and reopened later still saves against the copy it was made from.
+        const basis = await editBasisRef.current?.catch(() => null);
+        await CaptureDraftStore.startEdit(entryLocalId, saved, {
+          baseUpdatedAt: basis?.baseUpdatedAt ?? null,
+        });
         // Before anything else is told: from here on a keystroke can be written straight.
         editDraftLiveRef.current = true;
         if (mountedRef.current) setHasEditChanges(true);
@@ -1017,7 +1069,16 @@ export default function CaptureScreen({ route, navigation }) {
         // can put anything in it either way.
         if (isEditMode) await startEditDraft();
 
-        const stamped = await CaptureLocation.withLocation(piece);
+        // No wrong place (046): words typed or spoken more than 2 calendar days after the
+        // memory's day were not written where the memory happened, so the phone's current
+        // position is not put on them. A new memory is today's, so this is edits only.
+        const basis = isEditMode ? await editBasisRef.current?.catch(() => null) : null;
+        const writtenLongAfter =
+          !!basis &&
+          WRITTEN_KINDS.has(piece?.kind) &&
+          isWrittenLater(piece.writtenOn ?? writtenOnAt(), basis.date, basis.datePrecision);
+
+        const stamped = writtenLongAfter ? piece : await CaptureLocation.withLocation(piece);
         const stored = await CaptureDraftStore.addPiece(slot, stamped);
         if (!mountedRef.current) return null;
         setPieces((previous) => [...previous, stored]);
@@ -1067,12 +1128,16 @@ export default function CaptureScreen({ route, navigation }) {
 
     let stored;
     try {
+      const capturedAt = new Date();
       stored = await addCapturedPiece({
         localId: uuidv4(),
         kind: 'text',
         content: '',
         // An instant, exactly as the phone's clock reads it (research R8, Principle III).
-        capturedAt: new Date().toISOString(),
+        capturedAt: capturedAt.toISOString(),
+        // The day it was written: the phone's LOCAL calendar day at this moment, not at save
+        // and never a UTC date (046 FR-012). Stamped once; no edit rewrites it.
+        writtenOn: writtenOnAt(capturedAt),
       });
     } finally {
       typeInFlightRef.current = false;
@@ -1341,6 +1406,9 @@ export default function CaptureScreen({ route, navigation }) {
         kind: 'audio',
         uri: clip?.uri,
         capturedAt: clip?.capturedAt,
+        // The LOCAL day the clip was recorded (its own capture instant), never a UTC date
+        // (046 FR-012); today if the recorder reported no instant.
+        writtenOn: writtenOnAt(clip?.capturedAt ?? undefined) ?? writtenOnAt(),
         duration: clip?.duration,
         waveform: clip?.waveform,
       });
@@ -1566,7 +1634,17 @@ export default function CaptureScreen({ route, navigation }) {
           // so a memory whose share the server refused stays "Not shared" and queues no
           // orphan UPDATE: with no server id the repository queues nothing, and the pending
           // CREATE or a later re-share carries this content (research R15, round-3 L4).
-          await updateEntry(entryLocalId, { contentBlocks, visibility });
+          //
+          // With the copy this edit was read from (046 stale-save rule) -- taken when the editor
+          // read its pieces and kept with the draft, never re-read from the row now, which a pull
+          // may have moved on. None when there is none, and the server then keeps every block
+          // changed there since.
+          const basis = await editBasisRef.current?.catch(() => null);
+          await updateEntry(entryLocalId, {
+            contentBlocks,
+            visibility,
+            ...(basis?.baseUpdatedAt ? { baseUpdatedAt: basis.baseUpdatedAt } : {}),
+          });
         } else {
           await createEntry({
             userId: user?.id || 'local_user',

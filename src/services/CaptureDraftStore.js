@@ -134,12 +134,15 @@ function fromRow(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     pieces: JSON.parse(row.pieces_json),
+    // 046: which server copy an edit's pieces were read from. Null for a new memory and for a
+    // draft kept before schema v10 -- and a draft with none sends none.
+    baseUpdatedAt: row.base_updated_at ?? null,
   };
 }
 
 const emptyDraft = (slot, entryLocalId = null) => {
   const now = nowIso();
-  return { id: slot, entryLocalId, createdAt: now, updatedAt: now, pieces: [] };
+  return { id: slot, entryLocalId, createdAt: now, updatedAt: now, pieces: [], baseUpdatedAt: null };
 };
 
 /**
@@ -197,18 +200,21 @@ async function adoptMedia(slot, piece) {
 async function persist(draft) {
   const db = await getDatabase();
   await db.runAsync(
-    `INSERT INTO capture_drafts (id, entry_local_id, created_at, updated_at, pieces_json)
-     VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO capture_drafts
+       (id, entry_local_id, created_at, updated_at, pieces_json, base_updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        entry_local_id = excluded.entry_local_id,
        updated_at = excluded.updated_at,
-       pieces_json = excluded.pieces_json`,
+       pieces_json = excluded.pieces_json,
+       base_updated_at = excluded.base_updated_at`,
     [
       draft.id,
       draft.entryLocalId ?? null,
       draft.createdAt,
       draft.updatedAt,
       JSON.stringify(draft.pieces),
+      draft.baseUpdatedAt ?? null,
     ]
   );
 }
@@ -282,7 +288,7 @@ async function editIsLive(db, entryLocalId) {
  *
  * @param {'new'|'edit'} slot
  * @returns {Promise<{id: string, entryLocalId: string|null, createdAt: string,
- *   updatedAt: string, pieces: object[]}|null>}
+ *   updatedAt: string, pieces: object[], baseUpdatedAt: string|null}|null>}
  */
 export function load(slot) {
   return withSlotLock(slot, () => loadHeld(slot));
@@ -483,12 +489,14 @@ export async function flush(slot) {
  * @param {string} entryLocalId - the memory being edited
  * @param {object[]} pieces - the memory's pieces as loaded; remote media is kept by its server
  *   `id`/`url` and is never copied or re-uploaded
+ * @param {{baseUpdatedAt?: string|null}} [options] - the server `updatedAt` of the copy those
+ *   pieces were read from (046 stale-save rule), kept with the draft and sent with its save
  */
-export function startEdit(entryLocalId, pieces = []) {
-  return withSlotLock(DraftSlot.EDIT, () => startEditHeld(entryLocalId, pieces));
+export function startEdit(entryLocalId, pieces = [], { baseUpdatedAt = null } = {}) {
+  return withSlotLock(DraftSlot.EDIT, () => startEditHeld(entryLocalId, pieces, baseUpdatedAt));
 }
 
-async function startEditHeld(entryLocalId, pieces) {
+async function startEditHeld(entryLocalId, pieces, baseUpdatedAt) {
   // Asked of the draft, not of the row: the draft in hand wins while it is unwritten, and a
   // previous edit whose write failed is exactly that — no row, but a previous edit all the same,
   // with its media sitting in the folder this one is about to use.
@@ -505,6 +513,8 @@ async function startEditHeld(entryLocalId, pieces) {
     createdAt: continuing ? existing.createdAt : nowIso(),
     updatedAt: nowIso(),
     pieces,
+    // Goes with the pieces it describes: `pieces` replaces the slot's, so this does too.
+    baseUpdatedAt: baseUpdatedAt ?? null,
   });
 }
 
