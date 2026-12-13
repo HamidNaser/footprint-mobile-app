@@ -366,6 +366,10 @@ describe('Send again (T053, FR-006b)', () => {
     await flush();
     expect(shareSpy).not.toHaveBeenCalled();
     expect(root.findAllByProps({ testID: 'sent-send-again-s2' })).toHaveLength(0);
+    expect(texts(root)).toContain("That invitation was already opened, so it can't be sent again.");
+    openTab(root, 'declined');
+    openTab(root, 'sent');
+    expect(texts(root)).not.toContain("That invitation was already opened, so it can't be sent again.");
   });
   it("\"This didn't reach the right person\" shows only when notForThem is true, and Send again and Withdraw remain", async () => {
     getSent.mockResolvedValue([
