@@ -161,7 +161,11 @@ describe('migration numbering', () => {
   it("046 lands capture_drafts.base_updated_at as v10, on top of 030's v9", () => {
     expect(versionAdding('location_country_code')).toBe(9);
     expect(versionAdding('base_updated_at')).toBe(10);
-    expect(SCHEMA_VERSION).toBe(10);
+  });
+
+  it("048 lands journal_entries.audience_changed as v11, on top of 046's v10", () => {
+    expect(versionAdding('audience_changed')).toBe(11);
+    expect(SCHEMA_VERSION).toBe(11);
   });
 });
 
@@ -268,6 +272,21 @@ describe('upgrade paths', () => {
     // A draft from before has no base, and sends none -- the Hub then keeps every web change.
     expect(draft.base_updated_at).toBeNull();
     expect(JSON.parse(draft.pieces_json)[0].content).toBe('half-written');
+  });
+
+  it("048's v11: a v10 database's memories gain audience_changed = 0, nothing else touched", async () => {
+    const raw = installedAt(10, { dropColumns: { journal_entries: ['audience_changed'] } });
+    expect(columns(raw, 'journal_entries')).not.toContain('audience_changed');
+    seedEntry(raw, { visibility: 'family_friends' });
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const entry = raw.prepare("SELECT * FROM journal_entries WHERE local_id = 'e1'").get();
+    // Every memory already on a phone starts as "the audience has not been changed since the
+    // server last heard it", so the first text edit after the upgrade removes nobody.
+    expect(entry.audience_changed).toBe(0);
+    expect(entry.visibility).toBe('family_friends');
   });
 
   it('opening an up-to-date database again changes nothing', async () => {

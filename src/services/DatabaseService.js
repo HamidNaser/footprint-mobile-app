@@ -255,6 +255,12 @@ class DatabaseServiceClass {
       fields.push('visibility = ?');
       values.push(updates.visibility);
     }
+    // 048 R4: whether the person picked a different audience that the server has not heard yet.
+    // Stored as 0/1; read back as a boolean by _mapEntryRow.
+    if (updates.audienceChanged !== undefined) {
+      fields.push('audience_changed = ?');
+      values.push(updates.audienceChanged ? 1 : 0);
+    }
     // Editing a memory can change who sees its exact position, so the edit has to be able to
     // write it. Without this an entry could only ever carry the level it was created with.
     if (updates.locationSharing !== undefined) {
@@ -715,6 +721,9 @@ class DatabaseServiceClass {
         ...(row.location_country_code && { countryCode: row.location_country_code }),
       } : null,
       visibility: row.visibility,
+      // 048 R4: true only while a different audience the person picked has not reached the
+      // server. The push reads the row back through here, so an unmapped column never gets sent.
+      audienceChanged: row.audience_changed === 1,
       // The push path reads the row back through here rather than from the queued snapshot
       // (see SyncEngine._processSingleOperation), so a column that is written but not mapped
       // never reaches the wire at all. The compose screen also pre-fills the picker from this.

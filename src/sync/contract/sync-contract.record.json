@@ -884,6 +884,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "audienceChanged",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "baseUpdatedAt",
           "shape": "date-time",
           "required": false,
@@ -933,6 +939,12 @@
         {
           "name": "audience",
           "shape": "object:AudienceRequest",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "audienceChanged",
+          "shape": "boolean",
           "required": false,
           "omittedWhenNull": true
         },

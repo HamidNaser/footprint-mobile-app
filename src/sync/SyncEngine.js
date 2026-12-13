@@ -514,7 +514,7 @@ class SyncEngineClass {
       for (const updatedItem of batchResult.updated) {
         const op = updates.find(o => o.serverId === updatedItem.serverId);
         if (op) {
-          await this._handleUpdateSuccess(op);
+          await this._handleUpdateSuccess(op, op.data);
           await SyncQueue.markCompleted(op.id);
           completedOperationIds.add(op.id);
           result.succeeded++;
@@ -1204,7 +1204,7 @@ class SyncEngineClass {
         if (response.type === 'conflict') {
           await this._handleConflict(operation, response);
         } else {
-          await this._handleUpdateSuccess(operation);
+          await this._handleUpdateSuccess(operation, payload);
           await SyncQueue.markCompleted(operation.id);
         }
         break;
@@ -1239,8 +1239,14 @@ class SyncEngineClass {
   /**
    * Handle successful entry update
    */
-  async _handleUpdateSuccess(operation) {
+  async _handleUpdateSuccess(operation, sent = null) {
     await JournalRepository.markSynced(operation.entityId);
+
+    // 048 R4: the push carried "the person picked a different audience", and the server has now
+    // heard it. Cleared only while the stored audience is still the one that was sent.
+    if (sent?.audienceChanged === true || sent?.audience_changed === 1) {
+      await JournalRepository.clearAudienceChanged(operation.entityId, sent.visibility);
+    }
 
     this._emit(SyncEvent.ENTRY_SYNCED, {
       localId: operation.entityId,

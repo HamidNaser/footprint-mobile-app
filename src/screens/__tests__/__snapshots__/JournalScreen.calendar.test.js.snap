@@ -4,6 +4,7 @@ exports[`a whole month (User Story 2) draws a card in March exactly as the same 
 {
   "currentUserId": "user-1",
   "entry": {
+    "audienceChanged": false,
     "commentsCount": 0,
     "contentBlocks": [
       {
@@ -56,6 +57,7 @@ exports[`a whole year (User Story 3) draws a card in a year exactly as the same 
 {
   "currentUserId": "user-1",
   "entry": {
+    "audienceChanged": false,
     "commentsCount": 0,
     "contentBlocks": [
       {

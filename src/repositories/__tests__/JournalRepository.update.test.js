@@ -473,3 +473,24 @@ describe('baseUpdatedAt, the copy an edit was read from (046 stale-save rule)', 
     expect(queuedPayload().serverUpdatedAt).toBe(T1);
   });
 });
+
+describe('reshareEntry says the audience changed (048 R4)', () => {
+  it('flags a memory the server holds, and queues the flag with the update', async () => {
+    const entry = await heldByTheServer();
+
+    await JournalService.reshareEntry(entry.localId, 'friends');
+
+    expect(storedRow(entry.localId).audience_changed).toBe(1);
+    const [op] = await SyncQueue.getPendingOperations();
+    expect(op.data.audienceChanged).toBe(true);
+    expect(op.data.visibility).toBe('friends');
+  });
+
+  it('flags nothing for a memory the server does not hold (its create sends no flag)', async () => {
+    const entry = await savedOnThisPhone();
+
+    await JournalService.reshareEntry(entry.localId, 'friends');
+
+    expect(storedRow(entry.localId).audience_changed).toBe(0);
+  });
+});
