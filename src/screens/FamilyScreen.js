@@ -43,6 +43,8 @@ import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
+import RequestsBanner from '../components/requests/RequestsBanner';
+import { useWaitingCount } from '../hooks/useWaitingCount';
 import ViewingBar from '../components/family/ViewingBar';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
 import { getFamilyAccess, getFamilyOf } from '../services/FamilyService';
@@ -531,6 +533,7 @@ const LocationFAB = memo(({ onPress }) => {
 export default function FamilyScreen({ navigation, route }) {
   const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading, error, refresh } = useFamilyTree();
+  const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
 
   // 027 R4: the card for the owner when the tree has no entry for them, built from the account.
   const standInOwner = useMemo(() => ({
@@ -900,6 +903,11 @@ export default function FamilyScreen({ navigation, route }) {
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* 039 T041 (FR-026): Requests n >, never on somebody else's family (read-only). */}
+      {!isFamilyOf && (
+        <RequestsBanner count={waitingCount} onPress={() => navigation.navigate('Requests')} />
+      )}
 
       {/* View Toggle */}
       <ViewToggle activeView={activeView} onViewChange={setActiveView} />

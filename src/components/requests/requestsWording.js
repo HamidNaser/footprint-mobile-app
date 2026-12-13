@@ -198,3 +198,13 @@ export function blockedLine(item) {
   const blocked = shortDate(item?.blockedAt);
   return blocked ? `Blocked ${blocked}` : 'Blocked';
 }
+
+/** "Requests 3 ›" on Family; with none waiting, no number: "Requests ›" (FR-026). */
+export function requestsBannerLabel(count) {
+  return Number.isFinite(count) && count > 0 ? `${REQUESTS_TITLE} ${count} \u203A` : `${REQUESTS_TITLE} \u203A`;
+}
+
+/** "Suggestions 3" on the Home chip; with none waiting, just "Suggestions" (FR-026). */
+export function suggestionsChipLabel(base, count) {
+  return Number.isFinite(count) && count > 0 ? `${base} ${count}` : base;
+}

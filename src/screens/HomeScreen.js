@@ -113,6 +113,7 @@ import { useHomeBook } from '../hooks/useHomeBook';
 import { useHomeEvents } from '../hooks/useHomeEvents';
 import { getDay } from '../services/JournalCalendarService';
 import { buildRows, compareCreated } from '../utils/calendarModel';
+import { useWaitingCount } from '../hooks/useWaitingCount';
 import HomeFilterBar from '../components/home/HomeFilterBar';
 import HomeChips from '../components/home/HomeChips';
 import HomeEventLine from '../components/home/HomeEventLine';
@@ -194,6 +195,7 @@ const Note = ({ text, testID }) => (
 
 export default function HomeScreen({ navigation }) {
   const { user, accessToken } = useAuth();
+  const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
 
   const [view, setView] = useState('foryou');
   const [chip, setChip] = useState('all');
@@ -692,7 +694,7 @@ export default function HomeScreen({ navigation }) {
         </View>
       </View>
 
-      <HomeFilterBar value={view} onChange={setView} />
+      <HomeFilterBar value={view} onChange={setView} suggestionsCount={waitingCount} />
 
       {renderBody()}
     </SafeAreaView>

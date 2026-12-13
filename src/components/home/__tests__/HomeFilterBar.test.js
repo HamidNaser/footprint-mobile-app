@@ -54,4 +54,17 @@ describe('HomeFilterBar', () => {
     await act(async () => following.props.onPress());
     expect(onChange.mock.calls).toEqual([['suggestions'], ['following']]);
   });
+
+  // 039 T041 (FR-026)
+  it('shows the waiting number on Suggestions, and nowhere else', async () => {
+    const tree = await render({ suggestionsCount: 3 });
+    expect(buttons(tree).map(label)).toEqual(['For You', 'Suggestions 3', 'Following']);
+  });
+
+  it('shows no number with none waiting or none readable', async () => {
+    for (const suggestionsCount of [0, null, undefined]) {
+      const tree = await render({ suggestionsCount });
+      expect(buttons(tree).map(label)).toEqual(['For You', 'Suggestions', 'Following']);
+    }
+  });
 });
