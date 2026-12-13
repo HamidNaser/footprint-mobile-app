@@ -4,11 +4,13 @@
  *
  * Returns the number, or `null` when none waits (0) or when the summary cannot be read -- never
  * a wrong number. Read on mount and again every time the screen takes focus, so answering an
- * item and coming back shows one lower (US9.3). `navigation` is optional: a stand-in with no
+ * item and coming back shows one lower (US9.3) -- and whenever a write on any screen changes what waits
+ * (`notifyWaitingChanged`, SC-006), so answering or blocking on Home itself updates the count. `navigation` is optional: a stand-in with no
  * `addListener` simply reads once.
  */
 import { useEffect, useState } from 'react';
 import { getSummary } from '../services/RequestsService';
+import { subscribeWaitingChanged } from '../services/waitingChanged';
 
 export function useWaitingCount(accessToken, navigation) {
   const [count, setCount] = useState(null);
@@ -34,9 +36,11 @@ export function useWaitingCount(accessToken, navigation) {
     };
     load();
     const unsubscribe = navigation?.addListener?.('focus', load);
+    const unsubscribeChanged = subscribeWaitingChanged(load);
     return () => {
       alive = false;
       if (typeof unsubscribe === 'function') unsubscribe();
+      unsubscribeChanged();
     };
   }, [accessToken, navigation]);
 

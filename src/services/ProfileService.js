@@ -3,6 +3,7 @@
  */
 
 import { API_CONFIG } from '../config/api.config';
+import { notifyWaitingChanged } from './waitingChanged';
 
 const USERS_API_BASE_URL = API_CONFIG.HUB_BASE_URL; // Live AWS backend (see api.config.js)
 const API_VERSION = 'v1';
@@ -234,9 +235,11 @@ export const updateFamilyLink = async (accessToken, linkId, updates) => {
  * @param {string} linkId 
  */
 export const deleteFamilyLink = async (accessToken, linkId) => {
-  return authFetch(`/users/me/family/${linkId}`, accessToken, {
+  const result = await authFetch(`/users/me/family/${linkId}`, accessToken, {
     method: 'DELETE',
   });
+  notifyWaitingChanged(); // 039 SC-006: a waiting word change on this link is gone too
+  return result;
 };
 
 // ==================== FRIENDS ====================
@@ -306,9 +309,11 @@ export const updateFriendLink = async (accessToken, linkId, updates) => {
  * @param {string} linkId 
  */
 export const removeFriend = async (accessToken, linkId) => {
-  return authFetch(`/users/me/friends/${linkId}`, accessToken, {
+  const result = await authFetch(`/users/me/friends/${linkId}`, accessToken, {
     method: 'DELETE',
   });
+  notifyWaitingChanged(); // 039 SC-006: a waiting word change on this link is gone too
+  return result;
 };
 
 // ==================== USER SEARCH ====================

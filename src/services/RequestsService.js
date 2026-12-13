@@ -8,6 +8,7 @@
  */
 
 import { API_CONFIG } from '../config/api.config';
+import { notifyWaitingChanged } from './waitingChanged';
 
 const USERS = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/users/me`;
 
@@ -36,6 +37,21 @@ async function request(url, accessToken, options = {}) {
 const post = (url, body, accessToken) =>
   request(url, accessToken, { method: 'POST', body: JSON.stringify(body ?? {}) });
 
+/**
+ * A write that changes what waits for the caller (SC-006): once the server takes it -- or answers 404, the item being
+ * already gone -- every waiting count is told to read again. A refused write changed nothing and tells nobody.
+ */
+async function changing(write) {
+  try {
+    const result = await write;
+    notifyWaitingChanged();
+    return result;
+  } catch (err) {
+    if (err?.status === 404) notifyWaitingChanged();
+    throw err;
+  }
+}
+
 /** For Home: `{ waitingCount, newest, confirmedNotes }`, each always present. */
 export async function getSummary(accessToken) {
   const data = await request(`${USERS}/requests/summary`, accessToken);
@@ -57,12 +73,12 @@ export async function getWaiting(accessToken) {
  * Resolves `{ status: 'connected' | 'awaiting_sender' | 'declined' }`.
  */
 export function respondFamily(id, body, accessToken) {
-  return post(`${USERS}/family/invitations/${encodeURIComponent(id)}/respond`, body, accessToken);
+  return changing(post(`${USERS}/family/invitations/${encodeURIComponent(id)}/respond`, body, accessToken));
 }
 
 /** Answers a friend request. `body` is `{ accept, category?, customCategory? }`. Resolves `{ status }`. */
 export function respondFriend(id, body, accessToken) {
-  return post(`${USERS}/friends/requests/${encodeURIComponent(id)}/respond`, body, accessToken);
+  return changing(post(`${USERS}/friends/requests/${encodeURIComponent(id)}/respond`, body, accessToken));
 }
 
 /** Dismisses a "confirmed" note on Home. */
@@ -93,12 +109,12 @@ export async function withdrawInvitation(id, accessToken) {
 
 /** Accepts a declined request. `body` is `{ relationship?, customLabel?, category? }`. A request that has expired answers 404. */
 export async function acceptLater(id, body, accessToken) {
-  await post(`${USERS}/requests/${encodeURIComponent(id)}/accept-later`, body, accessToken);
+  await changing(post(`${USERS}/requests/${encodeURIComponent(id)}/accept-later`, body, accessToken));
 }
 
 /** Hides a declined request from the caller's list. */
 export async function remove(id, accessToken) {
-  await post(`${USERS}/requests/${encodeURIComponent(id)}/remove`, null, accessToken);
+  await changing(post(`${USERS}/requests/${encodeURIComponent(id)}/remove`, null, accessToken));
 }
 
 /**
@@ -106,17 +122,17 @@ export async function remove(id, accessToken) {
  * (required when the sender chose no word). Resolves `{ status }`; a word that does not fit rejects.
  */
 export function changeMyWord(id, body, accessToken) {
-  return post(`${USERS}/requests/${encodeURIComponent(id)}/change-my-word`, body, accessToken);
+  return changing(post(`${USERS}/requests/${encodeURIComponent(id)}/change-my-word`, body, accessToken));
 }
 
 /** The sender ends a counter-question (Withdraw request); the other person is not told. */
 export async function letGo(id, accessToken) {
-  await post(`${USERS}/requests/${encodeURIComponent(id)}/let-go`, null, accessToken);
+  await changing(post(`${USERS}/requests/${encodeURIComponent(id)}/let-go`, null, accessToken));
 }
 
 /** Blocks a person (idempotent). Also stops the caller's invitations meant for or opened by them. */
 export async function block(userId, accessToken) {
-  await post(`${USERS}/blocks/${encodeURIComponent(userId)}`, null, accessToken);
+  await changing(post(`${USERS}/blocks/${encodeURIComponent(userId)}`, null, accessToken));
 }
 
 /** Lifts a block; the two are strangers again. */
@@ -156,12 +172,12 @@ export function sendAgain(id, accessToken) {
 
 /** The inviter says "yes, that's them" to someone who opened their link. `body` is `{ relationship?, customLabel? }` (required for a family link with no word: 400 word_required). */
 export function confirmClaim(id, body, accessToken) {
-  return post(`${USERS}/invitations/${encodeURIComponent(id)}/confirm`, body, accessToken);
+  return changing(post(`${USERS}/invitations/${encodeURIComponent(id)}/confirm`, body, accessToken));
 }
 
 /** The inviter says "not them". The person who opened the link is never told. */
 export async function rejectClaim(id, accessToken) {
-  await post(`${USERS}/invitations/${encodeURIComponent(id)}/reject`, null, accessToken);
+  await changing(post(`${USERS}/invitations/${encodeURIComponent(id)}/reject`, null, accessToken));
 }
 
 const familyLink = (linkId) => `${USERS}/family/${encodeURIComponent(linkId)}`;
@@ -176,12 +192,12 @@ export function proposeWord(linkId, body, accessToken) {
  * when theirs no longer fits (without one: rejects `400 word_required`, nothing changes).
  */
 export function confirmProposal(linkId, body, accessToken) {
-  return post(`${familyLink(linkId)}/proposal/confirm`, body, accessToken);
+  return changing(post(`${familyLink(linkId)}/proposal/confirm`, body, accessToken));
 }
 
 /** Quietly declines a proposal; the proposer is not told. */
 export async function declineProposal(linkId, accessToken) {
-  await post(`${familyLink(linkId)}/proposal/decline`, null, accessToken);
+  await changing(post(`${familyLink(linkId)}/proposal/decline`, null, accessToken));
 }
 
 /** The proposer takes a proposal back. */

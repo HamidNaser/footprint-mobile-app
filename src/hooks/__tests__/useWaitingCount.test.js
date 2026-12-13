@@ -9,6 +9,7 @@ import renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
 import { getSummary } from '../../services/RequestsService';
 import { useWaitingCount } from '../useWaitingCount';
+import { notifyWaitingChanged } from '../../services/waitingChanged';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,11 +27,15 @@ const Probe = ({ token, navigation }) => {
   return <Text testID="c">{count === null ? 'none' : String(count)}</Text>;
 };
 const shown = (tree) => tree.root.findByProps({ testID: 'c' }).props.children;
+let mounted = [];
 const mount = async (props) => {
   let tree;
   await act(async () => { tree = renderer.create(<Probe {...props} />); });
+  mounted.push(tree);
   return tree;
 };
+// Every probe is unmounted after its test, so no earlier probe still listens for a change.
+afterEach(() => { mounted.forEach((t) => { try { act(() => t.unmount()); } catch { /* already unmounted */ } }); mounted = []; });
 
 describe('useWaitingCount', () => {
   beforeEach(() => getSummary.mockReset());
@@ -78,5 +83,22 @@ describe('useWaitingCount', () => {
   it('works with a navigation stand-in that has no addListener', async () => {
     getSummary.mockResolvedValue({ waitingCount: 4 });
     expect(shown(await mount({ token: 't', navigation: {} }))).toBe('4');
+  });
+
+  it('reads again when something changes what waits (an answer, a block on this screen: SC-006)', async () => {
+    getSummary.mockResolvedValueOnce({ waitingCount: 2 }).mockResolvedValueOnce({ waitingCount: 1 });
+    const tree = await mount({ token: 't', navigation: makeNav() });
+    expect(shown(tree)).toBe('2');
+    await act(async () => notifyWaitingChanged());
+    expect(shown(tree)).toBe('1');
+  });
+
+  it('stops listening once unmounted', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 2 });
+    const tree = await mount({ token: 't', navigation: makeNav() });
+    await act(async () => tree.unmount());
+    getSummary.mockClear();
+    await act(async () => notifyWaitingChanged());
+    expect(getSummary).not.toHaveBeenCalled();
   });
 });

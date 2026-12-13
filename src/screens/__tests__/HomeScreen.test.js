@@ -1856,3 +1856,54 @@ describe('T024: a chip change keeps or moves the page (the real calendar, FR-011
     expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 039 final review item 2 (SC-006): the Suggestions count follows an answer made on Home
+// ---------------------------------------------------------------------------
+
+describe('the Suggestions count (039 SC-006)', () => {
+  const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u-lina', name: 'Lina Haddad', avatarUrl: null }, theirWord: 'Parent', preFilledWord: 'Child' };
+  const RAMI = { id: 'r2', type: 'request', kind: 'friend', from: { userId: 'u-rami', name: 'Rami Saleh', avatarUrl: null } };
+  const json = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
+  let waiting;
+  const savedFetch = global.fetch;
+
+  beforeEach(() => {
+    waiting = [LINA, RAMI];
+    global.fetch = jest.fn(async (url, init = {}) => {
+      if (String(url).endsWith('/requests/summary')) {
+        return json({ waitingCount: waiting.length, newest: waiting.slice(0, 2), confirmedNotes: [] });
+      }
+      if (init.method === 'POST' && /\/respond$/.test(String(url))) {
+        waiting = waiting.filter((w) => !String(url).includes(`/${w.id}/`));
+        return json({ status: 'connected' });
+      }
+      if (init.method === 'POST' && /\/blocks\//.test(String(url))) {
+        waiting = waiting.filter((w) => !String(url).endsWith(`/${w.from.userId}`));
+        return json(null, 204);
+      }
+      return json({}, 404);
+    });
+  });
+  afterEach(() => { global.fetch = savedFetch; });
+
+  const chip = (tree) => textOf(byTestId(tree, 'home-view-suggestions')[0].findAllByType(Text)[0]);
+
+  it('drops by one when a request is answered in Waiting for you on Home', async () => {
+    const tree = await mount({ navigate: jest.fn(), addListener: jest.fn(() => () => {}) });
+    expect(chip(tree)).toBe('Suggestions 2');
+    await press(byTestId(tree, 'home-view-suggestions')[0]);
+    await press(byTestId(tree, 'request-confirm-r1')[0]);
+    expect(chip(tree)).toBe('Suggestions 1');
+  });
+
+  it('drops when the sender is blocked from the card', async () => {
+    const tree = await mount({ navigate: jest.fn(), addListener: jest.fn(() => () => {}) });
+    await press(byTestId(tree, 'home-view-suggestions')[0]);
+    await press(byTestId(tree, 'request-more-r2')[0]);
+    await press(byTestId(tree, 'block-sheet-block')[0]);
+    await press(byTestId(tree, 'block-sheet-confirm')[0]);
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/blocks\/u-rami$/), expect.objectContaining({ method: 'POST' }));
+    expect(chip(tree)).toBe('Suggestions 1');
+  });
+});
