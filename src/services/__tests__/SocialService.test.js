@@ -415,3 +415,10 @@ describe('getPersonProfile', () => {
     expect(options?.method ?? 'GET').toBe('GET');
   });
 });
+
+describe('048 T026: adaptEntry carries readOnly', () => {
+  it.each([[true, true], [false, false], [undefined, false]])('readOnly %s -> %s', (given, want) => {
+    const adapted = entryWith([], given === undefined ? {} : { readOnly: given });
+    expect(adapted.readOnly).toBe(want);
+  });
+});

@@ -130,6 +130,50 @@ describe('the 50 cap', () => {
   });
 });
 
+describe('048 T026: past sharers', () => {
+  const fifty = Array.from({ length: 49 }, (_, i) => `x${i}`);
+  it('All adds past after family and friends, outside the 50, not counted in capped', async () => {
+    HomeService.getConnections.mockResolvedValue({ self: 'me', family: [], friends: fifty, past: ['pa', 'pb', 'pc'] });
+    const h = mount('all');
+    await flush();
+    expect(h.ref.current.people).toHaveLength(53);
+    expect(ids(h.ref).slice(-3)).toEqual(['pa', 'pb', 'pc']);
+    expect(ids(h.ref)[49]).toBe('x48');
+    expect(h.ref.current.capped).toBe(false);
+  });
+  it('past is never cut off when 60 are connected, and capped still says so', async () => {
+    const friends = Array.from({ length: 60 }, (_, i) => `x${i}`);
+    HomeService.getConnections.mockResolvedValue({ self: 'me', family: [], friends, past: ['pa', 'pb', 'pc'] });
+    const h = mount('all');
+    await flush();
+    expect(h.ref.current.people).toHaveLength(53);
+    expect(ids(h.ref).slice(-3)).toEqual(['pa', 'pb', 'pc']);
+    expect(h.ref.current.capped).toBe(true);
+  });
+  it('a past person already connected is not repeated; absent past is nobody', async () => {
+    HomeService.getConnections.mockResolvedValue({ self: 'me', family: ['f1'], friends: [], past: ['f1', 'pa'] });
+    const h = mount('all');
+    await flush();
+    expect(ids(h.ref)).toEqual(['me', 'f1', 'pa']);
+    HomeService.getConnections.mockResolvedValue({ self: 'me', family: ['f1'], friends: [] });
+    const h2 = mount('all');
+    await flush();
+    expect(ids(h2.ref)).toEqual(['me', 'f1']);
+  });
+  it('past is not in Family, Friends or Favorites, and has no relation label of its own', async () => {
+    HomeService.getConnections.mockResolvedValue({ self: 'me', family: ['f1'], friends: ['fr1'], past: ['pa'] });
+    HomeService.getFavourites.mockResolvedValue(['fr1', 'pa']);
+    const all = mount('all');
+    await flush();
+    expect(all.ref.current.relationOf('pa')).toBeNull();
+    for (const [chip, want] of [['family', ['f1']], ['friends', ['fr1']], ['favorites', ['fr1']]]) {
+      const h = mount(chip);
+      await flush();
+      expect(ids(h.ref)).toEqual(want);
+    }
+  });
+});
+
 describe('failing closed', () => {
   it('connections failure -> failed on every chip, no people', async () => {
     HomeService.getConnections.mockRejectedValue(new HomeService.ConnectionsUnavailableError());

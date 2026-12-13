@@ -90,10 +90,10 @@ describe('getCalendar', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('throws RangeError and makes no request on more than 50 ids', async () => {
+  it('throws RangeError and makes no request on more than 500 ids', async () => {
     global.fetch = jest.fn();
 
-    await expect(getCalendar(token, idsOf(51))).rejects.toThrow(RangeError);
+    await expect(getCalendar(token, idsOf(501))).rejects.toThrow(RangeError);
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
@@ -222,11 +222,11 @@ describe('getPeriod', () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('throws RangeError and makes no request on more than 50 ids', async () => {
+  it('throws RangeError and makes no request on more than 500 ids', async () => {
     global.fetch = jest.fn();
 
     await expect(
-      getPeriod(token, { authorIds: idsOf(51), from: '2026-01-01', to: '2026-01-31', precision: 'month' })
+      getPeriod(token, { authorIds: idsOf(501), from: '2026-01-01', to: '2026-01-31', precision: 'month' })
     ).rejects.toThrow(RangeError);
     expect(global.fetch).not.toHaveBeenCalled();
   });

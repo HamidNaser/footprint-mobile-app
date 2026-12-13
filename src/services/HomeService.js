@@ -41,7 +41,10 @@ export async function getConnections(accessToken) {
   ) {
     throw new ConnectionsUnavailableError();
   }
-  return { self: data.self, family: data.family, friends: data.friends };
+  // 048 T026: people who shared with the reader before the connection ended. Absent, or not a
+  // list, is nobody -- never a reason to fail the read.
+  const past = Array.isArray(data.past) ? data.past.filter((id) => typeof id === 'string' && id !== '') : [];
+  return { self: data.self, family: data.family, friends: data.friends, past };
 }
 
 export async function getFavourites(accessToken) {

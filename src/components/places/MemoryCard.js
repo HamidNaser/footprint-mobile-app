@@ -79,6 +79,7 @@ const MemoryCard = memo(({
   variant = 'default', // 'default' | 'compact' | 'grid'
 }) => {
   const { author, media, caption, date, isCurrentUser, hasStory, storyPrompt, needsStory } = memory;
+  const readOnly = memory.readOnly === true; // 048 T026: no Like or Comment
 
   // A seeded memory keeps its hand-written prompt; a live one is worded from the same rule
   // the place's list uses, so the two never disagree about the same photographs.
@@ -272,12 +273,16 @@ const MemoryCard = memo(({
 
       {/* Action bar */}
       <View style={styles.actionBar}>
-        <TouchableOpacity style={styles.actionButton}>
-          <Ionicons name="heart-outline" size={22} color={TEXT_COLOR} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.actionButton}>
-          <Ionicons name="chatbubble-outline" size={20} color={TEXT_COLOR} />
-        </TouchableOpacity>
+        {!readOnly && (
+          <TouchableOpacity style={styles.actionButton}>
+            <Ionicons name="heart-outline" size={22} color={TEXT_COLOR} />
+          </TouchableOpacity>
+        )}
+        {!readOnly && (
+          <TouchableOpacity style={styles.actionButton}>
+            <Ionicons name="chatbubble-outline" size={20} color={TEXT_COLOR} />
+          </TouchableOpacity>
+        )}
         <TouchableOpacity style={styles.actionButton}>
           <Ionicons name="share-outline" size={22} color={TEXT_COLOR} />
         </TouchableOpacity>

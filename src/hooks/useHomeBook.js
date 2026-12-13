@@ -8,6 +8,8 @@
  * - De-duplicated, ordered self -> family -> friends, at most `PERSON_CAP` (50); `capped` when more.
  * - Fails closed: connections that cannot be read -> `status: 'failed'`, no people, on every chip.
  *   Favourites that cannot be read fail ★ Favorites only.
+ * - 048 T026: under All (For You), people whose connection ended (`past`) follow friends, OUTSIDE
+ *   `PERSON_CAP` -- never cut off, never counted in `capped`. They are in no other chip.
  */
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -66,11 +68,15 @@ export function useHomeBook({ chip = 'all' } = {}) {
   const retry = useCallback(() => setReloadKey((k) => k + 1), []);
 
   const familySet = useMemo(() => new Set(connections?.family ?? []), [connections]);
+  const pastSet = useMemo(() => new Set(connections?.past ?? []), [connections]);
 
   const relationOf = useCallback((userId) => {
     if (connections && userId === connections.self) return 'Me';
-    return familySet.has(userId) ? 'Family' : 'Friend';
-  }, [connections, familySet]);
+    if (familySet.has(userId)) return 'Family';
+    // 048 T026: a past sharer is no longer a friend or family, so no relation is claimed.
+    if (pastSet.has(userId)) return null;
+    return 'Friend';
+  }, [connections, familySet, pastSet]);
 
   const book = useMemo(() => {
     const none = { people: [], capped: false, relationOf };
@@ -80,6 +86,7 @@ export function useHomeBook({ chip = 'all' } = {}) {
     const family = unique(connections.family);
     const friends = unique(connections.friends);
     let chosen;
+    let past = [];
     if (chip === 'family') chosen = family;
     else if (chip === 'friends') chosen = friends.filter((id) => !familySet.has(id));
     else if (chip === 'favorites') {
@@ -89,11 +96,13 @@ export function useHomeBook({ chip = 'all' } = {}) {
       chosen = unique([...family, ...friends]).filter((id) => starred.has(id));
     } else {
       chosen = unique([connections.self, ...family, ...friends]);
+      const inBook = new Set(chosen);
+      past = unique(connections.past ?? []).filter((id) => !inBook.has(id));
     }
     return {
       status: 'ready',
       failure: null,
-      people: chosen.slice(0, PERSON_CAP).map((id) => ({ id })),
+      people: [...chosen.slice(0, PERSON_CAP), ...past].map((id) => ({ id })),
       capped: chosen.length > PERSON_CAP,
       relationOf,
     };

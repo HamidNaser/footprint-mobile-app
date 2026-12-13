@@ -21,11 +21,13 @@
 
 import { authFetch, adaptEntry } from './SocialService';
 
-const MAX_AUTHOR_IDS = 50;
+// The server takes 50 connected authors plus any number of past sharers (048), so this is only a
+// sanity ceiling, not the contract's 50.
+const MAX_AUTHOR_IDS = 500;
 const PERIOD_PAGE_LIMIT = 500;
 
 /**
- * Guard the `authorIds` invariant every endpoint here shares: 1-50 ids. An empty list is a 400
+ * Guard the `authorIds` invariant every endpoint here shares: 1-500 ids (50 connected people plus past sharers). An empty list is a 400
  * at the server, and omitting the parameter entirely means "the caller alone" -- so an empty
  * list must never reach the server as either. The caller guarantees the list it passes is
  * never empty; this throws rather than silently coping, and throws before any `fetch` runs.
@@ -49,7 +51,7 @@ function authorIdsQuery(authorIds) {
  * precision it was stored at.
  *
  * @param {string} accessToken
- * @param {string[]} authorIds - 1-50 non-empty ids; the caller guarantees it is never empty.
+ * @param {string[]} authorIds - 1-500 non-empty ids; the caller guarantees it is never empty.
  * @returns {Promise<{authorIds: string[], days: Array<{date: string, precision: string, count: number}>}>}
  */
 export async function getCalendar(accessToken, authorIds) {
@@ -77,7 +79,7 @@ export async function getCalendar(accessToken, authorIds) {
  *
  * @param {string} accessToken
  * @param {object} options
- * @param {string[]} options.authorIds - 1-50 non-empty ids; the caller guarantees it is never empty.
+ * @param {string[]} options.authorIds - 1-500 non-empty ids; the caller guarantees it is never empty.
  * @param {string} options.from - 'YYYY-MM-DD'
  * @param {string} options.to - 'YYYY-MM-DD'
  * @param {'day'|'month'|'year'} options.precision
@@ -133,7 +135,7 @@ export async function getPeriod(accessToken, { authorIds, from, to, precision })
  * themselves; it is not sorted here.
  *
  * @param {string} accessToken
- * @param {string[]} authorIds - 1-50 non-empty ids; the caller guarantees it is never empty.
+ * @param {string[]} authorIds - 1-500 non-empty ids; the caller guarantees it is never empty.
  * @param {string} day - 'YYYY-MM-DD'
  * @returns {Promise<Array>}
  */

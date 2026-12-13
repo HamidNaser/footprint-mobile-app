@@ -118,6 +118,8 @@ const adaptMemory = (m, placeId, year) => {
     media: photos.map((p) => ({ ...p, type: p.kind || 'photo', uri: p.displayUrl || null })),
     caption: m.text || '',
     isCurrentUser: !!m.isCurrentUser,
+    // 048 T026: a kept memory of a past connection -- no Like or Comment offered. Absent = false.
+    readOnly: m.readOnly === true,
     // Photographs nobody has explained -- no text, no voice. Derived on the backend from
     // the entry's blocks rather than stored, so it cannot drift the way the old mock
     // `hasStory` flag did. That flag is why "Record a story" never appeared on live data:
