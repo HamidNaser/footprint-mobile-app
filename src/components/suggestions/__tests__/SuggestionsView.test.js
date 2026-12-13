@@ -501,6 +501,36 @@ describe('Waiting for you (039 FR-026a, FR-026b)', () => {
     expect(names(tree)).toEqual(['Yusuf Haddad', 'Omar Haddad', 'Rami Saleh']);
   });
 
+  // Final review item 7 (prototype home-suggestions): Waiting for you is at the very top, above the switch.
+  it('sits above the Suggestions | Maybe later switch', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 1, newest: [LINA], confirmedNotes: [] });
+    const tree = await mount();
+    const order = [];
+    tree.root.findAll((n) => {
+      const id = n.props?.testID;
+      if ((id === 'waiting-for-you' || id === 'suggestions-tab-main') && order[order.length - 1] !== id) order.push(id);
+      return false;
+    });
+    expect(order).toEqual(['waiting-for-you', 'suggestions-tab-main']);
+  });
+
+  it('stays on Maybe later too', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 1, newest: [LINA], confirmedNotes: [] });
+    const tree = await mount();
+    await press(tree.root.findAll((n) => n.props?.testID === 'suggestions-tab-later' && typeof n.props.onPress === 'function')[0]);
+    expect(shows(tree, MAYBE_LATER_INTRO_TEXT) || shows(tree, MAYBE_LATER_EMPTY_TEXT)).toBe(true);
+    expect(shows(tree, 'Waiting for you (1)')).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
+  });
+
+  it('is shown while the suggestions are still loading', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 1, newest: [LINA], confirmedNotes: [] });
+    getSuggestions.mockImplementation(() => new Promise(() => {}));
+    const tree = await mount();
+    expect(shows(tree, 'Waiting for you (1)')).toBe(true);
+    expect(tree.root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
+  });
+
   it('is drawn with the off content when suggestions are off', async () => {
     getSummary.mockResolvedValue({ waitingCount: 1, newest: [LINA], confirmedNotes: [{ linkId: 'l1', kind: 'friend', name: 'Rami' }] });
     getSuggestions.mockResolvedValue({ off: true, suggestions: [] });

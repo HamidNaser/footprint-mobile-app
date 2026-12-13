@@ -2,7 +2,7 @@
  * SuggestionsView -- Home's Suggestions tab on the phone (037 FR-027): people who may be family
  * or a friend, with Maybe later beside them (FR-018).
  *
- * Top to bottom: Suggestions | Maybe later; a line saying what the list is; the cards. Each list
+ * Top to bottom: Waiting for you (039); Suggestions | Maybe later; a line saying what the list is; the cards. Each list
  * is asked for when it is opened, and only then (FR-028: pull-only).
  *
  * - **Not now** takes the card off the main list at once and tells the server; the card is in
@@ -15,7 +15,8 @@
  *   request; a 201 -- or a final answer (409 `link_exists`, 409 `already_answered`, 404
  *   `not_suggestable`, FR-020: a retry could never succeed) -- takes the card off both lists. Any other failure keeps the card and the sheet and says so.
  * - **Fails closed:** a list that cannot be read is a failure with Try again, never an empty list.
- * - **Waiting for you** (039) sits above the main list, with `onSeeAll` opening Requests.
+ * - **Waiting for you** (039) sits at the very top, above the switch, on both lists and while they load
+ *   (prototype home-suggestions), with `onSeeAll` opening Requests.
  * - **Off:** a server with the setting off (`{ off: true }`) shows `offContent` -- Home passes its
  *   coming-soon note -- below Waiting for you and the confirmed notes, which stay.
  * - **Nobody:** the empty line and the invitation to add a missing detail, which opens
@@ -236,14 +237,6 @@ export default function SuggestionsView({ accessToken, senderName = '', offConte
     );
   }
 
-  if (!answered) {
-    return (
-      <View style={styles.centred}>
-        <ActivityIndicator size="large" color={PRIMARY_COLOR} />
-      </View>
-    );
-  }
-
   const current = lists[tab];
 
   const renderList = () => {
@@ -300,30 +293,38 @@ export default function SuggestionsView({ accessToken, senderName = '', offConte
 
   return (
     <View style={styles.container} testID="suggestions-view">
-      <View style={styles.switchRow}>
-        {LISTS.map(({ key, label }) => {
-          const selected = key === tab;
-          return (
-            <TouchableOpacity
-              key={key}
-              style={[styles.switchItem, selected && styles.switchItemSelected]}
-              onPress={() => setTab(key)}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              testID={`suggestions-tab-${key}`}
-            >
-              <Text style={[styles.switchLabel, selected && styles.switchLabelSelected]}>{label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-      {answerFailed && (
-        <Text style={styles.answerFailed} testID="suggestions-answer-failed">{SUGGESTION_ANSWER_FAILED_TEXT}</Text>
-      )}
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {tab === 'main' && waiting}
-        {renderList()}
-        {invite}
+        {waiting}
+        <View style={styles.switchRow}>
+          {LISTS.map(({ key, label }) => {
+            const selected = key === tab;
+            return (
+              <TouchableOpacity
+                key={key}
+                style={[styles.switchItem, selected && styles.switchItemSelected]}
+                onPress={() => setTab(key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                testID={`suggestions-tab-${key}`}
+              >
+                <Text style={[styles.switchLabel, selected && styles.switchLabelSelected]}>{label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+        {answerFailed && (
+          <Text style={styles.answerFailed} testID="suggestions-answer-failed">{SUGGESTION_ANSWER_FAILED_TEXT}</Text>
+        )}
+        {answered ? (
+          <>
+            {renderList()}
+            {invite}
+          </>
+        ) : (
+          <View style={styles.centred}>
+            <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          </View>
+        )}
       </ScrollView>
       <SendRequestSheet
         visible={sheet !== null}
@@ -340,7 +341,8 @@ export default function SuggestionsView({ accessToken, senderName = '', offConte
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  switchRow: { flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 8, gap: 8 },
+  // Inside the scrolling content, which already has the side padding.
+  switchRow: { flexDirection: 'row', paddingVertical: 8, gap: 8 },
   switchItem: {
     flex: 1,
     alignItems: 'center',
@@ -351,7 +353,7 @@ const styles = StyleSheet.create({
   switchItemSelected: { backgroundColor: '#007AFF' },
   switchLabel: { fontSize: 14, fontWeight: '600', color: '#3C3C43' },
   switchLabelSelected: { color: '#fff' },
-  answerFailed: { fontSize: 13, color: '#dc2626', paddingHorizontal: 16, paddingVertical: 4 },
+  answerFailed: { fontSize: 13, color: '#dc2626', paddingVertical: 4 },
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, flexGrow: 1 },
   inviteRow: { flexDirection: 'row', gap: 8, marginTop: 20 },
   inviteItem: { flex: 1 },
