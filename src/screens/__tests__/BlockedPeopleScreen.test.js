@@ -57,7 +57,7 @@ describe('BlockedPeopleScreen', () => {
     expect(all.filter((t) => t === UNBLOCK_BUTTON)).toHaveLength(2);
   });
 
-  it('says unblocking reconnects nothing and what was shared stays visible, never "total"', async () => {
+  it('says unblocking brings old memories back and reconnects nothing, never "total"', async () => {
     const root = await mount();
     expect(texts(root)).toContain(BLOCKED_INTRO);
     expect(BLOCKED_INTRO).toMatch(/doesn.t reconnect/i);

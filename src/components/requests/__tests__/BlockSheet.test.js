@@ -47,12 +47,14 @@ it('opens on a Block row and Cancel; Cancel and the backdrop and Back only close
   expect(p.onConfirm).not.toHaveBeenCalled();
 });
 
-it('the Block row leads to a confirmation that says what was already shared stays visible, and is not total', async () => {
+it('the Block row leads to the 048 confirmation: title, body, no "stays visible" claim, not total', async () => {
   const { root } = await mount();
   act(() => byId(root, 'block-sheet-block').props.onPress());
   await flush();
   const t = texts(root).join(' | ');
-  expect(t).toMatch(/What was already shared stays visible/);
+  expect(texts(root)).toContain('Block Tarek Nasser?');
+  expect(texts(root)).toContain("You won't see each other's memories or comments, and Tarek can't find you or send you requests. Tarek isn't told.");
+  expect(t).not.toMatch(/stays visible|already shared/i);
   expect(t).not.toMatch(/completely|everything|\btotal(ly)?\b/i);
   expect(t).not.toContain(BLOCK_INVITATION_REMINDER);
 });

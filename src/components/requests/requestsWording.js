@@ -22,7 +22,6 @@ export const TOO_MANY_WAITING_TEXT = 'You have 50 requests waiting. Please wait 
 export const SEE_ALL_TEXT = 'See all';
 export const DECLINED_EMAIL_LINE = 'A request sent to your email address leaves this list 37 days after it was sent.';
 export const BLOCK_ACTION = 'Block';
-export const BLOCK_NOTE = 'Blocking stops new requests from this person. What was already shared stays visible.';
 
 const RELATIONSHIP_WORDS = {
   parent: 'parent',
@@ -220,12 +219,7 @@ export function moreOptionsLabel(name) {
   return `More options for ${name}`;
 }
 
-/** The confirmation's question. What was already shared stays visible: Block is never described as total (FR-023b). */
-export function blockConfirmText(name) {
-  return `Block ${name}? ${BLOCK_NOTE}`;
-}
-
-// Blocked people (T035, FR-024): Settings -> Privacy. Unblocking reconnects nothing; what was shared stays visible (FR-023b).
+// Blocked people (T035, FR-024): Settings -> Privacy. Unblocking brings old memories back and reconnects nothing (048).
 export const BLOCKED_PEOPLE_TITLE = 'Blocked people';
 export const BLOCKED_PEOPLE_ROW_SUBTITLE = 'People you blocked, and Unblock';
 export const BLOCKED_INTRO = "Neither of you sees the other's memories or comments, you can't find or send requests to each other, and they aren't told. Unblocking brings old memories back. It doesn't reconnect you.";
