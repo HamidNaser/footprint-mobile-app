@@ -121,7 +121,7 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
       <View style={styles.overlay}>
         <TouchableOpacity testID="add-someone-backdrop" accessibilityRole="button" accessibilityLabel={CANCEL_BUTTON} style={styles.backdrop} onPress={onClose} />
         <View testID="add-someone-sheet" style={styles.sheet}>
-          <SafeAreaView edges={['bottom']}>
+          <SafeAreaView edges={['bottom']} style={styles.bounded}>
             <View style={styles.handleRow}><View style={styles.handle} /></View>
             <Text style={styles.title}>{inviteTitle(kind)}</Text>
 
@@ -138,77 +138,82 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
                 </TouchableOpacity>
               </View>
             ) : (
-              <ScrollView keyboardShouldPersistTaps="handled" style={styles.body}>
-                <TouchableOpacity testID="add-someone-send-invitation" accessibilityRole="button" style={styles.primary} onPress={invite}>
-                  <Text style={styles.primaryLabel}>{SEND_INVITATION_BUTTON}</Text>
-                </TouchableOpacity>
+              <>
+                <ScrollView keyboardShouldPersistTaps="handled" style={styles.body}>
+                  <TouchableOpacity testID="add-someone-send-invitation" accessibilityRole="button" style={styles.primary} onPress={invite}>
+                    <Text style={styles.primaryLabel}>{SEND_INVITATION_BUTTON}</Text>
+                  </TouchableOpacity>
 
-                <Text style={styles.heading}>{ADD_BY_EMAIL_OR_ID_HEADING}</Text>
-                <TextInput
-                  testID="add-someone-identifier"
-                  style={styles.input}
-                  value={identifier}
-                  onChangeText={setIdentifier}
-                  placeholder={IDENTIFIER_LABEL}
-                  accessibilityLabel={IDENTIFIER_LABEL}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                />
+                  <Text style={styles.heading}>{ADD_BY_EMAIL_OR_ID_HEADING}</Text>
+                  <TextInput
+                    testID="add-someone-identifier"
+                    style={styles.input}
+                    value={identifier}
+                    onChangeText={setIdentifier}
+                    placeholder={IDENTIFIER_LABEL}
+                    accessibilityLabel={IDENTIFIER_LABEL}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="email-address"
+                  />
 
-                {family && (
-                  <View>
-                    <Text style={styles.label}>{THIS_PERSON_IS_MY_LABEL}</Text>
-                    <TouchableOpacity testID="add-someone-word" accessibilityRole="button" style={styles.select} onPress={() => setListOpen((o) => !o)}>
-                      <Text style={styles.selectLabel}>
-                        {word === ELSE ? SOMETHING_ELSE_TEXT : (FAMILY_WORD_CHOICES.find((c) => c.relationship === word)?.label ?? CHOOSE_WORD_PLACEHOLDER)}
-                      </Text>
-                    </TouchableOpacity>
-                    {listOpen && (
-                      <View style={styles.list}>
-                        {FAMILY_WORD_CHOICES.map((c) => (
-                          <TouchableOpacity key={c.relationship} testID={`add-someone-word-${c.relationship}`} accessibilityRole="button" style={styles.option} onPress={() => choose(c.relationship)}>
-                            <Text style={styles.optionLabel}>{c.label}</Text>
+                  {family && (
+                    <View>
+                      <Text style={styles.label}>{THIS_PERSON_IS_MY_LABEL}</Text>
+                      <TouchableOpacity testID="add-someone-word" accessibilityRole="button" style={styles.select} onPress={() => setListOpen((o) => !o)}>
+                        <Text style={styles.selectLabel}>
+                          {word === ELSE ? SOMETHING_ELSE_TEXT : (FAMILY_WORD_CHOICES.find((c) => c.relationship === word)?.label ?? CHOOSE_WORD_PLACEHOLDER)}
+                        </Text>
+                      </TouchableOpacity>
+                      {listOpen && (
+                        <View style={styles.list}>
+                          {FAMILY_WORD_CHOICES.map((c) => (
+                            <TouchableOpacity key={c.relationship} testID={`add-someone-word-${c.relationship}`} accessibilityRole="button" style={styles.option} onPress={() => choose(c.relationship)}>
+                              <Text style={styles.optionLabel}>{c.label}</Text>
+                            </TouchableOpacity>
+                          ))}
+                          <TouchableOpacity testID="add-someone-word-else" accessibilityRole="button" style={styles.option} onPress={() => choose(ELSE)}>
+                            <Text style={styles.optionLabel}>{SOMETHING_ELSE_TEXT}</Text>
                           </TouchableOpacity>
-                        ))}
-                        <TouchableOpacity testID="add-someone-word-else" accessibilityRole="button" style={styles.option} onPress={() => choose(ELSE)}>
-                          <Text style={styles.optionLabel}>{SOMETHING_ELSE_TEXT}</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity testID="add-someone-word-skip" accessibilityRole="button" style={styles.option} onPress={() => choose(null)}>
-                          <Text style={styles.optionLabel}>{SKIP_WORD_TEXT}</Text>
-                        </TouchableOpacity>
-                      </View>
-                    )}
-                    {word === ELSE && (
-                      <TextInput
-                        testID="add-someone-own-word"
-                        style={styles.input}
-                        value={ownWord}
-                        onChangeText={setOwnWord}
-                        placeholder={OWN_WORD_LABEL}
-                        accessibilityLabel={OWN_WORD_LABEL}
-                        maxLength={50}
-                      />
-                    )}
-                  </View>
-                )}
+                          <TouchableOpacity testID="add-someone-word-skip" accessibilityRole="button" style={styles.option} onPress={() => choose(null)}>
+                            <Text style={styles.optionLabel}>{SKIP_WORD_TEXT}</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                      {word === ELSE && (
+                        <TextInput
+                          testID="add-someone-own-word"
+                          style={styles.input}
+                          value={ownWord}
+                          onChangeText={setOwnWord}
+                          placeholder={OWN_WORD_LABEL}
+                          accessibilityLabel={OWN_WORD_LABEL}
+                          maxLength={50}
+                        />
+                      )}
+                    </View>
+                  )}
+                </ScrollView>
 
-                {failed && <Text testID="add-someone-failed" style={styles.failed}>{sendErrorText(errorCode)}</Text>}
+                {/* Below the scrolling part, so the open word list never pushes them off screen. */}
+                <View style={styles.actions}>
+                  {failed && <Text testID="add-someone-failed" style={styles.failed}>{sendErrorText(errorCode)}</Text>}
 
-                <TouchableOpacity
-                  testID="add-someone-send"
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled }}
-                  disabled={disabled}
-                  style={[styles.primary, disabled && styles.disabled]}
-                  onPress={send}
-                >
-                  <Text style={styles.primaryLabel}>{sending ? SENDING_TEXT : SEND_REQUEST_BUTTON}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity testID="add-someone-cancel" accessibilityRole="button" style={styles.secondary} onPress={onClose}>
-                  <Text style={styles.secondaryLabel}>{CANCEL_BUTTON}</Text>
-                </TouchableOpacity>
-              </ScrollView>
+                  <TouchableOpacity
+                    testID="add-someone-send"
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled }}
+                    disabled={disabled}
+                    style={[styles.primary, disabled && styles.disabled]}
+                    onPress={send}
+                  >
+                    <Text style={styles.primaryLabel}>{sending ? SENDING_TEXT : SEND_REQUEST_BUTTON}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity testID="add-someone-cancel" accessibilityRole="button" style={styles.secondary} onPress={onClose}>
+                    <Text style={styles.secondaryLabel}>{CANCEL_BUTTON}</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
             )}
           </SafeAreaView>
         </View>
@@ -224,7 +229,10 @@ const styles = StyleSheet.create({
   handleRow: { alignItems: 'center', paddingVertical: 10 },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
   title: { fontSize: 18, fontWeight: '700', color: '#1C1C1E', marginBottom: 12 },
-  body: { flexGrow: 0 },
+  // The safe-area wrapper and the form may shrink, so the sheet's maxHeight bounds them and the form scrolls.
+  bounded: { flexShrink: 1 },
+  body: { flexGrow: 0, flexShrink: 1 },
+  actions: { paddingTop: 8 },
   heading: { marginTop: 16, marginBottom: 8, fontSize: 14, fontWeight: '600', color: '#3C3C43' },
   label: { fontSize: 13, color: '#8E8E93', marginBottom: 6 },
   input: { paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA', fontSize: 16, color: '#1C1C1E' },

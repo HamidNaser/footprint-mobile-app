@@ -4,6 +4,9 @@
  * Asks the optional word ("This person is my (optional):", with Skip; for a friend the optional category),
  * makes the link (`createLink`) and opens the device share list with the pre-written message. The member
  * sends from their own app; FootPrint sends nothing. A refused link says why and shares nothing.
+ *
+ * Under the title, how a link works. The word list scrolls inside the bounded sheet; Send invitation, Skip and Cancel
+ * stay below it, always reachable (a 390x844 phone cannot show all seventeen words at once).
  */
 
 import React, { useEffect, useState } from 'react';
@@ -16,6 +19,7 @@ import {
   FAMILY_WORD_CHOICES,
   FRIEND_CATEGORY_CHOICES,
   FRIEND_CATEGORY_LABEL,
+  INVITE_LINK_RULES_TEXT,
   OWN_WORD_LABEL,
   SENDING_TEXT,
   SEND_INVITATION_BUTTON,
@@ -74,9 +78,10 @@ export default function InviteLinkSheet({ visible, kind = 'family', accessToken,
       <View style={styles.overlay}>
         <TouchableOpacity testID="invite-link-backdrop" accessibilityRole="button" accessibilityLabel={CANCEL_BUTTON} style={styles.backdrop} onPress={onClose} />
         <View testID="invite-link-sheet" style={styles.sheet}>
-          <SafeAreaView edges={['bottom']}>
+          <SafeAreaView edges={['bottom']} style={styles.bounded}>
             <View style={styles.handleRow}><View style={styles.handle} /></View>
             <Text style={styles.title}>{inviteTitle(kind)}</Text>
+            <Text style={styles.rules}>{INVITE_LINK_RULES_TEXT}</Text>
             <ScrollView keyboardShouldPersistTaps="handled" style={styles.body}>
               <Text style={styles.label}>{family ? THIS_PERSON_IS_MY_OPTIONAL_LABEL : FRIEND_CATEGORY_LABEL}</Text>
               <View style={styles.list}>
@@ -100,7 +105,9 @@ export default function InviteLinkSheet({ visible, kind = 'family', accessToken,
               {family && choice === ELSE && (
                 <TextInput testID="invite-link-own-word" style={styles.input} value={ownWord} onChangeText={setOwnWord} placeholder={OWN_WORD_LABEL} accessibilityLabel={OWN_WORD_LABEL} maxLength={50} />
               )}
+            </ScrollView>
 
+            <View style={styles.actions}>
               {failed && <Text testID="invite-link-failed" style={styles.failed}>{sendErrorText(errorCode)}</Text>}
 
               <TouchableOpacity
@@ -119,7 +126,7 @@ export default function InviteLinkSheet({ visible, kind = 'family', accessToken,
               <TouchableOpacity testID="invite-link-cancel" accessibilityRole="button" style={styles.secondary} onPress={onClose}>
                 <Text style={styles.secondaryLabel}>{CANCEL_BUTTON}</Text>
               </TouchableOpacity>
-            </ScrollView>
+            </View>
           </SafeAreaView>
         </View>
       </View>
@@ -133,8 +140,12 @@ const styles = StyleSheet.create({
   sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 8, maxHeight: '90%' },
   handleRow: { alignItems: 'center', paddingVertical: 10 },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
-  title: { fontSize: 18, fontWeight: '700', color: '#1C1C1E', marginBottom: 12 },
-  body: { flexGrow: 0 },
+  title: { fontSize: 18, fontWeight: '700', color: '#1C1C1E', marginBottom: 4 },
+  rules: { fontSize: 13, color: '#8E8E93', marginBottom: 12 },
+  // The safe-area wrapper and the list may shrink, so the sheet's maxHeight bounds them and the list scrolls.
+  bounded: { flexShrink: 1 },
+  body: { flexGrow: 0, flexShrink: 1 },
+  actions: { paddingTop: 8 },
   label: { fontSize: 13, color: '#8E8E93', marginBottom: 6 },
   list: { marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA' },
   option: { paddingVertical: 12, paddingHorizontal: 14 },
