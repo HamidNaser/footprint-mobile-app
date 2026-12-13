@@ -400,7 +400,16 @@ class JournalRepositoryClass extends BaseRepository {
       await this._enqueueSync(
         SyncOperationType.UPDATE_ENTRY,
         localId,
-        { ...updated, local_id: localId },
+        {
+          ...updated,
+          local_id: localId,
+          // 046 stale-save rule: the server `updatedAt` of the copy this edit's blocks were
+          // read from, as the editor took it. Carried on the operation only -- never stored on
+          // the row, and never filled in from the row's `serverUpdatedAt`, which a later pull
+          // moves forward. Absent when the edit had none, so the Hub keeps every block changed
+          // on the server since.
+          ...(updates.baseUpdatedAt ? { baseUpdatedAt: updates.baseUpdatedAt } : {}),
+        },
         serverId,
       );
     }

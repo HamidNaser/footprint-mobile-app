@@ -658,6 +658,14 @@ export default function SettingsScreen({ navigation }) {
             subtitle="Photographs the import could not date"
             onPress={() => navigation.navigate('UndatedPhotos')}
           />
+          {/* 046 (FR-005): the way back to the list when the Home card is gone for good. */}
+          <SettingsRow
+            icon="create-outline"
+            iconColor={PRIMARY_COLOR}
+            title="Memories still to write"
+            subtitle="Imported memories waiting for your words"
+            onPress={() => navigation.navigate('StoryBacklog')}
+          />
         </View>
 
         {/* Storage & Privacy */}

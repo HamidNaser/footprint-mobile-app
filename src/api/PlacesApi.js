@@ -123,6 +123,9 @@ const adaptMemory = (m, placeId, year) => {
     // `hasStory` flag did. That flag is why "Record a story" never appeared on live data:
     // it only ever existed on a handful of seeded records.
     needsStory: !!m.needsStory,
+    // 046 FR-013: true when any text or voice piece of this memory was written more than 2 days
+    // after its day. The Places views show the memory, not its pieces, so the flag is per memory.
+    addedLater: !!m.addedLater,
   };
 };
 

@@ -25,6 +25,13 @@ jest.mock('../../services/HomeService', () => ({
   clearHomeCaches: jest.fn(),
 }));
 
+jest.mock('../../services/storyBacklogSession', () => ({
+  __esModule: true,
+  storyBacklogSession: { reset: jest.fn() },
+  default: { reset: jest.fn() },
+}));
+
+import { storyBacklogSession } from '../../services/storyBacklogSession';
 import { AuthProvider, useAuth } from '../AuthContext';
 import { clearHomeCaches } from '../../services/HomeService';
 import { teardownLocalData } from '../../sync/SyncBootstrap';
@@ -41,5 +48,15 @@ describe('AuthContext logout and the Home caches', () => {
 
     expect(teardownLocalData).toHaveBeenCalledTimes(1);
     expect(clearHomeCaches).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets the writing session on logout(), so the next person starts with no list', async () => {
+    let auth;
+    const Probe = () => { auth = useAuth(); return null; };
+    await act(async () => { create(<AuthProvider><Probe /></AuthProvider>); });
+
+    await act(async () => { await auth.logout(); });
+
+    expect(storyBacklogSession.reset).toHaveBeenCalledTimes(1);
   });
 });

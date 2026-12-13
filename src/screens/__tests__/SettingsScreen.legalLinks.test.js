@@ -96,4 +96,13 @@ describe('SettingsScreen: legal links (FR-031)', () => {
     await pressRow(tree, 'Terms of Service');
     expect(Linking.openURL).toHaveBeenCalledWith('https://web.test/terms.html');
   });
+
+  it('opens Memories still to write (046, FR-005)', async () => {
+    const navigate = jest.fn();
+    await act(async () => {
+      tree = renderer.create(<SettingsScreen navigation={{ goBack: jest.fn(), navigate }} />);
+    });
+    await pressRow(tree, 'Memories still to write');
+    expect(navigate).toHaveBeenCalledWith('StoryBacklog');
+  });
 });

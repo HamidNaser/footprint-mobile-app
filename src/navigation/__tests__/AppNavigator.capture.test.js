@@ -49,7 +49,7 @@ const SCREEN_NAMES = [
   'SettingsScreen',
   'DeleteAccountScreen',
   'ImportScreen',
-  'UndatedPhotosScreen',
+  'UndatedPhotosScreen', 'StoryBacklogScreen',
   'LoginScreen',
   'InterviewModeScreen',
   'EventsScreen',
@@ -258,6 +258,19 @@ describe('the root stack: Capture registered as a modal, Events left alone', () 
     const captureScreens = tree.root.findAllByProps({ name: 'Capture' });
     expect(captureScreens).toHaveLength(1);
     expect(captureScreens[0].props.options).toEqual({ presentation: 'fullScreenModal' });
+
+    await act(async () => {
+      tree.unmount();
+    });
+  });
+
+  it('registers StoryBacklog on the same root stack as Capture (046: Back to the list)', async () => {
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(AppNavigator));
+    });
+
+    expect(tree.root.findAllByProps({ name: 'StoryBacklog' })).toHaveLength(1);
 
     await act(async () => {
       tree.unmount();

@@ -26,6 +26,7 @@ import { getQuestionsForMemory } from '../../data/placesData';
 import { pickThenNow } from '../../utils/thenNow';
 import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
+import AddedLaterMark from '../journal/AddedLaterMark';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -181,6 +182,7 @@ const MemoryDetailModal = ({
 
             {/* Caption */}
             {!!memory.caption && <Text style={styles.caption}>{memory.caption}</Text>}
+            {memory.addedLater && <AddedLaterMark />}
 
             {/* Action bar */}
             <View style={styles.actionBar}>

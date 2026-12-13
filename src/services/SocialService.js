@@ -257,6 +257,10 @@ function adaptBlock(block) {
     location: block.location ?? null,
     // Only a block with no media carries its own moment; a media block's is its media's.
     capturedAt: block.capturedAt ?? null,
+    // 046: when the words were written (a civil day) and the Hub's "Added later" verdict. Each
+    // stays absent when an older Hub sends none, so an absence is never read as "not later".
+    ...(block.writtenOn ? { writtenOn: block.writtenOn } : {}),
+    ...(typeof block.addedLater === 'boolean' ? { addedLater: block.addedLater } : {}),
   };
 }
 

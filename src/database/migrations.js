@@ -292,6 +292,19 @@ export const migrations = [
       // Additive columns, harmless to an older build; not dropped, as with v5 through v8.
     ],
   },
+  {
+    version: 10,
+    description: 'capture_drafts.base_updated_at (046 stale-save rule)',
+    up: [
+      // Nullable with no DEFAULT: an unsaved edit kept before this has no record of which server
+      // copy it was read from, and a guess would be worse than none -- a draft with no base sends
+      // none, and the Hub then keeps every block changed on the server since.
+      'ALTER TABLE capture_drafts ADD COLUMN base_updated_at TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v9.
+    ],
+  },
 ];
 
 /**

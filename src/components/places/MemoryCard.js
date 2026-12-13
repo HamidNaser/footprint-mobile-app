@@ -28,6 +28,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getQuestionsForMemory } from '../../data/placesData';
 import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
+import AddedLaterMark from '../journal/AddedLaterMark';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -142,6 +143,7 @@ const MemoryCard = memo(({
           {caption && (
             <Text style={styles.compactCaption} numberOfLines={2}>{caption}</Text>
           )}
+          {memory.addedLater && <AddedLaterMark />}
         </View>
       </TouchableOpacity>
     );
@@ -193,9 +195,10 @@ const MemoryCard = memo(({
       </TouchableOpacity>
 
       {/* Caption */}
-      {caption && (
+      {(caption || memory.addedLater) && (
         <View style={styles.captionContainer}>
-          <Text style={styles.caption}>{caption}</Text>
+          {!!caption && <Text style={styles.caption}>{caption}</Text>}
+          {memory.addedLater && <AddedLaterMark />}
         </View>
       )}
 
