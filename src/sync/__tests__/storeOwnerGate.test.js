@@ -1,0 +1,102 @@
+/**
+ * @jest-environment node
+ *
+ * Feature 042, question 042-Q1 item 4 (second review fix): a sign-in that simply ran out keeps the
+ * phone's data, so the next person to sign in may find the last person's unsent memories in the
+ * local store until the account-switch wipe in `startSync` finishes -- or for good, if it fails.
+ * `SyncEngine.sync()` is reached from several places that never pass through `startSync`
+ * (SyncContext's triggers, SignalR, every save), so the check lives in `sync()` itself: it never
+ * pushes or pulls while the store's recorded owner is someone other than the signed-in person.
+ */
+
+jest.mock('../NetworkMonitor', () => ({
+  NetworkMonitor: { shouldSync: jest.fn(async () => true), addListener: jest.fn(), initialize: jest.fn() },
+  NetworkState: {},
+}));
+jest.mock('../../services/SettingsService', () => ({
+  SettingsService: { getUserId: jest.fn(async () => null) },
+  StorageMode: {},
+}));
+jest.mock('../../api/ApiClient', () => ({
+  ApiClient: { getAccessToken: jest.fn(() => null) },
+  ApiError: class ApiError extends Error {},
+}));
+jest.mock('../../services/DatabaseService', () => ({ DatabaseService: {} }));
+jest.mock('../../repositories', () => ({ JournalRepository: {} }));
+jest.mock('../../services/JournalService', () => ({ JournalService: {} }));
+jest.mock('../../api/JournalApi', () => ({ JournalApi: {} }));
+jest.mock('../../api/MediaApi', () => ({ MediaApi: {} }));
+
+import { SyncEngine } from '../SyncEngine';
+import { storeBelongsToSignedInPerson, subjectOf } from '../storeOwner';
+import { SettingsService } from '../../services/SettingsService';
+import { ApiClient } from '../../api/ApiClient';
+
+const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64')
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const tokenFor = (sub) => `${b64url({ alg: 'HS256' })}.${b64url({ sub, exp: 9999999999 })}.sig`;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  SyncEngine._isSyncing = false;
+  SyncEngine._performSync = jest.fn(async () => ({ pushed: 0 }));
+  SyncEngine._updateState = jest.fn(async () => {});
+});
+
+describe('subjectOf', () => {
+  it('reads the sub claim of an access token', () => {
+    expect(subjectOf(tokenFor('user-b'))).toBe('user-b');
+  });
+  it.each([[null], [''], ['not-a-jwt'], ['a.@@@.c']])('is null for %p', (token) => {
+    expect(subjectOf(token)).toBeNull();
+  });
+});
+
+describe('storeBelongsToSignedInPerson', () => {
+  it('is true when the store has no recorded owner (fresh, or wiped at sign-out)', async () => {
+    SettingsService.getUserId.mockResolvedValueOnce(null);
+    expect(await storeBelongsToSignedInPerson()).toBe(true);
+  });
+  it('is true when the owner is the signed-in person', async () => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a');
+    ApiClient.getAccessToken.mockReturnValueOnce(tokenFor('user-a'));
+    expect(await storeBelongsToSignedInPerson()).toBe(true);
+  });
+  it('is false when the owner is someone else', async () => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a');
+    ApiClient.getAccessToken.mockReturnValueOnce(tokenFor('user-b'));
+    expect(await storeBelongsToSignedInPerson()).toBe(false);
+  });
+  it('is false when the owner cannot be read', async () => {
+    SettingsService.getUserId.mockRejectedValueOnce(new Error('unreadable'));
+    expect(await storeBelongsToSignedInPerson()).toBe(false);
+  });
+  it('is false when there is an owner but no readable token', async () => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a');
+    ApiClient.getAccessToken.mockReturnValueOnce(null);
+    expect(await storeBelongsToSignedInPerson()).toBe(false);
+  });
+});
+
+describe('SyncEngine.sync and the store owner', () => {
+  it("refuses, touching nothing, while the store holds someone else's data", async () => {
+    SettingsService.getUserId.mockResolvedValue('user-a');
+    ApiClient.getAccessToken.mockReturnValue(tokenFor('user-b'));
+
+    const result = await SyncEngine.sync({ force: true });
+
+    expect(result).toEqual({ success: false, reason: 'store_owner_mismatch' });
+    expect(SyncEngine._performSync).not.toHaveBeenCalled();
+  });
+
+  it('syncs once the store is the signed-in person\'s', async () => {
+    SettingsService.getUserId.mockResolvedValue('user-b');
+    ApiClient.getAccessToken.mockReturnValue(tokenFor('user-b'));
+
+    await SyncEngine.sync();
+
+    expect(SyncEngine._performSync).toHaveBeenCalledTimes(1);
+  });
+});

@@ -122,6 +122,7 @@ jest.mock('./../NetworkMonitor', () => ({
 jest.mock('../../services/SettingsService', () => ({
   SettingsService: {
     getStorageMode: jest.fn(async () => 'cloud_sync'),
+    getUserId: jest.fn(async () => null), // no recorded owner: the store-owner check (042-Q1) lets sync run
     getDefaultJournalId: jest.fn(async () => 'journal-1'),
   },
   StorageMode: { LOCAL_ONLY: 'local_only', CLOUD_SYNC: 'cloud_sync' },

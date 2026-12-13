@@ -21,6 +21,7 @@ import { DatabaseService } from '../services/DatabaseService';
 // sync engine would be a dependency pointing the wrong way.
 import { SyncStatus, ShareState } from '../database/schema';
 import { API_CONFIG } from '../config/api.config';
+import { storeBelongsToSignedInPerson } from './storeOwner';
 
 /**
  * The closed vocabulary `unresolvedAudience[].reason` uses
@@ -207,6 +208,14 @@ class SyncEngineClass {
     if (!canSync && !force) {
       console.log('[SyncEngine] Sync not allowed in current state');
       return { success: false, reason: 'sync_not_allowed' };
+    }
+
+    // Never sync one person's local store under another person's token (042-Q1 item 4): a sign-in
+    // that ran out keeps the phone's data, and the next person may be someone else. startSync's
+    // account-switch wipe makes the store theirs; until it has, nothing is pushed or pulled.
+    if (!(await storeBelongsToSignedInPerson())) {
+      console.log('[SyncEngine] Local store belongs to another account; not syncing');
+      return { success: false, reason: 'store_owner_mismatch' };
     }
 
     // Prevent concurrent syncs

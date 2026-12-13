@@ -63,8 +63,9 @@ async function reconcileDefaultJournal() {
  * Fails closed (feature 042, question 042-Q1 item 4): a sign-in that simply ran out now keeps
  * the phone's data, so this is the one barrier between the last person's kept memories and the
  * next person's account. An owner that cannot be read is treated as someone else (wipe), and a
- * wipe step that fails throws, so startSync stops before anything is pushed under the new token.
- * The next start tries again.
+ * wipe step that fails throws, so startSync stops and the owner stays the previous person; then
+ * SyncEngine.sync() refuses every sync from any route (storeOwner.js) until a later start -- each
+ * token change runs startSync again -- completes the wipe.
  */
 async function ensureFreshLocalStore(userId) {
   if (!userId) return;
