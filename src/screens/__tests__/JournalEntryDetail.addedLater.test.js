@@ -32,6 +32,18 @@ const entryWith = (contentBlocks) => ({
   localId: 'l1', id: 'l1', userId: 'u1', visibility: 'private', syncStatus: 'synced',
   createdAt: Date.now(), date: '2026-11-10', datePrecision: 'day', contentBlocks,
 });
+
+/** Every string the tree renders, in reading order -- pins where the mark sits (below the words). */
+const reading = (tree) => {
+  const out = [];
+  const walk = (n) => {
+    if (n == null) return;
+    if (typeof n === 'string') { out.push(n); return; }
+    (n.children || []).forEach(walk);
+  };
+  walk(tree.toJSON());
+  return out.join('|');
+};
 const trees = [];
 afterEach(() => { while (trees.length) { const t = trees.pop(); act(() => t.unmount()); } });
 
@@ -52,6 +64,8 @@ describe.each([['native', JournalEntryDetail], ['web', JournalEntryDetailWeb]])(
       { type: 'text', content: 'Much later', writtenOn: '2026-12-20', addedLater: true },
     ]));
     expect(marks(tree)).toHaveLength(1);
+    const r = reading(tree);
+    expect(r.indexOf('Added later')).toBeGreaterThan(r.indexOf('Much later'));
   });
 
   it('marks a voice clip written later, judged by its day when it is not yet synced', async () => {

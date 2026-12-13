@@ -181,8 +181,8 @@ const MemoryDetailModal = ({
             </View>
 
             {/* Caption */}
-            {memory.addedLater && <AddedLaterMark />}
             {!!memory.caption && <Text style={styles.caption}>{memory.caption}</Text>}
+            {memory.addedLater && <AddedLaterMark />}
 
             {/* Action bar */}
             <View style={styles.actionBar}>

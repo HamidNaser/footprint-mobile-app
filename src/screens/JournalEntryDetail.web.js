@@ -264,8 +264,8 @@ export const JournalEntryDetail = ({
         {/* Text content */}
         {textBlocks.map((block, index) => (
           <View key={index} style={styles.textBlock}>
-            {pieceIsAddedLater(block, entry) && <AddedLaterMark />}
             <Text style={styles.textContent}>{block.content}</Text>
+            {pieceIsAddedLater(block, entry) && <AddedLaterMark />}
           </View>
         ))}
 
@@ -331,13 +331,13 @@ export const JournalEntryDetail = ({
             <Text style={styles.mediaSectionTitle}>Voice Recordings</Text>
             {audioItems.map((audio, index) => (
               <React.Fragment key={audio.localId || index}>
-              {audio.addedLater && <AddedLaterMark />}
-              <AudioPlayer
-                uri={audio.localPath || audio.serverUrl}
-                waveformData={audio.waveform}
-                primaryColor={primaryColor}
-                style={styles.audioPlayer}
-              />
+                <AudioPlayer
+                  uri={audio.localPath || audio.serverUrl}
+                  waveformData={audio.waveform}
+                  primaryColor={primaryColor}
+                  style={styles.audioPlayer}
+                />
+                {audio.addedLater && <AddedLaterMark />}
               </React.Fragment>
             ))}
           </View>

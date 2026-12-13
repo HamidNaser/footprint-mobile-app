@@ -13,6 +13,19 @@ import { JournalApi } from '../../../api/JournalApi';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
+
+/** Every string the tree renders, in reading order -- pins where the mark sits (below the words). */
+const reading = (tree) => {
+  const out = [];
+  const walk = (n) => {
+    if (n == null) return;
+    if (typeof n === 'string') { out.push(n); return; }
+    (n.children || []).forEach(walk);
+  };
+  walk(tree.toJSON());
+  return out.join('|');
+};
+
 it('marks the later text and voice but not the same-day text of one memory', async () => {
   JournalApi.getEntry.mockResolvedValue({
     id: 'e1', userId: 'u1', date: '2020-03-10',
@@ -26,4 +39,7 @@ it('marks the later text and voice but not the same-day text of one memory', asy
   await act(async () => { tree = create(<MemoryPanel entryId="e1" currentUserId="u2" />); });
   const marks = tree.root.findAll((n) => n.props?.testID === 'added-later-mark' && typeof n.type === 'string');
   expect(marks).toHaveLength(2);
+  const r = reading(tree);
+  expect(r.indexOf('Added later')).toBeGreaterThan(r.indexOf('Years on'));
+  expect(r.indexOf('Added later')).toBeLessThan(r.lastIndexOf('Added later'));
 });

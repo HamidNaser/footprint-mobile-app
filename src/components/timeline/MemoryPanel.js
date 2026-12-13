@@ -203,8 +203,8 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
 
       {textBlocks.map((block, index) => (
         <View key={block.id || index}>
-          {pieceIsAddedLater(block, entry) && <AddedLaterMark color={MUTED} />}
           <Text style={styles.text}>{block.content}</Text>
+          {pieceIsAddedLater(block, entry) && <AddedLaterMark color={MUTED} />}
         </View>
       ))}
 
@@ -215,14 +215,14 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
           it here would risk showing a wrong duration rather than none at all. */}
       {audioItems.map((audio, index) => (
         <React.Fragment key={audio.id || index}>
-        {audio.addedLater && <AddedLaterMark color={MUTED} />}
-        <AudioPlayer
-          uri={audio.localPath || audio.serverUrl}
-          waveformData={audio.waveform}
-          primaryColor={PRIMARY}
-          compact
-          style={styles.audioPlayer}
-        />
+          <AudioPlayer
+            uri={audio.localPath || audio.serverUrl}
+            waveformData={audio.waveform}
+            primaryColor={PRIMARY}
+            compact
+            style={styles.audioPlayer}
+          />
+          {audio.addedLater && <AddedLaterMark color={MUTED} />}
         </React.Fragment>
       ))}
 

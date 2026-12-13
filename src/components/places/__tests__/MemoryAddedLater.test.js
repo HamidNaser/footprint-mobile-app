@@ -12,6 +12,18 @@ const memory = (extra = {}) => ({
   type: 'photo', media: [], caption: 'A day out', isCurrentUser: false, needsStory: false, ...extra,
 });
 const marks = (tree) => tree.root.findAll((n) => n.props?.testID === 'added-later-mark' && typeof n.type === 'string');
+
+/** Every string the tree renders, in reading order -- pins where the mark sits (below the words). */
+const reading = (tree) => {
+  const out = [];
+  const walk = (n) => {
+    if (n == null) return;
+    if (typeof n === 'string') { out.push(n); return; }
+    (n.children || []).forEach(walk);
+  };
+  walk(tree.toJSON());
+  return out.join('|');
+};
 const render = (el) => { let t; act(() => { t = create(el); }); return t; };
 
 describe.each([
@@ -20,7 +32,10 @@ describe.each([
   ['detail modal', (m) => <MemoryDetailModal visible memory={m} onClose={() => {}} />],
 ])('%s', (_n, make) => {
   it('is marked when the memory has later words', () => {
-    expect(marks(render(make(memory({ addedLater: true }))))).toHaveLength(1);
+    const tree = render(make(memory({ addedLater: true })));
+    expect(marks(tree)).toHaveLength(1);
+    const r = reading(tree);
+    expect(r.indexOf('Added later')).toBeGreaterThan(r.indexOf('A day out'));
   });
   it('is not marked otherwise', () => {
     expect(marks(render(make(memory({ addedLater: false }))))).toHaveLength(0);

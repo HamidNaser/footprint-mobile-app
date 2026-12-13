@@ -296,7 +296,6 @@ const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, added
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
     >
-      {addedLater && <AddedLaterMark />}
       <Text style={styles.textContent}>
         {displayText}
         {shouldTruncate && !isExpanded && '...'}
@@ -308,6 +307,7 @@ const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, added
           </Text>
         </TouchableOpacity>
       )}
+      {addedLater && <AddedLaterMark />}
     </PieceSlot>
   );
 });
@@ -538,7 +538,6 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
     >
-      {addedLater && <AddedLaterMark />}
       <View style={styles.audioWrapper}>
         <View style={styles.audioIcon}>
           <Ionicons name="mic" size={18} color="#FFF" />
@@ -552,6 +551,7 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
           style={styles.audioPlayer}
         />
       </View>
+      {addedLater && <AddedLaterMark />}
     </PieceSlot>
   );
 });

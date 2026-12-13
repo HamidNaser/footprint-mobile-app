@@ -22,6 +22,18 @@ const render = (entry) => {
   return tree;
 };
 const marks = (tree) => tree.root.findAll((n) => n.props?.testID === 'added-later-mark' && typeof n.type === 'string');
+
+/** Every string the tree renders, in reading order -- pins where the mark sits (below the words). */
+const reading = (tree) => {
+  const out = [];
+  const walk = (n) => {
+    if (n == null) return;
+    if (typeof n === 'string') { out.push(n); return; }
+    (n.children || []).forEach(walk);
+  };
+  walk(tree.toJSON());
+  return out.join('|');
+};
 const base = { id: 'e1', userId: 'u1', createdAt: '2026-10-01T10:00:00Z', date: '2020-03-10', datePrecision: 'day' };
 
 it('marks one later text beside one same-day text in the same memory', () => {
@@ -30,6 +42,8 @@ it('marks one later text beside one same-day text in the same memory', () => {
     { type: 'text', content: 'Years on', writtenOn: '2024-01-01', addedLater: true },
   ] });
   expect(marks(tree)).toHaveLength(1);
+  const r = reading(tree);
+  expect(r.indexOf('Added later')).toBeGreaterThan(r.indexOf('Years on'));
 });
 
 it('marks a later voice clip, judging an unsynced one by its day', () => {

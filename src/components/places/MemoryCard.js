@@ -140,10 +140,10 @@ const MemoryCard = memo(({
               {isCurrentUser ? 'You' : author.firstName}
             </Text>
           </View>
-          {memory.addedLater && <AddedLaterMark />}
           {caption && (
             <Text style={styles.compactCaption} numberOfLines={2}>{caption}</Text>
           )}
+          {memory.addedLater && <AddedLaterMark />}
         </View>
       </TouchableOpacity>
     );
@@ -195,10 +195,10 @@ const MemoryCard = memo(({
       </TouchableOpacity>
 
       {/* Caption */}
-      {caption && (
+      {(caption || memory.addedLater) && (
         <View style={styles.captionContainer}>
+          {!!caption && <Text style={styles.caption}>{caption}</Text>}
           {memory.addedLater && <AddedLaterMark />}
-          <Text style={styles.caption}>{caption}</Text>
         </View>
       )}
 
