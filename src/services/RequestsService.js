@@ -1,0 +1,71 @@
+/**
+ * Requests Service (039 T022)
+ *
+ * The caller's own relationship requests from the Users API (contracts/users-requests-api.md):
+ * the Home summary, the Waiting for you list, answering a family or friend request, and
+ * dismissing a "confirmed" note. The same calls as the web's requestsService.
+ * Every call acts for the caller only. Failures reject with `status` and `code`.
+ */
+
+import { API_CONFIG } from '../config/api.config';
+
+const USERS = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/users/me`;
+
+async function request(url, accessToken, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...options.headers,
+    },
+  });
+
+  if (response.ok) {
+    if (response.status === 204) return null;
+    return response.json().catch(() => ({}));
+  }
+
+  const data = await response.json().catch(() => ({}));
+  const err = new Error(data?.message || `Request failed (${response.status})`);
+  err.status = response.status;
+  err.code = data?.code ?? null;
+  throw err;
+}
+
+const post = (url, body, accessToken) =>
+  request(url, accessToken, { method: 'POST', body: JSON.stringify(body ?? {}) });
+
+/** For Home: `{ waitingCount, newest, confirmedNotes }`, each always present. */
+export async function getSummary(accessToken) {
+  const data = await request(`${USERS}/requests/summary`, accessToken);
+  return {
+    waitingCount: Number.isFinite(data?.waitingCount) ? data.waitingCount : 0,
+    newest: Array.isArray(data?.newest) ? data.newest : [],
+    confirmedNotes: Array.isArray(data?.confirmedNotes) ? data.confirmedNotes : [],
+  };
+}
+
+/** Everything waiting for the caller. */
+export async function getWaiting(accessToken) {
+  const data = await request(`${USERS}/requests/waiting`, accessToken);
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Answers a family request. `body` is `{ accept, relationship?, customLabel? }` (a word is needed to accept).
+ * Resolves `{ status: 'connected' | 'awaiting_sender' | 'declined' }`.
+ */
+export function respondFamily(id, body, accessToken) {
+  return post(`${USERS}/family/invitations/${encodeURIComponent(id)}/respond`, body, accessToken);
+}
+
+/** Answers a friend request. `body` is `{ accept, category?, customCategory? }`. Resolves `{ status }`. */
+export function respondFriend(id, body, accessToken) {
+  return post(`${USERS}/friends/requests/${encodeURIComponent(id)}/respond`, body, accessToken);
+}
+
+/** Dismisses a "confirmed" note on Home. */
+export async function dismissNote(linkId, accessToken) {
+  await post(`${USERS}/requests/notes/${encodeURIComponent(linkId)}/dismiss`, null, accessToken);
+}
