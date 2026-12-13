@@ -1239,6 +1239,16 @@ class SyncEngineClass {
   }
 
   /**
+   * Store one server copy of a memory exactly as a pull would (046 `openMemoryToWrite`): a new
+   * memory is created locally, a stored one is updated by the pull's own rules (held entries
+   * and conflicts included). One door, so a memory fetched to write on lands the same way as
+   * one that arrived by sync.
+   */
+  async storeServerEntry(serverEntry) {
+    await this._processServerEntry(serverEntry);
+  }
+
+  /**
    * Process a server entry during pull
    */
   async _processServerEntry(serverEntry) {
