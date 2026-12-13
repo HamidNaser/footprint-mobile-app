@@ -10,17 +10,18 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { block, dismissNote, getSummary, respondFamily, respondFriend } from '../../services/RequestsService';
+import { block, changeMyWord, dismissNote, getSummary, letGo, respondFamily, respondFriend } from '../../services/RequestsService';
 import RequestCard from './RequestCard';
 import { checkInvitation } from './blockRules';
 import ConfirmedNote from './ConfirmedNote';
-import { WAITING_FOR_YOU_TITLE, seeAll } from './requestsWording';
+import { WAITING_FOR_YOU_TITLE, seeAll, willBeAskedToAgree } from './requestsWording';
 
 export default function WaitingForYou({ accessToken, onSeeAll }) {
   const [summary, setSummary] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [failedId, setFailedId] = useState(null);
   const [blockFailedId, setBlockFailedId] = useState(null);
+  const [agreeNotes, setAgreeNotes] = useState([]); // answered, now waiting on the sender (FR-013)
   const mounted = useRef(true);
   const ticket = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
@@ -43,9 +44,17 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
     setBusyId(item.id);
     setFailedId(null);
     try {
-      const respond = item.kind === 'family' ? respondFamily : respondFriend;
-      await respond(item.id, body, accessToken);
+      let result;
+      if (item.type === 'counter_question') {
+        // Change my word (body is the word) or Withdraw request (no body): the sender's two answers (T044).
+        result = body ? await changeMyWord(item.id, body, accessToken) : await letGo(item.id, accessToken);
+      } else {
+        result = await (item.kind === 'family' ? respondFamily : respondFriend)(item.id, body, accessToken);
+      }
       if (!mounted.current) return;
+      if (result?.status === 'awaiting_sender') {
+        setAgreeNotes((prev) => [...prev, { id: item.id, name: item.from?.name }]);
+      }
       setSummary((prev) => (prev ? {
         ...prev,
         waitingCount: Math.max(0, prev.waitingCount - 1),
@@ -97,14 +106,17 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
   }, [accessToken, load]);
 
   if (!summary) return null;
-  // Only plain requests have a card yet; the other types get theirs in later tasks.
-  const cards = summary.newest.filter((n) => !n.type || n.type === 'request').slice(0, 2);
-  if (summary.waitingCount <= 0 && cards.length === 0 && summary.confirmedNotes.length === 0) return null;
+  // Requests and counter-questions have a card; the other types get theirs in later tasks.
+  const cards = summary.newest.filter((n) => !n.type || n.type === 'request' || n.type === 'counter_question').slice(0, 2);
+  if (summary.waitingCount <= 0 && cards.length === 0 && summary.confirmedNotes.length === 0 && agreeNotes.length === 0) return null;
 
   return (
     <View style={styles.container} testID="waiting-for-you">
       {summary.confirmedNotes.map((note) => (
         <ConfirmedNote key={note.linkId} note={note} onDismiss={dismiss} />
+      ))}
+      {agreeNotes.map((n) => (
+        <Text key={n.id} style={styles.agree} testID={`request-agree-${n.id}`}>{willBeAskedToAgree(n.name)}</Text>
       ))}
       {cards.length > 0 && (
         <>
@@ -117,7 +129,8 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
               failed={failedId === item.id}
               onConfirm={(body) => answer(item, body)}
               onDecline={() => answer(item, { accept: false })}
-              onBlock={() => blockSender(item)}
+              onWithdraw={() => answer(item, null)}
+              onBlock={item.type === 'counter_question' ? undefined : () => blockSender(item)}
               blockFailed={blockFailedId === item.id}
               checkInvitation={() => checkInvitation(accessToken)}
             />
@@ -136,5 +149,6 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
 const styles = StyleSheet.create({
   container: { marginBottom: 8 },
   title: { fontSize: 16, fontWeight: '700', color: '#1a1a2e', marginBottom: 8 },
+  agree: { fontSize: 14, color: '#64748b', marginBottom: 8 },
   seeAll: { fontSize: 15, fontWeight: '600', color: '#4361ee', paddingVertical: 8, marginBottom: 8 },
 });

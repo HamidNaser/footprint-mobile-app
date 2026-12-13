@@ -158,3 +158,26 @@ describe('blocks (T034)', () => {
     await expect(require('../RequestsService').block('u1', 't')).rejects.toMatchObject({ status: 503 });
   });
 });
+
+describe('counter-question answers (T044)', () => {
+  const { changeMyWord, letGo } = require('../RequestsService');
+  it('changeMyWord POSTs {id}/change-my-word with the word', async () => {
+    global.fetch.mockResolvedValue(reply(200, { status: 'connected' }));
+    await changeMyWord('a b', { relationship: 'Parent' }, 't');
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/users/me/requests/a%20b/change-my-word');
+    expect(opts.method).toBe('POST');
+    expect(JSON.parse(opts.body)).toEqual({ relationship: 'Parent' });
+  });
+  it('changeMyWord rejects with status and code', async () => {
+    global.fetch.mockResolvedValue(reply(400, { code: 'word_required' }));
+    await expect(changeMyWord('a', {}, 't')).rejects.toMatchObject({ status: 400, code: 'word_required' });
+  });
+  it('letGo POSTs {id}/let-go', async () => {
+    global.fetch.mockResolvedValue(reply(204));
+    await letGo('c1', 't');
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/users/me/requests/c1/let-go');
+    expect(opts.method).toBe('POST');
+  });
+});

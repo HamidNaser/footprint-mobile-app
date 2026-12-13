@@ -208,3 +208,21 @@ export function requestsBannerLabel(count) {
 export function suggestionsChipLabel(base, count) {
   return Number.isFinite(count) && count > 0 ? `${base} ${count}` : base;
 }
+
+// Counter-question (T044, FR-013): the two words do not fit; the sender changes their own or withdraws.
+export const WITHDRAW_REQUEST_BUTTON = 'Withdraw request';
+
+/** "Your words don't match. Karim says: "You're my child." You said Karim is your sibling." */
+export function counterQuestionLine(name, theirWord, yourWord) {
+  return `Your words don't match. ${firstName(name)} says: \u201CYou're my ${theirWord}.\u201D You said ${firstName(name)} is your ${yourWord}.`;
+}
+
+/** The mismatch button: "Change my word to parent". */
+export function changeMyWordButton(word) {
+  return `Change my word to ${word}`;
+}
+
+/** After a confirm whose words do not fit: "Lina will be asked to agree". */
+export function willBeAskedToAgree(name) {
+  return `${firstName(name)} will be asked to agree`;
+}

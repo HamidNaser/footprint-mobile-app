@@ -17,9 +17,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { View, Text, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
 import Avatar from '../Avatar';
 import BlockSheet from './BlockSheet';
+import { fittingWord, fitsWord } from './wordFit';
 import {
   CHOOSE_WORD_PLACEHOLDER,
   CONFIRM_BUTTON,
+  WITHDRAW_REQUEST_BUTTON,
+  changeMyWordButton,
+  counterQuestionLine,
   DECLINE_BUTTON,
   FAMILY_WORD_CHOICES,
   OWN_WORD_LABEL,
@@ -58,13 +62,18 @@ const Answer = ({ label, onPress, primary, disabled, testID }) => (
 export default function RequestCard({
   item, busy = false, failed = false, onConfirm, onDecline,
   subtitle, confirmLabel = CONFIRM_BUTTON, declineLabel = DECLINE_BUTTON,
-  onBlock, blockBusy = false, blockFailed = false, checkInvitation,
+  onWithdraw, onBlock, blockBusy = false, blockFailed = false, checkInvitation,
 }) {
   const [blockOpen, setBlockOpen] = useState(false);
   const id = item?.id;
   const from = item?.from ?? {};
   const isFamily = item?.kind === 'family';
   // `subtitle` (a declined row) replaces the "says" line; the word picker is then always pre-filled, never withheld.
+  // Counter-question (T044): I am the sender and the two words do not fit. With my word and a word that fits
+  // theirs, one button changes it; otherwise (no word of mine yet) the picker offers words and Confirm waits for a fitting one.
+  const counter = item?.type === 'counter_question';
+  const fitting = counter ? fittingWord(item?.theirWord) : null;
+  const quick = counter && !!item?.yourWord && !!fitting;
   const unset = !subtitle && isFamily && (item?.wordUnset === true || !item?.theirWord);
   const [choice, setChoice] = useState(() => initialChoice(unset ? null : item?.preFilledWord));
   const [open, setOpen] = useState(false);
@@ -73,12 +82,19 @@ export default function RequestCard({
   const ownTrimmed = own.trim();
   const chosen = FAMILY_WORD_CHOICES.find((c) => c.relationship === choice.key);
   const hasWord = choice.key === ELSE ? ownTrimmed.length > 0 : !!chosen;
-  const canConfirm = !busy && (!isFamily || hasWord);
+  const canConfirm = !busy && (!isFamily || hasWord)
+    && (!counter || fitsWord(item?.theirWord, chosen?.relationship, choice.key === ELSE ? ownTrimmed : null));
   const shownWord = choice.key === ELSE ? ownTrimmed : chosen?.word;
 
   const confirm = () => {
+    if (quick) {
+      if (!busy) onConfirm?.({ relationship: fitting.relationship });
+      return;
+    }
     if (!canConfirm) return;
-    if (!isFamily) {
+    if (counter) {
+      onConfirm?.(choice.key === ELSE ? { relationship: 'Other', customLabel: ownTrimmed } : { relationship: chosen.relationship });
+    } else if (!isFamily) {
       onConfirm?.({ accept: true });
     } else if (choice.key === ELSE) {
       onConfirm?.({ accept: true, relationship: 'Other', customLabel: ownTrimmed });
@@ -99,7 +115,9 @@ export default function RequestCard({
         <View style={styles.who}>
           {!unset && <Text style={styles.name}>{from.name}</Text>}
           <Text style={styles.line} testID={`request-line-${id}`}>
-            {subtitle ?? requestLine(from.name, item?.kind, unset ? null : item?.theirWord)}
+            {subtitle ?? (quick
+              ? counterQuestionLine(from.name, item.theirWord, item.yourWord)
+              : requestLine(from.name, item?.kind, unset ? null : item?.theirWord))}
           </Text>
         </View>
         {onBlock && (
@@ -114,7 +132,7 @@ export default function RequestCard({
           </TouchableOpacity>
         )}
       </View>
-      {isFamily && (
+      {isFamily && !quick && (
         <View style={styles.pickerRow}>
           <Text style={styles.pickerLabel}>{yourWordLabel(from.name)}</Text>
           <TouchableOpacity
@@ -129,7 +147,7 @@ export default function RequestCard({
           </TouchableOpacity>
         </View>
       )}
-      {isFamily && open && (
+      {isFamily && !quick && open && (
         <View style={styles.options} testID={`request-options-${id}`}>
           {FAMILY_WORD_CHOICES.map((c) => (
             <TouchableOpacity
@@ -154,7 +172,7 @@ export default function RequestCard({
           </TouchableOpacity>
         </View>
       )}
-      {isFamily && choice.key === ELSE && (
+      {isFamily && !quick && choice.key === ELSE && (
         <TextInput
           style={styles.ownInput}
           value={own}
@@ -167,8 +185,18 @@ export default function RequestCard({
       )}
       {failed && <Text style={styles.failed} testID={`request-failed-${id}`}>{REQUEST_ANSWER_FAILED_TEXT}</Text>}
       <View style={styles.answers}>
-        <Answer label={confirmLabel} primary disabled={!canConfirm} onPress={confirm} testID={`request-confirm-${id}`} />
-        <Answer label={declineLabel} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
+        <Answer
+          label={quick ? changeMyWordButton(fitting.word) : confirmLabel}
+          primary
+          disabled={quick ? busy : !canConfirm}
+          onPress={confirm}
+          testID={`request-confirm-${id}`}
+        />
+        {counter ? (
+          <Answer label={WITHDRAW_REQUEST_BUTTON} disabled={busy} onPress={() => onWithdraw?.()} testID={`request-withdraw-${id}`} />
+        ) : (
+          <Answer label={declineLabel} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
+        )}
       </View>
       {onBlock && (
         <BlockSheet

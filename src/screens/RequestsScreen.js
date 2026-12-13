@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import {
-  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block,
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block, changeMyWord, letGo,
 } from '../services/RequestsService';
 import RequestCard from '../components/requests/RequestCard';
 import { checkInvitation } from '../components/requests/blockRules';
@@ -41,11 +41,12 @@ import {
   segmentSent,
   sentLine,
   sentTitle,
+  willBeAskedToAgree,
 } from '../components/requests/requestsWording';
 
 const PRIMARY_COLOR = '#4361ee';
 const TEXT_MUTED = '#64748b';
-const isCarded = (item) => !item.type || item.type === 'request';
+const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question';
 
 export default function RequestsScreen({ navigation }) {
   const { accessToken } = useAuth();
@@ -55,6 +56,7 @@ export default function RequestsScreen({ navigation }) {
   const [busyId, setBusyId] = useState(null);
   const [failedId, setFailedId] = useState(null);
   const [blockFailedId, setBlockFailedId] = useState(null);
+  const [agreeNotes, setAgreeNotes] = useState([]); // answered, now waiting on the sender (FR-013)
   const [sent, setSent] = useState(null); // null = not loaded
   const [sentFailed, setSentFailed] = useState(false);
   const [declined, setDeclined] = useState(null);
@@ -148,9 +150,17 @@ export default function RequestsScreen({ navigation }) {
     setFailedId(null);
     const leave = () => setItems((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev));
     try {
-      const respond = item.kind === 'family' ? respondFamily : respondFriend;
-      await respond(item.id, body, accessToken);
-      if (mounted.current) leave();
+      let result;
+      if (item.type === 'counter_question') {
+        // Change my word (body is the word) or Withdraw request (no body): the sender's two answers (T044).
+        result = body ? await changeMyWord(item.id, body, accessToken) : await letGo(item.id, accessToken);
+      } else {
+        result = await (item.kind === 'family' ? respondFamily : respondFriend)(item.id, body, accessToken);
+      }
+      if (mounted.current) {
+        if (result?.status === 'awaiting_sender') setAgreeNotes((prev) => [...prev, { id: item.id, name: item.from?.name }]);
+        leave();
+      }
     } catch (err) {
       if (!mounted.current) return;
       if (err?.status === 404) { leave(); load(); } else setFailedId(item.id);
@@ -222,8 +232,11 @@ export default function RequestsScreen({ navigation }) {
   const renderForYou = () => {
     if (failed) return renderFailed(load);
     if (items === null) return null;
-    if (cards.length === 0) return <Text style={styles.empty}>{NOTHING_WAITING_TEXT}</Text>;
-    return cards.map((item) => (
+    const notes = agreeNotes.map((n) => (
+      <Text key={n.id} style={styles.muted} testID={`request-agree-${n.id}`}>{willBeAskedToAgree(n.name)}</Text>
+    ));
+    if (cards.length === 0) return <>{notes}<Text style={styles.empty}>{NOTHING_WAITING_TEXT}</Text></>;
+    return [...notes, ...cards.map((item) => (
       <RequestCard
         key={item.id}
         item={item}
@@ -231,9 +244,10 @@ export default function RequestsScreen({ navigation }) {
         failed={failedId === item.id}
         onConfirm={(body) => answer(item, body)}
         onDecline={() => answer(item, { accept: false })}
-        {...blockProps(item, setItems)}
+        onWithdraw={() => answer(item, null)}
+        {...(item.type === 'counter_question' ? {} : blockProps(item, setItems))}
       />
-    ));
+    ))];
   };
 
   return (

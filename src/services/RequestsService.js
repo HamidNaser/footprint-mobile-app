@@ -101,6 +101,19 @@ export async function remove(id, accessToken) {
   await post(`${USERS}/requests/${encodeURIComponent(id)}/remove`, null, accessToken);
 }
 
+/**
+ * The sender answers a counter-question with a fitting word: `{ relationship?, customLabel? }`
+ * (required when the sender chose no word). Resolves `{ status }`; a word that does not fit rejects.
+ */
+export function changeMyWord(id, body, accessToken) {
+  return post(`${USERS}/requests/${encodeURIComponent(id)}/change-my-word`, body, accessToken);
+}
+
+/** The sender ends a counter-question (Withdraw request); the other person is not told. */
+export async function letGo(id, accessToken) {
+  await post(`${USERS}/requests/${encodeURIComponent(id)}/let-go`, null, accessToken);
+}
+
 /** Blocks a person (idempotent). Also stops the caller's invitations meant for or opened by them. */
 export async function block(userId, accessToken) {
   await post(`${USERS}/blocks/${encodeURIComponent(userId)}`, null, accessToken);
