@@ -10,6 +10,7 @@
  * `from: 'Friends'` (T020), and leaves the Friends screen's own tab state untouched so a
  * `goBack` pop returns exactly where the viewer left it.
  */
+jest.mock('../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
   const { View } = require('react-native');

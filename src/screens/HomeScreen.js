@@ -280,6 +280,7 @@ export default function HomeScreen({ navigation }) {
    * the book again on today and re-reads the events. Depends only on the two stable functions,
    * never on error state (see the file comment).
    */
+  const retryBook = book.retry;
   const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -289,7 +290,9 @@ export default function HomeScreen({ navigation }) {
       }
       reopen();
       retryEvents();
-    }, [reopen, retryEvents]),
+      // 048 (contracts/screens.md): after a remove or block elsewhere, who the chips cover is read again.
+      retryBook();
+    }, [reopen, retryEvents, retryBook]),
   );
 
   // -------------------------------------------------------------------------

@@ -18,6 +18,7 @@ jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/SocialService', () => ({ getFriends: jest.fn() }));
 jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFriendLinkId: jest.fn() }));
 jest.mock('../../services/ProfileService', () => ({ removeFriend: jest.fn() }));
+jest.mock('../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
 
 import React from 'react';
@@ -29,6 +30,7 @@ import { useAuth } from '../../context/AuthContext';
 import * as SocialService from '../../services/SocialService';
 import { findFriendLinkId, getSent } from '../../services/RequestsService';
 import { removeFriend } from '../../services/ProfileService';
+import { clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const samir = { id: 'u-samir', name: 'Samir Nasser', avatar: null, location: null, birthday: null, education: null, work: null };
@@ -106,4 +108,21 @@ it('a link that cannot be found removes nothing, shows the usual error and no Re
   expect(removeFriend).not.toHaveBeenCalled();
   expect(byTestId(root, 'remove-sheet-failed').length).toBeGreaterThan(0);
   expect(byTestId(root, 'remove-sheet-done')).toHaveLength(0);
+});
+
+it.each([['remove-sheet-ended', 'ended'], ['wrong', 'wrong_person']])('clears the saved family tree after a successful remove (%s)', async (btn, reason) => {
+  const root = await open();
+  await act(async () => { byTestId(root, 'person-sheet-row-removeFriend')[0].props.onPress(); });
+  if (btn === 'wrong') { await press(root, 'remove-sheet-wrong'); await press(root, 'remove-sheet-yes'); }
+  else await press(root, btn);
+  expect(removeFriend).toHaveBeenCalledWith('tok', 'fl1', reason);
+  expect(clearFamilyTreeCache).toHaveBeenCalledTimes(1);
+});
+
+it('does not clear the tree when the remove fails', async () => {
+  removeFriend.mockRejectedValue(new Error('x'));
+  const root = await open();
+  await act(async () => { byTestId(root, 'person-sheet-row-removeFriend')[0].props.onPress(); });
+  await press(root, 'remove-sheet-ended');
+  expect(clearFamilyTreeCache).not.toHaveBeenCalled();
 });

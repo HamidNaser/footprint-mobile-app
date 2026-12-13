@@ -714,6 +714,16 @@ describe('coming back to Home', () => {
     expect(reopen).not.toHaveBeenCalled();
   });
 
+  it('re-reads who the chips cover on a later focus, so a removed person drops out (048)', async () => {
+    await mount();
+    const calls = getConnections.mock.calls.length;
+    await act(async () => {
+      __refocus();
+    });
+    await settle();
+    expect(getConnections.mock.calls.length).toBeGreaterThan(calls);
+  });
+
   it('re-reads the events on a later focus, so a new invitation shows (FR-014)', async () => {
     await mount();
     const calls = EventsApi.getEvents.mock.calls.length;

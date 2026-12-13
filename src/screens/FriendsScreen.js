@@ -31,6 +31,7 @@ import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 import RemoveSheet from '../components/requests/RemoveSheet';
 import { findFriendLinkId } from '../services/RequestsService';
 import { removeFriend } from '../services/ProfileService';
+import { clearFamilyTreeCache } from '../hooks/useFamilyTree';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
 import InviteLinkSheet from '../components/requests/InviteLinkSheet';
 import { senderNameOf } from '../components/requests/invitationShare';
@@ -648,6 +649,8 @@ export default function FriendsScreen({ navigation }) {
     const linkId = await findFriendLinkId(removeTarget.id, accessToken);
     if (!linkId) throw new Error('link not found');
     const result = await removeFriend(accessToken, linkId, reason);
+    // FR-017: a tree box linked to a separated person shows the typed name only -- drop the saved copy.
+    await clearFamilyTreeCache();
     loadFriends();
     return result;
   }, [removeTarget, accessToken, loadFriends]);
