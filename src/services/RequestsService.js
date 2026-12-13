@@ -126,3 +126,17 @@ export async function unblock(userId, accessToken) {
 
 /** The people the caller blocked: `[ { userId, name, avatarUrl, blockedAt } ]`. */
 export const getBlocks = (accessToken) => list(`${USERS}/blocks`, accessToken);
+
+/**
+ * Sends a family request. `body` is `{ relatedUserIdentifier, relationship?, customLabel?, notes? }`: an exact
+ * email address or FootPrint ID. Resolves `{ status: 'sent', invitation? }` (an invitation only for an email);
+ * rejects with `code` self, already_connected, too_many_waiting, too_many_requests or relationships_unavailable.
+ */
+export function sendFamily(body, accessToken) {
+  return post(`${USERS}/family`, body, accessToken);
+}
+
+/** Sends a friend request. `body` is `{ friendIdentifier, category?, customCategory?, nickname?, notes? }`. Same answers as `sendFamily`. */
+export function sendFriend(body, accessToken) {
+  return post(`${USERS}/friends`, body, accessToken);
+}

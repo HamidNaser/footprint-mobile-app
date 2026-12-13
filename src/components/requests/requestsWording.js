@@ -226,3 +226,37 @@ export function changeMyWordButton(word) {
 export function willBeAskedToAgree(name) {
   return `${firstName(name)} will be asked to agree`;
 }
+
+// Invite sheet (T048, FR-001, FR-005b, FR-026c): exact email or FootPrint ID only -- no name search (FR-002).
+export const INVITE_FAMILY_BUTTON = 'Invite family';
+export const INVITE_FRIEND_BUTTON = 'Invite a friend';
+export const SEND_INVITATION_BUTTON = 'Send invitation';
+export const ADD_BY_EMAIL_OR_ID_HEADING = 'Already on FootPrint? Add by email or FootPrint ID';
+export const IDENTIFIER_LABEL = 'Email or FootPrint ID';
+export const THIS_PERSON_IS_MY_LABEL = 'This person is my:';
+export const SKIP_WORD_TEXT = 'Skip';
+export const SEND_REQUEST_BUTTON = 'Send request';
+export const SENDING_TEXT = 'Sending\u2026';
+export const REQUEST_SENT_TEXT = 'Request sent.';
+export const REQUEST_SENT_EMAIL_TEXT = "Request sent. If they aren't on FootPrint yet, send them your invitation.";
+export const DONE_BUTTON = 'Done';
+export const SEND_SELF_TEXT = "You can't send a request to yourself.";
+export const ALREADY_CONNECTED_TEXT = "You're already connected.";
+export const TOO_MANY_REQUESTS_TEXT = "You've sent a lot of requests. Please wait a little, then try again.";
+export const SEND_FAILED_TEXT = "Couldn't send the request \u2014 try again";
+
+/** The sheet's title: "Invite family" or "Invite a friend". */
+export function inviteTitle(kind) {
+  return kind === 'friend' ? INVITE_FRIEND_BUTTON : INVITE_FAMILY_BUTTON;
+}
+
+/** The line shown for a send the server refused; any other failure says try again. */
+export function sendErrorText(code) {
+  switch (code) {
+    case 'self': return SEND_SELF_TEXT;
+    case 'too_many_waiting': return TOO_MANY_WAITING_TEXT;
+    case 'already_connected': return ALREADY_CONNECTED_TEXT;
+    case 'too_many_requests': return TOO_MANY_REQUESTS_TEXT;
+    default: return SEND_FAILED_TEXT;
+  }
+}

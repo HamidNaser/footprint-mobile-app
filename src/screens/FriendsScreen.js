@@ -28,6 +28,7 @@ import { getFriends } from '../services/SocialService';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
+import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules`/
  * `FamilyScreen` use for the same purpose (038 T033, the PersonProfile failure notice). */
@@ -138,9 +139,6 @@ const FriendListCard = memo(({ friend, isSelected, onPress, onMenuPress, starFor
         {/* The friend's star (028), its own touch target; the card's tap still opens the journal */}
         {starFor?.(friend.id, friend.name)}
         <FriendMenuButton friend={friend} onPress={onMenuPress} />
-        <TouchableOpacity style={styles.addButton}>
-          <Ionicons name="person-add" size={14} color="#fff" />
-        </TouchableOpacity>
       </View>
 
       {/* Details */}
@@ -500,6 +498,7 @@ const LocationFAB = memo(({ onPress }) => {
  */
 export default function FriendsScreen({ navigation }) {
   const { user, accessToken } = useAuth();
+  const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
   const [activeView, setActiveView] = useState('list');
   const [selectedFriend, setSelectedFriend] = useState(null);
 
@@ -666,6 +665,11 @@ export default function FriendsScreen({ navigation }) {
         </View>
       </View>
 
+      {/* 039 T048 (FR-026c): the solid primary Invite a friend. */}
+      <View style={styles.inviteWrap}>
+        <InviteButton kind="friend" onPress={() => setInviteOpen(true)} />
+      </View>
+
       {/* View Toggle */}
       <ViewToggle activeView={activeView} onViewChange={setActiveView} />
 
@@ -711,6 +715,12 @@ export default function FriendsScreen({ navigation }) {
         onBlock={handleBlock}
         onClose={handleMenuClose}
       />
+      <AddSomeoneSheet
+        visible={inviteOpen}
+        kind="friend"
+        accessToken={accessToken}
+        onClose={() => setInviteOpen(false)}
+      />
       <BlockPersonSheet
         target={blockTarget}
         accessToken={accessToken}
@@ -737,6 +747,7 @@ const styles = StyleSheet.create({
   },
 
   // Header
+  inviteWrap: { paddingHorizontal: 16, paddingBottom: 8 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',

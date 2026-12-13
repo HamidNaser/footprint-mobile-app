@@ -31,6 +31,8 @@ import WaitingForYou from '../requests/WaitingForYou';
 import SuggestionCard from './SuggestionCard';
 import MaybeLaterList from './MaybeLaterList';
 import SendRequestSheet from './SendRequestSheet';
+import AddSomeoneSheet, { InviteButton } from '../requests/AddSomeoneSheet';
+import { TOO_MANY_WAITING_TEXT } from '../requests/requestsWording';
 import {
   MAYBE_LATER_TEXT,
   SUGGESTION_ANSWER_FAILED_TEXT,
@@ -75,6 +77,9 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
   const [sheet, setSheet] = useState(null);
   const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
+  /** 039 T048: the invite sheet (null, 'family' or 'friend'); its Send invitation is wired in T053. */
+  const [inviteKind, setInviteKind] = useState(null);
+  const [tooManyWaiting, setTooManyWaiting] = useState(false);
 
   const mounted = useRef(true);
   const requests = useRef({ main: 0, later: 0 });
@@ -146,12 +151,14 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
   const noFromLater = useCallback((s) => answer('later', s, dismiss), [answer]);
   const yes = useCallback((s) => {
     setSendFailed(false);
+    setTooManyWaiting(false);
     setSheet(s);
   }, []);
   const closeSheet = useCallback(() => {
     if (sending) return;
     setSheet(null);
     setSendFailed(false);
+    setTooManyWaiting(false);
   }, [sending]);
 
   /** After a request is sent (or found already linked) the person is on neither list. */
@@ -167,6 +174,7 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
     };
     setSending(true);
     setSendFailed(false);
+    setTooManyWaiting(false);
     try {
       const result = await accept(suggestion.userId, body, accessToken);
       if (!mounted.current) return;
@@ -179,7 +187,11 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
     } catch (err) {
       if (!mounted.current) return;
       if (FINAL_ANSWERS.has(err?.code)) gone();
-      else setSendFailed(true);
+      else {
+        // 039 FR-008: the same line as the invite sheet; the card stays.
+        setTooManyWaiting(err?.code === 'too_many_waiting');
+        setSendFailed(true);
+      }
     } finally {
       if (mounted.current) setSending(false);
     }
@@ -187,12 +199,28 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
 
   // 039 FR-026a: Waiting for you is drawn above everything, also when suggestions are off.
   const waiting = <WaitingForYou accessToken={accessToken} onSeeAll={onSeeAll} />;
+  // 039 FR-026c: Invite family / Invite a friend at the foot, also when suggestions are off.
+  const invite = (
+    <>
+      <View style={styles.inviteRow}>
+        <InviteButton kind="family" onPress={() => setInviteKind('family')} style={styles.inviteItem} />
+        <InviteButton kind="friend" onPress={() => setInviteKind('friend')} style={styles.inviteItem} />
+      </View>
+      <AddSomeoneSheet
+        visible={inviteKind !== null}
+        kind={inviteKind ?? 'family'}
+        accessToken={accessToken}
+        onClose={() => setInviteKind(null)}
+      />
+    </>
+  );
 
   if (off) {
     return (
       <ScrollView contentContainerStyle={styles.content} testID="suggestions-off">
         {waiting}
         {offContent}
+        {invite}
       </ScrollView>
     );
   }
@@ -284,12 +312,14 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {tab === 'main' && waiting}
         {renderList()}
+        {invite}
       </ScrollView>
       <SendRequestSheet
         visible={sheet !== null}
         suggestion={sheet}
         sending={sending}
         failed={sendFailed}
+        failedText={tooManyWaiting ? TOO_MANY_WAITING_TEXT : null}
         onSend={sendRequest}
         onDismiss={closeSheet}
       />
@@ -312,6 +342,8 @@ const styles = StyleSheet.create({
   switchLabelSelected: { color: '#fff' },
   answerFailed: { fontSize: 13, color: '#dc2626', paddingHorizontal: 16, paddingVertical: 4 },
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, flexGrow: 1 },
+  inviteRow: { flexDirection: 'row', gap: 8, marginTop: 20 },
+  inviteItem: { flex: 1 },
   intro: { fontSize: 14, color: TEXT_MUTED, marginBottom: 12 },
   empty: { fontSize: 15, color: TEXT_MUTED, textAlign: 'center', paddingVertical: 24 },
   centred: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 60 },

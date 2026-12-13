@@ -333,14 +333,15 @@ describe('FamilyOf: read-only -- no + anywhere, no ⋮ on the viewer\'s own row 
     expect(menuLabels(root)).toContain('More options for Salma Nasser');
   });
 
-  it('the own-family screen is untouched: its + badges and add buttons are still there', async () => {
+  it('the own-family screen has no decorative + (039 T048) but does have Invite family', async () => {
     let root;
     await act(async () => {
       root = renderer.create(<FamilyScreen navigation={navigation} />);
     });
     await flush();
 
-    expect(addIcons(root).length).toBeGreaterThan(0);
+    expect(addIcons(root)).toHaveLength(0);
+    expect(root.root.findAllByProps({ testID: 'invite-family-button' }).length).toBeGreaterThan(0);
   });
 
   it('an empty family here is not invited to add anyone -- that hint is about your own tree', async () => {

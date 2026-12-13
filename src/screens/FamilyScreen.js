@@ -44,6 +44,7 @@ import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 import RequestsBanner from '../components/requests/RequestsBanner';
+import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
 import { useWaitingCount } from '../hooks/useWaitingCount';
 import ViewingBar from '../components/family/ViewingBar';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
@@ -148,11 +149,6 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, 
         {role ? <Text style={styles.roleLabel}>({role})</Text> : null}
       </View>
       {renderStar?.(member)}
-      {!readOnly && (
-        <TouchableOpacity style={styles.memberActionButton}>
-          <Ionicons name="person-add" size={14} color="#fff" />
-        </TouchableOpacity>
-      )}
       <PersonMenuButton person={member} onPress={onMenuPress} />
     </TouchableOpacity>
   );
@@ -173,12 +169,6 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress, rea
         onPress={() => onFamilyPress?.(head)}
         accessibilityLabel={head.birthYear ? `${head.name}, born ${head.birthYear}` : head.name}
       >
-        {/* Badge -- not in somebody else's family (038 T013, FR-013) */}
-        {!readOnly && (
-          <View style={styles.headBadge}>
-            <Ionicons name="person-add" size={12} color="#fff" />
-          </View>
-        )}
 
         {/* The head person's star (028): the person's, while the card still opens the household */}
         {renderStar?.(head, styles.headStar)}
@@ -353,11 +343,6 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
         </Text>
         {/* The head person's star (028); the row's tap still opens the household */}
         {renderStar?.(family)}
-        {!readOnly && (
-          <TouchableOpacity style={styles.memberActionButton}>
-            <Ionicons name="person-add" size={14} color="#fff" />
-          </TouchableOpacity>
-        )}
         <PersonMenuButton person={family} onPress={onMenuPress} />
       </TouchableOpacity>
 
@@ -385,11 +370,6 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
               />
             </TouchableOpacity>
           )}
-          {!readOnly && (
-            <TouchableOpacity style={styles.memberActionButton}>
-              <Ionicons name="person-add" size={14} color="#fff" />
-            </TouchableOpacity>
-          )}
           <PersonMenuButton person={family.spouse} onPress={onMenuPress} />
         </TouchableOpacity>
       )}
@@ -409,11 +389,6 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
                 {child.name}
               </Text>
               {renderStar?.(child)}
-              {!readOnly && (
-                <TouchableOpacity style={styles.memberActionButton}>
-                  <Ionicons name="person-add" size={14} color="#fff" />
-                </TouchableOpacity>
-              )}
               <PersonMenuButton person={child} onPress={onMenuPress} />
             </TouchableOpacity>
           ))}
@@ -534,6 +509,7 @@ export default function FamilyScreen({ navigation, route }) {
   const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading, error, refresh } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
+  const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
 
   // 027 R4: the card for the owner when the tree has no entry for them, built from the account.
   const standInOwner = useMemo(() => ({
@@ -909,6 +885,13 @@ export default function FamilyScreen({ navigation, route }) {
         <RequestsBanner count={waitingCount} onPress={() => navigation.navigate('Requests')} />
       )}
 
+      {/* 039 T048 (FR-026c): the solid primary Invite family, never on somebody else's family. */}
+      {!isFamilyOf && (
+        <View style={styles.inviteWrap}>
+          <InviteButton kind="family" onPress={() => setInviteOpen(true)} />
+        </View>
+      )}
+
       {/* View Toggle */}
       <ViewToggle activeView={activeView} onViewChange={setActiveView} />
 
@@ -997,6 +980,12 @@ export default function FamilyScreen({ navigation, route }) {
         onBlock={handleBlock}
         onClose={handleMenuClose}
       />
+      <AddSomeoneSheet
+        visible={inviteOpen}
+        kind="family"
+        accessToken={accessToken}
+        onClose={() => setInviteOpen(false)}
+      />
       <BlockPersonSheet
         target={blockTarget}
         accessToken={accessToken}
@@ -1014,6 +1003,7 @@ const styles = StyleSheet.create({
   },
 
   // Header
+  inviteWrap: { paddingHorizontal: 16, paddingBottom: 8 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
