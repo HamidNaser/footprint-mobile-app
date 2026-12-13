@@ -253,9 +253,15 @@ export function suggestionsChipLabel(base, count) {
 // Counter-question (T044, FR-013): the two words do not fit; the sender changes their own or withdraws.
 export const WITHDRAW_REQUEST_BUTTON = 'Withdraw request';
 
-/** "Your words don't match. Karim says: "You're my child." You said Karim is your sibling." */
-export function counterQuestionLine(name, theirWord, yourWord) {
-  return `Your words don't match. ${firstName(name)} says: \u201CYou're my ${wordText(theirWord)}.\u201D You said ${firstName(name)} is your ${wordText(yourWord)}.`;
+/**
+ * Spec US3, as the web's: "Karim Haddad \u2014 your words don't match. You said Karim is your father. Karim says: "You're my sister.""
+ * Ruling W-1: `yourWord` is what the other person is to you, `theirWord` is what you are to them, in their own voice.
+ */
+export function counterQuestionLine(fullName, yourWord, theirWord) {
+  const first = firstName(fullName);
+  const full = typeof fullName === 'string' && fullName.trim() ? fullName.trim() : first;
+  return `${full} \u2014 your words don't match. You said ${first} is your ${wordText(yourWord) || RELATIONSHIP_WORDS.other}. `
+    + `${first} says: \u201CYou're my ${wordText(theirWord) || RELATIONSHIP_WORDS.other}.\u201D`;
 }
 
 /** The mismatch button: "Change my word to parent". */

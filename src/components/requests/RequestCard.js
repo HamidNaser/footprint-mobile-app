@@ -138,7 +138,7 @@ export default function RequestCard({
           {!unset && <Text style={styles.name}>{from.name}</Text>}
           <Text style={styles.line} testID={`request-line-${id}`}>
             {subtitle ?? (wordChange ? wordChangeLine(from.name, item?.proposedWord, item?.theirWord) : claim ? claimLine(from.name) : quick
-              ? counterQuestionLine(from.name, item.theirWord, item.yourWord)
+              ? counterQuestionLine(from.name, item.yourWord, item.theirWord)
               : requestLine(from.name, item?.kind, unset ? null : item?.theirWord))}
           </Text>
         </View>

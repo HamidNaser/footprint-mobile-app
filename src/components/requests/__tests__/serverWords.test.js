@@ -56,9 +56,12 @@ describe('the lines take the server words', () => {
   it('requestLine', () => {
     expect(wording.requestLine('Lina Haddad', 'family', 'StepParent')).toBe('Lina says: “You\'re my step-parent.”');
   });
-  it('counterQuestionLine', () => {
-    expect(wording.counterQuestionLine('Karim Haddad', 'Child', 'InLaw'))
-      .toBe('Your words don\'t match. Karim says: “You\'re my child.” You said Karim is your in-law.');
+  // Spec US3, in the web's form and argument order: (fullName, yourWord, theirWord).
+  it('counterQuestionLine (spec US3)', () => {
+    expect(wording.counterQuestionLine('Karim Haddad', 'father', 'sister'))
+      .toBe('Karim Haddad — your words don\'t match. You said Karim is your father. Karim says: “You\'re my sister.”');
+    expect(wording.counterQuestionLine('Karim Haddad', 'InLaw', 'Child'))
+      .toBe('Karim Haddad — your words don\'t match. You said Karim is your in-law. Karim says: “You\'re my child.”');
   });
   it('wordChangeLine', () => {
     expect(wording.wordChangeLine('Lina Haddad', 'StepParent', 'Parent'))

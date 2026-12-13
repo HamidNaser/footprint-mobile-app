@@ -33,9 +33,7 @@ describe('counter-question with my word', () => {
   it('names both words and offers Change my word to <fitting> and Withdraw request', () => {
     const root = mount(WITH_WORD, { onConfirm: jest.fn(), onWithdraw: jest.fn() });
     const t = texts(root).join(' | ');
-    expect(t).toContain("Your words don't match");
-    expect(t).toContain('child');
-    expect(t).toContain('sibling');
+    expect(t).toContain('Karim Haddad — your words don\'t match. You said Karim is your sibling. Karim says: “You\'re my child.”');
     expect(texts(root)).toContain('Change my word to parent');
     expect(texts(root)).toContain('Withdraw request');
     expect(texts(root)).not.toContain('Decline');
