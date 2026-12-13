@@ -183,3 +183,18 @@ export function moreOptionsLabel(name) {
 export function blockConfirmText(name) {
   return `Block ${name}? ${BLOCK_NOTE}`;
 }
+
+// Blocked people (T035, FR-024): Settings -> Privacy. Unblocking reconnects nothing; what was shared stays visible (FR-023b).
+export const BLOCKED_PEOPLE_TITLE = 'Blocked people';
+export const BLOCKED_PEOPLE_ROW_SUBTITLE = 'People you blocked, and Unblock';
+export const BLOCKED_INTRO = "They can't send you requests, you won't be suggested to each other or find each other by name, and they aren't told. What you already shared with them stays visible. Unblocking doesn't reconnect you.";
+export const BLOCKED_NOBODY_TEXT = "You haven't blocked anyone.";
+export const BLOCKED_LOAD_FAILED_TEXT = "Couldn't load your blocked people \u2014 try again";
+export const UNBLOCK_BUTTON = 'Unblock';
+export const UNBLOCK_FAILED_TEXT = "Couldn't unblock \u2014 try again";
+
+/** "Blocked Dec 5" under the name on a blocked row. */
+export function blockedLine(item) {
+  const blocked = shortDate(item?.blockedAt);
+  return blocked ? `Blocked ${blocked}` : 'Blocked';
+}

@@ -96,4 +96,12 @@ describe('SettingsScreen: legal links (FR-031)', () => {
     await pressRow(tree, 'Terms of Service');
     expect(Linking.openURL).toHaveBeenCalledWith('https://web.test/terms.html');
   });
+
+  it('opens Blocked people from a row under Storage & Privacy (039 T035)', async () => {
+    const navigate = jest.fn();
+    let t;
+    await act(async () => { t = renderer.create(<SettingsScreen navigation={{ goBack: jest.fn(), navigate }} />); });
+    await pressRow(t, 'Blocked people');
+    expect(navigate).toHaveBeenCalledWith('BlockedPeople');
+  });
 });

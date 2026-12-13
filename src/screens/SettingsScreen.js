@@ -10,6 +10,7 @@
  * - Notification settings
  */
 
+import { BLOCKED_PEOPLE_TITLE, BLOCKED_PEOPLE_ROW_SUBTITLE } from '../components/requests/requestsWording';
 import React, { useState, useEffect, useCallback, memo } from 'react';
 import {
   View,
@@ -678,6 +679,13 @@ export default function SettingsScreen({ navigation }) {
             onPress={handleExportData}
             rightComponent={isExporting ? <ActivityIndicator size="small" color={PRIMARY_COLOR} /> : null}
             showChevron={!isExporting}
+          />
+          <SettingsRow
+            icon="ban-outline"
+            iconColor="#FF3B30"
+            title={BLOCKED_PEOPLE_TITLE}
+            subtitle={BLOCKED_PEOPLE_ROW_SUBTITLE}
+            onPress={() => navigation.navigate('BlockedPeople')}
           />
         </View>
 
