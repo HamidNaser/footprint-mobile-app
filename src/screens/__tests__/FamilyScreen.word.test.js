@@ -79,7 +79,7 @@ it('a confirmed link brings Change my word and Remove from family', async () => 
   const root = await openSalma();
   expect(findFamilyLink).toHaveBeenCalledWith('u-salma', 'tok');
   expect(byTestId(root, 'person-sheet-row-changeWord')[0].props.accessibilityLabel).toBe('Change my word');
-  expect(byTestId(root, 'person-sheet-row-removeFamily')[0].props.accessibilityLabel).toBe('Remove from family');
+  expect(byTestId(root, 'person-sheet-row-removeFamily')[0].props.accessibilityLabel).toBe('Remove');
 });
 
 it('no confirmed link (or one that cannot be read) offers neither', async () => {

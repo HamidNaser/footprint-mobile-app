@@ -61,7 +61,7 @@ afterEach(() => jest.restoreAllMocks());
 it('the sheet offers Remove friend (and no Change my word), before Block', async () => {
   const root = await open();
   const rows = byTestId(root, 'person-sheet-row-removeFriend');
-  expect(rows[0].props.accessibilityLabel).toBe('Remove friend');
+  expect(rows[0].props.accessibilityLabel).toBe('Remove');
   expect(byTestId(root, 'person-sheet-row-changeWord')).toHaveLength(0);
 });
 

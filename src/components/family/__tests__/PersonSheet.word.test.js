@@ -16,8 +16,8 @@ const row = (kind) => ({ kind, enabled: true, reason: null });
 
 it.each([
   ['changeWord', 'Change my word', 'onChangeWord'],
-  ['removeFamily', 'Remove from family', 'onRemove'],
-  ['removeFriend', 'Remove friend', 'onRemove'],
+  ['removeFamily', 'Remove', 'onRemove'],
+  ['removeFriend', 'Remove', 'onRemove'],
 ])('the %s row reads %s and reports to %s', (kind, label, cb) => {
   const fn = jest.fn();
   let tree;

@@ -12,8 +12,8 @@ it('without an old word it leaves the (was) off', () => {
 });
 it('the sheet and menu lines', () => {
   expect(CHANGE_WORD_ROW).toBe('Change my word');
-  expect(REMOVE_FAMILY_ROW).toBe('Remove from family');
-  expect(REMOVE_FRIEND_ROW).toBe('Remove friend');
+  expect(REMOVE_FAMILY_ROW).toBe('Remove');
+  expect(REMOVE_FRIEND_ROW).toBe('Remove');
   expect(changeWordTitle('Karim Haddad')).toBe('Change my word for Karim');
   expect(askButton('Karim Haddad')).toBe('Ask Karim');
   expect(proposalWaitingLine('Karim Haddad', 'step-father')).toContain('step-father');

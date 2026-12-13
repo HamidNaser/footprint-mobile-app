@@ -31,8 +31,18 @@ describe('requestsWording sweep', () => {
     expect(text).not.toMatch(/\b(he|she|her|hers|his|him|himself|herself)\b/i);
   });
 
+  // 048: contracts/screens.md allows exactly this one sentence (the "I added the wrong person" choice) to say "everything",
+  // and nothing else with those words. Block itself is still never described as total.
+  const ALLOWED_EVERYTHING = /^(\S+|This person) stops seeing everything you shared, you stop seeing what (\S+|This person) shared, and (\S+|This person)'s comments on your memories are hidden\.$/;
   it.each(strings)('%s never calls Block total (FR-023b)', (_n, text) => {
+    if (ALLOWED_EVERYTHING.test(text)) return;
     expect(text).not.toMatch(/completely|everything|\btotal(ly)?\b/i);
+  });
+
+  it('the allowance covers the contract sentence only', () => {
+    expect(ALLOWED_EVERYTHING.test(wording.removeWrongPersonDetail('Karim Haddad'))).toBe(true);
+    expect(ALLOWED_EVERYTHING.test('Block stops everything.')).toBe(false);
+    expect(strings.filter(([, t]) => /everything/i.test(t)).every(([, t]) => ALLOWED_EVERYTHING.test(t))).toBe(true);
   });
 
   it.each(strings)('%s never says declined or blocked to the person (FR-025)', (_n, text) => {
