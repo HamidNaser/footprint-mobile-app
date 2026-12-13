@@ -1,0 +1,111 @@
+/**
+ * @jest-environment node
+ *
+ * Feature 042, question 042-Q1 item 4 (review fix): since a sign-in that simply ran out now keeps
+ * the phone's data, the account-switch check in `startSync` is the only thing between person A's
+ * kept memories and person B's account. It must fail closed: when the previous owner cannot be
+ * read, the store is wiped before syncing; when a wipe step fails, sync does not start at all, so
+ * A's pending memories are never pushed under B's token.
+ */
+
+jest.mock('../../services/DatabaseService', () => ({
+  DatabaseService: { initialize: jest.fn(async () => {}), clearLocalData: jest.fn(async () => {}) },
+}));
+jest.mock('../../services/SettingsService', () => ({
+  SettingsService: {
+    getUserId: jest.fn(async () => null),
+    setUserId: jest.fn(async () => {}),
+    clearSettings: jest.fn(async () => {}),
+    setDefaultJournalId: jest.fn(async () => {}),
+    getDefaultJournalId: jest.fn(async () => 'j1'),
+    getOrCreateDefaultJournal: jest.fn(async () => 'j1'),
+  },
+}));
+jest.mock('../../services/CaptureDraftStore', () => ({ clearAllDrafts: jest.fn(async () => {}) }));
+jest.mock('../../api/ApiClient', () => ({ ApiClient: { initialize: jest.fn(async () => {}) } }));
+jest.mock('../../api/JournalApi', () => ({ JournalApi: { listJournals: jest.fn(async () => []) } }));
+jest.mock('../NetworkMonitor', () => ({ NetworkMonitor: { initialize: jest.fn(async () => {}) } }));
+jest.mock('../SyncEngine', () => ({
+  SyncEngine: {
+    initialize: jest.fn(async () => {}),
+    sync: jest.fn(async () => {}),
+    startAutoSync: jest.fn(),
+    stopAutoSync: jest.fn(),
+  },
+}));
+
+import { startSync, stopSync } from '../SyncBootstrap';
+import { DatabaseService } from '../../services/DatabaseService';
+import { SettingsService } from '../../services/SettingsService';
+import { clearAllDrafts } from '../../services/CaptureDraftStore';
+import { SyncEngine } from '../SyncEngine';
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  stopSync(); // _started back to false between tests
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+const syncStarted = () => SyncEngine.sync.mock.calls.length > 0 || SyncEngine.startAutoSync.mock.calls.length > 0;
+
+describe('startSync account-switch check', () => {
+  it('keeps the store and syncs when the same person signs in again (their kept memories upload)', async () => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a');
+
+    await startSync('user-a');
+
+    expect(DatabaseService.clearLocalData).not.toHaveBeenCalled();
+    expect(clearAllDrafts).not.toHaveBeenCalled();
+    expect(syncStarted()).toBe(true);
+  });
+
+  it('wipes the store before syncing when someone else signs in', async () => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a');
+
+    await startSync('user-b');
+
+    expect(clearAllDrafts).toHaveBeenCalled();
+    expect(DatabaseService.clearLocalData).toHaveBeenCalled();
+    expect(SettingsService.clearSettings).toHaveBeenCalledWith(true);
+    expect(SettingsService.setUserId).toHaveBeenCalledWith('user-b');
+    expect(syncStarted()).toBe(true);
+  });
+
+  it('wipes the store when the previous owner cannot be read, rather than assume it is the same person', async () => {
+    SettingsService.getUserId.mockRejectedValueOnce(new Error('storage unreadable'));
+
+    await startSync('user-b');
+
+    expect(clearAllDrafts).toHaveBeenCalled();
+    expect(DatabaseService.clearLocalData).toHaveBeenCalled();
+    expect(SettingsService.setUserId).toHaveBeenCalledWith('user-b');
+    expect(syncStarted()).toBe(true);
+  });
+
+  it.each([
+    ['the database wipe', () => DatabaseService.clearLocalData.mockRejectedValueOnce(new Error('locked'))],
+    ['the drafts wipe', () => clearAllDrafts.mockRejectedValueOnce(new Error('locked'))],
+    ['the settings wipe', () => SettingsService.clearSettings.mockRejectedValueOnce(new Error('locked'))],
+  ])('does not start syncing when %s fails on an account switch', async (_label, breakIt) => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a');
+    breakIt();
+
+    await startSync('user-b');
+
+    expect(syncStarted()).toBe(false);
+    expect(SettingsService.setUserId).not.toHaveBeenCalledWith('user-b');
+  });
+
+  it('tries again on the next start after a failed wipe', async () => {
+    SettingsService.getUserId.mockResolvedValueOnce('user-a').mockResolvedValueOnce('user-a');
+    DatabaseService.clearLocalData.mockRejectedValueOnce(new Error('locked'));
+
+    await startSync('user-b');
+    expect(syncStarted()).toBe(false);
+
+    await startSync('user-b');
+    expect(DatabaseService.clearLocalData).toHaveBeenCalledTimes(2);
+    expect(syncStarted()).toBe(true);
+  });
+});

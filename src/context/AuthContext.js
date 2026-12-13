@@ -137,6 +137,7 @@ export function AuthProvider({ children }) {
     if (typeof ApiClient.onSessionRevoked !== 'function') return undefined;
     return ApiClient.onSessionRevoked(async (event) => {
       if (event?.reason !== 'accountDeleted') {
+        if (wipingRef.current) return; // a wipe is already signing the phone out
         await endSessionRef.current?.().catch((error) =>
           console.warn('[AuthContext] Sign-out after an expired session failed:', error?.message));
         return;
@@ -583,32 +584,6 @@ export function AuthProvider({ children }) {
     return mergedUser;
   };
 
-  const refreshAccessToken = async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/refresh`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ refreshToken }),
-      });
-
-      if (!response.ok) {
-        // Refresh token invalid, logout
-        await logout();
-        return null;
-      }
-
-      const data = await response.json();
-      await saveAuth(user, { accessToken: data.accessToken, refreshToken: data.refreshToken || refreshToken });
-      return data.accessToken;
-    } catch (error) {
-      console.error('Token refresh error:', error);
-      await logout();
-      return null;
-    }
-  };
-
   const value = {
     user,
     accessToken,
@@ -625,7 +600,6 @@ export function AuthProvider({ children }) {
     loginWithApple,
     loginWithFacebook,
     logout,
-    refreshAccessToken,
     fetchProfile,
     updateProfile,
   };

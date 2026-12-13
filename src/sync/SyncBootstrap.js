@@ -59,29 +59,39 @@ async function reconcileDefaultJournal() {
  * Guarantee the local store belongs to the currently-authenticated user. If a
  * different account previously owned the on-device data, wipe it before syncing
  * so one user's journal can never bleed into another's session.
+ *
+ * Fails closed (feature 042, question 042-Q1 item 4): a sign-in that simply ran out now keeps
+ * the phone's data, so this is the one barrier between the last person's kept memories and the
+ * next person's account. An owner that cannot be read is treated as someone else (wipe), and a
+ * wipe step that fails throws, so startSync stops before anything is pushed under the new token.
+ * The next start tries again.
  */
 async function ensureFreshLocalStore(userId) {
   if (!userId) return;
+  let previousOwner = null;
+  let ownerKnown = true;
   try {
-    const previousOwner = await SettingsService.getUserId();
-    if (previousOwner && previousOwner !== userId) {
-      console.log('[SyncBootstrap] Account switch detected; clearing local data', {
-        previousOwner,
-        userId,
-      });
-      // The unsaved memories first: they are the one piece of local data a *screen* reads
-      // straight back and offers to save, so they are the one that cannot be left behind.
-      // See `clearLocalDrafts`.
-      await clearLocalDrafts();
-      await DatabaseService.clearLocalData();
-      // Drop the previous account's journal id + sync cursor as well.
-      await SettingsService.clearSettings(true);
-    }
-    // Record the current owner of the local store.
-    await SettingsService.setUserId(userId);
+    previousOwner = await SettingsService.getUserId();
   } catch (error) {
-    console.warn('[SyncBootstrap] ensureFreshLocalStore failed:', error?.message);
+    ownerKnown = false;
+    console.warn('[SyncBootstrap] could not read the local store owner; wiping it:', error?.message);
   }
+
+  if (!ownerKnown || (previousOwner && previousOwner !== userId)) {
+    console.log('[SyncBootstrap] Account switch (or unknown owner); clearing local data', {
+      previousOwner,
+      userId,
+    });
+    // The unsaved memories first: they are the one piece of local data a *screen* reads
+    // straight back and offers to save, so they are the one that cannot be left behind.
+    // See `clearLocalDrafts`. Strict here, unlike sign-out: a failure must stop the sync.
+    await CaptureDraftStore.clearAllDrafts();
+    await DatabaseService.clearLocalData();
+    // Drop the previous account's journal id + sync cursor as well.
+    await SettingsService.clearSettings(true);
+  }
+  // Record the current owner of the local store -- only once it is really theirs.
+  await SettingsService.setUserId(userId);
 }
 
 /**
