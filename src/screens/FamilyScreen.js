@@ -45,8 +45,8 @@ import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 import ChangeWordSheet from '../components/requests/ChangeWordSheet';
-import { REMOVE_CONFIRM_BUTTON, REMOVE_FAILED_TEXT, REMOVE_FAMILY_ROW, CANCEL_BUTTON, removeConfirmText } from '../components/requests/requestsWording';
-import { findFamilyLinkId } from '../services/RequestsService';
+import { REMOVE_CONFIRM_BUTTON, REMOVE_FAILED_TEXT, REMOVE_FAMILY_ROW, CANCEL_BUTTON, removeConfirmText, proposedWordOf } from '../components/requests/requestsWording';
+import { findFamilyLink } from '../services/RequestsService';
 import { deleteFamilyLink } from '../services/ProfileService';
 import RequestsBanner from '../components/requests/RequestsBanner';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
@@ -679,9 +679,9 @@ export default function FamilyScreen({ navigation, route }) {
       });
       // A link that cannot be read offers neither word row (never a guess); the rest of the menu is unaffected.
       Promise.resolve()
-        .then(() => findFamilyLinkId(person.linkedUserId, accessToken))
-        .then((linkId) => {
-          if (menuRequestRef.current === requestId && linkId) setMenuLink({ id: linkId });
+        .then(() => findFamilyLink(person.linkedUserId, accessToken))
+        .then((link) => {
+          if (menuRequestRef.current === requestId && link?.id) setMenuLink(link);
         })
         .catch(() => {});
     }
@@ -824,7 +824,12 @@ export default function FamilyScreen({ navigation, route }) {
     const person = menuPerson;
     if (!person || !menuLink?.id) return;
     handleMenuClose();
-    setWordTarget({ linkId: menuLink.id, name: person.name, avatar: person.avatar });
+    setWordTarget({
+      linkId: menuLink.id,
+      name: person.name,
+      avatar: person.avatar,
+      pendingWord: proposedWordOf(menuLink),
+    });
   }, [menuPerson, menuLink, handleMenuClose]);
   const handleWordClose = useCallback(() => setWordTarget(null), []);
 
@@ -1049,7 +1054,7 @@ export default function FamilyScreen({ navigation, route }) {
         senderName={senderNameOf(user)}
         onClose={() => setLinkOpen(false)}
       />
-      <ChangeWordSheet target={wordTarget} accessToken={accessToken} onClose={handleWordClose} />
+      <ChangeWordSheet target={wordTarget} accessToken={accessToken} pending={wordTarget?.pendingWord ? { word: wordTarget.pendingWord } : null} onClose={handleWordClose} />
       <BlockPersonSheet
         target={blockTarget}
         accessToken={accessToken}

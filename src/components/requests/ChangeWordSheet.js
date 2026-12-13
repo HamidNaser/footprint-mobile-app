@@ -79,8 +79,9 @@ export default function ChangeWordSheet({ target, accessToken, pending, onPropos
     }
   };
 
-  const Option = ({ id, label }) => (
+  const option = (id, label) => (
     <TouchableOpacity
+      key={id}
       style={[styles.option, choice === id && styles.optionSelected]}
       onPress={() => setChoice(id)}
       accessibilityRole="button"
@@ -120,8 +121,8 @@ export default function ChangeWordSheet({ target, accessToken, pending, onPropos
             ) : (
               <View>
                 <ScrollView style={styles.list}>
-                  {FAMILY_WORD_CHOICES.map((c) => <Option key={c.relationship} id={c.relationship} label={c.label} />)}
-                  <Option id={ELSE} label={SOMETHING_ELSE_TEXT} />
+                  {FAMILY_WORD_CHOICES.map((c) => option(c.relationship, c.label))}
+                  {option(ELSE, SOMETHING_ELSE_TEXT)}
                 </ScrollView>
                 {choice === ELSE && (
                   <TextInput

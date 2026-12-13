@@ -190,13 +190,17 @@ export async function withdrawProposal(linkId, accessToken) {
 }
 
 /**
- * The id of the caller's confirmed family link to a person (`null` when there is none). Rejects when the
- * links cannot be read, so a caller fails closed rather than guessing.
+ * The caller's confirmed family link to a person: `{ id, proposedRelationship, proposedCustomLabel }` (the last two are
+ * the caller's own waiting proposal, ruling W-3), or `null` when there is none. Rejects when the links cannot be
+ * read, so a caller fails closed rather than guessing.
  */
-export async function findFamilyLinkId(userId, accessToken) {
+export async function findFamilyLink(userId, accessToken) {
   const data = await request(`${USERS}/family?status=Accepted`, accessToken);
   const links = Array.isArray(data?.links) ? data.links : [];
-  return links.find((l) => l?.relatedUser?.id === userId)?.id ?? null;
+  const link = links.find((l) => l?.relatedUser?.id === userId);
+  return link
+    ? { id: link.id, proposedRelationship: link.proposedRelationship ?? null, proposedCustomLabel: link.proposedCustomLabel ?? null }
+    : null;
 }
 
 /** The id of the caller's confirmed friend link to a person (`null` when there is none); rejects when the links cannot be read. */

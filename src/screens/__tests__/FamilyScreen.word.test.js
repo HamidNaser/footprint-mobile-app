@@ -20,19 +20,19 @@ jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
 jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn(), getFamilyOf: jest.fn() }));
 jest.mock('../../services/RequestsService', () => ({
-  block: jest.fn(), getSent: jest.fn(), findFamilyLinkId: jest.fn(), proposeWord: jest.fn(), withdrawProposal: jest.fn(),
+  block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn(), proposeWord: jest.fn(), withdrawProposal: jest.fn(),
 }));
 jest.mock('../../services/ProfileService', () => ({ deleteFamilyLink: jest.fn() }));
 
 import React from 'react';
-import { Alert, TouchableOpacity } from 'react-native';
+import { Alert, Text, TouchableOpacity } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
 import { getFamilyAccess } from '../../services/FamilyService';
-import { findFamilyLinkId, getSent, proposeWord } from '../../services/RequestsService';
+import { findFamilyLink, getSent, proposeWord } from '../../services/RequestsService';
 import { deleteFamilyLink } from '../../services/ProfileService';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -67,7 +67,7 @@ beforeEach(() => {
   useFamilyTree.mockReturnValue({ branchData, listData, peopleData, isLoading: false, isLive: true, error: null, refresh });
   getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true });
   getSent.mockResolvedValue([]);
-  findFamilyLinkId.mockResolvedValue('fl1');
+  findFamilyLink.mockResolvedValue({ id: 'fl1' });
   deleteFamilyLink.mockResolvedValue(undefined);
   proposeWord.mockResolvedValue({});
   jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -77,18 +77,18 @@ afterEach(() => jest.restoreAllMocks());
 
 it('a confirmed link brings Change my word and Remove from family', async () => {
   const root = await openSalma();
-  expect(findFamilyLinkId).toHaveBeenCalledWith('u-salma', 'tok');
+  expect(findFamilyLink).toHaveBeenCalledWith('u-salma', 'tok');
   expect(byTestId(root, 'person-sheet-row-changeWord')[0].props.accessibilityLabel).toBe('Change my word');
   expect(byTestId(root, 'person-sheet-row-removeFamily')[0].props.accessibilityLabel).toBe('Remove from family');
 });
 
 it('no confirmed link (or one that cannot be read) offers neither', async () => {
-  findFamilyLinkId.mockResolvedValue(null);
+  findFamilyLink.mockResolvedValue(null);
   let root = await openSalma();
   expect(byTestId(root, 'person-sheet-row-changeWord')).toHaveLength(0);
   expect(byTestId(root, 'person-sheet-row-removeFamily')).toHaveLength(0);
   act(() => root.unmount());
-  findFamilyLinkId.mockRejectedValue(new Error('503'));
+  findFamilyLink.mockRejectedValue(new Error('503'));
   root = await openSalma();
   expect(byTestId(root, 'person-sheet-row-changeWord')).toHaveLength(0);
 });
@@ -115,4 +115,22 @@ it('Remove from family asks first, then deletes the link and reads the family ag
   await flush();
   expect(deleteFamilyLink).toHaveBeenCalledWith('tok', 'fl1');
   expect(refresh).toHaveBeenCalled();
+});
+
+it('a link carrying my own waiting proposal opens the sheet on the waiting line with Withdraw (FR-015)', async () => {
+  findFamilyLink.mockResolvedValue({ id: 'fl1', proposedRelationship: 'StepParent', proposedCustomLabel: null });
+  const root = await openSalma();
+  await act(async () => { byTestId(root, 'person-sheet-row-changeWord')[0].props.onPress(); });
+  await flush();
+  expect(byTestId(root, 'change-word-waiting').length).toBeGreaterThan(0);
+  expect(byTestId(root, 'change-word-withdraw').length).toBeGreaterThan(0);
+  expect(byTestId(root, 'change-word-ask')).toHaveLength(0);
+});
+
+it('an own-label proposal shows its label', async () => {
+  findFamilyLink.mockResolvedValue({ id: 'fl1', proposedRelationship: 'Other', proposedCustomLabel: 'godfather' });
+  const root = await openSalma();
+  await act(async () => { byTestId(root, 'person-sheet-row-changeWord')[0].props.onPress(); });
+  await flush();
+  expect(root.root.findAllByType(Text).map((n) => [].concat(n.props.children).join('')).join(' | ')).toContain('godfather');
 });

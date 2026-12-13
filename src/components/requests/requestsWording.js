@@ -327,3 +327,11 @@ export function wordChangeLine(name, proposedWord, theirWord) {
   const base = `${firstName(name)} now says: \u201CYou're my ${proposedWord}.\u201D`;
   return theirWord ? `${base} (was: ${theirWord})` : base;
 }
+
+/** The word of the caller's own waiting proposal on a family link (`proposedRelationship` / `proposedCustomLabel`), or null. */
+export function proposedWordOf(link) {
+  if (typeof link?.proposedCustomLabel === 'string' && link.proposedCustomLabel.trim()) return link.proposedCustomLabel.trim();
+  const rel = link?.proposedRelationship;
+  if (rel === null || rel === undefined || rel === 'Other') return null;
+  return FAMILY_WORD_CHOICES.find((c) => c.relationship === rel)?.word ?? null;
+}
