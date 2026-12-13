@@ -22,6 +22,10 @@ import { SettingsService } from '../services/SettingsService';
 import * as CaptureDraftStore from '../services/CaptureDraftStore';
 
 let _started = false;
+/** Bumped by every stopSync; a start that sees it change stops (042-Q1 item 4). */
+let _epoch = 0;
+/** The start in progress, if any: `{ epoch, promise }`. */
+let _starting = null;
 
 /**
  * Before a wipe (042-Q1 item 4): stop the sync in flight at its next check, then wait for it to
@@ -118,18 +122,38 @@ async function ensureFreshLocalStore(userId) {
  */
 export async function startSync(userId) {
   if (_started) return;
+  // One start at a time: a second call while one is running joins it rather than racing it
+  // (042-Q1 item 4 -- two starts could otherwise release each other's wipe hold).
+  if (_starting && _starting.epoch === _epoch) return _starting.promise;
+  const epoch = _epoch;
+  const promise = runStart(userId, epoch);
+  _starting = { epoch, promise };
+  try {
+    await promise;
+  } finally {
+    if (_starting?.promise === promise) _starting = null;
+  }
+}
 
+async function runStart(userId, epoch) {
+  // A sign-out (stopSync) during any await below makes this start stale: it then releases no
+  // hold, sets nothing and starts nothing, so it can neither lift a wipe's hold nor strand the
+  // next sign-in behind `_started` (042-Q1 item 4).
+  const stale = () => epoch !== _epoch;
   try {
     await DatabaseService.initialize();
+    if (stale()) return;
     await ensureFreshLocalStore(userId);
-    // A wipe (here, at sign-out, or on account deletion) holds every sync until the store is
-    // confirmed to be this person's; only now may syncs start again (042-Q1 item 4).
-    if (typeof SyncEngine.releaseSyncs === 'function') SyncEngine.releaseSyncs();
+    if (stale()) return;
     await ApiClient.initialize();
     await NetworkMonitor.initialize();
     await reconcileDefaultJournal();
     await SyncEngine.initialize();
+    if (stale()) return;
 
+    // A wipe (here, at sign-out, or on account deletion) holds every sync until the store is
+    // confirmed to be this person's; only now may syncs start again.
+    if (typeof SyncEngine.releaseSyncs === 'function') SyncEngine.releaseSyncs();
     _started = true;
 
     // Kick off an initial sync (pull is what populates a fresh device) then
@@ -142,7 +166,7 @@ export async function startSync(userId) {
     console.log('[SyncBootstrap] Sync started');
   } catch (error) {
     console.warn('[SyncBootstrap] start failed:', error?.message);
-    _started = false;
+    if (!stale()) _started = false;
   }
 }
 
@@ -150,6 +174,7 @@ export async function startSync(userId) {
  * Stop the sync stack (on logout).
  */
 export function stopSync() {
+  _epoch += 1; // any start still running is now stale
   try {
     SyncEngine.stopAutoSync();
   } catch (error) {

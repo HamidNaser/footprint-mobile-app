@@ -1164,6 +1164,7 @@ class SyncEngineClass {
     switch (operation.type) {
       case SyncOperationType.CREATE_ENTRY: {
         const response = await JournalApi.createEntry(payload);
+        this._assertSameSession(); // the answer is for whoever this sync started for
         await this._handleCreateSuccess(operation, response.serverId);
         await SyncQueue.markCompleted(operation.id, { serverId: response.serverId });
         break;
@@ -1186,6 +1187,7 @@ class SyncEngineClass {
           payload,
           payload.updatedAt || operation.data?.updated_at
         );
+        this._assertSameSession();
         
         if (response.type === 'conflict') {
           await this._handleConflict(operation, response);
@@ -1198,6 +1200,7 @@ class SyncEngineClass {
 
       case SyncOperationType.DELETE_ENTRY: {
         await JournalApi.deleteEntry(operation.serverId);
+        this._assertSameSession();
         await SyncQueue.markCompleted(operation.id);
         break;
       }

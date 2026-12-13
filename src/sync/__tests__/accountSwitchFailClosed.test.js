@@ -43,6 +43,7 @@ import { DatabaseService } from '../../services/DatabaseService';
 import { SettingsService } from '../../services/SettingsService';
 import { clearAllDrafts } from '../../services/CaptureDraftStore';
 import { SyncEngine } from '../SyncEngine';
+import { JournalApi } from '../../api/JournalApi';
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -169,6 +170,38 @@ describe('the hold a wipe puts on syncing', () => {
     await teardownLocalData();
     expect(SyncEngine.holdSyncs).toHaveBeenCalled();
     expect(SyncEngine.releaseSyncs).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sign-out while a start is still running', () => {
+  it('makes that start stale: it releases no hold and starts no sync, and the next sign-in starts cleanly', async () => {
+    let answer;
+    JournalApi.listJournals.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    SettingsService.getUserId.mockResolvedValue('user-a');
+
+    const starting = startSync('user-a');
+    await new Promise((r) => setImmediate(r)); // the start is now waiting on the network
+    await teardownLocalData(); // the person signs out meanwhile
+    answer([]);
+    await starting;
+
+    expect(SyncEngine.releaseSyncs).not.toHaveBeenCalled();
+    expect(SyncEngine.sync).not.toHaveBeenCalled();
+    expect(SyncEngine.startAutoSync).not.toHaveBeenCalled();
+
+    await startSync('user-a'); // signs in again
+    expect(SyncEngine.releaseSyncs).toHaveBeenCalledTimes(1);
+    expect(SyncEngine.sync).toHaveBeenCalledTimes(1);
+    SettingsService.getUserId.mockReset();
+    SettingsService.getUserId.mockImplementation(async () => null);
+  });
+
+  it('a second start while one runs joins it instead of racing it', async () => {
+    const a = startSync('user-a');
+    const b = startSync('user-a');
+    await Promise.all([a, b]);
+    expect(SyncEngine.releaseSyncs).toHaveBeenCalledTimes(1);
+    expect(SyncEngine.initialize).toHaveBeenCalledTimes(1);
   });
 });
 
