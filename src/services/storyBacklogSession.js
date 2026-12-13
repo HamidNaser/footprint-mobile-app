@@ -79,6 +79,11 @@ function markSkipped(entryId) {
   if (entryId) done.add(entryId);
 }
 
+/** A listed memory the server no longer has (deleted elsewhere): never offered again. */
+function markGone(entryId) {
+  if (entryId) done.add(entryId);
+}
+
 function isDone(entryId) {
   return done.has(entryId);
 }
@@ -144,6 +149,7 @@ export const storyBacklogSession = {
   find,
   markWritten,
   markSkipped,
+  markGone,
   isDone,
   nextAfter,
   reset,

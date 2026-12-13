@@ -910,6 +910,35 @@ describe('write mode: Next', () => {
     expect(textAt(tree, 'write-notice')).toMatch(/couldn’t load/i);
   });
 
+  it('skips a memory deleted elsewhere (not found) and opens the one after it', async () => {
+    const tree = await openWriting();
+    await flush();
+    const first = storyBacklogSession.nextAfter({ entryId: 'srv-zoo', date: ZOO.date });
+    const notFound = Object.assign(new Error('Not found'), { status: 404 });
+    openMemoryToWrite.mockImplementation(async (id) => {
+      if (id === first.entryId) throw notFound;
+      return { localId: `loc-${id}` };
+    });
+
+    await tap(tree, 'write-next-button');
+
+    expect(storyBacklogSession.isDone(first.entryId)).toBe(true);
+    expect(navigation.replace).toHaveBeenCalledTimes(1);
+    expect(navigation.replace.mock.calls[0][1].serverEntryId).not.toBe(first.entryId);
+  });
+
+  it('says nothing is left when every other memory is gone, rather than looping', async () => {
+    const tree = await openWriting();
+    await flush();
+    openMemoryToWrite.mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
+
+    await tap(tree, 'write-next-button');
+
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(textAt(tree, 'write-notice')).toMatch(/nothing left/i);
+    expect(openMemoryToWrite.mock.calls.length).toBeLessThanOrEqual(storyBacklogSession.memories().length);
+  });
+
   it('says so when the next memory cannot be opened, and stays put', async () => {
     openMemoryToWrite.mockRejectedValue(new Error('No internet connection'));
     const tree = await openWriting();

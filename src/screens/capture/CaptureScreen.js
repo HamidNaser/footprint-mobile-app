@@ -1983,26 +1983,46 @@ export default function CaptureScreen({ route, navigation }) {
         return;
       }
 
-      const next = storyBacklogSession.nextAfter({
-        entryId: serverEntryId,
-        date: writeMemory?.date ?? null,
-      });
-      if (!next) {
+      // A listed memory may have been deleted elsewhere since the list was loaded: a not-found
+      // marks it gone for this session and the following one is tried, at most once per listed
+      // memory. Any other failure (offline, a server error) keeps the connection message.
+      let next = null;
+      let entry = null;
+      const attempts = storyBacklogSession.memories().length + 1;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        next = storyBacklogSession.nextAfter({
+          entryId: serverEntryId,
+          date: writeMemory?.date ?? null,
+        });
+        if (!next) {
+          if (mountedRef.current) {
+            setNothingLeft(true);
+            setWriteNotice(
+              storyBacklogSession.isDone(serverEntryId) || attempt > 0
+                ? NOTHING_LEFT_MESSAGE
+                : ONLY_THIS_ONE_MESSAGE,
+            );
+          }
+          return;
+        }
+        try {
+          entry = await openMemoryToWrite(next.entryId);
+          break;
+        } catch (error) {
+          if (error?.status === 404) {
+            storyBacklogSession.markGone(next.entryId);
+            continue;
+          }
+          console.warn('[CaptureScreen] Next could not open the next memory', error);
+          if (mountedRef.current) setWriteNotice(NEXT_OPEN_FAILED_MESSAGE);
+          return;
+        }
+      }
+      if (!entry) {
         if (mountedRef.current) {
           setNothingLeft(true);
-          setWriteNotice(
-            storyBacklogSession.isDone(serverEntryId) ? NOTHING_LEFT_MESSAGE : ONLY_THIS_ONE_MESSAGE,
-          );
+          setWriteNotice(NOTHING_LEFT_MESSAGE);
         }
-        return;
-      }
-
-      let entry;
-      try {
-        entry = await openMemoryToWrite(next.entryId);
-      } catch (error) {
-        console.warn('[CaptureScreen] Next could not open the next memory', error);
-        if (mountedRef.current) setWriteNotice(NEXT_OPEN_FAILED_MESSAGE);
         return;
       }
 

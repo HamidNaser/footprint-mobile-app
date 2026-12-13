@@ -97,6 +97,12 @@ describe('storyBacklogSession: the order of Next', () => {
     expect(storyBacklogSession.nextAfter('b9')).toBeNull();
   });
 
+  it('never offers a memory marked gone (deleted elsewhere), and Next moves past it', () => {
+    storyBacklogSession.markGone('a5');
+    expect(storyBacklogSession.isDone('a5')).toBe(true);
+    expect(storyBacklogSession.nextAfter('b9').entryId).toBe('b2');
+  });
+
   it('says nothing is left once everything is written or skipped', () => {
     ['b9', 'a5', 'b2', 'c3', 'a1'].forEach((id) => storyBacklogSession.markWritten(id));
     expect(storyBacklogSession.nextAfter('a1')).toBeNull();
