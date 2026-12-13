@@ -18,7 +18,6 @@ import {
   Image,
   ActivityIndicator,
   RefreshControl,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,7 +28,7 @@ import { getFriends } from '../services/SocialService';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
-import { CANCEL_BUTTON, REMOVE_CONFIRM_BUTTON, REMOVE_FAILED_TEXT, REMOVE_FRIEND_ROW, removeConfirmText } from '../components/requests/requestsWording';
+import RemoveSheet from '../components/requests/RemoveSheet';
 import { findFriendLinkId } from '../services/RequestsService';
 import { removeFriend } from '../services/ProfileService';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
@@ -636,31 +635,23 @@ export default function FriendsScreen({ navigation }) {
   }, [menuFriend, handleMenuClose]);
   const handleBlockClose = useCallback(() => setBlockTarget(null), []);
 
-  // Remove friend (039 T056, FR-032): asked first; both sides go, silently, and the list is read again.
-  // The link is found when confirmed; a link that cannot be found or read removes nothing.
+  // Remove friend (039 T056, 048 T025): the why sheet asks first; the other person is never told. The link is
+  // found when confirmed; a link that cannot be found or read removes nothing (the sheet shows the usual error).
+  const [removeTarget, setRemoveTarget] = useState(null);
   const handleRemove = useCallback(() => {
     const friend = menuFriend;
     if (!friend?.id) return;
     handleMenuClose();
-    const failedAlert = () => Alert.alert(REMOVE_FAILED_TEXT);
-    Alert.alert(REMOVE_FRIEND_ROW, removeConfirmText('friend', friend.name), [
-      { text: CANCEL_BUTTON, style: 'cancel' },
-      {
-        text: REMOVE_CONFIRM_BUTTON,
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            const linkId = await findFriendLinkId(friend.id, accessToken);
-            if (!linkId) { failedAlert(); return; }
-            await removeFriend(accessToken, linkId);
-            loadFriends();
-          } catch {
-            failedAlert();
-          }
-        },
-      },
-    ]);
-  }, [menuFriend, handleMenuClose, accessToken, loadFriends]);
+    setRemoveTarget({ id: friend.id, name: friend.name, avatar: friend.avatar });
+  }, [menuFriend, handleMenuClose]);
+  const handleRemoveWhy = useCallback(async (reason) => {
+    const linkId = await findFriendLinkId(removeTarget.id, accessToken);
+    if (!linkId) throw new Error('link not found');
+    const result = await removeFriend(accessToken, linkId, reason);
+    loadFriends();
+    return result;
+  }, [removeTarget, accessToken, loadFriends]);
+  const handleRemoveClose = useCallback(() => setRemoveTarget(null), []);
 
   // "View profile" (038 T022, FR-005): opens the same read-only PersonProfile screen Family's
   // View profile does (T020), with `from: 'Friends'` so the back pill and the pushed screen's
@@ -765,6 +756,13 @@ export default function FriendsScreen({ navigation }) {
         accessToken={accessToken}
         senderName={senderNameOf(user)}
         onClose={() => setLinkOpen(false)}
+      />
+      <RemoveSheet
+        visible={!!removeTarget}
+        name={removeTarget?.name}
+        avatar={removeTarget?.avatar}
+        onRemove={handleRemoveWhy}
+        onClose={handleRemoveClose}
       />
       <BlockPersonSheet
         target={blockTarget}

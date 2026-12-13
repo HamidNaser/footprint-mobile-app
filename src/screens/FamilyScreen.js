@@ -18,7 +18,6 @@
 
 import React, { useState, memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
-  Alert,
   View,
   Text,
   StyleSheet,
@@ -45,8 +44,9 @@ import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 import ChangeWordSheet from '../components/requests/ChangeWordSheet';
-import { REMOVE_CONFIRM_BUTTON, REMOVE_FAILED_TEXT, REMOVE_FAMILY_ROW, CANCEL_BUTTON, removeConfirmText, proposedWordOf } from '../components/requests/requestsWording';
+import { proposedWordOf } from '../components/requests/requestsWording';
 import { findFamilyLink } from '../services/RequestsService';
+import RemoveSheet from '../components/requests/RemoveSheet';
 import { deleteFamilyLink } from '../services/ProfileService';
 import RequestsBanner from '../components/requests/RequestsBanner';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
@@ -514,7 +514,7 @@ const LocationFAB = memo(({ onPress }) => {
  */
 export default function FamilyScreen({ navigation, route }) {
   const { user, accessToken } = useAuth();
-  const { branchData, listData, peopleData, isLoading, error, refresh } = useFamilyTree();
+  const { branchData, listData, peopleData, isLoading, error, refresh, clearTree } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
   const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
   const [linkOpen, setLinkOpen] = useState(false); // 039 T053: Send invitation's link mode
@@ -833,28 +833,23 @@ export default function FamilyScreen({ navigation, route }) {
   }, [menuPerson, menuLink, handleMenuClose]);
   const handleWordClose = useCallback(() => setWordTarget(null), []);
 
-  // Remove from family (039 T056, FR-032): asked first; both sides go, silently, and the family is read again.
+  // Remove (039 T056, 048 T025): the why sheet asks first; the other person is never told. A removal clears
+  // the saved tree (FR-017) and the family is read again.
+  const [removeTarget, setRemoveTarget] = useState(null);
   const handleRemove = useCallback(() => {
     const person = menuPerson;
     const linkId = menuLink?.id;
     if (!person || !linkId) return;
     handleMenuClose();
-    Alert.alert(REMOVE_FAMILY_ROW, removeConfirmText('family', person.name), [
-      { text: CANCEL_BUTTON, style: 'cancel' },
-      {
-        text: REMOVE_CONFIRM_BUTTON,
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await deleteFamilyLink(accessToken, linkId);
-            refresh();
-          } catch {
-            Alert.alert(REMOVE_FAILED_TEXT);
-          }
-        },
-      },
-    ]);
-  }, [menuPerson, menuLink, handleMenuClose, accessToken, refresh]);
+    setRemoveTarget({ linkId, name: person.name, avatar: person.avatar });
+  }, [menuPerson, menuLink, handleMenuClose]);
+  const handleRemoveWhy = useCallback(async (reason) => {
+    const result = await deleteFamilyLink(accessToken, removeTarget.linkId, reason);
+    await clearTree();
+    refresh();
+    return result;
+  }, [accessToken, removeTarget, clearTree, refresh]);
+  const handleRemoveClose = useCallback(() => setRemoveTarget(null), []);
 
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
@@ -1056,6 +1051,13 @@ export default function FamilyScreen({ navigation, route }) {
         onClose={() => setLinkOpen(false)}
       />
       <ChangeWordSheet target={wordTarget} accessToken={accessToken} pending={wordTarget?.pendingWord ? { word: wordTarget.pendingWord } : null} onClose={handleWordClose} />
+      <RemoveSheet
+        visible={!!removeTarget}
+        name={removeTarget?.name}
+        avatar={removeTarget?.avatar}
+        onRemove={handleRemoveWhy}
+        onClose={handleRemoveClose}
+      />
       <BlockPersonSheet
         target={blockTarget}
         accessToken={accessToken}
