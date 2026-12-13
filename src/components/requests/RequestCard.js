@@ -51,11 +51,15 @@ const Answer = ({ label, onPress, primary, disabled, testID }) => (
   </TouchableOpacity>
 );
 
-export default function RequestCard({ item, busy = false, failed = false, onConfirm, onDecline }) {
+export default function RequestCard({
+  item, busy = false, failed = false, onConfirm, onDecline,
+  subtitle, confirmLabel = CONFIRM_BUTTON, declineLabel = DECLINE_BUTTON,
+}) {
   const id = item?.id;
   const from = item?.from ?? {};
   const isFamily = item?.kind === 'family';
-  const unset = isFamily && (item?.wordUnset === true || !item?.theirWord);
+  // `subtitle` (a declined row) replaces the "says" line; the word picker is then always pre-filled, never withheld.
+  const unset = !subtitle && isFamily && (item?.wordUnset === true || !item?.theirWord);
   const [choice, setChoice] = useState(() => initialChoice(unset ? null : item?.preFilledWord));
   const [open, setOpen] = useState(false);
   const [own, setOwn] = useState(() => choice.own);
@@ -89,7 +93,7 @@ export default function RequestCard({ item, busy = false, failed = false, onConf
         <View style={styles.who}>
           {!unset && <Text style={styles.name}>{from.name}</Text>}
           <Text style={styles.line} testID={`request-line-${id}`}>
-            {requestLine(from.name, item?.kind, unset ? null : item?.theirWord)}
+            {subtitle ?? requestLine(from.name, item?.kind, unset ? null : item?.theirWord)}
           </Text>
         </View>
       </View>
@@ -146,8 +150,8 @@ export default function RequestCard({ item, busy = false, failed = false, onConf
       )}
       {failed && <Text style={styles.failed} testID={`request-failed-${id}`}>{REQUEST_ANSWER_FAILED_TEXT}</Text>}
       <View style={styles.answers}>
-        <Answer label={CONFIRM_BUTTON} primary disabled={!canConfirm} onPress={confirm} testID={`request-confirm-${id}`} />
-        <Answer label={DECLINE_BUTTON} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
+        <Answer label={confirmLabel} primary disabled={!canConfirm} onPress={confirm} testID={`request-confirm-${id}`} />
+        <Answer label={declineLabel} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
       </View>
     </View>
   );

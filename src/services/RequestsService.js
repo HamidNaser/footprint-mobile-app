@@ -69,3 +69,34 @@ export function respondFriend(id, body, accessToken) {
 export async function dismissNote(linkId, accessToken) {
   await post(`${USERS}/requests/notes/${encodeURIComponent(linkId)}/dismiss`, null, accessToken);
 }
+
+const list = async (url, accessToken) => {
+  const data = await request(url, accessToken);
+  return Array.isArray(data) ? data : [];
+};
+
+/** What the caller sent and is still waiting on: only a typed ID, "Invitation" or "Request" -- never a name or address. */
+export const getSent = (accessToken) => list(`${USERS}/requests/sent`, accessToken);
+
+/** Requests the caller declined and may still accept or remove. */
+export const getDeclined = (accessToken) => list(`${USERS}/requests/declined`, accessToken);
+
+/** The sender takes back a `type: id` or `request` item. */
+export async function withdraw(id, accessToken) {
+  await post(`${USERS}/requests/${encodeURIComponent(id)}/withdraw`, null, accessToken);
+}
+
+/** The sender takes back a `type: invitation` item (the invitation record is deleted). */
+export async function withdrawInvitation(id, accessToken) {
+  await request(`${USERS}/invitations/${encodeURIComponent(id)}`, accessToken, { method: 'DELETE' });
+}
+
+/** Accepts a declined request. `body` is `{ relationship?, customLabel?, category? }`. A request that has expired answers 404. */
+export async function acceptLater(id, body, accessToken) {
+  await post(`${USERS}/requests/${encodeURIComponent(id)}/accept-later`, body, accessToken);
+}
+
+/** Hides a declined request from the caller's list. */
+export async function remove(id, accessToken) {
+  await post(`${USERS}/requests/${encodeURIComponent(id)}/remove`, null, accessToken);
+}

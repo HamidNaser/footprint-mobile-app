@@ -1,5 +1,8 @@
 /** 039 T022 -- the requests calls, against a mocked fetch. */
-import { getSummary, getWaiting, respondFamily, respondFriend, dismissNote } from '../RequestsService';
+import {
+  getSummary, getWaiting, respondFamily, respondFriend, dismissNote,
+  getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove,
+} from '../RequestsService';
 
 const reply = (status, body) => ({
   ok: status >= 200 && status < 300,
@@ -74,5 +77,54 @@ describe('dismissNote', () => {
     const [url, opts] = global.fetch.mock.calls[0];
     expect(url).toContain('/users/me/requests/notes/L1/dismiss');
     expect(opts.method).toBe('POST');
+  });
+});
+
+describe('Sent and Declined (T028)', () => {
+  it('getSent GETs requests/sent; a non-list is an empty list', async () => {
+    global.fetch.mockResolvedValue(reply(200, [{ id: 's1', type: 'id', sentTo: 'USR-4F2K9A' }]));
+    expect(await getSent('t')).toEqual([{ id: 's1', type: 'id', sentTo: 'USR-4F2K9A' }]);
+    expect(global.fetch.mock.calls[0][0]).toContain('/users/me/requests/sent');
+    global.fetch.mockResolvedValue(reply(200, {}));
+    expect(await getSent('t')).toEqual([]);
+  });
+  it('getDeclined GETs requests/declined', async () => {
+    global.fetch.mockResolvedValue(reply(200, [{ id: 'd1' }]));
+    expect(await getDeclined('t')).toEqual([{ id: 'd1' }]);
+    expect(global.fetch.mock.calls[0][0]).toContain('/users/me/requests/declined');
+  });
+  it('an unreadable list rejects (never an empty list)', async () => {
+    global.fetch.mockResolvedValue(reply(503, { code: 'relationships_unavailable' }));
+    await expect(getSent('t')).rejects.toMatchObject({ status: 503 });
+    await expect(getDeclined('t')).rejects.toMatchObject({ status: 503 });
+  });
+  it('withdraw POSTs {id}/withdraw', async () => {
+    global.fetch.mockResolvedValue(reply(204));
+    await withdraw('a b', 't');
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/users/me/requests/a%20b/withdraw');
+    expect(opts.method).toBe('POST');
+  });
+  it('withdrawInvitation DELETEs users/me/invitations/{id}', async () => {
+    global.fetch.mockResolvedValue(reply(204));
+    await withdrawInvitation('i1', 't');
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/users/me/invitations/i1');
+    expect(opts.method).toBe('DELETE');
+  });
+  it('acceptLater POSTs the word; remove POSTs {id}/remove', async () => {
+    global.fetch.mockResolvedValue(reply(204));
+    await acceptLater('d1', { relationship: 'Child' }, 't');
+    let [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toContain('/users/me/requests/d1/accept-later');
+    expect(JSON.parse(opts.body)).toEqual({ relationship: 'Child' });
+    await remove('d1', 't');
+    [url, opts] = global.fetch.mock.calls[1];
+    expect(url).toContain('/users/me/requests/d1/remove');
+    expect(opts.method).toBe('POST');
+  });
+  it('a 404 on accept-later rejects with its status', async () => {
+    global.fetch.mockResolvedValue(reply(404, {}));
+    await expect(acceptLater('d1', {}, 't')).rejects.toMatchObject({ status: 404 });
   });
 });

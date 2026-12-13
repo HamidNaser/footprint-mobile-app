@@ -121,3 +121,49 @@ export const FAMILY_WORD_CHOICES = [
   const word = RELATIONSHIP_WORDS[key];
   return { relationship, word, label: word.charAt(0).toUpperCase() + word.slice(1) };
 });
+
+// Sent and Declined (T028)
+export const ACCEPT_BUTTON = 'Accept';
+export const REMOVE_BUTTON = 'Remove';
+export const SENT_INVITATION_TITLE = 'Invitation';
+export const SENT_REQUEST_TITLE = 'Request';
+export const SENT_NOT_FOR_THEM_TEXT = "This didn't reach the right person";
+export const REQUEST_ACTION_FAILED_TEXT = "Couldn't do that \u2014 try again";
+
+/** "Sent (4)" / "Declined (1)" -- a segment once its list has loaded. */
+export function segmentSent(count) {
+  return `${SEGMENT_SENT} (${Number.isFinite(count) ? count : 0})`;
+}
+export function segmentDeclined(count) {
+  return `${SEGMENT_DECLINED} (${Number.isFinite(count) ? count : 0})`;
+}
+
+const shortDate = (value) => {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+
+/** The headline of a Sent row: the typed FootPrint ID, "Invitation" or "Request". Never a name or address. */
+export function sentTitle(item) {
+  if (item?.type === 'id') return item.sentTo || SENT_REQUEST_TITLE;
+  return item?.type === 'invitation' ? SENT_INVITATION_TITLE : SENT_REQUEST_TITLE;
+}
+
+/** "Family . cousin . sent Dec 3 . expires Dec 12" -- kind, word, dates, and waiting / expired. */
+export function sentLine(item) {
+  const sent = shortDate(item?.createdAt);
+  const expires = shortDate(item?.expiresAt);
+  const status = item?.expired ? 'expired' : expires ? `expires ${expires}` : 'waiting';
+  return [
+    item?.kind === 'family' ? 'Family' : 'Friend',
+    typeof item?.word === 'string' && item.word.trim() ? item.word.trim() : null,
+    sent ? `sent ${sent}` : null,
+    status,
+  ].filter(Boolean).join(' \u00B7 ');
+}
+
+/** "Friend . declined Nov 28" under the name on a declined row. */
+export function declinedLine(item) {
+  const declined = shortDate(item?.declinedAt);
+  return [item?.kind === 'family' ? 'Family' : 'Friend', declined ? `declined ${declined}` : 'declined'].join(' \u00B7 ');
+}

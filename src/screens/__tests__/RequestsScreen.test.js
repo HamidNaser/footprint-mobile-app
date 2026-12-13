@@ -12,12 +12,16 @@ jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/RequestsService', () => ({
   getWaiting: jest.fn(), respondFamily: jest.fn(), respondFriend: jest.fn(),
+  getSent: jest.fn(), getDeclined: jest.fn(), withdraw: jest.fn(), withdrawInvitation: jest.fn(),
+  acceptLater: jest.fn(), remove: jest.fn(),
 }));
 jest.mock('../../components/Avatar', () => () => null);
 
 import RequestsScreen from '../RequestsScreen';
 import { useAuth } from '../../context/AuthContext';
-import { getWaiting, respondFamily, respondFriend } from '../../services/RequestsService';
+import {
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove,
+} from '../../services/RequestsService';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,6 +48,12 @@ beforeEach(() => {
   getWaiting.mockResolvedValue([LINA, RAMI, OTHER]);
   respondFamily.mockResolvedValue({ status: 'connected' });
   respondFriend.mockResolvedValue({ status: 'connected' });
+  getSent.mockResolvedValue([]);
+  getDeclined.mockResolvedValue([]);
+  withdraw.mockResolvedValue(null);
+  withdrawInvitation.mockResolvedValue(null);
+  acceptLater.mockResolvedValue(null);
+  remove.mockResolvedValue(null);
 });
 afterEach(() => { act(() => tree.unmount()); });
 
@@ -52,8 +62,8 @@ it('shows the three segments, For you first with its count', async () => {
   const t = texts(root);
   expect(t).toContain('Requests');
   expect(t).toContain('For you (2)');
-  expect(t).toContain('Sent');
-  expect(t).toContain('Declined');
+  expect(t).toContain('Sent (0)');
+  expect(t).toContain('Declined (0)');
 });
 
 it('lists every waiting request with a card; other item types are not carded yet', async () => {
@@ -100,12 +110,142 @@ it('fails closed: an unreadable list says so, never shows an empty list', async 
   expect(t).not.toContain('Nothing is waiting for you.');
 });
 
-it('Sent and Declined show empty placeholders until T028', async () => {
-  const root = await mount();
-  act(() => byId(root, 'requests-tab-declined').props.onPress());
-  expect(texts(root)).toContain('A request sent to your email address leaves this list 37 days after it was sent.');
-  act(() => byId(root, 'requests-tab-sent').props.onPress());
-  expect(root.findAllByProps({ testID: 'request-confirm-r1' })).toHaveLength(0);
+const SENT = [
+  { id: 's1', type: 'id', kind: 'friend', sentTo: 'USR-4F2K9A', createdAt: '2026-12-03T12:00:00Z' },
+  { id: 's2', type: 'invitation', kind: 'family', word: 'cousin', createdAt: '2026-12-03T12:00:00Z', expiresAt: '2026-12-12T12:00:00Z' },
+  { id: 's3', type: 'request', kind: 'family', word: 'aunt', createdAt: '2026-11-20T12:00:00Z', expiresAt: '2026-12-01T12:00:00Z', expired: true },
+  { id: 's4', type: 'request', kind: 'friend', createdAt: '2026-12-05T12:00:00Z' },
+];
+const NADIA = { id: 'd1', kind: 'friend', from: { userId: 'u9', name: 'Nadia Khoury' }, declinedAt: '2026-11-28T12:00:00Z' };
+const LINA_D = { id: 'd2', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'parent', preFilledWord: 'child', declinedAt: '2026-11-28T12:00:00Z' };
+const openTab = (root, key) => act(() => byId(root, `requests-tab-${key}`).props.onPress());
+
+describe('Sent', () => {
+  it('shows ID, Invitation and Request with word and dates, and never a name or address', async () => {
+    getSent.mockResolvedValue(SENT);
+    const root = await mount();
+    expect(texts(root)).toContain('Sent (4)');
+    openTab(root, 'sent');
+    const t = texts(root);
+    expect(getSent).toHaveBeenCalledWith('tok');
+    expect(t).toContain('USR-4F2K9A');
+    expect(t.filter((s) => s === 'Invitation')).toHaveLength(1);
+    expect(t.filter((s) => s === 'Request')).toHaveLength(2);
+    expect(t).toContain('Family \u00B7 cousin \u00B7 sent Dec 3 \u00B7 expires Dec 12');
+    expect(t).toContain('Family \u00B7 aunt \u00B7 sent Nov 20 \u00B7 expired');
+    expect(t).toContain('Friend \u00B7 sent Dec 3 \u00B7 waiting');
+    expect(t.join(' ')).not.toMatch(/@/);
+  });
+  it('Withdraw on an invitation deletes the invitation; on the others it withdraws the request; the row leaves', async () => {
+    getSent.mockResolvedValue(SENT);
+    const root = await mount();
+    openTab(root, 'sent');
+    await act(async () => { byId(root, 'sent-withdraw-s2').props.onPress(); });
+    expect(withdrawInvitation).toHaveBeenCalledWith('s2', 'tok');
+    expect(root.findAllByProps({ testID: 'sent-withdraw-s2' })).toHaveLength(0);
+    await act(async () => { byId(root, 'sent-withdraw-s1').props.onPress(); });
+    expect(withdraw).toHaveBeenCalledWith('s1', 'tok');
+    expect(texts(root)).toContain('Sent (2)');
+  });
+  it('a withdraw the server did not take keeps the row and says so', async () => {
+    getSent.mockResolvedValue(SENT);
+    withdraw.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }));
+    const root = await mount();
+    openTab(root, 'sent');
+    await act(async () => { byId(root, 'sent-withdraw-s1').props.onPress(); });
+    expect(byId(root, 'sent-withdraw-s1')).toBeTruthy();
+    expect(texts(root).some((s) => /try again/.test(s))).toBe(true);
+  });
+  it('says so when nothing was sent', async () => {
+    const root = await mount();
+    openTab(root, 'sent');
+    expect(texts(root)).toContain('Nothing sent yet.');
+  });
+  it('fails closed: an unreadable list shows try again, never "Nothing sent yet"', async () => {
+    getSent.mockRejectedValue(new Error('503'));
+    const root = await mount();
+    openTab(root, 'sent');
+    const t = texts(root);
+    expect(t).toContain("Couldn't load your requests \u2014 try again");
+    expect(t).not.toContain('Nothing sent yet.');
+    expect(texts(root)).toContain('Sent');
+    getSent.mockResolvedValue(SENT);
+    await act(async () => { byId(root, 'requests-retry').props.onPress(); });
+    expect(texts(root)).toContain('USR-4F2K9A');
+  });
+});
+
+describe('Declined', () => {
+  it('lists each with Accept and Remove and carries the 37-day line', async () => {
+    getDeclined.mockResolvedValue([NADIA, LINA_D]);
+    const root = await mount();
+    openTab(root, 'declined');
+    const t = texts(root);
+    expect(getDeclined).toHaveBeenCalledWith('tok');
+    expect(t).toContain('Nadia Khoury');
+    expect(t).toContain('Friend \u00B7 declined Nov 28');
+    expect(t).toContain('A request sent to your email address leaves this list 37 days after it was sent.');
+    expect(t).toContain('Accept');
+    expect(t).toContain('Remove');
+    expect(byId(root, 'request-word-d2')).toBeTruthy();
+  });
+  it('the 37-day line shows even when the list is empty, and not instead of the empty text', async () => {
+    const root = await mount();
+    openTab(root, 'declined');
+    expect(texts(root)).toContain('Nothing declined.');
+    expect(texts(root)).toContain('A request sent to your email address leaves this list 37 days after it was sent.');
+  });
+  it('Accept on a friend calls accept-later with no body and the card leaves', async () => {
+    getDeclined.mockResolvedValue([NADIA]);
+    const root = await mount();
+    openTab(root, 'declined');
+    await act(async () => { byId(root, 'request-confirm-d1').props.onPress(); });
+    expect(acceptLater).toHaveBeenCalledWith('d1', {}, 'tok');
+    expect(root.findAllByProps({ testID: 'request-confirm-d1' })).toHaveLength(0);
+  });
+  it('Accept on a family request sends the picked word, pre-filled from preFilledWord', async () => {
+    getDeclined.mockResolvedValue([LINA_D]);
+    const root = await mount();
+    openTab(root, 'declined');
+    await act(async () => { byId(root, 'request-confirm-d2').props.onPress(); });
+    expect(acceptLater).toHaveBeenCalledWith('d2', { relationship: 'Child' }, 'tok');
+  });
+  it('Remove calls remove and the card leaves', async () => {
+    getDeclined.mockResolvedValue([NADIA]);
+    const root = await mount();
+    openTab(root, 'declined');
+    await act(async () => { byId(root, 'request-decline-d1').props.onPress(); });
+    expect(remove).toHaveBeenCalledWith('d1', 'tok');
+    expect(root.findAllByProps({ testID: 'request-decline-d1' })).toHaveLength(0);
+    expect(texts(root)).toContain('Nothing declined.');
+  });
+  it('a 404 on Accept (it expired) drops the card', async () => {
+    getDeclined.mockResolvedValue([NADIA]);
+    acceptLater.mockRejectedValue(Object.assign(new Error('x'), { status: 404 }));
+    const root = await mount();
+    openTab(root, 'declined');
+    getDeclined.mockResolvedValue([]); // the refresh after the 404 no longer lists it
+    await act(async () => { byId(root, 'request-confirm-d1').props.onPress(); });
+    expect(root.findAllByProps({ testID: 'request-confirm-d1' })).toHaveLength(0);
+    expect(getDeclined).toHaveBeenCalledTimes(2);
+  });
+  it('another failure keeps the card and says so', async () => {
+    getDeclined.mockResolvedValue([NADIA]);
+    remove.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }));
+    const root = await mount();
+    openTab(root, 'declined');
+    await act(async () => { byId(root, 'request-decline-d1').props.onPress(); });
+    expect(byId(root, 'request-decline-d1')).toBeTruthy();
+    expect(texts(root).some((s) => /try again/.test(s))).toBe(true);
+  });
+  it('fails closed: an unreadable list shows try again, never "Nothing declined."', async () => {
+    getDeclined.mockRejectedValue(new Error('503'));
+    const root = await mount();
+    openTab(root, 'declined');
+    const t = texts(root);
+    expect(t).toContain("Couldn't load your requests \u2014 try again");
+    expect(t).not.toContain('Nothing declined.');
+  });
 });
 
 it('the back button goes back', async () => {

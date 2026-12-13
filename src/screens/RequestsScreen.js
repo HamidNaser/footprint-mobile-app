@@ -3,7 +3,8 @@
  *
  * "For you" lists every waiting request (`GET requests/waiting`) as a RequestCard, answerable in
  * place. Other waiting item types get their cards in later tasks; until then they are not shown.
- * Sent and Declined are filled by T028: they show their segment and an empty placeholder.
+ * Sent (T028) shows what the caller sent -- an ID, "Invitation" or "Request", never a name or address --
+ * with Withdraw. Declined shows what the caller declined, with Accept and Remove and the 37-day line.
  * Fails closed: a list that cannot be read says so, and is never shown as an empty list.
  */
 
@@ -12,9 +13,12 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
-import { getWaiting, respondFamily, respondFriend } from '../services/RequestsService';
+import {
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove,
+} from '../services/RequestsService';
 import RequestCard from '../components/requests/RequestCard';
 import {
+  ACCEPT_BUTTON,
   BACK_LABEL,
   DECLINED_EMAIL_LINE,
   NOTHING_DECLINED_TEXT,
@@ -22,11 +26,20 @@ import {
   NOTHING_WAITING_TEXT,
   REQUESTS_LOAD_FAILED_TEXT,
   REQUESTS_PRIVACY_LINE,
+  REMOVE_BUTTON,
   REQUESTS_TITLE,
+  REQUEST_ACTION_FAILED_TEXT,
   RETRY_BUTTON,
   SEGMENT_DECLINED,
   SEGMENT_SENT,
+  SENT_NOT_FOR_THEM_TEXT,
+  WITHDRAW_BUTTON,
+  declinedLine,
+  segmentDeclined,
   segmentForYou,
+  segmentSent,
+  sentLine,
+  sentTitle,
 } from '../components/requests/requestsWording';
 
 const PRIMARY_COLOR = '#4361ee';
@@ -40,6 +53,10 @@ export default function RequestsScreen({ navigation }) {
   const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [failedId, setFailedId] = useState(null);
+  const [sent, setSent] = useState(null); // null = not loaded
+  const [sentFailed, setSentFailed] = useState(false);
+  const [declined, setDeclined] = useState(null);
+  const [declinedFailed, setDeclinedFailed] = useState(false);
   const mounted = useRef(true);
   const ticket = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
@@ -55,7 +72,54 @@ export default function RequestsScreen({ navigation }) {
     }
   }, [accessToken]);
 
-  useEffect(() => { load(); }, [load]);
+  const loadSent = useCallback(async () => {
+    try {
+      const list = await getSent(accessToken);
+      if (mounted.current) { setSent(list); setSentFailed(false); }
+    } catch {
+      if (mounted.current) { setSent(null); setSentFailed(true); }
+    }
+  }, [accessToken]);
+
+  const loadDeclined = useCallback(async () => {
+    try {
+      const list = await getDeclined(accessToken);
+      if (mounted.current) { setDeclined(list); setDeclinedFailed(false); }
+    } catch {
+      if (mounted.current) { setDeclined(null); setDeclinedFailed(true); }
+    }
+  }, [accessToken]);
+
+  useEffect(() => { load(); loadSent(); loadDeclined(); }, [load, loadSent, loadDeclined]);
+
+  // One action on a Sent or Declined row: the row leaves on success (or when it is already gone: 404).
+  const act = useCallback(async (item, run, setList, reload) => {
+    if (busyId) return;
+    setBusyId(item.id);
+    setFailedId(null);
+    const leave = () => setList((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev));
+    try {
+      await run();
+      if (mounted.current) leave();
+    } catch (err) {
+      if (!mounted.current) return;
+      if (err?.status === 404) { leave(); reload(); } else setFailedId(item.id);
+    } finally {
+      if (mounted.current) setBusyId(null);
+    }
+  }, [busyId]);
+
+  const doWithdraw = (item) => act(
+    item,
+    () => (item.type === 'invitation' ? withdrawInvitation(item.id, accessToken) : withdraw(item.id, accessToken)),
+    setSent,
+    loadSent,
+  );
+  const doAcceptLater = (item, body) => {
+    const { accept: _accept, ...word } = body || {};
+    return act(item, () => acceptLater(item.id, word, accessToken), setDeclined, loadDeclined);
+  };
+  const doRemove = (item) => act(item, () => remove(item.id, accessToken), setDeclined, loadDeclined);
 
   const answer = useCallback(async (item, body) => {
     if (busyId) return;
@@ -78,21 +142,63 @@ export default function RequestsScreen({ navigation }) {
 
   const segments = [
     ['forYou', segmentForYou(cards.length)],
-    ['sent', SEGMENT_SENT],
-    ['declined', SEGMENT_DECLINED],
+    ['sent', sent ? segmentSent(sent.length) : SEGMENT_SENT],
+    ['declined', declined ? segmentDeclined(declined.length) : SEGMENT_DECLINED],
   ];
 
+  const renderFailed = (retry) => (
+    <View style={styles.center}>
+      <Text style={styles.muted}>{REQUESTS_LOAD_FAILED_TEXT}</Text>
+      <TouchableOpacity onPress={retry} accessibilityRole="button" testID="requests-retry">
+        <Text style={styles.link}>{RETRY_BUTTON}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderSent = () => {
+    if (sentFailed) return renderFailed(loadSent);
+    if (sent === null) return null;
+    if (sent.length === 0) return <Text style={styles.empty}>{NOTHING_SENT_TEXT}</Text>;
+    return sent.map((item) => (
+      <View key={item.id} style={styles.sentRow} testID={`sent-row-${item.id}`}>
+        <Text style={styles.sentTitle}>{sentTitle(item)}</Text>
+        <Text style={styles.sentLine}>{sentLine(item)}</Text>
+        {item.notForThem === true && <Text style={styles.sentLine}>{SENT_NOT_FOR_THEM_TEXT}</Text>}
+        {failedId === item.id && <Text style={styles.failed} testID={`sent-failed-${item.id}`}>{REQUEST_ACTION_FAILED_TEXT}</Text>}
+        <TouchableOpacity
+          style={[styles.sentButton, busyId === item.id && styles.sentButtonDisabled]}
+          onPress={() => doWithdraw(item)}
+          disabled={busyId === item.id}
+          accessibilityRole="button"
+          testID={`sent-withdraw-${item.id}`}
+        >
+          <Text style={styles.sentButtonText}>{WITHDRAW_BUTTON}</Text>
+        </TouchableOpacity>
+      </View>
+    ));
+  };
+
+  const renderDeclined = () => {
+    if (declinedFailed) return renderFailed(loadDeclined);
+    if (declined === null) return null;
+    if (declined.length === 0) return <Text style={styles.empty}>{NOTHING_DECLINED_TEXT}</Text>;
+    return declined.map((item) => (
+      <RequestCard
+        key={item.id}
+        item={item}
+        subtitle={declinedLine(item)}
+        confirmLabel={ACCEPT_BUTTON}
+        declineLabel={REMOVE_BUTTON}
+        busy={busyId === item.id}
+        failed={failedId === item.id}
+        onConfirm={(body) => doAcceptLater(item, body)}
+        onDecline={() => doRemove(item)}
+      />
+    ));
+  };
+
   const renderForYou = () => {
-    if (failed) {
-      return (
-        <View style={styles.center}>
-          <Text style={styles.muted}>{REQUESTS_LOAD_FAILED_TEXT}</Text>
-          <TouchableOpacity onPress={load} accessibilityRole="button" testID="requests-retry">
-            <Text style={styles.link}>{RETRY_BUTTON}</Text>
-          </TouchableOpacity>
-        </View>
-      );
-    }
+    if (failed) return renderFailed(load);
     if (items === null) return null;
     if (cards.length === 0) return <Text style={styles.empty}>{NOTHING_WAITING_TEXT}</Text>;
     return cards.map((item) => (
@@ -132,11 +238,11 @@ export default function RequestsScreen({ navigation }) {
       <ScrollView contentContainerStyle={styles.body}>
         <Text style={styles.muted}>{REQUESTS_PRIVACY_LINE}</Text>
         {tab === 'forYou' && renderForYou()}
-        {tab === 'sent' && <Text style={styles.empty}>{NOTHING_SENT_TEXT}</Text>}
+        {tab === 'sent' && renderSent()}
         {tab === 'declined' && (
           <>
-            <Text style={styles.empty}>{NOTHING_DECLINED_TEXT}</Text>
             <Text style={styles.muted}>{DECLINED_EMAIL_LINE}</Text>
+            {renderDeclined()}
           </>
         )}
       </ScrollView>
@@ -157,5 +263,12 @@ const styles = StyleSheet.create({
   muted: { fontSize: 13, color: TEXT_MUTED, marginBottom: 12 },
   empty: { fontSize: 15, color: TEXT_MUTED, textAlign: 'center', marginVertical: 24 },
   center: { alignItems: 'center', marginVertical: 24 },
+  sentRow: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+  sentTitle: { fontSize: 16, fontWeight: '600', color: '#1a1a2e' },
+  sentLine: { fontSize: 14, color: TEXT_MUTED, marginTop: 2 },
+  sentButton: { alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: '#F2F2F7', marginTop: 12 },
+  sentButtonDisabled: { backgroundColor: '#e2e8f0' },
+  sentButtonText: { fontSize: 15, fontWeight: '600', color: TEXT_MUTED },
+  failed: { fontSize: 13, color: '#dc2626', marginTop: 8 },
   link: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR, paddingVertical: 8 },
 });
