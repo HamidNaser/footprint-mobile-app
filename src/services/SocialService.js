@@ -181,7 +181,7 @@ export async function getPersonProfile(accessToken, userId) {
  * @returns {Promise<Array>} friend cards { id, name, avatar, location, birthday, education, work }
  */
 export async function getFriends(accessToken) {
-  const data = await authFetch('/users/me/friends', accessToken);
+  const data = await authFetch('/users/me/friends?status=Accepted', accessToken);
   const links = data?.links || [];
 
   return Promise.all(
