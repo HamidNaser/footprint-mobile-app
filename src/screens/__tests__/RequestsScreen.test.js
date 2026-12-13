@@ -31,7 +31,7 @@ const texts = (root) => root.findAllByType(Text).map(textOf);
 const byId = (root, id) => root.findByProps({ testID: id });
 const flush = async () => { await act(async () => { await Promise.resolve(); }); };
 
-const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'parent', preFilledWord: 'child' };
+const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'Parent', preFilledWord: 'Child' };
 const RAMI = { id: 'r3', type: 'request', kind: 'friend', from: { userId: 'u2', name: 'Rami Saleh' } };
 const OTHER = { id: 'x1', type: 'counter', kind: 'family', from: { userId: 'u3', name: 'Karim' } };
 
@@ -113,12 +113,12 @@ it('fails closed: an unreadable list says so, never shows an empty list', async 
 
 const SENT = [
   { id: 's1', type: 'id', kind: 'friend', sentTo: 'USR-4F2K9A', createdAt: '2026-12-03T12:00:00Z' },
-  { id: 's2', type: 'invitation', kind: 'family', word: 'cousin', createdAt: '2026-12-03T12:00:00Z', expiresAt: '2026-12-12T12:00:00Z' },
-  { id: 's3', type: 'request', kind: 'family', word: 'aunt', createdAt: '2026-11-20T12:00:00Z', expiresAt: '2026-12-01T12:00:00Z', expired: true },
+  { id: 's2', type: 'invitation', kind: 'family', word: 'Cousin', createdAt: '2026-12-03T12:00:00Z', expiresAt: '2026-12-12T12:00:00Z' },
+  { id: 's3', type: 'request', kind: 'family', word: 'Aunt', createdAt: '2026-11-20T12:00:00Z', expiresAt: '2026-12-01T12:00:00Z', expired: true },
   { id: 's4', type: 'request', kind: 'friend', createdAt: '2026-12-05T12:00:00Z' },
 ];
 const NADIA = { id: 'd1', kind: 'friend', from: { userId: 'u9', name: 'Nadia Khoury' }, declinedAt: '2026-11-28T12:00:00Z' };
-const LINA_D = { id: 'd2', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'parent', preFilledWord: 'child', declinedAt: '2026-11-28T12:00:00Z' };
+const LINA_D = { id: 'd2', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'Parent', preFilledWord: 'Child', declinedAt: '2026-11-28T12:00:00Z' };
 const openTab = (root, key) => act(() => byId(root, `requests-tab-${key}`).props.onPress());
 
 describe('Sent', () => {

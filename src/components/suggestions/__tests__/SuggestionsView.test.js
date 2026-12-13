@@ -452,7 +452,7 @@ describe('switched off on the server', () => {
 });
 
 describe('Waiting for you (039 FR-026a, FR-026b)', () => {
-  const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u-lina', name: 'Lina Haddad', avatarUrl: null }, theirWord: 'parent', preFilledWord: 'child' };
+  const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u-lina', name: 'Lina Haddad', avatarUrl: null }, theirWord: 'Parent', preFilledWord: 'Child' };
   const RAMI_REQ = { id: 'r2', type: 'request', kind: 'friend', from: { userId: 'u-rami', name: 'Rami Saleh', avatarUrl: null } };
 
   it('is absent when nothing waits', async () => {

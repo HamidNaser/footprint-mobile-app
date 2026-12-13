@@ -25,8 +25,8 @@ const texts = (root) => root.findAllByType(Text).map(textOf);
 const byId = (root, id) => root.findByProps({ testID: id });
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
 
-const COUNTER = { id: 'c1', type: 'counter_question', kind: 'family', from: { userId: 'u1', name: 'Karim Haddad' }, theirWord: 'child', yourWord: 'sibling' };
-const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u2', name: 'Lina Haddad' }, theirWord: 'parent', preFilledWord: 'child' };
+const COUNTER = { id: 'c1', type: 'counter_question', kind: 'family', from: { userId: 'u1', name: 'Karim Haddad' }, theirWord: 'Child', yourWord: 'Sibling' };
+const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u2', name: 'Lina Haddad' }, theirWord: 'Parent', preFilledWord: 'Child' };
 
 let tree;
 const mount = async () => {

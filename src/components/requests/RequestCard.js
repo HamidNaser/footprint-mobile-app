@@ -33,6 +33,7 @@ import {
   REQUEST_ANSWER_FAILED_TEXT,
   SOMETHING_ELSE_TEXT,
   moreOptionsLabel,
+  relationshipNameOf,
   requestLine,
   wordChangeLine,
   yourWordLabel,
@@ -42,11 +43,14 @@ const PRIMARY_COLOR = '#4361ee';
 const TEXT_MUTED = '#64748b';
 const ELSE = 'else';
 
-/** The picker's opening choice for a pre-filled word: a listed word, else the word as an own word. */
+/**
+ * The picker's opening choice for a pre-filled word (an enum name, ruling E-1): a listed relationship, else the
+ * custom word as an own word.
+ */
 function initialChoice(word) {
   if (typeof word !== 'string' || !word.trim()) return { key: null, own: '' };
-  const wanted = word.trim().toLowerCase();
-  const match = FAMILY_WORD_CHOICES.find((c) => c.word === wanted);
+  const name = relationshipNameOf(word);
+  const match = name && FAMILY_WORD_CHOICES.find((c) => c.relationship === name);
   return match ? { key: match.relationship, own: '' } : { key: ELSE, own: word.trim() };
 }
 

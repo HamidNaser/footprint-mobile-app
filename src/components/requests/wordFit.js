@@ -4,9 +4,8 @@
  * unavailable until one is chosen. "Something else" (an own label) fits any word, and any word fits it.
  */
 
-import { FAMILY_WORD_CHOICES } from './requestsWording';
+import { FAMILY_WORD_CHOICES, relationshipNameOf } from './requestsWording';
 
-const norm = (s) => String(s).replace(/[\s_-]/g, '').toLowerCase();
 const PARENTS = ['Parent', 'StepParent'];
 const CHILDREN = ['Child', 'StepChild'];
 const SIBLINGS = ['Sibling', 'HalfSibling', 'StepSibling'];
@@ -22,11 +21,13 @@ const FITS = {
   Spouse: ['Spouse'], Cousin: ['Cousin'], InLaw: ['InLaw'],
 };
 
-/** The relationship a word names ("step-parent" or "StepParent" -> "StepParent"), or null for an own label. */
+/**
+ * The relationship a server word names (its exact enum name, ruling E-1: "StepParent"), or null for a custom word
+ * (which the server stores as Other, so it fits any word).
+ */
 function keyOf(word) {
-  if (typeof word !== 'string' || !word.trim()) return null;
-  const wanted = norm(word);
-  return FAMILY_WORD_CHOICES.find((c) => norm(c.relationship) === wanted || norm(c.word) === wanted)?.relationship ?? null;
+  const name = relationshipNameOf(word);
+  return name && FAMILY_WORD_CHOICES.some((c) => c.relationship === name) ? name : null;
 }
 
 // The word offered by "Change my word to ...": mirrors the backend WordFit.Fitting exactly; other words map to themselves.

@@ -18,7 +18,7 @@ const textOf = (n) => (Array.isArray(n.props.children) ? n.props.children.flat(3
 const texts = (root) => root.findAllByType(Text).map(textOf);
 const byId = (root, id) => root.findByProps({ testID: id });
 
-const ITEM = { id: 'w1', type: 'word_change', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'father', proposedWord: 'step-parent' };
+const ITEM = { id: 'w1', type: 'word_change', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'father', proposedWord: 'StepParent' };
 
 let tree;
 const mount = (props = {}) => {

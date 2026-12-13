@@ -57,9 +57,43 @@ export function familyWord(relationship, customLabel) {
   return (key && RELATIONSHIP_WORDS[key]) || RELATIONSHIP_WORDS.other;
 }
 
+// FamilyRelationship enum names, exactly as the server writes them (ruling E-1), and the key of each one's word.
+const RELATIONSHIP_KEY_BY_NAME = {
+  Parent: 'parent', Child: 'child', Sibling: 'sibling', Spouse: 'spouse', Grandparent: 'grandparent',
+  Grandchild: 'grandchild', Aunt: 'aunt', Uncle: 'uncle', Niece: 'niece', Nephew: 'nephew', Cousin: 'cousin',
+  InLaw: 'inlaw', StepParent: 'stepparent', StepChild: 'stepchild', StepSibling: 'stepsibling',
+  HalfSibling: 'halfsibling', Other: 'other',
+};
+
+/**
+ * The enum name a server word is ("StepChild"), or null when it is a custom word as the person typed it.
+ * Only the exact enum name counts: a typed "step child" is a custom word, as the server treats it.
+ */
+export function relationshipNameOf(word) {
+  if (typeof word !== 'string') return null;
+  const w = word.trim();
+  return Object.prototype.hasOwnProperty.call(RELATIONSHIP_KEY_BY_NAME, w) ? w : null;
+}
+
+/**
+ * An incoming family word (theirWord, preFilledWord, yourWord, proposedWord, confirmedNotes[].relationship, a Sent
+ * item's word) as people say it: an enum name becomes its word ("StepChild" -> "step-child", "Other" -> "relative");
+ * anything else is a custom word, shown as typed. Empty when there is no word.
+ */
+export function wordText(word) {
+  const name = relationshipNameOf(word);
+  if (name) return RELATIONSHIP_WORDS[RELATIONSHIP_KEY_BY_NAME[name]];
+  return typeof word === 'string' ? word.trim() : '';
+}
+
 /** "Karim confirmed. Karim is now your father." (US1.2); a friend has no word. */
 export function confirmedNote(name, word) {
   return word ? `${name} confirmed. ${name} is now your ${word}.` : `${name} confirmed. You are now friends.`;
+}
+
+/** A family confirm with no word on the reader's side: none is assumed (FR-012a). */
+export function confirmedNoWordNote(name) {
+  return `${name} confirmed. You are now connected.`;
 }
 
 /** "See all 5" */
@@ -75,7 +109,8 @@ const firstName = (name) => (typeof name === 'string' && name.trim() ? name.trim
  * own line, `requestNoWordLine`.
  */
 export function requestLine(name, kind, word) {
-  if (kind === 'family') return word ? `${firstName(name)} says: \u201CYou're my ${word}.\u201D` : requestNoWordLine(name);
+  const said = wordText(word);
+  if (kind === 'family') return said ? `${firstName(name)} says: \u201CYou're my ${said}.\u201D` : requestNoWordLine(name);
   return `${firstName(name)} wants to be friends.`;
 }
 
@@ -156,7 +191,7 @@ export function sentLine(item) {
   const status = item?.expired ? 'expired' : expires ? `expires ${expires}` : 'waiting';
   return [
     item?.kind === 'family' ? 'Family' : 'Friend',
-    typeof item?.word === 'string' && item.word.trim() ? item.word.trim() : null,
+    wordText(item?.word) || null,
     sent ? `sent ${sent}` : null,
     status,
   ].filter(Boolean).join(' \u00B7 ');
@@ -214,7 +249,7 @@ export const WITHDRAW_REQUEST_BUTTON = 'Withdraw request';
 
 /** "Your words don't match. Karim says: "You're my child." You said Karim is your sibling." */
 export function counterQuestionLine(name, theirWord, yourWord) {
-  return `Your words don't match. ${firstName(name)} says: \u201CYou're my ${theirWord}.\u201D You said ${firstName(name)} is your ${yourWord}.`;
+  return `Your words don't match. ${firstName(name)} says: \u201CYou're my ${wordText(theirWord)}.\u201D You said ${firstName(name)} is your ${wordText(yourWord)}.`;
 }
 
 /** The mismatch button: "Change my word to parent". */
@@ -324,8 +359,9 @@ export function removeConfirmText(kind, name) {
  * "Lina now says: "You're my step-father." (was: father)"
  */
 export function wordChangeLine(name, proposedWord, theirWord) {
-  const base = `${firstName(name)} now says: \u201CYou're my ${proposedWord}.\u201D`;
-  return theirWord ? `${base} (was: ${theirWord})` : base;
+  const base = `${firstName(name)} now says: \u201CYou're my ${wordText(proposedWord)}.\u201D`;
+  const was = wordText(theirWord);
+  return was ? `${base} (was: ${was})` : base;
 }
 
 /** The word of the caller's own waiting proposal on a family link (`proposedRelationship` / `proposedCustomLabel`), or null. */

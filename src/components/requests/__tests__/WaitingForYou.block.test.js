@@ -26,7 +26,7 @@ const byId = (root, id) => root.findByProps({ testID: id });
 const flush = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
 
 const RAMI = { id: 'r3', type: 'request', kind: 'friend', from: { userId: 'u2', name: 'Rami Saleh' } };
-const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'parent', preFilledWord: 'child' };
+const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'Parent', preFilledWord: 'Child' };
 
 let tree;
 beforeEach(() => {

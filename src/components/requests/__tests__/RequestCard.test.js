@@ -19,7 +19,7 @@ const textOf = (n) => (Array.isArray(n.props.children) ? n.props.children.flat(3
 const texts = (root) => root.findAllByType(Text).map(textOf);
 const byId = (root, id) => root.findByProps({ testID: id });
 
-const FAMILY = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'parent', preFilledWord: 'child' };
+const FAMILY = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u1', name: 'Lina Haddad' }, theirWord: 'Parent', preFilledWord: 'Child' };
 const UNSET = { id: 'r2', type: 'request', kind: 'family', wordUnset: true, from: { userId: 'u1', name: 'Lina Haddad' } };
 const FRIEND = { id: 'r3', type: 'request', kind: 'friend', from: { userId: 'u2', name: 'Rami Saleh' } };
 
@@ -98,7 +98,7 @@ describe('the no-word card (FR-012a)', () => {
   });
 
   it('ignores a pre-filled word when the sender chose none', () => {
-    const root = mount({ ...UNSET, preFilledWord: 'child' });
+    const root = mount({ ...UNSET, preFilledWord: 'Child' });
     expect(texts(root)).toContain('Choose\u2026 \u25BE');
   });
 });
