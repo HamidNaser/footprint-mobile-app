@@ -288,3 +288,42 @@ export const CLAIM_NOT_THEM_BUTTON = 'Not them';
 export function claimLine(name) {
   return `${typeof name === 'string' && name.trim() ? name.trim() : 'Someone'} opened your invitation. Is this who you meant?`;
 }
+
+// Change of word (T056, FR-015, FR-032): propose a new word for my side, remove a confirmed relationship.
+export const CHANGE_WORD_ROW = 'Change my word';
+export const REMOVE_FAMILY_ROW = 'Remove from family';
+export const REMOVE_FRIEND_ROW = 'Remove friend';
+export const CHANGE_WORD_FAILED_TEXT = "Couldn't send that \u2014 try again";
+export const REMOVE_FAILED_TEXT = "Couldn't remove \u2014 try again";
+export const REMOVE_CONFIRM_BUTTON = 'Remove';
+
+/** The sheet's title: "Change my word for Karim". */
+export function changeWordTitle(name) {
+  return `${CHANGE_WORD_ROW} for ${firstName(name)}`;
+}
+
+/** The sheet's one button: "Ask Karim". */
+export function askButton(name) {
+  return `Ask ${firstName(name)}`;
+}
+
+/** A proposal that waits for the other person: both current words stay until they confirm (FR-015). */
+export function proposalWaitingLine(name, word) {
+  return `Waiting for ${firstName(name)} to confirm: \u201CYou're my ${word}.\u201D Until then, both words stay as they are.`;
+}
+
+/** The confirmation before removing: both sides go, silently (FR-032). */
+export function removeConfirmText(kind, name) {
+  return kind === 'friend'
+    ? `Remove ${firstName(name)} as a friend? You will no longer be connected, and ${firstName(name)} is not told.`
+    : `Remove ${firstName(name)} from your family? You will no longer be connected, and ${firstName(name)} is not told.`;
+}
+
+/**
+ * The line on a word-change card (US10, ruling W-1): the proposer's new word for the viewer, and the old one.
+ * "Lina now says: "You're my step-father." (was: father)"
+ */
+export function wordChangeLine(name, proposedWord, theirWord) {
+  const base = `${firstName(name)} now says: \u201CYou're my ${proposedWord}.\u201D`;
+  return theirWord ? `${base} (was: ${theirWord})` : base;
+}

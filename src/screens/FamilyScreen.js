@@ -18,6 +18,7 @@
 
 import React, { useState, memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
+  Alert,
   View,
   Text,
   StyleSheet,
@@ -43,6 +44,10 @@ import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
+import ChangeWordSheet from '../components/requests/ChangeWordSheet';
+import { REMOVE_CONFIRM_BUTTON, REMOVE_FAILED_TEXT, REMOVE_FAMILY_ROW, CANCEL_BUTTON, removeConfirmText } from '../components/requests/requestsWording';
+import { findFamilyLinkId } from '../services/RequestsService';
+import { deleteFamilyLink } from '../services/ProfileService';
 import RequestsBanner from '../components/requests/RequestsBanner';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
 import InviteLinkSheet from '../components/requests/InviteLinkSheet';
@@ -653,11 +658,14 @@ export default function FamilyScreen({ navigation, route }) {
   // for an account holder, fed into `menuFor` once it resolves.
   const [menuPerson, setMenuPerson] = useState(null);
   const [menuAccess, setMenuAccess] = useState(null);
+  // 039 T056: the viewer's confirmed family link to the person, once found -- Change my word and Remove from family wait for it.
+  const [menuLink, setMenuLink] = useState(null);
   const menuRequestRef = useRef(0);
 
   const handleMenuPress = useCallback((person) => {
     setMenuPerson(person);
     setMenuAccess(null);
+    setMenuLink(null);
     const requestId = ++menuRequestRef.current;
     // Only an account holder has anything for `getFamilyAccess` to check (contract
     // `phone-screens.md`); a tree-only relative gets "View details" with no check at all.
@@ -669,12 +677,20 @@ export default function FamilyScreen({ navigation, route }) {
           setMenuAccess(result);
         }
       });
+      // A link that cannot be read offers neither word row (never a guess); the rest of the menu is unaffected.
+      Promise.resolve()
+        .then(() => findFamilyLinkId(person.linkedUserId, accessToken))
+        .then((linkId) => {
+          if (menuRequestRef.current === requestId && linkId) setMenuLink({ id: linkId });
+        })
+        .catch(() => {});
     }
   }, [accessToken]);
 
   const handleMenuClose = useCallback(() => {
     setMenuPerson(null);
     setMenuAccess(null);
+    setMenuLink(null);
   }, []);
 
   // The full tree-only shape for whoever the sheet is open for, in `FamilyOf` mode only
@@ -707,8 +723,8 @@ export default function FamilyScreen({ navigation, route }) {
     const person = menuFullMember && menuPerson.gender == null
       ? { ...menuPerson, gender: menuFullMember.gender }
       : menuPerson;
-    return menuFor({ person, isCentre, isSignedIn, access: menuAccess });
-  }, [menuPerson, menuAccess, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember]);
+    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink });
+  }, [menuPerson, menuAccess, menuLink, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember]);
 
   // T018 (FR-019): a no-account relative's "View details" content, carried into `PersonSheet`'s
   // `details` prop -- only for a person with no account (`menuFor` offers `viewDetails` on
@@ -801,6 +817,39 @@ export default function FamilyScreen({ navigation, route }) {
     setBlockTarget({ userId: person.linkedUserId, name: person.name, avatar: person.avatar });
   }, [menuPerson, handleMenuClose]);
   const handleBlockClose = useCallback(() => setBlockTarget(null), []);
+
+  // Change my word (039 T056, FR-015): the sheet closes and the word sheet opens on the confirmed link.
+  const [wordTarget, setWordTarget] = useState(null);
+  const handleChangeWord = useCallback(() => {
+    const person = menuPerson;
+    if (!person || !menuLink?.id) return;
+    handleMenuClose();
+    setWordTarget({ linkId: menuLink.id, name: person.name, avatar: person.avatar });
+  }, [menuPerson, menuLink, handleMenuClose]);
+  const handleWordClose = useCallback(() => setWordTarget(null), []);
+
+  // Remove from family (039 T056, FR-032): asked first; both sides go, silently, and the family is read again.
+  const handleRemove = useCallback(() => {
+    const person = menuPerson;
+    const linkId = menuLink?.id;
+    if (!person || !linkId) return;
+    handleMenuClose();
+    Alert.alert(REMOVE_FAMILY_ROW, removeConfirmText('family', person.name), [
+      { text: CANCEL_BUTTON, style: 'cancel' },
+      {
+        text: REMOVE_CONFIRM_BUTTON,
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteFamilyLink(accessToken, linkId);
+            refresh();
+          } catch {
+            Alert.alert(REMOVE_FAILED_TEXT);
+          }
+        },
+      },
+    ]);
+  }, [menuPerson, menuLink, handleMenuClose, accessToken, refresh]);
 
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
@@ -981,6 +1030,8 @@ export default function FamilyScreen({ navigation, route }) {
         onShowFamily={handleShowFamily}
         onViewProfile={handleViewProfile}
         onBlock={handleBlock}
+        onChangeWord={handleChangeWord}
+        onRemove={handleRemove}
         onClose={handleMenuClose}
       />
       <AddSomeoneSheet
@@ -998,6 +1049,7 @@ export default function FamilyScreen({ navigation, route }) {
         senderName={senderNameOf(user)}
         onClose={() => setLinkOpen(false)}
       />
+      <ChangeWordSheet target={wordTarget} accessToken={accessToken} onClose={handleWordClose} />
       <BlockPersonSheet
         target={blockTarget}
         accessToken={accessToken}

@@ -10,7 +10,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { block, changeMyWord, confirmClaim, dismissNote, getSummary, letGo, rejectClaim, respondFamily, respondFriend } from '../../services/RequestsService';
+import { block, changeMyWord, confirmClaim, confirmProposal, declineProposal, dismissNote, getSummary, letGo, rejectClaim, respondFamily, respondFriend } from '../../services/RequestsService';
 import RequestCard from './RequestCard';
 import { checkInvitation } from './blockRules';
 import ConfirmedNote from './ConfirmedNote';
@@ -21,6 +21,7 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
   const [busyId, setBusyId] = useState(null);
   const [failedId, setFailedId] = useState(null);
   const [blockFailedId, setBlockFailedId] = useState(null);
+  const [wordRequiredId, setWordRequiredId] = useState(null); // a word change whose answer needs my own word (T056)
   const [agreeNotes, setAgreeNotes] = useState([]); // answered, now waiting on the sender (FR-013)
   const mounted = useRef(true);
   const ticket = useRef(0);
@@ -49,6 +50,9 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
       if (item.type === 'claim') {
         // Yes, that's them (body) or Not them (accept: false): the inviter's two answers (T065). A rejected person is never told.
         result = body?.accept === false ? await rejectClaim(item.id, accessToken) : await confirmClaim(item.id, body, accessToken);
+      } else if (item.type === 'word_change') {
+        // Confirm (a body, my own word once it was asked for) or Decline (accept: false): the other person's proposal (T056). item.id is the link.
+        result = body?.accept === false ? await declineProposal(item.id, accessToken) : await confirmProposal(item.id, body, accessToken);
       } else if (item.type === 'counter_question') {
         // Change my word (body is the word) or Withdraw request (no body): the sender's two answers (T044).
         result = body ? await changeMyWord(item.id, body, accessToken) : await letGo(item.id, accessToken);
@@ -67,7 +71,10 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
       load(true);
     } catch (err) {
       if (!mounted.current) return;
-      if (err?.status === 404) {
+      if (item.type === 'word_change' && err?.status === 400 && err?.code === 'word_required') {
+        // Their word no longer fits mine: the card asks for my own word, nothing changed.
+        setWordRequiredId(item.id);
+      } else if (err?.status === 404) {
         // Gone (withdrawn, absorbed or blocked): the card cannot be answered any more.
         setSummary((prev) => (prev ? { ...prev, newest: prev.newest.filter((n) => n.id !== item.id) } : prev));
         load();
@@ -110,8 +117,8 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
   }, [accessToken, load]);
 
   if (!summary) return null;
-  // Requests, counter-questions and claims have a card; the other types get theirs in later tasks.
-  const cards = summary.newest.filter((n) => !n.type || n.type === 'request' || n.type === 'counter_question' || n.type === 'claim').slice(0, 2);
+  // Requests, counter-questions, word changes and claims have a card; the other types get theirs in later tasks.
+  const cards = summary.newest.filter((n) => !n.type || n.type === 'request' || n.type === 'counter_question' || n.type === 'word_change' || n.type === 'claim').slice(0, 2);
   if (summary.waitingCount <= 0 && cards.length === 0 && summary.confirmedNotes.length === 0 && agreeNotes.length === 0) return null;
 
   return (
@@ -134,6 +141,7 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
               onConfirm={(body) => answer(item, body)}
               onDecline={() => answer(item, { accept: false })}
               onWithdraw={() => answer(item, null)}
+              wordRequired={wordRequiredId === item.id}
               onBlock={item.type === 'counter_question' ? undefined : () => blockSender(item)}
               blockFailed={blockFailedId === item.id}
               checkInvitation={() => checkInvitation(accessToken)}

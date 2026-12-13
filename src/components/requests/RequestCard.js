@@ -34,6 +34,7 @@ import {
   SOMETHING_ELSE_TEXT,
   moreOptionsLabel,
   requestLine,
+  wordChangeLine,
   yourWordLabel,
 } from './requestsWording';
 
@@ -65,7 +66,7 @@ const Answer = ({ label, onPress, primary, disabled, testID }) => (
 export default function RequestCard({
   item, busy = false, failed = false, onConfirm, onDecline,
   subtitle, confirmLabel = CONFIRM_BUTTON, declineLabel = DECLINE_BUTTON,
-  onWithdraw, onBlock, blockBusy = false, blockFailed = false, checkInvitation,
+  onWithdraw, wordRequired = false, onBlock, blockBusy = false, blockFailed = false, checkInvitation,
 }) {
   const [blockOpen, setBlockOpen] = useState(false);
   const id = item?.id;
@@ -76,13 +77,15 @@ export default function RequestCard({
   // theirs, one button changes it; otherwise (no word of mine yet) the picker offers words and Confirm waits for a fitting one.
   const counter = item?.type === 'counter_question';
   const claim = item?.type === 'claim';
+  // A word change (T056): Confirm . Decline; once the server says my word is needed (400 word_required), my own word list.
+  const wordChange = item?.type === 'word_change';
   const fitting = counter ? fittingWord(item?.theirWord) : null;
   const quick = counter && !!item?.yourWord && !!fitting;
-  const unset = !subtitle && isFamily && !claim && (item?.wordUnset === true || !item?.theirWord);
+  const unset = !subtitle && isFamily && !claim && !wordChange && (item?.wordUnset === true || !item?.theirWord);
   // A claim (T065): the sender's own word; with none on a family link, the word list on the same card (FR-007a).
   const claimUnset = claim && isFamily && (item?.wordUnset === true || !item?.theirWord);
-  const showPicker = isFamily && !quick && (!claim || claimUnset);
-  const needsWord = isFamily && (!claim || claimUnset);
+  const showPicker = isFamily && !quick && (wordChange ? wordRequired : (!claim || claimUnset));
+  const needsWord = isFamily && (wordChange ? wordRequired : (!claim || claimUnset));
   const [choice, setChoice] = useState(() => initialChoice(unset ? null : item?.preFilledWord));
   const [open, setOpen] = useState(false);
   const [own, setOwn] = useState(() => choice.own);
@@ -91,7 +94,8 @@ export default function RequestCard({
   const chosen = FAMILY_WORD_CHOICES.find((c) => c.relationship === choice.key);
   const hasWord = choice.key === ELSE ? ownTrimmed.length > 0 : !!chosen;
   const canConfirm = !busy && (!needsWord || hasWord)
-    && (!counter || fitsWord(item?.theirWord, chosen?.relationship, choice.key === ELSE ? ownTrimmed : null));
+    && (!counter || fitsWord(item?.theirWord, chosen?.relationship, choice.key === ELSE ? ownTrimmed : null))
+    && (!(wordChange && wordRequired) || fitsWord(item?.proposedWord, chosen?.relationship, choice.key === ELSE ? ownTrimmed : null));
   const shownWord = choice.key === ELSE ? ownTrimmed : chosen?.word;
 
   const confirm = () => {
@@ -100,7 +104,10 @@ export default function RequestCard({
       return;
     }
     if (!canConfirm) return;
-    if (claim) {
+    if (wordChange) {
+      if (!wordRequired) onConfirm?.({});
+      else onConfirm?.(choice.key === ELSE ? { relationship: 'Other', customLabel: ownTrimmed } : { relationship: chosen.relationship });
+    } else if (claim) {
       if (!claimUnset) onConfirm?.({});
       else onConfirm?.(choice.key === ELSE ? { relationship: 'Other', customLabel: ownTrimmed } : { relationship: chosen.relationship });
     } else if (counter) {
@@ -126,7 +133,7 @@ export default function RequestCard({
         <View style={styles.who}>
           {!unset && <Text style={styles.name}>{from.name}</Text>}
           <Text style={styles.line} testID={`request-line-${id}`}>
-            {subtitle ?? (claim ? claimLine(from.name) : quick
+            {subtitle ?? (wordChange ? wordChangeLine(from.name, item?.proposedWord, item?.theirWord) : claim ? claimLine(from.name) : quick
               ? counterQuestionLine(from.name, item.theirWord, item.yourWord)
               : requestLine(from.name, item?.kind, unset ? null : item?.theirWord))}
           </Text>

@@ -163,3 +163,45 @@ export function confirmClaim(id, body, accessToken) {
 export async function rejectClaim(id, accessToken) {
   await post(`${USERS}/invitations/${encodeURIComponent(id)}/reject`, null, accessToken);
 }
+
+const familyLink = (linkId) => `${USERS}/family/${encodeURIComponent(linkId)}`;
+
+/** Proposes a new word for the caller's own side of a confirmed family link: `{ relationship, customLabel? }`. Nothing changes until the other person confirms. */
+export function proposeWord(linkId, body, accessToken) {
+  return post(`${familyLink(linkId)}/propose`, body, accessToken);
+}
+
+/**
+ * Confirms the other side's proposal. `body` is `{ relationship?, customLabel? }`: the caller's own word, needed
+ * when theirs no longer fits (without one: rejects `400 word_required`, nothing changes).
+ */
+export function confirmProposal(linkId, body, accessToken) {
+  return post(`${familyLink(linkId)}/proposal/confirm`, body, accessToken);
+}
+
+/** Quietly declines a proposal; the proposer is not told. */
+export async function declineProposal(linkId, accessToken) {
+  await post(`${familyLink(linkId)}/proposal/decline`, null, accessToken);
+}
+
+/** The proposer takes a proposal back. */
+export async function withdrawProposal(linkId, accessToken) {
+  await post(`${familyLink(linkId)}/proposal/withdraw`, null, accessToken);
+}
+
+/**
+ * The id of the caller's confirmed family link to a person (`null` when there is none). Rejects when the
+ * links cannot be read, so a caller fails closed rather than guessing.
+ */
+export async function findFamilyLinkId(userId, accessToken) {
+  const data = await request(`${USERS}/family?status=Accepted`, accessToken);
+  const links = Array.isArray(data?.links) ? data.links : [];
+  return links.find((l) => l?.relatedUser?.id === userId)?.id ?? null;
+}
+
+/** The id of the caller's confirmed friend link to a person (`null` when there is none); rejects when the links cannot be read. */
+export async function findFriendLinkId(userId, accessToken) {
+  const data = await request(`${USERS}/friends?status=Accepted`, accessToken);
+  const links = Array.isArray(data?.links) ? data.links : [];
+  return links.find((l) => l?.friend?.id === userId)?.id ?? null;
+}

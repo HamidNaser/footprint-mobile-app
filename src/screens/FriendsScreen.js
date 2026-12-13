@@ -18,6 +18,7 @@ import {
   Image,
   ActivityIndicator,
   RefreshControl,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,6 +29,9 @@ import { getFriends } from '../services/SocialService';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
+import { CANCEL_BUTTON, REMOVE_CONFIRM_BUTTON, REMOVE_FAILED_TEXT, REMOVE_FRIEND_ROW, removeConfirmText } from '../components/requests/requestsWording';
+import { findFriendLinkId } from '../services/RequestsService';
+import { removeFriend } from '../services/ProfileService';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
 import InviteLinkSheet from '../components/requests/InviteLinkSheet';
 import { senderNameOf } from '../components/requests/invitationShare';
@@ -52,6 +56,8 @@ const LINK_COLOR = '#2563eb';
 // rather than something computed per-friend.
 const FRIEND_MENU_ROWS = [
   { kind: 'viewProfile', enabled: true, reason: null },
+  // 039 T056 (FR-032): Remove friend -- the list holds confirmed friends only.
+  { kind: 'removeFriend', enabled: true, reason: null },
   // 039 T034 (FR-022): a friend always has an account, so Block is always offered.
   { kind: 'block', enabled: true, reason: null },
 ];
@@ -630,6 +636,32 @@ export default function FriendsScreen({ navigation }) {
   }, [menuFriend, handleMenuClose]);
   const handleBlockClose = useCallback(() => setBlockTarget(null), []);
 
+  // Remove friend (039 T056, FR-032): asked first; both sides go, silently, and the list is read again.
+  // The link is found when confirmed; a link that cannot be found or read removes nothing.
+  const handleRemove = useCallback(() => {
+    const friend = menuFriend;
+    if (!friend?.id) return;
+    handleMenuClose();
+    const failedAlert = () => Alert.alert(REMOVE_FAILED_TEXT);
+    Alert.alert(REMOVE_FRIEND_ROW, removeConfirmText('friend', friend.name), [
+      { text: CANCEL_BUTTON, style: 'cancel' },
+      {
+        text: REMOVE_CONFIRM_BUTTON,
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            const linkId = await findFriendLinkId(friend.id, accessToken);
+            if (!linkId) { failedAlert(); return; }
+            await removeFriend(accessToken, linkId);
+            loadFriends();
+          } catch {
+            failedAlert();
+          }
+        },
+      },
+    ]);
+  }, [menuFriend, handleMenuClose, accessToken, loadFriends]);
+
   // "View profile" (038 T022, FR-005): opens the same read-only PersonProfile screen Family's
   // View profile does (T020), with `from: 'Friends'` so the back pill and the pushed screen's
   // own goBack both return here. The sheet closes the moment the choice is made, same as
@@ -716,6 +748,7 @@ export default function FriendsScreen({ navigation }) {
         rows={FRIEND_MENU_ROWS}
         onViewProfile={handleViewProfile}
         onBlock={handleBlock}
+        onRemove={handleRemove}
         onClose={handleMenuClose}
       />
       <AddSomeoneSheet

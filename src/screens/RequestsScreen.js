@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import {
-  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block, changeMyWord, letGo, sendAgain, confirmClaim, rejectClaim,
+  getWaiting, respondFamily, respondFriend, getSent, getDeclined, withdraw, withdrawInvitation, acceptLater, remove, block, changeMyWord, letGo, sendAgain, confirmClaim, rejectClaim, confirmProposal, declineProposal,
 } from '../services/RequestsService';
 import { shareInvitation, senderNameOf } from '../components/requests/invitationShare';
 import RequestCard from '../components/requests/RequestCard';
@@ -48,7 +48,7 @@ import {
 
 const PRIMARY_COLOR = '#4361ee';
 const TEXT_MUTED = '#64748b';
-const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question' || item.type === 'claim';
+const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question' || item.type === 'word_change' || item.type === 'claim';
 
 export default function RequestsScreen({ navigation }) {
   const { accessToken, user } = useAuth();
@@ -58,6 +58,7 @@ export default function RequestsScreen({ navigation }) {
   const [busyId, setBusyId] = useState(null);
   const [failedId, setFailedId] = useState(null);
   const [blockFailedId, setBlockFailedId] = useState(null);
+  const [wordRequiredId, setWordRequiredId] = useState(null); // a word change whose answer needs my own word (T056)
   const [agreeNotes, setAgreeNotes] = useState([]); // answered, now waiting on the sender (FR-013)
   const [sent, setSent] = useState(null); // null = not loaded
   const [sentFailed, setSentFailed] = useState(false);
@@ -176,6 +177,9 @@ export default function RequestsScreen({ navigation }) {
       if (item.type === 'claim') {
         // Yes, that's them (body) or Not them (accept: false) (T065). A rejected person is never told.
         result = body?.accept === false ? await rejectClaim(item.id, accessToken) : await confirmClaim(item.id, body, accessToken);
+      } else if (item.type === 'word_change') {
+        // Confirm (a body, my own word once it was asked for) or Decline (accept: false): the other person's proposal (T056). item.id is the link.
+        result = body?.accept === false ? await declineProposal(item.id, accessToken) : await confirmProposal(item.id, body, accessToken);
       } else if (item.type === 'counter_question') {
         // Change my word (body is the word) or Withdraw request (no body): the sender's two answers (T044).
         result = body ? await changeMyWord(item.id, body, accessToken) : await letGo(item.id, accessToken);
@@ -188,7 +192,8 @@ export default function RequestsScreen({ navigation }) {
       }
     } catch (err) {
       if (!mounted.current) return;
-      if (err?.status === 404) { leave(); load(); } else setFailedId(item.id);
+      if (item.type === 'word_change' && err?.status === 400 && err?.code === 'word_required') setWordRequiredId(item.id);
+      else if (err?.status === 404) { leave(); load(); } else setFailedId(item.id);
     } finally {
       if (mounted.current) setBusyId(null);
     }
@@ -281,6 +286,7 @@ export default function RequestsScreen({ navigation }) {
         onConfirm={(body) => answer(item, body)}
         onDecline={() => answer(item, { accept: false })}
         onWithdraw={() => answer(item, null)}
+        wordRequired={wordRequiredId === item.id}
         {...(item.type === 'counter_question' ? {} : blockProps(item, setItems))}
       />
     ))];
