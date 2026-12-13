@@ -43,6 +43,7 @@ import {
   segmentSent,
   sentLine,
   sentTitle,
+  INVITATION_ALREADY_OPENED_TEXT,
   willBeAskedToAgree,
 } from '../components/requests/requestsWording';
 
@@ -62,6 +63,7 @@ export default function RequestsScreen({ navigation }) {
   const [agreeNotes, setAgreeNotes] = useState([]); // answered, now waiting on the sender (FR-013)
   const [sent, setSent] = useState(null); // null = not loaded
   const [sentFailed, setSentFailed] = useState(false);
+  const [sentNotice, setSentNotice] = useState(null); // why a Send again did nothing
   const [declined, setDeclined] = useState(null);
   const [declinedFailed, setDeclinedFailed] = useState(false);
   const mounted = useRef(true);
@@ -128,6 +130,7 @@ export default function RequestsScreen({ navigation }) {
     if (busyId) return;
     setBusyId(item.id);
     setFailedId(null);
+    setSentNotice(null);
     try {
       const link = await sendAgain(item.id, accessToken);
       if (mounted.current) {
@@ -137,7 +140,11 @@ export default function RequestsScreen({ navigation }) {
       try { await shareInvitation(senderNameOf(user), link?.url); } catch { /* share list dismissed */ }
     } catch (err) {
       if (!mounted.current) return;
-      if (err?.status === 404) { setSent((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev)); loadSent(); } else setFailedId(item.id);
+      if (err?.status === 404) {
+        setSentNotice(INVITATION_ALREADY_OPENED_TEXT);
+        setSent((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev));
+        loadSent();
+      } else setFailedId(item.id);
     } finally {
       if (mounted.current) setBusyId(null);
     }
@@ -305,7 +312,7 @@ export default function RequestsScreen({ navigation }) {
           <TouchableOpacity
             key={key}
             style={[styles.segment, tab === key && styles.segmentActive]}
-            onPress={() => setTab(key)}
+            onPress={() => { setSentNotice(null); setTab(key); }}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === key }}
             testID={`requests-tab-${key === 'forYou' ? 'for-you' : key}`}
@@ -317,6 +324,7 @@ export default function RequestsScreen({ navigation }) {
       <ScrollView contentContainerStyle={styles.body}>
         <Text style={styles.muted}>{REQUESTS_PRIVACY_LINE}</Text>
         {tab === 'forYou' && renderForYou()}
+        {tab === 'sent' && sentNotice && <Text style={styles.failed} testID="sent-notice">{sentNotice}</Text>}
         {tab === 'sent' && renderSent()}
         {tab === 'declined' && (
           <>

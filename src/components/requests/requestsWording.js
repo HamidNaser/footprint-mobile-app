@@ -312,6 +312,7 @@ export function sendErrorText(code) {
 export const THIS_PERSON_IS_MY_OPTIONAL_LABEL = 'This person is my (optional):';
 export const FRIEND_CATEGORY_LABEL = 'Friend category (optional):';
 export const SEND_AGAIN_BUTTON = 'Send again';
+export const INVITATION_ALREADY_OPENED_TEXT = "That invitation was already opened, so it can't be sent again.";
 export const INVITE_LINK_RULES_TEXT = 'It works once and lasts 7 days. You confirm who opened it.';
 export const FRIEND_CATEGORY_CHOICES = [
   { category: 'Close', label: 'Close friend' },
