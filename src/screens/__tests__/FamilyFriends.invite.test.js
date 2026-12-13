@@ -67,6 +67,18 @@ describe('Family', () => {
     expect(texts(t)).toContain('Already on FootPrint? Add by email or FootPrint ID');
     expect(texts(t)).toContain('This person is my:');
   });
+  // Final review item 8 (prototype add-family): Invite family first, then "Requests n >".
+  it('puts Invite family above Requests', async () => {
+    getSummary.mockResolvedValue({ waitingCount: 3 });
+    const t = await mount();
+    const order = [];
+    t.root.findAll((n) => {
+      const id = n.props?.testID;
+      if ((id === 'invite-family-button' || id === 'family-requests-banner') && order[order.length - 1] !== id) order.push(id);
+      return false;
+    });
+    expect(order).toEqual(['invite-family-button', 'family-requests-banner']);
+  });
   it('shows no Invite family button on somebody else\'s family', async () => {
     getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });
     const t = await mount({ name: 'FamilyOf', params: { userId: 'u-other', firstName: 'Karim' } });

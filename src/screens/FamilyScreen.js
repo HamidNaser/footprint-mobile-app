@@ -937,16 +937,17 @@ export default function FamilyScreen({ navigation, route }) {
         </View>
       </View>
 
-      {/* 039 T041 (FR-026): Requests n >, never on somebody else's family (read-only). */}
-      {!isFamilyOf && (
-        <RequestsBanner count={waitingCount} onPress={() => navigation.navigate('Requests')} />
-      )}
-
-      {/* 039 T048 (FR-026c): the solid primary Invite family, never on somebody else's family. */}
+      {/* 039 T048 (FR-026c): the solid primary Invite family, never on somebody else's family. First, then
+          Requests (prototype add-family). */}
       {!isFamilyOf && (
         <View style={styles.inviteWrap}>
           <InviteButton kind="family" onPress={() => setInviteOpen(true)} />
         </View>
+      )}
+
+      {/* 039 T041 (FR-026): Requests n >, never on somebody else's family (read-only). */}
+      {!isFamilyOf && (
+        <RequestsBanner count={waitingCount} onPress={() => navigation.navigate('Requests')} />
       )}
 
       {/* View Toggle */}
