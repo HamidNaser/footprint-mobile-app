@@ -1,0 +1,179 @@
+/**
+ * RequestCard (039 T023) -- one waiting request, answerable in place.
+ *
+ * Family with a word: "Lina Haddad" / Lina says: "You're my parent." / Lina is your: [child ▾],
+ * pre-filled from `preFilledWord`, changeable to any family word or Something else with an own
+ * label. Family with no word (`wordUnset`): the no-word line, the picker empty and Confirm
+ * unavailable until a word is chosen (FR-012a). Friend: "Rami wants to be friends." and no picker.
+ * Buttons: Confirm · Decline. Block (in a ⋯ menu) comes in a later task.
+ *
+ * Presentational: `onConfirm(body)` gets the respond body, `onDecline()` none; the parent owns
+ * the calls. Every line comes from `requestsWording.js`.
+ */
+
+import React, { useState } from 'react';
+import { View, Text, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
+import Avatar from '../Avatar';
+import {
+  CHOOSE_WORD_PLACEHOLDER,
+  CONFIRM_BUTTON,
+  DECLINE_BUTTON,
+  FAMILY_WORD_CHOICES,
+  OWN_WORD_LABEL,
+  REQUEST_ANSWER_FAILED_TEXT,
+  SOMETHING_ELSE_TEXT,
+  requestLine,
+  yourWordLabel,
+} from './requestsWording';
+
+const PRIMARY_COLOR = '#4361ee';
+const TEXT_MUTED = '#64748b';
+const ELSE = 'else';
+
+/** The picker's opening choice for a pre-filled word: a listed word, else the word as an own word. */
+function initialChoice(word) {
+  if (typeof word !== 'string' || !word.trim()) return { key: null, own: '' };
+  const wanted = word.trim().toLowerCase();
+  const match = FAMILY_WORD_CHOICES.find((c) => c.word === wanted);
+  return match ? { key: match.relationship, own: '' } : { key: ELSE, own: word.trim() };
+}
+
+const Answer = ({ label, onPress, primary, disabled, testID }) => (
+  <TouchableOpacity
+    style={[styles.answer, primary && styles.answerPrimary, disabled && styles.answerDisabled]}
+    onPress={onPress}
+    disabled={disabled}
+    accessibilityRole="button"
+    accessibilityState={{ disabled: !!disabled }}
+    testID={testID}
+  >
+    <Text style={[styles.answerText, primary && styles.answerTextPrimary, disabled && styles.answerTextDisabled]}>{label}</Text>
+  </TouchableOpacity>
+);
+
+export default function RequestCard({ item, busy = false, failed = false, onConfirm, onDecline }) {
+  const id = item?.id;
+  const from = item?.from ?? {};
+  const isFamily = item?.kind === 'family';
+  const unset = isFamily && (item?.wordUnset === true || !item?.theirWord);
+  const [choice, setChoice] = useState(() => initialChoice(unset ? null : item?.preFilledWord));
+  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(() => choice.own);
+
+  const ownTrimmed = own.trim();
+  const chosen = FAMILY_WORD_CHOICES.find((c) => c.relationship === choice.key);
+  const hasWord = choice.key === ELSE ? ownTrimmed.length > 0 : !!chosen;
+  const canConfirm = !busy && (!isFamily || hasWord);
+  const shownWord = choice.key === ELSE ? ownTrimmed : chosen?.word;
+
+  const confirm = () => {
+    if (!canConfirm) return;
+    if (!isFamily) {
+      onConfirm?.({ accept: true });
+    } else if (choice.key === ELSE) {
+      onConfirm?.({ accept: true, relationship: 'Other', customLabel: ownTrimmed });
+    } else {
+      onConfirm?.({ accept: true, relationship: chosen.relationship });
+    }
+  };
+
+  const pick = (key) => {
+    setChoice({ key, own });
+    setOpen(key === ELSE ? true : false);
+  };
+
+  return (
+    <View style={styles.card} testID={`request-card-${id}`}>
+      <View style={styles.person}>
+        <Avatar src={from.avatarUrl} name={from.name} size={44} />
+        <View style={styles.who}>
+          {!unset && <Text style={styles.name}>{from.name}</Text>}
+          <Text style={styles.line} testID={`request-line-${id}`}>
+            {requestLine(from.name, item?.kind, unset ? null : item?.theirWord)}
+          </Text>
+        </View>
+      </View>
+      {isFamily && (
+        <View style={styles.pickerRow}>
+          <Text style={styles.pickerLabel}>{yourWordLabel(from.name)}</Text>
+          <TouchableOpacity
+            style={styles.pickerButton}
+            onPress={() => setOpen((o) => !o)}
+            accessibilityRole="button"
+            testID={`request-word-${id}`}
+          >
+            <Text style={styles.pickerValue}>
+              {`${hasWord ? shownWord : CHOOSE_WORD_PLACEHOLDER} \u25BE`}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {isFamily && open && (
+        <View style={styles.options} testID={`request-options-${id}`}>
+          {FAMILY_WORD_CHOICES.map((c) => (
+            <TouchableOpacity
+              key={c.relationship}
+              style={[styles.option, choice.key === c.relationship && styles.optionSelected]}
+              onPress={() => pick(c.relationship)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: choice.key === c.relationship }}
+              testID={`request-option-${id}-${c.relationship}`}
+            >
+              <Text style={styles.optionLabel}>{c.label}</Text>
+            </TouchableOpacity>
+          ))}
+          <TouchableOpacity
+            style={[styles.option, choice.key === ELSE && styles.optionSelected]}
+            onPress={() => pick(ELSE)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: choice.key === ELSE }}
+            testID={`request-option-${id}-else`}
+          >
+            <Text style={styles.optionLabel}>{SOMETHING_ELSE_TEXT}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {isFamily && choice.key === ELSE && (
+        <TextInput
+          style={styles.ownInput}
+          value={own}
+          onChangeText={setOwn}
+          placeholder={OWN_WORD_LABEL}
+          accessibilityLabel={OWN_WORD_LABEL}
+          maxLength={50}
+          testID={`request-own-${id}`}
+        />
+      )}
+      {failed && <Text style={styles.failed} testID={`request-failed-${id}`}>{REQUEST_ANSWER_FAILED_TEXT}</Text>}
+      <View style={styles.answers}>
+        <Answer label={CONFIRM_BUTTON} primary disabled={!canConfirm} onPress={confirm} testID={`request-confirm-${id}`} />
+        <Answer label={DECLINE_BUTTON} disabled={busy} onPress={() => onDecline?.()} testID={`request-decline-${id}`} />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+  person: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  who: { marginLeft: 12, flex: 1 },
+  name: { fontSize: 16, fontWeight: '600', color: '#1a1a2e' },
+  line: { fontSize: 14, color: '#333', marginTop: 2 },
+  pickerRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+  pickerLabel: { fontSize: 14, color: TEXT_MUTED },
+  pickerButton: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: PRIMARY_COLOR },
+  pickerValue: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR },
+  options: { marginTop: 8, borderRadius: 12, backgroundColor: '#F2F2F7', padding: 4 },
+  option: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8 },
+  optionSelected: { backgroundColor: '#dbe4ff' },
+  optionLabel: { fontSize: 15, color: '#1a1a2e' },
+  ownInput: { marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: '#cbd5e1', fontSize: 15 },
+  failed: { fontSize: 13, color: '#dc2626', marginTop: 8 },
+  answers: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  answer: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: '#F2F2F7' },
+  answerPrimary: { backgroundColor: PRIMARY_COLOR },
+  answerDisabled: { backgroundColor: '#e2e8f0' },
+  answerText: { fontSize: 15, fontWeight: '600', color: TEXT_MUTED },
+  answerTextPrimary: { color: '#fff' },
+  answerTextDisabled: { color: '#94a3b8' },
+});

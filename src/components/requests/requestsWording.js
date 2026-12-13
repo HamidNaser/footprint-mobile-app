@@ -67,8 +67,41 @@ export function seeAll(count) {
   return `${SEE_ALL_TEXT} ${count}`;
 }
 
-/** The line on a request card: who is asking and, for family, the word they chose. */
+const firstName = (name) => (typeof name === 'string' && name.trim() ? name.trim().split(/\s+/)[0] : 'This person');
+
+/**
+ * The line on a request card under the name: the sender's own word, as they said it (W-1: their
+ * word is what the viewer is to them), or the friend line. A family sender with no word has their
+ * own line, `requestNoWordLine`.
+ */
 export function requestLine(name, kind, word) {
-  if (kind === 'family') return word ? `${name} says you are their ${word}.` : `${name} would like to connect as family.`;
-  return `${name} would like to be your friend.`;
+  if (kind === 'family') return word ? `${firstName(name)} says: \u201CYou're my ${word}.\u201D` : requestNoWordLine(name);
+  return `${firstName(name)} wants to be friends.`;
 }
+
+/** FR-012a: the sender chose no word, so none is shown or assumed. */
+export function requestNoWordLine(name) {
+  return `${name} added you as family. ${firstName(name)} hasn't said how you're related.`;
+}
+
+/** "Lina is your:" -- the label of the word picker. */
+export function yourWordLabel(name) {
+  return `${firstName(name)} is your:`;
+}
+
+export const CHOOSE_WORD_PLACEHOLDER = 'Choose\u2026';
+export const SOMETHING_ELSE_TEXT = 'Something else\u2026';
+export const OWN_WORD_LABEL = 'Your own word';
+export const REQUEST_ANSWER_FAILED_TEXT = "Couldn't send your answer \u2014 try again";
+export const DISMISS_NOTE_LABEL = 'Dismiss';
+
+/** The family words offered when answering: every relationship, by its own word. */
+export const FAMILY_WORD_CHOICES = [
+  ['Parent', 'parent'], ['Child', 'child'], ['Sibling', 'sibling'], ['Spouse', 'spouse'],
+  ['Grandparent', 'grandparent'], ['Grandchild', 'grandchild'], ['Aunt', 'aunt'], ['Uncle', 'uncle'],
+  ['Niece', 'niece'], ['Nephew', 'nephew'], ['Cousin', 'cousin'], ['InLaw', 'inlaw'],
+  ['StepParent', 'stepparent'], ['StepChild', 'stepchild'], ['StepSibling', 'stepsibling'], ['HalfSibling', 'halfsibling'],
+].map(([relationship, key]) => {
+  const word = RELATIONSHIP_WORDS[key];
+  return { relationship, word, label: word.charAt(0).toUpperCase() + word.slice(1) };
+});

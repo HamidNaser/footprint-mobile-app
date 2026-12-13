@@ -59,6 +59,14 @@ describe('familyWord', () => {
 });
 
 describe('lines', () => {
+  it('the family request line is the spec form (Ruling P-1)', () => {
+    expect(wording.requestLine('Lina Haddad', 'family', 'parent')).toBe('Lina says: \u201CYou\'re my parent.\u201D');
+  });
+  it('the friend line and the no-word line', () => {
+    expect(wording.requestLine('Rami Saleh', 'friend')).toBe('Rami wants to be friends.');
+    expect(wording.requestLine('Lina Haddad', 'family', null)).toBe("Lina Haddad added you as family. Lina hasn't said how you're related.");
+    expect(wording.yourWordLabel('Lina Haddad')).toBe('Lina is your:');
+  });
   it('the confirmed note reads as the spec says', () => {
     expect(wording.confirmedNote('Karim', 'father')).toBe('Karim confirmed. Karim is now your father.');
   });

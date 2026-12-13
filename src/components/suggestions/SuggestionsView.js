@@ -15,8 +15,9 @@
  *   request; a 201 -- or a final answer (409 `link_exists`, 409 `already_answered`, 404
  *   `not_suggestable`, FR-020: a retry could never succeed) -- takes the card off both lists. Any other failure keeps the card and the sheet and says so.
  * - **Fails closed:** a list that cannot be read is a failure with Try again, never an empty list.
+ * - **Waiting for you** (039) sits above the main list, with `onSeeAll` opening Requests.
  * - **Off:** a server with the setting off (`{ off: true }`) shows `offContent` -- Home passes its
- *   coming-soon note -- and nothing else.
+ *   coming-soon note -- below Waiting for you and the confirmed notes, which stay.
  * - **Nobody:** the empty line and the invitation to add a missing detail, which opens
  *   `onAddDetail` when given (FR-029: invited, never required).
  *
@@ -26,6 +27,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { getSuggestions, later, dismiss, accept } from '../../services/SuggestionsService';
+import WaitingForYou from '../requests/WaitingForYou';
 import SuggestionCard from './SuggestionCard';
 import MaybeLaterList from './MaybeLaterList';
 import SendRequestSheet from './SendRequestSheet';
@@ -62,7 +64,7 @@ const restore = (items, suggestion, index) => {
   return [...items.slice(0, at), suggestion, ...items.slice(at)];
 };
 
-export default function SuggestionsView({ accessToken, offContent = null, onAddDetail }) {
+export default function SuggestionsView({ accessToken, offContent = null, onAddDetail, onSeeAll }) {
   const [tab, setTab] = useState('main');
   const [lists, setLists] = useState({ main: NOT_LOADED, later: NOT_LOADED });
   const [off, setOff] = useState(false);
@@ -183,7 +185,17 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
     }
   }, [accessToken, sheet, sending]);
 
-  if (off) return offContent;
+  // 039 FR-026a: Waiting for you is drawn above everything, also when suggestions are off.
+  const waiting = <WaitingForYou accessToken={accessToken} onSeeAll={onSeeAll} />;
+
+  if (off) {
+    return (
+      <ScrollView contentContainerStyle={styles.content} testID="suggestions-off">
+        {waiting}
+        {offContent}
+      </ScrollView>
+    );
+  }
 
   if (!answered) {
     return (
@@ -270,6 +282,7 @@ export default function SuggestionsView({ accessToken, offContent = null, onAddD
         <Text style={styles.answerFailed} testID="suggestions-answer-failed">{SUGGESTION_ANSWER_FAILED_TEXT}</Text>
       )}
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {tab === 'main' && waiting}
         {renderList()}
       </ScrollView>
       <SendRequestSheet

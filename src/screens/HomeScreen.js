@@ -550,6 +550,7 @@ export default function HomeScreen({ navigation }) {
           accessToken={accessToken}
           offContent={<Note text={HOME_SUGGESTIONS_OFF_TEXT} testID="home-coming-soon" />}
           onAddDetail={openProfile}
+          onSeeAll={() => navigation.navigate('Requests')}
         />
       );
     }
