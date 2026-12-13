@@ -17,7 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { View, Text, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
 import Avatar from '../Avatar';
 import BlockSheet from './BlockSheet';
-import { fittingWord, fitsWord } from './wordFit';
+import { fittingWords, fitsWord } from './wordFit';
 import {
   CHOOSE_WORD_PLACEHOLDER,
   CLAIM_NOT_THEM_BUTTON,
@@ -78,13 +78,16 @@ export default function RequestCard({
   const isFamily = item?.kind === 'family';
   // `subtitle` (a declined row) replaces the "says" line; the word picker is then always pre-filled, never withheld.
   // Counter-question (T044): I am the sender and the two words do not fit. With my word and a word that fits
-  // theirs, one button changes it; otherwise (no word of mine yet) the picker offers words and Confirm waits for a fitting one.
+  // theirs, one button changes it; where two fit (their aunt / uncle, niece / nephew -- 039 Q1), two equal buttons, so
+  // the person picks rather than the card guessing a gender. Otherwise (no word of mine yet) the picker offers words
+  // and Confirm waits for a fitting one.
   const counter = item?.type === 'counter_question';
   const claim = item?.type === 'claim';
   // A word change (T056): Confirm . Decline; once the server says my word is needed (400 word_required), my own word list.
   const wordChange = item?.type === 'word_change';
-  const fitting = counter ? fittingWord(item?.theirWord) : null;
-  const quick = counter && !!item?.yourWord && !!fitting;
+  const fitting = counter ? fittingWords(item?.theirWord) : [];
+  const quick = counter && !!item?.yourWord && fitting.length > 0;
+  const choiceOfTwo = quick && fitting.length > 1;
   const unset = !subtitle && isFamily && !claim && !wordChange && (item?.wordUnset === true || !item?.theirWord);
   // A claim (T065): the sender's own word; with none on a family link, the word list on the same card (FR-007a).
   const claimUnset = claim && isFamily && (item?.wordUnset === true || !item?.theirWord);
@@ -104,7 +107,7 @@ export default function RequestCard({
 
   const confirm = () => {
     if (quick) {
-      if (!busy) onConfirm?.({ relationship: fitting.relationship });
+      if (!busy) onConfirm?.({ relationship: fitting[0].relationship });
       return;
     }
     if (!canConfirm) return;
@@ -207,13 +210,23 @@ export default function RequestCard({
       )}
       {failed && <Text style={styles.failed} testID={`request-failed-${id}`}>{REQUEST_ANSWER_FAILED_TEXT}</Text>}
       <View style={styles.answers}>
-        <Answer
-          label={claim ? CLAIM_YES_BUTTON : quick ? changeMyWordButton(fitting.word) : confirmLabel}
-          primary
-          disabled={quick ? busy : !canConfirm}
-          onPress={confirm}
-          testID={`request-confirm-${id}`}
-        />
+        {choiceOfTwo ? fitting.map((f) => (
+          <Answer
+            key={f.relationship}
+            label={changeMyWordButton(f.word)}
+            disabled={busy}
+            onPress={() => { if (!busy) onConfirm?.({ relationship: f.relationship }); }}
+            testID={`request-change-${id}-${f.relationship}`}
+          />
+        )) : (
+          <Answer
+            label={claim ? CLAIM_YES_BUTTON : quick ? changeMyWordButton(fitting[0].word) : confirmLabel}
+            primary
+            disabled={quick ? busy : !canConfirm}
+            onPress={confirm}
+            testID={`request-confirm-${id}`}
+          />
+        )}
         {counter ? (
           <Answer label={WITHDRAW_REQUEST_BUTTON} disabled={busy} onPress={() => onWithdraw?.()} testID={`request-withdraw-${id}`} />
         ) : (

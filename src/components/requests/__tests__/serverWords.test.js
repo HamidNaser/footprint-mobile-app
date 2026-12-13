@@ -16,7 +16,7 @@ jest.mock('react-native-safe-area-context', () => {
 import RequestCard from '../RequestCard';
 import ConfirmedNote from '../ConfirmedNote';
 import * as wording from '../requestsWording';
-import { fittingWord, fitsWord } from '../wordFit';
+import { fittingWords, fitsWord } from '../wordFit';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -106,11 +106,11 @@ describe('the card answers with the enum name', () => {
 });
 
 describe('word fit reads enum names; a custom word fits anything (as the server)', () => {
-  it('fittingWord / fitsWord', () => {
-    expect(fittingWord('StepParent')).toEqual({ relationship: 'Child', word: 'child' });
+  it('fittingWords / fitsWord', () => {
+    expect(fittingWords('StepParent')).toEqual([{ relationship: 'Child', word: 'child' }]);
     expect(fitsWord('Child', 'Sibling')).toBe(false);
     expect(fitsWord('Child', 'StepParent')).toBe(true);
-    expect(fittingWord('step parent')).toBeNull();
+    expect(fittingWords('step parent')).toEqual([]);
     expect(fitsWord('step parent', 'Sibling')).toBe(true);
   });
 });
