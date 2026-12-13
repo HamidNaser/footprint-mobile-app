@@ -22,10 +22,10 @@
     "sourceRepository": "footprint-backend",
     "sourcePath": "Footprint.Hub/src/Footprint.Hub.Contracts/Api/Journals/sync-contract.record.json",
     "generatedBy": "Footprint.Hub.UnitTests/SyncContract/SyncContractRecordTests.cs",
-    "takenFromBackendBranch": "046-finish-imported-memories",
-    "takenOn": "2026-12-12",
+    "takenFromBackendBranch": "048-safety-block-and-remove",
+    "takenOn": "2026-12-13",
     "isCopy": true,
-    "takenFromBackendCommit": "d66560d274fcc05565f90319c973b8564854834d"
+    "takenFromBackendCommit": "142c20f7f605a9f20e69fc3f766c19e5c804421f"
   },
   "serializerOptions": {
     "propertyNamingPolicy": "camelCase",
@@ -475,6 +475,12 @@
           "shape": "object:ReactionStatsResponse",
           "required": false,
           "omittedWhenNull": true
+        },
+        {
+          "name": "readOnly",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": false
         },
         {
           "name": "resolvedAudience",
