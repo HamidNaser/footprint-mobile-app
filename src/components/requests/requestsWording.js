@@ -22,7 +22,6 @@ export const TOO_MANY_WAITING_TEXT = 'You have 50 requests waiting. Please wait 
 export const SEE_ALL_TEXT = 'See all';
 export const DECLINED_EMAIL_LINE = 'A request sent to your email address leaves this list 37 days after it was sent.';
 export const BLOCK_ACTION = 'Block';
-export const BLOCK_NOTE = 'Blocking stops new requests from this person. What was already shared stays visible.';
 
 const RELATIONSHIP_WORDS = {
   parent: 'parent',
@@ -220,15 +219,10 @@ export function moreOptionsLabel(name) {
   return `More options for ${name}`;
 }
 
-/** The confirmation's question. What was already shared stays visible: Block is never described as total (FR-023b). */
-export function blockConfirmText(name) {
-  return `Block ${name}? ${BLOCK_NOTE}`;
-}
-
-// Blocked people (T035, FR-024): Settings -> Privacy. Unblocking reconnects nothing; what was shared stays visible (FR-023b).
+// Blocked people (T035, FR-024): Settings -> Privacy. Unblocking brings old memories back and reconnects nothing (048).
 export const BLOCKED_PEOPLE_TITLE = 'Blocked people';
 export const BLOCKED_PEOPLE_ROW_SUBTITLE = 'People you blocked, and Unblock';
-export const BLOCKED_INTRO = "They can't send you requests, you won't be suggested to each other or find each other by name, and they aren't told. What you already shared with them stays visible. Unblocking doesn't reconnect you.";
+export const BLOCKED_INTRO = "Neither of you sees the other's memories or comments, you can't find or send requests to each other, and they aren't told. Unblocking brings old memories back. It doesn't reconnect you.";
 export const BLOCKED_NOBODY_TEXT = "You haven't blocked anyone.";
 export const BLOCKED_LOAD_FAILED_TEXT = "Couldn't load your blocked people \u2014 try again";
 export const UNBLOCK_BUTTON = 'Unblock';
@@ -340,8 +334,9 @@ export function claimLine(name) {
 
 // Change of word (T056, FR-015, FR-032): propose a new word for my side, remove a confirmed relationship.
 export const CHANGE_WORD_ROW = 'Change my word';
-export const REMOVE_FAMILY_ROW = 'Remove from family';
-export const REMOVE_FRIEND_ROW = 'Remove friend';
+// 048: the ⋮ row on the phone is just "Remove" (contracts/screens.md); it replaces "Remove from family" / "Remove friend".
+export const REMOVE_FAMILY_ROW = 'Remove';
+export const REMOVE_FRIEND_ROW = 'Remove';
 export const CHANGE_WORD_FAILED_TEXT = "Couldn't send that \u2014 try again";
 export const REMOVE_FAILED_TEXT = "Couldn't remove \u2014 try again";
 export const REMOVE_CONFIRM_BUTTON = 'Remove';
@@ -384,4 +379,51 @@ export function proposedWordOf(link) {
   const rel = link?.proposedRelationship;
   if (rel === null || rel === undefined || rel === 'Other') return null;
   return FAMILY_WORD_CHOICES.find((c) => c.relationship === rel)?.word ?? null;
+}
+
+// 048 T024: the why sheet, its second step and the done lines (contracts/screens.md). "X" is the first name; no gendered words.
+export const REMOVE_WRONG_PERSON_CHOICE = 'I added the wrong person';
+export const REMOVE_ENDED_CHOICE = 'End the connection';
+export const REMOVE_ENDED_DETAIL = 'You both keep what was already shared. Nothing new is shared.';
+export const REMOVE_SURE_TITLE = 'Are you sure it was the wrong person?';
+export const REMOVE_SURE_YES = 'Yes, wrong person';
+export const REMOVED_WRONG_PERSON_DONE = "Removed. You won't see each other's memories.";
+export const REMOVED_ENDED_DONE = 'Removed. You both keep what was already shared.';
+export const CHOSEN_PEOPLE_LABEL = 'Chosen people';
+
+const fullNameOf = (name) => (typeof name === 'string' && name.trim() ? name.trim() : 'this person');
+
+/** "Remove Karim Haddad?" */
+export function removeWhyTitle(name) {
+  return `Remove ${fullNameOf(name)}?`;
+}
+
+/** The phone's question under the title: the web's "Why are you removing X?" is not asked here. */
+export function removeWhyQuestion(name) {
+  return `${firstName(name)} isn't told which you pick.`;
+}
+
+export function removeWrongPersonDetail(name) {
+  const x = firstName(name);
+  return `${x} stops seeing everything you shared, you stop seeing what ${x} shared, and ${x}'s comments on your memories are hidden.`;
+}
+
+export function removeSureBody(name) {
+  const x = firstName(name);
+  return `${x} will no longer see anything you shared, and you won't see ${x}'s. If you both connect again, it all comes back.`;
+}
+
+/** "Removed. Karim is still your friend." / "... your family." -- End the connection while the other link remains. */
+export function removedStillConnected(name, stillConnected) {
+  return `Removed. ${firstName(name)} is still your ${stillConnected === 'family' ? 'family' : 'friend'}.`;
+}
+
+/** "Block Karim Haddad?" */
+export function blockConfirmTitle(name) {
+  return `Block ${fullNameOf(name)}?`;
+}
+
+export function blockConfirmBody(name) {
+  const x = firstName(name);
+  return `You won't see each other's memories or comments, and ${x} can't find you or send you requests. ${x} isn't told.`;
 }

@@ -35,6 +35,7 @@ import { geographyFromAddress } from '../../utils/locationGeography';
 import LocationService from '../../services/LocationService';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { withLocation } from '../../services/CaptureLocation';
+import { CHOSEN_PEOPLE_LABEL } from '../requests/requestsWording';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -54,6 +55,24 @@ export const VISIBILITY_CONFIG = {
   [VisibilityOptions.FRIENDS]: { icon: 'person-add', label: 'Friends', emoji: '👥' },
   [VisibilityOptions.FAMILY_FRIENDS]: { icon: 'globe-outline', label: 'Family & Friends', emoji: '🌐' },
 };
+
+/**
+ * A memory shared with a hand-picked list is stored as `custom` after a pull. It is not a choice
+ * this selector offers (so it is not in `VISIBILITY_CONFIG`, which the capture bar also lists),
+ * but a stored one has to read as something and stay as it is unless another choice is picked
+ * (048 FR-020).
+ */
+export const CUSTOM_VISIBILITY = 'custom';
+const CHOSEN_PEOPLE_CONFIG = { icon: 'people-circle-outline', label: CHOSEN_PEOPLE_LABEL };
+
+/**
+ * Words the web can store that this selector does not offer. Never shown as a more private choice
+ * than they are: `public` reads as public (the web's own wording, AudiencePicker), any other word
+ * reads neutrally. Each is listed only while current, and kept unless another choice is picked.
+ */
+export const PUBLIC_VISIBILITY = 'public';
+const PUBLIC_CONFIG = { icon: 'earth-outline', label: 'Anyone on the internet' };
+const UNKNOWN_CONFIG = { icon: 'help-circle-outline', label: 'Shared another way' };
 
 /**
  * Location sharing options — controls who sees the EXACT coordinates.
@@ -141,12 +160,21 @@ const AudioAttachment = ({ recording, onRemove, onPlay, primaryColor }) => {
  */
 const VisibilitySelector = ({ value, onChange, primaryColor }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const config = VISIBILITY_CONFIG[value];
+  const offered = VISIBILITY_CONFIG[value];
+  const config = offered
+    || (value === CUSTOM_VISIBILITY ? CHOSEN_PEOPLE_CONFIG
+      : value === PUBLIC_VISIBILITY ? PUBLIC_CONFIG
+      : UNKNOWN_CONFIG);
+  // A kept-only state is listed only while it is the current value: it cannot be picked, only kept.
+  const options = offered
+    ? Object.entries(VISIBILITY_CONFIG)
+    : [[value, config], ...Object.entries(VISIBILITY_CONFIG)];
 
   return (
     <>
       <TouchableOpacity
         style={styles.visibilityButton}
+        accessibilityLabel={config.label}
         onPress={() => setIsOpen(true)}
       >
         <Ionicons name={config.icon} size={22} color={primaryColor} />
@@ -160,7 +188,7 @@ const VisibilitySelector = ({ value, onChange, primaryColor }) => {
         >
           <View style={styles.visibilityMenu}>
             <Text style={styles.visibilityMenuTitle}>Who can see this?</Text>
-            {Object.entries(VISIBILITY_CONFIG).map(([key, cfg]) => (
+            {options.map(([key, cfg]) => (
               <TouchableOpacity
                 key={key}
                 style={[

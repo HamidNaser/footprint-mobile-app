@@ -263,7 +263,10 @@ export async function getFamilyTree(accessToken) {
 
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(data.message || `Failed to load family (${response.status})`);
+    const error = new Error(data.message || `Failed to load family (${response.status})`);
+    error.status = response.status;
+    error.code = data.code ?? null; // 048: 503 relationships_unavailable must reach the hook
+    throw error;
   }
 
   const data = await response.json();

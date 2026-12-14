@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /**
  * SQL statements to create all tables
@@ -42,6 +42,11 @@ export const CREATE_TABLES = {
       location_country TEXT,
       location_country_code TEXT,
       visibility TEXT DEFAULT 'private',
+      -- 1 when the person picked a different audience and the server has not heard it yet
+      -- (048 R4). The word in \`visibility\` is re-sent on every edit, so the server cannot tell a
+      -- deliberate pick from a text edit; this is what says so. Cleared once that push succeeds
+      -- or a pull applies the server's own word.
+      audience_changed INTEGER NOT NULL DEFAULT 0,
       -- Who may see this memory's EXACT coordinates: private | family | everyone. Distinct from
       -- \`visibility\`, which decides who sees the memory at all; anybody below this level sees a
       -- coarsened (~1km) position instead. The compose screen has offered this control per

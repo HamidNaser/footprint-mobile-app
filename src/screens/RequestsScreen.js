@@ -18,6 +18,7 @@ import {
 } from '../services/RequestsService';
 import { shareInvitation, senderNameOf } from '../components/requests/invitationShare';
 import RequestCard from '../components/requests/RequestCard';
+import { clearFamilyTreeCache } from '../hooks/useFamilyTree';
 import { checkInvitation } from '../components/requests/blockRules';
 import {
   ACCEPT_BUTTON,
@@ -160,6 +161,7 @@ export default function RequestsScreen({ navigation }) {
     setBlockFailedId(null);
     try {
       await block(item.from?.userId, accessToken);
+      await clearFamilyTreeCache(); // 048 FR-017
       if (mounted.current) setList((prev) => (prev ? prev.filter((n) => n.id !== item.id) : prev));
     } catch {
       if (mounted.current) setBlockFailedId(item.id);

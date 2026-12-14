@@ -186,8 +186,12 @@ const MemoryDetailModal = ({
 
             {/* Action bar */}
             <View style={styles.actionBar}>
-              <Ionicons name="heart-outline" size={22} color={TEXT_MUTED} />
-              <Ionicons name="chatbubble-outline" size={20} color={TEXT_MUTED} />
+              {memory.readOnly !== true && (
+                <Ionicons name="heart-outline" size={22} color={TEXT_MUTED} />
+              )}
+              {memory.readOnly !== true && (
+                <Ionicons name="chatbubble-outline" size={20} color={TEXT_MUTED} />
+              )}
               <Ionicons name="share-social-outline" size={20} color={TEXT_MUTED} />
               <Ionicons
                 name="bookmark-outline"

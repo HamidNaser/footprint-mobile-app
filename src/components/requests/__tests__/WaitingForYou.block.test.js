@@ -14,6 +14,8 @@ jest.mock('../../../services/RequestsService', () => ({
   getSent: jest.fn(), block: jest.fn(),
 }));
 
+jest.mock('../../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
+import { clearFamilyTreeCache } from '../../../hooks/useFamilyTree';
 import WaitingForYou from '../WaitingForYou';
 import { getSummary, getSent, block } from '../../../services/RequestsService';
 
@@ -44,11 +46,29 @@ it('Block from the ⋯ blocks the sender and the card leaves', async () => {
   act(() => byId(root, 'request-more-r3').props.onPress());
   act(() => byId(root, 'block-sheet-block').props.onPress());
   await flush();
-  expect(texts(root).join(' ')).toMatch(/What was already shared stays visible/);
+  expect(texts(root).join(' ')).toMatch(/Block Rami Saleh\?/);
   getSummary.mockResolvedValue({ waitingCount: 1, newest: [LINA], confirmedNotes: [] }); // the re-read after blocking
   await act(async () => { byId(root, 'block-sheet-confirm').props.onPress(); await Promise.resolve(); });
   await flush();
   expect(block).toHaveBeenCalledWith('u2', 'tok');
   expect(root.findAllByProps({ testID: 'request-card-r3' })).toHaveLength(0);
   expect(root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
+});
+
+it('048 T027: a successful block clears the saved family tree; a failed one does not', async () => {
+  await act(async () => { tree = renderer.create(<WaitingForYou accessToken="tok" />); });
+  await flush();
+  const root = tree.root;
+  clearFamilyTreeCache.mockClear();
+  block.mockRejectedValueOnce(new Error('503'));
+  act(() => byId(root, 'request-more-r3').props.onPress());
+  act(() => byId(root, 'block-sheet-block').props.onPress());
+  await flush();
+  await act(async () => { byId(root, 'block-sheet-confirm').props.onPress(); await Promise.resolve(); });
+  await flush();
+  expect(clearFamilyTreeCache).not.toHaveBeenCalled();
+  block.mockResolvedValue(undefined);
+  await act(async () => { byId(root, 'block-sheet-confirm').props.onPress(); await Promise.resolve(); });
+  await flush();
+  expect(clearFamilyTreeCache).toHaveBeenCalledTimes(1);
 });

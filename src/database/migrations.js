@@ -305,6 +305,19 @@ export const migrations = [
       // Additive column, harmless to an older build; not dropped, as with v5 through v9.
     ],
   },
+  {
+    version: 11,
+    description: 'journal_entries.audience_changed (048 R4: say when the audience really changed)',
+    up: [
+      // Defaulted to 0, not NULL: every existing row means "the person has not changed the
+      // audience since the server last heard it", which is what keeps an upgraded phone from
+      // removing anybody on its next text edit.
+      'ALTER TABLE journal_entries ADD COLUMN audience_changed INTEGER NOT NULL DEFAULT 0;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped.
+    ],
+  },
 ];
 
 /**

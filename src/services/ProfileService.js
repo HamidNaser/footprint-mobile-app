@@ -230,12 +230,19 @@ export const updateFamilyLink = async (accessToken, linkId, updates) => {
 };
 
 /**
+ * 048: the optional reason for a removal, "wrong_person" or "ended" -- omitted when not given (today's call).
+ * With "ended" and the other kind of link still standing, the server answers 200 { stillConnected: "family" | "friend" }.
+ */
+const removeReasonQuery = (reason) => (reason ? `?reason=${encodeURIComponent(reason)}` : '');
+
+/**
  * Delete family link
  * @param {string} accessToken 
  * @param {string} linkId 
+ * @param {'wrong_person'|'ended'} [reason] -- returns { stillConnected } when the server sends it, else null
  */
-export const deleteFamilyLink = async (accessToken, linkId) => {
-  const result = await authFetch(`/users/me/family/${linkId}`, accessToken, {
+export const deleteFamilyLink = async (accessToken, linkId, reason) => {
+  const result = await authFetch(`/users/me/family/${linkId}${removeReasonQuery(reason)}`, accessToken, {
     method: 'DELETE',
   });
   notifyWaitingChanged(); // 039 SC-006: a waiting word change on this link is gone too
@@ -307,9 +314,10 @@ export const updateFriendLink = async (accessToken, linkId, updates) => {
  * Remove friend
  * @param {string} accessToken 
  * @param {string} linkId 
+ * @param {'wrong_person'|'ended'} [reason] -- returns { stillConnected } when the server sends it, else null
  */
-export const removeFriend = async (accessToken, linkId) => {
-  const result = await authFetch(`/users/me/friends/${linkId}`, accessToken, {
+export const removeFriend = async (accessToken, linkId, reason) => {
+  const result = await authFetch(`/users/me/friends/${linkId}${removeReasonQuery(reason)}`, accessToken, {
     method: 'DELETE',
   });
   notifyWaitingChanged(); // 039 SC-006: a waiting word change on this link is gone too

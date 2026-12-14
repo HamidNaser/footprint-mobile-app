@@ -6,6 +6,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { block } from '../../services/RequestsService';
+import { clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 import BlockSheet from './BlockSheet';
 import { checkInvitation } from './blockRules';
 
@@ -22,6 +23,8 @@ export default function BlockPersonSheet({ target, accessToken, onBlocked, onClo
     setFailed(false);
     try {
       await block(target.userId, accessToken);
+      // 048 FR-017: a tree box linked to a blocked person shows the typed name only -- drop the saved copy.
+      await clearFamilyTreeCache();
       if (!mounted.current) return;
       onClose?.();
       onBlocked?.(target);

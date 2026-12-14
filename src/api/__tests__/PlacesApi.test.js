@@ -371,6 +371,22 @@ describe('046 T022: the memory-level Added later flag', () => {
   });
 });
 
+describe('048 T026: the memory-level readOnly flag', () => {
+  it('keeps readOnly true, and reads false or absent as false', async () => {
+    const detail = detailFixture();
+    detail.years[0].memories[0].readOnly = true;
+    detail.years[1].memories[0].readOnly = false;
+    ApiClient.get.mockResolvedValue(detail);
+    const place = await getPlace('paris');
+    expect(place.years[0].memories[0].readOnly).toBe(true);
+    expect(place.years[1].memories[0].readOnly).toBe(false);
+    const plain = detailFixture();
+    delete plain.years[0].memories[0].readOnly;
+    ApiClient.get.mockResolvedValue(plain);
+    expect((await getPlace('paris')).years[0].memories[0].readOnly).toBe(false);
+  });
+});
+
 describe('getPlace', () => {
   it('calls the versioned detail endpoint and adapts the response', async () => {
     ApiClient.get.mockResolvedValue(detailFixture());

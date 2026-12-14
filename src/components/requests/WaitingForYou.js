@@ -12,6 +12,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 import { block, changeMyWord, confirmClaim, confirmProposal, declineProposal, dismissNote, getSummary, letGo, rejectClaim, respondFamily, respondFriend } from '../../services/RequestsService';
 import RequestCard from './RequestCard';
 import { checkInvitation } from './blockRules';
@@ -96,6 +97,7 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
     setBlockFailedId(null);
     try {
       await block(item.from?.userId, accessToken);
+      await clearFamilyTreeCache(); // 048 FR-017
       if (!mounted.current) return;
       setSummary((prev) => (prev ? {
         ...prev,

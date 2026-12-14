@@ -3,6 +3,7 @@
  * US7-AS1/AS2): name and the app's default avatar, no broken image, no empty rows, no "undefined".
  */
 
+jest.mock('../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'nadia', name: 'Nadia Karam' }, accessToken: 'tok' }),
 }));

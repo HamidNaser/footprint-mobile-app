@@ -302,6 +302,8 @@ export function adaptEntry(entry) {
     // phone happened to look, so two phones would order the same memory differently (SC-007).
     serverUpdatedAt: entry.updatedAt ?? undefined,
     visibility: entry.visibility,
+    // 048 T026: a kept memory of a past connection -- no new like or comment. Absent = false.
+    readOnly: entry.readOnly === true,
     syncStatus: 'synced',
     location: entry.location
       ? { lat: entry.location.lat, lng: entry.location.lng, name: entry.location.name }

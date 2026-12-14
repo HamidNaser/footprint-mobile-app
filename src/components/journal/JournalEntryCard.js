@@ -1039,6 +1039,7 @@ export const JournalEntryCard = memo(({
             onViewAllResponses={handleViewResponses}
             currentUserId={currentUserId}
             primaryColor={primaryColor}
+            readOnly={entry.readOnly === true}
           />
         </View>
       )}

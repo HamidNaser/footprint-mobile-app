@@ -117,6 +117,7 @@ export const EngagementSection = memo(({
   primaryColor = '#4361ee',
   isExpanded: controlledExpanded,
   onToggleExpand,
+  readOnly = false, // 048 T026: no Like, no Comment, no comment box; counts and comments stay
 }) => {
   // Internal expansion state if not controlled
   const [internalExpanded, setInternalExpanded] = useState(false);
@@ -222,6 +223,7 @@ export const EngagementSection = memo(({
         </TouchableOpacity>
 
         {/* Right side - quick actions */}
+        {!readOnly && (
         <View style={styles.actionsRow}>
           {/* React button */}
           <TouchableOpacity
@@ -249,6 +251,7 @@ export const EngagementSection = memo(({
             <Ionicons name="chatbubble-outline" size={20} color="#666" />
           </TouchableOpacity>
         </View>
+        )}
       </View>
 
       {/* Expanded view */}
@@ -284,6 +287,7 @@ export const EngagementSection = memo(({
           )}
 
           {/* Response input */}
+          {!readOnly && (
           <View style={styles.responseInput}>
             <TextInput
               style={styles.responseTextInput}
@@ -303,6 +307,7 @@ export const EngagementSection = memo(({
               </TouchableOpacity>
             )}
           </View>
+          )}
         </View>
       )}
 

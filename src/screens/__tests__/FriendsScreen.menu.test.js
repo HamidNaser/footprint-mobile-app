@@ -10,6 +10,7 @@
  * `from: 'Friends'` (T020), and leaves the Friends screen's own tab state untouched so a
  * `goBack` pop returns exactly where the viewer left it.
  */
+jest.mock('../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
   const { View } = require('react-native');
@@ -40,6 +41,7 @@ import FriendsScreen from '../FriendsScreen';
 import { useAuth } from '../../context/AuthContext';
 import * as SocialService from '../../services/SocialService';
 import { block, getSent } from '../../services/RequestsService';
+import { clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -193,12 +195,29 @@ describe('FriendsScreen menu: Block (039 T034, FR-022)', () => {
     await act(async () => { byTestId(root, 'person-sheet-row-block')[0].props.onPress(); });
     await flush();
     expect(byTestId(root, 'person-sheet')).toHaveLength(0);
-    expect(includesText(root, 'What was already shared stays visible')).toBe(true);
+    expect(includesText(root, 'Block Samir Nasser?')).toBe(true);
+    expect(includesText(root, 'stays visible')).toBe(false);
     SocialService.getFriends.mockClear();
     await act(async () => { byTestId(root, 'block-sheet-confirm')[0].props.onPress(); });
     await flush();
     expect(block).toHaveBeenCalledWith('u-samir', 'tok');
     expect(SocialService.getFriends).toHaveBeenCalled();
+  });
+
+  it('048 T027: a successful block clears the saved family tree; a failed one does not', async () => {
+    const root = await mount([samir]);
+    await act(async () => { menuButtonFor(root, 'Samir Nasser').props.onPress(); });
+    await flush();
+    await act(async () => { byTestId(root, 'person-sheet-row-block')[0].props.onPress(); });
+    await flush();
+    clearFamilyTreeCache.mockClear();
+    block.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 503 }));
+    await act(async () => { byTestId(root, 'block-sheet-confirm')[0].props.onPress(); });
+    await flush();
+    expect(clearFamilyTreeCache).not.toHaveBeenCalled();
+    await act(async () => { byTestId(root, 'block-sheet-confirm')[0].props.onPress(); });
+    await flush();
+    expect(clearFamilyTreeCache).toHaveBeenCalledTimes(1);
   });
 
   it('an unopened invitation adds the reminder', async () => {

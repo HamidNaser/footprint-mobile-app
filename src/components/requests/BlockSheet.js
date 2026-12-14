@@ -4,8 +4,8 @@
  *
  * An RN `Modal` in the pattern of `PersonSheet`: Cancel, the backdrop and the phone's Back all
  * call `onClose` and nothing else. It opens on one row, **Block**; tapping it shows the
- * confirmation (`startAt="confirm"` opens there directly). The confirmation says what was already
- * shared stays visible -- never that Block is total (FR-023b) -- and, when `checkInvitation`
+ * confirmation (`startAt="confirm"` opens there directly). The confirmation is the 048 contract's
+ * title and body (no "stays visible" claim; it is no longer true) and, when `checkInvitation`
  * answers true, adds the Sent by you reminder (FR-023c). Block is held until that check has answered.
  *
  * Presentational: `onConfirm()` does the blocking; `busy`/`failed` are the parent's.
@@ -21,7 +21,8 @@ import {
   BLOCK_FAILED_TEXT,
   BLOCK_INVITATION_REMINDER,
   CANCEL_BUTTON,
-  blockConfirmText,
+  blockConfirmBody,
+  blockConfirmTitle,
 } from './requestsWording';
 
 export default function BlockSheet({
@@ -73,7 +74,8 @@ export default function BlockSheet({
               </TouchableOpacity>
             ) : (
               <View testID="block-sheet-confirmation">
-                <Text style={styles.text}>{blockConfirmText(name)}</Text>
+                <Text style={styles.title}>{blockConfirmTitle(name)}</Text>
+                <Text style={styles.text}>{blockConfirmBody(name)}</Text>
                 {reminder && <Text style={styles.text}>{BLOCK_INVITATION_REMINDER}</Text>}
                 {failed && <Text style={styles.failed} testID="block-sheet-failed">{BLOCK_FAILED_TEXT}</Text>}
                 <TouchableOpacity
@@ -108,6 +110,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 17, fontWeight: '700', color: '#1C1C1E' },
   row: { paddingVertical: 14, paddingHorizontal: 14, marginBottom: 4, borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA', backgroundColor: '#FFFFFF' },
   rowLabel: { fontSize: 16, fontWeight: '600', color: '#1C1C1E' },
+  title: { fontSize: 16, fontWeight: '700', color: '#1C1C1E', marginBottom: 6 },
   text: { fontSize: 15, color: '#333', marginBottom: 10 },
   failed: { fontSize: 13, color: '#dc2626', marginBottom: 8 },
   confirm: { alignItems: 'center', paddingVertical: 12, borderRadius: 12, backgroundColor: '#dc2626' },

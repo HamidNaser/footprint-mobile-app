@@ -13,6 +13,7 @@
 
 let mockUser = { id: 'nadia', name: 'Nadia Karam' };
 let mockToken = 'tok';
+jest.mock('../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: mockUser, accessToken: mockToken }),
 }));

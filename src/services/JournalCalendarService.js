@@ -21,22 +21,32 @@
 
 import { authFetch, adaptEntry } from './SocialService';
 
-const MAX_AUTHOR_IDS = 50;
+// The server accepts 1-50 connected authors per request plus any number of past sharers (048).
+// `authorIds` rides in a GET query string, so a long list is split into requests of at most this
+// many ids and the answers merged -- no ceiling on the total, and no oversized URL.
+const AUTHOR_IDS_PER_REQUEST = 50;
 const PERIOD_PAGE_LIMIT = 500;
 
 /**
- * Guard the `authorIds` invariant every endpoint here shares: 1-50 ids. An empty list is a 400
- * at the server, and omitting the parameter entirely means "the caller alone" -- so an empty
- * list must never reach the server as either. The caller guarantees the list it passes is
- * never empty; this throws rather than silently coping, and throws before any `fetch` runs.
+ * Guard against obviously bad input: an empty list is a 400 at the server, and omitting the
+ * parameter entirely means "the caller alone" -- so an empty list must never reach the server as
+ * either. Throws before any `fetch` runs.
  *
  * @param {string[]} authorIds
  */
 function assertAuthorIds(authorIds) {
-  if (!Array.isArray(authorIds) || authorIds.length === 0 || authorIds.length > MAX_AUTHOR_IDS) {
+  if (!Array.isArray(authorIds) || authorIds.length === 0) {
     const length = Array.isArray(authorIds) ? authorIds.length : authorIds;
-    throw new RangeError(`authorIds must contain 1-${MAX_AUTHOR_IDS} ids, got ${length}`);
+    throw new RangeError(`authorIds must contain at least 1 id, got ${length}`);
   }
+}
+
+function chunkAuthorIds(authorIds) {
+  const chunks = [];
+  for (let i = 0; i < authorIds.length; i += AUTHOR_IDS_PER_REQUEST) {
+    chunks.push(authorIds.slice(i, i + AUTHOR_IDS_PER_REQUEST));
+  }
+  return chunks;
 }
 
 /** `authorIds=…` as the contract spells it: the ids joined with a comma, then the whole value encoded once. */
@@ -49,22 +59,32 @@ function authorIdsQuery(authorIds) {
  * precision it was stored at.
  *
  * @param {string} accessToken
- * @param {string[]} authorIds - 1-50 non-empty ids; the caller guarantees it is never empty.
+ * @param {string[]} authorIds - non-empty ids, any number (split into requests of 50); the caller guarantees it is never empty.
  * @returns {Promise<{authorIds: string[], days: Array<{date: string, precision: string, count: number}>}>}
  */
 export async function getCalendar(accessToken, authorIds) {
   assertAuthorIds(authorIds);
 
-  const data = await authFetch(`/journal/calendar?${authorIdsQuery(authorIds)}`, accessToken);
+  // Any chunk failing rejects the whole read (Promise.all): never a partial calendar.
+  const responses = await Promise.all(
+    chunkAuthorIds(authorIds).map((chunk) =>
+      authFetch(`/journal/calendar?${authorIdsQuery(chunk)}`, accessToken)
+    )
+  );
 
-  return {
-    authorIds: data?.authorIds || [],
-    days: (data?.days || []).map((row) => ({
-      date: row.date,
-      precision: row.precision,
-      count: row.count,
-    })),
-  };
+  const seenAuthors = new Set();
+  const dayByKey = new Map();
+  responses.forEach((data) => {
+    (data?.authorIds || []).forEach((id) => seenAuthors.add(id));
+    (data?.days || []).forEach((row) => {
+      const key = `${row.date}|${row.precision}`;
+      const existing = dayByKey.get(key);
+      if (existing) existing.count += row.count;
+      else dayByKey.set(key, { date: row.date, precision: row.precision, count: row.count });
+    });
+  });
+
+  return { authorIds: [...seenAuthors], days: [...dayByKey.values()] };
 }
 
 /**
@@ -77,7 +97,7 @@ export async function getCalendar(accessToken, authorIds) {
  *
  * @param {string} accessToken
  * @param {object} options
- * @param {string[]} options.authorIds - 1-50 non-empty ids; the caller guarantees it is never empty.
+ * @param {string[]} options.authorIds - non-empty ids, any number (split into requests of 50); the caller guarantees it is never empty.
  * @param {string} options.from - 'YYYY-MM-DD'
  * @param {string} options.to - 'YYYY-MM-DD'
  * @param {'day'|'month'|'year'} options.precision
@@ -86,6 +106,21 @@ export async function getCalendar(accessToken, authorIds) {
 export async function getPeriod(accessToken, { authorIds, from, to, precision }) {
   assertAuthorIds(authorIds);
 
+  // Any chunk failing rejects the whole read (Promise.all): never a partial period.
+  const perChunk = await Promise.all(
+    chunkAuthorIds(authorIds).map((chunk) => getPeriodChunk(accessToken, chunk, from, to, precision))
+  );
+  if (perChunk.length === 1) return perChunk[0];
+
+  const seen = new Set();
+  return perChunk.flat().filter((entry) => {
+    if (seen.has(entry.serverId)) return false;
+    seen.add(entry.serverId);
+    return true;
+  });
+}
+
+async function getPeriodChunk(accessToken, authorIds, from, to, precision) {
   const entries = [];
   let cursor = null;
   let hasMore = true;
@@ -133,7 +168,7 @@ export async function getPeriod(accessToken, { authorIds, from, to, precision })
  * themselves; it is not sorted here.
  *
  * @param {string} accessToken
- * @param {string[]} authorIds - 1-50 non-empty ids; the caller guarantees it is never empty.
+ * @param {string[]} authorIds - non-empty ids, any number (split into requests of 50); the caller guarantees it is never empty.
  * @param {string} day - 'YYYY-MM-DD'
  * @returns {Promise<Array>}
  */

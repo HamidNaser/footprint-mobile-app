@@ -57,11 +57,11 @@ describe('BlockedPeopleScreen', () => {
     expect(all.filter((t) => t === UNBLOCK_BUTTON)).toHaveLength(2);
   });
 
-  it('says unblocking reconnects nothing and what was shared stays visible, never "total"', async () => {
+  it('says unblocking brings old memories back and reconnects nothing, never "total"', async () => {
     const root = await mount();
     expect(texts(root)).toContain(BLOCKED_INTRO);
     expect(BLOCKED_INTRO).toMatch(/doesn.t reconnect/i);
-    expect(BLOCKED_INTRO).toMatch(/stays visible/i);
+    expect(BLOCKED_INTRO).toMatch(/brings old memories back/i); // 048 T024: the contract line replaced 039's "stays visible"
     expect(BLOCKED_INTRO).not.toMatch(/total|completely|everything/i);
     expect(BLOCKED_INTRO).not.toMatch(/\b(he|she|her|his|him)\b/i);
   });

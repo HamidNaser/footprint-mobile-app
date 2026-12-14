@@ -16,6 +16,14 @@ import { getFamilyTree } from '../services/FamilyService';
 // v2 (027, research R2): the cache holds the built branch, and an old-shaped one must never be drawn.
 const CACHE_KEY = '@footprint/family_tree_v2';
 
+/**
+ * 048 T025 (FR-017): forget the saved tree. Called after a removal or a block, so a box the viewer
+ * can no longer see is not drawn from the saved copy. Exported for the block flow (T027).
+ */
+export function clearFamilyTreeCache() {
+  return AsyncStorage.removeItem(CACHE_KEY).catch(() => {});
+}
+
 export function useFamilyTree() {
   const { accessToken } = useAuth();
   const [branchData, setBranchData] = useState(null);
@@ -84,7 +92,16 @@ export function useFamilyTree() {
     } catch (err) {
       if (mounted.current) {
         setError(err.message);
-        // Keep whatever cache we already showed; do not substitute mock data.
+        if (err?.status === 503 && err?.code === 'relationships_unavailable') {
+          // 048 FR-017 (fails closed): blocks or removals could not be read, so the saved tree
+          // cannot be trusted to hide who it must. Drop it and the copy on screen.
+          clearFamilyTreeCache();
+          setBranchData(null);
+          setListData(null);
+          setPeopleData(null);
+          setIsLive(false);
+        }
+        // Any other failure keeps whatever cache we already showed; no mock data.
       }
     } finally {
       if (mounted.current) setIsLoading(false);
@@ -95,5 +112,15 @@ export function useFamilyTree() {
     load();
   }, [load]);
 
-  return { branchData, listData, peopleData, isLoading, isLive, error, refresh: load };
+  // 048 T025: forget the saved tree and the shown one (after a removal), before reading it again.
+  const clearTree = useCallback(async () => {
+    await clearFamilyTreeCache();
+    if (mounted.current) {
+      setBranchData(null);
+      setListData(null);
+      setPeopleData(null);
+    }
+  }, []);
+
+  return { branchData, listData, peopleData, isLoading, isLive, error, refresh: load, clearTree };
 }

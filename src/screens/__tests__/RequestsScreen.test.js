@@ -17,6 +17,8 @@ jest.mock('../../services/RequestsService', () => ({
 }));
 jest.mock('../../components/Avatar', () => () => null);
 
+jest.mock('../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
+import { clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 import RequestsScreen from '../RequestsScreen';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -272,7 +274,7 @@ describe('Block (T034, FR-022/023b/023c)', () => {
   it('blocking a waiting card blocks that person and the card leaves', async () => {
     const root = await mount();
     await openConfirm(root, 'r1');
-    expect(texts(root).join(' ')).toMatch(/What was already shared stays visible/);
+    expect(texts(root).join(' ')).toMatch(/Block Lina Haddad\?/);
     expect(texts(root)).not.toContain('Did you send them an invitation? Withdraw it in Sent by you.');
     expect(block).not.toHaveBeenCalled();
     await act(async () => { byId(root, 'block-sheet-confirm').props.onPress(); await Promise.resolve(); });
@@ -297,6 +299,19 @@ describe('Block (T034, FR-022/023b/023c)', () => {
     const root = await mount();
     await openConfirm(root, 'r1');
     expect(texts(root)).not.toContain('Did you send them an invitation? Withdraw it in Sent by you.');
+  });
+
+  it('048 T027: a successful block clears the saved family tree; a failed one does not', async () => {
+    const root = await mount();
+    await openConfirm(root, 'r1');
+    clearFamilyTreeCache.mockClear();
+    block.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 503 }));
+    await act(async () => { byId(root, 'block-sheet-confirm').props.onPress(); await Promise.resolve(); });
+    await flush();
+    expect(clearFamilyTreeCache).not.toHaveBeenCalled();
+    await act(async () => { byId(root, 'block-sheet-confirm').props.onPress(); await Promise.resolve(); });
+    await flush();
+    expect(clearFamilyTreeCache).toHaveBeenCalledTimes(1);
   });
 
   it('a block that fails keeps the card and says so', async () => {

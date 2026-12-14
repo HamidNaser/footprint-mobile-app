@@ -178,6 +178,7 @@ class JournalApiClass {
     const payload = {
       ...this._formatEntryForApi(entry),
       ...this._baseUpdatedAtOf(entry),
+      ...this._audienceChangedOf(entry),
     };
     
     // Add version info for conflict detection
@@ -269,6 +270,7 @@ class JournalApiClass {
       updates: (syncPayload.updates || []).map(e => ({
         ...this._formatEntryForApi(e.entry),
         ...this._baseUpdatedAtOf(e.entry),
+        ...this._audienceChangedOf(e.entry),
         serverId: e.serverId,
         lastModifiedAt: e.lastModifiedAt,
       })),
@@ -372,6 +374,16 @@ class JournalApiClass {
       createdAt: entry.created_at || entry.createdAt,
       updatedAt: entry.updated_at || entry.updatedAt,
     };
+  }
+
+  /**
+   * `audienceChanged: true` when the person really picked a different audience (048 R4), and
+   * nothing at all otherwise -- never `false`, so an old or unchanged edit looks exactly as it
+   * did before. An update only: a create has no stored audience to remove anybody from.
+   */
+  _audienceChangedOf(entry) {
+    const changed = entry?.audienceChanged === true || entry?.audience_changed === 1;
+    return changed ? { audienceChanged: true } : {};
   }
 
   /**

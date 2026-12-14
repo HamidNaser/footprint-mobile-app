@@ -219,3 +219,9 @@ jest.mock('expo-audio', () => {
     }),
   };
 });
+
+// 048 T027: a block clears the saved family tree (useFamilyTree's AsyncStorage copy), so screens that
+// reach that hook import the native module. The package's own in-memory mock stands in; a suite that
+// mocks AsyncStorage itself overrides this.
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'));

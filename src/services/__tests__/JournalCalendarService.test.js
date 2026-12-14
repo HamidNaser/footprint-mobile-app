@@ -16,7 +16,7 @@
  * `authorIds` also carries a safety guard, not a convenience: the caller guarantees the list is
  * never empty, but an empty `authorIds` string is a 400 at the server and omitting the
  * parameter means "the caller alone" -- so both functions throw `RangeError`, synchronously and
- * before any `fetch`, on an empty list or one over 50 ids.
+ * before any `fetch`, on an empty list (any number over 50 is chunked).
  */
 
 import { getCalendar, getPeriod, getDay } from '../JournalCalendarService';
@@ -87,13 +87,6 @@ describe('getCalendar', () => {
     global.fetch = jest.fn();
 
     await expect(getCalendar(token, [])).rejects.toThrow(RangeError);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('throws RangeError and makes no request on more than 50 ids', async () => {
-    global.fetch = jest.fn();
-
-    await expect(getCalendar(token, idsOf(51))).rejects.toThrow(RangeError);
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
@@ -221,15 +214,6 @@ describe('getPeriod', () => {
     ).rejects.toThrow(RangeError);
     expect(global.fetch).not.toHaveBeenCalled();
   });
-
-  it('throws RangeError and makes no request on more than 50 ids', async () => {
-    global.fetch = jest.fn();
-
-    await expect(
-      getPeriod(token, { authorIds: idsOf(51), from: '2026-01-01', to: '2026-01-31', precision: 'month' })
-    ).rejects.toThrow(RangeError);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
 });
 
 describe('getDay', () => {
@@ -283,5 +267,75 @@ describe('getDay', () => {
     });
 
     await expect(getDay(token, ['u1'], day)).rejects.toMatchObject({ status: 500 });
+  });
+});
+
+
+describe('048 chunking: more than 50 author ids are split into requests of at most 50', () => {
+  const urlIds = (call) => decodeURIComponent(call[0].match(/authorIds=([^&]*)/)[1]).split(',');
+
+  it('getCalendar: 120 ids -> 3 requests of <=50, merged per day and precision', async () => {
+    respondSequentially([
+      { body: { authorIds: ['a'], days: [{ date: '2026-01-01', precision: 'day', count: 1 }, { date: '2026-01-02', precision: 'day', count: 2 }] } },
+      { body: { authorIds: ['b'], days: [{ date: '2026-01-01', precision: 'day', count: 3 }, { date: '2026-01-01', precision: 'month', count: 1 }] } },
+      { body: { authorIds: ['a', 'c'], days: [] } },
+    ]);
+
+    const result = await getCalendar(token, idsOf(120));
+
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    const sizes = global.fetch.mock.calls.map((c) => urlIds(c).length);
+    expect(sizes).toEqual([50, 50, 20]);
+    expect(result.authorIds.sort()).toEqual(['a', 'b', 'c']);
+    expect(result.days).toEqual(expect.arrayContaining([
+      { date: '2026-01-01', precision: 'day', count: 4 },
+      { date: '2026-01-02', precision: 'day', count: 2 },
+      { date: '2026-01-01', precision: 'month', count: 1 },
+    ]));
+    expect(result.days).toHaveLength(3);
+  });
+
+  it('getCalendar: one chunk failing fails the whole read', async () => {
+    respondSequentially([
+      { body: { authorIds: [], days: [] } },
+      { body: { message: 'boom' }, status: 500 },
+      { body: { authorIds: [], days: [] } },
+    ]);
+    await expect(getCalendar(token, idsOf(120))).rejects.toMatchObject({ status: 500 });
+  });
+
+  it('getCalendar: 50 ids -> exactly one request', async () => {
+    respondWith({ authorIds: [], days: [] });
+    await getCalendar(token, idsOf(50));
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('getPeriod: 120 ids -> 3 requests of <=50, concatenated and de-duplicated by entry id', async () => {
+    respondSequentially([
+      { body: { items: [{ entry: { id: 'e1' } }, { entry: { id: 'e2' } }], hasMore: false } },
+      { body: { items: [{ entry: { id: 'e2' } }, { entry: { id: 'e3' } }], hasMore: false } },
+      { body: { items: [{ entry: { id: 'e4' } }], hasMore: false } },
+    ]);
+    const result = await getPeriod(token, { authorIds: idsOf(120), from: '2026-01-01', to: '2026-01-31', precision: 'month' });
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(global.fetch.mock.calls.map((c) => urlIds(c).length)).toEqual([50, 50, 20]);
+    expect(result.map((e) => e.serverId)).toEqual(['e1', 'e2', 'e3', 'e4']);
+  });
+
+  it('getPeriod: one chunk failing fails the whole read', async () => {
+    respondSequentially([
+      { body: { items: [{ entry: { id: 'e1' } }], hasMore: false } },
+      { body: { message: 'boom' }, status: 500 },
+      { body: { items: [], hasMore: false } },
+    ]);
+    await expect(
+      getPeriod(token, { authorIds: idsOf(120), from: '2026-01-01', to: '2026-01-31', precision: 'month' })
+    ).rejects.toMatchObject({ status: 500 });
+  });
+
+  it('getPeriod: 50 ids -> exactly one request', async () => {
+    respondWith({ items: [], hasMore: false });
+    await getPeriod(token, { authorIds: idsOf(50), from: '2026-01-01', to: '2026-01-31', precision: 'month' });
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });

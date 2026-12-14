@@ -566,6 +566,17 @@ describe('every field this app sends exists in the record', () => {
     expect(fieldsOf('CreateSyncEntry').get('date').shape).toBe('civil-date(CivilDateJsonConverter)');
   });
 
+  it('declares audienceChanged on both update shapes, as an optional boolean (048 R4)', () => {
+    for (const type of ['UpdateJournalEntryRequest', 'UpdateSyncEntry']) {
+      const field = fieldsOf(type).get('audienceChanged');
+      expect(field).toBeDefined();
+      expect(field.shape).toBe('boolean');
+      expect(field.required).toBe(false);
+    }
+    // Creates have no stored audience to remove anybody from.
+    expect(fieldsOf('CreateSyncEntry').get('audienceChanged')).toBeUndefined();
+  });
+
   it('sends the two fields whose absence caused bugs four and five', async () => {
     // Location sharing: a privacy control that did nothing, because no field carried it.
     // Date precision: "sometime in 1998" stored as an exact day, for the same reason.

@@ -49,6 +49,7 @@ const peopleData = { people: [
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 const byTestId = (root, id) => root.root.findAll((n) => n.props?.testID === id);
 let refresh;
+let clearTree;
 
 async function openSalma() {
   let root;
@@ -63,8 +64,9 @@ async function openSalma() {
 beforeEach(() => {
   jest.clearAllMocks();
   refresh = jest.fn();
+  clearTree = jest.fn().mockResolvedValue(undefined);
   useAuth.mockReturnValue({ user: { id: 'u-hamid', firstName: 'Hamid', lastName: 'Nasser', avatarUrl: null }, accessToken: 'tok' });
-  useFamilyTree.mockReturnValue({ branchData, listData, peopleData, isLoading: false, isLive: true, error: null, refresh });
+  useFamilyTree.mockReturnValue({ branchData, listData, peopleData, isLoading: false, isLive: true, error: null, refresh, clearTree });
   getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true });
   getSent.mockResolvedValue([]);
   findFamilyLink.mockResolvedValue({ id: 'fl1' });
@@ -79,7 +81,7 @@ it('a confirmed link brings Change my word and Remove from family', async () => 
   const root = await openSalma();
   expect(findFamilyLink).toHaveBeenCalledWith('u-salma', 'tok');
   expect(byTestId(root, 'person-sheet-row-changeWord')[0].props.accessibilityLabel).toBe('Change my word');
-  expect(byTestId(root, 'person-sheet-row-removeFamily')[0].props.accessibilityLabel).toBe('Remove from family');
+  expect(byTestId(root, 'person-sheet-row-removeFamily')[0].props.accessibilityLabel).toBe('Remove');
 });
 
 it('no confirmed link (or one that cannot be read) offers neither', async () => {
@@ -105,15 +107,16 @@ it('Change my word closes the menu and opens the sheet for that person; Ask send
   expect(proposeWord).toHaveBeenCalledWith('fl1', { relationship: 'Spouse' }, 'tok');
 });
 
-it('Remove from family asks first, then deletes the link and reads the family again', async () => {
+it('Remove asks why first, then deletes the link with its reason, clears the saved tree and reads the family again', async () => {
   const root = await openSalma();
   await act(async () => { byTestId(root, 'person-sheet-row-removeFamily')[0].props.onPress(); });
-  expect(Alert.alert).toHaveBeenCalledTimes(1);
+  expect(Alert.alert).not.toHaveBeenCalled();
   expect(deleteFamilyLink).not.toHaveBeenCalled();
-  expect(Alert.alert.mock.calls[0][1]).toContain('Salma');
-  await act(async () => { await Alert.alert.mock.calls[0][2].find((b) => b.text === 'Remove').onPress(); });
+  expect(byTestId(root, 'remove-sheet').length).toBeGreaterThan(0);
+  await act(async () => { await byTestId(root, 'remove-sheet-ended')[0].props.onPress(); });
   await flush();
-  expect(deleteFamilyLink).toHaveBeenCalledWith('tok', 'fl1');
+  expect(deleteFamilyLink).toHaveBeenCalledWith('tok', 'fl1', 'ended');
+  expect(clearTree).toHaveBeenCalled();
   expect(refresh).toHaveBeenCalled();
 });
 

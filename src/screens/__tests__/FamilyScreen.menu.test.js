@@ -25,7 +25,7 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
-jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
+jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn(), clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
 jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn(), getFamilyOf: jest.fn() }));
@@ -36,7 +36,7 @@ import { Text, TouchableOpacity } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import FamilyScreen from '../FamilyScreen';
-import { useFamilyTree } from '../../hooks/useFamilyTree';
+import { useFamilyTree, clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
 import { getFamilyAccess, getFamilyOf } from '../../services/FamilyService';
 import { block, getSent } from '../../services/RequestsService';
@@ -525,13 +525,31 @@ describe('FamilyScreen menu: Block (039 T034, FR-022)', () => {
     await act(async () => { byTestId(root, 'person-sheet-row-block')[0].props.onPress(); });
     await flush();
     expect(byTestId(root, 'person-sheet')).toHaveLength(0);
-    expect(includesText(root, 'What was already shared stays visible')).toBe(true);
+    expect(includesText(root, 'Block Salma Nasser?')).toBe(true);
+    expect(includesText(root, 'stays visible')).toBe(false);
     expect(block).not.toHaveBeenCalled();
     await act(async () => { byTestId(root, 'block-sheet-confirm')[0].props.onPress(); });
     await flush();
     expect(block).toHaveBeenCalledWith('u-salma', 'tok');
     expect(refresh).toHaveBeenCalled();
     expect(byTestId(root, 'block-sheet-confirm')).toHaveLength(0);
+  });
+
+  it('048 T027: a successful block clears the saved family tree; a failed one does not', async () => {
+    useFamilyTree.mockReturnValue({ branchData, listData, peopleData, isLoading: false, isLive: true, error: null, refresh: jest.fn() });
+    clearFamilyTreeCache.mockClear();
+    const root = await mount();
+    await act(async () => { menuButtonFor(root, 'Salma Nasser').props.onPress(); });
+    await flush();
+    await act(async () => { byTestId(root, 'person-sheet-row-block')[0].props.onPress(); });
+    await flush();
+    block.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 503 }));
+    await act(async () => { byTestId(root, 'block-sheet-confirm')[0].props.onPress(); });
+    await flush();
+    expect(clearFamilyTreeCache).not.toHaveBeenCalled();
+    await act(async () => { byTestId(root, 'block-sheet-confirm')[0].props.onPress(); });
+    await flush();
+    expect(clearFamilyTreeCache).toHaveBeenCalledTimes(1);
   });
 
   it('Cancel on the confirmation blocks nobody', async () => {
