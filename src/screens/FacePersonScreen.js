@@ -38,6 +38,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { getPerson, updatePerson, getPersonPhotos, getMediaFaces } from '../api/PeopleApi';
 import { useAuth } from '../context/AuthContext';
+import { useBusyWhile } from '../services/busyRegistry';
 import FaceTile from '../components/people/FaceTile';
 import {
   ADD_NAME_TEXT, CHANGE_NAME_TEXT, NO_NAME_TEXT, YOU_TEXT, SAVE_TEXT, CANCEL_TEXT, NAME_NOT_SAVED_TEXT,
@@ -330,6 +331,8 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
   writingCb.current = onWritingChange;
   useEffect(() => { writingCb.current?.(writing); }, [writing]);
   useEffect(() => () => { writingCb.current?.(false); }, []);
+  // 049: a half-typed name stops the links refresh from remounting this screen.
+  useBusyWhile(writing, 'typing');
 
   const startEditing = () => {
     if (busyRef.current || !person) return;

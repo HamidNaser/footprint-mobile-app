@@ -469,6 +469,20 @@ describe('ImportScreen', () => {
       expect(sheetShown(tree)).toBe(true);
     });
 
+    it('T014: the open question counts as busy for the 049 refresh, and lets go when closed', async () => {
+      const { isBusy, reasons, resetForTests } = require('../../services/busyRegistry');
+      resetForTests();
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const tree = await ready();
+      expect(isBusy()).toBe(false);
+      await press(tree, /^Import$/);
+      expect(sheetShown(tree)).toBe(true);
+      expect(reasons()).toContain('asking');
+      await closeSheet(tree);
+      expect(isBusy()).toBe(false);
+      resetForTests();
+    });
+
     it('6: no page when finding people is not available; the import runs', async () => {
       getPeopleSettings.mockResolvedValue({ enabled: false, available: false, answered: false });
       const tree = await ready();

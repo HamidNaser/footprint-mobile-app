@@ -359,6 +359,21 @@ describe('rename', () => {
     expect(onWritingChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('T014: a half-typed name holds the 049 refresh busy until saved', async () => {
+    const { isBusy, reasons, resetForTests } = require('../../services/busyRegistry');
+    resetForTests();
+    updatePerson.mockResolvedValue({ ...SARA, name: 'Sara Jane' });
+    const tree = await mount();
+    expect(isBusy()).toBe(false);
+    await startEditing(tree);
+    await type(tree, 'Sara Jane');
+    expect(reasons()).toContain('typing');
+    await act(async () => { byId(tree, 'person-name-save').props.onPress(); });
+    await flush();
+    expect(isBusy()).toBe(false);
+    resetForTests();
+  });
+
   it('a name that could not be saved keeps what was typed and says so', async () => {
     updatePerson.mockRejectedValue(apiError(500));
     const tree = await mount();

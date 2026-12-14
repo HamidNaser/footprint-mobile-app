@@ -28,6 +28,7 @@ import {
   getPeopleSettings, setPeopleEnabled, getProcessingSummary, getPeople, forgetAllPeople, updatePerson,
 } from '../api/PeopleApi';
 import { useAuth } from '../context/AuthContext';
+import { useBusyWhile } from '../services/busyRegistry';
 import PeopleList, {
   CHANGE_FAILED_TEXT, renamedText, ignoredText, broughtBackText,
 } from '../components/people/PeopleList';
@@ -154,6 +155,14 @@ export default function PeopleScreen({ navigation, onWritingChange }) {
   const [sheet, setSheet] = useState({ open: false, busy: false, error: null });
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  // 049: a half-typed name (reported by the list) or the open question stops the links refresh.
+  const [writing, setWriting] = useState(false);
+  useBusyWhile(writing, 'typing');
+  useBusyWhile(sheet.open, 'asking');
+  const onListWriting = useCallback((isWriting) => {
+    setWriting(isWriting);
+    onWritingChange?.(isWriting);
+  }, [onWritingChange]);
   const mounted = useRef(true);
   const loadSeq = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
@@ -451,7 +460,7 @@ export default function PeopleScreen({ navigation, onWritingChange }) {
           onOpen={onOpenPerson}
           onRename={onRename}
           onSetIgnored={onSetIgnored}
-          onWritingChange={onWritingChange}
+          onWritingChange={onListWriting}
         />
 
         <View style={styles.card}>

@@ -98,6 +98,15 @@ describe('SettingsScreen: legal links (FR-031)', () => {
     expect(navigate).toHaveBeenCalledWith('BlockedPeople');
   });
 
+  it('opens Faces in your photos (052 T014)', async () => {
+    const navigate = jest.fn();
+    await act(async () => {
+      tree = renderer.create(<SettingsScreen navigation={{ goBack: jest.fn(), navigate }} />);
+    });
+    await pressRow(tree, 'Faces in your photos');
+    expect(navigate).toHaveBeenCalledWith('People');
+  });
+
   it('opens Memories still to write (046, FR-005)', async () => {
     const navigate = jest.fn();
     await act(async () => {

@@ -769,6 +769,36 @@ describe('PeopleScreen -- naming someone (US3-2)', () => {
     await press(root, 'person-name-cancel-p2');
     expect(onWritingChange).toHaveBeenLastCalledWith(false);
   });
+  it('T014: a half-typed name holds the 049 refresh busy until it is put back', async () => {
+    const { isBusy, reasons, resetForTests } = require('../../services/busyRegistry');
+    resetForTests();
+    withList([SAM]);
+    act(() => { tree = renderer.create(<PeopleScreen navigation={navigation} />); });
+    await flush();
+    const root = tree.root;
+    expect(isBusy()).toBe(false);
+    await press(root, 'person-edit-name-p2');
+    await typeName(root, 'p2', 'Sa');
+    expect(reasons()).toContain('typing');
+    await press(root, 'person-name-cancel-p2');
+    expect(isBusy()).toBe(false);
+    resetForTests();
+  });
+
+  it('T014: the open question holds the 049 refresh busy until it is closed', async () => {
+    const { isBusy, reasons, resetForTests } = require('../../services/busyRegistry');
+    resetForTests();
+    getPeopleSettings.mockResolvedValue(OFF);
+    const root = await mount();
+    expect(isBusy()).toBe(false);
+    await flip(root, true);
+    expect(sheetOpen(root)).toBe(true);
+    expect(reasons()).toContain('asking');
+    await press(root, 'find-people-backdrop');
+    expect(isBusy()).toBe(false);
+    resetForTests();
+  });
+
   it('opening a name box on a second person keeps the first half-typed name', async () => {
     withList([GRANDMA, SAM]);
     const onWritingChange = jest.fn();

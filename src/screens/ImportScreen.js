@@ -23,6 +23,7 @@ import MediaApi from '../api/MediaApi';
 import JournalApi from '../api/JournalApi';
 import { getPeopleSettings, setPeopleEnabled } from '../api/PeopleApi';
 import { useAuth } from '../context/AuthContext';
+import { useBusyWhile } from '../services/busyRegistry';
 import FindPeopleSheet from '../components/people/FindPeopleSheet';
 import { decideFindPeople, ASK, GO } from '../components/people/findPeopleQuestion';
 import { COULD_NOT_TURN_ON_TEXT, COULD_NOT_CHECK_TEXT } from '../components/people/findPeopleWording';
@@ -180,6 +181,7 @@ export default function ImportScreen({ navigation }) {
   const [asking, setAsking] = useState(false);
   const [askBusy, setAskBusy] = useState(false);
   const [askError, setAskError] = useState(null);
+  useBusyWhile(asking, 'asking'); // 049: the open question stops the links refresh
   const pending = useRef(null);
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
