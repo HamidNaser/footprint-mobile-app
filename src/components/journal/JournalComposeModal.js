@@ -10,6 +10,7 @@
  */
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import {
   View,
   Text,
@@ -253,6 +254,8 @@ export const JournalComposeModal = ({
   const [showTextNoteInput, setShowTextNoteInput] = useState(false);
   const [pendingNote, setPendingNote] = useState('');
   const [locationSharing, setLocationSharing] = useState(LocationSharingOptions.PRIVATE);
+  // 049 T015 (FR-007): held while the compose sheet is open (typed words, photos, a recording), so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(!!visible, 'compose');
 
   const textInputRef = useRef(null);
 

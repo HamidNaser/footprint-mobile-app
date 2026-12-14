@@ -9,6 +9,7 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../Avatar';
@@ -34,6 +35,8 @@ export default function ChangeWordSheet({ target, accessToken, pending, onPropos
   const [waiting, setWaiting] = useState(null); // the word of a proposal that waits
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // 049 T015 (FR-007): held while it holds a typed word not yet sent, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(!!target && own.trim().length > 0, 'typing');
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
   useEffect(() => {

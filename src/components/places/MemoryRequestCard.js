@@ -12,6 +12,7 @@
  */
 
 import React, { memo, useState } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import {
   View,
   Text,
@@ -127,6 +128,8 @@ const MemoryRequestCard = ({
   );
   const [selectedQuestion, setSelectedQuestion] = useState(null);
   const [customMessage, setCustomMessage] = useState('');
+  // 049 T015 (FR-007): held while it holds typed, unsaved words, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(customMessage.trim().length > 0, 'typing');
 
   // Use either callback (support both naming conventions)
   const sendCallback = onSend || onSendRequest;

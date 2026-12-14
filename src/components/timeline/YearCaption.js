@@ -74,6 +74,7 @@
  */
 
 import React, { useCallback, useState } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 import { clearYearCaption, setYearCaption, turnOffYearCaption } from '../../api/LifelineApi';
@@ -99,6 +100,8 @@ export default function YearCaption({ caption, year = null, isOwnTimeline = fals
   const [saveError, setSaveError] = useState(false);
   const [turnOffBusy, setTurnOffBusy] = useState(false);
   const [turnOffFailed, setTurnOffFailed] = useState(false);
+  // 049 T015 (FR-007): held while the caption is being edited, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(editing, 'typing');
 
   // The one piece of logic every viewer (owner included) shares: which source, if any, has
   // displayable text right now. `off`, an empty `auto` year, an unrecognised `source`, or

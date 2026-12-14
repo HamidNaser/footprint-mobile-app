@@ -15,6 +15,7 @@ import {
   MEDIA_ENDPOINTS,
   buildUrl,
 } from '../config/api.config';
+import { hold as holdBusy } from '../services/busyRegistry';
 
 /**
  * Media types supported by the API (kept identical to the native module).
@@ -75,6 +76,18 @@ class MediaApiWebClass {
    * @param {function} onProgress - Progress callback (0-100)
    */
   async uploadMedia(mediaInfo, onProgress = null) {
+    // 049 T015 (FR-007): the whole upload holds the busy registry, so the 20-hour link refresh never
+    // remounts a screen mid-upload. Released in `finally`, failures included.
+    const release = holdBusy('upload');
+    try {
+      return await this._uploadMediaHeld(mediaInfo, onProgress);
+    } finally {
+      release();
+    }
+  }
+
+  /** `uploadMedia`'s body, run while the busy registry is held. */
+  async _uploadMediaHeld(mediaInfo, onProgress) {
     const { localUri, type, entryId, filename } = mediaInfo;
 
     // Read the file bytes as a Blob (also validates existence).

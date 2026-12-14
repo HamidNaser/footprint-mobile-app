@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -39,6 +39,7 @@ import FamilyStack from './FamilyStack';
 
 // Auth context
 import { useAuth } from '../context/AuthContext';
+import { useStaleLinkRefresh } from '../hooks/useStaleLinkRefresh';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -123,6 +124,15 @@ function MainTabs() {
 export default function AppNavigator() {
   const { isAuthenticated, isLoading, deletionScheduled } = useAuth();
 
+  // 049 T015 (FR-007): after more than 20 hours in the background, remount every screen on the
+  // route the person was on, so each fetches fresh picture links -- never while she is writing or
+  // uploading (see useStaleLinkRefresh). The key remounts the container; initialState puts her back.
+  const navigationRef = useNavigationContainerRef();
+  const { navigationKey, initialState, onReady } = useStaleLinkRefresh({
+    navigationRef,
+    enabled: isAuthenticated,
+  });
+
   // Show loading screen while checking auth status
   if (isLoading) {
     return (
@@ -133,7 +143,12 @@ export default function AppNavigator() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer
+      key={navigationKey}
+      ref={navigationRef}
+      initialState={initialState}
+      onReady={onReady}
+    >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {isAuthenticated ? (
           // Authenticated: Show main app

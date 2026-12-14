@@ -9,6 +9,7 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { useBusyWhile } from '../services/busyRegistry';
 import {
   View,
   Text,
@@ -87,6 +88,8 @@ export default function DeleteAccountScreen({ navigation }) {
   const [password, setPassword] = useState('');
   const [googleToken, setGoogleToken] = useState(null);
   const [typed, setTyped] = useState('');
+  // 049 T015 (FR-007): held while it holds typed, unsaved words, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(!!(password || typed), 'typing');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [errorInProof, setErrorInProof] = useState(false);

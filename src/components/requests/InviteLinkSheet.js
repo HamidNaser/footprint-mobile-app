@@ -10,6 +10,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createLink } from '../../services/RequestsService';
@@ -37,6 +38,8 @@ export default function InviteLinkSheet({ visible, kind = 'family', accessToken,
   const family = kind !== 'friend';
   const [choice, setChoice] = useState(null); // a relationship, a category, ELSE, or null
   const [ownWord, setOwnWord] = useState('');
+  // 049 T015 (FR-007): held while it holds a typed word not yet used, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(!!visible && ownWord.trim().length > 0, 'typing');
   const [busy, setBusy] = useState(false);
   const [errorCode, setErrorCode] = useState(null);
   const [failed, setFailed] = useState(false);

@@ -6,6 +6,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import {
   View,
   Text,
@@ -118,6 +119,8 @@ export const AudioRecorder = ({
   style,
 }) => {
   const [recordingState, setRecordingState] = useState(RecordingState.IDLE);
+  // 049 T015 (FR-007): held while a recording runs, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(recordingState === RecordingState.RECORDING || recordingState === RecordingState.PAUSED, 'recording');
   const [duration, setDuration] = useState(0);
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [metering, setMetering] = useState([]);

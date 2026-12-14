@@ -66,6 +66,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import {
   useAudioRecorder,
@@ -220,6 +221,8 @@ export default function VoiceRecorderBar({
   const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
 
   const [isRecording, setIsRecording] = useState(false);
+  // 049 T015 (FR-007): held while a recording runs, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(isRecording, 'recording');
   const [elapsedMs, setElapsedMs] = useState(0);
   const [status, setStatus] = useState(null);
 
