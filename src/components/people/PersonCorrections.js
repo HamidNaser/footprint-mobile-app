@@ -44,7 +44,7 @@ export const STOP_TICKING_TEXT = 'Stop ticking';
 export const splitText = (n) => `Split into a new person (${n})`;
 export const rejectTickedText = (n) => `Not this person (${n})`;
 
-export const confirmedText = (name) => `Confirmed: that face is ${who(name)}.`;
+export const confirmedText = (name) => `Confirmed: that face is ${name || 'them'}.`;
 export const rejectedText = (n, name) => (n === 1
   ? `That face was taken off ${who(name)}.`
   : `${n} faces were taken off ${who(name)}.`);
@@ -61,6 +61,7 @@ const otherName = (name) => name || 'the person you picked';
 export const JOIN_BUTTON_TEXT = 'Join someone into this person';
 export const JOIN_PICKER_TITLE = 'Who should join this person?';
 export const JOIN_PICKER_EMPTY_TEXT = 'There is nobody else to join in.';
+export const JOIN_PICKER_CLOSE_LABEL = 'Close without joining anyone';
 export const joinPickLabel = (name) => `Join ${name}`;
 export const JOIN_CONFIRM_TITLE = 'Join these two?';
 export const JOIN_CONFIRM_BUTTON = 'Join';
@@ -69,7 +70,10 @@ export const joinConfirmText = (fromName, intoName) => `${otherName(fromName)} a
   + `Every face of ${otherName(fromName)} moves to ${who(intoName)}, and this cannot be undone.`;
 export const joinedText = (fromName, intoName) => `${otherName(fromName)} and ${who(intoName)} are now one person.`;
 export const JOIN_FAILED_TEXT = "The join didn't finish. Try again.";
-export const OTHER_GONE_TEXT = 'That person is no longer here.';
+/** The person picked to join in went before the join: named when known; nothing was joined. */
+export const otherGoneText = (fromName) => (fromName
+  ? `${fromName} is no longer here, so nothing was joined.`
+  : 'The person you picked is no longer here, so nothing was joined.');
 
 export const FORGET_PERSON_BUTTON_TEXT = 'Forget this person';
 export const forgetConfirmTitle = (name) => `Forget ${who(name)}?`;

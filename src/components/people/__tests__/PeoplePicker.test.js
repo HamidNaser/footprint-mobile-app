@@ -6,7 +6,7 @@ jest.mock('../../../api/PeopleApi', () => ({ getPeople: jest.fn() }));
 jest.mock('../FaceTile', () => () => null);
 
 import React from 'react';
-import { Modal, Text } from 'react-native';
+import { Modal, Text, Platform } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import { getPeople } from '../../../api/PeopleApi';
 import PeoplePicker, {
@@ -129,4 +129,76 @@ it('T016: the same picker serves "Join someone in" with its own title, words and
   await render({ title: 'Who should join this person?', emptyText: 'There is nobody else to join in.' });
   expect(texts(r)).toContain('There is nobody else to join in.');
   expect(texts(r)).not.toContain(PICKER_EMPTY_TEXT);
+});
+
+describe('T016 fix: onClosed -- told only after the picker has finished closing', () => {
+  const originalOS = Platform.OS;
+  afterEach(() => { Platform.OS = originalOS; jest.useRealTimers(); });
+
+  const closeIt = async (props) => {
+    await act(async () => { r.update(<PeoplePicker visible={false} excludeId="p1" {...props} />); });
+  };
+
+  it('iOS: not when it is told to close, but once the sheet has gone (its onDismiss), and once only', async () => {
+    Platform.OS = 'ios';
+    jest.useFakeTimers();
+    const onClosed = jest.fn();
+    await render({ onClosed });
+    await closeIt({ onClosed });
+    expect(onClosed).not.toHaveBeenCalled();
+    // The sheet is still there, closing, so iOS can say when it has gone.
+    const modal = r.root.findByType(Modal);
+    expect(modal.props.visible).toBe(false);
+    act(() => modal.props.onDismiss());
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    act(() => { jest.runAllTimers(); });
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(r.root.findAllByType(Modal)).toHaveLength(0);
+  });
+
+  it('iOS: if the sheet never says it has gone, still told once, a little later', async () => {
+    Platform.OS = 'ios';
+    jest.useFakeTimers();
+    const onClosed = jest.fn();
+    await render({ onClosed });
+    await closeIt({ onClosed });
+    expect(onClosed).not.toHaveBeenCalled();
+    act(() => { jest.runAllTimers(); });
+    expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it('Android: after the sheet has been taken away, not in the same moment', async () => {
+    Platform.OS = 'android';
+    jest.useFakeTimers();
+    const onClosed = jest.fn();
+    await render({ onClosed });
+    await closeIt({ onClosed });
+    expect(onClosed).not.toHaveBeenCalled();
+    expect(r.root.findAllByType(Modal)).toHaveLength(0);
+    act(() => { jest.runAllTimers(); });
+    expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it('opened again before it finished closing, or taken away: never told', async () => {
+    Platform.OS = 'ios';
+    jest.useFakeTimers();
+    const onClosed = jest.fn();
+    await render({ onClosed });
+    await closeIt({ onClosed });
+    await act(async () => { r.update(<PeoplePicker visible excludeId="p1" onClosed={onClosed} />); });
+    act(() => { jest.runAllTimers(); });
+    expect(onClosed).not.toHaveBeenCalled();
+    await closeIt({ onClosed });
+    await act(async () => { r.unmount(); });
+    act(() => { jest.runAllTimers(); });
+    expect(onClosed).not.toHaveBeenCalled();
+    r = null;
+  });
+
+  it('without onClosed (the move picker) nothing changes: closed means gone at once', async () => {
+    Platform.OS = 'ios';
+    await render();
+    await closeIt({});
+    expect(r.root.findAllByType(Modal)).toHaveLength(0);
+  });
 });

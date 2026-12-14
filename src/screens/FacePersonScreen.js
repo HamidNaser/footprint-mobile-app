@@ -36,15 +36,16 @@
  * - **Join and forget (T016)**, as the website's PersonView: "Join someone into this person" picks
  *   another person (`PeoplePicker`), asks first -- the two become one, and it cannot be undone --
  *   then joins them in (`POST /people/{id}/merge`, this person is the one left) and reads the
- *   person, faces and photos again. A 404 is told apart by reading this person again: gone, back to
- *   the list; still here, so the other one went, said plainly. "Forget this person" asks first --
+ *   person, faces and photos again. The question is asked only once the picker has finished
+ *   closing. A 404 is told apart by reading this person again: gone, back to the list; still here,
+ *   so the other one went, said plainly by name; that read failing too, the join didn't finish. "Forget this person" asks first --
  *   what was learned is erased, photos stay, it cannot be undone -- sends the one request, says the
  *   server's own count of forgotten faces (none made up), and goes back to the list, which reads
  *   itself again on focus. A failure (502, 503 or anything else) says try again, never the server's
  *   words.
- * - **While a change runs** (any of the above), Back is disabled, swiping or the hardware Back is
- *   held (`beforeRemove`; the split's own `replace` and a gone person's way back are not), and the
- *   049 refresh is held busy.
+ * - **While a change runs** (any of the above), Back is disabled, the iOS swipe back is turned off
+ *   (`gestureEnabled`), the hardware Back is held (`beforeRemove`; the split's own `replace`, a
+ *   sign-out and a gone person's way back are not), and the 049 refresh is held busy.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -64,8 +65,8 @@ import {
   runFaceChanges, FaceActionsSheet, TickedFacesBar, TICK_FACES_TEXT, STOP_TICKING_TEXT,
   confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT, SPLIT_FAILED_TEXT,
   SPLIT_NOT_OPENED_TEXT, ATTRIBUTED,
-  JOIN_BUTTON_TEXT, JOIN_PICKER_TITLE, JOIN_PICKER_EMPTY_TEXT, joinPickLabel, JOIN_CONFIRM_TITLE,
-  JOIN_CONFIRM_BUTTON, joinConfirmText, joinedText, JOIN_FAILED_TEXT, OTHER_GONE_TEXT,
+  JOIN_BUTTON_TEXT, JOIN_PICKER_TITLE, JOIN_PICKER_EMPTY_TEXT, JOIN_PICKER_CLOSE_LABEL, joinPickLabel, JOIN_CONFIRM_TITLE,
+  JOIN_CONFIRM_BUTTON, joinConfirmText, joinedText, JOIN_FAILED_TEXT, otherGoneText,
   FORGET_PERSON_BUTTON_TEXT, forgetConfirmTitle, FORGET_PERSON_CONFIRM_TEXT, FORGET_PERSON_CONFIRM_BUTTON,
   forgottenText, FORGET_PERSON_FAILED_TEXT,
 } from '../components/people/PersonCorrections';
@@ -196,6 +197,7 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
   const [pickerFace, setPickerFace] = useState(null);
   // The "Join someone into this person" picker is open.
   const [joinOpen, setJoinOpen] = useState(false);
+  const joinPicked = useRef(null); // who was picked to join in, asked about once the picker has closed
 
   const busyRef = useRef(false);
   const facesInFlight = useRef(false);
@@ -376,6 +378,7 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     setSheetFace(null);
     setPickerFace(null);
     setJoinOpen(false);
+    joinPicked.current = null;
     load();
   }, [userId, load]);
 
@@ -393,10 +396,18 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     if (mounted.current) setBusy(false);
   };
 
-  // While a change runs, leaving would lose what it says: the 049 refresh waits, and swiping or the
-  // hardware Back is held. Only going back is held -- never the split's own move to the new person,
+  // While a change runs, leaving would lose what it says: the 049 refresh waits, and the swipe and
+  // the hardware Back are held. Only going back is held -- never the split's own move to the new person,
   // a sign-out, or the way back once this person is gone or forgotten.
   useBusyWhile(busy, 'saving');
+  // The iOS swipe back is native (a native stack): `beforeRemove` cannot stop it, so it is turned
+  // off while a change runs and on again after (AccountDeletionDone's way). Untouched until then.
+  const swipeTouched = useRef(false);
+  useEffect(() => {
+    if (!busy && !swipeTouched.current) return;
+    swipeTouched.current = true;
+    navigation?.setOptions?.({ gestureEnabled: !busy });
+  }, [busy, navigation]);
   useEffect(() => {
     if (typeof navigation?.addListener !== 'function') return undefined;
     return navigation.addListener('beforeRemove', (e) => {
@@ -515,10 +526,20 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     }
   };
 
-  /** Another person, picked, joins into this one (this one is left) -- after asking first. */
+  /**
+   * Another person, picked, joins into this one (this one is left) -- after asking first. The
+   * question waits until the picker has finished closing (`onClosed`): iOS can silently drop an
+   * alert raised while a sheet is still sliding away.
+   */
   const pickJoin = (from) => {
     if (busyRef.current || !person || !from) return;
+    joinPicked.current = from;
     setJoinOpen(false);
+  };
+  const joinPickerClosed = () => {
+    const from = joinPicked.current;
+    joinPicked.current = null;
+    if (!from || busyRef.current || !person) return;
     const intoName = person.name || '';
     askFirst(JOIN_CONFIRM_TITLE, joinConfirmText(from.name, intoName), JOIN_CONFIRM_BUTTON, async () => {
       if (!startAction()) return;
@@ -534,11 +555,12 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
         if (e?.status === 404) {
           // Which one went? Read this person again: gone, back to the list; still here, so the
           // other one went (the picker asks afresh next time it opens).
-          let stillHere = true;
-          try { await getPerson(personId); } catch (again) { stillHere = again?.status !== 404; }
+          // A re-read that fails some other way tells nothing: the join didn't finish, read again.
+          let found = 'here';
+          try { await getPerson(personId); } catch (again) { found = again?.status === 404 ? 'gone' : 'unknown'; }
           if (!live(seq)) return;
-          if (!stillHere) { onGone(); return; }
-          setReport({ text: OTHER_GONE_TEXT, isError: true });
+          if (found === 'gone') { onGone(); return; }
+          setReport({ text: found === 'here' ? otherGoneText(from.name || '') : JOIN_FAILED_TEXT, isError: true });
           load();
           return;
         }
@@ -891,9 +913,10 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
         title={JOIN_PICKER_TITLE}
         emptyText={JOIN_PICKER_EMPTY_TEXT}
         pickLabel={joinPickLabel}
-        closeLabel="Close without joining anyone"
+        closeLabel={JOIN_PICKER_CLOSE_LABEL}
         onPick={pickJoin}
         onClose={() => setJoinOpen(false)}
+        onClosed={joinPickerClosed}
       />
     </SafeAreaView>
   );

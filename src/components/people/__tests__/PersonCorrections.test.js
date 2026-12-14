@@ -13,7 +13,8 @@ import {
   runFaceChanges, FaceActionsSheet, TickedFacesBar,
   confirmFaceText, REJECT_FACE_TEXT, MOVE_FACE_TEXT, splitText, rejectTickedText,
   confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT, ATTRIBUTED,
-  JOIN_BUTTON_TEXT, FORGET_PERSON_BUTTON_TEXT, joinConfirmText, joinedText, JOIN_FAILED_TEXT, OTHER_GONE_TEXT,
+  JOIN_BUTTON_TEXT, FORGET_PERSON_BUTTON_TEXT, joinConfirmText, joinedText, JOIN_FAILED_TEXT, otherGoneText,
+  JOIN_PICKER_CLOSE_LABEL,
   forgetConfirmTitle, FORGET_PERSON_CONFIRM_TEXT, forgottenText, FORGET_PERSON_FAILED_TEXT,
 } from '../PersonCorrections';
 
@@ -66,6 +67,7 @@ describe('words', () => {
     expect(confirmFaceText('Sara')).toBe('This is Sara');
     expect(confirmFaceText('')).toBe('Yes, this is them');
     expect(confirmedText('Sara')).toBe('Confirmed: that face is Sara.');
+    expect(confirmedText('')).toBe('Confirmed: that face is them.');
     expect(rejectedText(1, 'Sara')).toBe('That face was taken off Sara.');
     expect(rejectedText(3, '')).toBe('3 faces were taken off this person.');
     expect(movedText('Omar')).toBe('Moved that face to Omar.');
@@ -91,7 +93,10 @@ describe('words for join and forget (T016, FR-009)', () => {
     expect(joinConfirmText('', '')).toMatch(/cannot be undone/);
     expect(joinedText('Omar', 'Sara')).toBe('Omar and Sara are now one person.');
     expect(JOIN_FAILED_TEXT).toBe("The join didn't finish. Try again.");
-    expect(OTHER_GONE_TEXT).toBe('That person is no longer here.');
+    // The other person gone: named when known, and nothing was joined.
+    expect(otherGoneText('Omar')).toBe('Omar is no longer here, so nothing was joined.');
+    expect(otherGoneText('')).toBe('The person you picked is no longer here, so nothing was joined.');
+    expect(JOIN_PICKER_CLOSE_LABEL).toBe('Close without joining anyone');
   });
 
   it('forget: says what was learned is erased, photos stay, and it cannot be undone', () => {

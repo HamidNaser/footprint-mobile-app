@@ -59,7 +59,7 @@ jest.mock('@react-navigation/native', () => {
 });
 
 import React from 'react';
-import { Text, TextInput, Alert } from 'react-native';
+import { Text, TextInput, Alert, Modal } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import { __refocus } from '@react-navigation/native';
 import { useAuth } from '../../context/AuthContext';
@@ -85,7 +85,7 @@ import {
 } from '../../api/PeopleApi';
 import {
   confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT, SPLIT_FAILED_TEXT,
-  joinedText, JOIN_FAILED_TEXT, OTHER_GONE_TEXT, forgottenText, FORGET_PERSON_FAILED_TEXT,
+  joinedText, JOIN_FAILED_TEXT, otherGoneText, forgottenText, FORGET_PERSON_FAILED_TEXT,
   STOP_TICKING_TEXT,
 } from '../../components/people/PersonCorrections';
 import { reasons, resetForTests as resetBusy } from '../../services/busyRegistry';
@@ -686,6 +686,15 @@ const choose = async (buttons, style) => {
   await flush();
 };
 const backDisabled = (tree) => !!byId(tree, 'person-back').props.disabled;
+/** The confirmations asked so far (an Alert with buttons). */
+const confirmsAsked = () => Alert.alert.mock.calls.filter((c) => Array.isArray(c[2])).length;
+/** iOS (jest's platform) says the join picker's sheet has finished sliding away. */
+const pickerGone = async (tree) => {
+  const closing = tree.findAll((n) => n.type === Modal && n.props.visible === false);
+  expect(closing).toHaveLength(1);
+  await act(async () => { closing[0].props.onDismiss(); });
+  await flush();
+};
 
 describe('join someone in (US4 acceptance 3, FR-009)', () => {
   beforeEach(() => {
@@ -695,7 +704,40 @@ describe('join someone in (US4 acceptance 3, FR-009)', () => {
     await press(tree, 'person-join');
     expect(tree.findAll((n) => n.props.testID === 'people-picker-p1')).toHaveLength(0);
     await press(tree, 'people-picker-p2');
+    await pickerGone(tree);
   };
+
+  it('asks only once the picker has finished closing -- never while it is still sliding away -- and once', async () => {
+    const tree = await mount();
+    await press(tree, 'person-join');
+    await press(tree, 'people-picker-p2');
+    // The picker is closed (nothing of it shown), but iOS has not yet said it has gone: no question yet.
+    expect(queryId(tree, 'people-picker-p2')).toHaveLength(0);
+    expect(confirmsAsked()).toBe(0);
+    await pickerGone(tree);
+    expect(confirmsAsked()).toBe(1);
+    expect(lastConfirm().all).toMatch(/Omar and Sara become one person/);
+    expect(mergePerson).not.toHaveBeenCalled();
+  });
+
+  it('closing the picker without picking asks nothing', async () => {
+    const tree = await mount();
+    await press(tree, 'person-join');
+    await press(tree, 'people-picker-cancel');
+    await pickerGone(tree);
+    expect(confirmsAsked()).toBe(0);
+  });
+
+  it('the move picker still moves at once, with no question (unchanged)', async () => {
+    updateFace.mockResolvedValue({ id: 'f1', personId: 'p2', assignment: 'confirmed' });
+    const tree = await mount();
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'face-move');
+    await press(tree, 'people-picker-p2');
+    expect(updateFace).toHaveBeenCalled();
+    expect(confirmsAsked()).toBe(0);
+    expect(tree.findAll((n) => n.type === Modal && n.props.visible === false)).toHaveLength(0);
+  });
 
   it('asks first, naming both, saying they become one and it cannot be undone; then one is left', async () => {
     mergePerson.mockResolvedValue({ ...SARA, faceCount: 5 });
@@ -742,7 +784,7 @@ describe('join someone in (US4 acceptance 3, FR-009)', () => {
     await choose(lastConfirm().buttons, 'destructive');
     expect(Alert.alert).toHaveBeenCalledWith(PERSON_GONE_TEXT);
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
-    expect(allText(tree)).not.toContain(OTHER_GONE_TEXT);
+    expect(allText(tree)).not.toContain(otherGoneText('Omar'));
   });
 
   it('a 404 because the other person is gone: said plainly, this person read again, and the picker asks afresh', async () => {
@@ -751,13 +793,45 @@ describe('join someone in (US4 acceptance 3, FR-009)', () => {
     await pickOmar(tree);
     getPeople.mockClear(); getPersonPhotos.mockClear();
     await choose(lastConfirm().buttons, 'destructive');
-    expect(allText(tree)).toContain(OTHER_GONE_TEXT);
+    // Named when known: Omar went, so nothing was joined.
+    expect(allText(tree)).toContain('Omar is no longer here, so nothing was joined.');
     expect(navigation.goBack).not.toHaveBeenCalled();
     expect(getPersonPhotos).toHaveBeenCalled();
     getPeople.mockResolvedValue({ people: [SARA] });
     await press(tree, 'person-join');
     expect(getPeople).toHaveBeenCalledTimes(1);
     expect(tree.findAll((n) => n.props.testID === 'people-picker-p2')).toHaveLength(0);
+  });
+
+  it('a 404, and reading this person again fails too: the join did not finish, never "no longer here"', async () => {
+    mergePerson.mockRejectedValue(apiError(404));
+    const tree = await mount();
+    await pickOmar(tree);
+    getPerson.mockRejectedValueOnce(apiError(500));
+    getPersonPhotos.mockClear();
+    await choose(lastConfirm().buttons, 'destructive');
+    expect(allText(tree)).toContain(JOIN_FAILED_TEXT);
+    expect(allText(tree)).not.toMatch(/no longer here/);
+    expect(allText(tree)).not.toMatch(/raw server words/);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    // Read again, to show what is really there.
+    expect(getPersonPhotos).toHaveBeenCalled();
+  });
+
+  it('the iOS swipe back is turned off while it runs, and on again afterwards', async () => {
+    navigation.setOptions = jest.fn();
+    const pending = deferred();
+    mergePerson.mockReturnValue(pending.promise);
+    const tree = await mount();
+    await pickOmar(tree);
+    // Nothing changed before a change runs.
+    expect(navigation.setOptions).not.toHaveBeenCalledWith(expect.objectContaining({ gestureEnabled: false }));
+    await act(async () => { lastConfirm().buttons.find((b) => b.style === 'destructive').onPress(); });
+    expect(navigation.setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ gestureEnabled: false }));
+    await act(async () => { pending.resolve(SARA); });
+    await flush();
+    expect(navigation.setOptions).toHaveBeenLastCalledWith(expect.objectContaining({ gestureEnabled: true }));
+    expect(tree).toBeTruthy();
   });
 
   it('a second press joins once, and Back cannot leave while it runs', async () => {
@@ -870,7 +944,7 @@ describe('forget this person (US4 acceptance 4, FR-009)', () => {
     resetBusy();
   });
 
-  it('swiping or the hardware Back is held while it runs, but leaving afterwards is not', async () => {
+  it('the hardware Back (beforeRemove) is held while it runs, but leaving afterwards is not', async () => {
     const listeners = {};
     navigation.addListener = jest.fn((name, fn) => { listeners[name] = fn; return () => {}; });
     const pending = deferred();
@@ -936,6 +1010,7 @@ describe('carried from the T015 review', () => {
     const tree = await mount();
     await press(tree, 'person-join');
     await press(tree, 'people-picker-p2');
+    await pickerGone(tree);
     getPerson.mockRejectedValue(apiError(404));
     await choose(lastConfirm().buttons, 'destructive');
     expect(navigation.goBack).toHaveBeenCalledTimes(1);

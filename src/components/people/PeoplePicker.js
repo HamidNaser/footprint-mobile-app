@@ -9,10 +9,16 @@
  *   else in it. Never a raw server message.
  * - A second Try again while the list is being read asks once.
  * - T016: the same picker chooses who to join into this person; the words are passed in.
+ * - `onClosed` (T016) is told once the picker has *finished* closing, so a question asked after a
+ *   pick is never raised while the sheet is still sliding away (iOS can silently drop an alert
+ *   raised then). On iOS the sheet stays mounted, hidden, until the Modal's own `onDismiss` (or,
+ *   should that never come, a short fallback); elsewhere it is taken away at once and `onClosed`
+ *   follows after that. Opened again or taken away first: never told. Without `onClosed`, closed
+ *   means gone at once, as before.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, Modal, ScrollView, ActivityIndicator,
+  View, Text, StyleSheet, TouchableOpacity, Modal, ScrollView, ActivityIndicator, Platform,
 } from 'react-native';
 import { getPeople } from '../../api/PeopleApi';
 import FaceTile from './FaceTile';
@@ -25,6 +31,8 @@ export const PICKER_TITLE = 'Move this face to…';
 export const PICKER_LOAD_FAILED_TEXT = "We couldn't load your people just now. Try again.";
 export const PICKER_EMPTY_TEXT = 'There is nobody else to move this face to.';
 const RETRY_TEXT = 'Try again';
+/** iOS: if the Modal never says it has gone, `onClosed` is told after this long anyway. */
+const DISMISS_FALLBACK_MS = 1000;
 
 const validPerson = (p) => p && typeof p === 'object' && typeof p.id === 'string' && p.id !== '';
 const peopleOf = (v) => {
@@ -42,6 +50,7 @@ const peopleOf = (v) => {
  * @param {string} [props.emptyText] said when there is nobody else (default: moving a face)
  * @param {(name: string) => string} [props.pickLabel] what tapping a person does, for screen readers
  * @param {string} [props.closeLabel] what the backdrop does, for screen readers
+ * @param {() => void} [props.onClosed] told once the picker has finished closing
  */
 export default function PeoplePicker({
   visible, excludeId, onPick, onClose,
@@ -49,6 +58,7 @@ export default function PeoplePicker({
   emptyText = PICKER_EMPTY_TEXT,
   pickLabel = (name) => `Move to ${name}`,
   closeLabel = 'Close without moving this face',
+  onClosed,
 }) {
   // { people: object[] | null, loading, failed }
   const [state, setState] = useState({ people: null, loading: false, failed: false });
@@ -56,6 +66,35 @@ export default function PeoplePicker({
   const mounted = useRef(true);
   const openSeq = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
+
+  // Closing, but not yet finished closing (only when someone waits for it). Set in the same render
+  // that hides the sheet, so on iOS the very same Modal stays mounted to say when it has gone.
+  const [closing, setClosing] = useState(false);
+  const [prevVisible, setPrevVisible] = useState(visible);
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    setClosing(!visible && typeof onClosed === 'function');
+  }
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
+  const finishClosing = useRef(null);
+  useEffect(() => {
+    if (!closing) return undefined;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      setClosing(false);
+      onClosedRef.current?.();
+    };
+    finishClosing.current = finish;
+    const timer = setTimeout(finish, Platform.OS === 'ios' ? DISMISS_FALLBACK_MS : 0);
+    return () => {
+      done = true;
+      clearTimeout(timer);
+      if (finishClosing.current === finish) finishClosing.current = null;
+    };
+  }, [closing]);
 
   const read = useCallback(async () => {
     if (inFlight.current) return;
@@ -83,7 +122,8 @@ export default function PeoplePicker({
     read();
   }, [visible, read]);
 
-  if (!visible) return null;
+  const lingering = !visible && closing && Platform.OS === 'ios';
+  if (!visible && !lingering) return null;
 
   const others = state.people ? state.people.filter((p) => p.id !== excludeId) : null;
 
@@ -124,7 +164,14 @@ export default function PeoplePicker({
   }
 
   return (
-    <Modal testID="people-picker-modal" visible transparent animationType="slide" onRequestClose={() => onClose?.()}>
+    <Modal
+      testID="people-picker-modal"
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={() => onClose?.()}
+      onDismiss={() => finishClosing.current?.()}
+    >
       <View style={styles.overlay}>
         <TouchableOpacity
           testID="people-picker-backdrop"
