@@ -18,6 +18,7 @@
  * unreadable server, a lost connection, success) comes from `AuthContext.changePassword`'s result.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useBusyWhile } from '../services/busyRegistry';
 import {
   View,
   Text,
@@ -85,6 +86,8 @@ export default function ChangePasswordScreen({ navigation }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newPasswordAgain, setNewPasswordAgain] = useState('');
+  // 049 T015 (FR-007): held while it holds typed, unsaved words, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(!!(currentPassword || newPassword || newPasswordAgain), 'typing');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);

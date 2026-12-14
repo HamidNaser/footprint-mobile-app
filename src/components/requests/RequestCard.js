@@ -13,6 +13,7 @@
  */
 
 import React, { useState } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import { Ionicons } from '@expo/vector-icons';
 import { View, Text, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
 import Avatar from '../Avatar';
@@ -96,6 +97,9 @@ export default function RequestCard({
   const [choice, setChoice] = useState(() => initialChoice(unset ? null : item?.preFilledWord));
   const [open, setOpen] = useState(false);
   const [own, setOwn] = useState(() => choice.own);
+  // 049 T015 (FR-007): held while it holds a typed word not yet sent, so the 20-hour link refresh never remounts the screens over it.
+  const [initialOwn] = useState(own);
+  useBusyWhile(own.trim().length > 0 && own !== initialOwn, 'typing');
 
   const ownTrimmed = own.trim();
   const chosen = FAMILY_WORD_CHOICES.find((c) => c.relationship === choice.key);

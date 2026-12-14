@@ -15,6 +15,7 @@ import {
 } from '../config/api.config';
 import { NetworkMonitor } from '../sync/NetworkMonitor';
 import { wholeSeconds } from '../utils/wholeSeconds';
+import { hold as holdBusy } from '../services/busyRegistry';
 
 /**
  * Media types supported by the API
@@ -102,6 +103,18 @@ class MediaApiClass {
    * @returns {Promise<object>} Upload result with server media ID and URL
    */
   async uploadMedia(mediaInfo, onProgress = null) {
+    // 049 T015 (FR-007): the whole upload holds the busy registry, so the 20-hour link refresh never
+    // remounts a screen mid-upload. Released in `finally`, failures included.
+    const release = holdBusy('upload');
+    try {
+      return await this._uploadMediaHeld(mediaInfo, onProgress);
+    } finally {
+      release();
+    }
+  }
+
+  /** `uploadMedia`'s body, run while the busy registry is held. */
+  async _uploadMediaHeld(mediaInfo, onProgress) {
     const { localUri, type, entryId, filename } = mediaInfo;
 
     // One upload is three calls; all three belong to whoever started it (042-Q1 item 4). If the

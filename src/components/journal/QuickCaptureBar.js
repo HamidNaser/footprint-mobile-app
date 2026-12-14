@@ -10,6 +10,7 @@
  */
 
 import React, { memo, useState, useCallback, useRef } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import {
   View,
   Text,
@@ -36,6 +37,8 @@ const QuickCaptureBar = memo(({
   style,
 }) => {
   const [text, setText] = useState('');
+  // 049 T015 (FR-007): held while it holds typed, unsaved words, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(text.trim().length > 0, 'typing');
   const [inputHeight, setInputHeight] = useState(40);
   const [visibility, setVisibility] = useState(defaultVisibility);
   const [showVisibilityMenu, setShowVisibilityMenu] = useState(false);

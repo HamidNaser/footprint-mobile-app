@@ -47,7 +47,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'rea
 import { JournalApi } from '../../api/JournalApi';
 import { adaptEntry } from '../../services/SocialService';
 import { isOwnMemory } from '../journal/JournalEntryCard';
-import { AudioPlayer } from '../media/AudioPlayer';
+import { FreshAudioPlayer } from '../media/FreshAudioPlayer';
 import AddedLaterMark from '../journal/AddedLaterMark';
 import { pieceIsAddedLater } from '../../utils/addedLater';
 import { formatMomentDate } from './timelineModel';
@@ -215,8 +215,9 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
           it here would risk showing a wrong duration rather than none at all. */}
       {audioItems.map((audio, index) => (
         <React.Fragment key={audio.id || index}>
-          <AudioPlayer
-            uri={audio.localPath || audio.serverUrl}
+          <FreshAudioPlayer
+            audio={audio}
+            isOwn={showOpenInJournal}
             waveformData={audio.waveform}
             primaryColor={PRIMARY}
             compact

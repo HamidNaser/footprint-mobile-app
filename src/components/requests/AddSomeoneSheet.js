@@ -11,6 +11,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { sendFamily, sendFriend } from '../../services/RequestsService';
@@ -67,6 +68,8 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
   const [errorCode, setErrorCode] = useState(null);
   const [failed, setFailed] = useState(false);
   const [sent, setSent] = useState(null); // { email }
+  // 049 T015 (FR-007): held while it holds typed words not yet sent, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(!!visible && (identifier.trim().length > 0 || ownWord.trim().length > 0), 'typing');
 
   useEffect(() => {
     setIdentifier(''); setWord(null); setOwnWord(''); setListOpen(false);

@@ -22,7 +22,7 @@ import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
 import { FailedSlot } from '../components/media/FailedTile';
 import { parseDateKey } from '../utils/journalDate';
-import { AudioPlayer } from '../components/media/AudioPlayer';
+import { FreshAudioPlayer } from '../components/media/FreshAudioPlayer';
 import { VideoThumbnail } from '../components/media/VideoThumbnail';
 // The card's own words for a memory the server would not share (SC-010).
 import { NOT_SHARED_YET } from '../components/journal/shareLabels';
@@ -166,6 +166,8 @@ export const JournalEntryDetail = ({
   onBack,
   onLocationPress,
   primaryColor = '#007AFF',
+  // 049 T016: the reader's own memory (a fresh media address is asked for only then).
+  isOwn = false,
 }) => {
   const [imageViewerVisible, setImageViewerVisible] = useState(false);
   const [imageViewerIndex, setImageViewerIndex] = useState(0);
@@ -330,8 +332,9 @@ export const JournalEntryDetail = ({
             <Text style={styles.mediaSectionTitle}>Voice Recordings</Text>
             {audioItems.map((audio, index) => (
               <React.Fragment key={audio.localId || index}>
-                <AudioPlayer
-                  uri={audio.localPath || audio.serverUrl}
+                <FreshAudioPlayer
+                  audio={audio}
+                  isOwn={isOwn}
                   waveformData={audio.waveform}
                   primaryColor={primaryColor}
                   style={styles.audioPlayer}

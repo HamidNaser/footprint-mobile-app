@@ -2,11 +2,15 @@
  * The first-open questions, full screen over the app while `due` is not empty (054 T019,
  * contracts/screens.md). Shows `due[0]`; each save returns the new status, so the next screen
  * follows the returned `due`. No close and no back: Android's back button is swallowed.
+ *
+ * While a question shows, the busy registry is held (049 FR-007): answering is writing, so the
+ * stale-link remount (`useStaleLinkRefresh`) waits until the last answer is saved.
  */
 import React, { useEffect, useState } from 'react';
 import { BackHandler, View, StyleSheet } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import { usePrivacyStatus } from '../../context/PrivacyStatusContext';
+import { useBusyWhile } from '../../services/busyRegistry';
 import { setFindability, setLivesIn, setHiddenDetails } from '../../services/PrivacyChoicesService';
 import { FINDABILITY, HIDDEN_DETAILS } from './wording';
 import ChoiceQuestionScreen from './ChoiceQuestionScreen';
@@ -18,6 +22,7 @@ export default function PrivacyQuestionsGate() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const current = due[0];
+  useBusyWhile(Boolean(current), 'privacy-questions');
 
   useEffect(() => {
     if (!current) return undefined;

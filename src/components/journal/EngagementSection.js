@@ -9,6 +9,7 @@
  */
 
 import React, { memo, useState, useCallback } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import Avatar from '../Avatar';
 import {
   View,
@@ -125,6 +126,8 @@ export const EngagementSection = memo(({
   
   const [showReactionPicker, setShowReactionPicker] = useState(false);
   const [responseText, setResponseText] = useState('');
+  // 049 T015 (FR-007): held while it holds typed, unsaved words, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(responseText.trim().length > 0, 'typing');
   const [pickerPosition, setPickerPosition] = useState({ top: 100, left: 20 });
 
   // Calculate totals - only count arrays (new format reactions)

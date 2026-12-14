@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useBusyWhile } from '../services/busyRegistry';
 import {
   View,
   Text,
@@ -186,6 +187,8 @@ export default function ProfileScreen({ navigation, route }) {
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editModalType, setEditModalType] = useState('');
   const [editModalData, setEditModalData] = useState({});
+  // 049 T015 (FR-007): held while a profile edit is open, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(editModalVisible, 'typing');
   const [isSaving, setIsSaving] = useState(false);
   // 041 T015 (FR-014): which field inside the open modal should take focus, read back out by
   // `EditModal`'s own `focusField` prop below -- `null` for every ordinary open (`openEditModal`'s

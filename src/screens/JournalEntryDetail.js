@@ -29,7 +29,8 @@ import DerivativeImage from '../components/media/DerivativeImage';
 import { FailedSlot } from '../components/media/FailedTile';
 import { parseDateKey } from '../utils/journalDate';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { AudioPlayer } from '../components/media/AudioPlayer';
+import { FreshAudioPlayer } from '../components/media/FreshAudioPlayer';
+import { useFreshMediaUrl } from '../hooks/useFreshMediaUrl';
 import { VideoThumbnail } from '../components/media/VideoThumbnail';
 import { formatPeriodDate } from '../utils/periodDate';
 // The card's own words for a memory the server would not share, so this screen says the same
@@ -152,11 +153,19 @@ const ImageViewerModal = ({ visible, images, initialIndex, onClose }) => {
 /**
  * Video player modal
  */
-const VideoPlayerModal = ({ visible, video, onClose }) => {
+const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
+  // 049 T016: the owner's own video with no file here asks for a fresh address first; null while it
+  // does, so no player starts on a link the phone received days ago.
+  const uri = useFreshMediaUrl({
+    mediaId: video?.id || video?.mediaId,
+    storedUrl: video?.serverUrl,
+    localUri: video?.localPath,
+    isOwn,
+  });
   // Called unconditionally with a conditional source: the modal renders whether or not a
   // video is selected, and a hook cannot be skipped on the empty pass.
   const player = useVideoPlayer(
-    video ? { uri: video.localPath || video.serverUrl } : null
+    video && uri ? { uri } : null
   );
 
   // Play when opened, pause when dismissed -- otherwise a closed modal keeps playing.
@@ -164,14 +173,14 @@ const VideoPlayerModal = ({ visible, video, onClose }) => {
     // Only touch the player when there is something loaded in it. This modal stays mounted
     // with `video` null for the life of the screen, and calling pause() on a player with no
     // source throws NotFoundException rather than doing nothing.
-    if (!video) return;
+    if (!video || !uri) return;
 
     if (visible) {
       player.play();
     } else {
       player.pause();
     }
-  }, [visible, video, player]);
+  }, [visible, video, uri, player]);
 
   return (
     <Modal visible={visible} transparent animationType="fade">
@@ -210,6 +219,8 @@ export const JournalEntryDetail = ({
   onBack,
   onLocationPress,
   primaryColor = '#007AFF',
+  // 049 T016: whether this is the reader's own memory; only then is a fresh media address asked for.
+  isOwn = false,
 }) => {
   const [imageViewerVisible, setImageViewerVisible] = useState(false);
   const [imageViewerIndex, setImageViewerIndex] = useState(0);
@@ -410,8 +421,9 @@ export const JournalEntryDetail = ({
             <Text style={styles.mediaSectionTitle}>Voice Recordings</Text>
             {audioItems.map((audio, index) => (
               <React.Fragment key={audio.localId || index}>
-                <AudioPlayer
-                  uri={audio.localPath || audio.serverUrl}
+                <FreshAudioPlayer
+                  audio={audio}
+                  isOwn={isOwn}
                   waveformData={audio.waveform}
                   primaryColor={primaryColor}
                   style={styles.audioPlayer}
@@ -503,6 +515,7 @@ export const JournalEntryDetail = ({
       <VideoPlayerModal
         visible={videoPlayerVisible}
         video={selectedVideo}
+        isOwn={isOwn}
         onClose={() => {
           setVideoPlayerVisible(false);
           setSelectedVideo(null);

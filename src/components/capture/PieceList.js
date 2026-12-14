@@ -51,7 +51,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Dimensions } from 'react-native';
-import VoicePlayer from '../journal/VoicePlayer';
+import FreshVoicePlayer from '../journal/FreshVoicePlayer';
 import DerivativeImage from '../media/DerivativeImage';
 import { VideoThumbnail } from '../media/VideoThumbnail';
 
@@ -176,15 +176,19 @@ function PieceRow({
         />
       ) : piece.kind === 'audio' ? (
         // The clip plays here, on the row, rather than only once the memory is saved (FR-020).
-        <VoicePlayer
+        <FreshVoicePlayer
           testID={`piece-player-${index}`}
+          // 049 T016: a clip the memory already has (an edit, so her own) asks for a fresh address.
+          mediaId={piece.remote?.id}
+          storedUrl={/^https?:/i.test(piece.sourceUri || '') ? piece.sourceUri : undefined}
+          localUri={piece.uri ?? (/^https?:/i.test(piece.sourceUri || '') ? undefined : piece.sourceUri)}
+          isOwn={!!piece.remote?.id}
           // `sourceUri` is the clip of a piece the memory already has, loaded back by an edit
           // (013 T058). Such a piece carries **no** `uri` on purpose -- that field is what the
           // draft store copies and what `buildContentBlocks` writes out as a pending local
           // file, so setting it would re-upload a clip the server already holds -- which left
           // every existing clip reading "This voice clip is unavailable" for the whole of an
           // edit, the one screen state in which FR-020's clips did not play.
-          uri={piece.uri ?? piece.sourceUri}
           duration={piece.duration}
           waveform={piece.waveform}
           // ⚠ Load-bearing, not cosmetic: playing a clip asks the one shared audio session for
