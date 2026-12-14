@@ -78,8 +78,14 @@ import { ActivityIndicator, Image, Modal, RefreshControl, Text, TextInput } from
 import { __refocus } from '@react-navigation/native';
 
 import PlacesScreen from '../PlacesScreen';
+import Avatar from '../../components/Avatar';
 import { getPlaces, getPlace } from '../../api/PlacesApi';
 import { YearMemoriesModal } from '../../components/places';
+
+// `Avatar` is a plain `memo(...)` component: React gives a simple memo component's fiber the
+// inner render function as its type, so `findAllByType` needs the inner function, not this
+// wrapper object (055 T013).
+const AvatarType = Avatar.type ?? Avatar;
 
 const { prototypePlaces, expectedCountryTotals, edgePlaces, expectedEdge } = require('../../utils/__tests__/fixtures/placesRegionsFixture');
 
@@ -238,6 +244,21 @@ describe('PlacesScreen as a tree (025 US1)', () => {
     expect(modal.props.year).toBe(2019);
     // The original adapted place, not the tree node.
     expect(modal.props.place).toBe(prototypePlaces[0]);
+  });
+});
+
+describe('PlacesScreen header avatar (055 T013, User Story 3 item 5)', () => {
+  it('draws the signed-in person with components/Avatar, never a stranger photo', async () => {
+    const tree = await render();
+
+    // The fixture's user ('Nadia') has no avatarUrl, so the header must fall back to
+    // Avatar's own initials rather than to the old randomuser.me default.
+    const headerAvatar = tree.root.findAllByType(AvatarType).find((node) => node.props.name === 'Nadia');
+    expect(headerAvatar).toBeDefined();
+    expect(headerAvatar.props.src).toBeFalsy();
+
+    const uris = tree.root.findAllByType(Image).map((img) => img.props.source?.uri).filter(Boolean);
+    expect(uris.some((uri) => uri.includes('randomuser.me'))).toBe(false);
   });
 });
 

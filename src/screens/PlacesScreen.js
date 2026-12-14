@@ -49,6 +49,7 @@ import MemoryDetailModal from '../components/places/MemoryDetailModal';
 import { pickThenNow } from '../utils/thenNow';
 import MemoryRequestCard from '../components/places/MemoryRequestCard';
 import PlaceMapPreview from '../components/map/PlaceMapPreview';
+import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
 import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
 
@@ -67,10 +68,9 @@ const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
             <Ionicons name="notifications-outline" size={24} color="#333" />
           </TouchableOpacity>
           <TouchableOpacity onPress={onAvatarPress}>
-            <Image
-              source={{ uri: user?.avatarUrl || 'https://randomuser.me/api/portraits/women/47.jpg' }}
-              style={styles.headerAvatar}
-            />
+            {/* The signed-in person's own avatar: initials when there is no photo, never a
+                stranger's face (055 User Story 3 item 5). */}
+            <Avatar src={user?.avatarUrl} name={user?.name} size={36} style={styles.headerAvatar} />
           </TouchableOpacity>
         </View>
       </View>
