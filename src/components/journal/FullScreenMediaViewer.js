@@ -24,6 +24,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useEvent } from 'expo';
 import DerivativeImage from '../media/DerivativeImage';
+import { useBusyWhile } from '../../services/busyRegistry';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -54,6 +55,8 @@ const VideoItem = memo(({ video, width, isActive }) => {
     (p) => { p.loop = true; }
   );
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: false });
+  // 049 T015 (FR-007): held while playing, so the 20-hour link refresh never cuts a video off.
+  useBusyWhile(isPlaying, 'playing');
 
   const togglePlayPause = useCallback(() => {
     if (isPlaying) {

@@ -463,12 +463,40 @@ export default function PersonJournalScreen({ route, navigation }) {
     return map;
   }, [bookPeople]);
 
+  /**
+   * 049 T015 fix 1 (FR-007, US2-AS3): each author's picture address as the memories just fetched
+   * carry it. The route's `avatar` was captured when the book was opened -- after more than 20
+   * hours away the screen remounts with those same params, and that address has expired. The
+   * fetched one is fresh, so it wins; the route's is only the fallback.
+   */
+  const freshAvatarById = useMemo(() => {
+    const loaded = picked
+      ? (rows || []).filter((row) => row?.kind === 'entry').map((row) => row.entry)
+      : (entries || []);
+    const map = new Map();
+    loaded.forEach((entry) => {
+      const id = entry?.userId;
+      const url = entry?.author?.avatarUrl;
+      if (id && url && !map.has(id)) map.set(id, url);
+    });
+    return map;
+  }, [picked, rows, entries]);
+
+  const headerAvatar = isGroup
+    ? null
+    : (freshAvatarById.get(bookPeople[0]?.id) || displayAvatar);
+
   const getUserForEntry = useCallback((entry) => {
     const p = personById.get(entry?.userId);
-    if (p) return { name: p.name, avatarUrl: p.avatarUrl };
+    if (p) {
+      return {
+        name: p.name,
+        avatarUrl: entry?.author?.avatarUrl || freshAvatarById.get(p.id) || p.avatarUrl,
+      };
+    }
     if (entry?.author?.name) return { name: entry.author.name, avatarUrl: entry.author.avatarUrl };
     return { name: 'Unknown', avatarUrl: null };
-  }, [personById]);
+  }, [personById, freshAvatarById]);
 
   /**
    * Pull to refresh: both the calendar's marks and the shown page (FR-015), keeping the reader on
@@ -792,7 +820,7 @@ export default function PersonJournalScreen({ route, navigation }) {
       <Header
         title={`${displayName}'s Journal`}
         subtitle={displaySubtitle}
-        avatar={displayAvatar}
+        avatar={headerAvatar}
         onBack={() => navigation.goBack()}
         onAvatarPress={() => {}}
       />
