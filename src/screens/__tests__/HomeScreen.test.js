@@ -145,6 +145,8 @@ jest.mock('../../services/openMemoryToWrite', () => ({ openMemoryToWrite: jest.f
 jest.mock('../../services/MemoryQuestionsService', () => ({
   getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
   updateMemoryQuestion: jest.fn(),
+  getAnsweredMemoryQuestions: jest.fn().mockResolvedValue([]),
+  markMemoryQuestionSeen: jest.fn(),
 }));
 
 jest.mock('../../api', () => ({
@@ -203,6 +205,7 @@ import { EventsApi } from '../../api';
 import { usePeopleCalendar } from '../../hooks/usePeopleCalendar';
 import { getStoryBacklog } from '../../api/StoryBacklogApi';
 import { getSuggestions } from '../../services/SuggestionsService';
+import { getAnsweredMemoryQuestions, markMemoryQuestionSeen } from '../../services/MemoryQuestionsService';
 import SuggestionsView from '../../components/suggestions/SuggestionsView';
 import { buildRows } from '../../utils/calendarModel';
 import {
@@ -493,6 +496,59 @@ describe('the parts of Home', () => {
     expect(byTestId(tree, 'home-coming-soon').length).toBeGreaterThan(0);
     expect(cardIds(tree)).toEqual([]);
     expect(byTestId(tree, 'home-chip-all')).toHaveLength(0);
+  });
+
+  describe('the Home note: an answered sent question (053 T011 fix, independent review, Critical 2, US2 5)', () => {
+    it('shows "<name> answered your question." with Open, above the page, on every view', async () => {
+      getAnsweredMemoryQuestions.mockResolvedValueOnce([
+        { id: 'r1', requestedFrom: { id: 'u8', name: 'Rami' }, answerEntryId: 'e1' },
+      ]);
+      setCalendar({ entries: [memory('m1', 'me')] });
+      const tree = await mount();
+
+      expect(shows(tree, 'Rami answered your question.')).toBe(true);
+      expect(byTestId(tree, 'memory-answered-note-open-r1').length).toBeGreaterThan(0);
+
+      // Still there on Suggestions: the note is not tied to one view.
+      await press(byTestId(tree, 'home-view-suggestions')[0]);
+      expect(shows(tree, 'Rami answered your question.')).toBe(true);
+    });
+
+    it('draws no note when nothing is answered-and-unseen', async () => {
+      setCalendar({ entries: [memory('m1', 'me')] });
+      const tree = await mount();
+      expect(shows(tree, /answered your question\./)).toBe(false);
+    });
+
+    it('Open navigates to the Journal to read the answered memory (contracts/journal-open.md)', async () => {
+      getAnsweredMemoryQuestions.mockResolvedValueOnce([
+        { id: 'r1', requestedFrom: { id: 'u8', name: 'Rami' }, answerEntryId: 'e1' },
+      ]);
+      setCalendar({ entries: [memory('m1', 'me')] });
+      const navigation = { navigate: jest.fn() };
+      const tree = await mount(navigation);
+
+      await press(byTestId(tree, 'memory-answered-note-open-r1')[0]);
+      expect(navigation.navigate).toHaveBeenCalledWith('Journal', {
+        openMemory: expect.objectContaining({ entryId: 'e1', returnTo: 'Home' }),
+      });
+    });
+
+    it('close marks it seen and the note leaves at once', async () => {
+      getAnsweredMemoryQuestions.mockResolvedValueOnce([
+        { id: 'r1', requestedFrom: { id: 'u8', name: 'Rami' }, answerEntryId: 'e1' },
+      ]);
+      markMemoryQuestionSeen.mockResolvedValueOnce(null);
+      setCalendar({ entries: [memory('m1', 'me')] });
+      const tree = await mount();
+      expect(byTestId(tree, 'memory-answered-note-close-r1').length).toBeGreaterThan(0);
+
+      await press(byTestId(tree, 'memory-answered-note-close-r1')[0]);
+
+      expect(markMemoryQuestionSeen).toHaveBeenCalledWith('r1', 'token-1');
+      expect(byTestId(tree, 'memory-answered-note-close-r1')).toHaveLength(0);
+      expect(shows(tree, 'Rami answered your question.')).toBe(false);
+    });
   });
 });
 

@@ -81,6 +81,15 @@
  * the chips and the page. A server with suggestions switched off keeps today's coming-soon note.
  * Following stays "coming soon".
  *
+ * ## The Home note (053 T011 fix, US2 5)
+ *
+ * One answered-and-not-yet-seen sent Hub question, drawn above the page on every view (For
+ * You/Suggestions/Following alike): "<name> answered your question." with Open and a close
+ * (`MemoryAnsweredNote`, fed by `useAnsweredMemoryNote`). Open reads the memory through the
+ * phone's own cross-feature route (`contracts/journal-open.md`, the same one Timeline's "Open in
+ * Journal" uses); closing marks it seen (`POST memory-requests/{id}/seen`) so it does not show
+ * again.
+ *
  * Every line this screen words itself comes from `homeScreenWording.js`. The shared pieces word
  * their own: `FacesRow` its "Showing ..." label, `HomeEventLine` its 'Untitled event', and the
  * date bar its own label.
@@ -115,12 +124,14 @@ import { getDay } from '../services/JournalCalendarService';
 import { buildRows, compareCreated } from '../utils/calendarModel';
 import { memoryAnswerParams } from '../utils/memoryAnswerParams';
 import { useWaitingCount } from '../hooks/useWaitingCount';
+import { useAnsweredMemoryNote } from '../hooks/useAnsweredMemoryNote';
 import HomeFilterBar from '../components/home/HomeFilterBar';
 import HomeChips from '../components/home/HomeChips';
 import StoryCard from '../components/home/StoryCard';
 import HomeEventLine from '../components/home/HomeEventLine';
 import { FacesRow } from '../components/journal/FacesRow';
 import SuggestionsView from '../components/suggestions/SuggestionsView';
+import MemoryAnsweredNote from '../components/requests/MemoryAnsweredNote';
 import { senderNameOf } from '../components/requests/invitationShare';
 import {
   HOME_CALENDAR_ERROR_TEXT,
@@ -199,6 +210,17 @@ const Note = ({ text, testID }) => (
 export default function HomeScreen({ navigation }) {
   const { user, accessToken } = useAuth();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
+
+  // The Home note (053 T011 fix, US2 5): one answered-and-not-yet-seen sent Hub question,
+  // "<name> answered your question." with Open and a close, drawn above the page on every view
+  // (contracts/screens.md's "Home note" row is not tied to For You/Suggestions/Following).
+  const answeredNote = useAnsweredMemoryNote(accessToken);
+  const openAnsweredMemory = useCallback((item) => {
+    if (!item?.answerEntryId) return;
+    navigation.navigate('Journal', {
+      openMemory: { entryId: item.answerEntryId, returnTo: 'Home', requestedAt: Date.now() },
+    });
+  }, [navigation]);
 
   const [view, setView] = useState('foryou');
   const [chip, setChip] = useState('all');
@@ -706,6 +728,8 @@ export default function HomeScreen({ navigation }) {
       </View>
 
       <HomeFilterBar value={view} onChange={setView} suggestionsCount={waitingCount} />
+
+      <MemoryAnsweredNote item={answeredNote.item} onOpen={openAnsweredMemory} onClose={answeredNote.close} />
 
       {renderBody()}
     </SafeAreaView>

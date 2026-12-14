@@ -20,6 +20,7 @@ jest.mock('../../components/Avatar', () => () => null);
 jest.mock('../../services/MemoryQuestionsService', () => ({
   getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
   updateMemoryQuestion: jest.fn(),
+  getSentMemoryQuestions: jest.fn().mockResolvedValue([]),
 }));
 
 import RequestsScreen from '../RequestsScreen';

@@ -254,6 +254,26 @@ export function memoryQuestionLine(name, place) {
   return `${firstName(name)} asks about ${where}`;
 }
 
+// 053 T011 fix (US2 5, R9): the asker's own view of a sent Hub question, wherever it shows --
+// the Requests screen's Sent tab and the Home note.
+export const OPEN_BUTTON = 'Open';
+
+/**
+ * "Waiting for <name>" / "<name> answered" (contracts/screens.md's "Sender's view" row). A
+ * `declined` item (the recipient put it off) reads exactly like `pending` here -- the asker is
+ * never told a question was put off, matching the phone's own privacy line for connection
+ * requests ("Nobody is told if you decline").
+ */
+export function sentMemoryLine(item) {
+  const name = firstName(item?.requestedFrom?.name);
+  return item?.status === 'fulfilled' ? `${name} answered` : `Waiting for ${name}`;
+}
+
+/** "<name> answered your question." -- the Home note (contracts/screens.md's "Home note" row). */
+export function memoryAnsweredNoteText(name) {
+  return `${firstName(name)} answered your question.`;
+}
+
 /** "Requests 3 ›" on Family; with none waiting, no number: "Requests ›" (FR-026). */
 export function requestsBannerLabel(count) {
   return Number.isFinite(count) && count > 0 ? `${REQUESTS_TITLE} ${count} \u203A` : `${REQUESTS_TITLE} \u203A`;

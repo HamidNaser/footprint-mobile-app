@@ -49,6 +49,7 @@ import { pickThenNow } from '../utils/thenNow';
 import MemoryRequestCard from '../components/places/MemoryRequestCard';
 import MemoryQuestionCard from '../components/requests/MemoryQuestionCard';
 import { useMemoryQuestionsSummary } from '../hooks/useMemoryQuestionsSummary';
+import { memoryAnswerParams } from '../utils/memoryAnswerParams';
 import PlaceMapPreview from '../components/map/PlaceMapPreview';
 import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
@@ -499,11 +500,12 @@ export default function PlacesScreen() {
     (placeId) => (placeId ? hubQuestions.pending.filter((q) => q.placeId === placeId && !q.about) : []),
     [hubQuestions.pending],
   );
-  // Answer has no destination yet (053 T011) -- a defined stub, same pattern as `onAskForMemory`
-  // before T005 wired it up.
+  // Answer (053 T011 fix): opens PlaceMemoryScreen locked to the asker, same as every other
+  // place a Hub question's Answer button renders (RequestsScreen's "For you"/"Declined", the
+  // Home note) -- this screen's own copy of that wiring was left a stub when those were fixed.
   const handleAnswerRealQuestion = useCallback((item) => {
-    console.log('[PlacesScreen] Answer a memory question -- not wired yet (053 T011):', item?.id);
-  }, []);
+    navigation.navigate('PlaceMemory', memoryAnswerParams(item));
+  }, [navigation]);
   const handleNotNowQuestion = useCallback((item) => hubQuestions.sayNotNow(item), [hubQuestions]);
 
   // Live places from the Hub API (no mock fallback)

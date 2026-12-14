@@ -1,17 +1,20 @@
 /**
- * RequestsScreen (039 T024, FR-027; 053 T010, R9) -- Requests: For you · Sent · Declined.
+ * RequestsScreen (039 T024, FR-027; 053 T010/T011 fix, R9) -- Requests: For you · Sent ·
+ * Declined.
  *
  * "For you" lists every waiting request (`GET requests/waiting`) as a RequestCard, answerable in
  * place, and -- since 053 -- the Hub's own pending memory-request questions as a
  * `MemoryQuestionCard` beside them, under the same combined "For you (n)" count. Other waiting
  * item types get their cards in later tasks; until then they are not shown.
  * Sent (T028) shows what the caller sent -- an ID, "Invitation" or "Request", never a name or address --
- * with Withdraw. Declined shows what the caller declined, with Accept and Remove and the 37-day line,
- * and the Hub's own put-off questions (status `declined`, the viewer's own view) labelled **Not
- * now** (contracts/screens.md) rather than the connection-request "declined" wording.
- * Fails closed: a list that cannot be read says so, and is never shown as an empty list -- the two
- * sources (`GET requests/waiting|declined` and `GET memory-requests?type=received`) are read
- * independently (R9), so one failing never blanks the other.
+ * with Withdraw, and -- since 053 T011 fix -- the caller's own sent Hub questions as "Waiting for
+ * <name>" / "<name> answered" with Open on an answered one (contracts/screens.md's "Sender's
+ * view" row). Declined shows what the caller declined, with Accept and Remove and the 37-day
+ * line, and the Hub's own put-off questions (status `declined`, the viewer's own view) labelled
+ * **Not now** (contracts/screens.md) rather than the connection-request "declined" wording.
+ * Fails closed: a list that cannot be read says so, and is never shown as an empty list -- each
+ * of the Users-side lists and each Hub-side list (`GET memory-requests?type=received|sent`) is
+ * read independently (R9), so one failing never blanks another.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -26,6 +29,7 @@ import { shareInvitation, senderNameOf } from '../components/requests/invitation
 import RequestCard from '../components/requests/RequestCard';
 import MemoryQuestionCard from '../components/requests/MemoryQuestionCard';
 import { useMemoryQuestionsSummary } from '../hooks/useMemoryQuestionsSummary';
+import { useSentMemoryQuestions } from '../hooks/useSentMemoryQuestions';
 import { clearFamilyTreeCache } from '../hooks/useFamilyTree';
 import { checkInvitation } from '../components/requests/blockRules';
 import { memoryAnswerParams } from '../utils/memoryAnswerParams';
@@ -36,6 +40,7 @@ import {
   NOTHING_DECLINED_TEXT,
   NOTHING_SENT_TEXT,
   NOTHING_WAITING_TEXT,
+  OPEN_BUTTON,
   REQUESTS_LOAD_FAILED_TEXT,
   REQUESTS_PRIVACY_LINE,
   REMOVE_BUTTON,
@@ -52,6 +57,7 @@ import {
   segmentForYou,
   segmentSent,
   sentLine,
+  sentMemoryLine,
   sentTitle,
   INVITATION_ALREADY_OPENED_TEXT,
   willBeAskedToAgree,
@@ -84,6 +90,10 @@ export default function RequestsScreen({ navigation }) {
   // Users lists above: pending joins "For you", the viewer's own put-off ones join "Declined".
   const hub = useMemoryQuestionsSummary(accessToken);
 
+  // The asker's own sent Hub questions (053 T011 fix, US2 5, R9) -- read on its own, independent
+  // of both `hub` above (the recipient side) and the Users-side `sent` list below.
+  const sentMemory = useSentMemoryQuestions(accessToken);
+
   // Answer (053 T011): this screen already has its own `navigation`, so it opens PlaceMemory
   // itself rather than waiting on a caller-supplied prop -- nothing registers this screen with
   // one (AppNavigator mounts it as a plain route component), which is exactly why Answer did
@@ -92,6 +102,19 @@ export default function RequestsScreen({ navigation }) {
     (item) => navigation.navigate('PlaceMemory', memoryAnswerParams(item)),
     [navigation],
   );
+
+  // Open on an answered sent question (053 T011 fix, US2 5): the phone's own cross-feature
+  // "open a memory by server id" route (contracts/journal-open.md), the same one Timeline's own
+  // "Open in Journal" uses -- the Journal opens the local copy if there is one, else the
+  // server's own copy to read. Fails closed: `answerEntryId` is null when the asker may not see
+  // it (contracts/api.md), which the Hub already keeps out of `fulfilled` for its own caller --
+  // but a missing id here is simply not opened, never a guess.
+  const openAnsweredMemory = useCallback((item) => {
+    if (!item?.answerEntryId) return;
+    navigation.navigate('Journal', {
+      openMemory: { entryId: item.answerEntryId, returnTo: 'Requests', requestedAt: Date.now() },
+    });
+  }, [navigation]);
 
   const load = useCallback(async () => {
     setAgreeNotes([]);
@@ -234,9 +257,13 @@ export default function RequestsScreen({ navigation }) {
 
   // 053 R9: each tab's count folds in the Hub's own count, only once the Hub itself is readable
   // -- `hub.pendingCount`/`hub.notNow.length` are 0 while it is still loading or has failed.
+  // 053 T011 fix (R9): the Sent segment folds in the asker's own sent Hub questions only once
+  // that source itself is readable -- `sentMemory.items.length` is 0 while it is still loading
+  // or has failed, the same "only once ready" rule "For you"/"Declined" already follow above.
+  const sentMemoryCount = sentMemory.status === 'ready' ? sentMemory.items.length : 0;
   const segments = [
     ['forYou', segmentForYou(cards.length + hub.pendingCount)],
-    ['sent', sent ? segmentSent(sent.length) : SEGMENT_SENT],
+    ['sent', sent ? segmentSent(sent.length + sentMemoryCount) : SEGMENT_SENT],
     ['declined', declined ? segmentDeclined(declined.length + hub.notNow.length) : SEGMENT_DECLINED],
   ];
 
@@ -279,38 +306,65 @@ export default function RequestsScreen({ navigation }) {
       />
     )));
 
-  const renderSent = () => {
-    if (sentFailed) return renderFailed(loadSent);
-    if (sent === null) return null;
-    if (sent.length === 0) return <Text style={styles.empty}>{NOTHING_SENT_TEXT}</Text>;
-    return sent.map((item) => (
-      <View key={item.id} style={styles.sentRow} testID={`sent-row-${item.id}`}>
-        <Text style={styles.sentTitle}>{sentTitle(item)}</Text>
-        <Text style={styles.sentLine}>{sentLine(item)}</Text>
-        {item.notForThem === true && <Text style={styles.sentLine}>{SENT_NOT_FOR_THEM_TEXT}</Text>}
-        {failedId === item.id && <Text style={styles.failed} testID={`sent-failed-${item.id}`}>{REQUEST_ACTION_FAILED_TEXT}</Text>}
-        {item.type === 'invitation' && (
+  // The asker's own sent Hub questions, for Sent (053 T011 fix, US2 5, R9): its own failure
+  // (Try again) never blocks the Users-side Sent list above, and the reverse. "Waiting for
+  // <name>" has no action; "<name> answered" offers Open (`sentMemoryLine`, requestsWording.js).
+  const sentMemorySection = () => (sentMemory.status === 'failed'
+    ? [renderFailed(sentMemory.refresh, 'requests-sent-memory-retry', 'sent-memory-failed')]
+    : sentMemory.items.map((item) => (
+      <View key={`mem-${item.id}`} style={styles.sentRow} testID={`sent-memory-row-${item.id}`}>
+        <Text style={styles.sentTitle}>{sentMemoryLine(item)}</Text>
+        {item.status === 'fulfilled' && !!item.answerEntryId && (
           <TouchableOpacity
-            style={[styles.sentButton, busyId === item.id && styles.sentButtonDisabled]}
-            onPress={() => doSendAgain(item)}
-            disabled={busyId === item.id}
+            style={styles.sentButton}
+            onPress={() => openAnsweredMemory(item)}
             accessibilityRole="button"
-            testID={`sent-send-again-${item.id}`}
+            testID={`sent-memory-open-${item.id}`}
           >
-            <Text style={styles.sentButtonText}>{SEND_AGAIN_BUTTON}</Text>
+            <Text style={styles.sentButtonText}>{OPEN_BUTTON}</Text>
           </TouchableOpacity>
         )}
-        <TouchableOpacity
-          style={[styles.sentButton, busyId === item.id && styles.sentButtonDisabled]}
-          onPress={() => doWithdraw(item)}
-          disabled={busyId === item.id}
-          accessibilityRole="button"
-          testID={`sent-withdraw-${item.id}`}
-        >
-          <Text style={styles.sentButtonText}>{WITHDRAW_BUTTON}</Text>
-        </TouchableOpacity>
       </View>
-    ));
+    )));
+
+  const renderSent = () => {
+    const memSection = sentMemorySection();
+    if (sentFailed) return [renderFailed(loadSent, 'requests-retry', 'users-sent-failed'), ...memSection];
+    if (sent === null) return memSection.length ? memSection : null;
+    if (sent.length === 0 && memSection.length === 0) {
+      return <Text style={styles.empty}>{NOTHING_SENT_TEXT}</Text>;
+    }
+    return [
+      ...sent.map((item) => (
+        <View key={item.id} style={styles.sentRow} testID={`sent-row-${item.id}`}>
+          <Text style={styles.sentTitle}>{sentTitle(item)}</Text>
+          <Text style={styles.sentLine}>{sentLine(item)}</Text>
+          {item.notForThem === true && <Text style={styles.sentLine}>{SENT_NOT_FOR_THEM_TEXT}</Text>}
+          {failedId === item.id && <Text style={styles.failed} testID={`sent-failed-${item.id}`}>{REQUEST_ACTION_FAILED_TEXT}</Text>}
+          {item.type === 'invitation' && (
+            <TouchableOpacity
+              style={[styles.sentButton, busyId === item.id && styles.sentButtonDisabled]}
+              onPress={() => doSendAgain(item)}
+              disabled={busyId === item.id}
+              accessibilityRole="button"
+              testID={`sent-send-again-${item.id}`}
+            >
+              <Text style={styles.sentButtonText}>{SEND_AGAIN_BUTTON}</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={[styles.sentButton, busyId === item.id && styles.sentButtonDisabled]}
+            onPress={() => doWithdraw(item)}
+            disabled={busyId === item.id}
+            accessibilityRole="button"
+            testID={`sent-withdraw-${item.id}`}
+          >
+            <Text style={styles.sentButtonText}>{WITHDRAW_BUTTON}</Text>
+          </TouchableOpacity>
+        </View>
+      )),
+      ...memSection,
+    ];
   };
 
   const renderDeclined = () => {

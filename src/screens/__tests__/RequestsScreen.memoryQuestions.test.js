@@ -18,7 +18,11 @@ jest.mock('../../services/RequestsService', () => ({
   acceptLater: jest.fn(), remove: jest.fn(), block: jest.fn(), sendAgain: jest.fn(),
 }));
 jest.mock('../../components/Avatar', () => () => null);
-jest.mock('../../services/MemoryQuestionsService', () => ({ getReceivedMemoryQuestions: jest.fn(), updateMemoryQuestion: jest.fn() }));
+jest.mock('../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn(),
+  updateMemoryQuestion: jest.fn(),
+  getSentMemoryQuestions: jest.fn().mockResolvedValue([]),
+}));
 
 import React from 'react';
 import { Text } from 'react-native';

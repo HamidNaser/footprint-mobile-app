@@ -66,4 +66,54 @@ export function updateMemoryQuestion(id, body, accessToken) {
   return request(url, accessToken, { method: 'PUT', body: JSON.stringify(body) });
 }
 
-export default { getReceivedMemoryQuestions, updateMemoryQuestion };
+/**
+ * Every question the caller has sent (053 T011 fix, US2 5): `pending`, `declined` and
+ * `fulfilled` together, same shape as `getReceivedMemoryQuestions` (contracts/api.md:
+ * `GET memory-requests?type=sent`). The asker is never told a question was put off (R9's own
+ * privacy rule for the Users side carries over here): a `declined` item reads exactly like a
+ * `pending` one to its own caller (`sentMemoryLine`, requestsWording.js), so this returns the
+ * raw list and leaves that folding to the caller rather than hiding it here.
+ * @param {string} accessToken
+ * @returns {Promise<Array>}
+ */
+export async function getSentMemoryQuestions(accessToken) {
+  const url = buildUrlWithQuery(buildUrl(API_CONFIG.HUB_BASE_URL, '/memory-requests'), { type: 'sent' });
+  const data = await request(url, accessToken);
+  return Array.isArray(data?.requests) ? data.requests : [];
+}
+
+/**
+ * The caller's sent questions that are `fulfilled` and not yet seen by them (053 T011 fix, US2
+ * 5): `GET memory-requests?type=answered` -- contracts/api.md: "sent, fulfilled, not yet seen,
+ * answer viewable". This is the Hub's own definition of "not yet seen" (`AskerSeenAt`,
+ * data-model.md), not a re-derivation from `getSentMemoryQuestions`: the item shape never
+ * exposes `AskerSeenAt` to the phone, so "not yet seen" can only ever come from asking for it
+ * this way.
+ * @param {string} accessToken
+ * @returns {Promise<Array>}
+ */
+export async function getAnsweredMemoryQuestions(accessToken) {
+  const url = buildUrlWithQuery(buildUrl(API_CONFIG.HUB_BASE_URL, '/memory-requests'), { type: 'answered' });
+  const data = await request(url, accessToken);
+  return Array.isArray(data?.requests) ? data.requests : [];
+}
+
+/**
+ * `POST memory-requests/{id}/seen` -- requester only, `204` (053 T011 fix, US2 5). Marks one
+ * answered question seen, per data-model.md's `AskerSeenAt`, so it leaves `type=answered` and
+ * the Home note does not show it again.
+ * @param {string} id
+ * @param {string} accessToken
+ */
+export function markMemoryQuestionSeen(id, accessToken) {
+  const url = buildUrl(API_CONFIG.HUB_BASE_URL, `/memory-requests/${encodeURIComponent(id)}/seen`);
+  return request(url, accessToken, { method: 'POST' });
+}
+
+export default {
+  getReceivedMemoryQuestions,
+  updateMemoryQuestion,
+  getSentMemoryQuestions,
+  getAnsweredMemoryQuestions,
+  markMemoryQuestionSeen,
+};
