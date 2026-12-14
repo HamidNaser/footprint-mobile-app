@@ -86,7 +86,7 @@ import {
 import {
   confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT, SPLIT_FAILED_TEXT,
   joinedText, JOIN_FAILED_TEXT, otherGoneText, forgottenText, FORGET_PERSON_FAILED_TEXT,
-  STOP_TICKING_TEXT,
+  STOP_TICKING_TEXT, splitText,
 } from '../../components/people/PersonCorrections';
 import { reasons, resetForTests as resetBusy } from '../../services/busyRegistry';
 
@@ -521,6 +521,13 @@ const press = async (tree, id) => {
   await act(async () => { pressable(tree, id).props.onPress(); });
   await flush();
 };
+/** iOS (jest's platform) says the face sheet has finished sliding away (the move picker then opens). */
+const faceSheetGone = async (tree) => {
+  const closing = tree.findAll((n) => n.type === Modal && n.props.testID === 'face-actions-modal' && n.props.visible === false);
+  expect(closing).toHaveLength(1);
+  await act(async () => { closing[0].props.onDismiss(); });
+  await flush();
+};
 const isTicked = (tree, faceId) => !!pressable(tree, `person-face-press-${faceId}`).props.accessibilityState?.checked;
 
 describe('one face at a time (US4 acceptance 1)', () => {
@@ -554,6 +561,7 @@ describe('one face at a time (US4 acceptance 1)', () => {
     const tree = await mount();
     await press(tree, 'person-face-press-f1');
     await press(tree, 'face-move');
+    await faceSheetGone(tree);
     expect(getPeople).toHaveBeenCalled();
     expect(tree.findAll((n) => n.props.testID === 'people-picker-p1')).toHaveLength(0);
     await press(tree, 'people-picker-p2');
@@ -733,6 +741,7 @@ describe('join someone in (US4 acceptance 3, FR-009)', () => {
     const tree = await mount();
     await press(tree, 'person-face-press-f1');
     await press(tree, 'face-move');
+    await faceSheetGone(tree);
     await press(tree, 'people-picker-p2');
     expect(updateFace).toHaveBeenCalled();
     expect(confirmsAsked()).toBe(0);
@@ -1043,5 +1052,136 @@ describe('carried from the T015 review', () => {
     expect(allText(tree)).not.toContain('This is this person');
     await press(tree, 'face-reject');
     expect(allText(tree)).toContain('That face was taken off this person.');
+  });
+});
+
+// ---- 052 final whole-branch review ------------------------------------------------------------------
+
+describe('final review: the join picker reopened before it finished closing', () => {
+  it('pick Omar, open the picker again before it has gone, then cancel: nothing is asked', async () => {
+    getPeople.mockResolvedValue({ people: [SARA, OMAR] });
+    const tree = await mount();
+    await press(tree, 'person-join');
+    await press(tree, 'people-picker-p2');
+    // Still sliding away (iOS has not said it has gone) -- opened again at once.
+    await press(tree, 'person-join');
+    await press(tree, 'people-picker-cancel');
+    await pickerGone(tree);
+    expect(confirmsAsked()).toBe(0);
+    expect(mergePerson).not.toHaveBeenCalled();
+  });
+});
+
+describe('final review: the move picker opens only once the face sheet has finished closing', () => {
+  const { Platform } = require('react-native');
+  const originalOS = Platform.OS;
+  afterEach(() => { Platform.OS = originalOS; jest.useRealTimers(); });
+
+  const faceSheet = (tree) => tree.findAll((n) => n.type === Modal && n.props.testID === 'face-actions-modal');
+  const movePickerOpen = (tree) => tree.findAll((n) => n.type === Modal && n.props.testID === 'people-picker-modal'
+    && n.props.visible === true).length > 0;
+
+  it('iOS: not while the face sheet is still sliding away; once it has gone (its onDismiss), and once only', async () => {
+    Platform.OS = 'ios';
+    getPeople.mockResolvedValue({ people: [SARA, OMAR] });
+    const tree = await mount();
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'face-move');
+    expect(movePickerOpen(tree)).toBe(false);
+    expect(getPeople).not.toHaveBeenCalled();
+    const sheet = faceSheet(tree);
+    expect(sheet).toHaveLength(1);
+    expect(sheet[0].props.visible).toBe(false);
+    await act(async () => { sheet[0].props.onDismiss(); });
+    await flush();
+    expect(movePickerOpen(tree)).toBe(true);
+    expect(getPeople).toHaveBeenCalledTimes(1);
+    expect(faceSheet(tree)).toHaveLength(0);
+    // The moved face is the one tapped.
+    updateFace.mockResolvedValue({ id: 'f1', personId: 'p2', assignment: 'confirmed' });
+    await press(tree, 'people-picker-p2');
+    expect(updateFace).toHaveBeenCalledWith('f1', { action: 'reassign', personId: 'p2' });
+    expect(updateFace).toHaveBeenCalledTimes(1);
+  });
+
+  it('iOS: if the face sheet never says it has gone, the picker still opens once, a little later', async () => {
+    Platform.OS = 'ios';
+    jest.useFakeTimers();
+    getPeople.mockResolvedValue({ people: [SARA, OMAR] });
+    const tree = await mount();
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'face-move');
+    expect(movePickerOpen(tree)).toBe(false);
+    await act(async () => { jest.runAllTimers(); });
+    await flush();
+    expect(movePickerOpen(tree)).toBe(true);
+    await act(async () => { jest.runAllTimers(); });
+    expect(getPeople).toHaveBeenCalledTimes(1);
+  });
+
+  it('Android: after the face sheet has been taken away, not in the same moment', async () => {
+    Platform.OS = 'android';
+    jest.useFakeTimers();
+    getPeople.mockResolvedValue({ people: [SARA, OMAR] });
+    const tree = await mount();
+    await press(tree, 'person-face-press-f1');
+    await act(async () => { pressable(tree, 'face-move').props.onPress(); });
+    expect(faceSheet(tree)).toHaveLength(0);
+    expect(movePickerOpen(tree)).toBe(false);
+    await act(async () => { jest.runAllTimers(); });
+    await flush();
+    expect(movePickerOpen(tree)).toBe(true);
+    expect(getPeople).toHaveBeenCalledTimes(1);
+  });
+
+  it('a face sheet opened again before the first finished closing, then cancelled: no picker', async () => {
+    Platform.OS = 'ios';
+    const tree = await mount();
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'face-move');
+    await press(tree, 'person-face-press-f2');
+    await press(tree, 'face-actions-cancel');
+    const sheet = faceSheet(tree);
+    expect(sheet).toHaveLength(1);
+    await act(async () => { sheet[0].props.onDismiss(); });
+    await flush();
+    expect(movePickerOpen(tree)).toBe(false);
+    expect(getPeople).not.toHaveBeenCalled();
+  });
+});
+
+describe('final review: ticks for faces no longer shown after a correction are let go', () => {
+  it('a ticked face on a later page that could not be changed is not kept ticked, unseen, after the reload', async () => {
+    const tree = await mount();
+    await act(async () => { byId(tree, 'person-faces-more').props.onPress(); });
+    await flush();
+    expect(facesShown(tree)).toEqual(['person-face-f1', 'person-face-f2', 'person-face-f3']);
+    await press(tree, 'person-tick-toggle');
+    await press(tree, 'person-face-press-f2');
+    await press(tree, 'person-face-press-f3');
+    updateFace.mockImplementation((id) => (id === 'f3'
+      ? Promise.reject(apiError(500))
+      : Promise.resolve({ id, personId: 'p1', assignment: 'rejected' })));
+    getMediaFaces.mockImplementation((mediaId) => Promise.resolve(mediaId === 'm2'
+      ? { processing: 'done', faces: [face('f2', 'p1', 'rejected')] } : FACES_BY_MEDIA[mediaId]));
+    await press(tree, 'ticked-reject');
+    // Read again from the first page: only f1 is shown, so f3 (on the second page) is not counted.
+    expect(facesShown(tree)).toEqual(['person-face-f1']);
+    expect(allText(tree)).toContain(splitText(0));
+    expect(allText(tree)).not.toContain(splitText(1));
+    // Shown faces that stayed ticked stay ticked (as before).
+  });
+
+  it('a ticked face still shown after the reload stays ticked', async () => {
+    updateFace.mockImplementation((id) => (id === 'f2'
+      ? Promise.reject(apiError(500))
+      : Promise.resolve({ id, personId: 'p1', assignment: 'rejected' })));
+    const tree = await mount();
+    await press(tree, 'person-tick-toggle');
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'person-face-press-f2');
+    await press(tree, 'ticked-reject');
+    expect(isTicked(tree, 'f2')).toBe(true);
+    expect(allText(tree)).toContain(splitText(1));
   });
 });

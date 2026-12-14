@@ -23,6 +23,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal } from 'react-native';
 import { updateFace } from '../../api/PeopleApi';
 import { CANCEL_TEXT } from './PeopleList';
+import useFinishedClosing from './useFinishedClosing';
 
 const PRIMARY_COLOR = '#4361ee';
 const DANGER = '#dc2626';
@@ -148,14 +149,25 @@ function SheetButton({ testID, label, action, busy, danger }) {
 
 /**
  * What can be done with one face.
- * @param {{ visible: boolean, displayName: string, busy?: boolean, onConfirm, onReject, onMove, onClose }} props
+ * @param {{ visible: boolean, displayName: string, busy?: boolean, onConfirm, onReject, onMove, onClose,
+ *   onClosed? }} props
  *   displayName is the person's name, or '' when they have none yet.
+ *   onClosed is told once the sheet has *finished* closing (`useFinishedClosing`), so the move
+ *   picker is never presented while this sheet is still sliding away.
  */
-export function FaceActionsSheet({ visible, displayName, busy, onConfirm, onReject, onMove, onClose }) {
-  if (!visible) return null;
+export function FaceActionsSheet({ visible, displayName, busy, onConfirm, onReject, onMove, onClose, onClosed }) {
+  const { lingering, onDismiss } = useFinishedClosing(visible, onClosed);
+  if (!visible && !lingering) return null;
   const close = () => { if (!busy) onClose?.(); };
   return (
-    <Modal testID="face-actions-modal" visible transparent animationType="slide" onRequestClose={close}>
+    <Modal
+      testID="face-actions-modal"
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={close}
+      onDismiss={onDismiss}
+    >
       <View style={styles.overlay}>
         <TouchableOpacity
           testID="face-actions-backdrop"

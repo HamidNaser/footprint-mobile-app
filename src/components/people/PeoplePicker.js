@@ -16,15 +16,16 @@
  *   raised then). On iOS the sheet stays mounted, hidden, until the Modal's own `onDismiss` (or,
  *   should that never come, a short fallback); elsewhere it is taken away at once and `onClosed`
  *   follows after that. Opened again or taken away first: never told. Without `onClosed`, closed
- *   means gone at once, as before.
+ *   means gone at once, as before. (`useFinishedClosing`, shared with FaceActionsSheet.)
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, Modal, ActivityIndicator, Platform,
+  View, Text, StyleSheet, TouchableOpacity, Modal, ActivityIndicator,
 } from 'react-native';
 import { getPeople } from '../../api/PeopleApi';
 import FaceTile from './FaceTile';
 import { ViewportScrollView, ViewportTile } from '../media/ViewportLists';
+import useFinishedClosing from './useFinishedClosing';
 import { NO_NAME_TEXT, CANCEL_TEXT } from './PeopleList';
 
 const PRIMARY_COLOR = '#4361ee';
@@ -34,8 +35,6 @@ export const PICKER_TITLE = 'Move this face to…';
 export const PICKER_LOAD_FAILED_TEXT = "We couldn't load your people just now. Try again.";
 export const PICKER_EMPTY_TEXT = 'There is nobody else to move this face to.';
 const RETRY_TEXT = 'Try again';
-/** iOS: if the Modal never says it has gone, `onClosed` is told after this long anyway. */
-const DISMISS_FALLBACK_MS = 1000;
 
 const validPerson = (p) => p && typeof p === 'object' && typeof p.id === 'string' && p.id !== '';
 const peopleOf = (v) => {
@@ -70,34 +69,7 @@ export default function PeoplePicker({
   const openSeq = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
 
-  // Closing, but not yet finished closing (only when someone waits for it). Set in the same render
-  // that hides the sheet, so on iOS the very same Modal stays mounted to say when it has gone.
-  const [closing, setClosing] = useState(false);
-  const [prevVisible, setPrevVisible] = useState(visible);
-  if (visible !== prevVisible) {
-    setPrevVisible(visible);
-    setClosing(!visible && typeof onClosed === 'function');
-  }
-  const onClosedRef = useRef(onClosed);
-  onClosedRef.current = onClosed;
-  const finishClosing = useRef(null);
-  useEffect(() => {
-    if (!closing) return undefined;
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      setClosing(false);
-      onClosedRef.current?.();
-    };
-    finishClosing.current = finish;
-    const timer = setTimeout(finish, Platform.OS === 'ios' ? DISMISS_FALLBACK_MS : 0);
-    return () => {
-      done = true;
-      clearTimeout(timer);
-      if (finishClosing.current === finish) finishClosing.current = null;
-    };
-  }, [closing]);
+  const { lingering, onDismiss } = useFinishedClosing(visible, onClosed);
 
   const read = useCallback(async () => {
     if (inFlight.current) return;
@@ -125,7 +97,6 @@ export default function PeoplePicker({
     read();
   }, [visible, read]);
 
-  const lingering = !visible && closing && Platform.OS === 'ios';
   if (!visible && !lingering) return null;
 
   const others = state.people ? state.people.filter((p) => p.id !== excludeId) : null;
@@ -174,7 +145,7 @@ export default function PeoplePicker({
       transparent
       animationType="slide"
       onRequestClose={() => onClose?.()}
-      onDismiss={() => finishClosing.current?.()}
+      onDismiss={onDismiss}
     >
       <View style={styles.overlay}>
         <TouchableOpacity

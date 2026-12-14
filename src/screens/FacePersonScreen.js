@@ -198,6 +198,7 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
   // The "Join someone into this person" picker is open.
   const [joinOpen, setJoinOpen] = useState(false);
   const joinPicked = useRef(null); // who was picked to join in, asked about once the picker has closed
+  const moveFace = useRef(null); // the face to move, its picker opened once the face sheet has closed
 
   const busyRef = useRef(false);
   const facesInFlight = useRef(false);
@@ -223,6 +224,19 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     tell(PERSON_GONE_TEXT);
     navigation?.goBack();
   }, [navigation]);
+
+  /**
+   * Read from the first page again (after a correction, on coming back): a tick on a face no
+   * longer shown -- it was on a later page, or has left this person -- is let go, never kept
+   * unseen yet counted and acted on.
+   */
+  const keepTicksShown = () => {
+    const shown = new Set(facesRef.current.items.map((f) => f.id));
+    setTicked((prev) => {
+      if ([...prev].every((id) => shown.has(id))) return prev;
+      return new Set([...prev].filter((id) => shown.has(id)));
+    });
+  };
 
   // ---- Faces: a page of their photos, then each photo's faces, kept to this person's ----
 
@@ -262,9 +276,11 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
         failed: false,
         someMissing: prev.someMissing || missing,
       });
+      if (!after) keepTicksShown();
     } catch (e) {
       if (!live(seq)) return;
       if (e?.status === 404) { onGone(); return; }
+      if (!after) keepTicksShown();
       // A 400 is a cursor the server no longer takes: Try again starts from the first page (as the
       // website's PersonPhotos); faces already shown are not repeated.
       commitFaces({
@@ -377,6 +393,7 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     setTicked(new Set());
     setSheetFace(null);
     setPickerFace(null);
+    moveFace.current = null;
     setJoinOpen(false);
     joinPicked.current = null;
     load();
@@ -595,9 +612,27 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     });
   };
 
+  /**
+   * "Move to someone else…": the picker opens only once the face sheet has finished closing
+   * (`onClosed`) -- iOS can silently fail to present one sheet while another is still sliding away.
+   */
+  const pressMove = () => {
+    if (busyRef.current || !sheetFace) return;
+    moveFace.current = sheetFace;
+    setSheetFace(null);
+  };
+  const faceSheetClosed = () => {
+    const face = moveFace.current;
+    moveFace.current = null;
+    if (!face || busyRef.current) return;
+    setPickerFace(face);
+  };
+
   const pressFace = (face) => {
     if (busyRef.current) return;
     if (!ticking) {
+      // A move from a sheet still closing is let go: only this opening's choice counts.
+      moveFace.current = null;
       setSheetFace(face);
       return;
     }
@@ -700,7 +735,12 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
             accessibilityRole="button"
             accessibilityState={{ disabled: busy }}
             disabled={busy}
-            onPress={() => { if (!busyRef.current) setJoinOpen(true); }}
+            onPress={() => {
+              if (busyRef.current) return;
+              // A pick from a picker still closing is let go: only a pick from this opening is asked about.
+              joinPicked.current = null;
+              setJoinOpen(true);
+            }}
           >
             <Text style={[styles.link, busy && styles.disabled]}>{JOIN_BUTTON_TEXT}</Text>
           </TouchableOpacity>
@@ -898,8 +938,9 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
         busy={busy}
         onConfirm={() => sheetFace && changeFaces([sheetFace.id], 'confirm')}
         onReject={() => sheetFace && changeFaces([sheetFace.id], 'reject')}
-        onMove={() => { if (!busyRef.current && sheetFace) { setPickerFace(sheetFace); setSheetFace(null); } }}
+        onMove={pressMove}
         onClose={() => setSheetFace(null)}
+        onClosed={faceSheetClosed}
       />
       <PeoplePicker
         visible={!!pickerFace}
