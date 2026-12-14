@@ -1,11 +1,17 @@
 /**
- * RequestsScreen (039 T024, FR-027) -- Requests: For you · Sent · Declined.
+ * RequestsScreen (039 T024, FR-027; 053 T010, R9) -- Requests: For you · Sent · Declined.
  *
  * "For you" lists every waiting request (`GET requests/waiting`) as a RequestCard, answerable in
- * place. Other waiting item types get their cards in later tasks; until then they are not shown.
+ * place, and -- since 053 -- the Hub's own pending memory-request questions as a
+ * `MemoryQuestionCard` beside them, under the same combined "For you (n)" count. Other waiting
+ * item types get their cards in later tasks; until then they are not shown.
  * Sent (T028) shows what the caller sent -- an ID, "Invitation" or "Request", never a name or address --
- * with Withdraw. Declined shows what the caller declined, with Accept and Remove and the 37-day line.
- * Fails closed: a list that cannot be read says so, and is never shown as an empty list.
+ * with Withdraw. Declined shows what the caller declined, with Accept and Remove and the 37-day line,
+ * and the Hub's own put-off questions (status `declined`, the viewer's own view) labelled **Not
+ * now** (contracts/screens.md) rather than the connection-request "declined" wording.
+ * Fails closed: a list that cannot be read says so, and is never shown as an empty list -- the two
+ * sources (`GET requests/waiting|declined` and `GET memory-requests?type=received`) are read
+ * independently (R9), so one failing never blanks the other.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -18,6 +24,8 @@ import {
 } from '../services/RequestsService';
 import { shareInvitation, senderNameOf } from '../components/requests/invitationShare';
 import RequestCard from '../components/requests/RequestCard';
+import MemoryQuestionCard from '../components/requests/MemoryQuestionCard';
+import { useMemoryQuestionsSummary } from '../hooks/useMemoryQuestionsSummary';
 import { clearFamilyTreeCache } from '../hooks/useFamilyTree';
 import { checkInvitation } from '../components/requests/blockRules';
 import {
@@ -52,7 +60,7 @@ const PRIMARY_COLOR = '#4361ee';
 const TEXT_MUTED = '#64748b';
 const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question' || item.type === 'word_change' || item.type === 'claim';
 
-export default function RequestsScreen({ navigation }) {
+export default function RequestsScreen({ navigation, onAnswerQuestion }) {
   const { accessToken, user } = useAuth();
   const [tab, setTab] = useState('forYou');
   const [items, setItems] = useState(null); // null = loading
@@ -70,6 +78,10 @@ export default function RequestsScreen({ navigation }) {
   const mounted = useRef(true);
   const ticket = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
+
+  // The Hub's own memory-request questions (053, R9) -- read, and failing, independently of the
+  // Users lists above: pending joins "For you", the viewer's own put-off ones join "Declined".
+  const hub = useMemoryQuestionsSummary(accessToken);
 
   const load = useCallback(async () => {
     setAgreeNotes([]);
@@ -210,20 +222,52 @@ export default function RequestsScreen({ navigation }) {
 
   const cards = (items || []).filter(isCarded);
 
+  // 053 R9: each tab's count folds in the Hub's own count, only once the Hub itself is readable
+  // -- `hub.pendingCount`/`hub.notNow.length` are 0 while it is still loading or has failed.
   const segments = [
-    ['forYou', segmentForYou(cards.length)],
+    ['forYou', segmentForYou(cards.length + hub.pendingCount)],
     ['sent', sent ? segmentSent(sent.length) : SEGMENT_SENT],
-    ['declined', declined ? segmentDeclined(declined.length) : SEGMENT_DECLINED],
+    ['declined', declined ? segmentDeclined(declined.length + hub.notNow.length) : SEGMENT_DECLINED],
   ];
 
-  const renderFailed = (retry) => (
-    <View style={styles.center}>
+  const renderFailed = (retry, testID = 'requests-retry', key) => (
+    <View key={key} style={styles.center}>
       <Text style={styles.muted}>{REQUESTS_LOAD_FAILED_TEXT}</Text>
-      <TouchableOpacity onPress={retry} accessibilityRole="button" testID="requests-retry">
+      <TouchableOpacity onPress={retry} accessibilityRole="button" testID={testID}>
         <Text style={styles.link}>{RETRY_BUTTON}</Text>
       </TouchableOpacity>
     </View>
   );
+
+  // The Hub's pending questions, for "For you": its own failure (Try again) never blocks the
+  // Users list above, and the reverse (R9). Always an array, so callers can spread it in.
+  const hubForYouSection = () => (hub.status === 'failed'
+    ? [renderFailed(hub.refresh, 'requests-hub-retry', 'hub-failed')]
+    : hub.pending.map((item) => (
+      <MemoryQuestionCard
+        key={`hub-${item.id}`}
+        item={item}
+        busy={hub.busyId === item.id}
+        failed={hub.failedId === item.id}
+        onAnswer={onAnswerQuestion}
+        onNotNow={() => hub.sayNotNow(item)}
+      />
+    )));
+
+  // The viewer's own put-off Hub questions, for "Declined" -- labelled Not now
+  // (contracts/screens.md), never the connection-request "declined" wording.
+  const hubDeclinedSection = () => (hub.status === 'failed'
+    ? [renderFailed(hub.refresh, 'requests-hub-retry', 'hub-declined-failed')]
+    : hub.notNow.map((item) => (
+      <MemoryQuestionCard
+        key={`hub-${item.id}`}
+        item={item}
+        variant="notNow"
+        busy={hub.busyId === item.id}
+        failed={hub.failedId === item.id}
+        onAnswer={onAnswerQuestion}
+      />
+    )));
 
   const renderSent = () => {
     if (sentFailed) return renderFailed(loadSent);
@@ -260,45 +304,62 @@ export default function RequestsScreen({ navigation }) {
   };
 
   const renderDeclined = () => {
-    if (declinedFailed) return renderFailed(loadDeclined);
-    if (declined === null) return null;
-    if (declined.length === 0) return <Text style={styles.empty}>{NOTHING_DECLINED_TEXT}</Text>;
-    return declined.map((item) => (
-      <RequestCard
-        key={item.id}
-        item={item}
-        subtitle={declinedLine(item)}
-        confirmLabel={ACCEPT_BUTTON}
-        declineLabel={REMOVE_BUTTON}
-        busy={busyId === item.id}
-        failed={failedId === item.id}
-        onConfirm={(body) => doAcceptLater(item, body)}
-        onDecline={() => doRemove(item)}
-        {...blockProps(item, setDeclined)}
-      />
-    ));
+    if (declinedFailed) return [renderFailed(loadDeclined, 'requests-retry', 'users-declined-failed'), ...hubDeclinedSection()];
+    if (declined === null) {
+      const hubSection = hubDeclinedSection();
+      return (hub.status === 'failed' || hub.notNow.length > 0) ? hubSection : null;
+    }
+    if (declined.length === 0 && hub.status !== 'failed' && hub.notNow.length === 0) {
+      return <Text style={styles.empty}>{NOTHING_DECLINED_TEXT}</Text>;
+    }
+    return [
+      ...declined.map((item) => (
+        <RequestCard
+          key={item.id}
+          item={item}
+          subtitle={declinedLine(item)}
+          confirmLabel={ACCEPT_BUTTON}
+          declineLabel={REMOVE_BUTTON}
+          busy={busyId === item.id}
+          failed={failedId === item.id}
+          onConfirm={(body) => doAcceptLater(item, body)}
+          onDecline={() => doRemove(item)}
+          {...blockProps(item, setDeclined)}
+        />
+      )),
+      ...hubDeclinedSection(),
+    ];
   };
 
   const renderForYou = () => {
-    if (failed) return renderFailed(load);
-    if (items === null) return null;
+    if (failed) return [renderFailed(load, 'requests-retry', 'users-failed'), ...hubForYouSection()];
+    if (items === null) {
+      const hubSection = hubForYouSection();
+      return (hub.status === 'failed' || hub.pending.length > 0) ? hubSection : null;
+    }
     const notes = agreeNotes.map((n) => (
       <Text key={n.id} style={styles.muted} testID={`request-agree-${n.id}`}>{willBeAskedToAgree(n.name)}</Text>
     ));
-    if (cards.length === 0) return <>{notes}<Text style={styles.empty}>{NOTHING_WAITING_TEXT}</Text></>;
-    return [...notes, ...cards.map((item) => (
-      <RequestCard
-        key={item.id}
-        item={item}
-        busy={busyId === item.id}
-        failed={failedId === item.id}
-        onConfirm={(body) => answer(item, body)}
-        onDecline={() => answer(item, { accept: false })}
-        onWithdraw={() => answer(item, null)}
-        wordRequired={wordRequiredId === item.id}
-        {...(item.type === 'counter_question' ? {} : blockProps(item, setItems))}
-      />
-    ))];
+    if (cards.length === 0 && hub.status !== 'failed' && hub.pending.length === 0) {
+      return <>{notes}<Text style={styles.empty}>{NOTHING_WAITING_TEXT}</Text></>;
+    }
+    return [
+      ...notes,
+      ...cards.map((item) => (
+        <RequestCard
+          key={item.id}
+          item={item}
+          busy={busyId === item.id}
+          failed={failedId === item.id}
+          onConfirm={(body) => answer(item, body)}
+          onDecline={() => answer(item, { accept: false })}
+          onWithdraw={() => answer(item, null)}
+          wordRequired={wordRequiredId === item.id}
+          {...(item.type === 'counter_question' ? {} : blockProps(item, setItems))}
+        />
+      )),
+      ...hubForYouSection(),
+    ];
   };
 
   return (

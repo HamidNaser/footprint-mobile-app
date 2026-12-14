@@ -16,6 +16,11 @@ jest.mock('../../services/RequestsService', () => ({
   changeMyWord: jest.fn(), letGo: jest.fn(),
 }));
 jest.mock('../../components/Avatar', () => () => null);
+// 053 T010: the Hub's own memory-request questions -- not this test's concern, kept empty and settled.
+jest.mock('../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+}));
 
 import RequestsScreen from '../RequestsScreen';
 import { useAuth } from '../../context/AuthContext';

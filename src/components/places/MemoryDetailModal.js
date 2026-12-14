@@ -27,6 +27,7 @@ import { pickThenNow } from '../../utils/thenNow';
 import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
 import AddedLaterMark from '../journal/AddedLaterMark';
+import MemoryQuestionCard from '../requests/MemoryQuestionCard';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -111,13 +112,22 @@ const MemoryDetailModal = ({
   onStartInterview,
   onThenNow,
   placeMemories,
+  // 053 T010: real Hub questions about this memory (pre-filtered by the caller, same contract
+  // as `MemoryCard`'s own `questions` prop). `undefined` keeps the seeded-mock list; an array
+  // (even empty) means "this is the real answer", mock or not.
+  questions,
+  onAnswerRealQuestion,
+  onNotNowQuestion,
+  questionBusyId,
+  questionFailedId,
 }) => {
   if (!memory) return null;
 
   const author = memory.author || {};
   const relationshipColor =
     RELATIONSHIP_COLORS[author.relationship] || RELATIONSHIP_COLORS.friend;
-  const questions = getQuestionsForMemory(memory.id) || [];
+  const realQuestions = questions !== undefined;
+  const mockQuestions = realQuestions ? [] : (getQuestionsForMemory(memory.id) || []);
   const subtitle = [place?.name, memory.year].filter(Boolean).join(' · ');
 
   // Only offer Then & Now when this place genuinely spans two eras. Without the check the
@@ -249,11 +259,27 @@ const MemoryDetailModal = ({
               </View>
             )}
 
-            {/* Questions */}
-            {questions.length > 0 && (
+            {/* Questions -- real Hub ones (053 T010), the actual question cards (Answer / Not
+                now), or the seeded mock read-only list while nobody has wired the real ones in. */}
+            {realQuestions && questions.length > 0 && (
               <View style={styles.questionsSection}>
                 <Text style={styles.questionsTitle}>Questions</Text>
                 {questions.map((q) => (
+                  <MemoryQuestionCard
+                    key={q.id}
+                    item={q}
+                    busy={questionBusyId === q.id}
+                    failed={questionFailedId === q.id}
+                    onAnswer={onAnswerRealQuestion}
+                    onNotNow={onNotNowQuestion}
+                  />
+                ))}
+              </View>
+            )}
+            {!realQuestions && mockQuestions.length > 0 && (
+              <View style={styles.questionsSection}>
+                <Text style={styles.questionsTitle}>Questions</Text>
+                {mockQuestions.map((q) => (
                   <View key={q.id} style={styles.questionCard}>
                     {q.asker?.avatar ? (
                       <Image source={{ uri: q.asker.avatar }} style={styles.questionAvatar} />

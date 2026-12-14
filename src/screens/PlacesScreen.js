@@ -48,6 +48,8 @@ import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
 import MemoryDetailModal from '../components/places/MemoryDetailModal';
 import { pickThenNow } from '../utils/thenNow';
 import MemoryRequestCard from '../components/places/MemoryRequestCard';
+import MemoryQuestionCard from '../components/requests/MemoryQuestionCard';
+import { useMemoryQuestionsSummary } from '../hooks/useMemoryQuestionsSummary';
 import PlaceMapPreview from '../components/map/PlaceMapPreview';
 import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
@@ -296,7 +298,13 @@ const ImageCarousel = memo(({ photos }) => {
 /**
  * Place detail modal
  */
-const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory, onAskForMemory }) => {
+const PlaceDetailModal = memo(({
+  place, visible, onClose, onOpenMemory, onAskForMemory,
+  // 053 T010: the Hub's real pending questions about this place in general (no specific
+  // memory) -- `questionsForPlace` resolves them; `undefined` draws none (no mock for place-
+  // level questions ever existed).
+  questionsForPlace, onAnswerRealQuestion, onNotNowQuestion, questionBusyId, questionFailedId,
+}) => {
   // Before the early return: hooks cannot sit behind a conditional.
   const [tab, setTab] = useState('timeline');
   const [selectedPeopleIds, setSelectedPeopleIds] = useState([]);
@@ -378,6 +386,25 @@ const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory, onAskFor
               />
             )}
 
+            {/* Questions about this place in general (053 T010) -- real Hub questions with no
+                specific memory (`about` null): the place-header counterpart of a memory's own
+                question cards. */}
+            {questionsForPlace && questionsForPlace(place.id).length > 0 && (
+              <View style={styles.placeQuestions}>
+                <Text style={styles.sectionTitle}>Questions about this place</Text>
+                {questionsForPlace(place.id).map((q) => (
+                  <MemoryQuestionCard
+                    key={q.id}
+                    item={q}
+                    busy={questionBusyId === q.id}
+                    failed={questionFailedId === q.id}
+                    onAnswer={onAnswerRealQuestion}
+                    onNotNow={onNotNowQuestion}
+                  />
+                ))}
+              </View>
+            )}
+
             {/* Timeline | Details, as the web right page has. A place could only be
                 read by year here, which cannot answer "what did my father post at this
                 place" -- the question the Details tab exists for. */}
@@ -439,7 +466,7 @@ const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory, onAskFor
  */
 export default function PlacesScreen() {
   const navigation = useNavigation();
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
   
   const [button, setButton] = useState('everyone');
   const [searchQuery, setSearchQuery] = useState('');
@@ -461,6 +488,24 @@ export default function PlacesScreen() {
   // when open, null otherwise; `memory` is only set when asking about one memory (`onAsk`),
   // unset when asked from the place header (`onAskForMemory`).
   const [askTarget, setAskTarget] = useState(null);
+
+  // 053 T010: the Hub's own pending questions, read once here and filtered per place/memory for
+  // every card and modal below -- its own fetch, its own failure, independent of `places` above.
+  const hubQuestions = useMemoryQuestionsSummary(accessToken);
+  const questionsForMemory = useCallback(
+    (entryId) => (entryId ? hubQuestions.pending.filter((q) => q.about?.entryId === entryId) : []),
+    [hubQuestions.pending],
+  );
+  const questionsForPlace = useCallback(
+    (placeId) => (placeId ? hubQuestions.pending.filter((q) => q.placeId === placeId && !q.about) : []),
+    [hubQuestions.pending],
+  );
+  // Answer has no destination yet (053 T011) -- a defined stub, same pattern as `onAskForMemory`
+  // before T005 wired it up.
+  const handleAnswerRealQuestion = useCallback((item) => {
+    console.log('[PlacesScreen] Answer a memory question -- not wired yet (053 T011):', item?.id);
+  }, []);
+  const handleNotNowQuestion = useCallback((item) => hubQuestions.sayNotNow(item), [hubQuestions]);
 
   // Live places from the Hub API (no mock fallback)
   const [places, setPlaces] = useState([]);
@@ -766,6 +811,11 @@ export default function PlacesScreen() {
         onClose={handleCloseDetail}
         onOpenMemory={handleMemoryPress}
         onAskForMemory={handleAskForMemory}
+        questionsForPlace={questionsForPlace}
+        onAnswerRealQuestion={handleAnswerRealQuestion}
+        onNotNowQuestion={handleNotNowQuestion}
+        questionBusyId={hubQuestions.busyId}
+        questionFailedId={hubQuestions.failedId}
       />
 
       {/* Year Memories Modal */}
@@ -777,6 +827,11 @@ export default function PlacesScreen() {
         onMemoryPress={handleMemoryPress}
         onAddMemory={handleAddMemory}
         onStartInterview={handleStartInterview}
+        questionsForMemory={questionsForMemory}
+        onAnswerRealQuestion={handleAnswerRealQuestion}
+        onNotNowQuestion={handleNotNowQuestion}
+        questionBusyId={hubQuestions.busyId}
+        questionFailedId={hubQuestions.failedId}
       />
 
       {/* Reading one memory, with the three actions on it. Hidden while the Ask overlay is
@@ -794,6 +849,11 @@ export default function PlacesScreen() {
             handleStartInterview(memory);
           }}
           onThenNow={() => setShowThenNow(true)}
+          questions={questionsForMemory(detailMemory.entryId || detailMemory.id)}
+          onAnswerRealQuestion={handleAnswerRealQuestion}
+          onNotNowQuestion={handleNotNowQuestion}
+          questionBusyId={hubQuestions.busyId}
+          questionFailedId={hubQuestions.failedId}
         />
       )}
 
@@ -1235,6 +1295,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: TEXT_COLOR,
     marginBottom: 12,
+  },
+  // Place-level real Hub questions (053 T010).
+  placeQuestions: {
+    marginBottom: 16,
   },
   timelineYear: {
     backgroundColor: SURFACE_COLOR,

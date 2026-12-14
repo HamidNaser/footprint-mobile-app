@@ -104,7 +104,8 @@ const ViewToggle = memo(({ view, onViewChange }) => {
 });
 
 /**
- * Grid view of memories
+ * Grid view of memories. The grid variant draws no questions section, so none of the real-Hub
+ * props are needed here.
  */
 const MemoriesGrid = memo(({ memories, onMemoryPress }) => {
   return (
@@ -122,9 +123,13 @@ const MemoriesGrid = memo(({ memories, onMemoryPress }) => {
 });
 
 /**
- * Feed view of memories
+ * Feed view of memories. `questionsForMemory`, when given, resolves each memory's real Hub
+ * questions (053 T010) -- `undefined` keeps `MemoryCard`'s own seeded-mock fallback.
  */
-const MemoriesFeed = memo(({ memories, onMemoryPress, onStoryPromptPress, onAskAbout, onAnswerQuestion }) => {
+const MemoriesFeed = memo(({
+  memories, onMemoryPress, onStoryPromptPress, onAskAbout, onAnswerQuestion,
+  questionsForMemory, onAnswerRealQuestion, onNotNowQuestion, questionBusyId, questionFailedId,
+}) => {
   return (
     <View style={styles.feed}>
       {memories.map((memory) => (
@@ -136,6 +141,11 @@ const MemoriesFeed = memo(({ memories, onMemoryPress, onStoryPromptPress, onAskA
           onStoryPromptPress={onStoryPromptPress}
           onAskAbout={onAskAbout}
           onAnswerQuestion={onAnswerQuestion}
+          questions={questionsForMemory ? questionsForMemory(memory.entryId || memory.id) : undefined}
+          onAnswerRealQuestion={onAnswerRealQuestion}
+          onNotNowQuestion={onNotNowQuestion}
+          questionBusyId={questionBusyId}
+          questionFailedId={questionFailedId}
         />
       ))}
     </View>
@@ -210,6 +220,14 @@ const YearMemoriesModal = ({
   onMemoryPress,
   onAddMemory,
   onStartInterview,
+  // 053 T010: real Hub questions about a memory in this year, threaded down to every
+  // `MemoryCard` / `MemoryDetailModal` this modal draws. `questionsForMemory` undefined keeps
+  // the seeded-mock fallback everywhere below.
+  questionsForMemory,
+  onAnswerRealQuestion,
+  onNotNowQuestion,
+  questionBusyId,
+  questionFailedId,
 }) => {
   const [viewMode, setViewMode] = useState('grid');
   // Internal navigation stack for this modal host. Each entry is a view we
@@ -365,12 +383,17 @@ const YearMemoriesModal = ({
                 onMemoryPress={handleMemoryPress} 
               />
             ) : (
-              <MemoriesFeed 
-                memories={memories} 
+              <MemoriesFeed
+                memories={memories}
                 onMemoryPress={handleMemoryPress}
                 onStoryPromptPress={handleStoryPromptPress}
                 onAskAbout={handleAskAbout}
                 onAnswerQuestion={handleAnswerQuestion}
+                questionsForMemory={questionsForMemory}
+                onAnswerRealQuestion={onAnswerRealQuestion}
+                onNotNowQuestion={onNotNowQuestion}
+                questionBusyId={questionBusyId}
+                questionFailedId={questionFailedId}
               />
             )}
           </View>
@@ -390,6 +413,11 @@ const YearMemoriesModal = ({
               setViewStack([]);
               handleStoryPromptPress(memory);
             }}
+            questions={questionsForMemory ? questionsForMemory(topView.memory?.entryId || topView.memory?.id) : undefined}
+            onAnswerRealQuestion={onAnswerRealQuestion}
+            onNotNowQuestion={onNotNowQuestion}
+            questionBusyId={questionBusyId}
+            questionFailedId={questionFailedId}
           />
         )}
 

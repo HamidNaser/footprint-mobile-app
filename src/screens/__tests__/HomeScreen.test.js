@@ -137,6 +137,16 @@ jest.mock('../../services/SuggestionsService', () => ({
 jest.mock('../../api/StoryBacklogApi', () => ({ getStoryBacklog: jest.fn() }));
 jest.mock('../../services/openMemoryToWrite', () => ({ openMemoryToWrite: jest.fn() }));
 
+/**
+ * 053 T010: WaitingForYou (inside Suggestions) and useWaitingCount (the Suggestions chip) both
+ * also read the Hub's own memory-request questions -- not this file's concern, kept empty and
+ * settled so every count and card here stays the Users-only one these tests already assert.
+ */
+jest.mock('../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+}));
+
 jest.mock('../../api', () => ({
   EventsApi: { getEvents: jest.fn() },
 }));

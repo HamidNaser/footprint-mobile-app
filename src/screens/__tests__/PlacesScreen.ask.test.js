@@ -28,6 +28,12 @@ jest.mock('../../api/PlacesApi', () => ({
   getPlace: jest.fn(),
 }));
 
+// 053 T010: the Hub's own pending questions -- not this test's concern, kept empty and settled.
+jest.mock('../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+}));
+
 jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me', name: 'Nadia', avatarUrl: null } }),
 }));

@@ -29,6 +29,7 @@ import { getQuestionsForMemory } from '../../data/placesData';
 import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
 import AddedLaterMark from '../journal/AddedLaterMark';
+import MemoryQuestionCard from '../requests/MemoryQuestionCard';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -75,7 +76,17 @@ const MemoryCard = memo(({
   onAuthorPress,
   onStoryPromptPress,
   onAskAbout,  // Handler for asking about someone else's memory
-  onAnswerQuestion,  // Handler for answering questions on YOUR memory
+  onAnswerQuestion,  // Handler for answering questions on YOUR memory (mock fallback only)
+  // 053 T010: real Hub questions about this specific memory (contracts/api.md), pre-filtered by
+  // the caller to `about.entryId === memory.entryId` and `status: 'pending'`. `undefined` (the
+  // prop omitted) keeps the old seeded-mock lookup for callers that have not been wired up;
+  // an array -- even an empty one -- means "this is the real list", and the mock is never
+  // consulted, so a memory with no real questions shows none rather than invented ones.
+  questions,
+  onAnswerRealQuestion, // Answer on a real question -- a stub to Task 11, like the web's own.
+  onNotNowQuestion, // Not now on a real question -- PUT {"status":"declined"}, owned by the caller.
+  questionBusyId,
+  questionFailedId,
   variant = 'default', // 'default' | 'compact' | 'grid'
 }) => {
   const { author, media, caption, date, isCurrentUser, hasStory, storyPrompt, needsStory } = memory;
@@ -85,17 +96,19 @@ const MemoryCard = memo(({
   // the place's list uses, so the two never disagree about the same photographs.
   const [{ prompt: livePrompt } = {}] = buildStoryPrompts([memory], memory.year);
   const relationshipColor = RELATIONSHIP_COLORS[author.relationship] || RELATIONSHIP_COLORS.friend;
-  
+
   // Get primary image
   const primaryMedia = media[0]; // a media item, rendered through DerivativeImage
   const additionalCount = media.length - 1;
 
-  // Get questions for this memory
-  const allQuestions = getQuestionsForMemory(memory.id);
-  
+  const realQuestions = questions !== undefined;
+  // Get questions for this memory -- the seeded mock, only while nobody has wired the real ones in.
+  const allQuestions = realQuestions ? [] : getQuestionsForMemory(memory.id);
+
   // For YOUR OWN memory: questions others asked you (pending)
   const pendingQuestions = isCurrentUser ? allQuestions.filter(q => q.status === 'pending') : [];
   const hasPendingQuestions = pendingQuestions.length > 0;
+  const realPendingQuestions = isCurrentUser && realQuestions ? questions : [];
 
   // For OTHERS' memories: did you ask a question? What's the status?
   const myQuestion = !isCurrentUser ? allQuestions.find(q => q.askerId === 'me') : null;
@@ -222,9 +235,25 @@ const MemoryCard = memo(({
         </TouchableOpacity>
       )}
 
-      {/* SOMEONE ASKED ABOUT THIS - Shows on YOUR memory when someone asked you a question */}
-      {isCurrentUser && hasPendingQuestions && (
-        <TouchableOpacity 
+      {/* SOMEONE ASKED ABOUT THIS - Shows on YOUR memory when someone asked you a question.
+          053 T010: with real Hub questions wired in, these are the actual question cards
+          (Answer / Not now), not a collapsed badge that opens an alert. */}
+      {isCurrentUser && realQuestions && realPendingQuestions.length > 0 && (
+        <View style={styles.realQuestions}>
+          {realPendingQuestions.map((q) => (
+            <MemoryQuestionCard
+              key={q.id}
+              item={q}
+              busy={questionBusyId === q.id}
+              failed={questionFailedId === q.id}
+              onAnswer={onAnswerRealQuestion}
+              onNotNow={onNotNowQuestion}
+            />
+          ))}
+        </View>
+      )}
+      {isCurrentUser && !realQuestions && hasPendingQuestions && (
+        <TouchableOpacity
           style={styles.questionReceivedContainer}
           onPress={() => onAnswerQuestion?.(memory, pendingQuestions)}
         >
@@ -238,7 +267,7 @@ const MemoryCard = memo(({
           </View>
           <View style={styles.questionReceivedContent}>
             <Text style={styles.questionReceivedText}>
-              {pendingQuestions.length === 1 
+              {pendingQuestions.length === 1
                 ? `${pendingQuestions[0].asker.firstName} asked about this`
                 : `${pendingQuestions.length} people asked about this`
               }
@@ -432,6 +461,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: PRIMARY_COLOR,
     marginTop: 2,
+  },
+
+  // Real Hub questions about this memory (053 T010) -- actual MemoryQuestionCard rows.
+  realQuestions: {
+    marginHorizontal: 12,
+    marginTop: 12,
   },
 
   // Question received (for YOUR memories when someone asked you)

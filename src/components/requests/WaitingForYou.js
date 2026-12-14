@@ -1,25 +1,38 @@
 /**
- * WaitingForYou (039 T023, FR-026a/b) -- the top of Home -> Suggestions: confirmed notes, then the
- * newest two waiting requests answerable in place, then "See all n" opening Requests.
+ * WaitingForYou (039 T023, FR-026a/b; 053 T010, R9) -- the top of Home -> Suggestions: confirmed
+ * notes, then the newest waiting requests answerable in place -- Family and Friends' own, and
+ * since 053 the Hub's own memory-request questions beside them -- under one combined heading and
+ * one combined count, then "See all n" opening Requests.
  *
- * Reads `GET requests/summary` once on mount. Absent (renders nothing) when nothing waits and no
- * note is due. When the summary cannot be read it fails closed: no list, but a line saying it couldn't be
- * loaded with Try again (US9.2) -- never a made-up list, never a silently missing section. The heading
- * carries the count: "Waiting for you (4)" (US9).
- * An answered card leaves at once and the summary is read again; an answer the server did not
- * take keeps the card and says so.
+ * Reads `GET requests/summary` (Users) and `GET memory-requests?type=received` (Hub, via
+ * `useMemoryQuestionsSummary`) independently -- neither calls the other (R9). Each fails closed
+ * on its own: a source that cannot be read draws nothing into the heading's count or the list,
+ * but says so with its own Try again, while the *other* source still draws normally -- a Hub
+ * outage never blanks the Family/Friends half, and the reverse.
+ *
+ * The heading carries the combined count: "Waiting for you (4)" (US9). An answered Family/Friends
+ * card leaves at once and the Users summary is read again; a Hub question's Not now leaves at once
+ * and reverts, with a per-card failed notice, if the server refuses it. Answer on a Hub question
+ * has no destination yet (053 T011): `onAnswerQuestion` is a defined stub prop.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 import { block, changeMyWord, confirmClaim, confirmProposal, declineProposal, dismissNote, getSummary, letGo, rejectClaim, respondFamily, respondFriend } from '../../services/RequestsService';
+import { useMemoryQuestionsSummary } from '../../hooks/useMemoryQuestionsSummary';
 import RequestCard from './RequestCard';
+import MemoryQuestionCard from './MemoryQuestionCard';
 import { checkInvitation } from './blockRules';
 import ConfirmedNote from './ConfirmedNote';
 import { RETRY_BUTTON, WAITING_FOR_YOU_TITLE, WAITING_LOAD_FAILED_TEXT, seeAll, waitingForYouHeading, willBeAskedToAgree } from './requestsWording';
 
-export default function WaitingForYou({ accessToken, onSeeAll }) {
+// How many of each source's own cards show inline before "See all" -- the same "newest two" shape
+// 039 already uses for the Users side, carried over to the Hub side so neither source crowds the
+// other off Home.
+const INLINE_LIMIT = 2;
+
+export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion }) {
   const [summary, setSummary] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -30,6 +43,10 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
   const mounted = useRef(true);
   const ticket = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
+
+  // The Hub's own memory-request questions (053, R9) -- its own fetch, its own failure, never
+  // routed through the Users summary above.
+  const hub = useMemoryQuestionsSummary(accessToken);
 
   const load = useCallback(async (keepNotes = false) => {
     if (keepNotes !== true) setAgreeNotes([]);
@@ -121,54 +138,114 @@ export default function WaitingForYou({ accessToken, onSeeAll }) {
     }
   }, [accessToken, load]);
 
-  if (!summary) {
-    if (!loadFailed) return null;
+  // Still waiting on the very first read of both sources, with no failure yet to report either:
+  // nothing to draw, so draw nothing (the pre-053 behaviour, carried over).
+  if (!summary && !loadFailed && hub.status === 'loading') return null;
+
+  const usersReady = !!summary;
+  const usersFailed = !usersReady && loadFailed;
+  const hubFailed = hub.status === 'failed';
+  // Requests, counter-questions, word changes and claims have a card; the other types get theirs in later tasks.
+  const userCards = usersReady
+    ? summary.newest.filter((n) => !n.type || n.type === 'request' || n.type === 'counter_question' || n.type === 'word_change' || n.type === 'claim').slice(0, INLINE_LIMIT)
+    : [];
+  const hubCards = hub.pending.slice(0, INLINE_LIMIT);
+  // The combined count (R9): each source contributes only while it is actually readable, never a
+  // guess carried over from a stale or failed read.
+  const combinedCount = (usersReady ? summary.waitingCount : 0) + hub.pendingCount;
+  const shownCount = userCards.length + hubCards.length;
+  const hasHeading = userCards.length > 0 || hubCards.length > 0;
+  // Nothing drew a heading of its own (no cards from either source) but at least one side has
+  // something to report: the plain title, same as the pre-053 fully-failed view, rather than a
+  // combined count of zero that would say nothing waits while a source could not even be checked.
+  const showPlainTitle = !hasHeading && (usersFailed || hubFailed);
+
+  const nothingAtAll = usersReady && !usersFailed
+    && summary.waitingCount <= 0 && userCards.length === 0 && summary.confirmedNotes.length === 0 && agreeNotes.length === 0
+    && !hubFailed && hubCards.length === 0;
+  if (nothingAtAll) return null;
+
+  // Nothing at all to draw but a failure (the pre-053 shape, kept exactly: its own root testID,
+  // not nested inside "waiting-for-you" -- a caller that checks for one finding neither is how
+  // "nothing rendered at all" is told apart from "the normal view, empty").
+  if (showPlainTitle) {
     return (
       <View style={styles.container} testID="waiting-for-you-failed">
         <Text style={styles.title}>{WAITING_FOR_YOU_TITLE}</Text>
-        <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
-        <TouchableOpacity onPress={() => load()} accessibilityRole="button" testID="waiting-for-you-retry">
-          <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
-        </TouchableOpacity>
+        {usersFailed && (
+          <>
+            <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
+            <TouchableOpacity onPress={() => load()} accessibilityRole="button" testID="waiting-for-you-retry">
+              <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
+            </TouchableOpacity>
+          </>
+        )}
+        {hubFailed && (
+          <>
+            <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
+            <TouchableOpacity onPress={hub.refresh} accessibilityRole="button" testID="waiting-for-you-hub-retry">
+              <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
+            </TouchableOpacity>
+          </>
+        )}
       </View>
     );
   }
-  // Requests, counter-questions, word changes and claims have a card; the other types get theirs in later tasks.
-  const cards = summary.newest.filter((n) => !n.type || n.type === 'request' || n.type === 'counter_question' || n.type === 'word_change' || n.type === 'claim').slice(0, 2);
-  if (summary.waitingCount <= 0 && cards.length === 0 && summary.confirmedNotes.length === 0 && agreeNotes.length === 0) return null;
 
   return (
     <View style={styles.container} testID="waiting-for-you">
-      {summary.confirmedNotes.map((note) => (
+      {usersReady && summary.confirmedNotes.map((note) => (
         <ConfirmedNote key={note.linkId} note={note} onDismiss={dismiss} />
       ))}
       {agreeNotes.map((n) => (
         <Text key={n.id} style={styles.agree} testID={`request-agree-${n.id}`}>{willBeAskedToAgree(n.name)}</Text>
       ))}
-      {cards.length > 0 && (
-        <>
-          <Text style={styles.title}>{waitingForYouHeading(summary.waitingCount)}</Text>
-          {cards.map((item) => (
-            <RequestCard
-              key={item.id}
-              item={item}
-              busy={busyId === item.id}
-              failed={failedId === item.id}
-              onConfirm={(body) => answer(item, body)}
-              onDecline={() => answer(item, { accept: false })}
-              onWithdraw={() => answer(item, null)}
-              wordRequired={wordRequiredId === item.id}
-              onBlock={item.type === 'counter_question' ? undefined : () => blockSender(item)}
-              blockFailed={blockFailedId === item.id}
-              checkInvitation={() => checkInvitation(accessToken)}
-            />
-          ))}
-          {summary.waitingCount > 2 && (
-            <TouchableOpacity onPress={() => onSeeAll?.()} accessibilityRole="button" testID="waiting-see-all">
-              <Text style={styles.seeAll}>{seeAll(summary.waitingCount)}</Text>
-            </TouchableOpacity>
-          )}
-        </>
+      {hasHeading && <Text style={styles.title}>{waitingForYouHeading(combinedCount)}</Text>}
+      {userCards.map((item) => (
+        <RequestCard
+          key={item.id}
+          item={item}
+          busy={busyId === item.id}
+          failed={failedId === item.id}
+          onConfirm={(body) => answer(item, body)}
+          onDecline={() => answer(item, { accept: false })}
+          onWithdraw={() => answer(item, null)}
+          wordRequired={wordRequiredId === item.id}
+          onBlock={item.type === 'counter_question' ? undefined : () => blockSender(item)}
+          blockFailed={blockFailedId === item.id}
+          checkInvitation={() => checkInvitation(accessToken)}
+        />
+      ))}
+      {hubCards.map((item) => (
+        <MemoryQuestionCard
+          key={item.id}
+          item={item}
+          busy={hub.busyId === item.id}
+          failed={hub.failedId === item.id}
+          onAnswer={onAnswerQuestion}
+          onNotNow={() => hub.sayNotNow(item)}
+        />
+      ))}
+      {usersFailed && (
+        <View testID="waiting-for-you-failed">
+          <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
+          <TouchableOpacity onPress={() => load()} accessibilityRole="button" testID="waiting-for-you-retry">
+            <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {hubFailed && (
+        <View testID="waiting-for-you-hub-failed">
+          <Text style={styles.failedText}>{WAITING_LOAD_FAILED_TEXT}</Text>
+          <TouchableOpacity onPress={hub.refresh} accessibilityRole="button" testID="waiting-for-you-hub-retry">
+            <Text style={styles.seeAll}>{RETRY_BUTTON}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {combinedCount > shownCount && (
+        <TouchableOpacity onPress={() => onSeeAll?.()} accessibilityRole="button" testID="waiting-see-all">
+          <Text style={styles.seeAll}>{seeAll(combinedCount)}</Text>
+        </TouchableOpacity>
       )}
     </View>
   );

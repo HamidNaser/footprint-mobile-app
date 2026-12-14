@@ -234,6 +234,26 @@ export function blockedLine(item) {
   return blocked ? `Blocked ${blocked}` : 'Blocked';
 }
 
+// 053 T010 (US2, R9): the Hub's own memory-request questions, shown beside Family and Friends'
+// requests under the same "Waiting for you" heading and combined count (Home and Requests).
+export const ANSWER_BUTTON = 'Answer';
+export const NOT_NOW_BUTTON = 'Not now';
+// Reused for Hub questions that fail to load: the Users half keeps its own wording
+// (WAITING_LOAD_FAILED_TEXT / REQUESTS_LOAD_FAILED_TEXT); each source says so on its own (R9),
+// so this is deliberately the same words, not a new sentence duplicating the idea.
+export const MEMORY_NOT_NOW_FAILED_TEXT = "Couldn't save that — try again";
+
+/**
+ * "<name> asks about <place>" (contracts/screens.md's "Question card" row) -- no trailing period:
+ * a label inside the composite card, not a standalone sentence (the web's Task 7 correction --
+ * the contract's own pattern is that a full toast sentence carries a period, a card label does
+ * not).
+ */
+export function memoryQuestionLine(name, place) {
+  const where = typeof place === 'string' && place.trim() ? place.trim() : 'a place';
+  return `${firstName(name)} asks about ${where}`;
+}
+
 /** "Requests 3 ›" on Family; with none waiting, no number: "Requests ›" (FR-026). */
 export function requestsBannerLabel(count) {
   return Number.isFinite(count) && count > 0 ? `${REQUESTS_TITLE} ${count} \u203A` : `${REQUESTS_TITLE} \u203A`;
