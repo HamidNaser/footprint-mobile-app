@@ -98,3 +98,39 @@ describe('the memory editor, for a memory shared with a hand-picked list', () =>
     expect(texts(tree)).not.toContain('Chosen people');
   });
 });
+
+describe('the memory editor, for a stored word the selector does not offer', () => {
+  it('reads a public memory as public, never as Only Me, and keeps it on save', async () => {
+    const { tree, onSave } = await open({ ...ENTRY, visibility: 'public' });
+
+    const selector = byLabel(tree, 'Anyone on the internet');
+    expect(selector).toBeDefined();
+    expect(byLabel(tree, 'Only Me')).toBeUndefined();
+
+    await press(saveButton(tree));
+    expect(onSave.mock.calls[0][0].visibility).toBe('public');
+    expect(onSave.mock.calls[0][0].audienceChanged).toBeUndefined();
+  });
+
+  it('lists the public state only while it is the current value, and a pick replaces it', async () => {
+    const { tree, onSave } = await open({ ...ENTRY, visibility: 'public' });
+    await press(byLabel(tree, 'Anyone on the internet'));
+    expect(texts(tree)).toContain('Anyone on the internet');
+    await press(optionNamed(tree, 'Friends'));
+    await press(saveButton(tree));
+    expect(onSave.mock.calls[0][0].visibility).toBe('friends');
+
+    const { tree: other } = await open({ ...ENTRY, visibility: 'family' });
+    await press(byLabel(other, 'Family'));
+    expect(texts(other)).not.toContain('Anyone on the internet');
+  });
+
+  it('reads an unknown word neutrally (not Only Me) and keeps it', async () => {
+    const { tree, onSave } = await open({ ...ENTRY, visibility: 'galaxy' });
+    expect(byLabel(tree, 'Only Me')).toBeUndefined();
+    expect(byLabel(tree, 'Shared another way')).toBeDefined();
+
+    await press(saveButton(tree));
+    expect(onSave.mock.calls[0][0].visibility).toBe('galaxy');
+  });
+});
