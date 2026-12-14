@@ -512,6 +512,15 @@ export function AuthProvider({ children }) {
       throw error;
     }
 
+    // A 200 with no usable session would otherwise call saveAuth with undefined tokens --
+    // desyncing the two holders rather than replacing the session in both: AuthContext's state
+    // would show signed-in with no real access token while bridgeTokensToApiClient's own guard
+    // (`if (!accessToken) return;`) left ApiClient untouched. Refuse rather than install a
+    // broken session in either holder.
+    if (!data?.accessToken || !data?.refreshToken) {
+      throw new Error('The server did not return a usable session for this change.');
+    }
+
     await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
     return data;
   };

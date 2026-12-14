@@ -13,7 +13,11 @@
  * version (and the refresh token) it is attempting against before awaiting the network; if
  * either has moved by the time the response arrives, something else (a password change, or
  * another refresh) has already replaced the session, and this stale response must not act on
- * it -- neither clearing the newer tokens nor applying a rotated pair over them.
+ * it -- neither clearing the newer tokens nor applying a rotated pair over them. A stale
+ * refusal (401/403) also resolves `true`, not `false`: staleness means a valid session already
+ * exists (installed by whatever made the attempt stale), so the caller that triggered this
+ * refresh must not be told there is no session -- that would throw a spurious auth failure for
+ * one specific in-flight request, even though the very next request would succeed.
  */
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(async () => null),
@@ -71,7 +75,11 @@ describe('a refresh racing a password change', () => {
     });
     const result = await refreshDone;
 
-    expect(result).toBe(false);
+    // A valid session already exists (the one the password change just installed), so this
+    // stale refusal must resolve true, not false -- false would tell a caller like request()
+    // "there is no session" and throw a spurious auth failure for a device that is fully
+    // signed in.
+    expect(result).toBe(true);
     // The new session must survive untouched.
     expect(ApiClient.getAccessToken()).toBe('new-access');
     expect(ApiClient._refreshToken).toBe('new-refresh');
@@ -115,5 +123,49 @@ describe('a refresh racing a password change', () => {
     expect(result).toBe(false);
     expect(ApiClient.getAccessToken()).toBeNull();
     expect(revoked).toEqual([{ reason: 'expired' }]);
+  });
+
+  // The regressions above pin _doRefreshToken's own return value and side effects. This one
+  // closes the gap a review flagged: it exercises request() itself -- the thing that actually
+  // consumes refreshAccessToken()'s result -- so a caller's real outcome during the race is
+  // covered, not just the internal plumbing.
+  describe("a request whose own proactive refresh is the one that races the password change", () => {
+    const ok = (body = { ok: true }) => ({
+      ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => body,
+    });
+
+    beforeEach(() => {
+      ApiClient._initialized = true;
+    });
+
+    it('succeeds on the new session instead of throwing AUTH_REQUIRED for the stale refusal', async () => {
+      ApiClient._accessToken = 'old-access';
+      ApiClient._refreshToken = 'old-refresh';
+      ApiClient._tokenExpiry = Date.now() - 1000; // expired, so request() refreshes before sending
+
+      const refreshPending = deferred();
+      global.fetch = jest.fn((url) => {
+        if (String(url).includes('/auth/refresh')) return refreshPending.promise;
+        return Promise.resolve(ok({ data: 'hub-response' }));
+      });
+
+      const requestPromise = ApiClient.get('https://hub.test/api/v1/whatever');
+
+      // The password change installs a new session while this request's own proactive refresh
+      // -- on the old, now-revoked refresh token -- is still in flight.
+      await ApiClient.setTokens({ accessToken: 'new-access', refreshToken: 'new-refresh', expiresIn: 900 });
+
+      // The stale refresh is refused, because the old refresh token it carried no longer exists.
+      refreshPending.resolve({ ok: false, status: 401, json: async () => ({ code: 'TOKEN_EXPIRED' }) });
+
+      const result = await requestPromise;
+
+      // The request must succeed -- using the new session -- not throw AUTH_REQUIRED for a
+      // device that is, in fact, fully signed in.
+      expect(result).toEqual({ data: 'hub-response' });
+      const [, requestInit] = global.fetch.mock.calls.find(([url]) => !String(url).includes('/auth/refresh'));
+      expect(requestInit.headers.Authorization).toBe('Bearer new-access');
+      expect(ApiClient.getAccessToken()).toBe('new-access');
+    });
   });
 });

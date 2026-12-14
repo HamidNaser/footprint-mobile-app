@@ -331,11 +331,23 @@ class ApiClientClass {
 
       if (!response.ok) {
         console.log('[ApiClient] Token refresh failed:', response.status);
+
+        // The session already moved on while this refresh was in flight -- a valid session
+        // already exists (installed by whatever made this attempt stale, most notably a
+        // password change that revoked the very refresh token this request carried). This
+        // refusal is for a credential that is no longer the live one, so it must not be read
+        // as "there is no session": that would throw a spurious auth failure for whichever
+        // request triggered this refresh, even though the very next request would succeed.
+        if (isStale()) {
+          console.log('[ApiClient] Discarding a stale refresh refusal: the session already moved on');
+          return true;
+        }
+
         // Only a rejection of the credential itself means the session is dead.
         // A 5xx or gateway error says the auth service is having a bad minute,
         // and wiping tokens for that logs the user out of a working account --
         // silently, since AuthContext keeps its own state.
-        if ((response.status === 401 || response.status === 403) && !isStale()) {
+        if (response.status === 401 || response.status === 403) {
           // Only the server's explicit code means the account is being deleted (question 042-Q1,
           // item 4). Anything else -- a sign-in that ran out after 7 days unopened, an unreadable
           // body -- is a plain expiry, and must never cost the person their unsynced memories.
