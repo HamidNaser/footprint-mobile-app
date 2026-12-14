@@ -39,6 +39,9 @@ import FamilyStack from './FamilyStack';
 
 // Auth context
 import { useAuth } from '../context/AuthContext';
+// 054 (T019): the first-open privacy questions, held over the app while any is due.
+import { PrivacyStatusProvider } from '../context/PrivacyStatusContext';
+import PrivacyQuestionsGate from '../screens/PrivacyQuestions/PrivacyQuestionsGate';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -121,6 +124,14 @@ function MainTabs() {
 }
 
 export default function AppNavigator() {
+  return (
+    <PrivacyStatusProvider>
+      <AppNavigatorBody />
+    </PrivacyStatusProvider>
+  );
+}
+
+function AppNavigatorBody() {
   const { isAuthenticated, isLoading, deletionScheduled } = useAuth();
 
   // Show loading screen while checking auth status
@@ -133,6 +144,7 @@ export default function AppNavigator() {
   }
 
   return (
+    <View style={styles.root}>
     <NavigationContainer>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {isAuthenticated ? (
@@ -305,10 +317,17 @@ export default function AppNavigator() {
         )}
       </Stack.Navigator>
     </NavigationContainer>
+    {/* Over the app, not instead of it: navigation state underneath is kept, so after the last
+        answer the person lands where they were going. Only when signed in and something is due. */}
+    {isAuthenticated ? <PrivacyQuestionsGate /> : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
