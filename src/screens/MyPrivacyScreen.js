@@ -58,6 +58,7 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -68,6 +69,20 @@ import {
   setProfileVisibility,
 } from '../services/PrivacyService';
 import { privacyRows } from './privacyRows';
+import { usePrivacyStatus } from '../context/PrivacyStatusContext';
+import {
+  getPrivacy,
+  getPlaces,
+  setFindability,
+  setHiddenDetails,
+  setLivesIn,
+} from '../services/PrivacyChoicesService';
+import { MY_PRIVACY } from './PrivacyQuestions/wording';
+
+const YES_NO_CHOICES = [
+  { value: true, label: MY_PRIVACY.yes },
+  { value: false, label: MY_PRIVACY.no },
+];
 
 const FAMILY_CHOICES = [
   { value: 'OnlyMe', label: 'Only me' },
@@ -215,6 +230,80 @@ export default function MyPrivacyScreen({ navigation }) {
     }
   }, [accessToken, readFamily]);
 
+  // "Suggestions" (054 T020): the caller's own answers, read from `GET me/privacy`. A save shows
+  // what the server returned, hands it to the first-open gate (`apply`) and refreshes the
+  // profile (R8). A failed save says so and keeps the previous selection.
+  const { apply } = usePrivacyStatus();
+  const [privacy, setPrivacy] = useState(null);
+  const [privacyStatus, setPrivacyStatus] = useState('loading'); // 'loading' | 'ok' | 'cannotRead'
+  const [places, setPlaces] = useState([]);
+  const [suggestionsSaveFailed, setSuggestionsSaveFailed] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [placeQuery, setPlaceQuery] = useState('');
+
+  const loadPrivacy = useCallback(async () => {
+    setPrivacyStatus('loading');
+    try {
+      const body = await getPrivacy(accessToken);
+      setPrivacy(body);
+      setPrivacyStatus('ok');
+    } catch {
+      setPrivacy(null);
+      setPrivacyStatus('cannotRead');
+    }
+    try {
+      const list = await getPlaces(accessToken);
+      setPlaces(Array.isArray(list) ? list : []);
+    } catch {
+      setPlaces([]);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    loadPrivacy();
+  }, [loadPrivacy]);
+
+  const saveSuggestion = useCallback(async (save) => {
+    setSuggestionsSaveFailed(false);
+    try {
+      const body = await save();
+      setPrivacy(body);
+      apply(body);
+      try {
+        await fetchProfile();
+      } catch {
+        // ignore -- the save itself succeeded.
+      }
+      return true;
+    } catch {
+      setSuggestionsSaveFailed(true);
+      return false;
+    }
+  }, [apply, fetchProfile]);
+
+  const pickFindable = (value) => saveSuggestion(() => setFindability(value, accessToken));
+  const pickHidden = (value) => saveSuggestion(() => setHiddenDetails(value, accessToken));
+  const pickPlace = async (code) => {
+    if (await saveSuggestion(() => setLivesIn(code, accessToken))) {
+      setPickerOpen(false);
+      setPlaceQuery('');
+    }
+  };
+
+  const suggestionsReadable = privacyStatus === 'ok' && !!privacy;
+  const hiddenUnanswered = suggestionsReadable && privacy.useHiddenDetails == null;
+  const hiddenValue = !suggestionsReadable
+    ? null
+    : (hiddenUnanswered ? (privacy.heldBack === 'none' ? true : null) : privacy.useHiddenDetails);
+  const hiddenNote = hiddenUnanswered && privacy.heldBack !== 'none'
+    ? (privacy.heldBack === 'familyBackground' ? MY_PRIVACY.familyNotUsed : MY_PRIVACY.notUsed)
+    : null;
+  const livesInName = suggestionsReadable && privacy.livesIn
+    ? (places.find((p) => p.code === privacy.livesIn)?.name || privacy.livesIn)
+    : null;
+  const q = placeQuery.trim().toLowerCase();
+  const shownPlaces = q ? places.filter((p) => p.name.toLowerCase().includes(q)) : places;
+
   const [sectionOverrides, setSectionOverrides] = useState({});
   // FR-023 (final-review finding): `profileVisibility` can be absent the moment this screen
   // first mounts -- a restored session whose `user` object hasn't picked it up yet, or any
@@ -360,6 +449,79 @@ export default function MyPrivacyScreen({ navigation }) {
             <NotLoaded onRetry={retrySections} retryTestID="my-privacy-sections-retry" />
           )}
         </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>{MY_PRIVACY.group}</Text>
+          {privacyStatus === 'loading' ? (
+            <ActivityIndicator size="small" color="#007AFF" style={styles.loading} />
+          ) : (
+            <>
+              <ChoiceRow
+                label={MY_PRIVACY.findableLabel}
+                choices={YES_NO_CHOICES}
+                value={suggestionsReadable ? privacy.findable : null}
+                testID="my-privacy-findable"
+                disabled={!suggestionsReadable}
+                onPick={pickFindable}
+              />
+              <ChoiceRow
+                label={MY_PRIVACY.hiddenLabel}
+                choices={YES_NO_CHOICES}
+                value={hiddenValue}
+                testID="my-privacy-hidden"
+                disabled={!suggestionsReadable}
+                onPick={pickHidden}
+              />
+              {hiddenNote && <Text style={styles.sectionHelp}>{hiddenNote}</Text>}
+              <View style={styles.row}>
+                <Text style={styles.rowLabel}>{MY_PRIVACY.livesInLabel}</Text>
+                {livesInName && <Text style={styles.sectionHelp}>{livesInName}</Text>}
+                <View style={styles.chips}>
+                  <TouchableOpacity
+                    testID="my-privacy-lives-in-change"
+                    style={[styles.chip, !suggestionsReadable && styles.chipDisabled]}
+                    onPress={() => setPickerOpen((open) => !open)}
+                    disabled={!suggestionsReadable}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !suggestionsReadable }}
+                  >
+                    <Text style={styles.chipText}>{MY_PRIVACY.change}</Text>
+                  </TouchableOpacity>
+                </View>
+                {pickerOpen && suggestionsReadable && (
+                  <View>
+                    <TextInput
+                      style={styles.search}
+                      value={placeQuery}
+                      onChangeText={setPlaceQuery}
+                      placeholder="Search"
+                      accessibilityLabel="Search"
+                      autoCorrect={false}
+                    />
+                    {shownPlaces.map((p) => (
+                      <TouchableOpacity
+                        key={p.code}
+                        testID={`my-privacy-place-${p.code}`}
+                        style={styles.placeRow}
+                        onPress={() => pickPlace(p.code)}
+                        accessibilityRole="button"
+                        accessibilityLabel={p.name}
+                      >
+                        <Text style={styles.placeText}>{p.name}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+              </View>
+              {suggestionsSaveFailed && (
+                <Text style={styles.saveFailedText}>{SAVE_FAILED_TEXT}</Text>
+              )}
+              {privacyStatus === 'cannotRead' && (
+                <NotLoaded onRetry={loadPrivacy} retryTestID="my-privacy-suggestions-retry" />
+              )}
+            </>
+          )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -471,6 +633,25 @@ const styles = StyleSheet.create({
   chipTextActive: {
     color: '#FFF',
     fontWeight: '600',
+  },
+  search: {
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 8,
+    padding: 10,
+    fontSize: 16,
+    marginTop: 8,
+    marginBottom: 4,
+  },
+  placeRow: {
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: '#ddd',
+  },
+  placeText: {
+    fontSize: 16,
+    color: '#222',
   },
   chipDisabled: {
     opacity: 0.4,

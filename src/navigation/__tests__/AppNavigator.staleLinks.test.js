@@ -48,8 +48,20 @@ describe('AppNavigator: fresh links after a long time away', () => {
     });
     jest.doMock('../../components/capture/CaptureFab', () => ({ __esModule: true, default: () => null }));
     jest.doMock('../../context/AuthContext', () => ({
-      useAuth: () => ({ isAuthenticated: true, isLoading: false }),
+      useAuth: () => ({ isAuthenticated: true, isLoading: false, accessToken: 'test-token', logout: jest.fn() }),
     }));
+    // 054's first-open privacy questions: nothing due unless a test says so. The place check is
+    // 054's own concern (usePlaceRuleCheck.test.js) and is a no-op here.
+    global.__privacyDue = [];
+    jest.doMock('../../services/PrivacyChoicesService', () => ({
+      getPrivacy: jest.fn(async () => ({ due: global.__privacyDue })),
+      setFindability: jest.fn(async () => ({ due: [] })),
+      setLivesIn: jest.fn(async () => ({ due: [] })),
+      setHiddenDetails: jest.fn(async () => ({ due: [] })),
+      getPlaces: jest.fn(async () => []),
+      locationCheck: jest.fn(async () => ({ due: [] })),
+    }));
+    jest.doMock('../../hooks/usePlaceRuleCheck', () => ({ usePlaceRuleCheck: () => {} }));
     // Capture the container's ref so the test can navigate and read the current route.
     jest.doMock('@react-navigation/native', () => {
       const actual = jest.requireActual('@react-navigation/native');
@@ -81,6 +93,7 @@ describe('AppNavigator: fresh links after a long time away', () => {
     jest.restoreAllMocks();
     delete global.__mountCounts;
     delete global.__navRef;
+    delete global.__privacyDue;
   });
 
   const emit = async (next) => { await act(async () => { listeners.forEach((fn) => fn(next)); }); };
@@ -109,6 +122,23 @@ describe('AppNavigator: fresh links after a long time away', () => {
     expect(mountCounts.HomeScreen).toBe(1);
 
     await act(async () => { navRef.goBack(); });
+    await awayFor(60 * 1000);
+    expect(mountCounts.HomeScreen).toBe(2);
+  });
+
+  // Answering the first-open privacy questions is writing: the questions sit over the app, and a
+  // remount underneath would reset where she lands after the last answer. Skip it, retry later.
+  it('does not remount while the first-open privacy questions are showing, and does after they are answered', async () => {
+    global.__privacyDue = ['findability'];
+    await act(async () => { tree = create(React.createElement(AppNavigator)); });
+    const ChoiceQuestionScreen = require('../../screens/PrivacyQuestions/ChoiceQuestionScreen').default;
+    const question = tree.root.findByType(ChoiceQuestionScreen);
+
+    await awayFor(21 * HOUR);
+    expect(mountCounts.HomeScreen).toBe(1);
+
+    await act(async () => { await question.props.onChoose('everyone'); });
+    expect(tree.root.findAllByType(ChoiceQuestionScreen)).toHaveLength(0);
     await awayFor(60 * 1000);
     expect(mountCounts.HomeScreen).toBe(2);
   });
