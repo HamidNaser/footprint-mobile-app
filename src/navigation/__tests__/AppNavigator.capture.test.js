@@ -55,6 +55,7 @@ const SCREEN_NAMES = [
   'EventsScreen',
   'EventDetailScreen',
   'EventFormScreen',
+  'PlaceMemoryScreen',
 ];
 
 /**

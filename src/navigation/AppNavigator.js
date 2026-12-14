@@ -32,6 +32,9 @@ import EventFormScreen from '../screens/EventFormScreen';
 import CaptureScreen from '../screens/capture/CaptureScreen';
 import PersonProfileScreen from '../screens/PersonProfileScreen';
 import MyPrivacyScreen from '../screens/MyPrivacyScreen';
+// 053 T015: the shared add/answer screen -- "I was here too" (PlacesScreen) and, later, Answer
+// (T011) and Record a story (T016) all open it.
+import PlaceMemoryScreen from '../screens/PlaceMemoryScreen';
 import CaptureFab from '../components/capture/CaptureFab';
 
 // The Family tab is a stack of its own (038 R1), not a single screen.
@@ -307,6 +310,15 @@ function AppNavigatorBody() {
             {/* 046: Memories still to write. Registered beside Capture so Capture's "Back to the
                 list" finds it in its own navigator's route names. */}
             <Stack.Screen name="StoryBacklog" component={StoryBacklogScreen} />
+            {/* 053 T015: "I was here too" (PlacesScreen.js) opens this with `{ place, year }`;
+                T011 later adds `{ lockedPerson, answersRequestId }` for Answer. */}
+            <Stack.Screen
+              name="PlaceMemory"
+              component={PlaceMemoryScreen}
+              options={{
+                presentation: 'fullScreenModal',
+              }}
+            />
             <Stack.Screen
               name="Capture"
               component={CaptureScreen}

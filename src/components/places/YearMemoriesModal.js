@@ -196,7 +196,7 @@ const IWasHereToo = memo(({ year, hasMyMemory, onPress }) => {
   if (hasMyMemory) return null;
 
   return (
-    <TouchableOpacity style={styles.iWasHereBanner} onPress={onPress}>
+    <TouchableOpacity testID="year-i-was-here-too-banner" style={styles.iWasHereBanner} onPress={onPress}>
       <View style={styles.iWasHereIcon}>
         <Ionicons name="add" size={20} color="#FFF" />
       </View>

@@ -373,6 +373,12 @@ class JournalApiClass {
       tags: this._parseTags(entry.tags),
       createdAt: entry.created_at || entry.createdAt,
       updatedAt: entry.updated_at || entry.updatedAt,
+      // 053 T015 (contracts/api.md): a hand-picked audience (paired with `visibility: 'custom'`)
+      // and the memory request this entry answers. Both are new, optional and added last, exactly
+      // like `_audienceChangedOf`/`_baseUpdatedAtOf` below -- every existing caller sends neither,
+      // so this changes nothing for a create or update that does not set them.
+      ...(Array.isArray(entry.sharedWith) ? { sharedWith: entry.sharedWith } : {}),
+      ...(entry.answersRequestId ? { answersRequestId: entry.answersRequestId } : {}),
     };
   }
 

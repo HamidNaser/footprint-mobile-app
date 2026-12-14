@@ -41,6 +41,7 @@ const SCREEN_NAMES = [
   'EventDetailScreen',
   'EventFormScreen',
   'capture/CaptureScreen',
+  'PlaceMemoryScreen',
 ];
 
 function mockLeafScreens() {

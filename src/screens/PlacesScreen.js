@@ -23,7 +23,6 @@ import {
   Dimensions,
   Modal,
   FlatList,
-  Alert,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
@@ -671,17 +670,12 @@ export default function PlacesScreen() {
 
   const thenNowPair = useMemo(() => pickThenNow(placeMemories), [placeMemories]);
 
+  // 053 T015: "I was here too" (the year modal's banner) used to be a fake Alert with two
+  // buttons that only `console.log`'d. It now opens the real screen, preset to this place and
+  // year (research R5).
   const handleAddMemory = useCallback((place, year) => {
-    Alert.alert(
-      'Add Memory',
-      `Add your memory from ${year} at ${place.name}`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Take Photo', onPress: () => console.log('Take photo') },
-        { text: 'Choose from Library', onPress: () => console.log('Choose photo') },
-      ]
-    );
-  }, []);
+    navigation.navigate('PlaceMemory', { place, year });
+  }, [navigation]);
 
   const handleStartInterview = useCallback((memory) => {
     // Navigate to interview mode with the person

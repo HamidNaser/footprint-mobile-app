@@ -686,7 +686,7 @@ describe('sign-out resets the Family stack; leaving and returning to the Family 
     'FriendsScreen', 'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen', 'DeleteAccountScreen',
     'ImportScreen', 'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'InterviewModeScreen',
     'EventsScreen', 'EventDetailScreen', 'EventFormScreen', 'capture/CaptureScreen',
-    'PersonProfileScreen', 'MyPrivacyScreen',
+    'PersonProfileScreen', 'MyPrivacyScreen', 'PlaceMemoryScreen',
   ];
 
   let AppReact;
