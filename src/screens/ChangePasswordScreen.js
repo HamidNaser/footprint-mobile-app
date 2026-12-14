@@ -98,7 +98,17 @@ export default function ChangePasswordScreen({ navigation }) {
       },
       () => setStatus('error'),
     );
-  }, [getPasswordState]);
+    // `getPasswordState` deliberately excluded: `AuthContext`'s provider builds a fresh `value`
+    // object -- and so a fresh `getPasswordState` function identity -- on every render, with no
+    // `useMemo`/`useCallback` of its own. Depending on it here would re-fire this effect (and
+    // reset to the loading spinner) on every provider re-render, including the one
+    // `changePassword`'s own `saveAuth` causes right after a successful change, and any
+    // background token refresh while this screen is open. The function's *identity* changes;
+    // its *behavior* (reading this signed-in person's password state) does not, and this read
+    // should happen on mount and on an explicit retry only -- never as a side effect of
+    // something elsewhere in the app re-rendering the provider.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => { load(); }, [load]);
 
