@@ -2736,6 +2736,7 @@ export default function JournalScreen({ navigation, route }) {
         }}
         onPhotoPress={handleGalleryPhotoPress}
         onVideoPress={handleGalleryVideoPress}
+        isOwn={isOwnMemory(selectedEntry, authUser?.id)}
         primaryColor={PRIMARY_COLOR}
       />
 
@@ -2745,6 +2746,7 @@ export default function JournalScreen({ navigation, route }) {
         media={viewerMedia}
         initialIndex={viewerInitialIndex}
         mediaType={viewerMediaType}
+        isOwn={isOwnMemory(galleryEntry || selectedEntry, authUser?.id)}
         onClose={() => {
           setShowMediaViewer(false);
           setViewerMedia([]);

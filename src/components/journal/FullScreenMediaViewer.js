@@ -25,6 +25,7 @@ import { VideoView, useVideoPlayer } from 'expo-video';
 import { useEvent } from 'expo';
 import DerivativeImage from '../media/DerivativeImage';
 import { useBusyWhile } from '../../services/busyRegistry';
+import { useFreshMediaUrl } from '../../hooks/useFreshMediaUrl';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -45,13 +46,20 @@ const PhotoItem = memo(({ photo, width }) => (
 /**
  * Single video item with playback controls
  */
-const VideoItem = memo(({ video, width, isActive }) => {
+const VideoItem = memo(({ video, width, isActive, isOwn }) => {
   const [showControls, setShowControls] = useState(true);
+  // 049 T016 (FR-007): her own video with no file here asks for a fresh address; null while it does.
+  const uri = useFreshMediaUrl({
+    mediaId: video.id || video.mediaId,
+    storedUrl: video.serverUrl,
+    localUri: video.localPath,
+    isOwn,
+  });
 
   // expo-video replaces expo-av's ref-and-status pattern with a player object that
   // owns its own state. Position and duration are seconds here, not milliseconds.
   const player = useVideoPlayer(
-    { uri: video.localPath || video.serverUrl },
+    uri ? { uri } : null,
     (p) => { p.loop = true; }
   );
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: false });
@@ -59,12 +67,13 @@ const VideoItem = memo(({ video, width, isActive }) => {
   useBusyWhile(isPlaying, 'playing');
 
   const togglePlayPause = useCallback(() => {
+    if (!uri) return;
     if (isPlaying) {
       player.pause();
     } else {
       player.play();
     }
-  }, [isPlaying, player]);
+  }, [isPlaying, player, uri]);
 
   // Pause when not active
   React.useEffect(() => {
@@ -141,6 +150,8 @@ export const FullScreenMediaViewer = memo(({
   // fix (`JournalScreen.js`, `PersonJournalScreen.js`, `YearMedia.js`) does not pass it and is
   // unaffected: `onIndexChange` stays undefined, and the guard below is simply never taken.
   onIndexChange,
+  // 049 T016: the items are the reader's own, so a video with no file here may ask for a fresh address.
+  isOwn = false,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const flatListRef = useRef(null);
@@ -197,11 +208,12 @@ export const FullScreenMediaViewer = memo(({
           video={item} 
           width={SCREEN_WIDTH}
           isActive={index === currentIndex}
+          isOwn={isOwn}
         />
       );
     }
     return <PhotoItem photo={item} width={SCREEN_WIDTH} />;
-  }, [mediaType, currentIndex]);
+  }, [mediaType, currentIndex, isOwn]);
 
   const keyExtractor = useCallback((item, index) => 
     item.id || `${mediaType}-${index}`, [mediaType]
