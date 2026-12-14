@@ -8,6 +8,7 @@
  *   Try again -- never "there is nobody else". That is said only after a list came back with nobody
  *   else in it. Never a raw server message.
  * - A second Try again while the list is being read asks once.
+ * - T016: the same picker chooses who to join into this person; the words are passed in.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -37,8 +38,18 @@ const peopleOf = (v) => {
  * @param {string} props.excludeId the person whose screen this is (never offered)
  * @param {(person: object) => void} props.onPick
  * @param {() => void} props.onClose
+ * @param {string} [props.title] the heading (default: moving a face)
+ * @param {string} [props.emptyText] said when there is nobody else (default: moving a face)
+ * @param {(name: string) => string} [props.pickLabel] what tapping a person does, for screen readers
+ * @param {string} [props.closeLabel] what the backdrop does, for screen readers
  */
-export default function PeoplePicker({ visible, excludeId, onPick, onClose }) {
+export default function PeoplePicker({
+  visible, excludeId, onPick, onClose,
+  title = PICKER_TITLE,
+  emptyText = PICKER_EMPTY_TEXT,
+  pickLabel = (name) => `Move to ${name}`,
+  closeLabel = 'Close without moving this face',
+}) {
   // { people: object[] | null, loading, failed }
   const [state, setState] = useState({ people: null, loading: false, failed: false });
   const inFlight = useRef(false);
@@ -89,14 +100,14 @@ export default function PeoplePicker({ visible, excludeId, onPick, onClose }) {
   } else if (!others) {
     body = <ActivityIndicator style={styles.center} color={PRIMARY_COLOR} />;
   } else if (others.length === 0) {
-    body = <Text style={styles.muted}>{PICKER_EMPTY_TEXT}</Text>;
+    body = <Text style={styles.muted}>{emptyText}</Text>;
   } else {
     body = others.map((p) => (
       <TouchableOpacity
         key={p.id}
         testID={`people-picker-${p.id}`}
         accessibilityRole="button"
-        accessibilityLabel={`Move to ${p.name || NO_NAME_TEXT}`}
+        accessibilityLabel={pickLabel(p.name || NO_NAME_TEXT)}
         style={styles.row}
         onPress={() => onPick?.(p)}
       >
@@ -118,12 +129,12 @@ export default function PeoplePicker({ visible, excludeId, onPick, onClose }) {
         <TouchableOpacity
           testID="people-picker-backdrop"
           accessibilityRole="button"
-          accessibilityLabel="Close without moving this face"
+          accessibilityLabel={closeLabel}
           style={styles.backdrop}
           onPress={() => onClose?.()}
         />
         <View style={styles.sheet}>
-          <Text accessibilityRole="header" style={styles.title}>{PICKER_TITLE}</Text>
+          <Text accessibilityRole="header" style={styles.title}>{title}</Text>
           <ScrollView style={styles.list}>{body}</ScrollView>
           <TouchableOpacity testID="people-picker-cancel" accessibilityRole="button" onPress={() => onClose?.()}>
             <Text style={styles.link}>{CANCEL_TEXT}</Text>

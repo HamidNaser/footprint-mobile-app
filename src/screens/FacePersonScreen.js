@@ -33,7 +33,18 @@
  *   their faces and their photos are read again (a confirm or a move can change the cover
  *   picture). One change at a time; a 404 on the person is "gone", as above.
  *
- * Join and forget (T016) are not built here; the marked place in the name card is where they go.
+ * - **Join and forget (T016)**, as the website's PersonView: "Join someone into this person" picks
+ *   another person (`PeoplePicker`), asks first -- the two become one, and it cannot be undone --
+ *   then joins them in (`POST /people/{id}/merge`, this person is the one left) and reads the
+ *   person, faces and photos again. A 404 is told apart by reading this person again: gone, back to
+ *   the list; still here, so the other one went, said plainly. "Forget this person" asks first --
+ *   what was learned is erased, photos stay, it cannot be undone -- sends the one request, says the
+ *   server's own count of forgotten faces (none made up), and goes back to the list, which reads
+ *   itself again on focus. A failure (502, 503 or anything else) says try again, never the server's
+ *   words.
+ * - **While a change runs** (any of the above), Back is disabled, swiping or the hardware Back is
+ *   held (`beforeRemove`; the split's own `replace` and a gone person's way back are not), and the
+ *   049 refresh is held busy.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -43,7 +54,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import {
-  getPerson, updatePerson, getPersonPhotos, getMediaFaces, splitPerson,
+  getPerson, updatePerson, getPersonPhotos, getMediaFaces, splitPerson, mergePerson, forgetPerson,
 } from '../api/PeopleApi';
 import { useAuth } from '../context/AuthContext';
 import { useBusyWhile } from '../services/busyRegistry';
@@ -52,7 +63,11 @@ import PeoplePicker from '../components/people/PeoplePicker';
 import {
   runFaceChanges, FaceActionsSheet, TickedFacesBar, TICK_FACES_TEXT, STOP_TICKING_TEXT,
   confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT, SPLIT_FAILED_TEXT,
-  SPLIT_NOT_OPENED_TEXT,
+  SPLIT_NOT_OPENED_TEXT, ATTRIBUTED,
+  JOIN_BUTTON_TEXT, JOIN_PICKER_TITLE, JOIN_PICKER_EMPTY_TEXT, joinPickLabel, JOIN_CONFIRM_TITLE,
+  JOIN_CONFIRM_BUTTON, joinConfirmText, joinedText, JOIN_FAILED_TEXT, OTHER_GONE_TEXT,
+  FORGET_PERSON_BUTTON_TEXT, forgetConfirmTitle, FORGET_PERSON_CONFIRM_TEXT, FORGET_PERSON_CONFIRM_BUTTON,
+  forgottenText, FORGET_PERSON_FAILED_TEXT,
 } from '../components/people/PersonCorrections';
 import {
   ADD_NAME_TEXT, CHANGE_NAME_TEXT, NO_NAME_TEXT, YOU_TEXT, SAVE_TEXT, CANCEL_TEXT, NAME_NOT_SAVED_TEXT,
@@ -73,7 +88,8 @@ const PHOTO_SIZE = Math.floor((Dimensions.get('window').width - 32 - 32 - (COLUM
 export const PAGE_LIMIT = 30;
 /** How many photos' faces are asked for at once (the website's FACE_FETCH_CONCURRENCY). */
 const FACE_FETCH_CONCURRENCY = 6;
-const ATTRIBUTED = ['auto', 'confirmed'];
+/** Navigation actions that are someone going back (held while a change runs). */
+const BACK_ACTIONS = ['GO_BACK', 'POP', 'POP_TO_TOP'];
 
 // ---- Words --------------------------------------------------------------------------------------
 
@@ -89,6 +105,27 @@ export const NO_PHOTOS_TEXT = 'No photos are listed for this person.';
 export const SHOW_MORE_FACES = 'Show more faces';
 export const SHOW_MORE_PHOTOS = 'Show more photos';
 export const RETRY_BUTTON = 'Try again';
+
+/** Said once, as a pop-up (the website's window.alert on the web build). */
+const tell = (text) => {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') window.alert(text);
+  } else {
+    Alert.alert(text);
+  }
+};
+
+/** Ask before something that cannot be undone (PeopleScreen's "Forget everyone" pattern). */
+const askFirst = (title, text, actionLabel, onYes) => {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && window.confirm(`${title} ${text}`)) onYes();
+    return;
+  }
+  Alert.alert(title, text, [
+    { text: CANCEL_TEXT, style: 'cancel' },
+    { text: actionLabel, style: 'destructive', onPress: onYes },
+  ]);
+};
 
 const photoLabel = (name, takenAtLocal) => {
   const who = name || 'this person';
@@ -157,6 +194,8 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
   // The face whose sheet (confirm / not this person / move) is open, and the face being moved.
   const [sheetFace, setSheetFace] = useState(null);
   const [pickerFace, setPickerFace] = useState(null);
+  // The "Join someone into this person" picker is open.
+  const [joinOpen, setJoinOpen] = useState(false);
 
   const busyRef = useRef(false);
   const facesInFlight = useRef(false);
@@ -179,11 +218,7 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
   const onGone = useCallback(() => {
     if (goneRef.current || !mounted.current) return;
     goneRef.current = true;
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined') window.alert(PERSON_GONE_TEXT);
-    } else {
-      Alert.alert(PERSON_GONE_TEXT);
-    }
+    tell(PERSON_GONE_TEXT);
     navigation?.goBack();
   }, [navigation]);
 
@@ -340,6 +375,7 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     setTicked(new Set());
     setSheetFace(null);
     setPickerFace(null);
+    setJoinOpen(false);
     load();
   }, [userId, load]);
 
@@ -356,6 +392,17 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     busyRef.current = false;
     if (mounted.current) setBusy(false);
   };
+
+  // While a change runs, leaving would lose what it says: the 049 refresh waits, and swiping or the
+  // hardware Back is held. Only going back is held -- never the split's own move to the new person,
+  // a sign-out, or the way back once this person is gone or forgotten.
+  useBusyWhile(busy, 'saving');
+  useEffect(() => {
+    if (typeof navigation?.addListener !== 'function') return undefined;
+    return navigation.addListener('beforeRemove', (e) => {
+      if (busyRef.current && !goneRef.current && BACK_ACTIONS.includes(e?.data?.action?.type)) e.preventDefault();
+    });
+  }, [navigation]);
 
   // ---- Rename ----
 
@@ -468,6 +515,64 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     }
   };
 
+  /** Another person, picked, joins into this one (this one is left) -- after asking first. */
+  const pickJoin = (from) => {
+    if (busyRef.current || !person || !from) return;
+    setJoinOpen(false);
+    const intoName = person.name || '';
+    askFirst(JOIN_CONFIRM_TITLE, joinConfirmText(from.name, intoName), JOIN_CONFIRM_BUTTON, async () => {
+      if (!startAction()) return;
+      const seq = loadSeq.current;
+      try {
+        const updated = await mergePerson(personId, from.id);
+        if (!live(seq)) return;
+        if (validPerson(updated)) setPerson(updated);
+        setReport({ text: joinedText(from.name, (validPerson(updated) && updated.name) || intoName), isError: false });
+        load();
+      } catch (e) {
+        if (!live(seq)) return;
+        if (e?.status === 404) {
+          // Which one went? Read this person again: gone, back to the list; still here, so the
+          // other one went (the picker asks afresh next time it opens).
+          let stillHere = true;
+          try { await getPerson(personId); } catch (again) { stillHere = again?.status !== 404; }
+          if (!live(seq)) return;
+          if (!stillHere) { onGone(); return; }
+          setReport({ text: OTHER_GONE_TEXT, isError: true });
+          load();
+          return;
+        }
+        setReport({ text: JOIN_FAILED_TEXT, isError: true });
+      } finally {
+        endAction();
+      }
+    });
+  };
+
+  /** Forget this person -- after asking first; then the server's own count, and back to the list. */
+  const pressForget = () => {
+    if (busyRef.current || !person) return;
+    askFirst(forgetConfirmTitle(person.name || ''), FORGET_PERSON_CONFIRM_TEXT, FORGET_PERSON_CONFIRM_BUTTON, async () => {
+      if (!startAction()) return;
+      const seq = loadSeq.current;
+      try {
+        const result = await forgetPerson(personId);
+        if (!live(seq)) return;
+        // One request and nothing else: no photo is touched. The count is the server's (it can
+        // include look-alike faces), never the faces this screen showed.
+        goneRef.current = true;
+        tell(forgottenText(result && typeof result.forgottenFaces === 'number' ? result.forgottenFaces : null));
+        navigation?.goBack();
+      } catch (e) {
+        if (!live(seq)) return;
+        if (e?.status === 404) { onGone(); return; }
+        setReport({ text: FORGET_PERSON_FAILED_TEXT, isError: true });
+      } finally {
+        endAction();
+      }
+    });
+  };
+
   const pressFace = (face) => {
     if (busyRef.current) return;
     if (!ticking) {
@@ -566,7 +671,28 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
           <Text style={[styles.link, busy && styles.disabled]}>{name ? CHANGE_NAME_TEXT : ADD_NAME_TEXT}</Text>
         </TouchableOpacity>
       )}
-      {/* T015/T016: "Join someone into this person" and "Forget this person" go here. */}
+      {editing ? null : (
+        <View style={styles.personActions}>
+          <TouchableOpacity
+            testID="person-join"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={() => { if (!busyRef.current) setJoinOpen(true); }}
+          >
+            <Text style={[styles.link, busy && styles.disabled]}>{JOIN_BUTTON_TEXT}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            testID="person-forget"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={pressForget}
+          >
+            <Text style={[styles.link, styles.danger, busy && styles.disabled]}>{FORGET_PERSON_BUTTON_TEXT}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 
@@ -601,7 +727,8 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     <View style={styles.card} testID="person-faces">
       <View style={styles.headingLine}>
         <Text style={styles.heading}>{FACES_HEADING}</Text>
-        {faces.items.length > 0 ? (
+        {/* Kept while ticking, so tick mode can always be left even when every face has gone. */}
+        {faces.items.length > 0 || ticking ? (
           <TouchableOpacity
             testID="person-tick-toggle"
             accessibilityRole="button"
@@ -722,12 +849,14 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     <SafeAreaView style={styles.container} testID="face-person-screen">
       <View style={styles.header}>
         <TouchableOpacity
-          onPress={() => navigation?.goBack()}
+          onPress={() => { if (!busyRef.current) navigation?.goBack(); }}
           accessibilityRole="button"
           accessibilityLabel="Back"
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
           testID="person-back"
         >
-          <Ionicons name="chevron-back" size={26} color={PRIMARY_COLOR} />
+          <Ionicons name="chevron-back" size={26} color={busy ? TEXT_MUTED : PRIMARY_COLOR} />
         </TouchableOpacity>
       </View>
       <ViewportScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -756,6 +885,16 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
         onPick={(target) => pickerFace && changeFaces([pickerFace.id], 'reassign', target)}
         onClose={() => setPickerFace(null)}
       />
+      <PeoplePicker
+        visible={joinOpen}
+        excludeId={personId}
+        title={JOIN_PICKER_TITLE}
+        emptyText={JOIN_PICKER_EMPTY_TEXT}
+        pickLabel={joinPickLabel}
+        closeLabel="Close without joining anyone"
+        onPick={pickJoin}
+        onClose={() => setJoinOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -775,6 +914,8 @@ const styles = StyleSheet.create({
     color: '#1a1a2e',
   },
   controls: { flexDirection: 'row', gap: 20, marginTop: 4 },
+  personActions: { marginTop: 4 },
+  danger: { color: DANGER },
   heading: { fontSize: 16, fontWeight: '600', color: '#1a1a2e', marginBottom: 8 },
   headingLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

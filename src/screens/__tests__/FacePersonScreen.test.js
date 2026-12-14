@@ -19,6 +19,8 @@ jest.mock('../../api/PeopleApi', () => ({
   updateFace: jest.fn(),
   splitPerson: jest.fn(),
   getPeople: jest.fn(),
+  mergePerson: jest.fn(),
+  forgetPerson: jest.fn(),
 }));
 jest.mock('../../services/mediaStatusPoller', () => {
   const poller = { watch: jest.fn(), unwatch: jest.fn() };
@@ -79,10 +81,14 @@ import {
 } from '../../components/people/PeopleList';
 import {
   getPerson, updatePerson, getPersonPhotos, getMediaFaces, updateFace, splitPerson, getPeople,
+  mergePerson, forgetPerson,
 } from '../../api/PeopleApi';
 import {
   confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT, SPLIT_FAILED_TEXT,
+  joinedText, JOIN_FAILED_TEXT, OTHER_GONE_TEXT, forgottenText, FORGET_PERSON_FAILED_TEXT,
+  STOP_TICKING_TEXT,
 } from '../../components/people/PersonCorrections';
+import { reasons, resetForTests as resetBusy } from '../../services/busyRegistry';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -663,5 +669,304 @@ describe('ticked faces (US4 acceptance 2 and 5)', () => {
     // The faces are read again (the mock still lists both): f2 is still ticked, f1 is not.
     expect(isTicked(tree, 'f2')).toBe(true);
     expect(isTicked(tree, 'f1')).toBe(false);
+  });
+});
+
+// ---- 052 T016: join someone in, forget this person -------------------------------------------------
+
+const OMAR = { id: 'p2', name: 'Omar' };
+/** The buttons of the last confirmation asked. */
+const lastConfirm = () => {
+  const calls = Alert.alert.mock.calls.filter((c) => Array.isArray(c[2]));
+  const [title, text, buttons] = calls[calls.length - 1];
+  return { title, text, buttons, all: `${title} ${text}` };
+};
+const choose = async (buttons, style) => {
+  await act(async () => { buttons.find((b) => b.style === style).onPress?.(); });
+  await flush();
+};
+const backDisabled = (tree) => !!byId(tree, 'person-back').props.disabled;
+
+describe('join someone in (US4 acceptance 3, FR-009)', () => {
+  beforeEach(() => {
+    getPeople.mockResolvedValue({ people: [SARA, OMAR] });
+  });
+  const pickOmar = async (tree) => {
+    await press(tree, 'person-join');
+    expect(tree.findAll((n) => n.props.testID === 'people-picker-p1')).toHaveLength(0);
+    await press(tree, 'people-picker-p2');
+  };
+
+  it('asks first, naming both, saying they become one and it cannot be undone; then one is left', async () => {
+    mergePerson.mockResolvedValue({ ...SARA, faceCount: 5 });
+    const tree = await mount();
+    await pickOmar(tree);
+    expect(mergePerson).not.toHaveBeenCalled();
+    const ask = lastConfirm();
+    expect(ask.all).toMatch(/Omar and Sara become one person/);
+    expect(ask.all).toMatch(/cannot be undone/);
+    getPerson.mockClear(); getPersonPhotos.mockClear();
+    await choose(ask.buttons, 'destructive');
+    // This person is the one left: Omar is joined INTO Sara (the website's direction).
+    expect(mergePerson).toHaveBeenCalledWith('p1', 'p2');
+    expect(allText(tree)).toContain(joinedText('Omar', 'Sara'));
+    // Reload what changed: the person, their faces and photos.
+    expect(getPerson).toHaveBeenCalledWith('p1');
+    expect(getPersonPhotos).toHaveBeenCalledWith('p1', { limit: PAGE_LIMIT });
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('cancel does nothing', async () => {
+    const tree = await mount();
+    await pickOmar(tree);
+    await choose(lastConfirm().buttons, 'cancel');
+    expect(mergePerson).not.toHaveBeenCalled();
+    expect(backDisabled(tree)).toBe(false);
+  });
+
+  it.each([502, 503, 500])('a %s says try again in plain words, never the server\'s', async (status) => {
+    mergePerson.mockRejectedValue(apiError(status));
+    const tree = await mount();
+    await pickOmar(tree);
+    await choose(lastConfirm().buttons, 'destructive');
+    expect(allText(tree)).toContain(JOIN_FAILED_TEXT);
+    expect(allText(tree)).not.toMatch(/raw server words/);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('a 404 because this person is gone: told so and back to the list', async () => {
+    mergePerson.mockRejectedValue(apiError(404));
+    const tree = await mount();
+    await pickOmar(tree);
+    getPerson.mockRejectedValue(apiError(404));
+    await choose(lastConfirm().buttons, 'destructive');
+    expect(Alert.alert).toHaveBeenCalledWith(PERSON_GONE_TEXT);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(allText(tree)).not.toContain(OTHER_GONE_TEXT);
+  });
+
+  it('a 404 because the other person is gone: said plainly, this person read again, and the picker asks afresh', async () => {
+    mergePerson.mockRejectedValue(apiError(404));
+    const tree = await mount();
+    await pickOmar(tree);
+    getPeople.mockClear(); getPersonPhotos.mockClear();
+    await choose(lastConfirm().buttons, 'destructive');
+    expect(allText(tree)).toContain(OTHER_GONE_TEXT);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(getPersonPhotos).toHaveBeenCalled();
+    getPeople.mockResolvedValue({ people: [SARA] });
+    await press(tree, 'person-join');
+    expect(getPeople).toHaveBeenCalledTimes(1);
+    expect(tree.findAll((n) => n.props.testID === 'people-picker-p2')).toHaveLength(0);
+  });
+
+  it('a second press joins once, and Back cannot leave while it runs', async () => {
+    const { isBusy } = require('../../services/busyRegistry');
+    resetBusy();
+    const pending = deferred();
+    mergePerson.mockReturnValue(pending.promise);
+    const tree = await mount();
+    await pickOmar(tree);
+    const { buttons } = lastConfirm();
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive').onPress();
+      buttons.find((b) => b.style === 'destructive').onPress();
+    });
+    expect(mergePerson).toHaveBeenCalledTimes(1);
+    expect(backDisabled(tree)).toBe(true);
+    await act(async () => { byId(tree, 'person-back').props.onPress(); });
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(reasons()).toContain('saving');
+    expect(byId(tree, 'person-join').props.disabled).toBe(true);
+    expect(byId(tree, 'person-forget').props.disabled).toBe(true);
+    await act(async () => { pending.resolve(SARA); });
+    await flush();
+    expect(backDisabled(tree)).toBe(false);
+    expect(isBusy()).toBe(false);
+    resetBusy();
+  });
+});
+
+describe('forget this person (US4 acceptance 4, FR-009)', () => {
+  it('asks first: what was learned is erased, photos stay, cannot be undone; then the server\'s count, and back', async () => {
+    forgetPerson.mockResolvedValue({ forgottenFaces: 4, recognitionEnabled: true });
+    const tree = await mount();
+    await press(tree, 'person-forget');
+    expect(forgetPerson).not.toHaveBeenCalled();
+    const ask = lastConfirm();
+    expect(ask.title).toBe('Forget Sara?');
+    expect(ask.all).toMatch(/erases what was learned/);
+    expect(ask.all).toMatch(/photos stay/);
+    expect(ask.all).toMatch(/cannot be undone/);
+    getPersonPhotos.mockClear();
+    await choose(ask.buttons, 'destructive');
+    expect(forgetPerson).toHaveBeenCalledWith('p1');
+    expect(forgetPerson).toHaveBeenCalledTimes(1);
+    // Only the one request: nothing is done to any photo.
+    expect(updateFace).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(forgottenText(4));
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).not.toHaveBeenCalledWith(PERSON_GONE_TEXT);
+  });
+
+  it('no count in the answer: no number is made up', async () => {
+    forgetPerson.mockResolvedValue({});
+    const tree = await mount();
+    await press(tree, 'person-forget');
+    await choose(lastConfirm().buttons, 'destructive');
+    expect(Alert.alert).toHaveBeenCalledWith(forgottenText(null));
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancel does nothing', async () => {
+    const tree = await mount();
+    await press(tree, 'person-forget');
+    await choose(lastConfirm().buttons, 'cancel');
+    expect(forgetPerson).not.toHaveBeenCalled();
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it.each([502, 503, 500])('a %s says try again in plain words and stays', async (status) => {
+    forgetPerson.mockRejectedValue(apiError(status));
+    const tree = await mount();
+    await press(tree, 'person-forget');
+    await choose(lastConfirm().buttons, 'destructive');
+    expect(allText(tree)).toContain(FORGET_PERSON_FAILED_TEXT);
+    expect(allText(tree)).not.toMatch(/raw server words/);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(backDisabled(tree)).toBe(false);
+  });
+
+  it('a 404: already gone -- told so and back', async () => {
+    forgetPerson.mockRejectedValue(apiError(404));
+    const tree = await mount();
+    await press(tree, 'person-forget');
+    await choose(lastConfirm().buttons, 'destructive');
+    expect(Alert.alert).toHaveBeenCalledWith(PERSON_GONE_TEXT);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second press forgets once, and Back cannot leave while it runs', async () => {
+    resetBusy();
+    const pending = deferred();
+    forgetPerson.mockReturnValue(pending.promise);
+    const tree = await mount();
+    await press(tree, 'person-forget');
+    const { buttons } = lastConfirm();
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive').onPress();
+      buttons.find((b) => b.style === 'destructive').onPress();
+    });
+    // Forget pressed again while running asks nothing more.
+    Alert.alert.mockClear();
+    await act(async () => { byId(tree, 'person-forget').props.onPress(); });
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(forgetPerson).toHaveBeenCalledTimes(1);
+    expect(backDisabled(tree)).toBe(true);
+    expect(reasons()).toContain('saving');
+    await act(async () => { pending.resolve({ forgottenFaces: 2 }); });
+    await flush();
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    resetBusy();
+  });
+
+  it('swiping or the hardware Back is held while it runs, but leaving afterwards is not', async () => {
+    const listeners = {};
+    navigation.addListener = jest.fn((name, fn) => { listeners[name] = fn; return () => {}; });
+    const pending = deferred();
+    forgetPerson.mockReturnValue(pending.promise);
+    const tree = await mount();
+    await press(tree, 'person-forget');
+    await act(async () => { lastConfirm().buttons.find((b) => b.style === 'destructive').onPress(); });
+    const during = { preventDefault: jest.fn(), data: { action: { type: 'GO_BACK' } } };
+    listeners.beforeRemove(during);
+    expect(during.preventDefault).toHaveBeenCalled();
+    await act(async () => { pending.resolve({ forgottenFaces: 2 }); });
+    await flush();
+    const after = { preventDefault: jest.fn(), data: { action: { type: 'GO_BACK' } } };
+    listeners.beforeRemove(after);
+    expect(after.preventDefault).not.toHaveBeenCalled();
+    expect(tree).toBeTruthy();
+  });
+});
+
+describe('carried from the T015 review', () => {
+  it('split: Back is disabled while it runs and the 049 refresh is held', async () => {
+    resetBusy();
+    const listeners = {};
+    navigation.addListener = jest.fn((name, fn) => { listeners[name] = fn; return () => {}; });
+    const pending = deferred();
+    splitPerson.mockReturnValue(pending.promise);
+    const tree = await mount();
+    await press(tree, 'person-tick-toggle');
+    await press(tree, 'person-face-press-f1');
+    await act(async () => { pressable(tree, 'ticked-split').props.onPress(); });
+    expect(backDisabled(tree)).toBe(true);
+    expect(reasons()).toContain('saving');
+    const back = { preventDefault: jest.fn(), data: { action: { type: 'GO_BACK' } } };
+    listeners.beforeRemove(back);
+    expect(back.preventDefault).toHaveBeenCalled();
+    // The split's own move to the new person is never held.
+    const replace = { preventDefault: jest.fn(), data: { action: { type: 'REPLACE' } } };
+    listeners.beforeRemove(replace);
+    expect(replace.preventDefault).not.toHaveBeenCalled();
+    // Nor is a sign-out (a reset of the whole app).
+    const reset = { preventDefault: jest.fn(), data: { action: { type: 'RESET' } } };
+    listeners.beforeRemove(reset);
+    expect(reset.preventDefault).not.toHaveBeenCalled();
+    const pop = { preventDefault: jest.fn(), data: { action: { type: 'POP' } } };
+    listeners.beforeRemove(pop);
+    expect(pop.preventDefault).toHaveBeenCalled();
+    await act(async () => { pending.resolve({ id: 'pNew' }); });
+    await flush();
+    expect(navigation.replace).toHaveBeenCalledWith('FacePerson', { personId: 'pNew' });
+    resetBusy();
+  });
+
+  it('a 404 while joining still lets the screen go back to the list', async () => {
+    const listeners = {};
+    navigation.addListener = jest.fn((name, fn) => { listeners[name] = fn; return () => {}; });
+    navigation.goBack = jest.fn(() => {
+      const e = { preventDefault: jest.fn(), data: { action: { type: 'GO_BACK' } } };
+      listeners.beforeRemove(e);
+      navigation.goBack.prevented = e.preventDefault.mock.calls.length > 0;
+    });
+    getPeople.mockResolvedValue({ people: [SARA, OMAR] });
+    mergePerson.mockRejectedValue(apiError(404));
+    const tree = await mount();
+    await press(tree, 'person-join');
+    await press(tree, 'people-picker-p2');
+    getPerson.mockRejectedValue(apiError(404));
+    await choose(lastConfirm().buttons, 'destructive');
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(navigation.goBack.prevented).toBe(false);
+  });
+
+  it('tick mode never gets stuck: with every face gone while ticking, Stop ticking is still offered', async () => {
+    updateFace.mockImplementation((id) => Promise.resolve({ id, personId: 'p1', assignment: 'rejected' }));
+    const tree = await mount();
+    await press(tree, 'person-tick-toggle');
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'person-face-press-f2');
+    getPersonPhotos.mockResolvedValue({ photos: [], nextCursor: null });
+    await press(tree, 'ticked-reject');
+    expect(facesShown(tree)).toEqual([]);
+    const toggle = queryId(tree, 'person-tick-toggle');
+    expect(toggle).toHaveLength(1);
+    expect(allText(tree)).toContain(STOP_TICKING_TEXT);
+    await press(tree, 'person-tick-toggle');
+    expect(queryId(tree, 'person-tick-toggle')).toHaveLength(0);
+    expect(queryId(tree, 'ticked-split')).toHaveLength(0);
+  });
+
+  it('an unnamed person: plain words in the sheet and after not this person', async () => {
+    getPerson.mockResolvedValue({ ...SARA, name: null });
+    updateFace.mockResolvedValue({ id: 'f1', personId: 'p1', assignment: 'rejected' });
+    const tree = await mount();
+    await press(tree, 'person-face-press-f1');
+    expect(allText(tree)).toContain('Yes, this is them');
+    expect(allText(tree)).not.toContain('This is this person');
+    await press(tree, 'face-reject');
+    expect(allText(tree)).toContain('That face was taken off this person.');
   });
 });

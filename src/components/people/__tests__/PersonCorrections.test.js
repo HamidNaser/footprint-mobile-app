@@ -12,7 +12,9 @@ import { updateFace } from '../../../api/PeopleApi';
 import {
   runFaceChanges, FaceActionsSheet, TickedFacesBar,
   confirmFaceText, REJECT_FACE_TEXT, MOVE_FACE_TEXT, splitText, rejectTickedText,
-  confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT,
+  confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT, ATTRIBUTED,
+  JOIN_BUTTON_TEXT, FORGET_PERSON_BUTTON_TEXT, joinConfirmText, joinedText, JOIN_FAILED_TEXT, OTHER_GONE_TEXT,
+  forgetConfirmTitle, FORGET_PERSON_CONFIRM_TEXT, forgottenText, FORGET_PERSON_FAILED_TEXT,
 } from '../PersonCorrections';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -62,16 +64,51 @@ describe('runFaceChanges', () => {
 describe('words', () => {
   it('are plain and counted', () => {
     expect(confirmFaceText('Sara')).toBe('This is Sara');
-    expect(confirmFaceText('')).toBe('This is this person');
+    expect(confirmFaceText('')).toBe('Yes, this is them');
     expect(confirmedText('Sara')).toBe('Confirmed: that face is Sara.');
-    expect(rejectedText(1, 'Sara')).toBe('That face is no longer listed as Sara.');
-    expect(rejectedText(3, '')).toBe('3 faces are no longer listed as this person.');
+    expect(rejectedText(1, 'Sara')).toBe('That face was taken off Sara.');
+    expect(rejectedText(3, '')).toBe('3 faces were taken off this person.');
     expect(movedText('Omar')).toBe('Moved that face to Omar.');
     expect(movedText('')).toBe('Moved that face to someone with no name yet.');
     expect(countedText(2, 1)).toBe("2 changed, 1 couldn't be changed. Those are still ticked.");
     expect(splitText(2)).toBe('Split into a new person (2)');
     expect(rejectTickedText(2)).toBe('Not this person (2)');
     expect(FACE_CHANGE_FAILED_TEXT).not.toMatch(/raw|server/i);
+  });
+});
+
+describe('words for join and forget (T016, FR-009)', () => {
+  it('the attributed assignments are defined once, here', () => {
+    expect(ATTRIBUTED).toEqual(['auto', 'confirmed']);
+  });
+
+  it('join: says the two become one and it cannot be undone, naming both', () => {
+    expect(JOIN_BUTTON_TEXT).toBe('Join someone into this person');
+    expect(joinConfirmText('Omar', 'Sara')).toMatch(/Omar and Sara become one person/);
+    expect(joinConfirmText('Omar', 'Sara')).toMatch(/cannot be undone/);
+    // Unnamed people are still named plainly, never "undefined" or "null".
+    expect(joinConfirmText('', '')).not.toMatch(/undefined|null/);
+    expect(joinConfirmText('', '')).toMatch(/cannot be undone/);
+    expect(joinedText('Omar', 'Sara')).toBe('Omar and Sara are now one person.');
+    expect(JOIN_FAILED_TEXT).toBe("The join didn't finish. Try again.");
+    expect(OTHER_GONE_TEXT).toBe('That person is no longer here.');
+  });
+
+  it('forget: says what was learned is erased, photos stay, and it cannot be undone', () => {
+    expect(FORGET_PERSON_BUTTON_TEXT).toBe('Forget this person');
+    expect(forgetConfirmTitle('Sara')).toBe('Forget Sara?');
+    expect(forgetConfirmTitle('')).toBe('Forget this person?');
+    expect(FORGET_PERSON_CONFIRM_TEXT).toMatch(/erases what was learned/);
+    expect(FORGET_PERSON_CONFIRM_TEXT).toMatch(/cannot be undone/);
+    expect(FORGET_PERSON_CONFIRM_TEXT).toMatch(/photos stay/);
+    expect(FORGET_PERSON_FAILED_TEXT).toBe("Forgetting this person didn't finish. Try again.");
+  });
+
+  it("forgotten: only the server's own count, never an invented one", () => {
+    expect(forgottenText(1)).toBe('Forgotten. 1 face was forgotten. Your photos stay.');
+    expect(forgottenText(4)).toBe('Forgotten. 4 faces were forgotten. Your photos stay.');
+    expect(forgottenText(null)).toBe('Forgotten. Your photos stay.');
+    expect(forgottenText(undefined)).toBe('Forgotten. Your photos stay.');
   });
 });
 

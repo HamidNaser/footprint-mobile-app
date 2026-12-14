@@ -111,3 +111,22 @@ it('Cancel and the back gesture close it', async () => {
   act(() => r.root.findByType(Modal).props.onRequestClose());
   expect(onClose).toHaveBeenCalledTimes(2);
 });
+
+it('T016: the same picker serves "Join someone in" with its own title, words and empty text', async () => {
+  getPeople.mockResolvedValue({ people: [PEOPLE[0], PEOPLE[1]] });
+  const { onPick } = await render({
+    title: 'Who should join this person?',
+    emptyText: 'There is nobody else to join in.',
+    pickLabel: (name) => `Join ${name}`,
+  });
+  expect(texts(r)).toContain('Who should join this person?');
+  expect(texts(r)).not.toContain(PICKER_TITLE);
+  expect(pressables(r, 'people-picker-p2')[0].props.accessibilityLabel).toBe('Join Omar');
+  act(() => pressables(r, 'people-picker-p2')[0].props.onPress());
+  expect(onPick).toHaveBeenCalledWith(PEOPLE[1]);
+  await act(async () => { r.unmount(); });
+  getPeople.mockResolvedValue({ people: [PEOPLE[0]] });
+  await render({ title: 'Who should join this person?', emptyText: 'There is nobody else to join in.' });
+  expect(texts(r)).toContain('There is nobody else to join in.');
+  expect(texts(r)).not.toContain(PICKER_EMPTY_TEXT);
+});

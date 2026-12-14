@@ -13,6 +13,9 @@
  *   as done only when the server's answer shows it was recorded -- the website's rule. So when some
  *   ticked faces could not be changed, the screen can say how many worked and how many did not.
  *
+ * - **Join and forget (T016)** have their words here; each is asked first and says it cannot be
+ *   undone (FR-009).
+ *
  * The requests, the one-at-a-time guard and what is read again afterwards belong to the screen;
  * these pieces only collect what was asked and say what happened. Never a raw server message.
  */
@@ -25,13 +28,15 @@ const PRIMARY_COLOR = '#4361ee';
 const DANGER = '#dc2626';
 /** How many faces are changed at once (the website's FACE_ACTION_CONCURRENCY). */
 const FACE_CHANGE_CONCURRENCY = 4;
-const ATTRIBUTED = ['auto', 'confirmed'];
+/** A face is this person's when it carries their id with one of these (a rejected face carries the
+ * person it is *not*). Shared with the screen, which collects the faces by the same rule. */
+export const ATTRIBUTED = ['auto', 'confirmed'];
 
 // ---- Words --------------------------------------------------------------------------------------
 
 const who = (name) => name || 'this person';
 
-export const confirmFaceText = (name) => `This is ${who(name)}`;
+export const confirmFaceText = (name) => (name ? `This is ${name}` : 'Yes, this is them');
 export const REJECT_FACE_TEXT = 'Not this person';
 export const MOVE_FACE_TEXT = 'Move to someone else…';
 export const TICK_FACES_TEXT = 'Tick faces';
@@ -41,14 +46,43 @@ export const rejectTickedText = (n) => `Not this person (${n})`;
 
 export const confirmedText = (name) => `Confirmed: that face is ${who(name)}.`;
 export const rejectedText = (n, name) => (n === 1
-  ? `That face is no longer listed as ${who(name)}.`
-  : `${n} faces are no longer listed as ${who(name)}.`);
+  ? `That face was taken off ${who(name)}.`
+  : `${n} faces were taken off ${who(name)}.`);
 export const movedText = (name) => `Moved that face to ${name || 'someone with no name yet'}.`;
 /** Some ticked faces could not be changed: how many worked and how many did not. */
 export const countedText = (changed, failed) => `${changed} changed, ${failed} couldn't be changed. Those are still ticked.`;
 export const FACE_CHANGE_FAILED_TEXT = "We couldn't change that face. Try again.";
 export const SPLIT_FAILED_TEXT = "We couldn't split those faces into a new person. Try again.";
 export const SPLIT_NOT_OPENED_TEXT = 'The faces are now a new person. Find them in your list of people to name them.';
+
+// Join and forget (T016). Both ask first and say they cannot be undone (FR-009).
+const otherName = (name) => name || 'the person you picked';
+
+export const JOIN_BUTTON_TEXT = 'Join someone into this person';
+export const JOIN_PICKER_TITLE = 'Who should join this person?';
+export const JOIN_PICKER_EMPTY_TEXT = 'There is nobody else to join in.';
+export const joinPickLabel = (name) => `Join ${name}`;
+export const JOIN_CONFIRM_TITLE = 'Join these two?';
+export const JOIN_CONFIRM_BUTTON = 'Join';
+/** fromName: who is joined in; intoName: the person whose screen this is, who is the one left. */
+export const joinConfirmText = (fromName, intoName) => `${otherName(fromName)} and ${who(intoName)} become one person. `
+  + `Every face of ${otherName(fromName)} moves to ${who(intoName)}, and this cannot be undone.`;
+export const joinedText = (fromName, intoName) => `${otherName(fromName)} and ${who(intoName)} are now one person.`;
+export const JOIN_FAILED_TEXT = "The join didn't finish. Try again.";
+export const OTHER_GONE_TEXT = 'That person is no longer here.';
+
+export const FORGET_PERSON_BUTTON_TEXT = 'Forget this person';
+export const forgetConfirmTitle = (name) => `Forget ${who(name)}?`;
+export const FORGET_PERSON_CONFIRM_TEXT = 'This erases what was learned about them, and it cannot be undone. Your photos stay.';
+export const FORGET_PERSON_CONFIRM_BUTTON = 'Forget';
+/** Only the server's own count: with none, no number is said. */
+export const forgottenText = (n) => {
+  if (typeof n !== 'number') return 'Forgotten. Your photos stay.';
+  return n === 1
+    ? 'Forgotten. 1 face was forgotten. Your photos stay.'
+    : `Forgotten. ${n} faces were forgotten. Your photos stay.`;
+};
+export const FORGET_PERSON_FAILED_TEXT = "Forgetting this person didn't finish. Try again.";
 
 // ---- Changing faces -----------------------------------------------------------------------------
 
