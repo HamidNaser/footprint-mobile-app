@@ -27,6 +27,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import {
   getPeopleSettings, setPeopleEnabled, getProcessingSummary, getPeople, forgetAllPeople, updatePerson,
 } from '../api/PeopleApi';
+import { useAuth } from '../context/AuthContext';
 import PeopleList, {
   CHANGE_FAILED_TEXT, renamedText, ignoredText, broughtBackText,
 } from '../components/people/PeopleList';
@@ -127,7 +128,9 @@ function selectMessages({ settings, summary, anyoneFound }) {
   const nothingWaiting = summary.notScheduled === 0 && summary.pending === 0;
   if (nothingWaiting && summary.done === 0 && summary.failed === 0) return [NOTHING_YET_TEXT];
   if (!nothingWaiting) return [workingText(summary)];
-  if (!anyoneFound) return [NOBODY_TEXT];
+  // anyoneFound null: whether anyone is ignored could not be read -- say nothing rather than "nobody".
+  if (anyoneFound === false) return [NOBODY_TEXT];
+  if (anyoneFound === null) return null;
   return null;
 }
 
@@ -170,8 +173,18 @@ export default function PeopleScreen({ navigation, onWritingChange }) {
       const people = peopleOf(list);
       // A successful read with an unexpected body is a failed load, never "off" or "nobody".
       if (!validSettings(settings) || !validSummary(summary) || !people) throw new Error('unexpected body');
+      // Everyone found may be ignored, and the default list leaves them out: when it is empty, look at
+      // the ignored people too (as the website does). If that read fails, "nobody" is not claimed.
+      let ignoredForCheck = ignored;
+      if (people.length === 0 && ignoredForCheck === undefined) {
+        ignoredForCheck = await getPeople('ignored').then(peopleOf, () => null);
+        if (!mounted.current || seq !== loadSeq.current) return;
+      }
+      const anyoneFound = people.length > 0 ? true : (ignoredForCheck ? ignoredForCheck.length > 0 : null);
       // One commit, so the two lists never disagree on screen.
-      setData({ settings, summary, people, ignored: showIgnoredRef.current ? ignored : undefined });
+      setData({
+        settings, summary, people, anyoneFound, ignored: showIgnoredRef.current ? ignored : undefined,
+      });
       setFailed(false);
     } catch {
       if (!mounted.current || seq !== loadSeq.current) return;
@@ -186,6 +199,22 @@ export default function PeopleScreen({ navigation, onWritingChange }) {
       load();
     }, [load]),
   );
+
+  // Signing out and in as someone else while this screen stays mounted: let go of the earlier
+  // person's names and faces at once, then read again for the new person.
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const lastUserId = useRef(userId);
+  useEffect(() => {
+    if (lastUserId.current === userId) return;
+    lastUserId.current = userId;
+    setData(null);
+    setFailed(false);
+    setReport(null);
+    showIgnoredRef.current = false;
+    setShowIgnored(false);
+    load();
+  }, [userId, load]);
 
   const startAction = () => {
     if (busyRef.current) return false;
@@ -375,8 +404,8 @@ export default function PeopleScreen({ navigation, onWritingChange }) {
     }
     if (!data) return <ActivityIndicator style={styles.center} color={PRIMARY_COLOR} />;
 
-    const { settings, summary, people } = data;
-    const messages = selectMessages({ settings, summary, anyoneFound: people.length > 0 });
+    const { settings, summary, people, anyoneFound } = data;
+    const messages = selectMessages({ settings, summary, anyoneFound });
     const cannotTurnOn = !settings.available && !settings.enabled;
 
     return (

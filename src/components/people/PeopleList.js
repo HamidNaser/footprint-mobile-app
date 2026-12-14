@@ -96,12 +96,15 @@ export default function PeopleList({
 
   const startEditing = (person) => {
     if (busy || saving.current) return;
+    // Another name is half-typed: keep it rather than silently dropping it.
+    if (editing && editing.id !== person.id && editing.draft !== editing.original) return;
     const original = person.name || '';
     setEditing({ id: person.id, original, draft: original, error: null });
   };
 
   const save = async (person) => {
     if (!editing || editing.id !== person.id || saving.current) return;
+    // An empty name is not sent: a name cannot be cleared from the phone.
     const trimmed = editing.draft.trim();
     // Nothing new to save (unchanged, or nothing but spaces): just put the name back.
     if (!trimmed || trimmed === (person.name || '')) {
@@ -232,8 +235,14 @@ export default function PeopleList({
       return (
         <View style={styles.center}>
           <Text style={styles.muted}>{IGNORED_LOAD_FAILED_TEXT}</Text>
-          <TouchableOpacity testID="people-ignored-retry" accessibilityRole="button" onPress={onRetryIgnored}>
-            <Text style={styles.link}>{RETRY_TEXT}</Text>
+          <TouchableOpacity
+            testID="people-ignored-retry"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={onRetryIgnored}
+          >
+            <Text style={[styles.link, busy && styles.disabled]}>{RETRY_TEXT}</Text>
           </TouchableOpacity>
         </View>
       );

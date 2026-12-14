@@ -8,6 +8,7 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: ({ children, ...rest }) => ReactLib.createElement(View, rest, children) };
 });
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../api/PeopleApi', () => ({
   getPeopleSettings: jest.fn(),
   setPeopleEnabled: jest.fn(),
@@ -54,6 +55,7 @@ import { Text, Switch, Alert, Platform, TextInput, ScrollView } from 'react-nati
 import renderer, { act } from 'react-test-renderer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { __refocus } from '@react-navigation/native';
+import { useAuth } from '../../context/AuthContext';
 import PeopleScreen, {
   LOAD_FAILED_TEXT,
   OFF_TEXT,
@@ -130,6 +132,7 @@ const sheetOpen = (root) => queryId(root, 'find-people-sheet').length > 0;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  useAuth.mockReturnValue({ user: { id: 'u1' } });
   getPeopleSettings.mockResolvedValue(OFF);
   getProcessingSummary.mockResolvedValue(ZEROES);
   getPeople.mockResolvedValue({ people: [] });
@@ -156,7 +159,7 @@ describe('PeopleScreen -- loading', () => {
     await flush();
     expect(getPeopleSettings).toHaveBeenCalledTimes(2);
     expect(getProcessingSummary).toHaveBeenCalledTimes(2);
-    expect(getPeople).toHaveBeenCalledTimes(2);
+    expect(getPeople.mock.calls.filter(([status]) => !status)).toHaveLength(2);
   });
 
   it('US2-6: no connection says it could not load -- never "nobody", never "off" -- and can try again', async () => {
@@ -463,7 +466,7 @@ describe('PeopleScreen -- Forget everyone (US2-3)', () => {
     expect(allText(root)).toContain(said);
     expect(theSwitch(root).props.value).toBe(false);
     expect(getPeopleSettings).toHaveBeenCalledTimes(2);
-    expect(getPeople).toHaveBeenCalledTimes(2);
+    expect(getPeople.mock.calls.filter(([status]) => !status)).toHaveLength(2);
   });
 
   it.each([502, 503, 500])('a %s says it couldn\'t finish, try again -- and can be tried again', async (status) => {
@@ -631,7 +634,23 @@ describe('PeopleScreen -- the list of people (US3)', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('FacePerson', { personId: 'p1' });
   });
 
-  it('when signed in as someone else, the earlier list is read again, never kept', async () => {
+  it('when the signed-in person changes while mounted, the earlier names are gone at once', async () => {
+    withList([GRANDMA]);
+    const root = await mount();
+    expect(queryId(root, 'person-row-p1')).toHaveLength(1);
+    const later = deferred();
+    getPeople.mockImplementation(() => later.promise);
+    useAuth.mockReturnValue({ user: { id: 'u2' } });
+    act(() => { tree.update(<PeopleScreen navigation={navigation} />); });
+    expect(queryId(root, 'person-row-p1')).toHaveLength(0);
+    expect(allText(tree.root)).not.toContain('Grandma');
+    await act(async () => { later.resolve({ people: [SAM] }); });
+    await flush();
+    expect(queryId(tree.root, 'person-row-p2')).toHaveLength(1);
+    expect(queryId(tree.root, 'person-row-p1')).toHaveLength(0);
+  });
+
+  it('when focus returns, the earlier list is read again, never kept', async () => {
     withList([GRANDMA]);
     const root = await mount();
     withList([SAM]);
@@ -640,6 +659,30 @@ describe('PeopleScreen -- the list of people (US3)', () => {
     expect(queryId(root, 'person-row-p1')).toHaveLength(0);
     expect(queryId(root, 'person-row-p2')).toHaveLength(1);
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+  });
+
+  it('everyone found is ignored: never says "found nobody"', async () => {
+    withList([], [UNCLE]);
+    const root = await mount();
+    expect(allText(root)).not.toContain(NOBODY_TEXT);
+  });
+
+  it('nobody at all (both lists empty) still says nobody', async () => {
+    withList([], []);
+    const root = await mount();
+    expect(allText(root)).toContain(NOBODY_TEXT);
+  });
+
+  it('the ignored read failing with an empty main list says no "nobody" either', async () => {
+    getPeopleSettings.mockResolvedValue(ON);
+    getProcessingSummary.mockResolvedValue(FINISHED);
+    getPeople.mockImplementation(async (status) => {
+      if (status === 'ignored') throw apiError(503);
+      return { people: [] };
+    });
+    const root = await mount();
+    expect(allText(root)).not.toContain(NOBODY_TEXT);
+    expect(allText(root)).not.toContain(LOAD_FAILED_TEXT);
   });
 });
 
@@ -725,6 +768,41 @@ describe('PeopleScreen -- naming someone (US3-2)', () => {
     expect(onWritingChange).toHaveBeenLastCalledWith(true);
     await press(root, 'person-name-cancel-p2');
     expect(onWritingChange).toHaveBeenLastCalledWith(false);
+  });
+  it('opening a name box on a second person keeps the first half-typed name', async () => {
+    withList([GRANDMA, SAM]);
+    const onWritingChange = jest.fn();
+    act(() => { tree = renderer.create(<PeopleScreen navigation={navigation} onWritingChange={onWritingChange} />); });
+    await flush();
+    const root = tree.root;
+    await press(root, 'person-edit-name-p1');
+    await typeName(root, 'p1', 'Nana');
+    await press(root, 'person-edit-name-p2');
+    expect(queryId(root, 'person-name-input-p2')).toHaveLength(0);
+    expect(byId(root, 'person-name-input-p1').props.value).toBe('Nana');
+    expect(onWritingChange).toHaveBeenLastCalledWith(true);
+    // With nothing typed, moving to another person is fine.
+    await typeName(root, 'p1', 'Grandma');
+    await press(root, 'person-edit-name-p2');
+    expect(queryId(root, 'person-name-input-p2')).toHaveLength(1);
+  });
+
+  it('the ignored list "Try again" is disabled while an action is running', async () => {
+    getPeopleSettings.mockResolvedValue(ON);
+    getProcessingSummary.mockResolvedValue(FINISHED);
+    getPeople.mockImplementation(async (status) => {
+      if (status === 'ignored') throw apiError(503);
+      return { people: [GRANDMA] };
+    });
+    const root = await mount();
+    await press(root, 'people-show-ignored');
+    const slow = deferred();
+    updatePerson.mockReturnValue(slow.promise);
+    await press(root, 'person-ignore-p1');
+    expect(byId(root, 'people-ignored-retry').props.disabled).toBe(true);
+    await act(async () => { slow.resolve({}); });
+    await flush();
+    expect(byId(root, 'people-ignored-retry').props.disabled).toBeFalsy();
   });
 });
 
