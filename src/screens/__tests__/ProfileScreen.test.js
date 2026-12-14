@@ -59,10 +59,6 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Text, Switch } from 'react-native';
 import ProfileScreen from '../ProfileScreen';
-import {
-  PROFILE_SUGGESTIONS_TITLE,
-  PROFILE_SUGGESTIONS_EXPLANATION_TEXT,
-} from '../../components/suggestions/suggestionsWording';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -77,28 +73,18 @@ const mount = async () => {
   return tree;
 };
 
-describe('ProfileScreen: Suggestions section (FR-033)', () => {
-  it('shows a Suggestions heading and the explanation', async () => {
+describe('ProfileScreen: no Suggestions paragraph (054 T020: it moved to My privacy)', () => {
+  it('no longer shows the Suggestions section or the "never shows hidden details" claim', async () => {
     const tree = await mount();
     const texts = tree.root.findAllByType(Text).map(textOf);
-
-    expect(PROFILE_SUGGESTIONS_TITLE).toBe('Suggestions');
-    expect(texts).toContain('Suggestions');
-    expect(texts).toContain(PROFILE_SUGGESTIONS_EXPLANATION_TEXT);
-    expect(PROFILE_SUGGESTIONS_EXPLANATION_TEXT).toMatch(/suggests possible relatives and friends/);
-    expect(PROFILE_SUGGESTIONS_EXPLANATION_TEXT).toMatch(/never shows anyone details you've hidden/);
+    expect(texts).not.toContain('Suggestions');
+    expect(texts.some((t) => /never shows anyone details/.test(t))).toBe(false);
+    expect(texts.some((t) => /suggests possible relatives and friends/.test(t))).toBe(false);
   });
 
   it('has no switch of any kind (FR-024: nobody can opt out of being suggested)', async () => {
     const tree = await mount();
     expect(tree.root.findAllByType(Switch)).toHaveLength(0);
-  });
-
-  it('adds no add/edit control to the Suggestions section', async () => {
-    const tree = await mount();
-    const heading = tree.root.findAll((n) => n.type === Text && textOf(n) === 'Suggestions')[0];
-    const header = heading.parent;
-    expect(header.findAll((n) => typeof n.props.onPress === 'function')).toHaveLength(0);
   });
 });
 
