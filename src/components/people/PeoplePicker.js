@@ -8,6 +8,8 @@
  *   Try again -- never "there is nobody else". That is said only after a list came back with nobody
  *   else in it. Never a raw server message.
  * - A second Try again while the list is being read asks once.
+ * - Only the faces on or near the screen load: each row is a `ViewportTile` inside a
+ *   `ViewportScrollView`, as in PeopleList.
  * - T016: the same picker chooses who to join into this person; the words are passed in.
  * - `onClosed` (T016) is told once the picker has *finished* closing, so a question asked after a
  *   pick is never raised while the sheet is still sliding away (iOS can silently drop an alert
@@ -18,10 +20,11 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, Modal, ScrollView, ActivityIndicator, Platform,
+  View, Text, StyleSheet, TouchableOpacity, Modal, ActivityIndicator, Platform,
 } from 'react-native';
 import { getPeople } from '../../api/PeopleApi';
 import FaceTile from './FaceTile';
+import { ViewportScrollView, ViewportTile } from '../media/ViewportLists';
 import { NO_NAME_TEXT, CANCEL_TEXT } from './PeopleList';
 
 const PRIMARY_COLOR = '#4361ee';
@@ -143,23 +146,24 @@ export default function PeoplePicker({
     body = <Text style={styles.muted}>{emptyText}</Text>;
   } else {
     body = others.map((p) => (
-      <TouchableOpacity
-        key={p.id}
-        testID={`people-picker-${p.id}`}
-        accessibilityRole="button"
-        accessibilityLabel={pickLabel(p.name || NO_NAME_TEXT)}
-        style={styles.row}
-        onPress={() => onPick?.(p)}
-      >
-        <FaceTile
-          testID={`people-picker-face-${p.id}`}
-          mediaId={p.cover?.mediaId}
-          box={p.cover?.boundingBox}
-          size={44}
-          style={styles.face}
-        />
-        <Text style={p.name ? styles.name : styles.noName}>{p.name || NO_NAME_TEXT}</Text>
-      </TouchableOpacity>
+      <ViewportTile key={p.id} testID={`people-picker-tile-${p.id}`}>
+        <TouchableOpacity
+          testID={`people-picker-${p.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={pickLabel(p.name || NO_NAME_TEXT)}
+          style={styles.row}
+          onPress={() => onPick?.(p)}
+        >
+          <FaceTile
+            testID={`people-picker-face-${p.id}`}
+            mediaId={p.cover?.mediaId}
+            box={p.cover?.boundingBox}
+            size={44}
+            style={styles.face}
+          />
+          <Text style={p.name ? styles.name : styles.noName}>{p.name || NO_NAME_TEXT}</Text>
+        </TouchableOpacity>
+      </ViewportTile>
     ));
   }
 
@@ -182,7 +186,7 @@ export default function PeoplePicker({
         />
         <View style={styles.sheet}>
           <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-          <ScrollView style={styles.list}>{body}</ScrollView>
+          <ViewportScrollView style={styles.list}>{body}</ViewportScrollView>
           <TouchableOpacity testID="people-picker-cancel" accessibilityRole="button" onPress={() => onClose?.()}>
             <Text style={styles.link}>{CANCEL_TEXT}</Text>
           </TouchableOpacity>
