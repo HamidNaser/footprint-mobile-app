@@ -24,10 +24,16 @@
  *   everything read again on coming back, and let go at once when someone else signs in. Nothing
  *   is kept on the device. Never a raw server message.
  *
- * Corrections (T015/T016: confirm, not this person, move, split, join, forget) are not built here;
- * the marked places below are where they go. They extend `faces.items` (each face carries its
- * `mediaId`), use `startAction`/`endAction` for their one-at-a-time guard, `report` for what
- * happened, and `reloadFaces`/`reloadPhotos`/`load` to read again what they change.
+ * - **Putting mistakes right (T015)**, as the website's PersonView and FaceActions: tapping a face
+ *   offers "This is {name}", "Not this person" and "Move to someone else…" (a `PeoplePicker` of the
+ *   other people). "Tick faces" turns taps into ticks; with ticked faces, "Split into a new person"
+ *   (then the new person's screen opens, to name them) and "Not this person" for all of them. Each
+ *   face is changed on its own, so a partial failure is counted ("N changed, M couldn't be
+ *   changed") and the faces that could not be changed stay ticked. After every change the person,
+ *   their faces and their photos are read again (a confirm or a move can change the cover
+ *   picture). One change at a time; a 404 on the person is "gone", as above.
+ *
+ * Join and forget (T016) are not built here; the marked place in the name card is where they go.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -36,10 +42,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-import { getPerson, updatePerson, getPersonPhotos, getMediaFaces } from '../api/PeopleApi';
+import {
+  getPerson, updatePerson, getPersonPhotos, getMediaFaces, splitPerson,
+} from '../api/PeopleApi';
 import { useAuth } from '../context/AuthContext';
 import { useBusyWhile } from '../services/busyRegistry';
 import FaceTile from '../components/people/FaceTile';
+import PeoplePicker from '../components/people/PeoplePicker';
+import {
+  runFaceChanges, FaceActionsSheet, TickedFacesBar, TICK_FACES_TEXT, STOP_TICKING_TEXT,
+  confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT, SPLIT_FAILED_TEXT,
+  SPLIT_NOT_OPENED_TEXT,
+} from '../components/people/PersonCorrections';
 import {
   ADD_NAME_TEXT, CHANGE_NAME_TEXT, NO_NAME_TEXT, YOU_TEXT, SAVE_TEXT, CANCEL_TEXT, NAME_NOT_SAVED_TEXT,
   renamedText,
@@ -137,7 +151,12 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
   // What the last action did, said once. { text, isError }
   const [report, setReport] = useState(null);
   const [busy, setBusy] = useState(false);
-  // T015/T016: the faces ticked for split / not this person go here (a Set of face ids).
+  // Ticking faces for split / not this person: whether taps tick, and the ticked face ids.
+  const [ticking, setTicking] = useState(false);
+  const [ticked, setTicked] = useState(() => new Set());
+  // The face whose sheet (confirm / not this person / move) is open, and the face being moved.
+  const [sheetFace, setSheetFace] = useState(null);
+  const [pickerFace, setPickerFace] = useState(null);
 
   const busyRef = useRef(false);
   const facesInFlight = useRef(false);
@@ -195,8 +214,11 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
       if (!live(seq)) return;
       const next = page.nextCursor ?? null;
       const prev = facesRef.current;
+      // A face already shown is not shown again (a later page can repeat a photo).
+      const seen = new Set(prev.items.map((f) => f.id));
+      const fresh = perPhoto.flat().filter((f) => f && !seen.has(f.id) && seen.add(f.id));
       commitFaces({
-        items: [...prev.items, ...perPhoto.flat().filter(Boolean)],
+        items: [...prev.items, ...fresh],
         cursor: next !== null && next === after ? null : next,
         loaded: true,
         loading: false,
@@ -206,7 +228,11 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     } catch (e) {
       if (!live(seq)) return;
       if (e?.status === 404) { onGone(); return; }
-      commitFaces({ ...facesRef.current, loading: false, failed: true });
+      // A 400 is a cursor the server no longer takes: Try again starts from the first page (as the
+      // website's PersonPhotos); faces already shown are not repeated.
+      commitFaces({
+        ...facesRef.current, loading: false, failed: true, ...(e?.status === 400 ? { cursor: null } : {}),
+      });
     } finally {
       if (seq === loadSeq.current) facesInFlight.current = false;
     }
@@ -236,7 +262,10 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     } catch (e) {
       if (!live(seq)) return;
       if (e?.status === 404) { onGone(); return; }
-      commitPhotos({ ...photosRef.current, loading: false, failed: true });
+      // A 400: start again from the first page on Try again (see the faces above).
+      commitPhotos({
+        ...photosRef.current, loading: false, failed: true, ...(e?.status === 400 ? { cursor: null } : {}),
+      });
     } finally {
       if (seq === loadSeq.current) photosInFlight.current = false;
     }
@@ -278,7 +307,7 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     loadFacesPage(loadSeq.current);
   }, [loadFacesPage]);
 
-  /** Read the photos again from the first page (T015/T016: a correction changes which photos). */
+  /** Read the photos again from the first page (T016: a correction changes which photos). */
   // eslint-disable-next-line no-unused-vars
   const reloadPhotos = useCallback(() => {
     if (photosInFlight.current) return;
@@ -307,6 +336,10 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     setEditing(null);
     setReport(null);
     setViewer({ open: false, index: 0 });
+    setTicking(false);
+    setTicked(new Set());
+    setSheetFace(null);
+    setPickerFace(null);
     load();
   }, [userId, load]);
 
@@ -365,6 +398,94 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
       endAction();
     }
   }, [editing, person, onGone]);
+
+  // ---- Putting mistakes right ----
+
+  /**
+   * Change faces one by one (confirm / reject / reassign), say what happened -- counted when some
+   * could not be changed -- and read the person, their faces and photos again. Faces that left
+   * this person are unticked; the ones that could not be changed stay ticked.
+   */
+  const changeFaces = async (ids, action, target) => {
+    if (ids.length === 0 || !person) return;
+    if (!startAction()) return;
+    setSheetFace(null);
+    setPickerFace(null);
+    const seq = loadSeq.current;
+    const who = person.name || '';
+    try {
+      const { changed, failed } = await runFaceChanges(ids, action, personId, target?.id);
+      if (!live(seq)) return;
+      if (action !== 'confirm' && changed.length > 0) {
+        setTicked((prev) => {
+          const next = new Set(prev);
+          changed.forEach((id) => next.delete(id));
+          return next;
+        });
+      }
+      if (failed.length === 0) {
+        const text = action === 'confirm' ? confirmedText(who)
+          : action === 'reject' ? rejectedText(changed.length, who)
+            : movedText(target?.name || '');
+        setReport({ text, isError: false });
+      } else if (ids.length === 1) {
+        setReport({ text: FACE_CHANGE_FAILED_TEXT, isError: true });
+      } else {
+        setReport({ text: countedText(changed.length, failed.length), isError: true });
+      }
+      load();
+    } finally {
+      endAction();
+    }
+  };
+
+  /** The ticked faces become a new person; then that person's screen opens, to name them. */
+  const splitTicked = async () => {
+    const ids = [...ticked];
+    if (ids.length === 0 || !person) return;
+    if (!startAction()) return;
+    const seq = loadSeq.current;
+    try {
+      const created = await splitPerson(personId, ids);
+      if (!live(seq)) return;
+      setTicked(new Set());
+      setTicking(false);
+      if (validPerson(created)) {
+        // Replaces this screen: Back from the new person goes to the list, which reads itself again.
+        if (typeof navigation?.replace === 'function') navigation.replace('FacePerson', { personId: created.id });
+        else navigation?.push?.('FacePerson', { personId: created.id });
+        return;
+      }
+      // It happened, but the answer does not say who the new person is.
+      setReport({ text: SPLIT_NOT_OPENED_TEXT, isError: false });
+      load();
+    } catch (e) {
+      if (!live(seq)) return;
+      if (e?.status === 404) { onGone(); return; }
+      setReport({ text: SPLIT_FAILED_TEXT, isError: true });
+    } finally {
+      endAction();
+    }
+  };
+
+  const pressFace = (face) => {
+    if (busyRef.current) return;
+    if (!ticking) {
+      setSheetFace(face);
+      return;
+    }
+    setTicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(face.id)) next.delete(face.id); else next.add(face.id);
+      return next;
+    });
+  };
+
+  const toggleTicking = () => {
+    if (busyRef.current) return;
+    setTicking((t) => !t);
+    setTicked(new Set());
+  };
 
   // ---- Photos opened large ----
 
@@ -478,21 +599,52 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
 
   const renderFaces = () => (
     <View style={styles.card} testID="person-faces">
-      <Text style={styles.heading}>{FACES_HEADING}</Text>
+      <View style={styles.headingLine}>
+        <Text style={styles.heading}>{FACES_HEADING}</Text>
+        {faces.items.length > 0 ? (
+          <TouchableOpacity
+            testID="person-tick-toggle"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
+            onPress={toggleTicking}
+          >
+            <Text style={[styles.link, busy && styles.disabled]}>{ticking ? STOP_TICKING_TEXT : TICK_FACES_TEXT}</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
       <View style={styles.grid}>
-        {faces.items.map((face, i) => (
-          <ViewportTile key={face.id} style={styles.faceCell}>
-            <FaceTile
-              testID={`person-face-${face.id}`}
-              mediaId={face.mediaId}
-              box={face.boundingBox}
-              size={FACE_SIZE}
-              accessibilityLabel={`${displayName}, face ${i + 1}`}
-              style={styles.face}
-            />
-            {/* T015/T016: the face's tick box and its confirm / not this one / move go here. */}
-          </ViewportTile>
-        ))}
+        {faces.items.map((face, i) => {
+          const isTicked = ticked.has(face.id);
+          return (
+            <ViewportTile key={face.id} style={styles.faceCell}>
+              <TouchableOpacity
+                testID={`person-face-press-${face.id}`}
+                accessibilityRole={ticking ? 'checkbox' : 'button'}
+                accessibilityLabel={ticking
+                  ? `Tick face ${i + 1} of ${displayName}`
+                  : `${displayName}, face ${i + 1}. Change this face`}
+                accessibilityState={ticking ? { checked: isTicked, disabled: busy } : { disabled: busy }}
+                disabled={busy}
+                onPress={() => pressFace(face)}
+              >
+                <FaceTile
+                  testID={`person-face-${face.id}`}
+                  mediaId={face.mediaId}
+                  box={face.boundingBox}
+                  size={FACE_SIZE}
+                  accessibilityLabel={`${displayName}, face ${i + 1}`}
+                  style={[styles.face, isTicked && styles.faceTicked]}
+                />
+                {isTicked ? (
+                  <View style={styles.tick} pointerEvents="none">
+                    <Ionicons name="checkmark-circle" size={22} color={PRIMARY_COLOR} />
+                  </View>
+                ) : null}
+              </TouchableOpacity>
+            </ViewportTile>
+          );
+        })}
       </View>
       {faces.someMissing ? (
         <View style={styles.center}>
@@ -510,7 +662,9 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
         onMore: () => loadFacesPage(loadSeq.current, facesRef.current.cursor),
         onRetry: () => loadFacesPage(loadSeq.current, facesRef.current.cursor),
       })}
-      {/* T015/T016: "Split off" and "Not this person" for the ticked faces go here. */}
+      {ticking ? (
+        <TickedFacesBar count={ticked.size} busy={busy} onSplit={splitTicked} onReject={() => changeFaces([...ticked], 'reject')} />
+      ) : null}
     </View>
   );
 
@@ -587,6 +741,21 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
         isOwn
         onClose={closeViewer}
       />
+      <FaceActionsSheet
+        visible={!!sheetFace}
+        displayName={name}
+        busy={busy}
+        onConfirm={() => sheetFace && changeFaces([sheetFace.id], 'confirm')}
+        onReject={() => sheetFace && changeFaces([sheetFace.id], 'reject')}
+        onMove={() => { if (!busyRef.current && sheetFace) { setPickerFace(sheetFace); setSheetFace(null); } }}
+        onClose={() => setSheetFace(null)}
+      />
+      <PeoplePicker
+        visible={!!pickerFace}
+        excludeId={personId}
+        onPick={(target) => pickerFace && changeFaces([pickerFace.id], 'reassign', target)}
+        onClose={() => setPickerFace(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -607,9 +776,12 @@ const styles = StyleSheet.create({
   },
   controls: { flexDirection: 'row', gap: 20, marginTop: 4 },
   heading: { fontSize: 16, fontWeight: '600', color: '#1a1a2e', marginBottom: 8 },
+  headingLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   faceCell: { width: FACE_SIZE, height: FACE_SIZE },
   face: { borderRadius: 12 },
+  faceTicked: { borderWidth: 3, borderColor: PRIMARY_COLOR },
+  tick: { position: 'absolute', top: 2, right: 2, borderRadius: 11, backgroundColor: '#fff' },
   photoCell: { width: PHOTO_SIZE, height: PHOTO_SIZE },
   photo: { width: PHOTO_SIZE, height: PHOTO_SIZE, borderRadius: 8 },
   saved: { fontSize: 14, color: '#15803d', marginBottom: 12 },

@@ -16,6 +16,9 @@ jest.mock('../../api/PeopleApi', () => ({
   updatePerson: jest.fn(),
   getPersonPhotos: jest.fn(),
   getMediaFaces: jest.fn(),
+  updateFace: jest.fn(),
+  splitPerson: jest.fn(),
+  getPeople: jest.fn(),
 }));
 jest.mock('../../services/mediaStatusPoller', () => {
   const poller = { watch: jest.fn(), unwatch: jest.fn() };
@@ -75,8 +78,11 @@ import {
   NAME_NOT_SAVED_TEXT, NO_NAME_TEXT, renamedText,
 } from '../../components/people/PeopleList';
 import {
-  getPerson, updatePerson, getPersonPhotos, getMediaFaces,
+  getPerson, updatePerson, getPersonPhotos, getMediaFaces, updateFace, splitPerson, getPeople,
 } from '../../api/PeopleApi';
+import {
+  confirmedText, rejectedText, movedText, countedText, FACE_CHANGE_FAILED_TEXT, SPLIT_FAILED_TEXT,
+} from '../../components/people/PersonCorrections';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -126,7 +132,7 @@ const facesShown = (tree) => tree.findAllByType(FaceTile).map((t) => t.props.tes
 
 beforeEach(() => {
   jest.clearAllMocks();
-  navigation = { goBack: jest.fn(), navigate: jest.fn(), canGoBack: () => true };
+  navigation = { goBack: jest.fn(), navigate: jest.fn(), replace: jest.fn(), canGoBack: () => true };
   useAuth.mockReturnValue({ user: { id: 'u1' } });
   getPerson.mockResolvedValue(SARA);
   getPersonPhotos.mockImplementation((id, paging = {}) => Promise.resolve(
@@ -458,5 +464,204 @@ describe('coming back and changing who is signed in', () => {
     await flush();
     expect(allText(tree)).toContain('Fresh');
     expect(allText(tree)).not.toContain('Stale');
+  });
+});
+
+// ---- 052 T013 review items ------------------------------------------------------------------------
+
+describe('paging repairs (T013 review)', () => {
+  it('faces are never shown twice when a later page repeats a photo', async () => {
+    getPersonPhotos.mockImplementation((id, paging = {}) => Promise.resolve(
+      paging.cursor ? { photos: [photo('m1'), photo('m3')], nextCursor: null } : { photos: [photo('m1'), photo('m2')], nextCursor: 'c1' },
+    ));
+    const tree = await mount();
+    await act(async () => { byId(tree, 'person-faces-more').props.onPress(); });
+    await flush();
+    expect(facesShown(tree)).toEqual(['person-face-f1', 'person-face-f2', 'person-face-f3']);
+  });
+
+  it('a 400 on a later faces page: Try again starts again from the first page, without repeats', async () => {
+    const tree = await mount();
+    getPersonPhotos.mockRejectedValueOnce(apiError(400));
+    await act(async () => { byId(tree, 'person-faces-more').props.onPress(); });
+    await flush();
+    expect(allText(tree)).toContain(FACES_LOAD_FAILED_TEXT);
+    getPersonPhotos.mockClear();
+    await act(async () => { byId(tree, 'person-faces-retry').props.onPress(); });
+    await flush();
+    expect(getPersonPhotos).toHaveBeenCalledWith('p1', { limit: PAGE_LIMIT });
+    expect(facesShown(tree)).toEqual(['person-face-f1', 'person-face-f2']);
+  });
+
+  it('a 400 on a later photos page: Try again starts again from the first page, without repeats', async () => {
+    const tree = await mount();
+    getPersonPhotos.mockRejectedValueOnce(apiError(400));
+    await act(async () => { byId(tree, 'person-photos-more').props.onPress(); });
+    await flush();
+    expect(allText(tree)).toContain(PHOTOS_LOAD_FAILED_TEXT);
+    getPersonPhotos.mockClear();
+    await act(async () => { byId(tree, 'person-photos-retry').props.onPress(); });
+    await flush();
+    expect(getPersonPhotos).toHaveBeenCalledWith('p1', { limit: PAGE_LIMIT });
+    expect(queryId(tree, 'person-photo-m1')).toHaveLength(1);
+    expect(queryId(tree, 'person-photo-m2')).toHaveLength(1);
+  });
+});
+
+// ---- 052 T015: putting mistakes right ---------------------------------------------------------------
+
+const pressable = (tree, id) => tree.find((n) => n.props.testID === id && typeof n.props.onPress === 'function');
+const press = async (tree, id) => {
+  await act(async () => { pressable(tree, id).props.onPress(); });
+  await flush();
+};
+const isTicked = (tree, faceId) => !!pressable(tree, `person-face-press-${faceId}`).props.accessibilityState?.checked;
+
+describe('one face at a time (US4 acceptance 1)', () => {
+  it('confirm: this is them -- sent, said, and the person and faces read again', async () => {
+    updateFace.mockResolvedValue({ id: 'f1', personId: 'p1', assignment: 'confirmed' });
+    const tree = await mount();
+    getPerson.mockClear(); getPersonPhotos.mockClear();
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'face-confirm');
+    expect(updateFace).toHaveBeenCalledWith('f1', { action: 'confirm' });
+    expect(allText(tree)).toContain(confirmedText('Sara'));
+    expect(getPerson).toHaveBeenCalledWith('p1');
+    expect(getPersonPhotos).toHaveBeenCalledWith('p1', { limit: PAGE_LIMIT });
+  });
+
+  it('not this person: sent, said, and the face is gone after the faces are read again', async () => {
+    updateFace.mockResolvedValue({ id: 'f1', personId: 'p1', assignment: 'rejected' });
+    const tree = await mount();
+    getMediaFaces.mockImplementation((mediaId) => Promise.resolve(mediaId === 'm1'
+      ? { processing: 'done', faces: [face('f1', 'p1', 'rejected')] } : FACES_BY_MEDIA[mediaId]));
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'face-reject');
+    expect(updateFace).toHaveBeenCalledWith('f1', { action: 'reject' });
+    expect(allText(tree)).toContain(rejectedText(1, 'Sara'));
+    expect(facesShown(tree)).toEqual(['person-face-f2']);
+  });
+
+  it('move: the other people are offered (not this one), and picking one moves the face there', async () => {
+    getPeople.mockResolvedValue({ people: [SARA, { id: 'p2', name: 'Omar' }, { id: 'p3', name: null }] });
+    updateFace.mockResolvedValue({ id: 'f1', personId: 'p2', assignment: 'confirmed' });
+    const tree = await mount();
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'face-move');
+    expect(getPeople).toHaveBeenCalled();
+    expect(tree.findAll((n) => n.props.testID === 'people-picker-p1')).toHaveLength(0);
+    await press(tree, 'people-picker-p2');
+    expect(updateFace).toHaveBeenCalledWith('f1', { action: 'reassign', personId: 'p2' });
+    expect(allText(tree)).toContain(movedText('Omar'));
+  });
+
+  it('a face that could not be changed says so plainly, never the server\'s words', async () => {
+    updateFace.mockRejectedValue(apiError(500));
+    const tree = await mount();
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'face-confirm');
+    expect(allText(tree)).toContain(FACE_CHANGE_FAILED_TEXT);
+    expect(allText(tree)).not.toMatch(/raw server words/);
+  });
+
+  it('a second press while a change is running does nothing', async () => {
+    const pending = deferred();
+    updateFace.mockReturnValue(pending.promise);
+    const tree = await mount();
+    await press(tree, 'person-face-press-f1');
+    const confirm = pressable(tree, 'face-confirm');
+    await act(async () => { confirm.props.onPress(); confirm.props.onPress(); });
+    // Another face, while the first is still running: nothing opens, nothing is sent.
+    await act(async () => { pressable(tree, 'person-face-press-f2').props.onPress(); });
+    expect(tree.findAll((n) => n.props.testID === 'face-confirm')).toHaveLength(0);
+    expect(updateFace).toHaveBeenCalledTimes(1);
+    await act(async () => { pending.resolve({ id: 'f1', personId: 'p1', assignment: 'confirmed' }); });
+    await flush();
+  });
+});
+
+describe('ticked faces (US4 acceptance 2 and 5)', () => {
+  const tickBoth = async (tree) => {
+    await press(tree, 'person-tick-toggle');
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'person-face-press-f2');
+    expect(isTicked(tree, 'f1')).toBe(true);
+    expect(isTicked(tree, 'f2')).toBe(true);
+  };
+
+  it('ticking a face again unticks it', async () => {
+    const tree = await mount();
+    await press(tree, 'person-tick-toggle');
+    await press(tree, 'person-face-press-f1');
+    await press(tree, 'person-face-press-f1');
+    expect(isTicked(tree, 'f1')).toBe(false);
+  });
+
+  it('split: the ticked faces become a new person, and she is taken there to name them', async () => {
+    splitPerson.mockResolvedValue({ id: 'pNew', name: null, status: 'unnamed' });
+    const tree = await mount();
+    await tickBoth(tree);
+    await press(tree, 'ticked-split');
+    expect(splitPerson).toHaveBeenCalledWith('p1', ['f1', 'f2']);
+    expect(navigation.replace).toHaveBeenCalledWith('FacePerson', { personId: 'pNew' });
+  });
+
+  it('a split that failed says so plainly and keeps the faces ticked', async () => {
+    splitPerson.mockRejectedValue(apiError(500));
+    const tree = await mount();
+    await tickBoth(tree);
+    await press(tree, 'ticked-split');
+    expect(allText(tree)).toContain(SPLIT_FAILED_TEXT);
+    expect(allText(tree)).not.toMatch(/raw server words/);
+    expect(isTicked(tree, 'f1')).toBe(true);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it('a split when the person is gone: told so and back', async () => {
+    splitPerson.mockRejectedValue(apiError(404));
+    const tree = await mount();
+    await tickBoth(tree);
+    await press(tree, 'ticked-split');
+    expect(Alert.alert).toHaveBeenCalledWith(PERSON_GONE_TEXT);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('a second press on Split while it runs splits once', async () => {
+    const pending = deferred();
+    splitPerson.mockReturnValue(pending.promise);
+    const tree = await mount();
+    await tickBoth(tree);
+    const split = pressable(tree, 'ticked-split');
+    await act(async () => { split.props.onPress(); split.props.onPress(); });
+    await act(async () => { pressable(tree, 'ticked-reject').props.onPress(); });
+    expect(splitPerson).toHaveBeenCalledTimes(1);
+    expect(updateFace).not.toHaveBeenCalled();
+    await act(async () => { pending.resolve({ id: 'pNew' }); });
+    await flush();
+  });
+
+  it('"Not this person" for all ticked faces: each sent, said, and the ticks let go', async () => {
+    updateFace.mockImplementation((id) => Promise.resolve({ id, personId: 'p1', assignment: 'rejected' }));
+    const tree = await mount();
+    await tickBoth(tree);
+    getPersonPhotos.mockClear();
+    await press(tree, 'ticked-reject');
+    expect(updateFace).toHaveBeenCalledWith('f1', { action: 'reject' });
+    expect(updateFace).toHaveBeenCalledWith('f2', { action: 'reject' });
+    expect(allText(tree)).toContain(rejectedText(2, 'Sara'));
+    expect(getPersonPhotos).toHaveBeenCalled();
+  });
+
+  it('some could not be changed: counted, and the ones that could not stay ticked', async () => {
+    updateFace.mockImplementation((id) => (id === 'f2'
+      ? Promise.reject(apiError(500))
+      : Promise.resolve({ id, personId: 'p1', assignment: 'rejected' })));
+    const tree = await mount();
+    await tickBoth(tree);
+    await press(tree, 'ticked-reject');
+    expect(allText(tree)).toContain(countedText(1, 1));
+    // The faces are read again (the mock still lists both): f2 is still ticked, f1 is not.
+    expect(isTicked(tree, 'f2')).toBe(true);
+    expect(isTicked(tree, 'f1')).toBe(false);
   });
 });
