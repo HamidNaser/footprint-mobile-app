@@ -14,7 +14,13 @@ jest.mock('../../api/PeopleApi', () => ({
   getProcessingSummary: jest.fn(),
   getPeople: jest.fn(),
   forgetAllPeople: jest.fn(),
+  updatePerson: jest.fn(),
 }));
+// The face pictures ask the photo-status poller for their display copy; it reaches the network.
+jest.mock('../../services/mediaStatusPoller', () => {
+  const poller = { watch: jest.fn(), unwatch: jest.fn() };
+  return { mediaStatusPoller: poller, default: poller };
+});
 jest.mock('@react-native-async-storage/async-storage', () => ({
   setItem: jest.fn(), getItem: jest.fn(), removeItem: jest.fn(), multiSet: jest.fn(),
 }));
@@ -44,7 +50,7 @@ jest.mock('@react-navigation/native', () => {
 });
 
 import React from 'react';
-import { Text, Switch, Alert, Platform } from 'react-native';
+import { Text, Switch, Alert, Platform, TextInput, ScrollView } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { __refocus } from '@react-navigation/native';
@@ -67,8 +73,14 @@ import PeopleScreen, {
   turnedOnText,
   forgotText,
 } from '../PeopleScreen';
+import FaceTile from '../../components/people/FaceTile';
+import { mediaStatusPoller } from '../../services/mediaStatusPoller';
 import {
-  getPeopleSettings, setPeopleEnabled, getProcessingSummary, getPeople, forgetAllPeople,
+  ADD_NAME_TEXT, NO_NAME_TEXT, YOU_TEXT, SHOW_IGNORED, HIDE_IGNORED, NAME_NOT_SAVED_TEXT, CHANGE_FAILED_TEXT,
+  IGNORED_LOAD_FAILED_TEXT, NO_IGNORED_TEXT, photoCountText, renamedText, ignoredText, broughtBackText,
+} from '../../components/people/PeopleList';
+import {
+  getPeopleSettings, setPeopleEnabled, getProcessingSummary, getPeople, forgetAllPeople, updatePerson,
 } from '../../api/PeopleApi';
 import {
   COULD_NOT_TURN_ON_TEXT, FIND_PEOPLE_FROM_NOW_ON, FIND_PEOPLE_TITLE,
@@ -96,17 +108,24 @@ const ON = { enabled: true, available: true, answered: true };
 const WORKING = { notScheduled: 3, pending: 7, done: 12, failed: 1 };
 const FINISHED = { notScheduled: 0, pending: 0, done: 40, failed: 2 };
 const ZEROES = { notScheduled: 0, pending: 0, done: 0, failed: 0 };
-const GRANDMA = { personId: 'p1', name: 'Grandma', status: 'named', faceCount: 9 };
+// The server's person (PersonResponse): the cover is the face the server chose -- never worked out here.
+const person = (id, name, extra = {}) => ({
+  id, name, status: name ? 'named' : 'unnamed', isMe: false, linkedUserId: null,
+  cover: { faceId: `f-${id}`, mediaId: `m-${id}`, boundingBox: { x: 0.2, y: 0.3, w: 0.1, h: 0.15 } },
+  faceCount: 9, photoCount: 7, ...extra,
+});
+const GRANDMA = person('p1', 'Grandma');
 
 let tree;
 const mount = async () => {
-  act(() => { tree = renderer.create(<PeopleScreen navigation={{ goBack: jest.fn() }} />); });
+  act(() => { tree = renderer.create(<PeopleScreen navigation={navigation} />); });
   await flush();
   return tree.root;
 };
 const theSwitch = (root) => root.findByType(Switch);
 const flip = async (root, value) => { await act(async () => { theSwitch(root).props.onValueChange(value); }); await flush(); };
 const press = async (root, id) => { await act(async () => { byId(root, id).props.onPress(); }); await flush(); };
+const navigation = { goBack: jest.fn(), navigate: jest.fn() };
 const sheetOpen = (root) => queryId(root, 'find-people-sheet').length > 0;
 
 beforeEach(() => {
@@ -191,11 +210,6 @@ describe('PeopleScreen -- loading', () => {
     expect(AsyncStorage.multiSet).not.toHaveBeenCalled();
   });
 
-  it('leaves a marked place for the list of people (T012)', async () => {
-    getPeopleSettings.mockResolvedValue(ON);
-    const root = await mount();
-    expect(queryId(root, 'people-list-place')).toHaveLength(1);
-  });
 });
 
 describe('PeopleScreen -- the messages', () => {
@@ -535,5 +549,296 @@ describe('PeopleScreen -- unknown action results (fix round 1)', () => {
     await act(async () => { Alert.alert.mock.calls[0][2][1].onPress(); });
     await flush();
     expect(byId(root, 'people-report').props.accessibilityLiveRegion).toBe('polite');
+  });
+});
+
+// ---- T012: the list of people (US3) ---------------------------------------------------------------
+
+const SAM = person('p2', null, { photoCount: 1 });
+const ME = person('p3', 'Hamida', { isMe: true, photoCount: 120 });
+const UNCLE = person('p9', 'Uncle Bo', { status: 'ignored' });
+const withList = (people, ignored = []) => {
+  getPeopleSettings.mockResolvedValue(ON);
+  getProcessingSummary.mockResolvedValue(FINISHED);
+  getPeople.mockImplementation(async (status) => (status === 'ignored' ? { people: ignored } : { people }));
+};
+const row = (root, id) => byId(root, `person-row-${id}`);
+const rowText = (root, id) => row(root, id).findAllByType(Text).map(textOf).join('\n');
+const typeName = async (root, id, value) => {
+  await act(async () => { byId(root, `person-name-input-${id}`).props.onChangeText(value); });
+};
+
+describe('PeopleScreen -- the list of people (US3)', () => {
+  it('US3-1: each person has the face the server chose, the name, the photo count, in the server order', async () => {
+    withList([GRANDMA, SAM]);
+    const root = await mount();
+    const tiles = root.findAllByType(FaceTile);
+    expect(tiles.map((t) => t.props.mediaId)).toEqual(['m-p1', 'm-p2']);
+    expect(tiles[0].props.box).toEqual(GRANDMA.cover.boundingBox); // the server's cover, passed straight through
+    expect(rowText(root, 'p1')).toContain('Grandma');
+    expect(rowText(root, 'p1')).toContain(photoCountText(7));
+    expect(photoCountText(7)).toBe('7 photos');
+    expect(photoCountText(1)).toBe('1 photo');
+    expect(rowText(root, 'p2')).toContain(photoCountText(1));
+    expect(tiles[0].props.accessibilityLabel).toBe('Grandma');
+  });
+
+  it('someone with no name shows a plain prompt to add one', async () => {
+    withList([SAM]);
+    const root = await mount();
+    expect(rowText(root, 'p2')).toContain(NO_NAME_TEXT);
+    expect(textOf(byId(root, 'person-edit-name-p2').findByType(Text))).toBe(ADD_NAME_TEXT);
+  });
+
+  it('marks the account holder "You", and nobody else', async () => {
+    withList([GRANDMA, ME]);
+    const root = await mount();
+    expect(rowText(root, 'p3')).toContain(YOU_TEXT);
+    expect(rowText(root, 'p1')).not.toContain(YOU_TEXT);
+  });
+
+  it('a person with no usable face gets a plain placeholder, not a guess', async () => {
+    withList([person('p4', 'Ada', { cover: null })]);
+    const root = await mount();
+    const tile = root.findByType(FaceTile);
+    expect(tile.props.mediaId).toBeUndefined();
+    expect(tile.props.box).toBeUndefined();
+  });
+
+  it('a failed list read is never "nobody" and shows no people', async () => {
+    getPeopleSettings.mockResolvedValue(ON);
+    getProcessingSummary.mockResolvedValue(FINISHED);
+    getPeople.mockRejectedValue(apiError(500));
+    const root = await mount();
+    expect(allText(root)).toContain(LOAD_FAILED_TEXT);
+    expect(allText(root)).not.toContain(NOBODY_TEXT);
+    expect(root.findAllByType(FaceTile)).toHaveLength(0);
+  });
+
+  it('a person list with odd entries is a failed load, never a partial list', async () => {
+    getPeopleSettings.mockResolvedValue(ON);
+    getProcessingSummary.mockResolvedValue(FINISHED);
+    getPeople.mockResolvedValue({ people: [GRANDMA, null] });
+    const root = await mount();
+    expect(allText(root)).toContain(LOAD_FAILED_TEXT);
+    expect(root.findAllByType(FaceTile)).toHaveLength(0);
+  });
+
+  it('tapping a person opens their photos', async () => {
+    withList([GRANDMA]);
+    const root = await mount();
+    await press(root, 'person-open-p1');
+    expect(navigation.navigate).toHaveBeenCalledWith('FacePerson', { personId: 'p1' });
+  });
+
+  it('when signed in as someone else, the earlier list is read again, never kept', async () => {
+    withList([GRANDMA]);
+    const root = await mount();
+    withList([SAM]);
+    await act(async () => { __refocus(); });
+    await flush();
+    expect(queryId(root, 'person-row-p1')).toHaveLength(0);
+    expect(queryId(root, 'person-row-p2')).toHaveLength(1);
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('PeopleScreen -- naming someone (US3-2)', () => {
+  it('tap to type a name, save it, say so, and read the list again', async () => {
+    withList([SAM]);
+    const root = await mount();
+    await press(root, 'person-edit-name-p2');
+    await typeName(root, 'p2', '  Sam  ');
+    updatePerson.mockResolvedValue(person('p2', 'Sam'));
+    withList([person('p2', 'Sam')]);
+    await press(root, 'person-name-save-p2');
+    expect(updatePerson).toHaveBeenCalledWith('p2', { name: 'Sam' });
+    expect(getPeople).toHaveBeenCalledTimes(2);
+    expect(queryId(root, 'person-name-input-p2')).toHaveLength(0);
+    expect(rowText(root, 'p2')).toContain('Sam');
+    expect(textOf(byId(root, 'people-report'))).toBe(renamedText('Sam'));
+  });
+
+  it("the keyboard's done key saves too", async () => {
+    withList([GRANDMA]);
+    updatePerson.mockResolvedValue({});
+    const root = await mount();
+    await press(root, 'person-edit-name-p1');
+    expect(byId(root, 'person-name-input-p1').props.value).toBe('Grandma');
+    await typeName(root, 'p1', 'Nana');
+    await act(async () => { byId(root, 'person-name-input-p1').props.onSubmitEditing(); });
+    await flush();
+    expect(updatePerson).toHaveBeenCalledWith('p1', { name: 'Nana' });
+  });
+
+  it('a failure says it could not save, in plain words, and keeps what she typed', async () => {
+    withList([SAM]);
+    updatePerson.mockRejectedValue(apiError(400));
+    const root = await mount();
+    await press(root, 'person-edit-name-p2');
+    await typeName(root, 'p2', 'Sam');
+    await press(root, 'person-name-save-p2');
+    expect(byId(root, 'person-name-input-p2').props.value).toBe('Sam');
+    expect(textOf(byId(root, 'person-name-error-p2'))).toBe(NAME_NOT_SAVED_TEXT);
+    expect(allText(root)).not.toMatch(/raw server words/);
+  });
+
+  it('unchanged or empty sends nothing; Cancel puts the name back', async () => {
+    withList([GRANDMA]);
+    const root = await mount();
+    await press(root, 'person-edit-name-p1');
+    await press(root, 'person-name-save-p1');
+    expect(updatePerson).not.toHaveBeenCalled();
+    await press(root, 'person-edit-name-p1');
+    await typeName(root, 'p1', '   ');
+    await press(root, 'person-name-save-p1');
+    expect(updatePerson).not.toHaveBeenCalled();
+    await press(root, 'person-edit-name-p1');
+    await typeName(root, 'p1', 'Nana');
+    await press(root, 'person-name-cancel-p1');
+    expect(updatePerson).not.toHaveBeenCalled();
+    expect(rowText(root, 'p1')).toContain('Grandma');
+  });
+
+  it('a second Save while the first is running does nothing', async () => {
+    withList([SAM]);
+    const d = deferred();
+    updatePerson.mockReturnValue(d.promise);
+    const root = await mount();
+    await press(root, 'person-edit-name-p2');
+    await typeName(root, 'p2', 'Sam');
+    await press(root, 'person-name-save-p2');
+    await press(root, 'person-name-save-p2');
+    expect(updatePerson).toHaveBeenCalledTimes(1);
+    await act(async () => { d.resolve({}); });
+    await flush();
+  });
+
+  it('a half-typed name is reported as writing until it is saved or put back', async () => {
+    withList([SAM]);
+    const onWritingChange = jest.fn();
+    act(() => { tree = renderer.create(<PeopleScreen navigation={navigation} onWritingChange={onWritingChange} />); });
+    await flush();
+    const root = tree.root;
+    await press(root, 'person-edit-name-p2');
+    await typeName(root, 'p2', 'Sa');
+    expect(onWritingChange).toHaveBeenLastCalledWith(true);
+    await press(root, 'person-name-cancel-p2');
+    expect(onWritingChange).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe('PeopleScreen -- ignoring someone (US3-3)', () => {
+  it('Ignore takes them off the list, says so, and reads the list again', async () => {
+    withList([GRANDMA, SAM]);
+    updatePerson.mockResolvedValue({});
+    const root = await mount();
+    withList([SAM]);
+    await press(root, 'person-ignore-p1');
+    expect(updatePerson).toHaveBeenCalledWith('p1', { status: 'ignored' });
+    expect(queryId(root, 'person-row-p1')).toHaveLength(0);
+    expect(textOf(byId(root, 'people-report'))).toBe(ignoredText('Grandma'));
+  });
+
+  it('"Show ignored people" brings them into view, and each can be brought back', async () => {
+    withList([GRANDMA], [UNCLE]);
+    updatePerson.mockResolvedValue({});
+    const root = await mount();
+    expect(getPeople).not.toHaveBeenCalledWith('ignored');
+    expect(queryId(root, 'person-row-p9')).toHaveLength(0);
+    expect(textOf(byId(root, 'people-show-ignored').findByType(Text))).toBe(SHOW_IGNORED);
+    await press(root, 'people-show-ignored');
+    expect(getPeople).toHaveBeenCalledWith('ignored');
+    expect(rowText(root, 'p9')).toContain('Uncle Bo');
+    expect(textOf(byId(root, 'people-show-ignored').findByType(Text))).toBe(HIDE_IGNORED);
+
+    withList([GRANDMA, person('p9', 'Uncle Bo')], []);
+    await press(root, 'person-bring-back-p9');
+    expect(updatePerson).toHaveBeenCalledWith('p9', { status: 'active' });
+    expect(textOf(byId(root, 'people-report'))).toBe(broughtBackText('Uncle Bo'));
+    expect(queryId(root, 'person-bring-back-p9')).toHaveLength(0);
+    expect(queryId(root, 'person-ignore-p9')).toHaveLength(1);
+
+    await press(root, 'people-show-ignored');
+    expect(textOf(byId(root, 'people-show-ignored').findByType(Text))).toBe(SHOW_IGNORED);
+  });
+
+  it('with nobody ignored, says so rather than showing nothing', async () => {
+    withList([GRANDMA], []);
+    const root = await mount();
+    await press(root, 'people-show-ignored');
+    expect(allText(root)).toContain(NO_IGNORED_TEXT);
+  });
+
+  it('a failed read of the ignored people says so -- never "nobody is ignored" -- and can try again', async () => {
+    withList([GRANDMA]);
+    getPeople.mockImplementation(async (status) => {
+      if (status === 'ignored') throw apiError(503);
+      return { people: [GRANDMA] };
+    });
+    const root = await mount();
+    await press(root, 'people-show-ignored');
+    expect(allText(root)).toContain(IGNORED_LOAD_FAILED_TEXT);
+    expect(allText(root)).not.toContain(NO_IGNORED_TEXT);
+    expect(rowText(root, 'p1')).toContain('Grandma');
+    withList([GRANDMA], [UNCLE]);
+    await press(root, 'people-ignored-retry');
+    expect(rowText(root, 'p9')).toContain('Uncle Bo');
+  });
+
+  it('a failure says it could not change it, never the raw message, and the person stays', async () => {
+    withList([GRANDMA]);
+    updatePerson.mockRejectedValue(apiError(500));
+    const root = await mount();
+    await press(root, 'person-ignore-p1');
+    expect(textOf(byId(root, 'people-report'))).toBe(CHANGE_FAILED_TEXT);
+    expect(allText(root)).not.toMatch(/raw server words/);
+    expect(queryId(root, 'person-row-p1')).toHaveLength(1);
+  });
+
+  it('a second press while one is running does nothing -- nor does opening a person', async () => {
+    withList([GRANDMA, SAM]);
+    const d = deferred();
+    updatePerson.mockReturnValue(d.promise);
+    const root = await mount();
+    await press(root, 'person-ignore-p1');
+    await press(root, 'person-ignore-p2');
+    await press(root, 'person-open-p2');
+    expect(updatePerson).toHaveBeenCalledTimes(1);
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    await act(async () => { d.resolve({}); });
+    await flush();
+  });
+
+  it('the list words are plain', () => {
+    const banned = new RegExp(['rekognition', 'amazon', 'a' + 'ws', 'recogni[sz]er', 'server', 'api', 'error', 'null', 'undefined'].join('|'), 'i');
+    [ADD_NAME_TEXT, NO_NAME_TEXT, YOU_TEXT, SHOW_IGNORED, HIDE_IGNORED, NAME_NOT_SAVED_TEXT, CHANGE_FAILED_TEXT,
+      IGNORED_LOAD_FAILED_TEXT, NO_IGNORED_TEXT, photoCountText(3), renamedText('Sam'), ignoredText('Sam'),
+      ignoredText(null), broughtBackText('Sam'), broughtBackText(null)]
+      .forEach((t) => expect(t).not.toMatch(banned));
+  });
+});
+
+describe('PeopleScreen -- only the faces near the screen load', () => {
+  it('a face scrolled far out of view stops loading, and loads again when it comes back', async () => {
+    withList([GRANDMA, SAM]);
+    const root = await mount();
+    const watched = () => mediaStatusPoller.watch.mock.calls.map((c) => c[0]);
+    expect(watched().sort()).toEqual(['m-p1', 'm-p2']);
+    mediaStatusPoller.watch.mockClear();
+
+    const pos = { p1: 100, p2: 5000 };
+    const scroll = root.findByType(ScrollView);
+    scroll.instance.measureInWindow = (cb) => cb(0, 0, 400, 700);
+    ['p1', 'p2'].forEach((id) => {
+      const wrapper = root.find((n) => n.props.testID === `person-tile-${id}` && n.instance && n.props.collapsable === false);
+      wrapper.instance.measureInWindow = (cb) => cb(0, pos[id], 100, 100);
+    });
+    act(() => scroll.props.onLayout({}));
+    expect(mediaStatusPoller.unwatch.mock.calls.map((c) => c[0])).toEqual(['m-p2']);
+
+    pos.p2 = 300;
+    act(() => scroll.props.onMomentumScrollEnd({}));
+    expect(watched()).toEqual(['m-p2']);
   });
 });

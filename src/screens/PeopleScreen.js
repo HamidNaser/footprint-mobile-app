@@ -12,17 +12,25 @@
  *   return to the screen.
  * - One action at a time: a second press while one is running does nothing.
  * - Never a raw server message. Nothing about people is kept on the device.
+ *
+ * The list of people (T012) is `components/people/PeopleList`: naming, ignoring, showing the
+ * ignored people and opening a person. The body is a `ViewportScrollView` so only the faces on or
+ * near the screen load.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, Alert, Platform, ActivityIndicator,
+  View, Text, StyleSheet, TouchableOpacity, Switch, Alert, Platform, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import {
-  getPeopleSettings, setPeopleEnabled, getProcessingSummary, getPeople, forgetAllPeople,
+  getPeopleSettings, setPeopleEnabled, getProcessingSummary, getPeople, forgetAllPeople, updatePerson,
 } from '../api/PeopleApi';
+import PeopleList, {
+  CHANGE_FAILED_TEXT, renamedText, ignoredText, broughtBackText,
+} from '../components/people/PeopleList';
+import { ViewportScrollView } from '../components/media/ViewportLists';
 import FindPeopleSheet from '../components/people/FindPeopleSheet';
 import { COULD_NOT_TURN_ON_TEXT } from '../components/people/findPeopleWording';
 
@@ -97,7 +105,12 @@ const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 const validSettings = (v) => v && typeof v === 'object' && typeof v.enabled === 'boolean' && typeof v.available === 'boolean';
 const validSummary = (v) => v && typeof v === 'object'
   && ['notScheduled', 'pending', 'done', 'failed'].every((k) => isNum(v[k]));
-const peopleOf = (v) => (Array.isArray(v) ? v : (v && Array.isArray(v.people) ? v.people : null));
+const validPerson = (p) => p && typeof p === 'object' && typeof p.id === 'string' && p.id !== '';
+// The list, or null if the body is not a list of people (then it is a failed load, never a partial list).
+const peopleOf = (v) => {
+  const list = Array.isArray(v) ? v : (v && Array.isArray(v.people) ? v.people : null);
+  return list && list.every(validPerson) ? list : null;
+};
 
 /**
  * Which explanation shows under the switch, as the website's ConsentRegion decides it. Returns a
@@ -120,9 +133,18 @@ function selectMessages({ settings, summary, anyoneFound }) {
 
 // ---- Screen -------------------------------------------------------------------------------------
 
-export default function PeopleScreen({ navigation }) {
+/**
+ * @param {object} props
+ * @param {object} props.navigation
+ * @param {(isWriting: boolean) => void} [props.onWritingChange] true while a typed name is not yet
+ *   saved (from PeopleList). For 049's "writing" refresh guard; wired by T014.
+ */
+export default function PeopleScreen({ navigation, onWritingChange }) {
   // null until read; never a guess. `failed` is a read that did not come back.
-  const [data, setData] = useState(null); // { settings, summary, people }
+  // `ignored`: undefined while not asked for (or being read), null if that read failed, else the list.
+  const [data, setData] = useState(null); // { settings, summary, people, ignored }
+  const [showIgnored, setShowIgnored] = useState(false);
+  const showIgnoredRef = useRef(false);
   const [failed, setFailed] = useState(false);
   // What the last action did, said once. Cleared when the next action starts or on coming back.
   const [report, setReport] = useState(null); // { text, isError }
@@ -136,14 +158,20 @@ export default function PeopleScreen({ navigation }) {
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     try {
-      const [settings, summary, list] = await Promise.all([
-        getPeopleSettings(), getProcessingSummary(), getPeople(),
+      // The ignored people are a separate question, asked only while shown. Its failure is its own
+      // ("couldn't load the ignored people"), never "nobody is ignored", and never the whole screen.
+      const ignoredRead = showIgnoredRef.current
+        ? getPeople('ignored').then(peopleOf, () => null)
+        : Promise.resolve(undefined);
+      const [settings, summary, list, ignored] = await Promise.all([
+        getPeopleSettings(), getProcessingSummary(), getPeople(), ignoredRead,
       ]);
       if (!mounted.current || seq !== loadSeq.current) return;
       const people = peopleOf(list);
       // A successful read with an unexpected body is a failed load, never "off" or "nobody".
       if (!validSettings(settings) || !validSummary(summary) || !people) throw new Error('unexpected body');
-      setData({ settings, summary, people });
+      // One commit, so the two lists never disagree on screen.
+      setData({ settings, summary, people, ignored: showIgnoredRef.current ? ignored : undefined });
       setFailed(false);
     } catch {
       if (!mounted.current || seq !== loadSeq.current) return;
@@ -274,6 +302,53 @@ export default function PeopleScreen({ navigation }) {
     ]);
   }, [doForget]);
 
+  // ---- The list of people ----
+
+  const onOpenPerson = useCallback((person) => {
+    if (busyRef.current) return;
+    navigation?.navigate('FacePerson', { personId: person.id });
+  }, [navigation]);
+
+  /** true saved, false could not save (PeopleList keeps what was typed), null not started. */
+  const onRename = useCallback(async (person, name) => {
+    if (!startAction()) return null;
+    try {
+      await updatePerson(person.id, { name });
+      if (!mounted.current) return true;
+      setReport({ text: renamedText(name), isError: false });
+      await load();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      endAction();
+    }
+  }, [load]);
+
+  const onSetIgnored = useCallback(async (person, ignore) => {
+    if (!startAction()) return;
+    try {
+      await updatePerson(person.id, { status: ignore ? 'ignored' : 'active' });
+      if (!mounted.current) return;
+      setReport({ text: ignore ? ignoredText(person.name) : broughtBackText(person.name), isError: false });
+      await load();
+    } catch {
+      if (mounted.current) setReport({ text: CHANGE_FAILED_TEXT, isError: true });
+    } finally {
+      endAction();
+    }
+  }, [load]);
+
+  const onToggleIgnored = useCallback(() => {
+    if (busyRef.current) return;
+    const next = !showIgnoredRef.current;
+    showIgnoredRef.current = next;
+    setShowIgnored(next);
+    // Hidden: nothing of the ignored list is held. Shown: read again, with everything else.
+    setData((prev) => (prev ? { ...prev, ignored: undefined } : prev));
+    if (next) load();
+  }, [load]);
+
   // ---- Rendering ----
 
   const renderReport = () => (report ? (
@@ -337,8 +412,18 @@ export default function PeopleScreen({ navigation }) {
           </View>
         ) : null}
 
-        {/* ---- T012: the list of people goes here (`data.people`, already read above). ---- */}
-        <View testID="people-list-place" />
+        <PeopleList
+          people={people}
+          showIgnored={showIgnored}
+          ignoredPeople={data.ignored}
+          busy={busy}
+          onToggleIgnored={onToggleIgnored}
+          onRetryIgnored={load}
+          onOpen={onOpenPerson}
+          onRename={onRename}
+          onSetIgnored={onSetIgnored}
+          onWritingChange={onWritingChange}
+        />
 
         <View style={styles.card}>
           <TouchableOpacity
@@ -369,10 +454,10 @@ export default function PeopleScreen({ navigation }) {
         </TouchableOpacity>
         <Text style={styles.title}>{PEOPLE_SCREEN_TITLE}</Text>
       </View>
-      <ScrollView contentContainerStyle={styles.body}>
+      <ViewportScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {failed ? renderReport() : null}
         {renderBody()}
-      </ScrollView>
+      </ViewportScrollView>
       <FindPeopleSheet
         visible={sheet.open}
         fromSettings
