@@ -24,13 +24,6 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
-jest.mock('expo-file-system/legacy', () => ({
-  documentDirectory: 'file:///docs/',
-  cacheDirectory: 'file:///cache/',
-  writeAsStringAsync: jest.fn(async () => undefined),
-  deleteAsync: jest.fn(async () => undefined),
-}));
-
 jest.mock('../../services/SettingsService', () => {
   const StorageMode = { CLOUD_SYNC: 'cloud_sync', WIFI_ONLY: 'wifi_only', LOCAL_ONLY: 'local_only' };
   const Theme = { SYSTEM: 'system', LIGHT: 'light', DARK: 'dark' };
