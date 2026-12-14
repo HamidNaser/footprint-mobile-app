@@ -124,6 +124,17 @@ describe('Suggestions group', () => {
     expect(selected(t, 'my-privacy-hidden-false')).toBe(true);
   });
 
+  it('unanswered with nothing held back: Yes and No each save their own answer', async () => {
+    const t = await mount(body({ heldBack: 'none' }));
+    setHiddenDetails.mockResolvedValue(body({ heldBack: 'none', useHiddenDetails: true }));
+    await act(async () => { byId(t, 'my-privacy-hidden-true')[0].props.onPress(); });
+    expect(setHiddenDetails).toHaveBeenLastCalledWith(true, 'tok');
+    const t2 = await mount(body({ heldBack: 'none' }));
+    setHiddenDetails.mockResolvedValue(body({ heldBack: 'none', useHiddenDetails: false }));
+    await act(async () => { byId(t2, 'my-privacy-hidden-false')[0].props.onPress(); });
+    expect(setHiddenDetails).toHaveBeenLastCalledWith(false, 'tok');
+  });
+
   it('a failed save shows the failure and keeps the previous selection', async () => {
     const t = await mount(body({ findable: true }));
     setFindability.mockRejectedValue(new Error('no'));
