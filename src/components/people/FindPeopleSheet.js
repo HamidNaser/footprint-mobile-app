@@ -74,7 +74,10 @@ export default function FindPeopleSheet({
             <Text accessibilityRole="header" style={styles.title}>{FIND_PEOPLE_TITLE}</Text>
             <Text style={styles.body}>{FIND_PEOPLE_INTRO}</Text>
             {FIND_PEOPLE_BULLETS.map((b) => (
-              <Text key={b} style={styles.bullet}>{`\u2022 ${b}`}</Text>
+              <View key={b} style={styles.bulletRow}>
+                <Text style={styles.bulletDot}>{'•'}</Text>
+                <Text style={styles.bullet}>{b}</Text>
+              </View>
             ))}
             {fromSettings ? <Text style={styles.body}>{FIND_PEOPLE_FROM_NOW_ON}</Text> : null}
             {error ? (
