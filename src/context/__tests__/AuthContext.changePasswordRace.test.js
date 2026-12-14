@@ -51,6 +51,12 @@ describe('a refresh racing a password change (real ApiClient)', () => {
     ApiClient._refreshPromise = null;
     ApiClient._tokenListeners = new Set();
     ApiClient._sessionRevokedListeners = new Set();
+    // 049 T020: a signed-in launch now asks for the own profile through ApiClient. On a phone,
+    // ApiClient's initialize() reads back the tokens the launch just bridged into it; this
+    // AsyncStorage mock stores nothing, so mark it initialized rather than let it read nulls.
+    // The launch's profile request then fails like an offline one and keeps the stored user.
+    ApiClient._initialized = true;
+    global.fetch = jest.fn(async () => { throw new Error('Network request failed'); });
   });
   afterEach(() => jest.restoreAllMocks());
 

@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_CONFIG, AUTH_ENDPOINTS } from '../config/api.config';
+import { API_CONFIG, AUTH_ENDPOINTS, USER_ENDPOINTS, buildUrl } from '../config/api.config';
 import { ApiClient } from '../api/ApiClient';
 import { startSync, stopSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
 import { storyBacklogSession } from '../services/storyBacklogSession';
 import { wipeLocalAccount } from '../services/AccountWipe';
+import { STALE_AFTER_MS } from '../hooks/useStaleLinkRefresh';
 
 const AuthContext = createContext(null);
 
@@ -63,6 +65,16 @@ export function AuthProvider({ children }) {
   const [deletionScheduled, setDeletionScheduled] = useState(null);
   const noteDeletionScheduled = (info) => setDeletionScheduled(info ? { ...info } : null);
   const dismissDeletionScheduled = () => setDeletionScheduled(null);
+
+  // 049 T020 (FR-007): the own profile picture's link expires, so the stored user is refreshed.
+  // `sessionGenRef` moves on every sign-in and sign-out, so an answer that arrives after either
+  // is dropped rather than written over the newer session. `signedInRef` mirrors whether a user
+  // is signed in for the AppState listener; `profileFetchedAtRef` is when the stored profile was
+  // last read from the server (also kept beside the user in AsyncStorage).
+  const sessionGenRef = useRef(0);
+  const signedInRef = useRef(false);
+  const profileFetchedAtRef = useRef(null);
+  const profileRefreshInFlightRef = useRef(false);
 
   // Load stored auth data on mount
   useEffect(() => {
@@ -166,24 +178,95 @@ export function AuthProvider({ children }) {
   }, [isAuthenticated, accessToken, user?.id]);
 
   const loadStoredAuth = async () => {
+    let restored = false;
     try {
       const storedData = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
       if (storedData) {
-        const { user: storedUser, accessToken: storedAccessToken, refreshToken: storedRefreshToken } = JSON.parse(storedData);
+        const {
+          user: storedUser,
+          accessToken: storedAccessToken,
+          refreshToken: storedRefreshToken,
+          profileFetchedAt,
+        } = JSON.parse(storedData);
         setUser(storedUser);
         setAccessToken(storedAccessToken);
         setRefreshToken(storedRefreshToken);
         setIsAuthenticated(true);
+        signedInRef.current = true;
+        profileFetchedAtRef.current = typeof profileFetchedAt === 'number' ? profileFetchedAt : null;
         await bridgeTokensToApiClient(storedAccessToken, storedRefreshToken);
+        restored = true;
       }
     } catch (error) {
       console.error('Error loading stored auth:', error);
     } finally {
       setIsLoading(false);
     }
+    // Every signed-in launch: the stored user is already on screen; now fetch a fresh picture.
+    if (restored) refreshOwnProfile();
   };
 
+  /**
+   * 049 T020 (FR-007): read the own profile again so `user.avatarUrl` carries a live link.
+   *
+   * Through ApiClient, so an expired access token is refreshed and the call retried. Merges the
+   * fields the server returned into the stored user, stamps `profileFetchedAt`, and persists --
+   * on top of the tokens as stored *now* (a refresh during the call has already written new
+   * ones). Offline or failed: the stored copy and `profileFetchedAt` stay, so the next
+   * activation tries again. An answer arriving after a sign-out or a different sign-in is
+   * dropped. One request at a time.
+   */
+  const refreshOwnProfile = async () => {
+    if (!signedInRef.current || profileRefreshInFlightRef.current) return;
+    profileRefreshInFlightRef.current = true;
+    const gen = sessionGenRef.current;
+    try {
+      const data = await ApiClient.get(buildUrl(USERS_BASE_URL, USER_ENDPOINTS.GET_ME));
+      if (!data || typeof data !== 'object' || gen !== sessionGenRef.current) return;
+
+      const storedData = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
+      if (!storedData || gen !== sessionGenRef.current) return;
+      const parsed = JSON.parse(storedData);
+      const storedUser = parsed.user || {};
+      if (data.id && storedUser.id && data.id !== storedUser.id) return; // not this person's profile
+
+      const fetchedAt = Date.now();
+      const mergedUser = { ...storedUser, ...data };
+      // Issued with no await after the generation check, so a sign-out or sign-in that starts
+      // later writes (or removes) the key after this does.
+      const write = AsyncStorage.setItem(
+        AUTH_STORAGE_KEY,
+        JSON.stringify({ ...parsed, user: mergedUser, profileFetchedAt: fetchedAt }),
+      );
+      profileFetchedAtRef.current = fetchedAt;
+      setUser(mergedUser);
+      await write;
+    } catch (error) {
+      console.warn('[AuthContext] Profile refresh failed; keeping the stored copy:', error?.message);
+    } finally {
+      profileRefreshInFlightRef.current = false;
+    }
+  };
+
+  // On becoming active: refresh when the stored profile is older than 20 hours (or was never
+  // read from the server on this phone). The listener is registered once and reads refs.
+  const refreshOwnProfileRef = useRef(null);
+  refreshOwnProfileRef.current = refreshOwnProfile;
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active' || !signedInRef.current) return;
+      const fetchedAt = profileFetchedAtRef.current;
+      if (fetchedAt != null && Date.now() - fetchedAt <= STALE_AFTER_MS) return;
+      refreshOwnProfileRef.current?.();
+    });
+    return () => subscription?.remove?.();
+  }, []);
+
   const saveAuth = async (userData, tokens) => {
+    // A new sign-in: any profile refresh still in flight belongs to the session before it.
+    sessionGenRef.current += 1;
+    signedInRef.current = true;
+    profileFetchedAtRef.current = null;
     try {
       const authData = {
         user: userData,
@@ -526,6 +609,8 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
+    sessionGenRef.current += 1; // drop any profile refresh still in flight
+    signedInRef.current = false;
     try {
       // Call logout endpoint if needed
       if (refreshToken) {
@@ -563,6 +648,8 @@ export function AuthProvider({ children }) {
    * The tokens are already refused, so there is no logout call to make.
    */
   const endSessionKeepingData = async () => {
+    sessionGenRef.current += 1; // drop any profile refresh still in flight
+    signedInRef.current = false;
     try {
       stopSync();
       clearHomeCaches(); // in memory only, and per person: the next sign-in may be someone else
@@ -599,9 +686,10 @@ export function AuthProvider({ children }) {
       const etag = response.headers.get('ETag');
       const mergedUser = { ...(user || {}), ...data, ...(etag ? { _etag: etag } : {}) };
       setUser(mergedUser);
+      profileFetchedAtRef.current = Date.now(); // a fresh read: its picture link is new too
       await AsyncStorage.setItem(
         AUTH_STORAGE_KEY,
-        JSON.stringify({ user: mergedUser, accessToken, refreshToken }),
+        JSON.stringify({ user: mergedUser, accessToken, refreshToken, profileFetchedAt: profileFetchedAtRef.current }),
       );
       return mergedUser;
     } catch (error) {
@@ -650,7 +738,13 @@ export function AuthProvider({ children }) {
     setUser(mergedUser);
     await AsyncStorage.setItem(
       AUTH_STORAGE_KEY,
-      JSON.stringify({ user: mergedUser, accessToken, refreshToken }),
+      JSON.stringify({
+        user: mergedUser,
+        accessToken,
+        refreshToken,
+        // Kept, not dropped: 049 T020 reads it to decide when the picture link is old.
+        ...(profileFetchedAtRef.current != null ? { profileFetchedAt: profileFetchedAtRef.current } : {}),
+      }),
     );
     return mergedUser;
   };
