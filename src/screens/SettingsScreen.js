@@ -836,6 +836,13 @@ export default function SettingsScreen({ navigation }) {
             title="Terms of Service"
             onPress={handleTermsOfService}
           />
+          {/* 055 (T011, FR-009): same seven questions and answers as the web Help page. */}
+          <SettingsRow
+            icon="help-circle-outline"
+            iconColor="#8E8E93"
+            title="Help"
+            onPress={() => navigation.navigate('Help')}
+          />
           <SettingsRow
             icon="information-circle-outline"
             iconColor="#8E8E93"
