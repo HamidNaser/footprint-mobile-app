@@ -227,14 +227,18 @@ const MemoryDetailModal = ({
               {/* Not gated on memory.hasStory. That flag only ever existed on a handful of
                   seeded records, so on live memories it is always undefined and this button
                   never rendered. Recording a story is its own action -- sitting someone
-                  down and asking what they remember -- and any memory can have one. */}
-              <TouchableOpacity
-                style={[styles.pill, styles.pillPrimary]}
-                onPress={() => onStartInterview?.(memory)}
-              >
-                <Ionicons name="mic-outline" size={15} color="#FFF" />
-                <Text style={styles.pillPrimaryText}>Record a story</Text>
-              </TouchableOpacity>
+                  down and asking what they remember -- and any memory can have one.
+                  053 T016 (US3 scenario 7): not offered on a read-only memory (048's flag),
+                  same gate as "Ask about this" above. */}
+              {memory.readOnly !== true && (
+                <TouchableOpacity
+                  style={[styles.pill, styles.pillPrimary]}
+                  onPress={() => onStartInterview?.(memory)}
+                >
+                  <Ionicons name="mic-outline" size={15} color="#FFF" />
+                  <Text style={styles.pillPrimaryText}>Record a story</Text>
+                </TouchableOpacity>
+              )}
 
               {/* The third button. ThenNowComparison has existed in this codebase the
                   whole time and was imported by nothing, so the feature had never once

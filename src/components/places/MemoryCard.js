@@ -218,8 +218,10 @@ const MemoryCard = memo(({
 
       {/* Story Prompt - if this memory has an untold story */}
       {/* Live now. `hasStory` was a hand-typed boolean on a few seeded records, so this
-          prompt could never appear on a real memory. */}
-      {(needsStory || hasStory) && (livePrompt || storyPrompt) && (
+          prompt could never appear on a real memory.
+          053 T016 (US3 scenario 7, same gate "Ask about this" uses below): not offered on a
+          read-only memory (048's flag) -- "Record a story" is this prompt's own entry point. */}
+      {!readOnly && (needsStory || hasStory) && (livePrompt || storyPrompt) && (
         <TouchableOpacity 
           style={styles.storyPromptContainer}
           onPress={() => onStoryPromptPress?.(memory)}

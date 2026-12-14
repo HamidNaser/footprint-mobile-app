@@ -490,6 +490,26 @@ describe('interview endpoints', () => {
     await completeInterview('i1');
     expect(ApiClient.post.mock.calls[0][0]).toContain('/api/v1/interviews/i1/complete');
   });
+
+  // 053 T016, contracts/api.md: the optional `{ visibility?, audience? }` body, forwarded
+  // verbatim -- `InterviewModeScreen`'s finish step builds it, this just carries it.
+  it('completeInterview with no second argument sends no body, same as before this parameter existed', async () => {
+    ApiClient.post.mockResolvedValue({ interview: { id: 'i1' }, journalEntryId: null });
+    await completeInterview('i1');
+    expect(ApiClient.post.mock.calls[0][1]).toBeNull();
+  });
+
+  it('completeInterview forwards a chosen visibility', async () => {
+    ApiClient.post.mockResolvedValue({ interview: { id: 'i1' }, journalEntryId: 'e1' });
+    await completeInterview('i1', { visibility: 'family' });
+    expect(ApiClient.post.mock.calls[0][1]).toEqual({ visibility: 'family' });
+  });
+
+  it('completeInterview forwards a hand-picked audience', async () => {
+    ApiClient.post.mockResolvedValue({ interview: { id: 'i1' }, journalEntryId: 'e1' });
+    await completeInterview('i1', { audience: { kind: 'people', userIds: ['p1', 'p2'] } });
+    expect(ApiClient.post.mock.calls[0][1]).toEqual({ audience: { kind: 'people', userIds: ['p1', 'p2'] } });
+  });
 });
 
 describe('memory request endpoints', () => {

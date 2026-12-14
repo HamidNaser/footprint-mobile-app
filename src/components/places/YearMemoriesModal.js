@@ -32,7 +32,9 @@ import { Ionicons } from '@expo/vector-icons';
 import MemoryCard from './MemoryCard';
 import MemoryRequestCard from './MemoryRequestCard';
 import MemoryDetailModal from './MemoryDetailModal';
-import { getMemoriesForPlaceYear, PEOPLE, INTERVIEW_QUESTIONS } from '../../data/placesData';
+// 053 T016 (research R11): `INTERVIEW_QUESTIONS` used to be imported here too, unused -- it
+// lived in `placesData.js` and has since moved to `utils/interviewQuestions.js`.
+import { getMemoriesForPlaceYear, PEOPLE } from '../../data/placesData';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 

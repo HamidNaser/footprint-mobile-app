@@ -309,16 +309,20 @@ export const updateInterview = async (interviewId, data = {}) => {
 };
 
 /**
- * Complete and save interview as a journal entry
+ * Complete and save interview as a journal entry.
  * @param {string} interviewId
+ * @param {{visibility?: string, audience?: {kind: string, groupId?: string, userIds?: string[]}}} [audienceFields] -
+ *   053 T016, contracts/api.md: the same two fields and translation the create route takes.
+ *   Ignored by the server when completing appends to the recorder's own memory; omitted here
+ *   (no body sent) when the caller passes nothing, same as before this parameter existed.
  * @returns {Promise<{interview: InterviewSession, journalEntryId: string|null}>}
  */
-export const completeInterview = async (interviewId) => {
+export const completeInterview = async (interviewId, audienceFields) => {
   const url = buildUrl(
     API_CONFIG.HUB_BASE_URL,
     `/interviews/${interviewId}/complete`
   );
-  return ApiClient.post(url);
+  return ApiClient.post(url, audienceFields ?? null);
 };
 
 // ============================================

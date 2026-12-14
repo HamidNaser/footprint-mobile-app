@@ -82,31 +82,6 @@ export const PEOPLE = {
 };
 
 // ============================================
-// INTERVIEW QUESTION TEMPLATES
-// ============================================
-
-export const INTERVIEW_QUESTIONS = {
-  general: [
-    { id: 'q1', text: 'What year did you visit this place?', type: 'year' },
-    { id: 'q2', text: 'Who were you with?', type: 'people' },
-    { id: 'q3', text: 'What was the occasion?', type: 'text' },
-    { id: 'q4', text: 'What do you remember most about it?', type: 'audio' },
-    { id: 'q5', text: 'Can you describe what it looked like back then?', type: 'audio' },
-    { id: 'q6', text: 'Do you have any photos from this trip?', type: 'photo' },
-  ],
-  landmark: [
-    { id: 'l1', text: 'Was this your first time seeing it?', type: 'boolean' },
-    { id: 'l2', text: 'How did it make you feel?', type: 'audio' },
-    { id: 'l3', text: 'How has it changed since then?', type: 'audio' },
-  ],
-  hometown: [
-    { id: 'h1', text: 'How long did you live here?', type: 'text' },
-    { id: 'h2', text: 'What was your favorite place in the neighborhood?', type: 'audio' },
-    { id: 'h3', text: 'Tell me about your neighbors', type: 'audio' },
-  ],
-};
-
-// ============================================
 // PLACE MEMORIES (Photos/Videos by Place)
 // ============================================
 

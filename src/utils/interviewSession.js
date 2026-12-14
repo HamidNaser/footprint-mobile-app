@@ -87,11 +87,17 @@ export function createInterviewSession({ subject, place, targetEntryId, onError 
     /**
      * Finish, and turn the answers into a journal entry.
      *
+     * @param {{visibility?: string, audience?: object}} [audienceFields] - 053 T016,
+     *   contracts/api.md: the same two fields and translation `POST /journals/entries` takes,
+     *   forwarded to `/interviews/{id}/complete` verbatim. Only meaningful when completing
+     *   creates a new entry -- the caller omits it (`undefined`) for the append-to-the-
+     *   recorder's-own-memory branch, which ignores it server-side regardless, so this never
+     *   sends a body for nothing.
      * @returns {Promise<{journalEntryId: string|null, interviewId: string}|null>} null when
      *   it could not be saved, so the caller keeps the screen open rather than closing over
      *   lost answers.
      */
-    async complete(questions, answers, photos) {
+    async complete(questions, answers, photos, audienceFields) {
       try {
         const id = await ensureInterview();
         if (!id) throw new Error('The interview was never started.');
@@ -100,7 +106,9 @@ export function createInterviewSession({ subject, place, targetEntryId, onError 
         // tick as this call and may not have been persisted yet.
         await saveDraft(id, questions, answers, photos);
 
-        const result = await completeInterview(id);
+        const result = audienceFields !== undefined
+          ? await completeInterview(id, audienceFields)
+          : await completeInterview(id);
         return { journalEntryId: result?.journalEntryId ?? null, interviewId: id };
       } catch (e) {
         onError?.(e?.message || 'Could not finish the interview. Your answers are still here.');

@@ -1,10 +1,10 @@
 /**
  * InterviewModeScreen - Guided interview for capturing elder stories
- * 
+ *
  * A special mode that guides users through asking family members
  * about their memories at specific places. Designed to be simple
  * and accessible for recording stories from older relatives.
- * 
+ *
  * Features:
  * - Large, clear UI for accessibility
  * - Step-by-step guided questions
@@ -12,9 +12,15 @@
  * - Photo attachment option
  * - Progress saving
  * - Can pause and resume later
+ *
+ * 053 T016 (research R4): `AppNavigator` registers this screen as a component, but it used to
+ * read `person`, `place`, `memory`, `onClose` as props it was never given -- every caller
+ * (`PlacesScreen.js` -> `handleStartInterview`) navigates here with `{ person, place, memory }`
+ * as route params instead. It now reads `route.params` and closes with `navigation.goBack()`,
+ * the way every other screen on this stack does.
  */
 
-import React, { useState, useRef, useEffect, memo } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from 'react';
 import {
   View,
   Text,
@@ -23,11 +29,26 @@ import {
   Image,
   ScrollView,
   Animated,
-  Alert,
+  ActivityIndicator,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { INTERVIEW_QUESTIONS } from '../data/placesData';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import {
+  useAudioRecorder,
+  createAudioPlayer,
+  setAudioModeAsync,
+  requestRecordingPermissionsAsync,
+  RecordingPresets,
+} from 'expo-audio';
+import * as ImagePicker from 'expo-image-picker';
+import MediaApi from '../api/MediaApi';
+import { isEntryId } from '../api/PlacesApi';
+import { createInterviewSession } from '../utils/interviewSession';
+import { INTERVIEW_QUESTIONS } from '../utils/interviewQuestions';
+import { VisibilityOptions, VISIBILITY_CONFIG } from '../components/journal/JournalComposeModal';
+import { useAskablePeople } from '../hooks/useAskablePeople';
 
 // Theme colors
 const PRIMARY_COLOR = '#4361ee';
@@ -39,17 +60,27 @@ const BACKGROUND_COLOR = '#F0F4FF';
 const SUCCESS_COLOR = '#10b981';
 const RECORDING_COLOR = '#ef4444';
 
+/** contracts/screens.md, "Story finish"/"Story saved"/"Nothing recorded"/"Not saved" -- same
+ * wording as web's InterviewView.jsx (053 T014). */
+const WHO_ELSE_HEADING = 'Who else can see this?';
+const lockedPersonNote = (name) => `${name} can always see it.`;
+const savedToText = (placeName) => `Saved to ${placeName}.`;
+const NOTHING_RECORDED_TEXT = 'Nothing was recorded, so nothing was saved.';
+const NOT_SAVED_TEXT = 'Not saved. Your words are still here.';
+
+const AUDIENCE_CHOICES = Object.values(VisibilityOptions);
+
 /**
  * Progress bar component
  */
 const ProgressBar = memo(({ current, total }) => {
   const progress = (current / total) * 100;
-  
+
   return (
     <View style={styles.progressContainer}>
       <View style={styles.progressBar}>
-        <Animated.View 
-          style={[styles.progressFill, { width: `${progress}%` }]} 
+        <Animated.View
+          style={[styles.progressFill, { width: `${progress}%` }]}
         />
       </View>
       <Text style={styles.progressText}>
@@ -64,7 +95,7 @@ const ProgressBar = memo(({ current, total }) => {
  */
 const IntervieweeHeader = memo(({ person, place, onClose }) => (
   <View style={styles.header}>
-    <TouchableOpacity onPress={onClose} style={styles.closeButton}>
+    <TouchableOpacity onPress={onClose} style={styles.closeButton} testID="interview-close">
       <Ionicons name="close" size={28} color={TEXT_COLOR} />
     </TouchableOpacity>
     <View style={styles.headerCenter}>
@@ -100,10 +131,10 @@ const QuestionCard = memo(({ question, questionNumber }) => (
 /**
  * Recording interface (large button for accessibility)
  */
-const RecordingInterface = memo(({ 
-  isRecording, 
+const RecordingInterface = memo(({
+  isRecording,
   duration,
-  onStartRecording, 
+  onStartRecording,
   onStopRecording,
   onPlayback,
   hasRecording,
@@ -155,18 +186,18 @@ const RecordingInterface = memo(({
             ]}
             onPress={isRecording ? onStopRecording : onStartRecording}
           >
-            <Ionicons 
-              name={isRecording ? 'stop' : 'mic'} 
-              size={48} 
-              color="#FFF" 
+            <Ionicons
+              name={isRecording ? 'stop' : 'mic'}
+              size={48}
+              color="#FFF"
             />
           </TouchableOpacity>
         </Animated.View>
-        
+
         <Text style={styles.recordingLabel}>
-          {isRecording 
-            ? 'Tap to stop recording' 
-            : hasRecording 
+          {isRecording
+            ? 'Tap to stop recording'
+            : hasRecording
               ? 'Tap to re-record'
               : 'Tap to start recording'}
         </Text>
@@ -220,22 +251,122 @@ const PhotoAttachment = memo(({ photos, onAddPhoto }) => (
 ));
 
 /**
+ * The finish step's own audience question (053 T016, same lines/behaviour as web's T014
+ * `InterviewView.jsx`), for a new entry only -- skipped entirely when appending to the
+ * recorder's own memory (`appendingOwnMemory`, computed by the caller), whose audience the
+ * server leaves untouched and ignores this body for regardless (046, unchanged).
+ *
+ * Reuses the same building blocks `PlaceMemoryScreen.js` (053 T015) already reuses for its own
+ * "Who can see it?" picker -- `VisibilityOptions`/`VISIBILITY_CONFIG` and `useAskablePeople` --
+ * rather than inventing a second picker. The locked person is the subject of the interview
+ * (research R3: "the memory's owner, or with no memory a connected person recorded"): the
+ * server adds them to the audience itself whatever is picked below, so the note sits beside the
+ * picker as plain text instead of as a removable row inside it.
+ */
+const AudienceStep = memo(({
+  subjectName, place, visibility, onVisibilityChange, pickedPeopleIds, onTogglePerson,
+}) => {
+  const {
+    people: askablePeople, isLoading: askablePeopleLoading, error: askablePeopleError, retry: retryAskablePeople,
+  } = useAskablePeople(place);
+  const [showPeoplePicker, setShowPeoplePicker] = useState(false);
+
+  const addablePeople = useMemo(
+    () => (askablePeople ? [...askablePeople.hasMemoriesHere, ...askablePeople.familyAndFriends] : []),
+    [askablePeople],
+  );
+
+  return (
+    <View style={styles.audienceSection}>
+      <Text style={styles.audienceHeading}>{WHO_ELSE_HEADING}</Text>
+      <Text style={styles.audienceLockedNote} testID="interview-locked-person-note">
+        {lockedPersonNote(subjectName)}
+      </Text>
+
+      <View style={styles.visibilityRow}>
+        {AUDIENCE_CHOICES.map((choice) => {
+          const active = visibility === choice && pickedPeopleIds.length === 0;
+          return (
+            <TouchableOpacity
+              key={choice}
+              testID={`interview-visibility-${choice}`}
+              style={[styles.visibilityChip, active && styles.visibilityChipActive]}
+              onPress={() => onVisibilityChange(choice)}
+            >
+              <Text style={[styles.visibilityChipText, active && styles.visibilityChipTextActive]}>
+                {VISIBILITY_CONFIG[choice].label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      <TouchableOpacity
+        testID="interview-add-people-button"
+        style={styles.addPeopleButton}
+        onPress={() => setShowPeoplePicker((v) => !v)}
+      >
+        <Ionicons name="person-add-outline" size={16} color={PRIMARY_COLOR} />
+        <Text style={styles.addPeopleText}>Add people</Text>
+      </TouchableOpacity>
+
+      {showPeoplePicker && askablePeopleLoading && (
+        <ActivityIndicator style={styles.peopleLoading} color={PRIMARY_COLOR} testID="interview-people-loading" />
+      )}
+
+      {/* Fails closed (FR-003), same as PlaceMemoryScreen.js: a failed read is never shown as
+          "nobody to add", which is indistinguishable from a genuinely empty family and friends
+          list. */}
+      {showPeoplePicker && !askablePeopleLoading && askablePeopleError && (
+        <View style={styles.peopleError} testID="interview-people-error">
+          <Text style={styles.peopleErrorText}>Couldn&apos;t load your family and friends.</Text>
+          <TouchableOpacity onPress={retryAskablePeople} testID="interview-people-retry">
+            <Text style={styles.peopleRetryText}>Try again</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {showPeoplePicker && !askablePeopleLoading && !askablePeopleError && addablePeople.map((p) => {
+        const picked = pickedPeopleIds.includes(p.id);
+        return (
+          <TouchableOpacity
+            key={p.id}
+            testID={`interview-person-${p.id}`}
+            style={styles.personRow}
+            onPress={() => onTogglePerson(p.id)}
+          >
+            <Text style={styles.personName}>{p.name}</Text>
+            <Ionicons
+              name={picked ? 'checkmark-circle' : 'ellipse-outline'}
+              size={20}
+              color={picked ? PRIMARY_COLOR : TEXT_MUTED}
+            />
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+});
+
+/**
  * Navigation buttons
  */
-const NavigationButtons = memo(({ 
-  canGoBack, 
-  canGoNext, 
+const NavigationButtons = memo(({
+  canGoBack,
   isLastQuestion,
-  onBack, 
-  onNext, 
+  nextLabel,
+  nextDisabled,
+  onBack,
+  onNext,
   onFinish,
   onSkip,
 }) => (
   <View style={styles.navigationContainer}>
-    <TouchableOpacity 
+    <TouchableOpacity
       style={[styles.navButton, styles.backButton, !canGoBack && styles.navButtonDisabled]}
       onPress={onBack}
       disabled={!canGoBack}
+      testID="interview-back-button"
     >
       <Ionicons name="arrow-back" size={24} color={canGoBack ? TEXT_COLOR : TEXT_MUTED} />
       <Text style={[styles.navButtonText, !canGoBack && styles.navButtonTextDisabled]}>
@@ -243,53 +374,38 @@ const NavigationButtons = memo(({
       </Text>
     </TouchableOpacity>
 
-    <TouchableOpacity style={styles.skipButton} onPress={onSkip}>
+    <TouchableOpacity style={styles.skipButton} onPress={onSkip} testID="interview-skip-button">
       <Text style={styles.skipButtonText}>Skip</Text>
     </TouchableOpacity>
 
-    <TouchableOpacity 
-      style={[styles.navButton, styles.nextButton]}
+    <TouchableOpacity
+      style={[styles.navButton, styles.nextButton, nextDisabled && styles.navButtonDisabled]}
       onPress={isLastQuestion ? onFinish : onNext}
+      disabled={nextDisabled}
+      testID="interview-next-button"
     >
       <Text style={styles.nextButtonText}>
-        {isLastQuestion ? 'Finish' : 'Next'}
+        {nextLabel}
       </Text>
-      <Ionicons 
-        name={isLastQuestion ? 'checkmark' : 'arrow-forward'} 
-        size={24} 
-        color="#FFF" 
+      <Ionicons
+        name={isLastQuestion ? 'checkmark' : 'arrow-forward'}
+        size={24}
+        color="#FFF"
       />
     </TouchableOpacity>
   </View>
 ));
 
 /**
- * Import TextInput
- */
-import { TextInput } from 'react-native';
-import {
-  useAudioRecorder,
-  createAudioPlayer,
-  setAudioModeAsync,
-  requestRecordingPermissionsAsync,
-  RecordingPresets,
-} from 'expo-audio';
-import * as ImagePicker from 'expo-image-picker';
-import MediaApi from '../api/MediaApi';
-import { createInterviewSession } from '../utils/interviewSession';
-
-/**
  * Main InterviewModeScreen component
  */
-const InterviewModeScreen = ({
-  person,
-  place,
-  memory,
-  questionCategory = 'general',
-  onComplete,
-  onClose,
-  onSaveProgress,
-}) => {
+const InterviewModeScreen = () => {
+  const navigation = useNavigation();
+  const route = useRoute();
+  const { person, place, memory, questionCategory = 'general' } = route.params || {};
+
+  const handleClose = useCallback(() => navigation.goBack(), [navigation]);
+
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState({});
   const [isRecording, setIsRecording] = useState(false);
@@ -297,6 +413,25 @@ const InterviewModeScreen = ({
   const [photos, setPhotos] = useState([]);
   const [busy, setBusy] = useState(null);
   const [saveError, setSaveError] = useState(null);
+
+  // contracts/screens.md "Story saved"/"Nothing recorded": once completion has answered, this
+  // replaces the question flow entirely -- null | { kind: 'saved' } | { kind: 'nothing' }.
+  const [outcome, setOutcome] = useState(null);
+
+  // The finish step's own audience choice (053 T016, same default as web's T014: "Only me",
+  // research R3's "nobody beyond the recorder, plus the owner always"). Never seeded with the
+  // subject the way `PlaceMemoryScreen`'s locked person is -- the server adds them regardless
+  // of what is picked here, so they are never part of the picked list.
+  const [visibility, setVisibility] = useState(VisibilityOptions.PRIVATE);
+  const [pickedPeopleIds, setPickedPeopleIds] = useState([]);
+  const togglePerson = useCallback((personId) => {
+    setPickedPeopleIds((prev) =>
+      (prev.includes(personId) ? prev.filter((id) => id !== personId) : [...prev, personId]));
+  }, []);
+
+  // No invented fallback (FR-012): an interview opened with neither a person nor a memory has
+  // nobody to address, rather than defaulting to somebody who does not exist.
+  const subject = person || memory?.author || null;
 
   // expo-audio's recorder is a hook rather than a handle you create when recording starts,
   // so it is declared up front and driven from the handlers below.
@@ -307,7 +442,7 @@ const InterviewModeScreen = ({
   const sessionRef = useRef(null);
   if (!sessionRef.current) {
     sessionRef.current = createInterviewSession({
-      subject: person || memory?.author,
+      subject,
       place,
       // The memory being interviewed about. With it, finishing appends the story to that
       // entry rather than creating a second one beside the photographs it describes.
@@ -316,10 +451,21 @@ const InterviewModeScreen = ({
     });
   }
 
+  // research R3/R12, contracts/api.md: the audience question is only ever asked for a new
+  // entry -- the target belongs to someone else, or there is no target at all. Appending to the
+  // recorder's own memory (046, unchanged) ignores the body server-side regardless, so this
+  // screen does not bother building or showing one. `memory.isCurrentUser` is the same flag
+  // `MemoryCard`/`MemoryDetailModal` already read to decide whose memory this is; a seeded mock
+  // memory (no real entry id) can never take this branch -- the session never sends a
+  // non-entry `targetEntryId`, so the server would create a new entry regardless.
+  const appendingOwnMemory = isEntryId(memory?.entryId || memory?.id) && memory?.isCurrentUser === true;
+  const showAudiencePicker = !appendingOwnMemory;
+
   // Get questions for this interview
   const questions = INTERVIEW_QUESTIONS[questionCategory] || INTERVIEW_QUESTIONS.general;
   const currentQuestion = questions[currentQuestionIndex];
   const totalQuestions = questions.length;
+  const isLastQuestion = currentQuestionIndex === totalQuestions - 1;
 
   // Recording timer
   useEffect(() => {
@@ -468,54 +614,87 @@ const InterviewModeScreen = ({
     handleNext();
   };
 
-
   const handleFinish = async () => {
     setBusy('Saving the interview...');
-    const outcome = await sessionRef.current.complete(questions, answers, photos);
+    setSaveError(null);
+
+    // Only ever built for a new entry (research R3): the picked individuals, or the chosen
+    // built-in visibility when nobody was hand-picked. The server adds the subject to it
+    // itself either way, so they are never sent as part of either.
+    const audienceFields = showAudiencePicker
+      ? (pickedPeopleIds.length > 0
+        ? { audience: { kind: 'people', userIds: pickedPeopleIds } }
+        : { visibility })
+      : undefined;
+
+    const result = await sessionRef.current.complete(questions, answers, photos, audienceFields);
     setBusy(null);
 
     // Stay on the screen when it could not be saved. The answers are still here and a
     // retry costs one tap; closing would throw away a conversation that cannot be had
-    // twice. The error is already on screen via onError.
-    if (!outcome) return;
+    // twice. `session.complete` already reported its own message via `onError`; this is the
+    // exact contract wording (spec US3 scenario 4), shown regardless of what that message was.
+    if (!result) {
+      setSaveError(NOT_SAVED_TEXT);
+      return;
+    }
 
-    onComplete?.({
-      person,
-      place,
-      memory,
-      answers,
-      photos,
-      interviewId: outcome.interviewId,
-      journalEntryId: outcome.journalEntryId,
-      completedAt: new Date().toISOString(),
-    });
-
-    Alert.alert(
-      'Interview Complete!',
-      memory
-        ? 'Their story has been added to this memory.'
-        : 'Thank you for capturing this precious memory.'
-    );
+    setOutcome(result.journalEntryId ? { kind: 'saved' } : { kind: 'nothing' });
   };
 
   const hasCurrentAnswer = answers[currentQuestion?.id];
 
+  // FR-012: an interview with nobody to address, rather than guessing a subject who does not
+  // exist. Placed after every hook above so they are still called unconditionally.
+  if (!subject) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={handleClose} style={styles.closeButton} testID="interview-close">
+            <Ionicons name="close" size={28} color={TEXT_COLOR} />
+          </TouchableOpacity>
+        </View>
+        <View style={styles.noSubjectContainer}>
+          <Text style={styles.noSubjectText}>
+            Choose whose memory of this place you want to ask about.
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // contracts/screens.md "Story saved"/"Nothing recorded": the finish message replaces the
+  // question flow entirely -- there are no more questions left to show, and the only way out
+  // from here is the header's close button, same as every other state of this screen.
+  if (outcome) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <IntervieweeHeader person={subject} place={place} onClose={handleClose} />
+        <View style={styles.outcomeContainer}>
+          <Text style={styles.outcomeText} testID="interview-outcome">
+            {outcome.kind === 'saved' ? savedToText(place?.name || 'this place') : NOTHING_RECORDED_TEXT}
+          </Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Header with interviewee info */}
-      <IntervieweeHeader person={person} place={place} onClose={onClose} />
+      <IntervieweeHeader person={subject} place={place} onClose={handleClose} />
 
       {/* Progress bar */}
       <ProgressBar current={currentQuestionIndex + 1} total={totalQuestions} />
 
-      <ScrollView 
+      <ScrollView
         style={styles.content}
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
       >
         {/* Question card */}
-        <QuestionCard 
-          question={currentQuestion} 
+        <QuestionCard
+          question={currentQuestion}
           questionNumber={currentQuestionIndex + 1}
         />
 
@@ -544,10 +723,29 @@ const InterviewModeScreen = ({
         {/* Photo attachment */}
         <PhotoAttachment photos={photos} onAddPhoto={handleAddPhoto} />
 
+        {/* 053 T016 (contracts/screens.md "Story finish"; research R3/R12): the finish step's
+            own audience question, shown only on the last question and only for a new entry. */}
+        {isLastQuestion && showAudiencePicker && (
+          <AudienceStep
+            subjectName={subject.firstName || subject.name || 'They'}
+            place={place}
+            visibility={visibility}
+            onVisibilityChange={(choice) => {
+              setVisibility(choice);
+              setPickedPeopleIds([]);
+            }}
+            pickedPeopleIds={pickedPeopleIds}
+            onTogglePerson={togglePerson}
+          />
+        )}
+
         {/* What the screen is doing, and what went wrong. Uploads and saves used to be
             entirely silent, so a failed recording looked identical to a saved one. */}
         {(busy || saveError) && (
-          <Text style={saveError ? styles.interviewError : styles.interviewBusy}>
+          <Text
+            testID="interview-status"
+            style={saveError ? styles.interviewError : styles.interviewBusy}
+          >
             {saveError || busy}
           </Text>
         )}
@@ -556,8 +754,11 @@ const InterviewModeScreen = ({
       {/* Navigation */}
       <NavigationButtons
         canGoBack={currentQuestionIndex > 0}
-        canGoNext={currentQuestionIndex < totalQuestions - 1}
-        isLastQuestion={currentQuestionIndex === totalQuestions - 1}
+        isLastQuestion={isLastQuestion}
+        // spec US3 scenario 4: "Finish can be tried again" -- the same action, relabelled once
+        // it has failed, the same way web's T014 button is.
+        nextLabel={isLastQuestion ? (saveError ? 'Try again' : 'Finish') : 'Next'}
+        nextDisabled={!!busy}
         onBack={handleBack}
         onNext={handleNext}
         onFinish={handleFinish}
@@ -584,6 +785,28 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: BACKGROUND_COLOR,
+  },
+  noSubjectContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  noSubjectText: {
+    fontSize: 15,
+    color: TEXT_MUTED,
+    textAlign: 'center',
+  },
+  outcomeContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  outcomeText: {
+    fontSize: 16,
+    color: TEXT_COLOR,
+    textAlign: 'center',
   },
 
   // Header
@@ -811,6 +1034,95 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: PRIMARY_COLOR,
     marginTop: 2,
+  },
+
+  // Audience step (053 T016)
+  audienceSection: {
+    marginBottom: 24,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: BORDER_COLOR,
+  },
+  audienceHeading: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: TEXT_COLOR,
+    marginBottom: 4,
+  },
+  audienceLockedNote: {
+    fontSize: 13,
+    color: TEXT_MUTED,
+    marginBottom: 12,
+  },
+  visibilityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  visibilityChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: '#F2F2F7',
+    borderWidth: 1,
+    borderColor: BORDER_COLOR,
+  },
+  visibilityChipActive: {
+    backgroundColor: PRIMARY_COLOR + '20',
+    borderColor: PRIMARY_COLOR,
+  },
+  visibilityChipText: {
+    fontSize: 13,
+    color: TEXT_MUTED,
+    fontWeight: '500',
+  },
+  visibilityChipTextActive: {
+    color: PRIMARY_COLOR,
+    fontWeight: '700',
+  },
+  personRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: BACKGROUND_COLOR,
+    borderRadius: 10,
+    marginBottom: 6,
+  },
+  personName: {
+    fontSize: 14,
+    color: TEXT_COLOR,
+  },
+  addPeopleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 10,
+    paddingVertical: 6,
+  },
+  addPeopleText: {
+    fontSize: 14,
+    color: PRIMARY_COLOR,
+    fontWeight: '600',
+  },
+  peopleLoading: {
+    marginVertical: 12,
+  },
+  peopleError: {
+    alignItems: 'flex-start',
+    marginBottom: 10,
+  },
+  peopleErrorText: {
+    fontSize: 13,
+    color: TEXT_MUTED,
+    marginBottom: 4,
+  },
+  peopleRetryText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: PRIMARY_COLOR,
   },
 
   // Navigation
