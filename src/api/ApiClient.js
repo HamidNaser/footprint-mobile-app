@@ -90,6 +90,12 @@ class ApiClientClass {
     this._refreshPromise = null;
     this._requestQueue = [];
     this._initialized = false;
+    // Bumped by setTokens/clearTokens (feature 055, T009). A refresh captures this before
+    // awaiting the network; if it has moved by the time the response arrives, something else
+    // -- a password change revoking this very refresh token and installing a new session, most
+    // notably -- has already replaced the session, and this now-stale response must not act on
+    // it: not clearing the newer tokens, and not applying a rotated pair over them.
+    this._tokenVersion = 0;
     // Notified whenever the tokens change, so the other holder of them can keep its own
     // copy current. See onTokensChanged.
     this._tokenListeners = new Set();
@@ -215,6 +221,7 @@ class ApiClientClass {
     }
     await Promise.all(writes);
 
+    this._tokenVersion++;
     console.log('[ApiClient] Tokens set, expires:', new Date(expiryTime).toISOString());
     this._emitTokensChanged();
   }
@@ -226,6 +233,7 @@ class ApiClientClass {
     this._accessToken = null;
     this._refreshToken = null;
     this._tokenExpiry = null;
+    this._tokenVersion++;
 
     await Promise.all([
       AsyncStorage.removeItem(TOKEN_KEYS.ACCESS_TOKEN),
@@ -299,6 +307,14 @@ class ApiClientClass {
   async _doRefreshToken() {
     console.log('[ApiClient] Refreshing access token...');
 
+    // Captured before the network call: if either has moved by the time the response comes
+    // back, something else already replaced the session this refresh was attempting against
+    // (feature 055, T009 -- most notably a password change, which revokes this very refresh
+    // token server-side and installs a brand-new pair while this request is still in flight).
+    const refreshTokenAtStart = this._refreshToken;
+    const versionAtStart = this._tokenVersion;
+    const isStale = () => this._tokenVersion !== versionAtStart || this._refreshToken !== refreshTokenAtStart;
+
     try {
       const response = await fetch(
         buildUrl(API_CONFIG.AUTH_BASE_URL, AUTH_ENDPOINTS.REFRESH),
@@ -308,7 +324,7 @@ class ApiClientClass {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            refreshToken: this._refreshToken,
+            refreshToken: refreshTokenAtStart,
           }),
         }
       );
@@ -319,7 +335,7 @@ class ApiClientClass {
         // A 5xx or gateway error says the auth service is having a bad minute,
         // and wiping tokens for that logs the user out of a working account --
         // silently, since AuthContext keeps its own state.
-        if (response.status === 401 || response.status === 403) {
+        if ((response.status === 401 || response.status === 403) && !isStale()) {
           // Only the server's explicit code means the account is being deleted (question 042-Q1,
           // item 4). Anything else -- a sign-in that ran out after 7 days unopened, an unreadable
           // body -- is a plain expiry, and must never cost the person their unsynced memories.
@@ -329,6 +345,13 @@ class ApiClientClass {
           this._emitSessionRevoked({ reason });
         }
         return false;
+      }
+
+      // The session already moved on while this was in flight -- a stale rotated pair must
+      // never overwrite the newer one that replaced it.
+      if (isStale()) {
+        console.log('[ApiClient] Discarding a stale refresh response: the session already moved on');
+        return true;
       }
 
       const data = await response.json();

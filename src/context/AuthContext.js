@@ -456,6 +456,66 @@ export function AuthProvider({ children }) {
     }
   };
 
+  /**
+   * Feature 055 (FR-003): how this account signs in -- whether it has a password, and which
+   * social buttons are linked. A 503 read failure is surfaced as-is, never guessed at: the
+   * caller must be able to tell "could not read it" from "there is no password".
+   */
+  const getPasswordState = async () => {
+    if (!accessToken) throw new Error('Not authenticated');
+    const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/password`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${accessToken}`,
+      },
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.message || `Could not read the password state (${response.status})`);
+      error.status = response.status;
+      error.code = data.code;
+      throw error;
+    }
+    return data;
+  };
+
+  /**
+   * Feature 055 (FR-003): change the password, giving the current one. A 200 is a brand-new
+   * sign-in for this device, in the same answer -- every earlier sign-in was just ended
+   * server-side -- so it replaces the session through the exact same path as login (saveAuth):
+   * both the stored copy and ApiClient's. A failure (400 INVALID_CREDENTIALS/NO_PASSWORD, 429
+   * RATE_LIMITED, 409 ACCOUNT_DELETION_PENDING, 503) changed nothing server-side either, so it
+   * must not touch the stored session here -- only a 200 does. 400 INVALID_CREDENTIALS is
+   * deliberately not 401, precisely so a wrong current password is never mistaken for an
+   * expired sign-in and signs nobody out.
+   *
+   * Never log either password -- not the body, not the error.
+   */
+  const changePassword = async (currentPassword, newPassword) => {
+    if (!accessToken) throw new Error('Not authenticated');
+    const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/password/change`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.message || `Could not change the password (${response.status})`);
+      error.status = response.status;
+      error.code = data.code;
+      throw error;
+    }
+
+    await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
+    return data;
+  };
+
   const logout = async () => {
     try {
       // Call logout endpoint if needed
@@ -597,6 +657,8 @@ export function AuthProvider({ children }) {
     login,
     requestPasswordReset,
     resetPasswordWithCode,
+    getPasswordState,
+    changePassword,
     register,
     loginWithGoogle,
     loginWithApple,
