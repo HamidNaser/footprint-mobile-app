@@ -38,7 +38,10 @@ const byId = (root, id) => root.findByProps({ testID: id });
 const flush = async () => { await act(async () => { await Promise.resolve(); }); };
 const openTab = (root, key) => act(() => byId(root, `requests-tab-${key}`).props.onPress());
 
-const Q1 = { id: 'q1', status: 'pending', placeName: 'Amman', message: 'Tell me more', requestedBy: { id: 'u9', name: 'Karim' } };
+const Q1 = {
+  id: 'q1', status: 'pending', placeId: 'place-9', placeName: 'Amman', message: 'Tell me more',
+  requestedBy: { id: 'u9', name: 'Karim' },
+};
 const Q2 = { id: 'q2', status: 'declined', placeName: 'Beirut', message: 'More', requestedBy: { id: 'u8', name: 'Rami' } };
 
 let tree;
@@ -115,6 +118,34 @@ describe('each source fails independently', () => {
     await flush();
     expect(texts(root)).toContain('Nadia Khoury');
     expect(root.findAllByProps({ testID: 'requests-hub-retry' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Answer (053 T011)', () => {
+  it('opens PlaceMemory locked to the asker, carrying the request id, from "For you"', async () => {
+    getReceivedMemoryQuestions.mockResolvedValue([Q1]);
+    const navigate = jest.fn();
+    const root = await mount({ navigation: { goBack: jest.fn(), navigate } });
+    await act(async () => { byId(root, 'memory-question-answer-q1').props.onPress(); });
+    expect(navigate).toHaveBeenCalledWith('PlaceMemory', {
+      place: { id: 'place-9', name: 'Amman' },
+      lockedPerson: { userId: 'u9', name: 'Karim' },
+      answersRequestId: 'q1',
+    });
+  });
+
+  it('opens PlaceMemory the same way from a put-off ("Not now") question under "Declined"', async () => {
+    getReceivedMemoryQuestions.mockResolvedValue([Q2]);
+    const navigate = jest.fn();
+    const root = await mount({ navigation: { goBack: jest.fn(), navigate } });
+    openTab(root, 'declined');
+    await flush();
+    await act(async () => { byId(root, 'memory-question-answer-q2').props.onPress(); });
+    expect(navigate).toHaveBeenCalledWith('PlaceMemory', {
+      place: { id: undefined, name: 'Beirut' },
+      lockedPerson: { userId: 'u8', name: 'Rami' },
+      answersRequestId: 'q2',
+    });
   });
 });
 

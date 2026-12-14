@@ -13,7 +13,10 @@
  * The heading carries the combined count: "Waiting for you (4)" (US9). An answered Family/Friends
  * card leaves at once and the Users summary is read again; a Hub question's Not now leaves at once
  * and reverts, with a per-card failed notice, if the server refuses it. Answer on a Hub question
- * has no destination yet (053 T011): `onAnswerQuestion` is a defined stub prop.
+ * opens `PlaceMemoryScreen` locked to the asker (053 T011): this component has no navigation of
+ * its own, so `onAnswerQuestion` is the caller's (Home, by way of `SuggestionsView`) -- its own
+ * card leaves "pending" on its own once `useMemoryQuestionsSummary` re-reads, which it does on
+ * `notifyWaitingChanged` as well as on mount.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';

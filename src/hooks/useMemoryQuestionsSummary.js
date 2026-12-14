@@ -23,9 +23,18 @@
  * screen, neither of which otherwise touches `ApiClient`/`NetworkMonitor`, and a real
  * `NetInfo.fetch()` there crashed several unrelated suites that never mocked it (measured
  * 2026-12-14). See `MemoryQuestionsService.js`'s own note.
+ *
+ * **Reads again on `notifyWaitingChanged` (039 SC-006, carried over here by 053 T011).**
+ * `PlaceMemoryScreen`'s Answer flow saves straight through `JournalApi`, not through this
+ * service, so nothing here hears about a successful answer on its own; `notifyWaitingChanged()`
+ * is PlaceMemoryScreen's own signal that something this hook shows has changed, the same one
+ * `useWaitingCount` already subscribes to for the badge. Without it the answered question would
+ * sit in `pending` until the next mount -- a stale "waiting" card for a question already
+ * answered.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getReceivedMemoryQuestions, updateMemoryQuestion } from '../services/MemoryQuestionsService';
+import { subscribeWaitingChanged } from '../services/waitingChanged';
 
 export function useMemoryQuestionsSummary(accessToken) {
   // 'loading' | 'ready' | 'failed' -- independent of whatever state the Users summary is in.
@@ -57,7 +66,10 @@ export function useMemoryQuestionsSummary(accessToken) {
     }
   }, [accessToken]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    return subscribeWaitingChanged(load);
+  }, [load]);
 
   const sayNotNow = useCallback(async (item) => {
     if (!item?.id || busyId) return;

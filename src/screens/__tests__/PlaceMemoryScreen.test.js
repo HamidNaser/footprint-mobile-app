@@ -40,7 +40,7 @@ jest.mock('../../components/media/MediaPicker', () => ({
 jest.mock('../../components/media/VideoThumbnail', () => ({ VideoThumbnail: () => null }));
 
 jest.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'me' } }),
+  useAuth: () => ({ user: { id: 'me' }, accessToken: 'tok' }),
 }));
 
 jest.mock('../../hooks/useAskablePeople', () => ({ useAskablePeople: jest.fn() }));
@@ -55,6 +55,14 @@ jest.mock('../../api/JournalApi', () => ({
   default: { createEntry: jest.fn() },
 }));
 
+jest.mock('../../services/MemoryQuestionsService', () => ({
+  updateMemoryQuestion: jest.fn(),
+}));
+
+jest.mock('../../services/waitingChanged', () => ({
+  notifyWaitingChanged: jest.fn(),
+}));
+
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Text, TextInput, TouchableOpacity } from 'react-native';
@@ -66,6 +74,8 @@ import { pickMedia } from '../../components/media/MediaPicker';
 import { useAskablePeople } from '../../hooks/useAskablePeople';
 import SettingsService from '../../services/SettingsService';
 import JournalApi from '../../api/JournalApi';
+import { updateMemoryQuestion } from '../../services/MemoryQuestionsService';
+import { notifyWaitingChanged } from '../../services/waitingChanged';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -193,6 +203,101 @@ describe('PlaceMemoryScreen: who can see it', () => {
     await flush();
     expect(find(tree, 'place-memory-locked-person')).toBeUndefined();
   });
+
+  // T015 review, deferred to T011: with a locked person, `pickedPeopleIds` can never become
+  // empty, so the saved audience is always the custom/picked list -- these four built-in chips
+  // would otherwise look tappable while never being what gets saved.
+  it('with a locked person, every built-in chip is inert, not just Private', async () => {
+    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019, lockedPerson: ASKER });
+    await flush();
+    ['private', 'family', 'friends', 'family_friends'].forEach((choice) => {
+      const chip = find(tree, `place-memory-visibility-${choice}`);
+      expect(chip.props.disabled).toBe(true);
+    });
+  });
+
+  it('with no locked person, every built-in chip stays tappable', async () => {
+    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
+    await flush();
+    ['private', 'family', 'friends', 'family_friends'].forEach((choice) => {
+      const chip = find(tree, `place-memory-visibility-${choice}`);
+      expect(chip.props.disabled).toBe(false);
+    });
+  });
+});
+
+describe('PlaceMemoryScreen: chip <-> picked-person switchover', () => {
+  it('plain-add flow: a built-in, then a person, then a different built-in drops the person', async () => {
+    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
+    await flush();
+
+    // Pick a built-in, then add an individual on top of it: the custom/picked list now rules
+    // (the screen's own documented rule -- picking even one individual switches the saved
+    // audience away from the built-in choice).
+    await act(async () => { pressable(tree, 'place-memory-visibility-family').props.onPress(); });
+    await act(async () => { pressable(tree, 'place-memory-add-people-button').props.onPress(); });
+    await act(async () => { pressable(tree, 'place-memory-person-p1').props.onPress(); });
+
+    // Re-picking a different built-in gives the hand-picked list up again (this screen's own
+    // `onPress`, carried over unchanged from "I was here too"): the person comes back off, and
+    // the newly-picked built-in is what is actually saved.
+    await act(async () => { pressable(tree, 'place-memory-visibility-friends').props.onPress(); });
+
+    await act(async () => {
+      find(tree, 'place-memory-text-input').props.onChangeText('after switchover');
+    });
+    await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
+    await flush();
+
+    const body = JournalApi.createEntry.mock.calls[0][0];
+    expect(body.visibility).toBe('friends');
+    expect(body.sharedWith).toBeUndefined();
+  });
+
+  it('lockedPerson flow: picking a person on top of the locked one, then nothing resets it (no built-in is tappable)', async () => {
+    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019, lockedPerson: ASKER });
+    await flush();
+
+    await act(async () => { pressable(tree, 'place-memory-add-people-button').props.onPress(); });
+    await act(async () => { pressable(tree, 'place-memory-person-p1').props.onPress(); });
+    await act(async () => {
+      find(tree, 'place-memory-text-input').props.onChangeText('answering, plus Dana');
+    });
+    await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
+    await flush();
+
+    const body = JournalApi.createEntry.mock.calls[0][0];
+    expect(body.visibility).toBe('custom');
+    expect(body.sharedWith).toEqual(expect.arrayContaining(['asker-1', 'p1']));
+  });
+});
+
+describe('PlaceMemoryScreen: family/friends fail closed (FR-003)', () => {
+  it('shows a loading indicator while the list is still loading, never an empty-looking picker', async () => {
+    useAskablePeople.mockReturnValue({
+      people: null, isEmpty: false, isLoading: true, error: null, retry: jest.fn(),
+    });
+    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
+    await flush();
+    await act(async () => { pressable(tree, 'place-memory-add-people-button').props.onPress(); });
+    expect(find(tree, 'place-memory-people-loading')).toBeTruthy();
+    expect(find(tree, 'place-memory-person-p1')).toBeUndefined();
+  });
+
+  it('a failed read shows Couldn\'t load... with Try again, never an empty-looking picker', async () => {
+    const retry = jest.fn();
+    useAskablePeople.mockReturnValue({
+      people: null, isEmpty: false, isLoading: false, error: { message: 'offline' }, retry,
+    });
+    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
+    await flush();
+    await act(async () => { pressable(tree, 'place-memory-add-people-button').props.onPress(); });
+    expect(find(tree, 'place-memory-people-error')).toBeTruthy();
+    expect(find(tree, 'place-memory-person-p1')).toBeUndefined();
+
+    await act(async () => { pressable(tree, 'place-memory-people-retry').props.onPress(); });
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('PlaceMemoryScreen: media', () => {
@@ -261,5 +366,72 @@ describe('PlaceMemoryScreen: saving', () => {
     expect(find(tree, 'place-memory-error').props.children).toBe('Not saved. Your words are still here.');
     expect(find(tree, 'place-memory-text-input').props.value).toBe('Do not lose this');
     expect(navRef.current.getCurrentRoute().name).toBe('PlaceMemory');
+  });
+});
+
+describe('PlaceMemoryScreen: answering moves the question out of "waiting" (053 T011, contracts/api.md)', () => {
+  it('a plain "I was here too" save never touches the question signal at all', async () => {
+    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
+    await flush();
+    await act(async () => { find(tree, 'place-memory-text-input').props.onChangeText('Just me'); });
+    await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
+    await flush();
+    expect(notifyWaitingChanged).not.toHaveBeenCalled();
+    expect(updateMemoryQuestion).not.toHaveBeenCalled();
+  });
+
+  it('answering signals every mounted waiting list to read again (039 SC-006)', async () => {
+    const { tree } = await openPlaceMemory({
+      place: PLACE, year: 2019, lockedPerson: ASKER, answersRequestId: 'req-1',
+    });
+    await flush();
+    await act(async () => { find(tree, 'place-memory-text-input').props.onChangeText('Answering'); });
+    await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
+    await flush();
+    expect(notifyWaitingChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('when the create response already marked it fulfilled (answeredRequest: true), the app sends no PUT', async () => {
+    JournalApi.createEntry.mockResolvedValue({
+      type: 'created', data: { id: 'e1', answeredRequest: true }, serverId: 'e1',
+    });
+    const { tree } = await openPlaceMemory({
+      place: PLACE, year: 2019, lockedPerson: ASKER, answersRequestId: 'req-1',
+    });
+    await flush();
+    await act(async () => { find(tree, 'place-memory-text-input').props.onChangeText('Answering'); });
+    await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
+    await flush();
+    expect(updateMemoryQuestion).not.toHaveBeenCalled();
+  });
+
+  it('when the create stored the entry but did not also mark it fulfilled (answeredRequest: false), the app sends the PUT itself', async () => {
+    JournalApi.createEntry.mockResolvedValue({
+      type: 'created', data: { id: 'e1', answeredRequest: false }, serverId: 'e1',
+    });
+    const { tree } = await openPlaceMemory({
+      place: PLACE, year: 2019, lockedPerson: ASKER, answersRequestId: 'req-1',
+    });
+    await flush();
+    await act(async () => { find(tree, 'place-memory-text-input').props.onChangeText('Answering'); });
+    await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
+    await flush();
+    expect(updateMemoryQuestion).toHaveBeenCalledWith('req-1', { status: 'fulfilled', memoryId: 'e1' }, 'tok');
+  });
+
+  it('a failed PUT still leaves the already-saved memory in place -- the save is not undone or reported as failed', async () => {
+    JournalApi.createEntry.mockResolvedValue({
+      type: 'created', data: { id: 'e1', answeredRequest: false }, serverId: 'e1',
+    });
+    updateMemoryQuestion.mockRejectedValue(new Error('offline'));
+    const { tree, navRef } = await openPlaceMemory({
+      place: PLACE, year: 2019, lockedPerson: ASKER, answersRequestId: 'req-1',
+    });
+    await flush();
+    await act(async () => { find(tree, 'place-memory-text-input').props.onChangeText('Answering'); });
+    await act(async () => { pressable(tree, 'place-memory-save').props.onPress(); });
+    await flush();
+    expect(navRef.current.getCurrentRoute().name).toBe('Behind');
+    expect(find(tree, 'place-memory-error')).toBeUndefined();
   });
 });

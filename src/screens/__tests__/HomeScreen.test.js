@@ -464,6 +464,25 @@ describe('the parts of Home', () => {
     expect(cardIds(tree)).toEqual(['m1']);
   });
 
+  it('Answer on a Hub question (the Home note, 053 T011) opens PlaceMemory locked to the asker', async () => {
+    setCalendar({ entries: [memory('m1', 'me')] });
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
+    await press(byTestId(tree, 'home-view-suggestions')[0]);
+
+    // SuggestionsView has no navigation of its own (it is also mounted on the web-less phone's
+    // Requests screen directly): Home hands it the real destination, which this pins.
+    const suggestionsView = tree.root.findByType(SuggestionsView);
+    const item = { id: 'q1', placeId: 'place-9', placeName: 'Amman', requestedBy: { id: 'u9', name: 'Karim' } };
+    await act(async () => { suggestionsView.props.onAnswerQuestion(item); });
+
+    expect(navigation.navigate).toHaveBeenCalledWith('PlaceMemory', {
+      place: { id: 'place-9', name: 'Amman' },
+      lockedPerson: { userId: 'u9', name: 'Karim' },
+      answersRequestId: 'q1',
+    });
+  });
+
   it('with suggestions switched off on the server, Suggestions keeps its coming-soon note (037)', async () => {
     getSuggestions.mockResolvedValueOnce({ off: true, suggestions: [] });
     setCalendar({ entries: [memory('m1', 'me')] });

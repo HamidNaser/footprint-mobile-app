@@ -68,7 +68,9 @@ const restore = (items, suggestion, index) => {
   return [...items.slice(0, at), suggestion, ...items.slice(at)];
 };
 
-export default function SuggestionsView({ accessToken, senderName = '', offContent = null, onAddDetail, onSeeAll }) {
+export default function SuggestionsView({
+  accessToken, senderName = '', offContent = null, onAddDetail, onSeeAll, onAnswerQuestion,
+}) {
   const [tab, setTab] = useState('main');
   const [lists, setLists] = useState({ main: NOT_LOADED, later: NOT_LOADED });
   const [off, setOff] = useState(false);
@@ -201,7 +203,9 @@ export default function SuggestionsView({ accessToken, senderName = '', offConte
   }, [accessToken, sheet, sending]);
 
   // 039 FR-026a: Waiting for you is drawn above everything, also when suggestions are off.
-  const waiting = <WaitingForYou accessToken={accessToken} onSeeAll={onSeeAll} />;
+  // `onAnswerQuestion` (053 T011): this view has no navigation of its own, so Answer on a Hub
+  // question is Home's call, passed straight through.
+  const waiting = <WaitingForYou accessToken={accessToken} onSeeAll={onSeeAll} onAnswerQuestion={onAnswerQuestion} />;
   // 039 FR-026c: Invite family / Invite a friend at the foot, also when suggestions are off.
   const invite = (
     <>

@@ -28,6 +28,7 @@ import MemoryQuestionCard from '../components/requests/MemoryQuestionCard';
 import { useMemoryQuestionsSummary } from '../hooks/useMemoryQuestionsSummary';
 import { clearFamilyTreeCache } from '../hooks/useFamilyTree';
 import { checkInvitation } from '../components/requests/blockRules';
+import { memoryAnswerParams } from '../utils/memoryAnswerParams';
 import {
   ACCEPT_BUTTON,
   BACK_LABEL,
@@ -60,7 +61,7 @@ const PRIMARY_COLOR = '#4361ee';
 const TEXT_MUTED = '#64748b';
 const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question' || item.type === 'word_change' || item.type === 'claim';
 
-export default function RequestsScreen({ navigation, onAnswerQuestion }) {
+export default function RequestsScreen({ navigation }) {
   const { accessToken, user } = useAuth();
   const [tab, setTab] = useState('forYou');
   const [items, setItems] = useState(null); // null = loading
@@ -82,6 +83,15 @@ export default function RequestsScreen({ navigation, onAnswerQuestion }) {
   // The Hub's own memory-request questions (053, R9) -- read, and failing, independently of the
   // Users lists above: pending joins "For you", the viewer's own put-off ones join "Declined".
   const hub = useMemoryQuestionsSummary(accessToken);
+
+  // Answer (053 T011): this screen already has its own `navigation`, so it opens PlaceMemory
+  // itself rather than waiting on a caller-supplied prop -- nothing registers this screen with
+  // one (AppNavigator mounts it as a plain route component), which is exactly why Answer did
+  // nothing here before this task.
+  const goAnswer = useCallback(
+    (item) => navigation.navigate('PlaceMemory', memoryAnswerParams(item)),
+    [navigation],
+  );
 
   const load = useCallback(async () => {
     setAgreeNotes([]);
@@ -249,7 +259,7 @@ export default function RequestsScreen({ navigation, onAnswerQuestion }) {
         item={item}
         busy={hub.busyId === item.id}
         failed={hub.failedId === item.id}
-        onAnswer={onAnswerQuestion}
+        onAnswer={goAnswer}
         onNotNow={() => hub.sayNotNow(item)}
       />
     )));
@@ -265,7 +275,7 @@ export default function RequestsScreen({ navigation, onAnswerQuestion }) {
         variant="notNow"
         busy={hub.busyId === item.id}
         failed={hub.failedId === item.id}
-        onAnswer={onAnswerQuestion}
+        onAnswer={goAnswer}
       />
     )));
 

@@ -113,6 +113,7 @@ import { useHomeBook } from '../hooks/useHomeBook';
 import { useHomeEvents } from '../hooks/useHomeEvents';
 import { getDay } from '../services/JournalCalendarService';
 import { buildRows, compareCreated } from '../utils/calendarModel';
+import { memoryAnswerParams } from '../utils/memoryAnswerParams';
 import { useWaitingCount } from '../hooks/useWaitingCount';
 import HomeFilterBar from '../components/home/HomeFilterBar';
 import HomeChips from '../components/home/HomeChips';
@@ -559,6 +560,9 @@ export default function HomeScreen({ navigation }) {
           offContent={<Note text={HOME_SUGGESTIONS_OFF_TEXT} testID="home-coming-soon" />}
           onAddDetail={openProfile}
           onSeeAll={() => navigation.navigate('Requests')}
+          // Answer (053 T011): the Home note's own Hub question card opens PlaceMemory locked
+          // to the asker, same as Requests' "For you" and "Declined" do themselves.
+          onAnswerQuestion={(item) => navigation.navigate('PlaceMemory', memoryAnswerParams(item))}
         />
       );
     }

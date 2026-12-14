@@ -57,6 +57,8 @@ import { toDateKey } from '../utils/journalDate';
 import JournalApi from '../api/JournalApi';
 import SettingsService from '../services/SettingsService';
 import { useAskablePeople } from '../hooks/useAskablePeople';
+import { updateMemoryQuestion } from '../services/MemoryQuestionsService';
+import { notifyWaitingChanged } from '../services/waitingChanged';
 
 const PRIMARY_COLOR = '#4361ee';
 const TEXT_COLOR = '#333333';
@@ -73,7 +75,7 @@ const BUILT_IN_CHOICES = Object.values(VisibilityOptions);
 export default function PlaceMemoryScreen() {
   const navigation = useNavigation();
   const route = useRoute();
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
 
   const {
     place,
@@ -117,7 +119,11 @@ export default function PlaceMemoryScreen() {
     (lockedPerson?.userId ? [lockedPerson.userId] : []));
   const [showPeoplePicker, setShowPeoplePicker] = useState(false);
 
-  const { people: askablePeople } = useAskablePeople(place);
+  // isLoading/error (fails closed, FR-003): read and surfaced the same way MemoryRequestCard.js
+  // (the sibling Ask screen) already shows this same hook's failure -- a load that failed must
+  // never be shown as "nobody to add", which is indistinguishable from a genuinely empty family
+  // and friends list (deferred from T015's review, exercised for real here on T011's Answer flow).
+  const { people: askablePeople, isLoading: askablePeopleLoading, error: askablePeopleError, retry: retryAskablePeople } = useAskablePeople(place);
   const addablePeople = useMemo(
     () => (askablePeople ? [...askablePeople.hasMemoriesHere, ...askablePeople.familyAndFriends] : []),
     [askablePeople],
@@ -202,7 +208,27 @@ export default function PlaceMemoryScreen() {
       // (`JournalRepository.createEntry`/`JournalService`), which is what every other entry
       // creation on this phone goes through. The new memory reaches the device's own offline
       // store by the ordinary pull, same as anything written on the web.
-      await JournalApi.createEntry(entry);
+      const result = await JournalApi.createEntry(entry);
+
+      if (answersRequestId) {
+        // contracts/api.md: the create's own `201` normally also marks the question fulfilled;
+        // `answeredRequest: false` means it did not, and the app's own job is the PUT, with the
+        // entry just created as `memoryId`.
+        if (result?.data?.answeredRequest === false) {
+          try {
+            await updateMemoryQuestion(answersRequestId, { status: 'fulfilled', memoryId: result?.serverId }, accessToken);
+          } catch (markError) {
+            // The memory itself is already saved -- the question staying "pending" a little
+            // longer is the narrower failure, and the next read of it tries the PUT again
+            // rather than losing the memory just written.
+            console.warn('[PlaceMemoryScreen] marking the question fulfilled failed', markError?.message);
+          }
+        }
+        // 039 SC-006, carried here by T011: something that waits for the person changed, so
+        // every mounted "Waiting for you"/"For you" list (Home, Requests) reads again and this
+        // question leaves "pending" there too.
+        notifyWaitingChanged();
+      }
 
       navigation.goBack();
     } catch (error) {
@@ -215,7 +241,7 @@ export default function PlaceMemoryScreen() {
     }
   }, [
     hasContent, isSaving, text, attachedMedia, audioRecordings, blockLocation, user?.id,
-    pickedPeopleIds, dateInput, visibility, answersRequestId, navigation,
+    pickedPeopleIds, dateInput, visibility, answersRequestId, navigation, accessToken,
   ]);
 
   const handleClose = useCallback(() => navigation.goBack(), [navigation]);
@@ -355,11 +381,19 @@ export default function PlaceMemoryScreen() {
           </View>
 
           {/* "Who can see it?" (research R5, contracts/screens.md): the four built-in choices,
-              plus picked people below. */}
+              plus picked people below.
+              With a locked person, every built-in choice is inert, not just Private (deferred
+              from T015's review, fixed here on T011): `pickedPeopleIds` is seeded with the
+              locked person and can never become empty while one exists, so none of these four
+              can ever be what is actually saved -- the real audience in that mode is always the
+              custom/picked list below, with the locked person unconditionally in it (T014: the
+              backend adds the asker to the resolved audience regardless). Disabling the other
+              three the same way Private already was stops them from looking tappable while
+              doing nothing. */}
           <Text style={styles.sectionTitle}>Who can see it?</Text>
           <View style={styles.visibilityRow}>
             {BUILT_IN_CHOICES.map((choice) => {
-              const disabled = choice === VisibilityOptions.PRIVATE && !!lockedPerson;
+              const disabled = !!lockedPerson;
               const active = visibility === choice && pickedPeopleIds.length === 0;
               return (
                 <TouchableOpacity
@@ -402,7 +436,23 @@ export default function PlaceMemoryScreen() {
             <Text style={styles.addPeopleText}>Add people</Text>
           </TouchableOpacity>
 
-          {showPeoplePicker && addablePeople.map((person) => {
+          {showPeoplePicker && askablePeopleLoading && (
+            <ActivityIndicator style={styles.peopleLoading} color={PRIMARY_COLOR} testID="place-memory-people-loading" />
+          )}
+
+          {/* Fails closed (FR-003): a failed read is never shown as "nobody to add", which is
+              indistinguishable from a genuinely empty family and friends list -- the same
+              Couldn't-load-with-Try-again MemoryRequestCard.js already shows for this hook. */}
+          {showPeoplePicker && !askablePeopleLoading && askablePeopleError && (
+            <View style={styles.peopleError} testID="place-memory-people-error">
+              <Text style={styles.peopleErrorText}>Couldn&apos;t load your family and friends.</Text>
+              <TouchableOpacity onPress={retryAskablePeople} testID="place-memory-people-retry">
+                <Text style={styles.peopleRetryText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {showPeoplePicker && !askablePeopleLoading && !askablePeopleError && addablePeople.map((person) => {
             const picked = pickedPeopleIds.includes(person.id);
             const locked = lockedPerson?.userId === person.id;
             return (
@@ -490,6 +540,10 @@ const styles = StyleSheet.create({
   lockedNote: { fontSize: 12, color: TEXT_MUTED, fontStyle: 'italic' },
   addPeopleButton: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10, paddingVertical: 6 },
   addPeopleText: { fontSize: 14, color: PRIMARY_COLOR, fontWeight: '600' },
+  peopleLoading: { marginVertical: 12 },
+  peopleError: { alignItems: 'flex-start', marginBottom: 10 },
+  peopleErrorText: { fontSize: 13, color: TEXT_MUTED, marginBottom: 4 },
+  peopleRetryText: { fontSize: 13, fontWeight: '600', color: PRIMARY_COLOR },
   audioRecorderHeader: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16,
     paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: BORDER_COLOR,

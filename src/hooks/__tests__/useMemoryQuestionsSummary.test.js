@@ -13,6 +13,7 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
 import { getReceivedMemoryQuestions, updateMemoryQuestion } from '../../services/MemoryQuestionsService';
+import { notifyWaitingChanged } from '../../services/waitingChanged';
 import { useMemoryQuestionsSummary } from '../useMemoryQuestionsSummary';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,12 +25,14 @@ const Probe = ({ onReady }) => {
 };
 
 let latest;
+let trees = [];
 const mount = async () => {
   let tree;
   await act(async () => {
     tree = renderer.create(<Probe onReady={(hub) => { latest = hub; }} />);
   });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  trees.push(tree);
   return tree;
 };
 
@@ -40,6 +43,14 @@ const FULFILLED = { id: 'q3', status: 'fulfilled', placeName: 'Swansea', request
 beforeEach(() => {
   getReceivedMemoryQuestions.mockReset();
   updateMemoryQuestion.mockReset();
+});
+
+// Each mounted Probe subscribes to `notifyWaitingChanged` (053 T011) for as long as it stays
+// mounted -- unmounted here so one test's notify doesn't also re-trigger an earlier test's
+// still-subscribed hook, which `toHaveBeenCalledTimes` assertions below depend on.
+afterEach(() => {
+  act(() => { trees.forEach((t) => t.unmount()); });
+  trees = [];
 });
 
 it('splits received into pending and notNow (declined); fulfilled is left out of both', async () => {
@@ -59,6 +70,19 @@ it('fails closed: a read that cannot be done leaves both lists empty and status 
   expect(latest.pending).toEqual([]);
   expect(latest.notNow).toEqual([]);
   expect(latest.pendingCount).toBe(0);
+});
+
+describe('notifyWaitingChanged (053 T011)', () => {
+  it('reads again when something that waits for the person changes elsewhere (e.g. PlaceMemoryScreen answering it)', async () => {
+    getReceivedMemoryQuestions.mockResolvedValueOnce([PENDING]).mockResolvedValueOnce([]);
+    await mount();
+    expect(latest.pending).toEqual([PENDING]);
+
+    await act(async () => { notifyWaitingChanged(); await Promise.resolve(); await Promise.resolve(); });
+
+    expect(getReceivedMemoryQuestions).toHaveBeenCalledTimes(2);
+    expect(latest.pending).toEqual([]);
+  });
 });
 
 describe('sayNotNow', () => {
