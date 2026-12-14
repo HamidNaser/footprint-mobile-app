@@ -797,6 +797,12 @@ export default function SettingsScreen({ navigation }) {
                 showChevron={false}
               />
               <SettingsRow
+                icon="key-outline"
+                iconColor="#8E8E93"
+                title="Change password"
+                onPress={() => navigation.navigate('ChangePassword')}
+              />
+              <SettingsRow
                 icon="log-out-outline"
                 iconColor="#FF3B30"
                 title="Log Out"

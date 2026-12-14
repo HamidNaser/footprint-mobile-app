@@ -15,6 +15,7 @@ import PlacesScreen from '../screens/PlacesScreen';
 import TimelineScreen from '../screens/TimelineScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
+import ChangePasswordScreen from '../screens/ChangePasswordScreen';
 import RequestsScreen from '../screens/RequestsScreen';
 import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
 import DeleteAccountScreen from '../screens/DeleteAccountScreen';
@@ -168,6 +169,15 @@ export default function AppNavigator() {
             <Stack.Screen
               name="DeleteAccount"
               component={DeleteAccountScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 055 (T010): Settings, Account group, "Change password" -- change the signed-in
+                person's password, or say how they sign in instead when there is no password. */}
+            <Stack.Screen
+              name="ChangePassword"
+              component={ChangePasswordScreen}
               options={{
                 presentation: 'card',
               }}
