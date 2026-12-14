@@ -28,6 +28,7 @@ import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
 import AddedLaterMark from '../journal/AddedLaterMark';
 import MemoryQuestionCard from '../requests/MemoryQuestionCard';
+import ShareMemorySheet from './ShareMemorySheet';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -121,6 +122,11 @@ const MemoryDetailModal = ({
   questionBusyId,
   questionFailedId,
 }) => {
+  // 053 T017 fix: the share icon below opens the real share sheet -- the sheet existed and
+  // was fully tested, but nothing on the phone ever opened it (no caller wired a tap to it
+  // anywhere in tasks.md), so "share a memory" was unreachable by a real tap.
+  const [shareOpen, setShareOpen] = useState(false);
+
   if (!memory) return null;
 
   const author = memory.author || {};
@@ -202,7 +208,9 @@ const MemoryDetailModal = ({
               {memory.readOnly !== true && (
                 <Ionicons name="chatbubble-outline" size={20} color={TEXT_MUTED} />
               )}
-              <Ionicons name="share-social-outline" size={20} color={TEXT_MUTED} />
+              <TouchableOpacity onPress={() => setShareOpen(true)} testID="memory-detail-share-button">
+                <Ionicons name="share-social-outline" size={20} color={TEXT_MUTED} />
+              </TouchableOpacity>
               <Ionicons
                 name="bookmark-outline"
                 size={20}
@@ -313,6 +321,18 @@ const MemoryDetailModal = ({
           </View>
         </ScrollView>
       </SafeAreaView>
+
+      {/* 053 T017 fix: the share icon above opens this -- reusing the same onThenNow hand-off
+          the "Then & Now" pill button already has, so the sheet's own Then & Now action and
+          this modal's pill never disagree about what pressing it does. */}
+      {shareOpen && (
+        <ShareMemorySheet
+          visible
+          memory={memory}
+          onClose={() => setShareOpen(false)}
+          onThenNow={onThenNow}
+        />
+      )}
     </View>
   );
 };
