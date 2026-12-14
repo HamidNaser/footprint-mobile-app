@@ -17,7 +17,7 @@
  * row of the contract table (wrong current password, too many tries, a pending deletion, an
  * unreadable server, a lost connection, success) comes from `AuthContext.changePassword`'s result.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -89,25 +89,33 @@ export default function ChangePasswordScreen({ navigation }) {
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
 
+  // `AuthContext`'s provider builds a fresh `value` object -- and so a fresh `getPasswordState`
+  // closure -- on every render, with no `useMemo`/`useCallback` of its own. That closure also
+  // captures whatever `accessToken` was current when *that* render happened (055 review: see
+  // `AuthContext.js`'s own comment on `fetchProfile`/`updateProfile`/`RealtimeContext` about the
+  // exact same failure shape -- a consumer holding a stale token). `load` must not depend on
+  // `getPasswordState` directly: that would re-fire the mount effect (and reset to the loading
+  // spinner) on every provider re-render, including the one `changePassword`'s own `saveAuth`
+  // causes right after a successful change. But `load` also must not freeze on the closure
+  // captured at mount forever, or Retry would keep sending a token rotated away in the meantime
+  // (plausible: the person has to notice the error and tap Retry, which takes real time). A ref,
+  // kept current every render, gives both: `load` itself stays referentially stable (so the
+  // mount effect still runs exactly once), while it always calls through to whichever
+  // `getPasswordState` closure -- and whichever token -- is freshest at the moment it runs.
+  const getPasswordStateRef = useRef(getPasswordState);
+  useEffect(() => {
+    getPasswordStateRef.current = getPasswordState;
+  });
+
   const load = useCallback(() => {
     setStatus('loading');
-    getPasswordState().then(
+    getPasswordStateRef.current().then(
       (state) => {
         setSignInWith(state?.signInWith || []);
         setStatus(state?.hasPassword ? 'ready' : 'no-password');
       },
       () => setStatus('error'),
     );
-    // `getPasswordState` deliberately excluded: `AuthContext`'s provider builds a fresh `value`
-    // object -- and so a fresh `getPasswordState` function identity -- on every render, with no
-    // `useMemo`/`useCallback` of its own. Depending on it here would re-fire this effect (and
-    // reset to the loading spinner) on every provider re-render, including the one
-    // `changePassword`'s own `saveAuth` causes right after a successful change, and any
-    // background token refresh while this screen is open. The function's *identity* changes;
-    // its *behavior* (reading this signed-in person's password state) does not, and this read
-    // should happen on mount and on an explicit retry only -- never as a side effect of
-    // something elsewhere in the app re-rendering the provider.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => { load(); }, [load]);

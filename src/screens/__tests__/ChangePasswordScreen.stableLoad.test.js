@@ -1,17 +1,23 @@
 /**
- * Feature 055 (T010 review fix): `AuthContext`'s provider builds a fresh `value` object -- and
- * so fresh `getPasswordState`/`changePassword` function identities -- on every render (no
+ * Feature 055 (T010 review fix, round 2): `AuthContext`'s provider builds a fresh `value`
+ * object -- and so fresh `getPasswordState`/`changePassword` closures -- on every render (no
  * `useMemo`/`useCallback` there). `ChangePasswordScreen.test.js`'s mock hands back the *same*
- * function references every call, which happens to hide exactly this bug: it cannot tell a
- * `load` that only runs once from one that re-fires whenever its `useCallback` dependency
- * changes identity.
+ * function references every call, which happens to hide two different bugs this file exists to
+ * catch:
+ *
+ * 1. A `load` that depends on `getPasswordState` directly re-fires its mount effect (and resets
+ *    to the loading spinner) on every provider re-render -- fixed by keeping `load` itself
+ *    referentially stable (`useCallback(..., [])`).
+ * 2. But a `load` whose *closure* is frozen at mount forever would keep calling the
+ *    `getPasswordState` (and so the `accessToken`) captured at that first render, even after a
+ *    background token rotation -- so Retry, pressed well after the mount effect ran, would keep
+ *    sending a stale token. Fixed by routing through a ref that is kept current every render.
  *
  * This file's mock deliberately returns a brand-new wrapper function from `useAuth()` on every
  * call -- forwarding to the same underlying jest.fn trackers, but with a new identity each
- * time, the way the real provider's `value` object does. It must still only read the password
- * state once per mount, and a provider re-render while the screen is open (a background token
- * refresh, or `changePassword`'s own post-success `saveAuth`) must never reset the screen back
- * to its loading spinner.
+ * time, the way the real provider's `value` object does -- and that wrapper closes over
+ * whichever token was current *at the render that created it*, the way the real
+ * `getPasswordState` closes over `accessToken`.
  */
 jest.setTimeout(30000);
 
@@ -29,13 +35,20 @@ jest.mock('react-native-safe-area-context', () => {
 
 const mockGetPasswordState = jest.fn();
 const mockChangePassword = jest.fn();
-// A new `useAuth` call -- and so a new returned object, with new function identities -- every
-// single render, exactly as the real AuthProvider's un-memoized `value` does.
+// What `accessToken` the mocked provider's *next* render will close over -- changed between
+// renders to simulate a background token rotation (ApiClient.onTokensChanged -> setAccessToken).
+let mockCurrentToken = 'tok-initial';
+// A new `useAuth` call -- and so a new returned object, with new function identities, closing
+// over whatever `mockCurrentToken` is *right now* -- every single render, exactly as the real
+// AuthProvider's un-memoized `value` (and its token-capturing `getPasswordState` closure) does.
 jest.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({
-    getPasswordState: (...args) => mockGetPasswordState(...args),
-    changePassword: (...args) => mockChangePassword(...args),
-  }),
+  useAuth: () => {
+    const token = mockCurrentToken;
+    return {
+      getPasswordState: (...args) => mockGetPasswordState(token, ...args),
+      changePassword: (...args) => mockChangePassword(token, ...args),
+    };
+  },
 }));
 
 import ChangePasswordScreen from '../ChangePasswordScreen';
@@ -48,6 +61,7 @@ const flush = () => act(async () => { await Promise.resolve(); await Promise.res
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCurrentToken = 'tok-initial';
 });
 
 it('reads the password state once on mount, and a parent re-render never re-triggers it or resets the screen to loading', async () => {
@@ -102,4 +116,37 @@ it('does not replace a just-shown "done" message with the loading spinner on a p
 
   expect(mockGetPasswordState).toHaveBeenCalledTimes(1);
   expect(texts(r)).toMatch(/Your password is changed\. Your other devices will be signed out\./);
+});
+
+it('Retry after a background token rotation calls through to the freshest getPasswordState, not the one frozen at mount', async () => {
+  mockCurrentToken = 'tok-1';
+  mockGetPasswordState.mockRejectedValueOnce(new Error('503'));
+
+  let r;
+  await act(async () => {
+    r = TestRenderer.create(<ChangePasswordScreen navigation={{ goBack: jest.fn() }} />);
+  });
+  await flush();
+
+  expect(texts(r)).toMatch(/We couldn't check just now\. Try again\./);
+  expect(mockGetPasswordState).toHaveBeenLastCalledWith('tok-1');
+
+  // A background token rotation while the screen sits on the error state -- plausible, since
+  // noticing the error and tapping Retry takes real time. This is a provider re-render, the same
+  // shape the other tests in this file use, except this one changes what the fresh closure would
+  // actually do (a different token), not just its identity.
+  mockCurrentToken = 'tok-2';
+  await act(async () => {
+    r.update(<ChangePasswordScreen navigation={{ goBack: jest.fn() }} />);
+  });
+  await flush();
+
+  mockGetPasswordState.mockResolvedValueOnce({ hasPassword: true, signInWith: ['google'] });
+  await act(async () => { byId(r, 'retry').props.onPress(); });
+  await flush();
+
+  // The freshest token at the moment Retry was pressed -- not the one `load`'s closure would
+  // have frozen on at mount, which was 'tok-1' and by now is stale.
+  expect(mockGetPasswordState).toHaveBeenLastCalledWith('tok-2');
+  expect(() => byId(r, 'current-password')).not.toThrow();
 });
