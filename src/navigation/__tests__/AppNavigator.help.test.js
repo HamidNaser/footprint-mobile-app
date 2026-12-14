@@ -7,7 +7,7 @@
 const SCREEN_NAMES = [
   'HomeScreen', 'JournalScreen', 'PersonJournalScreen', 'FamilySummaryScreen', 'FamilyScreen',
   'FriendsScreen', 'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen',
-  'DeleteAccountScreen', 'ChangePasswordScreen', 'HelpScreen', 'ImportScreen', 'UndatedPhotosScreen',
+  'DeleteAccountScreen', 'ChangePasswordScreen', 'HelpScreen', 'PeopleScreen', 'FacePersonScreen', 'ImportScreen', 'UndatedPhotosScreen',
   'StoryBacklogScreen', 'LoginScreen', 'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen',
   'EventFormScreen', 'capture/CaptureScreen',
 ];
@@ -61,6 +61,21 @@ describe('the root stack: Help', () => {
     });
 
     const screens = tree.root.findAllByProps({ name: 'Help' });
+    expect(screens).toHaveLength(1);
+    expect(screens[0].props.options).toEqual({ presentation: 'card' });
+
+    await act(async () => {
+      tree.unmount();
+    });
+  });
+
+  it.each([['People'], ['FacePerson']])('registers %s once, as a card (052 T014)', async (name) => {
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(AppNavigator));
+    });
+
+    const screens = tree.root.findAllByProps({ name });
     expect(screens).toHaveLength(1);
     expect(screens[0].props.options).toEqual({ presentation: 'card' });
 

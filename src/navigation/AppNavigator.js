@@ -21,6 +21,8 @@ import RequestsScreen from '../screens/RequestsScreen';
 import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
 import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
+import PeopleScreen from '../screens/PeopleScreen';
+import FacePersonScreen from '../screens/FacePersonScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
 import StoryBacklogScreen from '../screens/StoryBacklogScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -218,6 +220,21 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="Help"
               component={HelpScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 052 (T014): Settings, "Faces in your photos", and one person opened from it. */}
+            <Stack.Screen
+              name="People"
+              component={PeopleScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="FacePerson"
+              component={FacePersonScreen}
               options={{
                 presentation: 'card',
               }}

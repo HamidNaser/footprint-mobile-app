@@ -594,6 +594,14 @@ export default function SettingsScreen({ navigation }) {
             subtitle="Group your camera roll into entries"
             onPress={() => navigation.navigate('Import')}
           />
+          {/* 052 (T014): the way to the people found in the photographs. */}
+          <SettingsRow
+            icon="people-outline"
+            iconColor={PRIMARY_COLOR}
+            title="Faces in your photos"
+            subtitle="Find, name and look through the people in your photos"
+            onPress={() => navigation.navigate('People')}
+          />
           {/*
             * The import tells somebody photographs are "waiting for a date"; with no way through
             * to the place that supplies one, that sentence is a dead end (FR-013a).

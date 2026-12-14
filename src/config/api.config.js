@@ -224,6 +224,21 @@ export const SETTINGS_ENDPOINTS = {
 };
 
 /**
+ * People-in-your-photos endpoints (feature 052). Every one is over the signed-in account only.
+ */
+export const PEOPLE_ENDPOINTS = {
+  SETTINGS: '/people/settings',
+  PROCESSING: '/people/processing',
+  LIST: '/people',
+  PERSON: '/people/:id',
+  MERGE: '/people/:id/merge',
+  SPLIT: '/people/:id/split',
+  PHOTOS: '/people/:id/photos',
+  MEDIA_FACES: '/media/:mediaId/faces',
+  FACE: '/faces/:faceId',
+};
+
+/**
  * Build full URL for an endpoint
  * @param {string} baseUrl - Base URL (AUTH_BASE_URL or HUB_BASE_URL)
  * @param {string} endpoint - Endpoint path
