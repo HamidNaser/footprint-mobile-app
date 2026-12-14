@@ -326,12 +326,14 @@ export const completeInterview = async (interviewId) => {
 // ============================================
 
 /**
- * Create a memory request (ask someone about a place)
+ * Create a memory request (ask someone about a place or, with `aboutEntryId`, a specific
+ * memory there).
  * @param {Object} data
  * @param {string} data.placeId
  * @param {string} data.requestedFromId
  * @param {string} [data.placeName]
- * @param {string} [data.message]
+ * @param {string} data.message
+ * @param {string} [data.aboutEntryId] - the memory this question is about, when asked from one.
  * @returns {Promise<MemoryRequest>}
  */
 export const createMemoryRequest = async ({
@@ -339,9 +341,25 @@ export const createMemoryRequest = async ({
   requestedFromId,
   placeName,
   message,
+  aboutEntryId,
 }) => {
   const url = buildUrl(API_CONFIG.HUB_BASE_URL, '/memory-requests');
-  return ApiClient.post(url, { placeId, requestedFromId, placeName, message });
+  try {
+    return await ApiClient.post(url, { placeId, requestedFromId, placeName, message, aboutEntryId });
+  } catch (err) {
+    // `404 not_available` (the person may not be asked, or the asker may not see
+    // `aboutEntryId` -- contracts/api.md says the two are deliberately not told apart) and
+    // `503 connections_unavailable` both mean nothing was stored. The asker's screen treats
+    // them the same way (US1 scenario 4: name who it was not sent to, never say "sent" for a
+    // question that was not stored), so both get a code a caller can recognise without
+    // re-deriving it from status + body.
+    if (err?.status === 404 && err?.data?.code === 'not_available') {
+      err.code = 'NOT_AVAILABLE';
+    } else if (err?.status === 503 && err?.data?.reason === 'connections_unavailable') {
+      err.code = 'CONNECTIONS_UNAVAILABLE';
+    }
+    throw err;
+  }
 };
 
 /**

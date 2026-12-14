@@ -286,8 +286,9 @@ const MemoryCard = memo(({
         <TouchableOpacity style={styles.actionButton}>
           <Ionicons name="share-outline" size={22} color={TEXT_COLOR} />
         </TouchableOpacity>
-        {/* Ask about this - small icon button for non-user memories */}
-        {!isCurrentUser && onAskAbout && (
+        {/* Ask about this - small icon button for non-user memories. Not offered on a
+            read-only memory (053, 048's flag) -- same gate as the Like/Comment icons above. */}
+        {!isCurrentUser && !readOnly && onAskAbout && (
           <TouchableOpacity 
             style={styles.askActionButton}
             onPress={() => onAskAbout?.(memory)}

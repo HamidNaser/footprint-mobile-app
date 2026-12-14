@@ -31,9 +31,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
-import { PLACE_FILTERS, PEOPLE } from '../data/placesData';
+import { PLACE_FILTERS } from '../data/placesData';
 import { getPlaces, getPlace } from '../api/PlacesApi';
-import { YearMemoriesModal, IWasHereIndicator, ShareMemorySheet, ThenNowComparison, PlaceGroupHeader } from '../components/places';
+import { YearMemoriesModal, IWasHereIndicator, ThenNowComparison, PlaceGroupHeader } from '../components/places';
 import {
   PRIMARY_COLOR,
   SURFACE_COLOR,
@@ -296,7 +296,7 @@ const ImageCarousel = memo(({ photos }) => {
 /**
  * Place detail modal
  */
-const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory }) => {
+const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory, onAskForMemory }) => {
   // Before the early return: hooks cannot sit behind a conditional.
   const [tab, setTab] = useState('timeline');
   const [selectedPeopleIds, setSelectedPeopleIds] = useState([]);
@@ -335,7 +335,16 @@ const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory }) => {
             <Ionicons name="close" size={24} color={TEXT_COLOR} />
           </TouchableOpacity>
           <Text style={styles.modalTitle}>{place.name}</Text>
-          <View style={{ width: 40 }} />
+          {/* "Ask for a memory" on the place header (contracts/screens.md). */}
+          <TouchableOpacity
+            onPress={() => onAskForMemory?.(place)}
+            style={styles.modalAskBtn}
+            testID="place-ask-for-memory-button"
+            accessibilityRole="button"
+            accessibilityLabel="Ask for a memory"
+          >
+            <Ionicons name="help-circle-outline" size={22} color={PRIMARY_COLOR} />
+          </TouchableOpacity>
         </View>
 
         <ScrollView style={styles.modalContent}>
@@ -447,10 +456,11 @@ export default function PlacesScreen() {
   // New state for YearMemoriesModal
   const [showYearMemories, setShowYearMemories] = useState(false);
   const [selectedYear, setSelectedYear] = useState(null);
-  
-  // Share sheet state
-  const [showShareSheet, setShowShareSheet] = useState(false);
-  const [shareMemory, setShareMemory] = useState(null);
+
+  // 053 T005: "Ask for a memory" -- the real person-picker. `askTarget` is `{ place, memory? }`
+  // when open, null otherwise; `memory` is only set when asking about one memory (`onAsk`),
+  // unset when asked from the place header (`onAskForMemory`).
+  const [askTarget, setAskTarget] = useState(null);
 
   // Live places from the Hub API (no mock fallback)
   const [places, setPlaces] = useState([]);
@@ -637,22 +647,18 @@ export default function PlacesScreen() {
     });
   }, [navigation, selectedPlace]);
 
-  const handleShareMemory = useCallback((memory) => {
-    setShareMemory(memory);
-    setShowShareSheet(true);
-  }, []);
+  // 053 T005: `onAsk` used to open the fake share sheet (invented recipients, no real send).
+  // It now opens the real "Who should we ask?" picker, about this one memory.
+  const handleAskAboutMemory = useCallback((memory) => {
+    setAskTarget({ place: selectedPlace, memory });
+  }, [selectedPlace]);
 
-  // Get potential people to request memories from
-  const potentialRequestRecipients = useMemo(() => {
-    return Object.values(PEOPLE).filter(p => 
-      p.id !== 'me' && 
-      (p.relationship === 'grandfather' || 
-       p.relationship === 'grandmother' || 
-       p.relationship === 'father' || 
-       p.relationship === 'mother' ||
-       p.relationship === 'uncle')
-    );
-  }, []);
+  // "Ask for a memory" from the place header -- no memory in particular.
+  const handleAskForMemory = useCallback((place) => {
+    setAskTarget({ place: place || selectedPlace, memory: null });
+  }, [selectedPlace]);
+
+  const closeAsk = useCallback(() => setAskTarget(null), []);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -759,6 +765,7 @@ export default function PlacesScreen() {
         visible={showDetail}
         onClose={handleCloseDetail}
         onOpenMemory={handleMemoryPress}
+        onAskForMemory={handleAskForMemory}
       />
 
       {/* Year Memories Modal */}
@@ -772,14 +779,16 @@ export default function PlacesScreen() {
         onStartInterview={handleStartInterview}
       />
 
-      {/* Reading one memory, with the three actions on it. */}
-      {detailMemory && !showThenNow && (
+      {/* Reading one memory, with the three actions on it. Hidden while the Ask overlay is
+          open (053 T005) -- both are full-screen inline overlays at this same zIndex, and
+          only one is ever the one the viewer asked for. */}
+      {detailMemory && !showThenNow && !askTarget && (
         <MemoryDetailModal
           memory={detailMemory}
           place={selectedPlace}
           placeMemories={placeMemories}
           onClose={() => setDetailMemory(null)}
-          onAsk={handleShareMemory}
+          onAsk={handleAskAboutMemory}
           onStartInterview={(memory) => {
             setDetailMemory(null);
             handleStartInterview(memory);
@@ -799,13 +808,16 @@ export default function PlacesScreen() {
         />
       )}
 
-      {/* Share Memory Sheet */}
-      <ShareMemorySheet
-        visible={showShareSheet}
-        memory={shareMemory}
-        suggestedPeople={potentialRequestRecipients.slice(0, 4)}
-        onClose={() => setShowShareSheet(false)}
-      />
+      {/* "Ask for a memory" -- the real person-picker (053 T005). Replaces the old fake
+          share sheet, which invented its recipients and never sent anything (FR-012). */}
+      {askTarget && (
+        <MemoryRequestCard
+          visible
+          place={askTarget.place}
+          memory={askTarget.memory}
+          onClose={closeAsk}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -1100,6 +1112,11 @@ const styles = StyleSheet.create({
   },
   modalCloseBtn: {
     padding: 4,
+  },
+  modalAskBtn: {
+    padding: 4,
+    width: 40,
+    alignItems: 'flex-end',
   },
   modalTitle: {
     fontSize: 18,

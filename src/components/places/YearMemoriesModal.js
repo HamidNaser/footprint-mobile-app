@@ -293,22 +293,11 @@ const YearMemoriesModal = ({
     );
   }, [onStartInterview]);
 
-  // Handle sending a memory request
-  const handleSendRequest = useCallback((requestData) => {
-    // In real app, this would call the API to create a request
-    console.log('Sending memory request:', requestData);
-    Alert.alert(
-      'Request Sent!',
-      `Your question has been sent to ${requestData.recipient.firstName}. They'll be notified to share their story.`,
-      [{ text: 'OK' }]
-    );
-    popView();
-  }, [popView]);
-
-  // Available recipients (people at this place excluding current user)
-  const potentialRecipients = useMemo(() => {
-    return people.filter(p => p.id !== 'me');
-  }, [people]);
+  // 053 T005: "Ask for a memory" on the year header itself -- not about any one memory
+  // (aboutEntryId stays unset), the phone counterpart of the place-header button.
+  const handleAskForMemory = useCallback(() => {
+    pushView({ type: 'ask', memory: null });
+  }, [pushView]);
 
   if (!place || !year) return null;
 
@@ -329,10 +318,22 @@ const YearMemoriesModal = ({
             <Text style={styles.headerTitle}>{place.name}</Text>
             <Text style={styles.headerYear}>{year}</Text>
           </View>
-          <ViewToggle view={viewMode} onViewChange={setViewMode} />
+          <View style={styles.headerRight}>
+            {/* "Ask for a memory" on the year header itself (contracts/screens.md). */}
+            <TouchableOpacity
+              style={styles.askHeaderButton}
+              onPress={handleAskForMemory}
+              testID="year-ask-for-memory-button"
+              accessibilityRole="button"
+              accessibilityLabel="Ask for a memory"
+            >
+              <Ionicons name="help-circle-outline" size={20} color={PRIMARY_COLOR} />
+            </TouchableOpacity>
+            <ViewToggle view={viewMode} onViewChange={setViewMode} />
+          </View>
         </View>
 
-        <ScrollView 
+        <ScrollView
           style={styles.content}
           showsVerticalScrollIndicator={false}
         >
@@ -392,28 +393,16 @@ const YearMemoriesModal = ({
           />
         )}
 
-        {/* Ask for a Story - inline overlay, no nested Modal */}
+        {/* Ask for a memory -- inline overlay (no nested Modal); real send, real people
+            (053 T005). `topView.memory` is set when opened from "Ask about this" on one
+            memory, unset from the year header's own "Ask for a memory". */}
         {topView?.type === 'ask' && (
-          <View style={styles.overlay}>
-            <SafeAreaView style={styles.requestModalContainer} edges={['top']}>
-              <View style={styles.requestModalHeader}>
-                <TouchableOpacity onPress={popView} style={styles.closeButton}>
-                  <Ionicons name="close" size={24} color={TEXT_COLOR} />
-                </TouchableOpacity>
-                <Text style={styles.requestModalTitle}>Ask for a Story</Text>
-                <View style={{ width: 32 }} />
-              </View>
-              <MemoryRequestCard
-                memory={topView.memory}
-                potentialRecipients={potentialRecipients}
-                preSelectedRecipient={topView.memory?.author}
-                place={place}
-                year={year}
-                onSend={handleSendRequest}
-                onCancel={popView}
-              />
-            </SafeAreaView>
-          </View>
+          <MemoryRequestCard
+            visible
+            place={place}
+            memory={topView.memory}
+            onClose={popView}
+          />
         )}
       </SafeAreaView>
     </Modal>
@@ -452,6 +441,14 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '700',
     color: PRIMARY_COLOR,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  askHeaderButton: {
+    padding: 4,
   },
 
   // View toggle
@@ -630,32 +627,6 @@ const styles = StyleSheet.create({
     gap: 0,
   },
 
-  // Request modal
-  requestModalContainer: {
-    flex: 1,
-    backgroundColor: BACKGROUND_COLOR,
-  },
-  // Inline overlay used for the memory reader / ask sheet (no nested Modal)
-  overlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: BACKGROUND_COLOR,
-    zIndex: 20,
-  },
-  requestModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
-  },
-  requestModalTitle: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: TEXT_COLOR,
-  },
 });
 
 export default YearMemoriesModal;

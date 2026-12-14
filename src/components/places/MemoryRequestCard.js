@@ -1,437 +1,449 @@
 /**
- * MemoryRequestCard - "Ask about this place" UI component
- * 
- * Allows users to request memories/stories from family members
- * about specific places they haven't shared yet.
- * 
- * Features:
- * - Shows who might have stories about this place
- * - Easy send request button
- * - Suggested questions
- * - Request status tracking
+ * MemoryRequestCard (053 T005, US1) -- "Ask for a memory" / "Ask about this": the real
+ * person-picker, sending a real `POST /api/v1/memory-requests` per person chosen.
+ *
+ * Replaces the old prototype card of the same name, which held its own invented
+ * `potentialRecipients` and a `console.log`-only send (FR-012: no invented person, memory,
+ * question or success message may remain in Places). The picker itself now comes from
+ * `useAskablePeople`, which reuses the Family and Friends services and fails closed
+ * (FR-003): when the list cannot be loaded, nothing is shown and nothing can be sent.
+ *
+ * Words are exactly `contracts/screens.md`'s: "Ask for a memory" (the header), "Who should we
+ * ask?", the two group labels, "Add family or friends first.", "Couldn't load your family and
+ * friends." with Try again, "Your question was sent to <name>.", and "Not sent to <names>.
+ * Try again." A partial failure never claims "sent" for someone it was not stored for (US1
+ * scenario 4) -- the two lines can both show, each true on its own.
+ *
+ * An inline overlay (not its own `<Modal>`), matching `MemoryDetailModal.js`: this card is
+ * opened from places that are themselves already inside a native `Modal`
+ * (`YearMemoriesModal.js`, `PlacesScreen.js`'s place detail), and nesting a second native
+ * `Modal` over one still open is the "blank screen" bug `YearMemoriesModal.js` already
+ * documents avoiding.
  */
 
-import React, { memo, useState } from 'react';
-import { useBusyWhile } from '../../services/busyRegistry';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Image,
-  TextInput,
-  Alert,
-} from 'react-native';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Image, TextInput, ScrollView, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useAskablePeople } from '../../hooks/useAskablePeople';
+import { createMemoryRequest } from '../../api/PlacesApi';
 import DerivativeImage from '../media/DerivativeImage';
 
-// Theme colors
 const PRIMARY_COLOR = '#4361ee';
 const TEXT_COLOR = '#333333';
 const TEXT_MUTED = '#666666';
 const BORDER_COLOR = '#e0e0e0';
 const SURFACE_COLOR = '#FFFFFF';
+const BACKGROUND_COLOR = '#F0F4FF';
 
-/**
- * Suggested question pill
- */
-const QuestionPill = memo(({ question, selected, onPress }) => (
-  <TouchableOpacity
-    style={[styles.questionPill, selected && styles.questionPillSelected]}
-    onPress={onPress}
-  >
-    <Text style={[styles.questionPillText, selected && styles.questionPillTextSelected]}>
-      {question}
-    </Text>
-  </TouchableOpacity>
-));
+const MESSAGE_LIMIT = 500;
 
-/**
- * Recipient selection item
- */
-const RecipientItem = memo(({ person, selected, onPress }) => (
+/** "Omar" / "Omar and Mike" / "Omar, Mike and Layla" -- plain-English joins, never a comma list alone. */
+export function joinNames(names) {
+  const list = (names || []).filter(Boolean);
+  if (list.length === 0) return '';
+  if (list.length === 1) return list[0];
+  if (list.length === 2) return `${list[0]} and ${list[1]}`;
+  return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+}
+
+const PersonRow = React.memo(({ person, selected, onToggle }) => (
   <TouchableOpacity
-    style={[styles.recipientItem, selected && styles.recipientItemSelected]}
-    onPress={onPress}
+    testID={`askable-person-${person.id}`}
+    style={[styles.personRow, selected && styles.personRowSelected]}
+    onPress={() => onToggle(person.id)}
+    accessibilityRole="checkbox"
+    accessibilityState={{ checked: selected }}
   >
-    <Image source={{ uri: person.avatar }} style={styles.recipientAvatar} />
-    {selected && (
-      <View style={styles.checkBadge}>
-        <Ionicons name="checkmark" size={12} color="#FFF" />
+    {person.avatar ? (
+      <Image source={{ uri: person.avatar }} style={styles.personAvatar} />
+    ) : (
+      <View style={[styles.personAvatar, styles.personAvatarFallback]}>
+        <Text style={styles.personAvatarInitial}>{(person.name || '?').charAt(0).toUpperCase()}</Text>
       </View>
     )}
-    <Text style={styles.recipientName}>{person.firstName}</Text>
-    <Text style={styles.recipientRelation}>{person.relationship}</Text>
+    <Text style={styles.personName} numberOfLines={1}>{person.name}</Text>
+    <View style={[styles.checkbox, selected && styles.checkboxChecked]}>
+      {selected && <Ionicons name="checkmark" size={14} color="#FFF" />}
+    </View>
   </TouchableOpacity>
 ));
 
 /**
- * Request status card (for tracking sent requests)
+ * @param {object} props
+ * @param {boolean} props.visible
+ * @param {object} props.place - the place being asked about ({id, name, years}); drives
+ *   "Have memories here" and is sent as `placeId`/`placeName`.
+ * @param {object} [props.memory] - the specific memory this question is about, when opened
+ *   from "Ask about this" on a memory. Only its id and a small preview are used here;
+ *   `memory.entryId` (or `.id`) becomes `aboutEntryId`.
+ * @param {() => void} props.onClose
+ * @param {(outcome: {sentNames: string[], failedNames: string[]}) => void} [props.onSent]
  */
-export const RequestStatusCard = memo(({ request, onResend, onCancel }) => {
-  const statusColors = {
-    pending: '#f59e0b',
-    viewed: '#3b82f6',
-    responded: '#10b981',
-  };
+export default function MemoryRequestCard({ visible, place, memory, onClose, onSent }) {
+  const { people, isEmpty, isLoading, error, retry } = useAskablePeople(place);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  // null while composing; set once a send has been attempted.
+  const [result, setResult] = useState(null);
 
-  return (
-    <View style={styles.statusCard}>
-      <Image source={{ uri: request.recipient.avatar }} style={styles.statusAvatar} />
-      <View style={styles.statusContent}>
-        <Text style={styles.statusTitle}>
-          Request sent to {request.recipient.firstName}
-        </Text>
-        <Text style={styles.statusPlace}>{request.placeName}</Text>
-        <View style={styles.statusRow}>
-          <View style={[styles.statusBadge, { backgroundColor: statusColors[request.status] }]}>
-            <Text style={styles.statusBadgeText}>
-              {request.status === 'pending' ? 'Pending' : 
-               request.status === 'viewed' ? 'Viewed' : 'Responded'}
-            </Text>
-          </View>
-          <Text style={styles.statusDate}>{request.sentDate}</Text>
-        </View>
-      </View>
-      <TouchableOpacity 
-        style={styles.statusAction}
-        onPress={() => request.status === 'pending' ? onResend?.() : null}
-      >
-        <Ionicons 
-          name={request.status === 'pending' ? 'refresh' : 'checkmark-circle'} 
-          size={24} 
-          color={request.status === 'responded' ? '#10b981' : TEXT_MUTED} 
-        />
-      </TouchableOpacity>
-    </View>
-  );
-});
+  const aboutEntryId = memory?.entryId || memory?.id || undefined;
 
-/**
- * Main MemoryRequestCard component (for creating new requests)
- */
-const MemoryRequestCard = ({
-  place,
-  year,
-  memory,  // Optional: the specific memory being asked about
-  potentialRecipients = [],
-  preSelectedRecipient,  // Optional: pre-select a specific person
-  suggestedQuestions = [],
-  onSendRequest,
-  onSend,  // Alternative callback name
-  onCancel,
-  variant = 'inline', // 'inline' | 'modal' | 'compact'
-}) => {
-  // Initialize with pre-selected recipient if provided
-  const [selectedRecipients, setSelectedRecipients] = useState(() => 
-    preSelectedRecipient ? [preSelectedRecipient.id] : []
-  );
-  const [selectedQuestion, setSelectedQuestion] = useState(null);
-  const [customMessage, setCustomMessage] = useState('');
-  // 049 T015 (FR-007): held while it holds typed, unsaved words, so the 20-hour link refresh never remounts the screens over it.
-  useBusyWhile(customMessage.trim().length > 0, 'typing');
-
-  // Use either callback (support both naming conventions)
-  const sendCallback = onSend || onSendRequest;
-
-  const toggleRecipient = (person) => {
-    setSelectedRecipients(prev => 
-      prev.includes(person.id)
-        ? prev.filter(id => id !== person.id)
-        : [...prev, person.id]
-    );
-  };
-
-  const handleSend = () => {
-    if (selectedRecipients.length === 0) {
-      Alert.alert('Select Recipients', 'Please select at least one person to send the request to.');
-      return;
+  // A fresh question each time the sheet opens, or when it opens about a different place or
+  // memory -- carrying a previous attempt's selection over would silently ask the wrong
+  // people about the wrong thing.
+  useEffect(() => {
+    if (visible) {
+      setSelectedIds([]);
+      setMessage('');
+      setResult(null);
     }
+  }, [visible, place?.id, aboutEntryId]);
 
-    const recipients = potentialRecipients.filter(p => selectedRecipients.includes(p.id));
-    const recipient = recipients[0]; // Primary recipient for single-recipient case
-    const message = selectedQuestion || customMessage || 'Please share your memories of this place!';
+  const allPeople = useMemo(
+    () => (people ? [...people.hasMemoriesHere, ...people.familyAndFriends] : []),
+    [people]
+  );
 
-    sendCallback?.({
-      place,
-      year,
-      memory,
-      recipients,
-      recipient,  // Include single recipient for convenience
-      message,
+  const toggle = useCallback((id) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }, []);
+
+  const canSend = selectedIds.length > 0 && message.trim().length > 0 && !sending;
+
+  const handleSend = useCallback(async () => {
+    if (!canSend) return;
+    setSending(true);
+    const targets = allPeople.filter((p) => selectedIds.includes(p.id));
+    const text = message.trim();
+
+    const outcomes = await Promise.allSettled(
+      targets.map((p) =>
+        createMemoryRequest({
+          placeId: place?.id,
+          requestedFromId: p.id,
+          placeName: place?.name,
+          message: text,
+          aboutEntryId,
+        })
+      )
+    );
+
+    const sentNames = [];
+    const failed = []; // { id, name }
+    outcomes.forEach((outcome, i) => {
+      if (outcome.status === 'fulfilled') sentNames.push(targets[i].name);
+      else failed.push(targets[i]);
     });
 
-    // Reset form
-    setSelectedRecipients([]);
-    setSelectedQuestion(null);
-    setCustomMessage('');
-  };
+    setSending(false);
+    setResult({ sentNames, failedNames: failed.map((f) => f.name) });
+    // US1 scenario 4: keep the words, and only the ones it was not sent to selected, so Try
+    // again retries just those -- never re-sends a question that already landed.
+    setSelectedIds(failed.map((f) => f.id));
+    onSent?.({ sentNames, failedNames: failed.map((f) => f.name) });
+  }, [canSend, allPeople, selectedIds, message, place, aboutEntryId, onSent]);
 
-  // Default suggested questions (customize based on context)
-  const questions = suggestedQuestions.length > 0 ? suggestedQuestions : memory ? [
-    `What was happening in this photo?`,
-    `Who else was there?`,
-    `What do you remember about this day?`,
-    `Tell me the story behind this!`,
-  ] : [
-    'What year did you visit?',
-    'Who were you with?',
-    'Do you have photos?',
-    'Tell me a story!',
-  ];
-
-  if (variant === 'compact') {
-    return (
-      <TouchableOpacity 
-        style={styles.compactCard}
-        onPress={() => onSendRequest?.({ place })}
-      >
-        <View style={styles.compactIcon}>
-          <Ionicons name="chatbox-ellipses" size={20} color={PRIMARY_COLOR} />
-        </View>
-        <View style={styles.compactContent}>
-          <Text style={styles.compactTitle}>Ask for memories</Text>
-          <Text style={styles.compactSubtitle}>
-            {potentialRecipients.length} people might have stories
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={TEXT_MUTED} />
-      </TouchableOpacity>
-    );
-  }
+  if (!visible) return null;
 
   return (
-    <View style={styles.card}>
-      {/* Header - customized based on whether asking about specific memory */}
-      <View style={styles.header}>
-        <View style={styles.headerIcon}>
-          <Ionicons name="chatbox-ellipses" size={24} color={PRIMARY_COLOR} />
+    <View style={styles.overlay}>
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={onClose} style={styles.closeButton} testID="ask-close-button">
+            <Ionicons name="close" size={24} color={TEXT_COLOR} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Ask for a memory</Text>
+          <View style={{ width: 32 }} />
         </View>
-        <View style={styles.headerContent}>
-          <Text style={styles.headerTitle}>
-            {memory ? 'Ask About This Memory' : 'Request Memories'}
-          </Text>
-          <Text style={styles.headerSubtitle}>
-            {memory 
-              ? `Ask ${memory.author?.firstName || memory.author?.name || 'them'} about their ${year || ''} memory`
-              : `Ask family about their memories of ${place?.name || 'this place'}`
-            }
-          </Text>
-        </View>
-      </View>
 
-      {/* Memory preview if asking about specific memory */}
-      {memory && memory.media?.[0] && (
-        <View style={styles.memoryPreview}>
-          <DerivativeImage media={memory.media[0]} style={styles.memoryPreviewImage} />
-          {memory.caption && (
-            <Text style={styles.memoryPreviewCaption} numberOfLines={2}>
-              {memory.caption}
+        <ScrollView style={styles.content} keyboardShouldPersistTaps="handled">
+          {!!memory && (
+            <View style={styles.memoryPreview}>
+              {memory.media?.[0] && (
+                <DerivativeImage media={memory.media[0]} style={styles.memoryPreviewImage} />
+              )}
+              <Text style={styles.memoryPreviewText} numberOfLines={2}>
+                {memory.caption || `${memory.author?.name || 'Their'} memory`}
+              </Text>
+            </View>
+          )}
+
+          {result && result.sentNames.length > 0 && (
+            <Text style={styles.sentText} testID="ask-sent-message">
+              {`Your question was sent to ${joinNames(result.sentNames)}.`}
             </Text>
           )}
-        </View>
-      )}
+          {result && result.failedNames.length > 0 && (
+            <View style={styles.failedBanner}>
+              <Text style={styles.failedText} testID="ask-failed-message">
+                {`Not sent to ${joinNames(result.failedNames)}. Try again.`}
+              </Text>
+            </View>
+          )}
 
-      {/* Recipients */}
-      {potentialRecipients.length > 0 && (
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>Who do you want to ask?</Text>
-          <View style={styles.recipientsList}>
-            {potentialRecipients.map((person) => (
-              <RecipientItem
-                key={person.id}
-                person={person}
-                selected={selectedRecipients.includes(person.id)}
-                onPress={() => toggleRecipient(person)}
+          <Text style={styles.sectionTitle}>Who should we ask?</Text>
+
+          {isLoading && (
+            <ActivityIndicator style={styles.loading} color={PRIMARY_COLOR} testID="askable-loading" />
+          )}
+
+          {!isLoading && error && (
+            <View style={styles.errorState} testID="askable-error">
+              <Ionicons name="cloud-offline-outline" size={32} color="#FF3B30" />
+              <Text style={styles.errorText}>Couldn't load your family and friends.</Text>
+              <TouchableOpacity style={styles.retryButton} onPress={retry} testID="askable-retry">
+                <Ionicons name="refresh" size={16} color="#FFF" />
+                <Text style={styles.retryButtonText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {!isLoading && !error && isEmpty && (
+            <Text style={styles.emptyText} testID="askable-empty">Add family or friends first.</Text>
+          )}
+
+          {!isLoading && !error && !isEmpty && people && (
+            <>
+              {people.hasMemoriesHere.length > 0 && (
+                <View style={styles.group}>
+                  <Text style={styles.groupLabel}>Have memories here</Text>
+                  {people.hasMemoriesHere.map((p) => (
+                    <PersonRow key={p.id} person={p} selected={selectedIds.includes(p.id)} onToggle={toggle} />
+                  ))}
+                </View>
+              )}
+              {people.familyAndFriends.length > 0 && (
+                <View style={styles.group}>
+                  <Text style={styles.groupLabel}>Family and friends</Text>
+                  {people.familyAndFriends.map((p) => (
+                    <PersonRow key={p.id} person={p} selected={selectedIds.includes(p.id)} onToggle={toggle} />
+                  ))}
+                </View>
+              )}
+            </>
+          )}
+
+          {!isLoading && !error && !isEmpty && people && (
+            <View style={styles.messageSection}>
+              <Text style={styles.sectionTitle}>What do you want to know?</Text>
+              <TextInput
+                testID="ask-message-input"
+                style={styles.messageInput}
+                placeholder="Ask something..."
+                placeholderTextColor={TEXT_MUTED}
+                value={message}
+                onChangeText={(t) => setMessage(t.slice(0, MESSAGE_LIMIT))}
+                multiline
+                numberOfLines={3}
+                maxLength={MESSAGE_LIMIT}
               />
-            ))}
+            </View>
+          )}
+
+          <View style={{ height: 24 }} />
+        </ScrollView>
+
+        {!isLoading && !error && !isEmpty && people && (
+          <View style={styles.footer}>
+            <TouchableOpacity
+              testID="ask-send-button"
+              style={[styles.sendButton, !canSend && styles.sendButtonDisabled]}
+              onPress={handleSend}
+              disabled={!canSend}
+            >
+              {sending ? (
+                <ActivityIndicator color="#FFF" size="small" />
+              ) : (
+                <>
+                  <Ionicons name="send" size={16} color="#FFF" />
+                  <Text style={styles.sendButtonText}>
+                    {selectedIds.length > 1 ? 'Send questions' : 'Send question'}
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
-        </View>
-      )}
-
-      {/* Suggested questions */}
-      <View style={styles.section}>
-        <Text style={styles.sectionLabel}>What do you want to know?</Text>
-        <View style={styles.questionsList}>
-          {questions.map((q, idx) => (
-            <QuestionPill
-              key={idx}
-              question={q}
-              selected={selectedQuestion === q}
-              onPress={() => setSelectedQuestion(selectedQuestion === q ? null : q)}
-            />
-          ))}
-        </View>
-      </View>
-
-      {/* Custom message */}
-      <View style={styles.section}>
-        <Text style={styles.sectionLabel}>Or write your own message</Text>
-        <TextInput
-          style={styles.messageInput}
-          placeholder="Ask something specific..."
-          placeholderTextColor={TEXT_MUTED}
-          value={customMessage}
-          onChangeText={setCustomMessage}
-          multiline
-          numberOfLines={3}
-        />
-      </View>
-
-      {/* Actions */}
-      <View style={styles.actions}>
-        {onCancel && (
-          <TouchableOpacity style={styles.cancelButton} onPress={onCancel}>
-            <Text style={styles.cancelButtonText}>Cancel</Text>
-          </TouchableOpacity>
         )}
-        <TouchableOpacity 
-          style={[
-            styles.sendButton,
-            selectedRecipients.length === 0 && styles.sendButtonDisabled
-          ]} 
-          onPress={handleSend}
-        >
-          <Ionicons name="send" size={18} color="#FFF" />
-          <Text style={styles.sendButtonText}>
-            Send Request{selectedRecipients.length > 1 ? 's' : ''}
-          </Text>
-        </TouchableOpacity>
       </View>
     </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: SURFACE_COLOR,
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: BORDER_COLOR,
+  overlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: BACKGROUND_COLOR,
+    zIndex: 20,
   },
-
-  // Header
+  container: {
+    flex: 1,
+    backgroundColor: BACKGROUND_COLOR,
+  },
   header: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 16,
-  },
-  headerIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#E8EDFF',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: SURFACE_COLOR,
+    borderBottomWidth: 1,
+    borderBottomColor: BORDER_COLOR,
   },
-  headerContent: {
-    flex: 1,
+  closeButton: {
+    padding: 4,
   },
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
     color: TEXT_COLOR,
-    marginBottom: 2,
   },
-  headerSubtitle: {
-    fontSize: 13,
-    color: TEXT_MUTED,
-    lineHeight: 18,
+  content: {
+    flex: 1,
+    padding: 16,
   },
 
-  // Sections
-  section: {
+  memoryPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 10,
+    backgroundColor: SURFACE_COLOR,
+    borderRadius: 12,
     marginBottom: 16,
   },
-  sectionLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: TEXT_MUTED,
-    marginBottom: 8,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+  memoryPreviewImage: {
+    width: 52,
+    height: 52,
+    borderRadius: 8,
+  },
+  memoryPreviewText: {
+    flex: 1,
+    fontSize: 13,
+    color: TEXT_COLOR,
   },
 
-  // Recipients
-  recipientsList: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
+  sentText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#10b981',
+    marginBottom: 12,
   },
-  recipientItem: {
+  failedBanner: {
+    marginBottom: 12,
+  },
+  failedText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#DC2626',
+  },
+
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: TEXT_COLOR,
+    marginBottom: 10,
+  },
+
+  loading: {
+    marginVertical: 24,
+  },
+
+  errorState: {
     alignItems: 'center',
-    padding: 8,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: 'transparent',
-    width: 72,
+    paddingVertical: 24,
+    gap: 8,
   },
-  recipientItemSelected: {
-    borderColor: PRIMARY_COLOR,
-    backgroundColor: '#F0F4FF',
+  errorText: {
+    fontSize: 14,
+    color: TEXT_COLOR,
+    textAlign: 'center',
   },
-  recipientAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 18,
+    backgroundColor: PRIMARY_COLOR,
+  },
+  retryButtonText: {
+    color: '#FFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+
+  emptyText: {
+    fontSize: 14,
+    color: TEXT_MUTED,
+    textAlign: 'center',
+    paddingVertical: 24,
+  },
+
+  group: {
+    marginBottom: 16,
+  },
+  groupLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: TEXT_MUTED,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 8,
+  },
+  personRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
     marginBottom: 4,
   },
-  checkBadge: {
-    position: 'absolute',
-    top: 4,
-    right: 8,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: PRIMARY_COLOR,
+  personRowSelected: {
+    backgroundColor: '#E8EDFF',
+  },
+  personAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+  },
+  personAvatarFallback: {
+    backgroundColor: '#3a527a',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  recipientName: {
-    fontSize: 12,
-    fontWeight: '500',
+  personAvatarInitial: {
+    color: '#FFF',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  personName: {
+    flex: 1,
+    fontSize: 14,
     color: TEXT_COLOR,
-    textAlign: 'center',
   },
-  recipientRelation: {
-    fontSize: 10,
-    color: TEXT_MUTED,
-    textAlign: 'center',
-    textTransform: 'capitalize',
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: BORDER_COLOR,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-
-  // Questions
-  questionsList: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  questionPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: '#F5F5F5',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  questionPillSelected: {
-    backgroundColor: '#E8EDFF',
+  checkboxChecked: {
+    backgroundColor: PRIMARY_COLOR,
     borderColor: PRIMARY_COLOR,
   },
-  questionPillText: {
-    fontSize: 13,
-    color: TEXT_COLOR,
-  },
-  questionPillTextSelected: {
-    color: PRIMARY_COLOR,
-    fontWeight: '500',
-  },
 
-  // Message input
+  messageSection: {
+    marginTop: 8,
+  },
   messageInput: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: SURFACE_COLOR,
     borderRadius: 12,
     padding: 12,
     fontSize: 14,
@@ -442,148 +454,27 @@ const styles = StyleSheet.create({
     borderColor: BORDER_COLOR,
   },
 
-  // Actions
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 12,
-    marginTop: 8,
-  },
-  cancelButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  cancelButtonText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: TEXT_MUTED,
+  footer: {
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: BORDER_COLOR,
+    backgroundColor: SURFACE_COLOR,
   },
   sendButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 8,
     backgroundColor: PRIMARY_COLOR,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 12,
+    borderRadius: 12,
   },
   sendButtonDisabled: {
     backgroundColor: '#A0AEC0',
   },
   sendButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
     color: '#FFF',
-  },
-
-  // Compact variant
-  compactCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F0F4FF',
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#D0DCFF',
-  },
-  compactIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#E0EAFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  compactContent: {
-    flex: 1,
-  },
-  compactTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
-    color: TEXT_COLOR,
-  },
-  compactSubtitle: {
-    fontSize: 12,
-    color: TEXT_MUTED,
-    marginTop: 1,
-  },
-
-  // Status card
-  statusCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: SURFACE_COLOR,
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: BORDER_COLOR,
-    marginBottom: 8,
-  },
-  statusAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    marginRight: 10,
-  },
-  statusContent: {
-    flex: 1,
-  },
-  statusTitle: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: TEXT_COLOR,
-  },
-  statusPlace: {
-    fontSize: 12,
-    color: TEXT_MUTED,
-    marginTop: 2,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 4,
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  statusBadgeText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: '#FFF',
-  },
-  statusDate: {
-    fontSize: 11,
-    color: TEXT_MUTED,
-  },
-  statusAction: {
-    padding: 4,
-  },
-
-  // Memory preview (when asking about specific memory)
-  memoryPreview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    backgroundColor: '#F5F5F5',
-    borderRadius: 12,
-    marginBottom: 16,
-  },
-  memoryPreviewImage: {
-    width: 60,
-    height: 60,
-    borderRadius: 8,
-    marginRight: 12,
-  },
-  memoryPreviewCaption: {
-    flex: 1,
-    fontSize: 13,
-    color: TEXT_COLOR,
-    lineHeight: 18,
   },
 });
-
-export default MemoryRequestCard;

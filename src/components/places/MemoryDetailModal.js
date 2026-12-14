@@ -203,7 +203,9 @@ const MemoryDetailModal = ({
 
             {/* Contextual actions */}
             <View style={styles.pills}>
-              {!memory.isCurrentUser && (
+              {/* 053 US3 scenario 7 / FR: not offered on a read-only memory (048's flag),
+                  same gate as the Like/Comment icons above. */}
+              {!memory.isCurrentUser && memory.readOnly !== true && (
                 <TouchableOpacity
                   style={[styles.pill, styles.pillPrimary]}
                   onPress={() => onAsk?.(memory)}

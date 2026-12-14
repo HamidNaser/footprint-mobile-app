@@ -513,6 +513,43 @@ describe('memory request endpoints', () => {
     });
   });
 
+  it('createMemoryRequest includes aboutEntryId when asking about a specific memory', async () => {
+    ApiClient.post.mockResolvedValue({ id: 'r1', status: 'pending' });
+
+    await createMemoryRequest({
+      placeId: 'paris',
+      requestedFromId: 'grandpa',
+      placeName: 'Paris',
+      message: 'Tell me!',
+      aboutEntryId: 'e1',
+    });
+
+    const [, body] = ApiClient.post.mock.calls[0];
+    expect(body.aboutEntryId).toBe('e1');
+  });
+
+  it('createMemoryRequest marks a 404 not_available response', async () => {
+    const err = new Error('not available');
+    err.status = 404;
+    err.data = { code: 'not_available' };
+    ApiClient.post.mockRejectedValue(err);
+
+    await expect(
+      createMemoryRequest({ placeId: 'paris', requestedFromId: 'stranger', placeName: 'Paris', message: 'Hi' })
+    ).rejects.toMatchObject({ code: 'NOT_AVAILABLE' });
+  });
+
+  it('createMemoryRequest marks a 503 connections_unavailable response', async () => {
+    const err = new Error('unavailable');
+    err.status = 503;
+    err.data = { reason: 'connections_unavailable' };
+    ApiClient.post.mockRejectedValue(err);
+
+    await expect(
+      createMemoryRequest({ placeId: 'paris', requestedFromId: 'grandpa', placeName: 'Paris', message: 'Hi' })
+    ).rejects.toMatchObject({ code: 'CONNECTIONS_UNAVAILABLE' });
+  });
+
   it('getMemoryRequests builds the type query and returns the requests array', async () => {
     ApiClient.get.mockResolvedValue({ requests: [{ id: 'r1' }], totalCount: 1, pendingCount: 1 });
 
