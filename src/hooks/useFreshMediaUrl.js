@@ -20,7 +20,12 @@ import { MediaApi } from '../api/MediaApi';
  * @param {{ mediaId?: string|null, storedUrl?: string|null, localUri?: string|null, isOwn?: boolean }} p
  * @returns {string|null}
  */
-export function useFreshMediaUrl({ mediaId, storedUrl, localUri, isOwn } = {}) {
+export function useFreshMediaUrl(params) {
+  return useFreshMedia(params).uri;
+}
+
+/** Same, but also says whether the fresh address is still being asked for. */
+export function useFreshMedia({ mediaId, storedUrl, localUri, isOwn } = {}) {
   const needsFetch = !localUri && !!mediaId && !!isOwn;
   const [fetched, setFetched] = useState({ id: null, url: null });
 
@@ -41,10 +46,10 @@ export function useFreshMediaUrl({ mediaId, storedUrl, localUri, isOwn } = {}) {
     return () => { cancelled = true; };
   }, [mediaId, needsFetch]);
 
-  if (localUri) return localUri;
-  if (!needsFetch) return storedUrl || null;
-  if (fetched.id !== mediaId) return null;
-  return fetched.url || storedUrl || null;
+  if (localUri) return { uri: localUri, pending: false };
+  if (!needsFetch) return { uri: storedUrl || null, pending: false };
+  if (fetched.id !== mediaId) return { uri: null, pending: true };
+  return { uri: fetched.url || storedUrl || null, pending: false };
 }
 
 export default useFreshMediaUrl;

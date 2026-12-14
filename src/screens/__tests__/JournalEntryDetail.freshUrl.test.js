@@ -70,6 +70,13 @@ describe.each([
     expect(urisIn(tree)).toEqual([FRESH]);
   });
 
+  it('draws an inert loading pill, not nothing, while the fresh address is awaited', async () => {
+    MediaApi.getMedia.mockReturnValue(new Promise(() => {}));
+    const tree = await render(Screen, entryWith([{ id: 'a1', serverUrl: STORED }]), { isOwn: true });
+    expect(tree.root.findAll((n) => n.props?.testID === 'fresh-audio-loading').length).toBeGreaterThan(0);
+    expect(urisIn(tree)).toEqual([]);
+  });
+
   it('plays the stored address when the server cannot be asked', async () => {
     MediaApi.getMedia.mockRejectedValue(new Error('offline'));
     const tree = await render(Screen, entryWith([{ id: 'a1', serverUrl: STORED }]), { isOwn: true });

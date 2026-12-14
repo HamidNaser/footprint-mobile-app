@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { VideoThumbnail } from '../media/VideoThumbnail';
 // 013 T054: the voice pill's play control, which `media/AudioPlayer` never made work
 // (FR-020). That file stays: `media/MediaPreview.js` and `JournalEntryDetail` both render it.
-import VoicePlayer from './VoicePlayer';
+import FreshVoicePlayer from './FreshVoicePlayer';
 import { EngagementSection } from './EngagementSection';
 import DerivativeImage from '../media/DerivativeImage';
 import { FailedSlot } from '../media/FailedTile';
@@ -526,7 +526,7 @@ const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLay
  * `journalBlocks.js` puts a clip's levels. The item is what the old code read
  * (`waveformData={audio.waveform}`), which was always `undefined`.
  */
-const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater }) => {
+const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater, isOwn }) => {
   if (!audio) return null;
 
   return (
@@ -542,9 +542,10 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
         <View style={styles.audioIcon}>
           <Ionicons name="mic" size={18} color="#FFF" />
         </View>
-        <VoicePlayer
+        <FreshVoicePlayer
           testID={testID}
-          uri={audio.localPath || audio.serverUrl}
+          audio={audio}
+          isOwn={isOwn}
           duration={audio.duration}
           waveform={waveform}
           color={primaryColor}
@@ -854,6 +855,7 @@ export const JournalEntryCard = memo(({
               badge={badge}
               highlighted={isLit(badge)}
               addedLater={pieceIsAddedLater(block, entry)}
+              isOwn={isOwnEntry}
               // A voice clip's own view is its block, so it reports straight to the card.
               onMeasure={onPieceLayout}
               // Two clips in one memory are two players, so each needs its own testID.

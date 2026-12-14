@@ -542,6 +542,7 @@ export default function JournalScreen({ navigation, route }) {
   const [viewerMedia, setViewerMedia] = useState([]);
   const [viewerMediaType, setViewerMediaType] = useState('photo');
   const [viewerInitialIndex, setViewerInitialIndex] = useState(0);
+  const [viewerIsOwn, setViewerIsOwn] = useState(false);
   
   // ---------------------------------------------------------------------------------------
   // The calendar sheet (016 User Story 1)
@@ -1771,13 +1772,15 @@ export default function JournalScreen({ navigation, route }) {
   /**
    * Handle video press from gallery modal - opens full screen viewer
    */
-  const handleGalleryVideoPress = useCallback((videos, index) => {
+  const handleGalleryVideoPress = useCallback((videos, index, entry) => {
     console.log('[JournalScreen] Open video viewer at index:', index);
     setViewerMedia(videos);
+    // 049 T016: whose memory the video is in, so the viewer asks for a fresh address only for her own.
+    setViewerIsOwn(isOwnMemory(entry, authUser?.id));
     setViewerMediaType('video');
     setViewerInitialIndex(index);
     setShowMediaViewer(true);
-  }, []);
+  }, [authUser?.id]);
 
   /**
    * Move the screen to the day a just-created entry belongs to, so a save is
@@ -2443,7 +2446,7 @@ export default function JournalScreen({ navigation, route }) {
           handleGalleryPhotoPress(photos, index);
         }}
         onVideoPress={(videos, index) => {
-          handleGalleryVideoPress(videos, index);
+          handleGalleryVideoPress(videos, index, item);
         }}
         onReact={handleReact}
         onAddResponse={handleAddResponse}
@@ -2501,6 +2504,7 @@ export default function JournalScreen({ navigation, route }) {
       <JournalEntryDetail
         entry={selectedEntry}
         user={detailUser}
+        isOwn={isOwnMemory(selectedEntry, authUser?.id)}
         // Edit opens the capture screen on this very memory, and saving there updates it
         // rather than creating a second one (FR-018). It used to open an *empty* composer,
         // which saved a new memory and left the one being edited untouched.
@@ -2735,8 +2739,7 @@ export default function JournalScreen({ navigation, route }) {
           setGalleryEntry(null);
         }}
         onPhotoPress={handleGalleryPhotoPress}
-        onVideoPress={handleGalleryVideoPress}
-        isOwn={isOwnMemory(selectedEntry, authUser?.id)}
+        onVideoPress={(videos, index) => handleGalleryVideoPress(videos, index, galleryEntry)}
         primaryColor={PRIMARY_COLOR}
       />
 
@@ -2746,7 +2749,7 @@ export default function JournalScreen({ navigation, route }) {
         media={viewerMedia}
         initialIndex={viewerInitialIndex}
         mediaType={viewerMediaType}
-        isOwn={isOwnMemory(galleryEntry || selectedEntry, authUser?.id)}
+        isOwn={viewerIsOwn}
         onClose={() => {
           setShowMediaViewer(false);
           setViewerMedia([]);
