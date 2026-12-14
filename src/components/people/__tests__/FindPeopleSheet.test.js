@@ -66,8 +66,9 @@ describe('052 FindPeopleSheet', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('the link opens the privacy page at #faces', () => {
+  it('the link opens the privacy page at #faces, and is a link to a screen reader', () => {
     const { r } = render();
+    expect(byLabel(r, W.FIND_PEOPLE_LINK).props.accessibilityRole).toBe('link');
     act(() => byLabel(r, W.FIND_PEOPLE_LINK).props.onPress());
     expect(Linking.openURL).toHaveBeenCalledWith(`${privacyPolicyUrl()}#faces`);
   });

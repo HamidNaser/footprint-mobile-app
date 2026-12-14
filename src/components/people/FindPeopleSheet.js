@@ -108,7 +108,7 @@ export default function FindPeopleSheet({
             </TouchableOpacity>
             <TouchableOpacity
               testID="find-people-link"
-              accessibilityRole="button"
+              accessibilityRole="link"
               accessibilityLabel={FIND_PEOPLE_LINK}
               style={styles.link}
               onPress={openLink}
