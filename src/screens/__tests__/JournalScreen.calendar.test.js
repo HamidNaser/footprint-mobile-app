@@ -349,10 +349,11 @@ jest.mock('../../components/journal/JournalEntryCard', () => {
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Alert, FlatList, SectionList, Text, TouchableOpacity } from 'react-native';
+import { Alert, FlatList, Image, SectionList, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import JournalScreen from '../JournalScreen';
+import Avatar from '../../components/Avatar';
 import { CalendarSheet } from '../../components/journal/CalendarSheet';
 import { CalendarListHeading } from '../../components/journal/CalendarListHeading';
 import { CalendarPickerModal, DateSwipeContainer } from '../../components/journal';
@@ -1019,6 +1020,30 @@ describe('the journal this screen is reading', () => {
     expect(OLDEST_DAY).toBe('2026-07-26');
     expect(monthsBetween(NEWEST_DAY, OLDEST_DAY)).toBe(3);
     expect(ROUGH_DAY > OLDEST_DAY && ROUGH_DAY < NEWEST_DAY).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 055 T013, User Story 3 item 5: the signed-in person's own avatar is initials, never a
+// stranger's face. This fixture's user ('Sam') has no avatarUrl, so the header must fall back
+// to Avatar's initials rather than to the old randomuser.me default.
+// ---------------------------------------------------------------------------
+
+// `Avatar` is a plain `memo(...)` component, so (as `PlatformPicker` above notes for the same
+// reason) its fiber's `type` is the inner render function, not this wrapper object.
+const AvatarType = Avatar.type ?? Avatar;
+
+describe("the signed-in person's own avatar (055 T013)", () => {
+  it('draws the header avatar with components/Avatar, with no photo to show', async () => {
+    const tree = await render();
+
+    const headerAvatar = tree.root.findAllByType(AvatarType).find((node) => node.props.name === 'Sam');
+    expect(headerAvatar).toBeDefined();
+    expect(headerAvatar.props.src).toBeFalsy();
+
+    // The stranger photograph this task removes must never appear anywhere on screen.
+    const uris = tree.root.findAllByType(Image).map((img) => img.props.source?.uri).filter(Boolean);
+    expect(uris.some((uri) => uri.includes('randomuser.me'))).toBe(false);
   });
 });
 

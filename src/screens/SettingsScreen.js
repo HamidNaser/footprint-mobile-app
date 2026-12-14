@@ -3,7 +3,6 @@
  * 
  * Settings and privacy management:
  * - Storage mode toggle (Cloud Sync / WiFi Only / Local Only)
- * - Data export functionality
  * - Delete my account (opens DeleteAccountScreen)
  * - Sync status indicator
  * - Theme selection
@@ -20,14 +19,11 @@ import {
   TouchableOpacity,
   Switch,
   Alert,
-  ActivityIndicator,
   Linking,
   Platform,
-  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import * as FileSystem from 'expo-file-system/legacy';
 
 import SettingsService, { StorageMode, Theme } from '../services/SettingsService';
 import { SettingsApi, LOCATION_PRECISION_OPTIONS } from '../api';
@@ -323,7 +319,6 @@ export default function SettingsScreen({ navigation }) {
   const [lastSyncStatus, setLastSyncStatus] = useState('');
   const [isOnline, setIsOnline] = useState(true);
   const [showStorageModal, setShowStorageModal] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
 
   // Location privacy (per-audience precision)
   // On by default, and notifications off by default: seeing a suggestion when you go
@@ -498,55 +493,6 @@ export default function SettingsScreen({ navigation }) {
   }, []);
 
   /**
-   * Export all data
-   */
-  const handleExportData = useCallback(async () => {
-    setIsExporting(true);
-    
-    try {
-      // TODO: Get actual data from JournalService
-      const exportData = {
-        exportedAt: new Date().toISOString(),
-        version: '1.0',
-        user: user ? { id: user.id, email: user.email } : null,
-        entries: [], // TODO: Fetch from JournalService
-        settings: {
-          storageMode,
-          theme,
-          notificationsEnabled,
-          autoBackup,
-        },
-      };
-
-      const jsonString = JSON.stringify(exportData, null, 2);
-      const fileName = `footprint-export-${new Date().toISOString().split('T')[0]}.json`;
-      const filePath = `${FileSystem.documentDirectory}${fileName}`;
-
-      await FileSystem.writeAsStringAsync(filePath, jsonString);
-
-      // Share the file
-      if (Platform.OS === 'ios') {
-        await Share.share({
-          url: filePath,
-          title: 'Export FootPrint Data',
-        });
-      } else {
-        await Share.share({
-          message: jsonString,
-          title: 'Export FootPrint Data',
-        });
-      }
-
-      Alert.alert('Export Complete', 'Your data has been exported successfully.');
-    } catch (error) {
-      console.error('[SettingsScreen] Export error:', error);
-      Alert.alert('Export Failed', 'Unable to export your data. Please try again.');
-    } finally {
-      setIsExporting(false);
-    }
-  }, [user, storageMode, theme, notificationsEnabled, autoBackup]);
-
-  /**
    * Handle logout
    */
   const handleLogout = useCallback(() => {
@@ -680,15 +626,6 @@ export default function SettingsScreen({ navigation }) {
             onPress={() => setShowStorageModal(true)}
           />
           <SettingsRow
-            icon="download-outline"
-            iconColor="#34C759"
-            title="Export My Data"
-            subtitle="Download all your data"
-            onPress={handleExportData}
-            rightComponent={isExporting ? <ActivityIndicator size="small" color={PRIMARY_COLOR} /> : null}
-            showChevron={!isExporting}
-          />
-          <SettingsRow
             icon="ban-outline"
             iconColor="#FF3B30"
             title={BLOCKED_PEOPLE_TITLE}
@@ -797,6 +734,12 @@ export default function SettingsScreen({ navigation }) {
                 showChevron={false}
               />
               <SettingsRow
+                icon="key-outline"
+                iconColor="#8E8E93"
+                title="Change password"
+                onPress={() => navigation.navigate('ChangePassword')}
+              />
+              <SettingsRow
                 icon="log-out-outline"
                 iconColor="#FF3B30"
                 title="Log Out"
@@ -829,6 +772,13 @@ export default function SettingsScreen({ navigation }) {
             iconColor="#8E8E93"
             title="Terms of Service"
             onPress={handleTermsOfService}
+          />
+          {/* 055 (T011, FR-009): same seven questions and answers as the web Help page. */}
+          <SettingsRow
+            icon="help-circle-outline"
+            iconColor="#8E8E93"
+            title="Help"
+            onPress={() => navigation.navigate('Help')}
           />
           <SettingsRow
             icon="information-circle-outline"

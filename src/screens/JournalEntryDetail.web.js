@@ -9,7 +9,6 @@ import {
   View,
   Text,
   ScrollView,
-  Image,
   TouchableOpacity,
   StyleSheet,
   Dimensions,
@@ -19,6 +18,7 @@ import {
   FlatList,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
 import { FailedSlot } from '../components/media/FailedTile';
 import { parseDateKey } from '../utils/journalDate';
@@ -251,10 +251,9 @@ export const JournalEntryDetail = ({
       >
         {/* User info */}
         <View style={styles.userInfo}>
-          <Image
-            source={{ uri: user?.avatarUrl || 'https://via.placeholder.com/48' }}
-            style={styles.avatar}
-          />
+          {/* Initials when there is no photo, never a stranger's face (055 User Story 3
+              item 5) -- the same rule as the native screen beside this one. */}
+          <Avatar src={user?.avatarUrl} name={user?.name} size={48} style={styles.avatar} />
           <View style={styles.userDetails}>
             <Text style={styles.userName}>{user?.name || 'You'}</Text>
             <Text style={styles.entryTime}>{formatTime(entry.createdAt)}</Text>

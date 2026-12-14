@@ -19,7 +19,6 @@ import {
   FlatList,
   TouchableOpacity,
   RefreshControl,
-  Image,
   Dimensions,
   Platform,
   Animated,
@@ -37,6 +36,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 // whether `openEdit` will open one, and those two must agree (round-1 Minor 3).
 import { JournalEntryCard, isOwnMemory } from '../components/journal/JournalEntryCard';
 import { ViewportFlatList } from '../components/media/ViewportLists';
+import Avatar from '../components/Avatar';
 // The same viewability helper the media tiles use (007 FR-027), for the same reason: a card
 // off screen should not mount a native map view (013 research R10 *Lazy rendering*). Until the
 // list has reported anything every row counts as on screen, which is what makes the card's own
@@ -735,9 +735,13 @@ export default function JournalScreen({ navigation, route }) {
   // further down this function cannot be named in a dependency array up here.
 
   // User display info - uses authUser from context
+  //
+  // No stranger's photograph stands in for a missing one any more (055 User Story 3 item 5):
+  // `avatarUrl` is left null when there is none, and `Avatar` (below) draws this person's own
+  // initials instead.
   const user = useMemo(() => ({
     name: authUser?.name || 'You',
-    avatarUrl: authUser?.avatarUrl || 'https://randomuser.me/api/portraits/women/47.jpg',
+    avatarUrl: authUser?.avatarUrl || null,
   }), [authUser]);
 
   // `isSameDay` -- a civil-day comparison over the loaded feed -- lived here, and T008 took its
@@ -2574,10 +2578,9 @@ export default function JournalScreen({ navigation, route }) {
             )}
           </TouchableOpacity>
           <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
-            <Image
-              source={{ uri: user.avatarUrl }}
-              style={styles.headerAvatar}
-            />
+            {/* The signed-in person's own avatar: initials when there is no photo, never a
+                stranger's face (055 User Story 3 item 5). */}
+            <Avatar src={user.avatarUrl} name={user.name} size={36} style={styles.headerAvatar} />
           </TouchableOpacity>
         </View>
       </View>

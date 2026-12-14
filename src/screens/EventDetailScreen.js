@@ -10,7 +10,6 @@ import React, { useState, useEffect, useCallback, memo } from 'react';
 import {
   View,
   Text,
-  Image,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
@@ -24,6 +23,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import PlaceMapPreview from '../components/map/PlaceMapPreview';
+import Avatar from '../components/Avatar';
 import { GuestAvatarRow, RsvpBar, RsvpPill } from '../components/events';
 import { EventsApi } from '../api';
 import {
@@ -33,8 +33,6 @@ import {
   formatEventDate,
   formatEventTime,
 } from '../data/eventsData';
-
-const FALLBACK_AVATAR = 'https://randomuser.me/api/portraits/lego/1.jpg';
 
 const GuestListModal = memo(({ visible, event, onClose }) => {
   const counts = getGuestCounts(event);
@@ -65,7 +63,9 @@ const GuestListModal = memo(({ visible, event, onClose }) => {
               const meta = getStatusMeta(g.status);
               return (
                 <View key={g.id} style={styles.guestRow}>
-                  <Image source={{ uri: g.avatar || FALLBACK_AVATAR }} style={styles.guestAvatar} />
+                  {/* Initials when a guest has no photo, never a stranger's face (055 User
+                      Story 3 item 5). */}
+                  <Avatar src={g.avatar} name={g.name} size={40} style={styles.guestAvatar} />
                   <Text style={styles.guestName}>{g.name}</Text>
                   <RsvpPill status={g.status} size="sm" />
                 </View>
@@ -255,10 +255,9 @@ export default function EventDetailScreen() {
             )}
 
             <View style={[styles.detailRow, { marginTop: 12 }]}>
-              <Image
-                source={{ uri: event.host?.avatar || FALLBACK_AVATAR }}
-                style={styles.hostAvatar}
-              />
+              {/* Initials when the host has no photo, never a stranger's face (055 User
+                  Story 3 item 5). */}
+              <Avatar src={event.host?.avatar} name={event.host?.name} size={38} style={styles.hostAvatar} />
               <View style={styles.detailText}>
                 <Text style={styles.detailLabel}>Hosted by</Text>
                 <Text style={styles.detailValue}>{event.host?.name || 'Host'}</Text>
