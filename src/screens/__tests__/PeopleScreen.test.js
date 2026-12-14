@@ -757,18 +757,6 @@ describe('PeopleScreen -- naming someone (US3-2)', () => {
     await flush();
   });
 
-  it('a half-typed name is reported as writing until it is saved or put back', async () => {
-    withList([SAM]);
-    const onWritingChange = jest.fn();
-    act(() => { tree = renderer.create(<PeopleScreen navigation={navigation} onWritingChange={onWritingChange} />); });
-    await flush();
-    const root = tree.root;
-    await press(root, 'person-edit-name-p2');
-    await typeName(root, 'p2', 'Sa');
-    expect(onWritingChange).toHaveBeenLastCalledWith(true);
-    await press(root, 'person-name-cancel-p2');
-    expect(onWritingChange).toHaveBeenLastCalledWith(false);
-  });
   it('T014: a half-typed name holds the 049 refresh busy until it is put back', async () => {
     const { isBusy, reasons, resetForTests } = require('../../services/busyRegistry');
     resetForTests();
@@ -800,21 +788,21 @@ describe('PeopleScreen -- naming someone (US3-2)', () => {
   });
 
   it('opening a name box on a second person keeps the first half-typed name', async () => {
+    const { reasons, resetForTests } = require('../../services/busyRegistry');
+    resetForTests();
     withList([GRANDMA, SAM]);
-    const onWritingChange = jest.fn();
-    act(() => { tree = renderer.create(<PeopleScreen navigation={navigation} onWritingChange={onWritingChange} />); });
-    await flush();
-    const root = tree.root;
+    const root = await mount();
     await press(root, 'person-edit-name-p1');
     await typeName(root, 'p1', 'Nana');
     await press(root, 'person-edit-name-p2');
     expect(queryId(root, 'person-name-input-p2')).toHaveLength(0);
     expect(byId(root, 'person-name-input-p1').props.value).toBe('Nana');
-    expect(onWritingChange).toHaveBeenLastCalledWith(true);
+    expect(reasons()).toContain('typing');
     // With nothing typed, moving to another person is fine.
     await typeName(root, 'p1', 'Grandma');
     await press(root, 'person-edit-name-p2');
     expect(queryId(root, 'person-name-input-p2')).toHaveLength(1);
+    resetForTests();
   });
 
   it('the ignored list "Try again" is disabled while an action is running', async () => {
@@ -948,5 +936,23 @@ describe('PeopleScreen -- only the faces near the screen load', () => {
     pos.p2 = 300;
     act(() => scroll.props.onMomentumScrollEnd({}));
     expect(watched()).toEqual(['m-p2']);
+  });
+});
+
+describe('PeopleScreen -- final review: its own actions hold the 049 refresh', () => {
+  it('while a change runs the refresh is held ("saving"), and let go afterwards', async () => {
+    const { isBusy, reasons, resetForTests } = require('../../services/busyRegistry');
+    resetForTests();
+    withList([GRANDMA]);
+    const d = deferred();
+    updatePerson.mockReturnValue(d.promise);
+    const root = await mount();
+    expect(isBusy()).toBe(false);
+    await press(root, 'person-ignore-p1');
+    expect(reasons()).toContain('saving');
+    await act(async () => { d.resolve({}); });
+    await flush();
+    expect(isBusy()).toBe(false);
+    resetForTests();
   });
 });

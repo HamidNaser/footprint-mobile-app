@@ -358,17 +358,14 @@ describe('rename', () => {
 
   it('saves the trimmed name, says so, and shows the new name', async () => {
     updatePerson.mockResolvedValue({ ...SARA, name: 'Sara Jane' });
-    const onWritingChange = jest.fn();
-    const tree = await mount({ onWritingChange });
+    const tree = await mount();
     await startEditing(tree);
     await type(tree, '  Sara Jane ');
-    expect(onWritingChange).toHaveBeenLastCalledWith(true);
     await act(async () => { byId(tree, 'person-name-save').props.onPress(); });
     await flush();
     expect(updatePerson).toHaveBeenCalledWith('p1', { name: 'Sara Jane' });
     expect(allText(tree)).toContain(renamedText('Sara Jane'));
     expect(tree.findAllByType(TextInput)).toHaveLength(0);
-    expect(onWritingChange).toHaveBeenLastCalledWith(false);
   });
 
   it('T014: a half-typed name holds the 049 refresh busy until saved', async () => {

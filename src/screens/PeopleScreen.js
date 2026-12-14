@@ -140,10 +140,8 @@ function selectMessages({ settings, summary, anyoneFound }) {
 /**
  * @param {object} props
  * @param {object} props.navigation
- * @param {(isWriting: boolean) => void} [props.onWritingChange] true while a typed name is not yet
- *   saved (from PeopleList). For 049's "writing" refresh guard; wired by T014.
  */
-export default function PeopleScreen({ navigation, onWritingChange }) {
+export default function PeopleScreen({ navigation }) {
   // null until read; never a guess. `failed` is a read that did not come back.
   // `ignored`: undefined while not asked for (or being read), null if that read failed, else the list.
   const [data, setData] = useState(null); // { settings, summary, people, ignored }
@@ -155,14 +153,12 @@ export default function PeopleScreen({ navigation, onWritingChange }) {
   const [sheet, setSheet] = useState({ open: false, busy: false, error: null });
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  // 049: a half-typed name (reported by the list) or the open question stops the links refresh.
+  // 049: a half-typed name (reported by the list), the open question or one of this screen's own
+  // changes running stops the links refresh.
   const [writing, setWriting] = useState(false);
   useBusyWhile(writing, 'typing');
   useBusyWhile(sheet.open, 'asking');
-  const onListWriting = useCallback((isWriting) => {
-    setWriting(isWriting);
-    onWritingChange?.(isWriting);
-  }, [onWritingChange]);
+  useBusyWhile(busy, 'saving');
   const mounted = useRef(true);
   const loadSeq = useRef(0);
   useEffect(() => () => { mounted.current = false; }, []);
@@ -460,7 +456,7 @@ export default function PeopleScreen({ navigation, onWritingChange }) {
           onOpen={onOpenPerson}
           onRename={onRename}
           onSetIgnored={onSetIgnored}
-          onWritingChange={onListWriting}
+          onWritingChange={setWriting}
         />
 
         <View style={styles.card}>

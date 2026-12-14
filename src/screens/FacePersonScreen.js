@@ -173,10 +173,8 @@ async function runWithConcurrency(items, limit, worker) {
  * @param {object} props
  * @param {object} props.navigation
  * @param {{ params: { personId: string } }} props.route
- * @param {(isWriting: boolean) => void} [props.onWritingChange] true while a typed name is not yet
- *   saved. For 049's "writing" refresh guard; wired by T014.
  */
-export default function FacePersonScreen({ navigation, route, onWritingChange }) {
+export default function FacePersonScreen({ navigation, route }) {
   const personId = route?.params?.personId;
 
   const [person, setPerson] = useState(null);
@@ -353,20 +351,12 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
     }
   }, [personId, loadFacesPage, loadPhotosPage, onGone]);
 
-  /** Read the faces again from the first page (also what T015/T016 call after a correction). */
+  /** Read the faces again from the first page (the "some faces couldn't be loaded" Try again). */
   const reloadFaces = useCallback(() => {
     if (facesInFlight.current) return;
     commitFaces(EMPTY_SECTION);
     loadFacesPage(loadSeq.current);
   }, [loadFacesPage]);
-
-  /** Read the photos again from the first page (T016: a correction changes which photos). */
-  // eslint-disable-next-line no-unused-vars
-  const reloadPhotos = useCallback(() => {
-    if (photosInFlight.current) return;
-    commitPhotos(EMPTY_SECTION);
-    loadPhotosPage(loadSeq.current);
-  }, [loadPhotosPage]);
 
   useFocusEffect(
     useCallback(() => {
@@ -435,10 +425,6 @@ export default function FacePersonScreen({ navigation, route, onWritingChange })
   // ---- Rename ----
 
   const writing = !!editing && editing.draft !== editing.original;
-  const writingCb = useRef(onWritingChange);
-  writingCb.current = onWritingChange;
-  useEffect(() => { writingCb.current?.(writing); }, [writing]);
-  useEffect(() => () => { writingCb.current?.(false); }, []);
   // 049: a half-typed name stops the links refresh from remounting this screen.
   useBusyWhile(writing, 'typing');
 
