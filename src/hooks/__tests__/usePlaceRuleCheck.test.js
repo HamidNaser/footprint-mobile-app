@@ -168,3 +168,65 @@ test('writes nothing to the console', async () => {
   expect(Location.reverseGeocodeAsync).toHaveBeenCalledTimes(2);
   consoleSpies.forEach((s) => expect(s).not.toHaveBeenCalled());
 });
+
+describe('throttle only counts completed checks', () => {
+  const HOUR = 60 * 60 * 1000;
+
+  test('a geocode failure then re-activation within the hour retries', async () => {
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValue(1_000_000);
+    Location.reverseGeocodeAsync.mockRejectedValueOnce(new Error('boom'));
+    await mount();
+    expect(locationCheck).not.toHaveBeenCalled();
+    now.mockReturnValue(1_000_000 + 5 * 60 * 1000);
+    await emit('active');
+    expect(locationCheck).toHaveBeenCalledTimes(1);
+  });
+
+  test('no permission, then granted, then re-activation within the hour checks', async () => {
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValue(2_000_000);
+    Location.getForegroundPermissionsAsync.mockResolvedValue({ granted: false });
+    await mount();
+    expect(locationCheck).not.toHaveBeenCalled();
+    Location.getForegroundPermissionsAsync.mockResolvedValue({ granted: true });
+    now.mockReturnValue(2_000_000 + 5 * 60 * 1000);
+    await emit('active');
+    expect(locationCheck).toHaveBeenCalledTimes(1);
+  });
+
+  test('a completed check then re-activation within the hour does not re-run', async () => {
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValue(3_000_000);
+    await mount();
+    now.mockReturnValue(3_000_000 + 5 * 60 * 1000);
+    await emit('active');
+    expect(locationCheck).toHaveBeenCalledTimes(1);
+  });
+
+  test('a position with no rule place counts as completed', async () => {
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValue(4_000_000);
+    Location.reverseGeocodeAsync.mockResolvedValue([{ isoCountryCode: 'ZZ', region: 'x' }]);
+    await mount();
+    now.mockReturnValue(4_000_000 + 5 * 60 * 1000);
+    await emit('active');
+    expect(Location.getCurrentPositionAsync).toHaveBeenCalledTimes(1);
+  });
+
+  test('sign-out then sign-in resets the throttle', async () => {
+    const now = jest.spyOn(Date, 'now');
+    now.mockReturnValue(6_000_000);
+    const tree = await mount();
+    expect(locationCheck).toHaveBeenCalledTimes(1);
+    mockAuth.current = { isAuthenticated: false, accessToken: null };
+    await act(async () => { tree.update(<Probe />); });
+    await flush();
+    mockAuth.current = { isAuthenticated: true, accessToken: 'tok2' };
+    now.mockReturnValue(6_000_000 + 5 * 60 * 1000);
+    await act(async () => { tree.update(<Probe />); });
+    await flush();
+    expect(locationCheck).toHaveBeenCalledTimes(2);
+    expect(getPlaces).toHaveBeenCalledTimes(2);
+  });
+});

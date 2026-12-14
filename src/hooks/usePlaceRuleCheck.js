@@ -4,7 +4,8 @@
  * with a rule, tell the server only that place's code, and show what is now due.
  *
  * - Never asks for permission (no request*PermissionsAsync anywhere here).
- * - At most once an hour; the last-run time lives in memory only.
+ * - At most once an hour after a completed check (a failed or unpermitted attempt does not count);
+ *   the last-run time lives in memory only and is cleared on sign-out.
  * - Nothing is logged or saved on the phone: no position, region, code or geocode result. Every
  *   failure is swallowed. (expo-location is used directly: LocationService logs coordinates.)
  */
@@ -57,7 +58,6 @@ async function runCheck(accessToken, apply) {
   if (running) return;
   if (lastRunAt !== null && Date.now() - lastRunAt < ONE_HOUR_MS) return;
   running = true;
-  lastRunAt = Date.now();
   try {
     const permission = await Location.getForegroundPermissionsAsync();
     if (!permission || !permission.granted) return;
@@ -67,8 +67,12 @@ async function runCheck(accessToken, apply) {
     if (!first) return;
     const places = await loadCatalog(accessToken);
     const code = codeFor(places, first.isoCountryCode, first.region);
-    if (!code) return;
+    if (!code) {
+      lastRunAt = Date.now(); // position resolved, nothing to send: a completed check
+      return;
+    }
     const body = await locationCheck(code, accessToken);
+    lastRunAt = Date.now(); // only a completed check uses up the hour
     if (body) apply(body);
   } catch {
     // Silent by design: the check is best-effort and must never say where the phone is.
@@ -86,6 +90,14 @@ export function usePlaceRuleCheck() {
   tokenRef.current = accessToken;
   const applyRef = useRef(apply);
   applyRef.current = apply;
+
+  // A signed-out phone forgets the throttle and the catalog, so the next account is checked afresh.
+  useEffect(() => {
+    if (!isAuthenticated) {
+      lastRunAt = null;
+      catalog = null;
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!enabled) return undefined;
