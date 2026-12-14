@@ -332,15 +332,18 @@ class ApiClientClass {
       if (!response.ok) {
         console.log('[ApiClient] Token refresh failed:', response.status);
 
-        // The session already moved on while this refresh was in flight -- a valid session
-        // already exists (installed by whatever made this attempt stale, most notably a
-        // password change that revoked the very refresh token this request carried). This
-        // refusal is for a credential that is no longer the live one, so it must not be read
-        // as "there is no session": that would throw a spurious auth failure for whichever
-        // request triggered this refresh, even though the very next request would succeed.
+        // The session already moved on while this refresh was in flight -- something else
+        // (most notably a password change that revoked the very refresh token this request
+        // carried) already replaced it, so this refusal is for a credential that is no longer
+        // the live one and must not be read on its own terms. But "moved on" is not always
+        // "moved on to a newer session": clearTokens() (sign-out, or a session genuinely
+        // revoked) also bumps the version, and in that case there is now no session at all.
+        // Report whether one actually exists rather than assuming success -- true after a
+        // password change (a new access token is in place), false after a sign-out (there is
+        // none) -- so a caller never carries on as authenticated when it is not.
         if (isStale()) {
           console.log('[ApiClient] Discarding a stale refresh refusal: the session already moved on');
-          return true;
+          return !!this._accessToken;
         }
 
         // Only a rejection of the credential itself means the session is dead.
@@ -360,10 +363,13 @@ class ApiClientClass {
       }
 
       // The session already moved on while this was in flight -- a stale rotated pair must
-      // never overwrite the newer one that replaced it.
+      // never overwrite the newer one that replaced it. As in the refusal branch above, report
+      // whether a session actually exists now rather than assuming this in-flight attempt's
+      // own success means the device is still signed in: a sign-out mid-flight also lands here,
+      // and must read as "no session", not as a false success.
       if (isStale()) {
         console.log('[ApiClient] Discarding a stale refresh response: the session already moved on');
-        return true;
+        return !!this._accessToken;
       }
 
       const data = await response.json();
