@@ -41,6 +41,7 @@ import FamilyStack from './FamilyStack';
 import { useAuth } from '../context/AuthContext';
 // 054 (T019): the first-open privacy questions, held over the app while any is due.
 import { PrivacyStatusProvider } from '../context/PrivacyStatusContext';
+import { usePlaceRuleCheck } from '../hooks/usePlaceRuleCheck';
 import PrivacyQuestionsGate from '../screens/PrivacyQuestions/PrivacyQuestionsGate';
 
 const Tab = createBottomTabNavigator();
@@ -133,6 +134,8 @@ export default function AppNavigator() {
 
 function AppNavigatorBody() {
   const { isAuthenticated, isLoading, deletionScheduled } = useAuth();
+  // Checks the phone's place while open, only if location is already allowed (054 T021).
+  usePlaceRuleCheck();
 
   // Show loading screen while checking auth status
   if (isLoading) {
