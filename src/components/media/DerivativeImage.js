@@ -24,8 +24,8 @@ import { FailedTile, originalUrlOf } from './FailedTile';
  * 'loading' (an image is mounted, not yet loaded), 'loaded', 'unavailable', 'loadFailed',
  * 'failed', 'uploadFailed'. The map marker uses it to know when a native snapshot is stale.
  *
- * Legacy: an item with no id and a plain `uri` (the seeded demo memories in data/placesData)
- * renders that uri directly and never polls -- the web id-less bridge.
+ * Legacy: an item with no id and a plain `uri` (as the deleted mock data in data/placesData.js
+ * used to seed, pre-053-T018) renders that uri directly and never polls -- the web id-less bridge.
  *
  * Video tiles do not use this: VideoThumbnail renders VideoPosterTile, which drives the poster
  * through the same hook and the same plates, under a play overlay (T078, final review I1).

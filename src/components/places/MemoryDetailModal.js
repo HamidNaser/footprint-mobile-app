@@ -22,7 +22,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { getQuestionsForMemory } from '../../data/placesData';
 import { pickThenNow } from '../../utils/thenNow';
 import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
@@ -113,9 +112,9 @@ const MemoryDetailModal = ({
   onStartInterview,
   onThenNow,
   placeMemories,
-  // 053 T010: real Hub questions about this memory (pre-filtered by the caller, same contract
-  // as `MemoryCard`'s own `questions` prop). `undefined` keeps the seeded-mock list; an array
-  // (even empty) means "this is the real answer", mock or not.
+  // 053 T010 (053 T018: the seeded-mock fallback this used to have is gone): real Hub questions
+  // about this memory, pre-filtered by the caller (same contract as `MemoryCard`'s own
+  // `questions` prop). Omitted or empty both mean "nothing to show".
   questions,
   onAnswerRealQuestion,
   onNotNowQuestion,
@@ -132,8 +131,8 @@ const MemoryDetailModal = ({
   const author = memory.author || {};
   const relationshipColor =
     RELATIONSHIP_COLORS[author.relationship] || RELATIONSHIP_COLORS.friend;
-  const realQuestions = questions !== undefined;
-  const mockQuestions = realQuestions ? [] : (getQuestionsForMemory(memory.id) || []);
+  // No mock fallback left to consult -- omitted or empty both mean nothing to show.
+  const pendingQuestions = questions || [];
   const subtitle = [place?.name, memory.year].filter(Boolean).join(' · ');
 
   // Only offer Then & Now when this place genuinely spans two eras. Without the check the
@@ -272,11 +271,11 @@ const MemoryDetailModal = ({
             )}
 
             {/* Questions -- real Hub ones (053 T010), the actual question cards (Answer / Not
-                now), or the seeded mock read-only list while nobody has wired the real ones in. */}
-            {realQuestions && questions.length > 0 && (
+                now). No mock fallback left (053 T018): nothing to show renders nothing. */}
+            {pendingQuestions.length > 0 && (
               <View style={styles.questionsSection}>
                 <Text style={styles.questionsTitle}>Questions</Text>
-                {questions.map((q) => (
+                {pendingQuestions.map((q) => (
                   <MemoryQuestionCard
                     key={q.id}
                     item={q}
@@ -285,34 +284,6 @@ const MemoryDetailModal = ({
                     onAnswer={onAnswerRealQuestion}
                     onNotNow={onNotNowQuestion}
                   />
-                ))}
-              </View>
-            )}
-            {!realQuestions && mockQuestions.length > 0 && (
-              <View style={styles.questionsSection}>
-                <Text style={styles.questionsTitle}>Questions</Text>
-                {mockQuestions.map((q) => (
-                  <View key={q.id} style={styles.questionCard}>
-                    {q.asker?.avatar ? (
-                      <Image source={{ uri: q.asker.avatar }} style={styles.questionAvatar} />
-                    ) : (
-                      <View style={[styles.questionAvatar, styles.authorAvatarFallback]} />
-                    )}
-                    <View style={styles.questionContent}>
-                      <Text style={styles.questionText}>{q.question}</Text>
-                      <Text style={styles.questionMeta}>
-                        {q.asker?.firstName || q.asker?.name || 'Someone'} ·{' '}
-                        <Text
-                          style={{
-                            color: q.status === 'answered' ? '#10b981' : '#f59e0b',
-                            fontWeight: '600',
-                          }}
-                        >
-                          {q.status}
-                        </Text>
-                      </Text>
-                    </View>
-                  </View>
                 ))}
               </View>
             )}
@@ -524,33 +495,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: TEXT_COLOR,
     marginBottom: 10,
-  },
-  questionCard: {
-    flexDirection: 'row',
-    gap: 10,
-    backgroundColor: '#f8fafc',
-    borderWidth: 1,
-    borderColor: '#eef0f4',
-    borderRadius: 12,
-    padding: 10,
-    marginBottom: 10,
-  },
-  questionAvatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-  },
-  questionContent: {
-    flex: 1,
-  },
-  questionText: {
-    fontSize: 13,
-    color: TEXT_COLOR,
-  },
-  questionMeta: {
-    fontSize: 11,
-    color: TEXT_MUTED,
-    marginTop: 2,
   },
 });
 

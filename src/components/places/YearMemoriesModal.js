@@ -25,16 +25,12 @@ import {
   FlatList,
   Dimensions,
   Animated,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import MemoryCard from './MemoryCard';
 import MemoryRequestCard from './MemoryRequestCard';
 import MemoryDetailModal from './MemoryDetailModal';
-// 053 T016 (research R11): `INTERVIEW_QUESTIONS` used to be imported here too, unused -- it
-// lived in `placesData.js` and has since moved to `utils/interviewQuestions.js`.
-import { getMemoriesForPlaceYear, PEOPLE } from '../../data/placesData';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -126,10 +122,10 @@ const MemoriesGrid = memo(({ memories, onMemoryPress }) => {
 
 /**
  * Feed view of memories. `questionsForMemory`, when given, resolves each memory's real Hub
- * questions (053 T010) -- `undefined` keeps `MemoryCard`'s own seeded-mock fallback.
+ * questions (053 T010) -- omitted, a memory just shows none (053 T018: no mock fallback left).
  */
 const MemoriesFeed = memo(({
-  memories, onMemoryPress, onStoryPromptPress, onAskAbout, onAnswerQuestion,
+  memories, onMemoryPress, onStoryPromptPress, onAskAbout,
   questionsForMemory, onAnswerRealQuestion, onNotNowQuestion, questionBusyId, questionFailedId,
 }) => {
   return (
@@ -142,7 +138,6 @@ const MemoriesFeed = memo(({
           onPress={onMemoryPress}
           onStoryPromptPress={onStoryPromptPress}
           onAskAbout={onAskAbout}
-          onAnswerQuestion={onAnswerQuestion}
           questions={questionsForMemory ? questionsForMemory(memory.entryId || memory.id) : undefined}
           onAnswerRealQuestion={onAnswerRealQuestion}
           onNotNowQuestion={onNotNowQuestion}
@@ -223,8 +218,8 @@ const YearMemoriesModal = ({
   onAddMemory,
   onStartInterview,
   // 053 T010: real Hub questions about a memory in this year, threaded down to every
-  // `MemoryCard` / `MemoryDetailModal` this modal draws. `questionsForMemory` undefined keeps
-  // the seeded-mock fallback everywhere below.
+  // `MemoryCard` / `MemoryDetailModal` this modal draws. `questionsForMemory` omitted means
+  // none of them show any questions (053 T018: no mock fallback left).
   questionsForMemory,
   onAnswerRealQuestion,
   onNotNowQuestion,
@@ -246,15 +241,12 @@ const YearMemoriesModal = ({
     setViewStack((s) => s.slice(0, -1));
   }, []);
 
-  // Get memories for this place/year. Prefer memories embedded in the live
-  // place detail; fall back to local mock data when they aren't present.
+  // Memories embedded in the live place detail for this year. No mock fallback left (053
+  // T018) -- a year with none embedded just shows none.
   const memories = useMemo(() => {
     if (!place || !year) return [];
     const yearData = (place.years || []).find((y) => y.year === year);
-    if (yearData?.memories?.length) {
-      return yearData.memories;
-    }
-    return getMemoriesForPlaceYear(place.id, year);
+    return yearData?.memories || [];
   }, [place, year]);
 
   // Get unique people
@@ -292,26 +284,6 @@ const YearMemoriesModal = ({
   const handleAskAbout = useCallback((memory) => {
     pushView({ type: 'ask', memory });
   }, [pushView]);
-
-  // Handle answering questions on YOUR OWN memory
-  const handleAnswerQuestion = useCallback((memory, pendingQuestions) => {
-    // For prototype: Show an alert with the questions
-    const questionList = pendingQuestions.map(q => `• ${q.asker.firstName}: "${q.question}"`).join('\n');
-    Alert.alert(
-      'Questions About Your Memory',
-      `People are curious about this memory!\n\n${questionList}`,
-      [
-        { text: 'Later', style: 'cancel' },
-        { 
-          text: 'Record Answer', 
-          onPress: () => {
-            // Navigate to interview mode to record an answer
-            onStartInterview?.(memory, pendingQuestions[0]);
-          }
-        },
-      ]
-    );
-  }, [onStartInterview]);
 
   // 053 T005: "Ask for a memory" on the year header itself -- not about any one memory
   // (aboutEntryId stays unset), the phone counterpart of the place-header button.
@@ -390,7 +362,6 @@ const YearMemoriesModal = ({
                 onMemoryPress={handleMemoryPress}
                 onStoryPromptPress={handleStoryPromptPress}
                 onAskAbout={handleAskAbout}
-                onAnswerQuestion={handleAnswerQuestion}
                 questionsForMemory={questionsForMemory}
                 onAnswerRealQuestion={onAnswerRealQuestion}
                 onNotNowQuestion={onNotNowQuestion}

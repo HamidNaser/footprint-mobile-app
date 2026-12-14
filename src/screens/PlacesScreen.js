@@ -30,7 +30,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
-import { PLACE_FILTERS } from '../data/placesData';
 import { getPlaces, getPlace } from '../api/PlacesApi';
 import { YearMemoriesModal, IWasHereIndicator, ThenNowComparison, PlaceGroupHeader } from '../components/places';
 import {
@@ -56,6 +55,15 @@ import DerivativeImage from '../components/media/DerivativeImage';
 import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+// The filter tabs themselves (Everyone / Family / Friends) -- real UI configuration, not
+// invented data. Used to live in data/placesData.js alongside the mock people/memories; moved
+// in here with that file's deletion (053 T018, research R11) since nothing else reads it.
+const PLACE_FILTERS = [
+  { id: 'everyone', label: 'Everyone', icon: 'globe-outline' },
+  { id: 'family', label: 'Family', icon: 'heart-outline' },
+  { id: 'friends', label: 'Friends', icon: 'people-outline' },
+];
 
 /**
  * Header with search and avatar

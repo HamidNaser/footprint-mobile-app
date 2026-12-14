@@ -25,7 +25,6 @@ import {
   Dimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { getQuestionsForMemory } from '../../data/placesData';
 import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
 import AddedLaterMark from '../journal/AddedLaterMark';
@@ -76,12 +75,10 @@ const MemoryCard = memo(({
   onAuthorPress,
   onStoryPromptPress,
   onAskAbout,  // Handler for asking about someone else's memory
-  onAnswerQuestion,  // Handler for answering questions on YOUR memory (mock fallback only)
-  // 053 T010: real Hub questions about this specific memory (contracts/api.md), pre-filtered by
-  // the caller to `about.entryId === memory.entryId` and `status: 'pending'`. `undefined` (the
-  // prop omitted) keeps the old seeded-mock lookup for callers that have not been wired up;
-  // an array -- even an empty one -- means "this is the real list", and the mock is never
-  // consulted, so a memory with no real questions shows none rather than invented ones.
+  // 053 T010 (053 T018: the mock fallback this used to have is gone): real Hub questions about
+  // this specific memory (contracts/api.md), pre-filtered by the caller to
+  // `about.entryId === memory.entryId` and `status: 'pending'`. Omitted or empty both mean "no
+  // questions to show" -- there is no invented list left to fall back to.
   questions,
   onAnswerRealQuestion, // Answer on a real question -- a stub to Task 11, like the web's own.
   onNotNowQuestion, // Not now on a real question -- PUT {"status":"declined"}, owned by the caller.
@@ -101,18 +98,9 @@ const MemoryCard = memo(({
   const primaryMedia = media[0]; // a media item, rendered through DerivativeImage
   const additionalCount = media.length - 1;
 
-  const realQuestions = questions !== undefined;
-  // Get questions for this memory -- the seeded mock, only while nobody has wired the real ones in.
-  const allQuestions = realQuestions ? [] : getQuestionsForMemory(memory.id);
-
-  // For YOUR OWN memory: questions others asked you (pending)
-  const pendingQuestions = isCurrentUser ? allQuestions.filter(q => q.status === 'pending') : [];
-  const hasPendingQuestions = pendingQuestions.length > 0;
-  const realPendingQuestions = isCurrentUser && realQuestions ? questions : [];
-
-  // For OTHERS' memories: did you ask a question? What's the status?
-  const myQuestion = !isCurrentUser ? allQuestions.find(q => q.askerId === 'me') : null;
-  const myQuestionStatus = myQuestion?.status; // 'pending' | 'answered' | undefined
+  // For YOUR OWN memory: real Hub questions others asked you (pending). No mock fallback left
+  // to consult -- omitted or empty both mean nothing to show.
+  const myPendingQuestions = isCurrentUser ? (questions || []) : [];
 
   if (variant === 'grid') {
     return (
@@ -238,11 +226,11 @@ const MemoryCard = memo(({
       )}
 
       {/* SOMEONE ASKED ABOUT THIS - Shows on YOUR memory when someone asked you a question.
-          053 T010: with real Hub questions wired in, these are the actual question cards
-          (Answer / Not now), not a collapsed badge that opens an alert. */}
-      {isCurrentUser && realQuestions && realPendingQuestions.length > 0 && (
+          053 T010: the actual question cards (Answer / Not now), not a collapsed badge that
+          opens an alert. */}
+      {isCurrentUser && myPendingQuestions.length > 0 && (
         <View style={styles.realQuestions}>
-          {realPendingQuestions.map((q) => (
+          {myPendingQuestions.map((q) => (
             <MemoryQuestionCard
               key={q.id}
               item={q}
@@ -252,53 +240,6 @@ const MemoryCard = memo(({
               onNotNow={onNotNowQuestion}
             />
           ))}
-        </View>
-      )}
-      {isCurrentUser && !realQuestions && hasPendingQuestions && (
-        <TouchableOpacity
-          style={styles.questionReceivedContainer}
-          onPress={() => onAnswerQuestion?.(memory, pendingQuestions)}
-        >
-          <View style={styles.questionReceivedIcon}>
-            <Ionicons name="chatbubble-ellipses" size={18} color="#FFF" />
-            {pendingQuestions.length > 1 && (
-              <View style={styles.questionCountBadge}>
-                <Text style={styles.questionCountText}>{pendingQuestions.length}</Text>
-              </View>
-            )}
-          </View>
-          <View style={styles.questionReceivedContent}>
-            <Text style={styles.questionReceivedText}>
-              {pendingQuestions.length === 1
-                ? `${pendingQuestions[0].asker.firstName} asked about this`
-                : `${pendingQuestions.length} people asked about this`
-              }
-            </Text>
-            <Text style={styles.questionReceivedHint}>Tap to answer</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color="#F59E0B" />
-        </TouchableOpacity>
-      )}
-
-      {/* YOUR QUESTION STATUS - Shows on others' memories when you've asked about it */}
-      {myQuestion && (
-        <View style={[
-          styles.myQuestionStatus,
-          myQuestionStatus === 'answered' && styles.myQuestionAnswered
-        ]}>
-          <Ionicons 
-            name={myQuestionStatus === 'answered' ? 'checkmark-circle' : 'time-outline'} 
-            size={16} 
-            color={myQuestionStatus === 'answered' ? '#10B981' : '#6B7280'} 
-          />
-          <Text style={[
-            styles.myQuestionStatusText,
-            myQuestionStatus === 'answered' && styles.myQuestionAnsweredText
-          ]}>
-            {myQuestionStatus === 'answered' 
-              ? 'Your question was answered!' 
-              : 'Waiting for answer...'}
-          </Text>
         </View>
       )}
 
@@ -469,83 +410,6 @@ const styles = StyleSheet.create({
   realQuestions: {
     marginHorizontal: 12,
     marginTop: 12,
-  },
-
-  // Question received (for YOUR memories when someone asked you)
-  questionReceivedContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    margin: 12,
-    padding: 12,
-    backgroundColor: '#FFF7ED',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#FED7AA',
-  },
-  questionReceivedIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#F59E0B',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  questionCountBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    backgroundColor: '#DC2626',
-    borderRadius: 10,
-    minWidth: 18,
-    height: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFF7ED',
-  },
-  questionCountText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#FFF',
-  },
-  questionReceivedContent: {
-    flex: 1,
-    marginLeft: 10,
-  },
-  questionReceivedText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: TEXT_COLOR,
-  },
-  questionReceivedHint: {
-    fontSize: 11,
-    color: '#F59E0B',
-    marginTop: 2,
-  },
-
-  // Your question status (shows when you've asked about someone's memory)
-  myQuestionStatus: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: 12,
-    marginBottom: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    backgroundColor: '#F3F4F6',
-    borderRadius: 8,
-    gap: 6,
-  },
-  myQuestionAnswered: {
-    backgroundColor: '#ECFDF5',
-  },
-  myQuestionStatusText: {
-    fontSize: 12,
-    color: '#6B7280',
-  },
-  myQuestionAnsweredText: {
-    color: '#10B981',
-    fontWeight: '500',
   },
 
   // Action bar

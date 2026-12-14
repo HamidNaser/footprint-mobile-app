@@ -57,21 +57,6 @@ jest.mock('../../components/media/DerivativeImage', () => {
   return { __esModule: true, default: (props) => ReactLib.createElement(View, { style: props.style }) };
 });
 
-// The year modal falls back to the seeded mock data when a year carries no embedded
-// `memories` (adaptPlace never attaches any); pinned to "nobody yet" so the banner always shows
-// and this test is not at the mercy of what the mock data happens to hold for this id/year.
-jest.mock('../../data/placesData', () => ({
-  getMemoriesForPlaceYear: jest.fn(() => []),
-  PEOPLE: [],
-  INTERVIEW_QUESTIONS: [],
-  // PlacesScreen's own filter tabs read this; not this test's concern, kept real.
-  PLACE_FILTERS: [
-    { id: 'everyone', label: 'Everyone', icon: 'globe-outline' },
-    { id: 'family', label: 'Family', icon: 'heart-outline' },
-    { id: 'friends', label: 'Friends', icon: 'people-outline' },
-  ],
-}));
-
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
