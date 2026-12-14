@@ -84,10 +84,20 @@ export const turnedOnText = (requeued) => {
   return `It's on. We'll look through ${formatCount(n)} waiting ${plural(n, 'photo', 'photos')}.`;
 };
 
-export const forgotText = ({ people, faces }, recognitionEnabled) =>
-  `Forgot ${formatCount(people)} ${plural(people, 'person', 'people')} and ` +
-  `${formatCount(faces)} ${plural(faces, 'face', 'faces')}. Your photos stay.` +
-  (recognitionEnabled ? '' : ' Finding people is now off.');
+// `forgotten` may be missing from the answer; then no counts are said (never invented zeros).
+export const forgotText = (forgotten, recognitionEnabled) => {
+  const counts = forgotten
+    ? `Forgot ${formatCount(forgotten.people)} ${plural(forgotten.people, 'person', 'people')} and ` +
+      `${formatCount(forgotten.faces)} ${plural(forgotten.faces, 'face', 'faces')}.`
+    : 'Forgot everyone.';
+  return `${counts} Your photos stay.${recognitionEnabled ? '' : ' Finding people is now off.'}`;
+};
+
+const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
+const validSettings = (v) => v && typeof v === 'object' && typeof v.enabled === 'boolean' && typeof v.available === 'boolean';
+const validSummary = (v) => v && typeof v === 'object'
+  && ['notScheduled', 'pending', 'done', 'failed'].every((k) => isNum(v[k]));
+const peopleOf = (v) => (Array.isArray(v) ? v : (v && Array.isArray(v.people) ? v.people : null));
 
 /**
  * Which explanation shows under the switch, as the website's ConsentRegion decides it. Returns a
@@ -130,7 +140,9 @@ export default function PeopleScreen({ navigation }) {
         getPeopleSettings(), getProcessingSummary(), getPeople(),
       ]);
       if (!mounted.current || seq !== loadSeq.current) return;
-      const people = Array.isArray(list) ? list : (list?.people ?? []);
+      const people = peopleOf(list);
+      // A successful read with an unexpected body is a failed load, never "off" or "nobody".
+      if (!validSettings(settings) || !validSummary(summary) || !people) throw new Error('unexpected body');
       setData({ settings, summary, people });
       setFailed(false);
     } catch {
@@ -194,8 +206,10 @@ export default function PeopleScreen({ navigation }) {
       const result = await setPeopleEnabled(true);
       if (!mounted.current) return;
       setSheet({ open: false, busy: false, error: null });
-      setSettings({ enabled: result?.enabled ?? true, available: result?.available ?? true });
-      setReport({ text: turnedOnText(result?.requeued), isError: false });
+      if (result?.enabled === true) {
+        setSettings({ enabled: true, available: result?.available !== false });
+        setReport({ text: turnedOnText(result.requeued), isError: false });
+      }
       await load();
     } catch (e) {
       if (!mounted.current) return;
@@ -237,7 +251,7 @@ export default function PeopleScreen({ navigation }) {
       if (!mounted.current) return;
       const recognitionEnabled = Boolean(result?.recognitionEnabled);
       setSettings({ enabled: recognitionEnabled });
-      setReport({ text: forgotText(result?.forgotten ?? { people: 0, faces: 0 }, recognitionEnabled), isError: false });
+      setReport({ text: forgotText(result?.forgotten, recognitionEnabled), isError: false });
       await load();
     } catch {
       if (mounted.current) setReport({ text: FORGET_FAILED_TEXT, isError: true });
@@ -265,6 +279,7 @@ export default function PeopleScreen({ navigation }) {
   const renderReport = () => (report ? (
     <Text
       testID="people-report"
+      accessibilityRole={report.isError ? 'alert' : 'text'}
       accessibilityLiveRegion="polite"
       style={report.isError ? styles.error : styles.saved}
     >

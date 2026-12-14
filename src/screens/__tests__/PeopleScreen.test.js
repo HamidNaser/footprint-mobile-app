@@ -61,6 +61,8 @@ import PeopleScreen, {
   FORGET_CONFIRM_TEXT,
   FORGET_FAILED_TEXT,
   COUNT_LABELS,
+  FORGET_HINT,
+  NOT_AVAILABLE_OFF_DETAIL,
   workingText,
   turnedOnText,
   forgotText,
@@ -164,6 +166,23 @@ describe('PeopleScreen -- loading', () => {
     expect(allText(root)).not.toContain(NOBODY_TEXT);
   });
 
+  it.each([
+    ['no people list', () => getPeople.mockResolvedValue(null)],
+    ['an empty-object people list', () => getPeople.mockResolvedValue({})],
+    ['no settings', () => getPeopleSettings.mockResolvedValue(null)],
+    ['no progress', () => getProcessingSummary.mockResolvedValue(null)],
+    ['odd settings', () => getPeopleSettings.mockResolvedValue({ enabled: 'yes' })],
+    ['odd progress', () => getProcessingSummary.mockResolvedValue({ done: 1 })],
+  ])('an unexpected body (%s) is a failed load, never nobody', async (_n, arrange) => {
+    getPeopleSettings.mockResolvedValue(ON);
+    getProcessingSummary.mockResolvedValue(FINISHED);
+    arrange();
+    const root = await mount();
+    expect(allText(root)).toContain(LOAD_FAILED_TEXT);
+    expect(allText(root)).not.toContain(NOBODY_TEXT);
+    expect(queryId(root, 'people-retry')).toHaveLength(1);
+  });
+
   it('stores nothing about people on the device', async () => {
     getPeopleSettings.mockResolvedValue(ON);
     getPeople.mockResolvedValue({ people: [GRANDMA] });
@@ -258,7 +277,9 @@ describe('PeopleScreen -- the messages', () => {
 
   it('words are plain: no technology or company names', () => {
     [OFF_TEXT, NOT_AVAILABLE_TEXT, NOT_AVAILABLE_ON_DETAIL, NOTHING_YET_TEXT, NOBODY_TEXT, TURNED_OFF_TEXT,
-      COULD_NOT_TURN_OFF_TEXT, FORGET_CONFIRM_TEXT, FORGET_FAILED_TEXT, LOAD_FAILED_TEXT, workingText(WORKING)]
+      COULD_NOT_TURN_OFF_TEXT, FORGET_CONFIRM_TEXT, FORGET_FAILED_TEXT, LOAD_FAILED_TEXT, workingText(WORKING),
+      ...Object.values(COUNT_LABELS), turnedOnText(3), forgotText({ people: 2, faces: 5 }, false), forgotText(null, true),
+      FORGET_HINT, NOT_AVAILABLE_OFF_DETAIL]
       .forEach((t) => expect(t).not.toMatch(/rekognition|amazon|aws|recogni[sz]er|server|api|error/i));
   });
 });
@@ -485,5 +506,34 @@ describe('PeopleScreen -- Forget everyone (US2-3)', () => {
       Platform.OS = original;
       delete global.window.confirm;
     }
+  });
+});
+
+describe('PeopleScreen -- unknown action results (fix round 1)', () => {
+  it('turning on with an unclear result does not claim it is on', async () => {
+    setPeopleEnabled.mockResolvedValue({});
+    const root = await mount();
+    await flip(root, true);
+    await press(root, 'find-people-yes');
+    expect(allText(root)).not.toContain("It's on");
+  });
+
+  it('forgetting with no counts in the answer invents no counts', async () => {
+    forgetAllPeople.mockResolvedValue({ recognitionEnabled: false });
+    const root = await mount();
+    await press(root, 'people-forget-all');
+    await act(async () => { Alert.alert.mock.calls[0][2][1].onPress(); });
+    await flush();
+    const report = textOf(byId(root, 'people-report'));
+    expect(report).toContain('Your photos stay.');
+    expect(report).not.toMatch(/\d/);
+  });
+
+  it('the report is announced politely', async () => {
+    const root = await mount();
+    await press(root, 'people-forget-all');
+    await act(async () => { Alert.alert.mock.calls[0][2][1].onPress(); });
+    await flush();
+    expect(byId(root, 'people-report').props.accessibilityLiveRegion).toBe('polite');
   });
 });
