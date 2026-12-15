@@ -23,7 +23,6 @@ import {
   Dimensions,
   Modal,
   FlatList,
-  Alert,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
@@ -31,9 +30,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
-import { PLACE_FILTERS, PEOPLE } from '../data/placesData';
 import { getPlaces, getPlace } from '../api/PlacesApi';
-import { YearMemoriesModal, IWasHereIndicator, ShareMemorySheet, ThenNowComparison, PlaceGroupHeader } from '../components/places';
+import { YearMemoriesModal, IWasHereIndicator, ThenNowComparison, PlaceGroupHeader } from '../components/places';
 import {
   PRIMARY_COLOR,
   SURFACE_COLOR,
@@ -48,11 +46,24 @@ import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
 import MemoryDetailModal from '../components/places/MemoryDetailModal';
 import { pickThenNow } from '../utils/thenNow';
 import MemoryRequestCard from '../components/places/MemoryRequestCard';
+import MemoryQuestionCard from '../components/requests/MemoryQuestionCard';
+import { useMemoryQuestionsSummary } from '../hooks/useMemoryQuestionsSummary';
+import { memoryAnswerParams } from '../utils/memoryAnswerParams';
 import PlaceMapPreview from '../components/map/PlaceMapPreview';
+import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
 import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+// The filter tabs themselves (Everyone / Family / Friends) -- real UI configuration, not
+// invented data. Used to live in data/placesData.js alongside the mock people/memories; moved
+// in here with that file's deletion (053 T018, research R11) since nothing else reads it.
+const PLACE_FILTERS = [
+  { id: 'everyone', label: 'Everyone', icon: 'globe-outline' },
+  { id: 'family', label: 'Family', icon: 'heart-outline' },
+  { id: 'friends', label: 'Friends', icon: 'people-outline' },
+];
 
 /**
  * Header with search and avatar
@@ -67,10 +78,9 @@ const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
             <Ionicons name="notifications-outline" size={24} color="#333" />
           </TouchableOpacity>
           <TouchableOpacity onPress={onAvatarPress}>
-            <Image
-              source={{ uri: user?.avatarUrl || 'https://randomuser.me/api/portraits/women/47.jpg' }}
-              style={styles.headerAvatar}
-            />
+            {/* The signed-in person's own avatar: initials when there is no photo, never a
+                stranger's face (055 User Story 3 item 5). */}
+            <Avatar src={user?.avatarUrl} name={user?.name} size={36} style={styles.headerAvatar} />
           </TouchableOpacity>
         </View>
       </View>
@@ -296,7 +306,13 @@ const ImageCarousel = memo(({ photos }) => {
 /**
  * Place detail modal
  */
-const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory }) => {
+const PlaceDetailModal = memo(({
+  place, visible, onClose, onOpenMemory, onAskForMemory,
+  // 053 T010: the Hub's real pending questions about this place in general (no specific
+  // memory) -- `questionsForPlace` resolves them; `undefined` draws none (no mock for place-
+  // level questions ever existed).
+  questionsForPlace, onAnswerRealQuestion, onNotNowQuestion, questionBusyId, questionFailedId,
+}) => {
   // Before the early return: hooks cannot sit behind a conditional.
   const [tab, setTab] = useState('timeline');
   const [selectedPeopleIds, setSelectedPeopleIds] = useState([]);
@@ -335,7 +351,16 @@ const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory }) => {
             <Ionicons name="close" size={24} color={TEXT_COLOR} />
           </TouchableOpacity>
           <Text style={styles.modalTitle}>{place.name}</Text>
-          <View style={{ width: 40 }} />
+          {/* "Ask for a memory" on the place header (contracts/screens.md). */}
+          <TouchableOpacity
+            onPress={() => onAskForMemory?.(place)}
+            style={styles.modalAskBtn}
+            testID="place-ask-for-memory-button"
+            accessibilityRole="button"
+            accessibilityLabel="Ask for a memory"
+          >
+            <Ionicons name="help-circle-outline" size={22} color={PRIMARY_COLOR} />
+          </TouchableOpacity>
         </View>
 
         <ScrollView style={styles.modalContent}>
@@ -367,6 +392,28 @@ const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory }) => {
                 lat={place.location.lat}
                 lng={place.location.lng}
               />
+            )}
+
+            {/* Questions about this place in general (053 T010) -- real Hub questions with no
+                specific memory (`about` null): the place-header counterpart of a memory's own
+                question cards. */}
+            {questionsForPlace && questionsForPlace(place.id).length > 0 && (
+              <View style={styles.placeQuestions}>
+                <Text style={styles.sectionTitle}>Questions about this place</Text>
+                {questionsForPlace(place.id).map((q) => (
+                  <MemoryQuestionCard
+                    key={q.id}
+                    item={q}
+                    variant={q.variant || 'waiting'}
+                    busy={questionBusyId === q.id}
+                    failed={questionFailedId === q.id}
+                    onAnswer={onAnswerRealQuestion}
+                    // Already put off: offering Not now a second time changes nothing (same
+                    // contract RequestsScreen's own declined section already has).
+                    onNotNow={q.variant === 'notNow' ? undefined : onNotNowQuestion}
+                  />
+                ))}
+              </View>
             )}
 
             {/* Timeline | Details, as the web right page has. A place could only be
@@ -430,7 +477,7 @@ const PlaceDetailModal = memo(({ place, visible, onClose, onOpenMemory }) => {
  */
 export default function PlacesScreen() {
   const navigation = useNavigation();
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
   
   const [button, setButton] = useState('everyone');
   const [searchQuery, setSearchQuery] = useState('');
@@ -447,10 +494,53 @@ export default function PlacesScreen() {
   // New state for YearMemoriesModal
   const [showYearMemories, setShowYearMemories] = useState(false);
   const [selectedYear, setSelectedYear] = useState(null);
-  
-  // Share sheet state
-  const [showShareSheet, setShowShareSheet] = useState(false);
-  const [shareMemory, setShareMemory] = useState(null);
+
+  // 053 T005: "Ask for a memory" -- the real person-picker. `askTarget` is `{ place, memory? }`
+  // when open, null otherwise; `memory` is only set when asking about one memory (`onAsk`),
+  // unset when asked from the place header (`onAskForMemory`).
+  const [askTarget, setAskTarget] = useState(null);
+
+  // 053 T010: the Hub's own pending questions, read once here and filtered per place/memory for
+  // every card and modal below -- its own fetch, its own failure, independent of `places` above.
+  //
+  // Review fix (whole-branch review, Important 2): both filters below used to read
+  // `hubQuestions.pending` alone, so a question the viewer put off ("Not now") simply vanished
+  // from the place/memory view the moment `sayNotNow` moved it out of `pending` -- US2 Scenario 4
+  // requires it to stay "on the place", under Not now, the same way `RequestsScreen` already
+  // keeps it under its own Not now heading. Each is now `pending` plus `hubQuestions.notNow`,
+  // the latter tagged `variant: 'notNow'` so `MemoryQuestionCard` draws the plain label instead
+  // of a (pointless, already-answered-by-declining) second Not now button, while Answer still
+  // works -- nothing in the contract or the backend stops answering a question later.
+  const hubQuestions = useMemoryQuestionsSummary(accessToken);
+  const questionsForMemory = useCallback(
+    (entryId) => (entryId
+      ? [
+          ...hubQuestions.pending.filter((q) => q.about?.entryId === entryId),
+          ...hubQuestions.notNow
+            .filter((q) => q.about?.entryId === entryId)
+            .map((q) => ({ ...q, variant: 'notNow' })),
+        ]
+      : []),
+    [hubQuestions.pending, hubQuestions.notNow],
+  );
+  const questionsForPlace = useCallback(
+    (placeId) => (placeId
+      ? [
+          ...hubQuestions.pending.filter((q) => q.placeId === placeId && !q.about),
+          ...hubQuestions.notNow
+            .filter((q) => q.placeId === placeId && !q.about)
+            .map((q) => ({ ...q, variant: 'notNow' })),
+        ]
+      : []),
+    [hubQuestions.pending, hubQuestions.notNow],
+  );
+  // Answer (053 T011 fix): opens PlaceMemoryScreen locked to the asker, same as every other
+  // place a Hub question's Answer button renders (RequestsScreen's "For you"/"Declined", the
+  // Home note) -- this screen's own copy of that wiring was left a stub when those were fixed.
+  const handleAnswerRealQuestion = useCallback((item) => {
+    navigation.navigate('PlaceMemory', memoryAnswerParams(item));
+  }, [navigation]);
+  const handleNotNowQuestion = useCallback((item) => hubQuestions.sayNotNow(item), [hubQuestions]);
 
   // Live places from the Hub API (no mock fallback)
   const [places, setPlaces] = useState([]);
@@ -604,6 +694,11 @@ export default function PlacesScreen() {
 
   // Opening a memory used to be a console.log, which is why MemoryDetailModal -- and the
   // three actions on it -- had never appeared on a screen despite being written.
+  //
+  // Only `PlaceDetailModal`'s own `onOpenMemory` reaches this any more (review fix, Important
+  // 1): `YearMemoriesModal` used to also call a parent-supplied `onMemoryPress` on the same tap,
+  // mounting this screen's `MemoryDetailModal` a second time behind its own -- `YearMemoriesModal`
+  // now manages its own reader (and its own Then & Now) entirely on its internal view stack.
   const handleMemoryPress = useCallback((memory) => {
     setDetailMemory(memory);
   }, []);
@@ -616,17 +711,12 @@ export default function PlacesScreen() {
 
   const thenNowPair = useMemo(() => pickThenNow(placeMemories), [placeMemories]);
 
+  // 053 T015: "I was here too" (the year modal's banner) used to be a fake Alert with two
+  // buttons that only `console.log`'d. It now opens the real screen, preset to this place and
+  // year (research R5).
   const handleAddMemory = useCallback((place, year) => {
-    Alert.alert(
-      'Add Memory',
-      `Add your memory from ${year} at ${place.name}`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Take Photo', onPress: () => console.log('Take photo') },
-        { text: 'Choose from Library', onPress: () => console.log('Choose photo') },
-      ]
-    );
-  }, []);
+    navigation.navigate('PlaceMemory', { place, year });
+  }, [navigation]);
 
   const handleStartInterview = useCallback((memory) => {
     // Navigate to interview mode with the person
@@ -637,22 +727,26 @@ export default function PlacesScreen() {
     });
   }, [navigation, selectedPlace]);
 
-  const handleShareMemory = useCallback((memory) => {
-    setShareMemory(memory);
-    setShowShareSheet(true);
-  }, []);
+  // 053 T005: `onAsk` used to open the fake share sheet (invented recipients, no real send).
+  // It now opens the real "Who should we ask?" picker, about this one memory.
+  const handleAskAboutMemory = useCallback((memory) => {
+    setAskTarget({ place: selectedPlace, memory });
+  }, [selectedPlace]);
 
-  // Get potential people to request memories from
-  const potentialRequestRecipients = useMemo(() => {
-    return Object.values(PEOPLE).filter(p => 
-      p.id !== 'me' && 
-      (p.relationship === 'grandfather' || 
-       p.relationship === 'grandmother' || 
-       p.relationship === 'father' || 
-       p.relationship === 'mother' ||
-       p.relationship === 'uncle')
-    );
-  }, []);
+  // "Ask for a memory" from the place header -- no memory in particular.
+  const handleAskForMemory = useCallback((place) => {
+    setAskTarget({ place: place || selectedPlace, memory: null });
+  }, [selectedPlace]);
+
+  const closeAsk = useCallback(() => setAskTarget(null), []);
+
+  // 053 T024 (US3 scenario 8): after the Hub confirms a recorded story is gone, reload the
+  // place so the grid/feed and Then & Now stop showing it. Both MemoryDetailModal call sites
+  // (this screen's own, and the one YearMemoriesModal renders over the same `place`) share
+  // this handler, since both read memories off `selectedPlace`.
+  const handleMemoryDeleted = useCallback(() => {
+    if (selectedPlace) enrichSelectedPlace(selectedPlace);
+  }, [selectedPlace, enrichSelectedPlace]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -759,6 +853,12 @@ export default function PlacesScreen() {
         visible={showDetail}
         onClose={handleCloseDetail}
         onOpenMemory={handleMemoryPress}
+        onAskForMemory={handleAskForMemory}
+        questionsForPlace={questionsForPlace}
+        onAnswerRealQuestion={handleAnswerRealQuestion}
+        onNotNowQuestion={handleNotNowQuestion}
+        questionBusyId={hubQuestions.busyId}
+        questionFailedId={hubQuestions.failedId}
       />
 
       {/* Year Memories Modal */}
@@ -767,24 +867,37 @@ export default function PlacesScreen() {
         place={selectedPlace}
         year={selectedYear}
         onClose={handleCloseYearMemories}
-        onMemoryPress={handleMemoryPress}
         onAddMemory={handleAddMemory}
         onStartInterview={handleStartInterview}
+        questionsForMemory={questionsForMemory}
+        onAnswerRealQuestion={handleAnswerRealQuestion}
+        onNotNowQuestion={handleNotNowQuestion}
+        questionBusyId={hubQuestions.busyId}
+        questionFailedId={hubQuestions.failedId}
+        onDeleted={handleMemoryDeleted}
       />
 
-      {/* Reading one memory, with the three actions on it. */}
-      {detailMemory && !showThenNow && (
+      {/* Reading one memory, with the three actions on it. Hidden while the Ask overlay is
+          open (053 T005) -- both are full-screen inline overlays at this same zIndex, and
+          only one is ever the one the viewer asked for. */}
+      {detailMemory && !showThenNow && !askTarget && (
         <MemoryDetailModal
           memory={detailMemory}
           place={selectedPlace}
           placeMemories={placeMemories}
           onClose={() => setDetailMemory(null)}
-          onAsk={handleShareMemory}
+          onAsk={handleAskAboutMemory}
           onStartInterview={(memory) => {
             setDetailMemory(null);
             handleStartInterview(memory);
           }}
           onThenNow={() => setShowThenNow(true)}
+          questions={questionsForMemory(detailMemory.entryId || detailMemory.id)}
+          onAnswerRealQuestion={handleAnswerRealQuestion}
+          onNotNowQuestion={handleNotNowQuestion}
+          questionBusyId={hubQuestions.busyId}
+          questionFailedId={hubQuestions.failedId}
+          onDeleted={handleMemoryDeleted}
         />
       )}
 
@@ -799,13 +912,16 @@ export default function PlacesScreen() {
         />
       )}
 
-      {/* Share Memory Sheet */}
-      <ShareMemorySheet
-        visible={showShareSheet}
-        memory={shareMemory}
-        suggestedPeople={potentialRequestRecipients.slice(0, 4)}
-        onClose={() => setShowShareSheet(false)}
-      />
+      {/* "Ask for a memory" -- the real person-picker (053 T005). Replaces the old fake
+          share sheet, which invented its recipients and never sent anything (FR-012). */}
+      {askTarget && (
+        <MemoryRequestCard
+          visible
+          place={askTarget.place}
+          memory={askTarget.memory}
+          onClose={closeAsk}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -1101,6 +1217,11 @@ const styles = StyleSheet.create({
   modalCloseBtn: {
     padding: 4,
   },
+  modalAskBtn: {
+    padding: 4,
+    width: 40,
+    alignItems: 'flex-end',
+  },
   modalTitle: {
     fontSize: 18,
     fontWeight: '600',
@@ -1218,6 +1339,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: TEXT_COLOR,
     marginBottom: 12,
+  },
+  // Place-level real Hub questions (053 T010).
+  placeQuestions: {
+    marginBottom: 16,
   },
   timelineYear: {
     backgroundColor: SURFACE_COLOR,

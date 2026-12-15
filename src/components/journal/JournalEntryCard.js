@@ -21,7 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { VideoThumbnail } from '../media/VideoThumbnail';
 // 013 T054: the voice pill's play control, which `media/AudioPlayer` never made work
 // (FR-020). That file stays: `media/MediaPreview.js` and `JournalEntryDetail` both render it.
-import VoicePlayer from './VoicePlayer';
+import FreshVoicePlayer from './FreshVoicePlayer';
 import { EngagementSection } from './EngagementSection';
 import DerivativeImage from '../media/DerivativeImage';
 import { FailedSlot } from '../media/FailedTile';
@@ -43,6 +43,8 @@ import { pinColour } from '../map/NumberedPin';
 // badges the pieces from it and `MemoryRouteMap` draws the pins from it, which is what makes a
 // badge and a pin agree (FR-023, research R10).
 import { toNumberedPieces } from '../../utils/memoryPieces';
+import AddedLaterMark from './AddedLaterMark';
+import { pieceIsAddedLater } from '../../utils/addedLater';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -279,7 +281,7 @@ const SyncStatusBadge = ({ status }) => {
 /**
  * Text block component
  */
-const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure }) => {
+const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const MAX_LENGTH = 300;
   const shouldTruncate = content.length > MAX_LENGTH;
@@ -305,6 +307,7 @@ const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure }) => 
           </Text>
         </TouchableOpacity>
       )}
+      {addedLater && <AddedLaterMark />}
     </PieceSlot>
   );
 });
@@ -523,7 +526,7 @@ const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLay
  * `journalBlocks.js` puts a clip's levels. The item is what the old code read
  * (`waveformData={audio.waveform}`), which was always `undefined`.
  */
-const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID }) => {
+const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater, isOwn }) => {
   if (!audio) return null;
 
   return (
@@ -539,15 +542,17 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
         <View style={styles.audioIcon}>
           <Ionicons name="mic" size={18} color="#FFF" />
         </View>
-        <VoicePlayer
+        <FreshVoicePlayer
           testID={testID}
-          uri={audio.localPath || audio.serverUrl}
+          audio={audio}
+          isOwn={isOwn}
           duration={audio.duration}
           waveform={waveform}
           color={primaryColor}
           style={styles.audioPlayer}
         />
       </View>
+      {addedLater && <AddedLaterMark />}
     </PieceSlot>
   );
 });
@@ -805,6 +810,7 @@ export const JournalEntryCard = memo(({
             badge={blockBadge}
             highlighted={isLit(blockBadge)}
             onMeasure={onPieceLayout}
+            addedLater={pieceIsAddedLater(block, entry)}
           />
         );
 
@@ -848,6 +854,8 @@ export const JournalEntryCard = memo(({
               primaryColor={primaryColor}
               badge={badge}
               highlighted={isLit(badge)}
+              addedLater={pieceIsAddedLater(block, entry)}
+              isOwn={isOwnEntry}
               // A voice clip's own view is its block, so it reports straight to the card.
               onMeasure={onPieceLayout}
               // Two clips in one memory are two players, so each needs its own testID.
@@ -1033,6 +1041,7 @@ export const JournalEntryCard = memo(({
             onViewAllResponses={handleViewResponses}
             currentUserId={currentUserId}
             primaryColor={primaryColor}
+            readOnly={entry.readOnly === true}
           />
         </View>
       )}

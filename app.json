@@ -14,8 +14,8 @@
         "NSCameraUsageDescription": "FootPrint needs camera access to capture photos for your memories.",
         "NSPhotoLibraryUsageDescription": "FootPrint needs photo library access to save and share your memories.",
         "NSMicrophoneUsageDescription": "FootPrint needs microphone access to record voice notes for your memories.",
-        "NSLocationWhenInUseUsageDescription": "FootPrint uses your location to tag where your memories were created.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "FootPrint uses your location to tag where your memories were created.",
+        "NSLocationWhenInUseUsageDescription": "FootPrint uses your location to tag your memories and to check whether a local privacy rule applies. It does not keep your location for that check.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "FootPrint uses your location to tag your memories and to check whether a local privacy rule applies. It does not keep your location for that check.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },

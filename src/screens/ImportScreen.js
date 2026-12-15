@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, SafeAreaView,
 } from 'react-native';
@@ -21,6 +21,12 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import ImportApi from '../api/ImportApi';
 import MediaApi from '../api/MediaApi';
 import JournalApi from '../api/JournalApi';
+import { getPeopleSettings, setPeopleEnabled } from '../api/PeopleApi';
+import { useAuth } from '../context/AuthContext';
+import { useBusyWhile } from '../services/busyRegistry';
+import FindPeopleSheet from '../components/people/FindPeopleSheet';
+import { decideFindPeople, ASK, GO } from '../components/people/findPeopleQuestion';
+import { COULD_NOT_TURN_ON_TEXT, COULD_NOT_CHECK_TEXT } from '../components/people/findPeopleWording';
 import DatabaseService from '../services/DatabaseService';
 import { contentHash } from '../utils/contentHash';
 import { buildPhotoMetadata } from '../utils/photoMetadata';
@@ -97,7 +103,7 @@ export default function ImportScreen({ navigation }) {
     }
   }, []);
 
-  const start = useCallback(async () => {
+  const runImport = useCallback(async () => {
     setRunning(true);
     setError(null);
     setSummary(null);
@@ -158,6 +164,104 @@ export default function ImportScreen({ navigation }) {
       setRunning(false);
     }
   }, []);
+
+  /*
+   * 052 (User Story 1, FR-002 to FR-005): before the journal is resolved or made, and before
+   * anything is written or uploaded, a person who has never chosen is asked "Find the people in
+   * your photos?". The choice is read on every press -- nothing cached -- so a choice made on the
+   * website a minute ago counts here. The same outcomes as the website's Import panel.
+   *
+   * `pending` holds the press being decided, with who pressed (the signed-in person then). A
+   * second press while it is held does nothing. If the signed-in person changes before the import
+   * would start, the press is dropped: the next person never answers the previous person's
+   * question, nor runs their import.
+   */
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const [asking, setAsking] = useState(false);
+  const [askBusy, setAskBusy] = useState(false);
+  const [askError, setAskError] = useState(null);
+  useBusyWhile(asking, 'asking'); // 049: the open question stops the links refresh
+  const pending = useRef(null);
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
+
+  useEffect(() => () => { pending.current = null; }, []);
+
+  useEffect(() => {
+    if (pending.current && pending.current.userId !== userId) {
+      pending.current = null;
+      setAsking(false);
+      setAskBusy(false);
+      setAskError(null);
+    }
+  }, [userId]);
+
+  const stillThisPress = (press) => pending.current === press && press.userId === userIdRef.current;
+
+  const go = () => {
+    pending.current = null;
+    setAsking(false);
+    setAskBusy(false);
+    setAskError(null);
+    runImport();
+  };
+
+  const start = async () => {
+    if (pending.current || running) return;
+    const press = { userId };
+    pending.current = press;
+    setError(null);
+    let settings = null;
+    let readFailed = false;
+    try {
+      settings = await getPeopleSettings();
+    } catch {
+      readFailed = true;
+    }
+    if (!stillThisPress(press)) return;
+    const decision = decideFindPeople(settings, readFailed);
+    if (decision === GO) go();
+    else if (decision === ASK) setAsking(true);
+    else {
+      // FR-005: the choice could not be read, so nothing is imported; pressing again retries.
+      pending.current = null;
+      setError(COULD_NOT_CHECK_TEXT);
+    }
+  };
+
+  const answer = async (enabled) => {
+    const press = pending.current;
+    if (!press || askBusy) return;
+    setAskBusy(true);
+    setAskError(null);
+    let failed = false;
+    let unavailable = false;
+    try {
+      await setPeopleEnabled(enabled);
+    } catch (e) {
+      failed = true;
+      unavailable = e?.status === 409;
+    }
+    if (!stillThisPress(press)) return;
+    // FR-003: a failed "Yes" is never treated as on -- the page stays. A 409 means finding people
+    // is not available here, the same as never being asked. FR-004: "Not now" imports whether or
+    // not it was saved; a failed save means the question comes back next time.
+    if (enabled && failed && !unavailable) {
+      setAskBusy(false);
+      setAskError(COULD_NOT_TURN_ON_TEXT);
+      return;
+    }
+    go();
+  };
+
+  // Closing (the back gesture, the backdrop) saves nothing and imports nothing; the next press asks.
+  const closeAsk = () => {
+    if (askBusy) return;
+    pending.current = null;
+    setAsking(false);
+    setAskError(null);
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -258,6 +362,15 @@ export default function ImportScreen({ navigation }) {
           </View>
         )}
       </ScrollView>
+
+      <FindPeopleSheet
+        visible={asking}
+        error={askError}
+        busy={askBusy}
+        onYes={() => answer(true)}
+        onNotNow={() => answer(false)}
+        onClose={closeAsk}
+      />
     </SafeAreaView>
   );
 }

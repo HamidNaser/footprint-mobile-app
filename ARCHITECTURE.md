@@ -570,8 +570,8 @@ footprint-mobile-app/
     │   ├── familyData.js
     │   ├── familyJournalData.js
     │   ├── friendsData.js
-    │   ├── mockData.js
-    │   └── placesData.js
+    │   └── mockData.js
+    │   # placesData.js deleted (053 T018, FR-012) -- the Places feature now reads real data only.
     │
     ├── database/                 # SQLite local storage
     │   ├── index.js              # Database init & management

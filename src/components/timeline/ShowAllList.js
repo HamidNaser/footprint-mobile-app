@@ -124,6 +124,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import Avatar from '../Avatar';
 import MomentRow from './MomentRow';
 import { unhideTrip, restoreCandidate } from '../../api/LifelineApi';
 import { groupByMonthWithSometime, formatMomentDate } from './timelineModel';
@@ -131,6 +132,8 @@ import {
   TIMELINE_BACK_TO_HIGHLIGHTS_TEXT,
   timelineAllMemoriesHeadingText,
   timelineTripToText,
+  timelineRealName,
+  timelineShortName,
   TIMELINE_HIDDEN_TRIPS_HEADING_TEXT,
   TIMELINE_SHOW_IN_HIGHLIGHTS_TEXT,
   TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT,
@@ -157,6 +160,10 @@ function rowsFromGroups(groups) {
   }
   return rows;
 }
+
+/** The owner's face beside a relative's row (036 docsync 036-Q1.3) -- the same size
+ * `SameYearList.js`'s own `Owner` gutter uses for a row's face. */
+const SHOW_ALL_FACE_SIZE = 28;
 
 /**
  * 033 T019: one of the owner's own hidden trips, in the "Hidden trips" section below the main
@@ -226,7 +233,10 @@ function HiddenTripRow({ trip, onAfterWrite }) {
   );
 }
 
-function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite }) {
+function renderRow(
+  { item },
+  { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, showOwner },
+) {
   if (item.type === 'heading') {
     return (
       <Text style={styles.monthHeading} testID={item.rowKey}>
@@ -234,10 +244,24 @@ function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, o
       </Text>
     );
   }
-  return (
+
+  // 036 docsync 036-Q1.3: `timelineRealName`/`timelineShortName` -- never the raw recorded
+  // name -- the same split `SameYearList.js` keeps between an `Avatar`'s own initial and the
+  // words a reader is shown (`timelineWording.js`'s own header: a lineage source's "Generation ·
+  // Name" prefix belongs to neither).
+  const ownerName = showOwner ? timelineShortName(person) : '';
+  const placeName = showOwner ? (item.moment?.location?.name || '') : '';
+
+  const row = (
     <MomentRow
       moment={item.moment}
       reason={null}
+      // A relative's full list still says whose row each one is and where it was, the same
+      // `ownerName`/`placeName` `SameYearList.js` already gives `MomentRow` for its own
+      // month-grouped rows -- the reader's own full list passes neither, exactly as a person's
+      // own year page always has (`MomentRow.js`'s own header).
+      ownerName={ownerName}
+      placeName={placeName}
       expanded={!!item.moment?.entryId && expandedEntryId === item.moment.entryId}
       onToggleExpand={onToggleExpand}
       currentUserId={currentUserId}
@@ -245,14 +269,27 @@ function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, o
       onAfterWrite={onAfterWrite}
     />
   );
+
+  if (!showOwner) return row;
+
+  return (
+    <View style={styles.relativeRow} testID={`show-all-owner-${item.rowKey}`}>
+      <View style={styles.relativeRowFace} accessible accessibilityLabel={ownerName}>
+        <Avatar src={person?.avatar} name={timelineRealName(person)} size={SHOW_ALL_FACE_SIZE} />
+      </View>
+      <View style={styles.relativeRowBody}>{row}</View>
+    </View>
+  );
 }
 
 /**
  * Show all's read part (FR-016).
  *
  * @param {object} props
- * @param {{name: string}} [props.person] whose year this is -- only `.name` is read, the same
- *   shape `YearHeader.js`'s own `person` prop takes.
+ * @param {{name: string, avatar?: string, isSelf?: boolean}} [props.person] whose year this is --
+ *   the heading reads only `.name`, the same shape `YearHeader.js`'s own `person` prop takes;
+ *   `showOwner` below also reads `.avatar` and (through `timelineShortName`/`timelineRealName`)
+ *   `.isSelf`.
  * @param {number} props.year the open year, for "Sometime in &lt;year&gt;".
  * @param {Array<object>} [props.moments] every memory of the year the viewer may see -- the
  *   server's own `view=all` `moments` array (`contracts/server-calls.md`), each shaped the way
@@ -273,10 +310,32 @@ function renderRow({ item }, { expandedEntryId, onToggleExpand, currentUserId, o
  *   highlights" write succeeds (FR-016). See this file's own header.
  * @param {boolean} [props.isOwnTimeline] whether this is the owner's own Timeline -- gates the
  *   "Hidden trips" section (FR-016) the same way `TripRow.js`'s own Hide is gated (Task 17).
+ * @param {boolean} [props.showOwner] 036 docsync 036-Q1.3: whether each row should say whose it
+ *   is -- the owner's face, name and place, as `phone-show-more.png` draws Sami's full list.
+ *   **Deliberately a different prop from `isOwnTimeline`**, and defaulted off: `isOwnTimeline`
+ *   means "this is the viewer's own Timeline" and already has its own job (Hidden trips) on an
+ *   ordinary year page reached from Generations, where this list is still one person's and
+ *   naming them on every row would say nothing new (FR-031, SC-007) -- `TimelineScreen.js` never
+ *   sets this prop. Only `SameYearList.js` does, and only when the open list is *not* the
+ *   reader's own: Same Year is the one caller where several people's rows can appear beneath one
+ *   heading, so only there does repeating the owner on every row say something a glance at the
+ *   heading alone would not.
  * @param {Array<object>} [props.hiddenTrips] the owner's own hidden trips, `view=all`'s own
  *   array (the owner only; `029` `contracts/lifeline-trips-and-dismissal.md`), each
  *   `{ tripKey, forEveryone, event: { title, date, precision } }`. Absent is tolerated the same
  *   way an empty array is -- see this file's own header for what `forEveryone` decides.
+ * @param {number|string|null} [props.initialGroupKey] 036 T015: opens the list already
+ *   positioned at one month's group, rather than always starting at the top -- `036`'s own
+ *   `showAllFor` ("the column whose full list is open ('and N more'), with a starting month",
+ *   `data-model.md`). The same group-key shape `groupByMonthWithSometime` (`timelineModel.js`)
+ *   already produces for each group here: a calendar month number 1-12, or the `'sometime'`
+ *   sentinel for "Sometime in &lt;year&gt;" -- the identical string `sameYearModel.js`'s own
+ *   `SOMETIME` constant holds, so a caller already working in that model's terms needs no
+ *   translation to pass one here. Optional, and setup only (Task 17 wires a caller to it) --
+ *   absent or matching no group, the list opens at the top exactly as it always has. Positions
+ *   once, on mount, the same `scrollToIndex`/`onScrollToIndexFailed` mechanism (and the same
+ *   safety net) as the opened-row effect above, but un-animated: this is where the list opens,
+ *   not a scroll the viewer watches happen.
  */
 export default function ShowAllList({
   person,
@@ -289,7 +348,9 @@ export default function ShowAllList({
   onOpenInJournal,
   onAfterWrite,
   isOwnTimeline = false,
+  showOwner = false,
   hiddenTrips,
+  initialGroupKey = null,
 }) {
   const list = moments || [];
   const rows = useMemo(() => rowsFromGroups(groupByMonthWithSometime(list, year)), [list, year]);
@@ -314,6 +375,23 @@ export default function ShowAllList({
   const handleScrollToIndexFailed = useCallback((info) => {
     console.warn('[ShowAllList] could not scroll an expanded memory into view', info);
   }, []);
+
+  // 036 T015: `initialGroupKey` opens the list already positioned at one month's group -- see
+  // this file's own `initialGroupKey` doc above for the group-key shape. Runs at most once per
+  // mount (the `didInitialScroll` ref), so a later, unrelated change to `rows` (e.g. `moments`
+  // refetching after a write elsewhere) never yanks the list back to this starting point; the
+  // opened-row effect above is the one that keeps tracking a change after mount. `animated:
+  // false` -- this is where the list opens, not a scroll the viewer watches happen.
+  const didInitialScroll = useRef(false);
+  useEffect(() => {
+    if (didInitialScroll.current) return;
+    if (initialGroupKey == null) return;
+    const index = rows.findIndex((row) => row.type === 'heading' && row.rowKey === `heading-${initialGroupKey}`);
+    if (index >= 0) {
+      listRef.current?.scrollToIndex({ index, animated: false });
+      didInitialScroll.current = true;
+    }
+  }, [initialGroupKey, rows]);
 
   // 033 T019 (FR-016): the owner's own "Hidden trips", below every visible memory -- a
   // `ListFooterComponent` rather than a sibling `View` after the `FlatList`, so it scrolls in
@@ -354,7 +432,9 @@ export default function ShowAllList({
         ref={listRef}
         data={rows}
         keyExtractor={(row) => row.rowKey}
-        renderItem={(info) => renderRow(info, { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite })}
+        renderItem={(info) => renderRow(info, {
+          expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, showOwner,
+        })}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         ListFooterComponent={hiddenTripsFooter}
         contentContainerStyle={styles.rows}
@@ -395,6 +475,23 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     marginTop: 16,
     marginBottom: 4,
+  },
+  // 036 docsync 036-Q1.3: a relative's row, the face beside it -- the same `flexDirection: 'row'`
+  // gutter `SameYearList.js`'s own `item`/`owner` styles use.
+  relativeRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  // `SameYearList.js`'s own `owner` gutter: the face's own width plus a little, pushed down to
+  // sit beside the thumbnail rather than flush with the top of the row.
+  relativeRowFace: {
+    width: 36,
+    alignItems: 'center',
+    paddingTop: 12,
+  },
+  relativeRowBody: {
+    flex: 1,
   },
   // 033 T019: the owner's own "Hidden trips" section (FR-016).
   hiddenTripsSection: {

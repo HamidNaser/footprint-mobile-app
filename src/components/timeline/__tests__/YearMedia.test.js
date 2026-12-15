@@ -353,6 +353,25 @@ describe('tapping the large photo or video opens it full screen (FR-010)', () =>
     expect(viewer.props.initialIndex).toBe(0);
   });
 
+  // 036 T013 (FR-032): the lifeline video item carries `url`, never `serverUrl` --
+  // `FullScreenMediaViewer`'s `VideoItem` plays `localPath || serverUrl`, so without this the
+  // viewer gets no playable address and the video never plays. Fixed by passing the video's own
+  // `url` through as `serverUrl` alongside everything else the item already carries.
+  it('passes the video\'s own `url` through as `serverUrl`, so the full-screen viewer can play it (FR-032)', () => {
+    const tree = render({
+      highlights: [momentHighlight('m1', [photo('p1'), video('v1')])],
+    });
+
+    tapStripItem(tree, 1); // v1
+    act(() => {
+      currentTile(tree).props.onPress();
+    });
+
+    const viewer = viewerStub(tree);
+    expect(viewer.props.media[0].serverUrl).toBe('https://cdn/v1.mp4');
+    expect(viewer.props.media[0].url).toBe('https://cdn/v1.mp4');
+  });
+
   it('closing the viewer returns to the Timeline', () => {
     const tree = render({ highlights: [momentHighlight('m1', [photo('p1')])] });
 

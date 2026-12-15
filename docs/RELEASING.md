@@ -124,6 +124,83 @@ Requires `git` on PATH (see Known gaps).
 
 ---
 
+## Android
+
+Android builds are installed from a link, not from an app store. Sending an
+Android build to Google Play is **not available yet** (see the end of this
+section).
+
+### What to press
+
+**Actions -> Release -> Run workflow**, then:
+
+| Input | Use |
+|---|---|
+| `platform` | `android` (or `all` to build the iPhone and Android versions together) |
+| `profile` | `preview` |
+| `submit` | off |
+
+Approve the environment prompt. The build takes roughly 15-30 minutes. The run
+title ends with `(no upload)`.
+
+### What the link does
+
+When the build succeeds, the run's **Summary** shows one link to the Expo build
+page. Opened on an Android phone, that page offers to install the app.
+
+- Every run gets its own link. A second run does not overwrite the first, so
+  an older link keeps installing the older build.
+- With `platform` set to `all`, the Summary has two labelled sections, iPhone
+  and Android, each with its own link and build number.
+- If the build failed, there is no link. Look at the run's log and at the
+  [builds list](https://expo.dev/accounts/hamid.naser/projects/footprint-mobile-app/builds).
+- If the link could not be read, the Summary points to the builds list instead.
+
+### How a tester installs
+
+1. Open the link on the Android phone.
+2. Download and install the app.
+3. The first time, the phone asks to allow installs from this source. Allow it
+   once. This is the phone's own setting; nothing in the release can change it
+   for you.
+
+### The map needs the Android Maps key
+
+The map is blank on Android unless the Android Maps key is set in Expo as
+**`GOOGLE_MAPS_ANDROID_API_KEY`**, for both the `preview` and `production`
+environments. Set it only there; never paste the key into the repository, a
+chat or this document.
+
+Each Android run checks this as best it can and says so in the Summary: if the
+key is missing, the map will be blank until it is set; if the check could not
+be made, the Summary carries a reminder.
+
+### First Android build
+
+If the first Android build stops because it needs an Android version counter,
+run this once, then run the release again:
+
+```bash
+eas build:version:set --platform android
+```
+
+### Other profiles
+
+- `development-device` is for a person with a development setup, not for
+  family testers.
+- `production` without the upload makes a build file only; it is not an
+  install link.
+
+### Not available yet
+
+- **Sending to Google Play.** A `production` run with the upload on, for
+  `android` or `all`, is stopped at the start with a plain message and nothing
+  is built; the title ends with `-> blocked: Play not set up`. Run the iPhone
+  upload on its own (`platform` `ios`), or run Android without the upload.
+- **Google sign-in on Android.**
+
+---
+
 ## Promoting to the App Store
 
 **This step is deliberately not automated.**

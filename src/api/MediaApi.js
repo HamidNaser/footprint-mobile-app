@@ -6,7 +6,8 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { ApiClient, ApiError } from './ApiClient';
+import { ApiClient, ApiError, SESSION_CHANGED_CODE } from './ApiClient';
+import { subjectOf } from '../utils/jwtSubject';
 import {
   API_CONFIG,
   MEDIA_ENDPOINTS,
@@ -14,6 +15,7 @@ import {
 } from '../config/api.config';
 import { NetworkMonitor } from '../sync/NetworkMonitor';
 import { wholeSeconds } from '../utils/wholeSeconds';
+import { hold as holdBusy } from '../services/busyRegistry';
 
 /**
  * Media types supported by the API
@@ -101,7 +103,28 @@ class MediaApiClass {
    * @returns {Promise<object>} Upload result with server media ID and URL
    */
   async uploadMedia(mediaInfo, onProgress = null) {
+    // 049 T015 (FR-007): the whole upload holds the busy registry, so the 20-hour link refresh never
+    // remounts a screen mid-upload. Released in `finally`, failures included.
+    const release = holdBusy('upload');
+    try {
+      return await this._uploadMediaHeld(mediaInfo, onProgress);
+    } finally {
+      release();
+    }
+  }
+
+  /** `uploadMedia`'s body, run while the busy registry is held. */
+  async _uploadMediaHeld(mediaInfo, onProgress) {
     const { localUri, type, entryId, filename } = mediaInfo;
+
+    // One upload is three calls; all three belong to whoever started it (042-Q1 item 4). If the
+    // signed-in person changes between them, stop rather than finish the upload under the new one.
+    const startedAs = subjectOf(typeof ApiClient.getAccessToken === 'function' ? ApiClient.getAccessToken() : null);
+    const sameSession = () => {
+      if (!startedAs) return;
+      const now = subjectOf(typeof ApiClient.getAccessToken === 'function' ? ApiClient.getAccessToken() : null);
+      if (now !== startedAs) throw new ApiError('The signed-in account changed', 401, SESSION_CHANGED_CODE);
+    };
 
     // Check network
     const canUpload = await NetworkMonitor.shouldUploadMedia();
@@ -135,6 +158,7 @@ class MediaApiClass {
     });
 
     // Step 2: Upload to S3 using presigned URL. Signed content type, not our own guess.
+    sameSession();
     await this._uploadToS3(
       presignedData.uploadUrl,
       localUri,
@@ -144,6 +168,7 @@ class MediaApiClass {
     );
 
     // Step 3: Notify backend that upload is complete
+    sameSession();
     const result = await this._completeUpload({
       s3Key: presignedData.s3Key,
       width: mediaInfo.width,

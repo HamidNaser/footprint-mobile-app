@@ -4,6 +4,7 @@ exports[`a whole month (User Story 2) draws a card in March exactly as the same 
 {
   "currentUserId": "user-1",
   "entry": {
+    "audienceChanged": false,
     "commentsCount": 0,
     "contentBlocks": [
       {
@@ -20,6 +21,7 @@ exports[`a whole month (User Story 2) draws a card in March exactly as the same 
     "localId": "mar-14",
     "location": null,
     "locationSharing": "private",
+    "narratorName": null,
     "reactions": {
       "likedByUserIds": [],
       "likes": 0,
@@ -46,7 +48,7 @@ exports[`a whole month (User Story 2) draws a card in March exactly as the same 
   "onVideoPress": "[a handler]",
   "primaryColor": "#4361ee",
   "user": {
-    "avatarUrl": "https://randomuser.me/api/portraits/women/47.jpg",
+    "avatarUrl": null,
     "name": "Sam",
   },
 }
@@ -56,6 +58,7 @@ exports[`a whole year (User Story 3) draws a card in a year exactly as the same 
 {
   "currentUserId": "user-1",
   "entry": {
+    "audienceChanged": false,
     "commentsCount": 0,
     "contentBlocks": [
       {
@@ -72,6 +75,7 @@ exports[`a whole year (User Story 3) draws a card in a year exactly as the same 
     "localId": "y26-01-05",
     "location": null,
     "locationSharing": "private",
+    "narratorName": null,
     "reactions": {
       "likedByUserIds": [],
       "likes": 0,
@@ -98,7 +102,7 @@ exports[`a whole year (User Story 3) draws a card in a year exactly as the same 
   "onVideoPress": "[a handler]",
   "primaryColor": "#4361ee",
   "user": {
-    "avatarUrl": "https://randomuser.me/api/portraits/women/47.jpg",
+    "avatarUrl": null,
     "name": "Sam",
   },
 }

@@ -70,6 +70,21 @@ describe('createInterviewSession', () => {
     expect(payload.status).toBe('draft');
   });
 
+  it('sends the phone’s local day each answer was captured, and keeps it on later saves', async () => {
+    const session = make();
+    jest.useFakeTimers().setSystemTime(new Date(2026, 11, 12, 22, 30)); // local evening
+    await session.persist(questions, { q1: '1975' });
+    jest.setSystemTime(new Date(2026, 11, 13, 9, 0));
+    await session.persist(questions, { q1: '1975', q2: 'A wedding' });
+    jest.useRealTimers();
+
+    const [, first] = updateInterview.mock.calls[0];
+    const [, second] = updateInterview.mock.calls[1];
+    expect(first.answers[0].writtenOn).toBe('2026-12-12');
+    expect(second.answers.find((x) => x.questionId === 'q1').writtenOn).toBe('2026-12-12');
+    expect(second.answers.find((x) => x.questionId === 'q2').writtenOn).toBe('2026-12-13');
+  });
+
   it('keeps going when one save fails', async () => {
     // The answers are still on screen and the next save carries everything again. Throwing
     // here would end the conversation over one bad request.
@@ -124,5 +139,27 @@ describe('createInterviewSession', () => {
     expect(startInterview).toHaveBeenCalledWith(
       expect.objectContaining({ targetEntryId: undefined }),
     );
+  });
+
+  // 053 T016, contracts/api.md: the finish step's audience, forwarded to `completeInterview`
+  // only when the caller actually has one to send.
+  describe('audience (053 T016)', () => {
+    it('sends no audience body when the caller passes none, same as before this existed', async () => {
+      const session = make();
+      await session.complete(questions, { q2: 'A wedding' });
+      expect(completeInterview).toHaveBeenCalledWith('i1');
+    });
+
+    it('forwards a chosen visibility to completeInterview', async () => {
+      const session = make();
+      await session.complete(questions, { q2: 'A wedding' }, [], { visibility: 'family' });
+      expect(completeInterview).toHaveBeenCalledWith('i1', { visibility: 'family' });
+    });
+
+    it('forwards a hand-picked audience to completeInterview', async () => {
+      const session = make();
+      await session.complete(questions, { q2: 'A wedding' }, [], { audience: { kind: 'people', userIds: ['p1'] } });
+      expect(completeInterview).toHaveBeenCalledWith('i1', { audience: { kind: 'people', userIds: ['p1'] } });
+    });
   });
 });

@@ -25,9 +25,16 @@ beforeEach(() => {
 describe('getConnections', () => {
   it('returns self, family and friends on a 200', async () => {
     fetch.mockResolvedValue(reply(200, { self: 'me', family: ['a'], friends: ['b'] }));
-    await expect(getConnections('tok')).resolves.toEqual({ self: 'me', family: ['a'], friends: ['b'] });
+    await expect(getConnections('tok')).resolves.toEqual({ self: 'me', family: ['a'], friends: ['b'], past: [] });
     expect(fetch.mock.calls[0][0]).toMatch(/\/home\/connections$/);
     expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer tok');
+  });
+
+  it('048 T026: carries past, and reads an absent or malformed past as nobody', async () => {
+    fetch.mockResolvedValue(reply(200, { self: 'me', family: [], friends: [], past: ['p1', 'p2'] }));
+    await expect(getConnections('tok')).resolves.toEqual({ self: 'me', family: [], friends: [], past: ['p1', 'p2'] });
+    fetch.mockResolvedValue(reply(200, { self: 'me', family: [], friends: [], past: 'x' }));
+    expect((await getConnections('tok')).past).toEqual([]);
   });
 
   it.each([503, 500])('throws ConnectionsUnavailableError on %i', async (status) => {

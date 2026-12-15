@@ -156,7 +156,20 @@ describe('migration numbering', () => {
     expect(versionAdding('capture_drafts')).toBe(8);
     expect(versionAdding('share_state')).toBe(8);
     expect(versionAdding('server_updated_at')).toBe(8);
-    expect(SCHEMA_VERSION).toBe(9);
+  });
+
+  it("046 lands capture_drafts.base_updated_at as v10, on top of 030's v9", () => {
+    expect(versionAdding('location_country_code')).toBe(9);
+    expect(versionAdding('base_updated_at')).toBe(10);
+  });
+
+  it("048 lands journal_entries.audience_changed as v11, on top of 046's v10", () => {
+    expect(versionAdding('audience_changed')).toBe(11);
+  });
+
+  it("053 lands journal_entries.narrator_name as v12, on top of 048's v11", () => {
+    expect(versionAdding('narrator_name')).toBe(12);
+    expect(SCHEMA_VERSION).toBe(12);
   });
 });
 
@@ -239,6 +252,45 @@ describe('upgrade paths', () => {
     expect(entry.date).toBe('2018-07-04');
     expect(entry.share_state).toBeNull();
     expect(entry.server_updated_at).toBeNull();
+  });
+
+  it("046's v10: a v9 database's unsaved edit gains base_updated_at, its pieces intact", async () => {
+    // capture_drafts as v8 made it and v9 left it: v8's own statement, not CREATE_TABLES (whose
+    // last column cannot be taken out by deleting its line without leaving a dangling comma).
+    const raw = installedAt(9, { dropColumns: {}, dropTables: ['capture_drafts'] });
+    raw.exec(
+      migrations.find((m) => m.version === 8).up.find((sql) => /CREATE TABLE.*capture_drafts/is.test(sql))
+    );
+    expect(columns(raw, 'capture_drafts')).not.toContain('base_updated_at');
+    raw
+      .prepare(
+        `INSERT INTO capture_drafts (id, entry_local_id, created_at, updated_at, pieces_json)
+         VALUES ('edit', 'e1', 'a', 'b', '[{"localId":"t1","kind":"text","content":"half-written"}]')`
+      )
+      .run();
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const draft = raw.prepare("SELECT * FROM capture_drafts WHERE id = 'edit'").get();
+    // A draft from before has no base, and sends none -- the Hub then keeps every web change.
+    expect(draft.base_updated_at).toBeNull();
+    expect(JSON.parse(draft.pieces_json)[0].content).toBe('half-written');
+  });
+
+  it("048's v11: a v10 database's memories gain audience_changed = 0, nothing else touched", async () => {
+    const raw = installedAt(10, { dropColumns: { journal_entries: ['audience_changed'] } });
+    expect(columns(raw, 'journal_entries')).not.toContain('audience_changed');
+    seedEntry(raw, { visibility: 'family_friends' });
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const entry = raw.prepare("SELECT * FROM journal_entries WHERE local_id = 'e1'").get();
+    // Every memory already on a phone starts as "the audience has not been changed since the
+    // server last heard it", so the first text edit after the upgrade removes nobody.
+    expect(entry.audience_changed).toBe(0);
+    expect(entry.visibility).toBe('family_friends');
   });
 
   it('opening an up-to-date database again changes nothing', async () => {

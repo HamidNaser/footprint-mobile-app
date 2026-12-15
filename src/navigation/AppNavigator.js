@@ -1,5 +1,5 @@
 import React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,24 +10,45 @@ import HomeScreen from '../screens/HomeScreen';
 import JournalScreen from '../screens/JournalScreen';
 import PersonJournalScreen from '../screens/PersonJournalScreen';
 import FamilySummaryScreen from '../screens/FamilySummaryScreen';
-import FamilyScreen from '../screens/FamilyScreen';
 import FriendsScreen from '../screens/FriendsScreen';
 import PlacesScreen from '../screens/PlacesScreen';
 import TimelineScreen from '../screens/TimelineScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
+import ChangePasswordScreen from '../screens/ChangePasswordScreen';
+import HelpScreen from '../screens/HelpScreen';
+import RequestsScreen from '../screens/RequestsScreen';
+import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
+import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
+import PeopleScreen from '../screens/PeopleScreen';
+import FacePersonScreen from '../screens/FacePersonScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
+import StoryBacklogScreen from '../screens/StoryBacklogScreen';
 import LoginScreen from '../screens/LoginScreen';
+import AccountDeletionDoneScreen from '../screens/AccountDeletionDoneScreen';
 import InterviewModeScreen from '../screens/InterviewModeScreen';
 import EventsScreen from '../screens/EventsScreen';
 import EventDetailScreen from '../screens/EventDetailScreen';
 import EventFormScreen from '../screens/EventFormScreen';
 import CaptureScreen from '../screens/capture/CaptureScreen';
+import PersonProfileScreen from '../screens/PersonProfileScreen';
+import MyPrivacyScreen from '../screens/MyPrivacyScreen';
+// 053 T015: the shared add/answer screen -- "I was here too" (PlacesScreen) and, later, Answer
+// (T011) and Record a story (T016) all open it.
+import PlaceMemoryScreen from '../screens/PlaceMemoryScreen';
 import CaptureFab from '../components/capture/CaptureFab';
+
+// The Family tab is a stack of its own (038 R1), not a single screen.
+import FamilyStack from './FamilyStack';
 
 // Auth context
 import { useAuth } from '../context/AuthContext';
+import { useStaleLinkRefresh } from '../hooks/useStaleLinkRefresh';
+// 054 (T019): the first-open privacy questions, held over the app while any is due.
+import { PrivacyStatusProvider } from '../context/PrivacyStatusContext';
+import { usePlaceRuleCheck } from '../hooks/usePlaceRuleCheck';
+import PrivacyQuestionsGate from '../screens/PrivacyQuestions/PrivacyQuestionsGate';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -54,7 +75,10 @@ function withCaptureFab(ScreenComponent) {
 
 const HomeTab = withCaptureFab(HomeScreen);
 const JournalTab = withCaptureFab(JournalScreen);
-const FamilyTab = withCaptureFab(FamilyScreen);
+// The Family tab holds `FamilyStack` (`FamilyHome` + `FamilyOf`), so re-centring on somebody
+// else's family pushes *inside* the tab: the phone's Back steps one family and the bottom tab bar
+// stays visible (038 FR-010, FR-015, research R1).
+const FamilyTab = withCaptureFab(FamilyStack);
 const FriendsTab = withCaptureFab(FriendsScreen);
 const PlacesTab = withCaptureFab(PlacesScreen);
 const TimelineTab = withCaptureFab(TimelineScreen);
@@ -107,7 +131,26 @@ function MainTabs() {
 }
 
 export default function AppNavigator() {
-  const { isAuthenticated, isLoading } = useAuth();
+  return (
+    <PrivacyStatusProvider>
+      <AppNavigatorBody />
+    </PrivacyStatusProvider>
+  );
+}
+
+function AppNavigatorBody() {
+  const { isAuthenticated, isLoading, deletionScheduled } = useAuth();
+  // Checks the phone's place while open, only if location is already allowed (054 T021).
+  usePlaceRuleCheck();
+
+  // 049 T015 (FR-007): after more than 20 hours in the background, remount every screen on the
+  // route the person was on, so each fetches fresh picture links -- never while she is writing or
+  // uploading (see useStaleLinkRefresh). The key remounts the container; initialState puts her back.
+  const navigationRef = useNavigationContainerRef();
+  const { navigationKey, initialState, onReady } = useStaleLinkRefresh({
+    navigationRef,
+    enabled: isAuthenticated,
+  });
 
   // Show loading screen while checking auth status
   if (isLoading) {
@@ -119,7 +162,13 @@ export default function AppNavigator() {
   }
 
   return (
-    <NavigationContainer>
+    <View style={styles.root}>
+    <NavigationContainer
+      key={navigationKey}
+      ref={navigationRef}
+      initialState={initialState}
+      onReady={onReady}
+    >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {isAuthenticated ? (
           // Authenticated: Show main app
@@ -135,6 +184,60 @@ export default function AppNavigator() {
             <Stack.Screen 
               name="Settings" 
               component={SettingsScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="Requests"
+              component={RequestsScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="BlockedPeople"
+              component={BlockedPeopleScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="DeleteAccount"
+              component={DeleteAccountScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 055 (T010): Settings, Account group, "Change password" -- change the signed-in
+                person's password, or say how they sign in instead when there is no password. */}
+            <Stack.Screen
+              name="ChangePassword"
+              component={ChangePasswordScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 055 (T011): Settings, About group, "Help" -- same seven questions and answers as
+                the web Help page (FR-009). */}
+            <Stack.Screen
+              name="Help"
+              component={HelpScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 052 (T014): Settings, "Faces in your photos", and one person opened from it. */}
+            <Stack.Screen
+              name="People"
+              component={PeopleScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="FacePerson"
+              component={FacePersonScreen}
               options={{
                 presentation: 'card',
               }}
@@ -178,6 +281,28 @@ export default function AppNavigator() {
                 presentation: 'card',
               }}
             />
+            {/*
+              * Somebody else's profile, and your own privacy settings (038). On the **root**
+              * stack, above the tabs, because neither belongs to one tab: a profile is opened
+              * from Family and from Friends alike, and ← Back returns to whichever it was.
+              * `PersonProfile` is the real, read-only screen as of T020, and `MyPrivacy` is the
+              * real screen as of T023/T024 -- this route's registration (T008) was the only
+              * placeholder either one ever had (T026).
+              */}
+            <Stack.Screen
+              name="PersonProfile"
+              component={PersonProfileScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="MyPrivacy"
+              component={MyPrivacyScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
             <Stack.Screen
               name="Events"
               component={EventsScreen}
@@ -199,6 +324,18 @@ export default function AppNavigator() {
                 presentation: 'fullScreenModal',
               }}
             />
+            {/* 046: Memories still to write. Registered beside Capture so Capture's "Back to the
+                list" finds it in its own navigator's route names. */}
+            <Stack.Screen name="StoryBacklog" component={StoryBacklogScreen} />
+            {/* 053 T015: "I was here too" (PlacesScreen.js) opens this with `{ place, year }`;
+                T011 later adds `{ lockedPerson, answersRequestId }` for Answer. */}
+            <Stack.Screen
+              name="PlaceMemory"
+              component={PlaceMemoryScreen}
+              options={{
+                presentation: 'fullScreenModal',
+              }}
+            />
             <Stack.Screen
               name="Capture"
               component={CaptureScreen}
@@ -207,6 +344,14 @@ export default function AppNavigator() {
               }}
             />
           </>
+        ) : deletionScheduled ? (
+          // Feature 042 (FR-010): a deletion was just requested. Keep its date on screen until
+          // the person dismisses it, even if the phone was signed out underneath the flow.
+          <Stack.Screen
+            name="AccountDeletionDone"
+            component={AccountDeletionDoneScreen}
+            options={{ gestureEnabled: false }}
+          />
         ) : (
           // Not authenticated: Show login
           <Stack.Screen 
@@ -219,10 +364,17 @@ export default function AppNavigator() {
         )}
       </Stack.Navigator>
     </NavigationContainer>
+    {/* Over the app, not instead of it: navigation state underneath is kept, so after the last
+        answer the person lands where they were going. Only when signed in and something is due. */}
+    {isAuthenticated ? <PrivacyQuestionsGate /> : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',

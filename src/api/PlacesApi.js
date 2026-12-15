@@ -118,11 +118,23 @@ const adaptMemory = (m, placeId, year) => {
     media: photos.map((p) => ({ ...p, type: p.kind || 'photo', uri: p.displayUrl || null })),
     caption: m.text || '',
     isCurrentUser: !!m.isCurrentUser,
+    // 048 T026: a kept memory of a past connection -- no Like or Comment offered. Absent = false.
+    readOnly: m.readOnly === true,
     // Photographs nobody has explained -- no text, no voice. Derived on the backend from
     // the entry's blocks rather than stored, so it cannot drift the way the old mock
     // `hasStory` flag did. That flag is why "Record a story" never appeared on live data:
     // it only ever existed on a handful of seeded records.
     needsStory: !!m.needsStory,
+    // 046 FR-013: true when any text or voice piece of this memory was written more than 2 days
+    // after its day. The Places views show the memory, not its pieces, so the flag is per memory.
+    addedLater: !!m.addedLater,
+    // 053 T024 (contracts/screens.md): who this recorded story is about, exactly as
+    // PlaceMemoryResponse.StoryOf -- null for a memory nobody recorded, or when this viewer is
+    // neither the recorder nor the narrator (the Hub decides that, never this adapter).
+    // MemoryDetailModal reads `storyOf?.isMe` to offer Delete this story only to the narrator.
+    storyOf: m.storyOf
+      ? { id: m.storyOf.id, name: m.storyOf.name ?? null, isMe: !!m.storyOf.isMe }
+      : null,
   };
 };
 
@@ -304,16 +316,20 @@ export const updateInterview = async (interviewId, data = {}) => {
 };
 
 /**
- * Complete and save interview as a journal entry
+ * Complete and save interview as a journal entry.
  * @param {string} interviewId
+ * @param {{visibility?: string, audience?: {kind: string, groupId?: string, userIds?: string[]}}} [audienceFields] -
+ *   053 T016, contracts/api.md: the same two fields and translation the create route takes.
+ *   Ignored by the server when completing appends to the recorder's own memory; omitted here
+ *   (no body sent) when the caller passes nothing, same as before this parameter existed.
  * @returns {Promise<{interview: InterviewSession, journalEntryId: string|null}>}
  */
-export const completeInterview = async (interviewId) => {
+export const completeInterview = async (interviewId, audienceFields) => {
   const url = buildUrl(
     API_CONFIG.HUB_BASE_URL,
     `/interviews/${interviewId}/complete`
   );
-  return ApiClient.post(url);
+  return ApiClient.post(url, audienceFields ?? null);
 };
 
 // ============================================
@@ -321,12 +337,14 @@ export const completeInterview = async (interviewId) => {
 // ============================================
 
 /**
- * Create a memory request (ask someone about a place)
+ * Create a memory request (ask someone about a place or, with `aboutEntryId`, a specific
+ * memory there).
  * @param {Object} data
  * @param {string} data.placeId
  * @param {string} data.requestedFromId
  * @param {string} [data.placeName]
- * @param {string} [data.message]
+ * @param {string} data.message
+ * @param {string} [data.aboutEntryId] - the memory this question is about, when asked from one.
  * @returns {Promise<MemoryRequest>}
  */
 export const createMemoryRequest = async ({
@@ -334,9 +352,25 @@ export const createMemoryRequest = async ({
   requestedFromId,
   placeName,
   message,
+  aboutEntryId,
 }) => {
   const url = buildUrl(API_CONFIG.HUB_BASE_URL, '/memory-requests');
-  return ApiClient.post(url, { placeId, requestedFromId, placeName, message });
+  try {
+    return await ApiClient.post(url, { placeId, requestedFromId, placeName, message, aboutEntryId });
+  } catch (err) {
+    // `404 not_available` (the person may not be asked, or the asker may not see
+    // `aboutEntryId` -- contracts/api.md says the two are deliberately not told apart) and
+    // `503 connections_unavailable` both mean nothing was stored. The asker's screen treats
+    // them the same way (US1 scenario 4: name who it was not sent to, never say "sent" for a
+    // question that was not stored), so both get a code a caller can recognise without
+    // re-deriving it from status + body.
+    if (err?.status === 404 && err?.data?.code === 'not_available') {
+      err.code = 'NOT_AVAILABLE';
+    } else if (err?.status === 503 && err?.data?.reason === 'connections_unavailable') {
+      err.code = 'CONNECTIONS_UNAVAILABLE';
+    }
+    throw err;
+  }
 };
 
 /**

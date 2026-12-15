@@ -1,9 +1,13 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_CONFIG } from '../config/api.config';
+import { API_CONFIG, AUTH_ENDPOINTS, USER_ENDPOINTS, buildUrl } from '../config/api.config';
 import { ApiClient } from '../api/ApiClient';
-import { startSync, teardownLocalData } from '../sync/SyncBootstrap';
+import { startSync, stopSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
+import { storyBacklogSession } from '../services/storyBacklogSession';
+import { wipeLocalAccount } from '../services/AccountWipe';
+import { STALE_AFTER_MS } from '../hooks/useStaleLinkRefresh';
 
 const AuthContext = createContext(null);
 
@@ -54,6 +58,23 @@ export function AuthProvider({ children }) {
   const [refreshToken, setRefreshToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  // Feature 042 (FR-010): the erase date shown after a deletion request. Held here, above the
+  // navigator's signed-in/signed-out swap, so a sign-out underneath the done screen (a
+  // session-revoked refresh, say) cannot take the date away: the signed-out side shows it until
+  // the person dismisses it. logout() deliberately leaves it alone. Memory only.
+  const [deletionScheduled, setDeletionScheduled] = useState(null);
+  const noteDeletionScheduled = (info) => setDeletionScheduled(info ? { ...info } : null);
+  const dismissDeletionScheduled = () => setDeletionScheduled(null);
+
+  // 049 T020 (FR-007): the own profile picture's link expires, so the stored user is refreshed.
+  // `sessionGenRef` moves on every sign-in and sign-out, so an answer that arrives after either
+  // is dropped rather than written over the newer session. `signedInRef` mirrors whether a user
+  // is signed in for the AppState listener; `profileFetchedAtRef` is when the stored profile was
+  // last read from the server (also kept beside the user in AsyncStorage).
+  const sessionGenRef = useRef(0);
+  const signedInRef = useRef(false);
+  const profileFetchedAtRef = useRef(null);
+  const profileRefreshInFlightRef = useRef(false);
 
   // Load stored auth data on mount
   useEffect(() => {
@@ -109,6 +130,44 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
+  /**
+   * The server refused our refresh with 401/403, so the session is over.
+   *
+   * Feature 042 (FR-026): when it says the account is being deleted (`accountDeleted`), wipe
+   * everything local and show the signed-out screen. AccountWipe calls logout() itself; logout
+   * never emits this event (ApiClient.clearTokens is silent), and the ref stops a second refusal
+   * starting a second wipe while one runs.
+   *
+   * Question 042-Q1 item 4: any other refusal -- a sign-in that simply ran out, for example after
+   * 7 days unopened -- is not a deletion. Sign out, but keep the local database, drafts and the
+   * record of whose data it is: the person's memories not yet uploaded are sent once they sign
+   * in again, and if someone else signs in instead, startSync's account-switch check wipes it.
+   */
+  const wipingRef = useRef(false);
+  const logoutRef = useRef(null);
+  const endSessionRef = useRef(null);
+  useEffect(() => {
+    if (typeof ApiClient.onSessionRevoked !== 'function') return undefined;
+    return ApiClient.onSessionRevoked(async (event) => {
+      if (event?.reason !== 'accountDeleted') {
+        if (wipingRef.current) return; // a wipe is already signing the phone out
+        await endSessionRef.current?.().catch((error) =>
+          console.warn('[AuthContext] Sign-out after an expired session failed:', error?.message));
+        return;
+      }
+      if (wipingRef.current) return;
+      wipingRef.current = true;
+      try {
+        await wipeLocalAccount({ logout: () => logoutRef.current() });
+      } catch (error) {
+        console.warn('[AuthContext] Wipe after revoked session failed:', error?.message);
+        await logoutRef.current().catch(() => {});
+      } finally {
+        wipingRef.current = false;
+      }
+    });
+  }, []);
+
   // Activate the offline-first sync stack once authenticated (idempotent).
   // Pass the user id so the sync stack can detect an account switch and wipe
   // any local data left behind by a previous user before pulling.
@@ -119,24 +178,95 @@ export function AuthProvider({ children }) {
   }, [isAuthenticated, accessToken, user?.id]);
 
   const loadStoredAuth = async () => {
+    let restored = false;
     try {
       const storedData = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
       if (storedData) {
-        const { user: storedUser, accessToken: storedAccessToken, refreshToken: storedRefreshToken } = JSON.parse(storedData);
+        const {
+          user: storedUser,
+          accessToken: storedAccessToken,
+          refreshToken: storedRefreshToken,
+          profileFetchedAt,
+        } = JSON.parse(storedData);
         setUser(storedUser);
         setAccessToken(storedAccessToken);
         setRefreshToken(storedRefreshToken);
         setIsAuthenticated(true);
+        signedInRef.current = true;
+        profileFetchedAtRef.current = typeof profileFetchedAt === 'number' ? profileFetchedAt : null;
         await bridgeTokensToApiClient(storedAccessToken, storedRefreshToken);
+        restored = true;
       }
     } catch (error) {
       console.error('Error loading stored auth:', error);
     } finally {
       setIsLoading(false);
     }
+    // Every signed-in launch: the stored user is already on screen; now fetch a fresh picture.
+    if (restored) refreshOwnProfile();
   };
 
+  /**
+   * 049 T020 (FR-007): read the own profile again so `user.avatarUrl` carries a live link.
+   *
+   * Through ApiClient, so an expired access token is refreshed and the call retried. Merges the
+   * fields the server returned into the stored user, stamps `profileFetchedAt`, and persists --
+   * on top of the tokens as stored *now* (a refresh during the call has already written new
+   * ones). Offline or failed: the stored copy and `profileFetchedAt` stay, so the next
+   * activation tries again. An answer arriving after a sign-out or a different sign-in is
+   * dropped. One request at a time.
+   */
+  const refreshOwnProfile = async () => {
+    if (!signedInRef.current || profileRefreshInFlightRef.current) return;
+    profileRefreshInFlightRef.current = true;
+    const gen = sessionGenRef.current;
+    try {
+      const data = await ApiClient.get(buildUrl(USERS_BASE_URL, USER_ENDPOINTS.GET_ME));
+      if (!data || typeof data !== 'object' || gen !== sessionGenRef.current) return;
+
+      const storedData = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
+      if (!storedData || gen !== sessionGenRef.current) return;
+      const parsed = JSON.parse(storedData);
+      const storedUser = parsed.user || {};
+      if (data.id && storedUser.id && data.id !== storedUser.id) return; // not this person's profile
+
+      const fetchedAt = Date.now();
+      const mergedUser = { ...storedUser, ...data };
+      // Issued with no await after the generation check, so a sign-out or sign-in that starts
+      // later writes (or removes) the key after this does.
+      const write = AsyncStorage.setItem(
+        AUTH_STORAGE_KEY,
+        JSON.stringify({ ...parsed, user: mergedUser, profileFetchedAt: fetchedAt }),
+      );
+      profileFetchedAtRef.current = fetchedAt;
+      setUser(mergedUser);
+      await write;
+    } catch (error) {
+      console.warn('[AuthContext] Profile refresh failed; keeping the stored copy:', error?.message);
+    } finally {
+      profileRefreshInFlightRef.current = false;
+    }
+  };
+
+  // On becoming active: refresh when the stored profile is older than 20 hours (or was never
+  // read from the server on this phone). The listener is registered once and reads refs.
+  const refreshOwnProfileRef = useRef(null);
+  refreshOwnProfileRef.current = refreshOwnProfile;
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next !== 'active' || !signedInRef.current) return;
+      const fetchedAt = profileFetchedAtRef.current;
+      if (fetchedAt != null && Date.now() - fetchedAt <= STALE_AFTER_MS) return;
+      refreshOwnProfileRef.current?.();
+    });
+    return () => subscription?.remove?.();
+  }, []);
+
   const saveAuth = async (userData, tokens) => {
+    // A new sign-in: any profile refresh still in flight belongs to the session before it.
+    sessionGenRef.current += 1;
+    signedInRef.current = true;
+    profileFetchedAtRef.current = null;
     try {
       const authData = {
         user: userData,
@@ -284,6 +414,14 @@ export function AuthProvider({ children }) {
       }
 
       if (!response.ok) {
+        // Feature 042: the address belongs to an account whose deletion is waiting.
+        if (response.status === 409 && (data.code || data.errorCode) === 'AccountDeletionPending') {
+          const pending = new Error(
+            'This address belongs to an account whose deletion can be cancelled by signing in.'
+          );
+          pending.code = 'AccountDeletionPending';
+          throw pending;
+        }
         // Use message from API response, or code if message not available
         const errorMsg = data.message || data.error || data.code || 'Registration failed';
         throw new Error(errorMsg);
@@ -361,31 +499,118 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const loginWithFacebook = async (accessTokenFb) => {
+  const loginWithFacebook = async (facebookToken) => {
+    // A missing token must never be sent to the server.
+    if (!facebookToken) {
+      throw new Error('Facebook sign-in did not return a token.');
+    }
     try {
-      const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/facebook`, {
+      // Same social route as Google: POST { provider, token }.
+      const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}${AUTH_ENDPOINTS.SOCIAL_FACEBOOK}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ accessToken: accessTokenFb }),
+        body: JSON.stringify({ provider: 'facebook', token: facebookToken }),
       });
 
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.message || 'Facebook login failed');
+      const text = await response.text();
+      let data = {};
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          throw new Error('Invalid server response');
+        }
       }
 
-      const data = await response.json();
+      if (!response.ok) {
+        const error = new Error(data.message || data.error || `Facebook login failed (${response.status})`);
+        error.errorCode = data.code || data.errorCode;
+        error.status = response.status;
+        throw error;
+      }
+
       await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
       return data;
     } catch (error) {
-      console.error('Facebook login error:', error);
+      console.error('Facebook login error:', error?.message);
       throw error;
     }
   };
 
+  /**
+   * Feature 055 (FR-003): how this account signs in -- whether it has a password, and which
+   * social buttons are linked. A 503 read failure is surfaced as-is, never guessed at: the
+   * caller must be able to tell "could not read it" from "there is no password".
+   */
+  const getPasswordState = async () => {
+    if (!accessToken) throw new Error('Not authenticated');
+    const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/password`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${accessToken}`,
+      },
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.message || `Could not read the password state (${response.status})`);
+      error.status = response.status;
+      error.code = data.code;
+      throw error;
+    }
+    return data;
+  };
+
+  /**
+   * Feature 055 (FR-003): change the password, giving the current one. A 200 is a brand-new
+   * sign-in for this device, in the same answer -- every earlier sign-in was just ended
+   * server-side -- so it replaces the session through the exact same path as login (saveAuth):
+   * both the stored copy and ApiClient's. A failure (400 INVALID_CREDENTIALS/NO_PASSWORD, 429
+   * RATE_LIMITED, 409 ACCOUNT_DELETION_PENDING, 503) changed nothing server-side either, so it
+   * must not touch the stored session here -- only a 200 does. 400 INVALID_CREDENTIALS is
+   * deliberately not 401, precisely so a wrong current password is never mistaken for an
+   * expired sign-in and signs nobody out.
+   *
+   * Never log either password -- not the body, not the error.
+   */
+  const changePassword = async (currentPassword, newPassword) => {
+    if (!accessToken) throw new Error('Not authenticated');
+    const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/password/change`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.message || `Could not change the password (${response.status})`);
+      error.status = response.status;
+      error.code = data.code;
+      throw error;
+    }
+
+    // A 200 with no usable session would otherwise call saveAuth with undefined tokens --
+    // desyncing the two holders rather than replacing the session in both: AuthContext's state
+    // would show signed-in with no real access token while bridgeTokensToApiClient's own guard
+    // (`if (!accessToken) return;`) left ApiClient untouched. Refuse rather than install a
+    // broken session in either holder.
+    if (!data?.accessToken || !data?.refreshToken) {
+      throw new Error('The server did not return a usable session for this change.');
+    }
+
+    await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
+    return data;
+  };
+
   const logout = async () => {
+    sessionGenRef.current += 1; // drop any profile refresh still in flight
+    signedInRef.current = false;
     try {
       // Call logout endpoint if needed
       if (refreshToken) {
@@ -402,6 +627,7 @@ export function AuthProvider({ children }) {
       // Stop background sync, clear the Hub API client's tokens, and wipe the
       // local offline store so no journal data bleeds into the next session.
       await teardownLocalData();
+      storyBacklogSession.reset(); // the writing list is per person too
       clearHomeCaches(); // favourites are per person: the next sign-in must not see these
       await ApiClient.clearTokens().catch(() => {});
       // Clear local storage
@@ -412,6 +638,32 @@ export function AuthProvider({ children }) {
       setIsAuthenticated(false);
     }
   };
+
+  logoutRef.current = logout;
+
+  /**
+   * Signed out because the session ran out (question 042-Q1 item 4) -- not a logout and not a
+   * deletion. Stops syncing and forgets the sign-in, but leaves the local store as it is: no
+   * teardownLocalData, so memories not yet uploaded survive until the person signs in again.
+   * The tokens are already refused, so there is no logout call to make.
+   */
+  const endSessionKeepingData = async () => {
+    sessionGenRef.current += 1; // drop any profile refresh still in flight
+    signedInRef.current = false;
+    try {
+      stopSync();
+      clearHomeCaches(); // in memory only, and per person: the next sign-in may be someone else
+      await ApiClient.clearTokens().catch(() => {});
+      await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+    } finally {
+      setUser(null);
+      setAccessToken(null);
+      setRefreshToken(null);
+      setIsAuthenticated(false);
+    }
+  };
+
+  endSessionRef.current = endSessionKeepingData;
 
   // Load the full user profile from the Users service and merge it into `user`.
   // Login only returns a sparse user (id/email), so without this the profile
@@ -434,9 +686,10 @@ export function AuthProvider({ children }) {
       const etag = response.headers.get('ETag');
       const mergedUser = { ...(user || {}), ...data, ...(etag ? { _etag: etag } : {}) };
       setUser(mergedUser);
+      profileFetchedAtRef.current = Date.now(); // a fresh read: its picture link is new too
       await AsyncStorage.setItem(
         AUTH_STORAGE_KEY,
-        JSON.stringify({ user: mergedUser, accessToken, refreshToken }),
+        JSON.stringify({ user: mergedUser, accessToken, refreshToken, profileFetchedAt: profileFetchedAtRef.current }),
       );
       return mergedUser;
     } catch (error) {
@@ -485,35 +738,15 @@ export function AuthProvider({ children }) {
     setUser(mergedUser);
     await AsyncStorage.setItem(
       AUTH_STORAGE_KEY,
-      JSON.stringify({ user: mergedUser, accessToken, refreshToken }),
+      JSON.stringify({
+        user: mergedUser,
+        accessToken,
+        refreshToken,
+        // Kept, not dropped: 049 T020 reads it to decide when the picture link is old.
+        ...(profileFetchedAtRef.current != null ? { profileFetchedAt: profileFetchedAtRef.current } : {}),
+      }),
     );
     return mergedUser;
-  };
-
-  const refreshAccessToken = async () => {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/refresh`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ refreshToken }),
-      });
-
-      if (!response.ok) {
-        // Refresh token invalid, logout
-        await logout();
-        return null;
-      }
-
-      const data = await response.json();
-      await saveAuth(user, { accessToken: data.accessToken, refreshToken: data.refreshToken || refreshToken });
-      return data.accessToken;
-    } catch (error) {
-      console.error('Token refresh error:', error);
-      await logout();
-      return null;
-    }
   };
 
   const value = {
@@ -521,15 +754,19 @@ export function AuthProvider({ children }) {
     accessToken,
     isLoading,
     isAuthenticated,
+    deletionScheduled,
+    noteDeletionScheduled,
+    dismissDeletionScheduled,
     login,
     requestPasswordReset,
     resetPasswordWithCode,
+    getPasswordState,
+    changePassword,
     register,
     loginWithGoogle,
     loginWithApple,
     loginWithFacebook,
     logout,
-    refreshAccessToken,
     fetchProfile,
     updateProfile,
   };

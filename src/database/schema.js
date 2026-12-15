@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 12;
 
 /**
  * SQL statements to create all tables
@@ -42,6 +42,11 @@ export const CREATE_TABLES = {
       location_country TEXT,
       location_country_code TEXT,
       visibility TEXT DEFAULT 'private',
+      -- 1 when the person picked a different audience and the server has not heard it yet
+      -- (048 R4). The word in \`visibility\` is re-sent on every edit, so the server cannot tell a
+      -- deliberate pick from a text edit; this is what says so. Cleared once that push succeeds
+      -- or a pull applies the server's own word.
+      audience_changed INTEGER NOT NULL DEFAULT 0,
       -- Who may see this memory's EXACT coordinates: private | family | everyone. Distinct from
       -- \`visibility\`, which decides who sees the memory at all; anybody below this level sees a
       -- coarsened (~1km) position instead. The compose screen has offered this control per
@@ -64,6 +69,12 @@ export const CREATE_TABLES = {
       -- applyServerUpdate). The reference for the read-time piece-ordering rule; NULL means no
       -- threshold applies (research R2), which is why this is nullable rather than defaulted.
       server_updated_at TEXT,
+      -- 053 T024 (contracts/screens.md): the narrator's current display name, carried on the
+      -- server entry's storyOf and kept so JournalComposeModal can show "<name> can always see
+      -- it." on the recorder's own edit screen without a live call. Nullable with no default:
+      -- an entry with no narrator, or one pulled before this column existed, has nothing to
+      -- backfill -- NULL means "no narrator", not "unknown".
+      narrator_name TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       synced_at INTEGER,
@@ -146,6 +157,10 @@ export const CREATE_TABLES = {
    * FR-013). Exactly two rows ever: id 'new' and id 'edit', `entry_local_id` naming the memory
    * being edited (NULL for 'new'). Held only on the phone: never read by `SyncEngine`, never
    * enqueued, and a row and its media folder are deleted once the save it describes resolves.
+   *
+   * `base_updated_at` (046, v10): for an edit, the server `updatedAt` of the copy its pieces were
+   * read from, sent with the save so the Hub never lets this older copy erase words added on the
+   * web since. NULL for a new memory and for any draft written before v10, which then sends none.
    */
   capture_drafts: `
     CREATE TABLE IF NOT EXISTS capture_drafts (
@@ -153,7 +168,8 @@ export const CREATE_TABLES = {
       entry_local_id TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      pieces_json TEXT NOT NULL
+      pieces_json TEXT NOT NULL,
+      base_updated_at TEXT
     );
   `,
 

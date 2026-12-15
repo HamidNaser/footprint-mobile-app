@@ -81,11 +81,27 @@
  *   but real" to "a write might not be reflected yet"); this file does not add a user-facing
  *   toast for that case, since the task this fix answers is the unmount, not refresh-failure UX --
  *   flagged here as the narrower-than-ideal half of the fix.</li>
+ *   <li><b>036 T005 (research R7/R8): `useTimelineYear` also refetches on a `timelineChanges`
+ *   announcement, not only on its own `dropAndRefetchYear`.</b> Generations and Same Year
+ *   (Task 6) each keep their own cache of a person's year data; a write made on one side has no
+ *   way, on its own, to reach the other side's cache. `timelineChanges.js`'s
+ *   `announceTimelineChange()` is the fix a write's own screen calls once it succeeds, and every
+ *   `useTimelineYear` instance currently mounted anywhere subscribes and reacts by marking every
+ *   key it has ever cached stale -- the exact same "keep serving the ready answer, flagged
+ *   `isRefreshing`" treatment `dropAndRefetchYear` already gives the one key it knows about (see
+ *   `markKeyStaleAndNeedsFetch`, shared by both paths). The one difference from
+ *   `dropAndRefetchYear`: an announcement does not know, and does not need to know, which year
+ *   the write was about, so it marks *every* cached key, not just one -- "every year it currently
+ *   has cached", per the task brief. A key that is not the one currently rendered has nothing to
+ *   refetch for yet (the fetch effect only ever runs for the active `key`); it is picked up the
+ *   next time this hook is asked for it again, the same "comes back around" mechanism that
+ *   already covers the view not on screen when a direct `dropAndRefetchYear` runs.</li>
  * </ul>
  */
 
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { getLifeline, getLifelineChain, getLifelineYear } from '../../api/LifelineApi';
+import { subscribeToTimelineChanges, unsubscribeFromTimelineChanges } from './timelineChanges';
 
 /** The three states every read in this file can be in (FR-023, FR-026). */
 export const TimelineLoadStatus = Object.freeze({
@@ -148,6 +164,14 @@ function stepsFromLineage(lineage) {
   return (lineage || []).map((person) => ({ person, father: null, mother: null }));
 }
 
+/** The branch a step nobody has chosen is walked down. Deliberately the same literal
+ * `PeopleRail.FATHER` carries -- the string the `path` query travels as -- written out here rather
+ * than imported, because a hook reaching into a component for a constant ties the two together for
+ * good. It matches the backend's own default (`LifelineService.Choose`: `preferred ?? father ??
+ * mother`), so writing it at a step where no father is recorded resolves exactly the way leaving
+ * that step unchosen does. */
+const DEFAULT_BRANCH = 'father';
+
 /**
  * The line of ancestors above somebody, and the choice at each step -- a port of the web's
  * `useLifelineChain` (see file header for exactly how it degrades, and why that is by design,
@@ -198,8 +222,45 @@ export function useLifelineChain(personId, lineage) {
 
   const steps = chainState.chain?.steps ?? stepsFromLineage(lineage);
 
+  // The path as the backend actually walked it, kept where `choose` can read it at the moment it
+  // runs. Written during render, the same way `previousPersonIdRef` above is -- it is a cache of a
+  // rendered value, not state, and nothing re-renders because of it.
+  const resolvedPath = chainState.chain?.path ?? path;
+  const resolvedPathRef = useRef(resolvedPath);
+  resolvedPathRef.current = resolvedPath;
+
+  /**
+   * A parent chosen at one step of the line: the choices below `depth` are kept, everything above
+   * it is discarded (it described a different family), and `parent` becomes the choice at `depth`.
+   *
+   * <p>
+   * <b>Fix (036 T010 code review, Critical): this pads its own path up to `depth` first.</b> The
+   * path state starts empty and only grows as switches are pressed, newest generation first, while
+   * the backend's resolved path is always one entry shorter than the line is long -- so
+   * `['x'].slice(0, 2)` is still one long, and appending to it landed the choice at depth 1 rather
+   * than 2. The symptom was the one 036 T010 exists to fix, relocated: the line came back rebuilt
+   * from a different person, so the generations in between vanished from the row. It was reachable
+   * from a plain `PeopleRail` switch (any line of four or more, after one press of the "older"
+   * arrow) as well as from `TimelineScreen`'s own FR-035 gateway case, which is why the padding
+   * lives here rather than in either caller.
+   * </p>
+   * <p>
+   * What it pads <i>with</i>: the backend's own resolved path for those steps, which is precisely
+   * the line already on screen -- including a step it walked down the mother because no father was
+   * recorded. Only where there is no resolved entry to copy does it fall back to
+   * {@link DEFAULT_BRANCH}.
+   * </p>
+   */
   const choose = useCallback((depth, parent) => {
-    setPath((previous) => [...previous.slice(0, depth), parent]);
+    setPath((previous) => {
+      const resolved = resolvedPathRef.current || [];
+      const next = [];
+      for (let place = 0; place < depth; place += 1) {
+        next.push(previous[place] ?? resolved[place] ?? DEFAULT_BRANCH);
+      }
+      next.push(parent);
+      return next;
+    });
   }, []);
 
   const reset = useCallback(() => setPath([]), []);
@@ -208,7 +269,7 @@ export function useLifelineChain(personId, lineage) {
     /** One entry per generation, each carrying whichever parents are recorded. */
     steps,
     /** The path as the backend actually walked it, which is not always what was asked. */
-    path: chainState.chain?.path ?? path,
+    path: resolvedPath,
     /**
      * Whether there is genuinely a choice to offer: false while loading, false with no usable
      * chain (not deployed, no such person, or a thrown error) -- all three mean the same thing to
@@ -286,6 +347,50 @@ export function useTimelineYear(personId, year, { view = 'highlights', path = DE
 
   const key = yearCacheKey(personId, year, view);
 
+  // 036 T005 (research R7/R8): marks one cache slot as stale and owed a fresh read -- the one
+  // move both a write's own `dropAndRefetchYear` below and a `timelineChanges` announcement make
+  // -- kept in one place so the two ways a refetch gets requested can never drift apart on the
+  // "keep the last-ready answer on screen, flagged refreshing, rather than deleting it outright"
+  // rule (see this file's own header, the C2/I1 judgment call). Only ever touches refs, so it
+  // needs no dependencies and is safe to call from a listener registered once, on mount.
+  const markKeyStaleAndNeedsFetch = useCallback((k) => {
+    // Bump (never delete) the epoch first and unconditionally -- see `dropAndRefetchYear`'s own
+    // comment on why this must happen before the cache entry itself is touched: it is what lets
+    // an answer already in flight for this key be told apart from the one this call is about to
+    // ask for, however many times this runs for the same key before any of them resolve.
+    epochsRef.current.set(k, (epochsRef.current.get(k) || 0) + 1);
+    const existing = cacheRef.current.get(k);
+    if (existing && existing.status === TimelineLoadStatus.READY) {
+      cacheRef.current.set(k, { ...existing, isRefreshing: true });
+    } else {
+      // Nothing ready was on screen for this key (still loading, or failed, or never fetched at
+      // all) -- there is nothing worth preserving, so this is the original behaviour.
+      cacheRef.current.delete(k);
+    }
+    needsFetchRef.current.add(k);
+  }, []);
+
+  // 036 T005 (research R7): a write made anywhere -- this screen's own, or another Timeline
+  // surface's (Same Year, Task 6) -- announces itself through `timelineChanges.js`, and every
+  // cache slot this hook instance has ever populated is marked stale by it, exactly as a write's
+  // own `dropAndRefetchYear` marks the one slot it already knows about. The key currently being
+  // rendered refetches right away (the fetch effect below reacts to `cacheVersion`); a cached key
+  // that is not the one on screen right now has nothing to re-render for yet, so it is left
+  // marked `needsFetch` and picked up the next time this hook is asked for it again (the same
+  // "comes back around" mechanism `dropAndRefetchYear` already relies on for the view not
+  // currently on screen -- see this file's own header). Subscribed once per mount, unsubscribed
+  // on unmount: the listener only closes over refs and the stable `bump` dispatch, so one
+  // instance, created on the first render, is correct for the component's whole lifetime.
+  useEffect(() => {
+    function onTimelineChange() {
+      if (cacheRef.current.size === 0) return; // nothing cached yet for this hook -- nothing to do
+      cacheRef.current.forEach((_entry, k) => markKeyStaleAndNeedsFetch(k));
+      bump();
+    }
+    subscribeToTimelineChanges(onTimelineChange);
+    return () => unsubscribeFromTimelineChanges(onTimelineChange);
+  }, [markKeyStaleAndNeedsFetch]);
+
   useEffect(() => {
     if (year === null || year === undefined) return;
     const hasEntry = cacheRef.current.has(key);
@@ -338,35 +443,15 @@ export function useTimelineYear(personId, year, { view = 'highlights', path = DE
   const entry = cacheRef.current.get(key);
 
   const dropAndRefetchYear = useCallback((targetYear = year) => {
+    // Marking a slot stale here, rather than inlining the same steps, is what lets a
+    // `timelineChanges` announcement (below) reach every slot a write already knows how to
+    // reach -- see `markKeyStaleAndNeedsFetch`'s own comment for why the epoch bump must happen
+    // before the cache entry itself is touched, and why the ready-vs-not split matters (C2/I1).
     ['highlights', 'all'].forEach((v) => {
-      const k = yearCacheKey(personId, targetYear, v);
-      // Bump (never delete) the epoch for this slot: any fetch already in flight for it carries
-      // the old epoch and will be dropped as superseded once it resolves (see the fetch effect
-      // above). Deleting the entry would restart the counter at 0, so a second
-      // `dropAndRefetchYear` for the same key -- issued before the first refetch has settled --
-      // would compute the same epoch as the first, and the race guard could no longer tell the
-      // two refetches apart: whichever happened to resolve last would win, stale or not. Doing
-      // this *before* touching the cache entry itself matters: it must take effect synchronously,
-      // before this function returns, so an already-in-flight fetch for this key can never land
-      // after this point and be mistaken for current.
-      epochsRef.current.set(k, (epochsRef.current.get(k) || 0) + 1);
-
-      const existing = cacheRef.current.get(k);
-      if (existing && existing.status === TimelineLoadStatus.READY) {
-        // Fix (C2/I1): keep serving the stale answer, flagged as refreshing, instead of deleting
-        // the slot -- deleting would read as 'loading' on the very next render and unmount
-        // whatever subtree a caller has mounted on `status === 'ready'` (`HighlightList.js`'s own
-        // `dismissedByKey`, an open `MemoryPanel`, scroll position -- see the file header).
-        cacheRef.current.set(k, { ...existing, isRefreshing: true });
-      } else {
-        // Nothing ready was on screen for this key to begin with (still loading, or failed) --
-        // there is nothing worth preserving, so this is exactly the original behaviour.
-        cacheRef.current.delete(k);
-      }
-      needsFetchRef.current.add(k);
+      markKeyStaleAndNeedsFetch(yearCacheKey(personId, targetYear, v));
     });
     bump(); // re-render now, and re-run the fetch effect for whichever key is current this pass
-  }, [personId, year]);
+  }, [personId, year, markKeyStaleAndNeedsFetch]);
 
   return {
     status: entry ? entry.status : TimelineLoadStatus.LOADING,

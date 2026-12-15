@@ -57,6 +57,20 @@
  *   - **Save saves at once, keeping the memory's audience, with no sheet** (FR-010, the
  *     owner's round-2 answer). The sheet is for choosing an audience a memory does not have
  *     yet; asking again about one that has one is a question with a wrong answer available.
+ *
+ *     **053 T024 gap, disclosed here on purpose:** `contracts/screens.md` ("Recorded stories")
+ *     expects "the recorder's edit screen, at who can see it" to show a locked, non-removable
+ *     "<name> can always see it." line for a narrator recorded onto this entry. This screen --
+ *     the real, reachable edit screen since T060 repointed Edit here from
+ *     `JournalComposeModal` -- shows no audience UI at all on an edit, by the rule directly
+ *     above, so there is nowhere on it to put that line. `JournalComposeModal` still carries the
+ *     locked-line wiring (053 T024), but nothing opens it as an edit any more, so that wiring is
+ *     unreachable from any real user action. **Net effect: the phone has no screen today where
+ *     a recorder can change who sees an existing entry's audience at all**, so US3 scenario 10
+ *     ("Sara later changes who can see the story... her edit screen says '<name> can always see
+ *     it.'") is not reachable on the phone. This predates 053 (decided by 048's FR-010) and
+ *     building a real audience-editor for existing entries is out of this task's scope -- a
+ *     separate, larger task. See `task-24-report.md`'s fix report for the full writeup.
  *   - **Everything that is not a piece is carried through, where it was.** A memory can hold a
  *     `location` block -- `entry.location` written out again by the old composer -- which is
  *     not a captured piece and which `JournalEntryDetail` reads as where the memory happened
@@ -125,6 +139,7 @@ import { SettingsService } from '../../services/SettingsService';
 import { useAuth } from '../../context/AuthContext';
 import { useJournal } from '../../hooks/useJournal';
 import { buildContentBlocks } from '../../utils/journalBlocks';
+import { isWrittenLater, writtenOnAt } from '../../utils/writtenOn';
 import CaptureDock from '../../components/capture/CaptureDock';
 import PieceList, { kindLabel } from '../../components/capture/PieceList';
 import VoiceRecorderBar from '../../components/capture/VoiceRecorderBar';
@@ -248,6 +263,50 @@ const REMOVE_FAILED_MESSAGE =
 const SAVE_IN_FLIGHT_MESSAGE =
   'Still saving this memory — give it a moment. Nothing is lost by waiting.';
 
+// ============================================================
+// 046: write mode -- an imported memory, opened from the story backlog
+// ============================================================
+
+/** The question on the writing page. Shown, never saved (FR-010, FR-015). */
+const WRITE_QUESTION = 'What do you remember?';
+/** Next found nothing else to open: everything was written or skipped (US1-5). */
+const NOTHING_LEFT_MESSAGE = 'Nothing left to write — every memory has words or was skipped.';
+/** Next found nothing else, and this one is still waiting for words. */
+const ONLY_THIS_ONE_MESSAGE = 'This is the only memory still waiting for words.';
+/** FR-016: Next needs the list, and it could not be had. */
+const NEXT_LOAD_FAILED_MESSAGE =
+  'Couldn’t load the memories still to write. Check your connection and try again.';
+/** FR-016: the next memory could not be fetched to this phone. */
+const NEXT_OPEN_FAILED_MESSAGE =
+  'Couldn’t open the next memory. Check your connection and try again.';
+/** FR-016: Skip did not reach the server, so nothing was skipped. */
+const SKIP_FAILED_MESSAGE =
+  'Couldn’t skip this memory — check your connection and try again.';
+
+/**
+ * Where Back to the list goes: the list screen (T013's `StoryBacklog` route) when it is
+ * registered, and back otherwise.
+ */
+const STORY_BACKLOG_ROUTE = 'StoryBacklog';
+
+/**
+ * The write-mode modules, loaded on first use. They reach `ApiClient` and the sync engine, which
+ * an ordinary capture never needs; a static import would load both (and AsyncStorage) for every
+ * memory made on this screen.
+ */
+const storyWriting = () => ({
+  ...require('../../services/storyBacklogSession'),
+  ...require('../../services/openMemoryToWrite'),
+  ...require('../../api/StoryBacklogApi'),
+});
+
+/** Whether a memory's pieces hold words: a non-blank note or a voice clip (data-model). */
+const holdsWords = (pieces) =>
+  pieces.some(
+    (piece) =>
+      (piece.kind === 'text' && (piece.content ?? '').trim() !== '') || piece.kind === 'audio',
+  );
+
 /**
  * What the confirmation says about **this** piece, because one wording cannot be true of all
  * three (UI contract, *Remove, on every row*). ⚠ **Origin wins over kind**, and the three are
@@ -361,7 +420,7 @@ function pieceFromMediaItem(kind, block, item) {
     // A clip's length and levels sit on the block (`journalBlocks.js`); a video's are on the
     // item, with the block as the fallback the old composer's shape needs.
     ...(kind === 'audio'
-      ? { duration: block.duration ?? item.duration, waveform: block.waveform }
+      ? { duration: block.duration ?? item.duration, waveform: block.waveform, ...writingOfBlock(block) }
       : {}),
     ...(kind === 'video' ? { duration: item.duration ?? block.duration } : {}),
     // The item as the memory already has it, carried back on save so an edit cannot erase an
@@ -393,6 +452,21 @@ function pieceFromMediaItem(kind, block, item) {
       : { uri: item.localPath ?? item.uri }),
   };
 }
+
+/**
+ * A stored text or audio block's `writtenOn` and `addedLater`, for the piece rebuilt from it
+ * (046 FR-012). Each is omitted when the block has none -- a block stored before 046 stays
+ * undated, as the server keeps it -- and `buildContentBlocks` writes both back out unchanged.
+ */
+function writingOfBlock(block) {
+  return {
+    ...(block?.writtenOn ? { writtenOn: block.writtenOn } : {}),
+    ...(typeof block?.addedLater === 'boolean' ? { addedLater: block.addedLater } : {}),
+  };
+}
+
+/** The kinds whose pieces are WRITTEN -- typed or spoken -- and so carry `writtenOn` (046). */
+const WRITTEN_KINDS = new Set(['text', 'audio']);
 
 /**
  * A saved memory, as the pieces this screen edits plus the blocks that are not pieces.
@@ -431,6 +505,9 @@ function piecesOfEntry(entry) {
         // A block with no media is where its own capture time is a recorded fact (contract C3).
         capturedAt: block.capturedAt ?? null,
         location: block.location ?? null,
+        // When the words were written, and the server's "Added later" mark (046 FR-012): carried
+        // back out unchanged, so an edit never re-dates words written before it.
+        ...writingOfBlock(block),
         // The same mark `pieceFromMediaItem` stamps, and this is the branch that needs it:
         // `remote`, `savedItem` and `sourceUri` are media-only, so a note rebuilt from a
         // stored text block carries none of them and is indistinguishable by its own fields
@@ -557,6 +634,15 @@ export default function CaptureScreen({ route, navigation }) {
   const entryLocalId = route?.params?.entryLocalId ?? null;
   const slot = isEditMode ? DraftSlot.EDIT : DraftSlot.NEW;
   /**
+   * 046 write mode: an imported memory opened from the story backlog (`writeParams`). It is an
+   * edit with a page around it -- the line "place · date · N photos", the question, Skip, Next
+   * and, after saving, Back to the list. `serverEntryId` is the memory's SERVER id, which the
+   * backlog and Skip speak; `entryLocalId` is still the row the edit saves.
+   */
+  const isWriteMode = isEditMode && route?.params?.writeMode === true;
+  const serverEntryId = route?.params?.serverEntryId ?? null;
+  const routeMemory = route?.params?.memory ?? null;
+  /**
    * An audience the person has **already** chosen somewhere else, for the save sheet to open on.
    *
    * The Journal's quick bar carries its own "Who can see this?" picker, and every one of its
@@ -606,6 +692,26 @@ export default function CaptureScreen({ route, navigation }) {
    * is written, not when the keystroke arrives: "Changes kept" is a claim about the phone.
    */
   const [hasEditChanges, setHasEditChanges] = useState(false);
+  /** Write mode: the words are saved, so the page offers Back to the list and Next. */
+  const [writeSaved, setWriteSaved] = useState(false);
+  /** Write mode: what Skip or Next has to say (a failure, or nothing left). */
+  const [writeNotice, setWriteNotice] = useState(null);
+  /** Write mode: Next found nothing left, so Back to the list is offered without a save. */
+  const [nothingLeft, setNothingLeft] = useState(false);
+  const [writeBusy, setWriteBusy] = useState(false);
+  /** Skip or Next in flight; a ref so a second tap in the same tick is refused. */
+  const writeBusyRef = useRef(false);
+  /** Read by the `beforeRemove` listener, which is registered once. */
+  const unsavedWordsRef = useRef(false);
+  unsavedWordsRef.current = isWriteMode && hasEditChanges && !writeSaved;
+  /** Set once leaving has been agreed to, so the question is not asked twice. */
+  const leavingAllowedRef = useRef(false);
+  /**
+   * Skip or Next asked the leave question and the person chose to leave: the `beforeRemove` that
+   * their `replace` fires discards the words without asking again. Cleared when they do not
+   * navigate after all (a failed fetch, nothing left), so the words stay.
+   */
+  const leaveConfirmedRef = useRef(false);
 
   const mountedRef = useRef(true);
   /**
@@ -627,6 +733,21 @@ export default function CaptureScreen({ route, navigation }) {
   const carriedBlocksRef = useRef([]);
   /** The audience the memory already has, which an edit keeps (FR-010). */
   const entryVisibilityRef = useRef(undefined);
+  /**
+   * What an edit was read from, as a promise: `{baseUpdatedAt, date, datePrecision}` (046).
+   *
+   * `baseUpdatedAt` is the server `updatedAt` of the copy this edit's pieces came from -- the
+   * row's `serverUpdatedAt` **as the editor read it**, or, for an unsaved edit reopened, the one
+   * that edit was kept with. It is taken once, here, and never read from the row again: a pull
+   * while the editor is open moves the row on, and saving with that later time would tell the
+   * server this phone had seen the web's words, so the save could erase them (data-model,
+   * stale-save rule). Null when there is none, and then nothing is sent. `date` and
+   * `datePrecision` are the memory's own day, for the "no wrong place" rule.
+   *
+   * A promise for the same reason as `savedPiecesRef`: a change can arrive before the read.
+   * Null for a new memory, which is not an edit of any copy.
+   */
+  const editBasisRef = useRef(null);
   /**
    * Whether the `edit` slot exists and is in the draft store's hand. Until it is, `updateText`
    * has nothing to write into -- it is synchronous and throws on a cold cache, by design -- so
@@ -913,6 +1034,19 @@ export default function CaptureScreen({ route, navigation }) {
     savedPieces.catch(() => {});
     savedPiecesRef.current = savedPieces;
 
+    // Which copy this edit is of (see `editBasisRef`). An unsaved edit of this memory that is
+    // being picked up again was read from an earlier copy, and keeps that one -- or none, for a
+    // draft kept before 046, which then sends none.
+    const basis = reading.then(({ entry, existing }) => ({
+      baseUpdatedAt: existing?.pieces?.length
+        ? existing.baseUpdatedAt ?? null
+        : entry.serverUpdatedAt ?? null,
+      date: entry.date ?? null,
+      datePrecision: entry.datePrecision ?? 'day',
+    }));
+    basis.catch(() => {});
+    editBasisRef.current = basis;
+
     (async () => {
       let memory;
       try {
@@ -970,7 +1104,12 @@ export default function CaptureScreen({ route, navigation }) {
               'nothing to start this edit from',
           );
         }
-        await CaptureDraftStore.startEdit(entryLocalId, saved);
+        // The copy those pieces were read from goes into the draft with them, so an edit kept
+        // and reopened later still saves against the copy it was made from.
+        const basis = await editBasisRef.current?.catch(() => null);
+        await CaptureDraftStore.startEdit(entryLocalId, saved, {
+          baseUpdatedAt: basis?.baseUpdatedAt ?? null,
+        });
         // Before anything else is told: from here on a keystroke can be written straight.
         editDraftLiveRef.current = true;
         if (mountedRef.current) setHasEditChanges(true);
@@ -1017,7 +1156,16 @@ export default function CaptureScreen({ route, navigation }) {
         // can put anything in it either way.
         if (isEditMode) await startEditDraft();
 
-        const stamped = await CaptureLocation.withLocation(piece);
+        // No wrong place (046): words typed or spoken more than 2 calendar days after the
+        // memory's day were not written where the memory happened, so the phone's current
+        // position is not put on them. A new memory is today's, so this is edits only.
+        const basis = isEditMode ? await editBasisRef.current?.catch(() => null) : null;
+        const writtenLongAfter =
+          !!basis &&
+          WRITTEN_KINDS.has(piece?.kind) &&
+          isWrittenLater(piece.writtenOn ?? writtenOnAt(), basis.date, basis.datePrecision);
+
+        const stamped = writtenLongAfter ? piece : await CaptureLocation.withLocation(piece);
         const stored = await CaptureDraftStore.addPiece(slot, stamped);
         if (!mountedRef.current) return null;
         setPieces((previous) => [...previous, stored]);
@@ -1067,12 +1215,16 @@ export default function CaptureScreen({ route, navigation }) {
 
     let stored;
     try {
+      const capturedAt = new Date();
       stored = await addCapturedPiece({
         localId: uuidv4(),
         kind: 'text',
         content: '',
         // An instant, exactly as the phone's clock reads it (research R8, Principle III).
-        capturedAt: new Date().toISOString(),
+        capturedAt: capturedAt.toISOString(),
+        // The day it was written: the phone's LOCAL calendar day at this moment, not at save
+        // and never a UTC date (046 FR-012). Stamped once; no edit rewrites it.
+        writtenOn: writtenOnAt(capturedAt),
       });
     } finally {
       typeInFlightRef.current = false;
@@ -1341,6 +1493,9 @@ export default function CaptureScreen({ route, navigation }) {
         kind: 'audio',
         uri: clip?.uri,
         capturedAt: clip?.capturedAt,
+        // The LOCAL day the clip was recorded (its own capture instant), never a UTC date
+        // (046 FR-012); today if the recorder reported no instant.
+        writtenOn: writtenOnAt(clip?.capturedAt ?? undefined) ?? writtenOnAt(),
         duration: clip?.duration,
         waveform: clip?.waveform,
       });
@@ -1465,6 +1620,8 @@ export default function CaptureScreen({ route, navigation }) {
     } catch (error) {
       console.warn('[CaptureScreen] the unsaved memory could not be discarded', error);
     }
+    // Discard changes was already a confirmed leave; write mode's question is not asked again.
+    leavingAllowedRef.current = true;
     navigation?.goBack?.();
   }, [entryLocalId, isEditMode, navigation, slot, takingAwayBlockedMessage]);
 
@@ -1566,7 +1723,17 @@ export default function CaptureScreen({ route, navigation }) {
           // so a memory whose share the server refused stays "Not shared" and queues no
           // orphan UPDATE: with no server id the repository queues nothing, and the pending
           // CREATE or a later re-share carries this content (research R15, round-3 L4).
-          await updateEntry(entryLocalId, { contentBlocks, visibility });
+          //
+          // With the copy this edit was read from (046 stale-save rule) -- taken when the editor
+          // read its pieces and kept with the draft, never re-read from the row now, which a pull
+          // may have moved on. None when there is none, and the server then keeps every block
+          // changed there since.
+          const basis = await editBasisRef.current?.catch(() => null);
+          await updateEntry(entryLocalId, {
+            contentBlocks,
+            visibility,
+            ...(basis?.baseUpdatedAt ? { baseUpdatedAt: basis.baseUpdatedAt } : {}),
+          });
         } else {
           await createEntry({
             userId: user?.id || 'local_user',
@@ -1623,6 +1790,20 @@ export default function CaptureScreen({ route, navigation }) {
         if (mountedRef.current) setSavedNotice(SAVED_MESSAGE);
       }
 
+      // Write mode stays open: Back to the list and Next are one tap away (SC-002). Save stays
+      // down -- `saveInFlightRef` is not released after a save that worked -- and the page turns
+      // read-only, so nothing typed after it could be left unsaved. Only words count as written:
+      // a save that removed a photograph and added nothing leaves the memory still to write.
+      if (isWriteMode) {
+        if (holdsWords(pieces)) storyWriting().storyBacklogSession.markWritten(serverEntryId);
+        if (mountedRef.current) {
+          setHasEditChanges(false);
+          setWriteSaved(true);
+          setWriteNotice(null);
+        }
+        return;
+      }
+
       try {
         navigation?.goBack?.();
       } catch (error) {
@@ -1635,8 +1816,10 @@ export default function CaptureScreen({ route, navigation }) {
       createEntry,
       entryLocalId,
       isEditMode,
+      isWriteMode,
       navigation,
       pieces,
+      serverEntryId,
       slot,
       updateEntry,
       user?.id,
@@ -1738,6 +1921,228 @@ export default function CaptureScreen({ route, navigation }) {
   const handleAudienceDismissed = useCallback(() => {
     setIsAudienceSheetOpen(false);
   }, []);
+
+  // ============================================================
+  // 046: write mode -- Skip, Next, Back to the list, and leaving
+  // ============================================================
+
+  /** The backlog item this page is about: from the route, or from the session's list. */
+  const writeMemory = isWriteMode
+    ? routeMemory ?? storyWriting().storyBacklogSession.find(serverEntryId)
+    : null;
+  const writeMemoryLine = isWriteMode ? storyWriting().memoryLine(writeMemory) : null;
+
+  /** The list is loaded when writing starts, so Next works offline afterwards. */
+  useEffect(() => {
+    if (!isWriteMode) return;
+    storyWriting()
+      .storyBacklogSession.ensureLoaded()
+      .catch((error) => {
+        // Nothing on screen yet: Next tries again, and says so if it still cannot.
+        console.warn('[CaptureScreen] the story backlog could not be loaded', error);
+      });
+  }, [isWriteMode]);
+
+  /**
+   * The leave question (FR-010), asked BEFORE anything a leave would set off -- Skip's server
+   * call, Next's fetch -- so "Keep writing" really leaves everything as it was. With no unsaved
+   * words it is not asked and `onLeave` runs at once. One helper for Skip, Next and the
+   * `beforeRemove` listener, so the question is asked exactly once whichever way the person leaves.
+   */
+  const confirmLeave = useCallback((onLeave) => {
+    if (!unsavedWordsRef.current) {
+      onLeave();
+      return;
+    }
+    if (saveInFlightRef.current) {
+      setCaptureError(SAVE_IN_FLIGHT_MESSAGE);
+      return;
+    }
+    Alert.alert(
+      'Leave without saving?',
+      'What you’ve written on this memory isn’t saved yet. If you leave, it will be removed ' +
+        'from this phone.',
+      [
+        { text: 'Keep writing', style: 'cancel' },
+        { text: 'Leave without saving', style: 'destructive', onPress: () => onLeave() },
+      ],
+    );
+  }, []);
+
+  /**
+   * Next: the following memory still to write, picked from the session list (date newest first,
+   * then id; wrapping; skipping what was written or skipped this session), opened on a FRESH
+   * screen with `navigation.replace` so pieces of one memory never show under another.
+   *
+   * Called only once leaving is agreed (`leaveConfirmedRef` set by its callers). Every path that
+   * does not navigate clears that agreement, so the words stay on screen, kept, and a later
+   * leave asks again.
+   */
+  const openNext = useCallback(async () => {
+    if (writeBusyRef.current) {
+      leaveConfirmedRef.current = false;
+      return;
+    }
+    writeBusyRef.current = true;
+    setWriteBusy(true);
+    setWriteNotice(null);
+    let navigated = false;
+    try {
+      const { storyBacklogSession, openMemoryToWrite, writeParams } = storyWriting();
+      try {
+        await storyBacklogSession.ensureLoaded();
+      } catch (error) {
+        console.warn('[CaptureScreen] Next could not load the story backlog', error);
+        if (mountedRef.current) setWriteNotice(NEXT_LOAD_FAILED_MESSAGE);
+        return;
+      }
+
+      // A listed memory may have been deleted elsewhere since the list was loaded: a not-found
+      // marks it gone for this session and the following one is tried, at most once per listed
+      // memory. Any other failure (offline, a server error) keeps the connection message.
+      let next = null;
+      let entry = null;
+      const attempts = storyBacklogSession.memories().length + 1;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        next = storyBacklogSession.nextAfter({
+          entryId: serverEntryId,
+          date: writeMemory?.date ?? null,
+        });
+        if (!next) {
+          if (mountedRef.current) {
+            setNothingLeft(true);
+            setWriteNotice(
+              storyBacklogSession.isDone(serverEntryId) || attempt > 0
+                ? NOTHING_LEFT_MESSAGE
+                : ONLY_THIS_ONE_MESSAGE,
+            );
+          }
+          return;
+        }
+        try {
+          entry = await openMemoryToWrite(next.entryId);
+          break;
+        } catch (error) {
+          if (error?.status === 404) {
+            storyBacklogSession.markGone(next.entryId);
+            continue;
+          }
+          console.warn('[CaptureScreen] Next could not open the next memory', error);
+          if (mountedRef.current) setWriteNotice(NEXT_OPEN_FAILED_MESSAGE);
+          return;
+        }
+      }
+      if (!entry) {
+        if (mountedRef.current) {
+          setNothingLeft(true);
+          setWriteNotice(NOTHING_LEFT_MESSAGE);
+        }
+        return;
+      }
+
+      navigated = true;
+      navigation?.replace?.('Capture', writeParams(entry, next));
+    } finally {
+      if (!navigated) leaveConfirmedRef.current = false;
+      writeBusyRef.current = false;
+      if (mountedRef.current) setWriteBusy(false);
+    }
+  }, [navigation, serverEntryId, writeMemory?.date]);
+
+  /** Next, after the leave question when there are unsaved words (M1). */
+  const handleNext = useCallback(() => {
+    if (writeBusyRef.current) return;
+    confirmLeave(() => {
+      leaveConfirmedRef.current = true;
+      void openNext();
+    });
+  }, [confirmLeave, openNext]);
+
+  /**
+   * Skip, after the leave question when there are unsaved words (I1): "Keep writing" calls
+   * nothing. Then the server first, and only if it worked is it recorded and the next memory
+   * opened. Offline it says so (FR-016) rather than pretending, and the words stay.
+   */
+  const skipThenNext = useCallback(async () => {
+    if (writeBusyRef.current) return;
+    writeBusyRef.current = true;
+    setWriteBusy(true);
+    setWriteNotice(null);
+    const { skipStory, storyBacklogSession } = storyWriting();
+    try {
+      await skipStory(serverEntryId);
+    } catch (error) {
+      console.warn('[CaptureScreen] the memory could not be skipped', error);
+      if (mountedRef.current) setWriteNotice(SKIP_FAILED_MESSAGE);
+      return;
+    } finally {
+      writeBusyRef.current = false;
+      if (mountedRef.current) setWriteBusy(false);
+    }
+    storyBacklogSession.markSkipped(serverEntryId);
+    leaveConfirmedRef.current = true;
+    await openNext();
+  }, [openNext, serverEntryId]);
+
+  const handleSkip = useCallback(() => {
+    if (writeBusyRef.current) return;
+    confirmLeave(() => {
+      void skipThenNext();
+    });
+  }, [confirmLeave, skipThenNext]);
+
+  /** Back to the list: the list screen once it is registered (T013), and back until then. */
+  const handleBackToList = useCallback(() => {
+    const routeNames = navigation?.getState?.()?.routeNames ?? [];
+    if (routeNames.includes(STORY_BACKLOG_ROUTE)) {
+      if (navigation.popTo) navigation.popTo(STORY_BACKLOG_ROUTE);
+      else navigation.navigate(STORY_BACKLOG_ROUTE);
+      return;
+    }
+    navigation?.goBack?.();
+  }, [navigation]);
+
+  /**
+   * Only this memory's own unsaved edit, by the same two checks as Discard changes: this session
+   * wrote the slot, and the slot still names this memory.
+   */
+  const discardThisEdit = useCallback(async () => {
+    try {
+      if (editDraftLiveRef.current && (await CaptureDraftStore.getEditFor(entryLocalId))) {
+        await CaptureDraftStore.discard(slot);
+      }
+    } catch (error) {
+      console.warn('[CaptureScreen] the unsaved words could not be discarded', error);
+    }
+  }, [entryLocalId, slot]);
+
+  /**
+   * FR-010: leaving the writing page with unsaved words asks first -- Close and the back gesture
+   * here; Skip and Next ask before they start (`confirmLeave`) and arrive with the leave already
+   * agreed, so they are not asked twice. The words are discarded only once the screen is really
+   * going: there is one edit slot, so words kept here would be replaced, unseen, by the first
+   * change on the next memory.
+   */
+  useEffect(() => {
+    if (!isWriteMode || !navigation?.addListener) return undefined;
+    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      if (leavingAllowedRef.current || !unsavedWordsRef.current) return;
+      event.preventDefault();
+      const leave = async () => {
+        await discardThisEdit();
+        leavingAllowedRef.current = true;
+        navigation.dispatch(event.data.action);
+      };
+      if (leaveConfirmedRef.current) {
+        void leave();
+        return;
+      }
+      confirmLeave(() => {
+        void leave();
+      });
+    });
+    return unsubscribe;
+  }, [confirmLeave, discardThisEdit, isWriteMode, navigation]);
 
   // ============================================================
   // Render
@@ -1888,6 +2293,78 @@ export default function CaptureScreen({ route, navigation }) {
           </View>
         )}
 
+        {isWriteMode && (
+          <View testID="write-prompt" style={styles.writePrompt}>
+            {!!writeMemoryLine && (
+              <Text testID="write-memory-line" style={styles.writeLine}>
+                {writeMemoryLine}
+              </Text>
+            )}
+            {!writeSaved && (
+              <>
+                <Text testID="write-question" style={styles.writeQuestion}>
+                  {WRITE_QUESTION}
+                </Text>
+                <TouchableOpacity
+                  testID="write-type-here"
+                  accessibilityRole="button"
+                  accessibilityLabel="Type what you remember"
+                  style={styles.writeTypeHere}
+                  onPress={handleType}
+                >
+                  <Text style={styles.writeTypeHereLabel}>Type here…</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            {writeNotice && (
+              <View testID="write-notice-banner" style={[styles.notice, styles.writeNotice]}>
+                <Ionicons name="information-circle-outline" size={18} color="#1C1C1E" />
+                <Text testID="write-notice" style={styles.noticeText}>
+                  {writeNotice}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.writeActions}>
+              {writeSaved || nothingLeft ? (
+                <TouchableOpacity
+                  testID="write-back-to-list-button"
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to the list"
+                  style={styles.writeLink}
+                  onPress={handleBackToList}
+                >
+                  <Text style={styles.writeLinkLabel}>Back to the list</Text>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  testID="write-skip-button"
+                  accessibilityRole="button"
+                  accessibilityLabel="Skip this memory"
+                  accessibilityState={{ disabled: writeBusy || isSaving }}
+                  disabled={writeBusy || isSaving}
+                  style={styles.writeLink}
+                  onPress={handleSkip}
+                >
+                  <Text style={styles.writeLinkLabel}>Skip</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                testID="write-next-button"
+                accessibilityRole="button"
+                accessibilityLabel="Next memory"
+                accessibilityState={{ disabled: writeBusy || (isSaving && !writeSaved) }}
+                disabled={writeBusy || (isSaving && !writeSaved)}
+                style={[styles.saveButton, (writeBusy || (isSaving && !writeSaved)) && styles.saveButtonDisabled]}
+                onPress={handleNext}
+              >
+                <Text style={styles.saveLabel}>Next ›</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
         <ScrollView
           ref={pieceScrollRef}
           testID="capture-piece-scroll"
@@ -1903,6 +2380,7 @@ export default function CaptureScreen({ route, navigation }) {
 
           <PieceList
             pieces={pieces}
+            readOnly={writeSaved}
             onChangeText={handleChangeText}
             onBlurText={handleBlurText}
             onRemove={handleRemovePress}
@@ -1917,6 +2395,7 @@ export default function CaptureScreen({ route, navigation }) {
           />
         </ScrollView>
 
+        {!writeSaved && (
         <CaptureDock
           onType={handleType}
           onCamera={openCamera}
@@ -1931,6 +2410,7 @@ export default function CaptureScreen({ route, navigation }) {
             />
           }
         />
+        )}
       </View>
       </KeyboardAvoidingView>
 
@@ -2092,6 +2572,52 @@ const styles = StyleSheet.create({
   },
   recordingBar: {
     marginBottom: 8,
+  },
+  writePrompt: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E5E5EA',
+  },
+  writeLine: {
+    fontSize: 13,
+    color: '#8E8E93',
+  },
+  writeQuestion: {
+    marginTop: 6,
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#1C1C1E',
+  },
+  writeTypeHere: {
+    marginTop: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#E5E5EA',
+  },
+  writeTypeHereLabel: {
+    fontSize: 15,
+    color: '#8E8E93',
+  },
+  writeNotice: {
+    marginHorizontal: 0,
+  },
+  writeActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+  },
+  writeLink: {
+    paddingVertical: 8,
+  },
+  writeLinkLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#2B7DE9',
   },
   cameraOverlay: {
     ...StyleSheet.absoluteFill,

@@ -19,13 +19,18 @@ import {
   ScrollView,
   FlatList,
   Dimensions,
+  Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { getQuestionsForMemory } from '../../data/placesData';
 import { pickThenNow } from '../../utils/thenNow';
 import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
+import AddedLaterMark from '../journal/AddedLaterMark';
+import MemoryQuestionCard from '../requests/MemoryQuestionCard';
+import ShareMemorySheet from './ShareMemorySheet';
+import { JournalApi } from '../../api/JournalApi';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -110,13 +115,75 @@ const MemoryDetailModal = ({
   onStartInterview,
   onThenNow,
   placeMemories,
+  // 053 T010 (053 T018: the seeded-mock fallback this used to have is gone): real Hub questions
+  // about this memory, pre-filtered by the caller (same contract as `MemoryCard`'s own
+  // `questions` prop). Omitted or empty both mean "nothing to show".
+  questions,
+  onAnswerRealQuestion,
+  onNotNowQuestion,
+  questionBusyId,
+  questionFailedId,
+  // 053 T024 (US3 scenario 8): called after the Hub confirms a recorded story is gone, so the
+  // caller can reload the place -- the removal has to reach the grid/feed and Then & Now, not
+  // just this modal, which closes itself on success.
+  onDeleted,
 }) => {
+  // 053 T017 fix: the share icon below opens the real share sheet -- the sheet existed and
+  // was fully tested, but nothing on the phone ever opened it (no caller wired a tap to it
+  // anywhere in tasks.md), so "share a memory" was unreachable by a real tap.
+  const [shareOpen, setShareOpen] = useState(false);
+  // 053 T024: this modal's own delete flow -- confirm, call the Hub, show a failure inline.
+  const [deletingStory, setDeletingStory] = useState(false);
+  const [deleteStoryFailed, setDeleteStoryFailed] = useState(false);
+
+  // contracts/screens.md "Recorded stories": offered only to the person the story is about,
+  // never to the recorder (who has no edit here either -- "No edit is offered to the person
+  // whose story it is") and never to anyone else who can merely see it.
+  const canDeleteStory = memory?.storyOf?.isMe === true;
+
+  const handleDeleteStory = useCallback(async () => {
+    const entryId = memory?.entryId || memory?.id;
+    if (!entryId) return;
+    setDeletingStory(true);
+    setDeleteStoryFailed(false);
+    try {
+      // 053 T024 (FR-017): the Hub directly, via a plain API call -- NEVER through
+      // SyncEngine's offline write queue. This phone is the narrator's, not the recorder's,
+      // and sync's own pull (`GetChangedSinceAsync`) only ever returns entries this account
+      // owns, so this entry was never in this phone's own sync write queue to begin with.
+      await JournalApi.deleteEntry(entryId);
+      onClose?.();
+      onDeleted?.(entryId);
+    } catch (err) {
+      setDeletingStory(false);
+      setDeleteStoryFailed(true);
+    }
+  }, [memory, onClose, onDeleted]);
+
+  const confirmDeleteStory = useCallback(() => {
+    const recorderName = memory?.author?.name || 'the recorder';
+    // contracts/screens.md "Recorded stories": exact confirm wording, Delete/Cancel.
+    Alert.alert(
+      'Delete this story?',
+      `It is removed for everyone, including ${recorderName}. This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => { void handleDeleteStory(); },
+        },
+      ],
+    );
+  }, [memory, handleDeleteStory]);
+
   if (!memory) return null;
 
   const author = memory.author || {};
   const relationshipColor =
     RELATIONSHIP_COLORS[author.relationship] || RELATIONSHIP_COLORS.friend;
-  const questions = getQuestionsForMemory(memory.id) || [];
+  // No mock fallback left to consult -- omitted or empty both mean nothing to show.
+  const pendingQuestions = questions || [];
   const subtitle = [place?.name, memory.year].filter(Boolean).join(' · ');
 
   // Only offer Then & Now when this place genuinely spans two eras. Without the check the
@@ -181,12 +248,19 @@ const MemoryDetailModal = ({
 
             {/* Caption */}
             {!!memory.caption && <Text style={styles.caption}>{memory.caption}</Text>}
+            {memory.addedLater && <AddedLaterMark />}
 
             {/* Action bar */}
             <View style={styles.actionBar}>
-              <Ionicons name="heart-outline" size={22} color={TEXT_MUTED} />
-              <Ionicons name="chatbubble-outline" size={20} color={TEXT_MUTED} />
-              <Ionicons name="share-social-outline" size={20} color={TEXT_MUTED} />
+              {memory.readOnly !== true && (
+                <Ionicons name="heart-outline" size={22} color={TEXT_MUTED} />
+              )}
+              {memory.readOnly !== true && (
+                <Ionicons name="chatbubble-outline" size={20} color={TEXT_MUTED} />
+              )}
+              <TouchableOpacity onPress={() => setShareOpen(true)} testID="memory-detail-share-button">
+                <Ionicons name="share-social-outline" size={20} color={TEXT_MUTED} />
+              </TouchableOpacity>
               <Ionicons
                 name="bookmark-outline"
                 size={20}
@@ -197,7 +271,9 @@ const MemoryDetailModal = ({
 
             {/* Contextual actions */}
             <View style={styles.pills}>
-              {!memory.isCurrentUser && (
+              {/* 053 US3 scenario 7 / FR: not offered on a read-only memory (048's flag),
+                  same gate as the Like/Comment icons above. */}
+              {!memory.isCurrentUser && memory.readOnly !== true && (
                 <TouchableOpacity
                   style={[styles.pill, styles.pillPrimary]}
                   onPress={() => onAsk?.(memory)}
@@ -209,14 +285,18 @@ const MemoryDetailModal = ({
               {/* Not gated on memory.hasStory. That flag only ever existed on a handful of
                   seeded records, so on live memories it is always undefined and this button
                   never rendered. Recording a story is its own action -- sitting someone
-                  down and asking what they remember -- and any memory can have one. */}
-              <TouchableOpacity
-                style={[styles.pill, styles.pillPrimary]}
-                onPress={() => onStartInterview?.(memory)}
-              >
-                <Ionicons name="mic-outline" size={15} color="#FFF" />
-                <Text style={styles.pillPrimaryText}>Record a story</Text>
-              </TouchableOpacity>
+                  down and asking what they remember -- and any memory can have one.
+                  053 T016 (US3 scenario 7): not offered on a read-only memory (048's flag),
+                  same gate as "Ask about this" above. */}
+              {memory.readOnly !== true && (
+                <TouchableOpacity
+                  style={[styles.pill, styles.pillPrimary]}
+                  onPress={() => onStartInterview?.(memory)}
+                >
+                  <Ionicons name="mic-outline" size={15} color="#FFF" />
+                  <Text style={styles.pillPrimaryText}>Record a story</Text>
+                </TouchableOpacity>
+              )}
 
               {/* The third button. ThenNowComparison has existed in this codebase the
                   whole time and was imported by nothing, so the feature had never once
@@ -231,7 +311,39 @@ const MemoryDetailModal = ({
                   <Text style={styles.pillSecondaryText}>Then &amp; Now</Text>
                 </TouchableOpacity>
               )}
+
+              {/* 053 T024 (contracts/screens.md "Recorded stories", US3 scenario 8): offered
+                  only to the person the story is about ("No edit is offered" to them either,
+                  which is why this is the only action here, not a swap for the others). */}
+              {canDeleteStory && (
+                <TouchableOpacity
+                  style={[styles.pill, styles.pillDanger]}
+                  onPress={confirmDeleteStory}
+                  disabled={deletingStory}
+                  testID="memory-detail-delete-story-button"
+                >
+                  {deletingStory ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <Ionicons name="trash-outline" size={15} color="#FFF" />
+                  )}
+                  <Text style={styles.pillPrimaryText}>Delete this story</Text>
+                </TouchableOpacity>
+              )}
             </View>
+
+            {/* contracts/screens.md "Recorded stories": "Couldn't delete it." + Try again. */}
+            {deleteStoryFailed && (
+              <View style={styles.deleteStoryFailedBanner} testID="delete-story-failed">
+                <Text style={styles.deleteStoryFailedText}>Couldn&apos;t delete it.</Text>
+                <TouchableOpacity
+                  onPress={() => { void handleDeleteStory(); }}
+                  testID="delete-story-retry"
+                >
+                  <Text style={styles.deleteStoryRetryText}>Try again</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {/* Story prompt */}
             {!!storyPrompt && (
@@ -241,32 +353,24 @@ const MemoryDetailModal = ({
               </View>
             )}
 
-            {/* Questions */}
-            {questions.length > 0 && (
+            {/* Questions -- real Hub ones (053 T010), the actual question cards (Answer / Not
+                now). No mock fallback left (053 T018): nothing to show renders nothing. */}
+            {pendingQuestions.length > 0 && (
               <View style={styles.questionsSection}>
                 <Text style={styles.questionsTitle}>Questions</Text>
-                {questions.map((q) => (
-                  <View key={q.id} style={styles.questionCard}>
-                    {q.asker?.avatar ? (
-                      <Image source={{ uri: q.asker.avatar }} style={styles.questionAvatar} />
-                    ) : (
-                      <View style={[styles.questionAvatar, styles.authorAvatarFallback]} />
-                    )}
-                    <View style={styles.questionContent}>
-                      <Text style={styles.questionText}>{q.question}</Text>
-                      <Text style={styles.questionMeta}>
-                        {q.asker?.firstName || q.asker?.name || 'Someone'} ·{' '}
-                        <Text
-                          style={{
-                            color: q.status === 'answered' ? '#10b981' : '#f59e0b',
-                            fontWeight: '600',
-                          }}
-                        >
-                          {q.status}
-                        </Text>
-                      </Text>
-                    </View>
-                  </View>
+                {pendingQuestions.map((q) => (
+                  <MemoryQuestionCard
+                    key={q.id}
+                    item={q}
+                    variant={q.variant || 'waiting'}
+                    busy={questionBusyId === q.id}
+                    failed={questionFailedId === q.id}
+                    onAnswer={onAnswerRealQuestion}
+                    // Already put off (review fix, Important 2): Not now a second time would
+                    // change nothing -- same contract RequestsScreen's own declined section
+                    // already has.
+                    onNotNow={q.variant === 'notNow' ? undefined : onNotNowQuestion}
+                  />
                 ))}
               </View>
             )}
@@ -275,6 +379,18 @@ const MemoryDetailModal = ({
           </View>
         </ScrollView>
       </SafeAreaView>
+
+      {/* 053 T017 fix: the share icon above opens this -- reusing the same onThenNow hand-off
+          the "Then & Now" pill button already has, so the sheet's own Then & Now action and
+          this modal's pill never disagree about what pressing it does. */}
+      {shareOpen && (
+        <ShareMemorySheet
+          visible
+          memory={memory}
+          onClose={() => setShareOpen(false)}
+          onThenNow={onThenNow}
+        />
+      )}
     </View>
   );
 };
@@ -441,6 +557,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  pillDanger: {
+    backgroundColor: '#FF3B30',
+  },
+  deleteStoryFailedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    backgroundColor: 'rgba(255, 59, 48, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 59, 48, 0.3)',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  deleteStoryFailedText: {
+    color: '#FF3B30',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  deleteStoryRetryText: {
+    color: '#FF3B30',
+    fontSize: 13,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
   storyPrompt: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -466,33 +608,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: TEXT_COLOR,
     marginBottom: 10,
-  },
-  questionCard: {
-    flexDirection: 'row',
-    gap: 10,
-    backgroundColor: '#f8fafc',
-    borderWidth: 1,
-    borderColor: '#eef0f4',
-    borderRadius: 12,
-    padding: 10,
-    marginBottom: 10,
-  },
-  questionAvatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-  },
-  questionContent: {
-    flex: 1,
-  },
-  questionText: {
-    fontSize: 13,
-    color: TEXT_COLOR,
-  },
-  questionMeta: {
-    fontSize: 11,
-    color: TEXT_MUTED,
-    marginTop: 2,
   },
 });
 

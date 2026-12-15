@@ -102,4 +102,11 @@ describe('JournalEntryCard relationLabel (028 FR-007)', () => {
     expect(texts(tree)).toContain('Lina');
     expect(texts(tree).some((t) => t.includes('walked to the station'))).toBe(true);
   });
+
+  it('048: a null label (a past sharer) draws nothing and no "null" text', async () => {
+    const tree = await render({ relationLabel: null });
+    expect(labelNodes(tree)).toHaveLength(0);
+    expect(texts(tree)).not.toContain('null');
+    expect(texts(tree)).toContain('Lina');
+  });
 });

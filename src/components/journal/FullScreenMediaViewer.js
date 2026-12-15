@@ -24,6 +24,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useEvent } from 'expo';
 import DerivativeImage from '../media/DerivativeImage';
+import { useBusyWhile } from '../../services/busyRegistry';
+import { useFreshMediaUrl } from '../../hooks/useFreshMediaUrl';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -44,24 +46,34 @@ const PhotoItem = memo(({ photo, width }) => (
 /**
  * Single video item with playback controls
  */
-const VideoItem = memo(({ video, width, isActive }) => {
+const VideoItem = memo(({ video, width, isActive, isOwn }) => {
   const [showControls, setShowControls] = useState(true);
+  // 049 T016 (FR-007): her own video with no file here asks for a fresh address; null while it does.
+  const uri = useFreshMediaUrl({
+    mediaId: video.id || video.mediaId,
+    storedUrl: video.serverUrl,
+    localUri: video.localPath,
+    isOwn,
+  });
 
   // expo-video replaces expo-av's ref-and-status pattern with a player object that
   // owns its own state. Position and duration are seconds here, not milliseconds.
   const player = useVideoPlayer(
-    { uri: video.localPath || video.serverUrl },
+    uri ? { uri } : null,
     (p) => { p.loop = true; }
   );
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: false });
+  // 049 T015 (FR-007): held while playing, so the 20-hour link refresh never cuts a video off.
+  useBusyWhile(isPlaying, 'playing');
 
   const togglePlayPause = useCallback(() => {
+    if (!uri) return;
     if (isPlaying) {
       player.pause();
     } else {
       player.play();
     }
-  }, [isPlaying, player]);
+  }, [isPlaying, player, uri]);
 
   // Pause when not active
   React.useEffect(() => {
@@ -132,23 +144,52 @@ export const FullScreenMediaViewer = memo(({
   // Every caller that does not pass this (every caller before 033) sees exactly what it always
   // has: `captionOf` stays undefined, `caption` below stays falsy, and nothing new renders.
   captionOf,
+  // Optional, additive -- 036 T013 (research.md R5, FR-011). Called with the new index whenever
+  // the reader moves to a different item (swipe/`‹ ›`) -- never on the initial render, and never
+  // again for a report of the same index the viewer is already on. Every caller before this
+  // fix (`JournalScreen.js`, `PersonJournalScreen.js`, `YearMedia.js`) does not pass it and is
+  // unaffected: `onIndexChange` stays undefined, and the guard below is simply never taken.
+  onIndexChange,
+  // 049 T016: the items are the reader's own, so a video with no file here may ask for a fresh address.
+  isOwn = false,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const flatListRef = useRef(null);
+  // Tracks the last index actually reported, so the effect below can tell "the reader moved"
+  // from "this is the first render" and from a duplicate report of the same index -- both of
+  // which must NOT call `onIndexChange` (see the tests this guards).
+  const lastReportedIndexRef = useRef(currentIndex);
 
   // Reset index when modal opens
   React.useEffect(() => {
     if (visible) {
       setCurrentIndex(initialIndex);
+      // The jump back to `initialIndex` on open is not "the reader moving" -- see
+      // `lastReportedIndexRef`'s own comment -- so it is folded in here, ahead of the effect
+      // below that calls `onIndexChange`, rather than reported as a move.
+      lastReportedIndexRef.current = initialIndex;
       // Scroll to initial index after a small delay
       setTimeout(() => {
-        flatListRef.current?.scrollToIndex({ 
-          index: initialIndex, 
-          animated: false 
+        flatListRef.current?.scrollToIndex({
+          index: initialIndex,
+          animated: false
         });
       }, 100);
     }
   }, [visible, initialIndex]);
+
+  // 036 T013 (research.md R5, FR-011): reports `currentIndex` to an opting-in caller, but only
+  // the moves a reader actually makes -- never the initial render (`lastReportedIndexRef` starts
+  // equal to `currentIndex`) and never a repeat of the index already reported (guarded by the
+  // comparison below, which also absorbs the open-the-modal reset immediately above).
+  React.useEffect(() => {
+    if (lastReportedIndexRef.current !== currentIndex) {
+      lastReportedIndexRef.current = currentIndex;
+      if (typeof onIndexChange === 'function') {
+        onIndexChange(currentIndex);
+      }
+    }
+  }, [currentIndex, onIndexChange]);
 
   const onViewableItemsChanged = useCallback(({ viewableItems }) => {
     if (viewableItems.length > 0) {
@@ -167,11 +208,12 @@ export const FullScreenMediaViewer = memo(({
           video={item} 
           width={SCREEN_WIDTH}
           isActive={index === currentIndex}
+          isOwn={isOwn}
         />
       );
     }
     return <PhotoItem photo={item} width={SCREEN_WIDTH} />;
-  }, [mediaType, currentIndex]);
+  }, [mediaType, currentIndex, isOwn]);
 
   const keyExtractor = useCallback((item, index) => 
     item.id || `${mediaType}-${index}`, [mediaType]

@@ -324,11 +324,15 @@ describe('the ordering rule', () => {
     // threshold opposite ways: east of UTC an untouched parse makes it too early and a good
     // time unusable (`inside`), west of UTC too late and an impossible time usable (`past`).
     //
-    // ⚠ The limit of this test: on a device already running in UTC a local reading and a UTC
-    // reading are the same reading, so nothing here can tell them apart and it passes either
-    // way. It has teeth on any other zone -- it was mutation-checked on America/Chicago.
-    // `process.env.TZ` is no help: assigning it inside jest does not change how dates parse
-    // (measured on this suite), so looping over zones would only look like coverage.
+    // ⚠ The limit of this test: in UTC a local reading and a UTC reading are the same reading,
+    // so nothing here can tell them apart and it passes either way. It has teeth in any other
+    // zone -- it was mutation-checked on America/Chicago. `process.env.TZ` is no help: assigning
+    // it inside jest does not change how dates parse (measured on this suite), so looping over
+    // zones would only look like coverage.
+    //
+    // Which is why the zone is pinned for the whole suite in `jest.config.js`, where it does
+    // work: `America/Los_Angeles`, so this case has teeth on CI as well -- it previously had
+    // none there, CI being UTC.
     const zonelessSave = '2026-11-01T15:10:00.000';   // 15:20:00.000Z once the tolerance is on
 
     // 15:19Z is a minute inside the tolerance and must order by its time; 18:00Z is hours

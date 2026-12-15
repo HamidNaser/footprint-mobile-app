@@ -158,7 +158,7 @@ jest.mock('../../context/AuthContext', () => ({
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Alert, FlatList, Text, TouchableOpacity } from 'react-native';
+import { Alert, FlatList, Image, Text, TouchableOpacity } from 'react-native';
 
 import PersonJournalScreen from '../PersonJournalScreen';
 import { CalendarSheet } from '../../components/journal/CalendarSheet';
@@ -595,6 +595,24 @@ describe('User Story 1: the calendar on one person’s journal', () => {
     await mount(FRIEND_ROUTE);
 
     expect(getCalendar).toHaveBeenCalledWith('token-1', ['u-sami']);
+  });
+
+  /**
+   * 038 T014 (FR-014, FR-027): `FamilyOf` taps carry `treeOwnerId` on the route alongside this
+   * screen's usual params, but this screen's book is built from real account ids and read
+   * through `getCalendar`/`getPeriod` -- the server's one sharing filter, not a tree lookup --
+   * so there is no `getJournalBook` call here for the id to change. The own-family request must
+   * come out exactly as `FAMILY_ROUTE` alone produces it (FR-027): same calendar call, same
+   * router params read, nothing extra sent anywhere.
+   */
+  it('accepts a route carrying treeOwnerId without changing the request it makes (FR-014, FR-027)', async () => {
+    await mount({ ...FAMILY_ROUTE, treeOwnerId: 'u-salma' });
+
+    expect(getCalendar).toHaveBeenCalledWith('token-1', ['u-sami']);
+    expect(getCalendar.mock.calls.every(([, ids]) => !ids.includes('u-salma'))).toBe(true);
+    expect(getPeriod.mock.calls.every(
+      ([, options]) => !Object.prototype.hasOwnProperty.call(options, 'treeOwnerId'),
+    )).toBe(true);
   });
 
   /** Scenario 1. */
@@ -2545,5 +2563,38 @@ describe('User Story 4: choosing whose memories a group book shows', () => {
       expect(sheet(tree).props.note).toBeUndefined();
       expect(saysSomething(tree, 'Dots for')).toBe(false);
     });
+  });
+});
+
+// ===========================================================================
+// 049 T015 fix 1 (FR-007, US2-AS3): after a long time away the screen remounts with the same
+// route params, whose `person.avatar` is the picture address captured when the book was opened.
+// The memories the remount fetches carry the author's fresh address; that one is shown.
+// ===========================================================================
+
+describe('049: the picture address comes from what was just fetched, not from the route', () => {
+  const OLD = 'https://media.test/avatars/sami.jpg?sig=old';
+  const NEW = 'https://media.test/avatars/sami.jpg?sig=new';
+  const ROUTE = { ...FAMILY_ROUTE, person: { ...FAMILY_ROUTE.person, avatar: OLD } };
+  const headerUris = (tree) => tree.root.findAllByType(Image)
+    .map((i) => i.props.source?.uri)
+    .filter(Boolean);
+
+  it('shows the fetched author avatar on the cards and in the header', async () => {
+    serve(BROTHER.map((m) => ({ ...m, author: { id: 'u-sami', name: 'Sami', avatarUrl: NEW } })));
+    const tree = await mount(ROUTE);
+
+    expect(cardIds(tree)).toEqual(['nov-14-b', 'nov-14-a']);
+    expect(cardProps(tree, 'nov-14-b').user.avatarUrl).toBe(NEW);
+    expect(headerUris(tree)).toContain(NEW);
+    expect(headerUris(tree)).not.toContain(OLD);
+  });
+
+  it('falls back to the route avatar when the fetched memories carry none', async () => {
+    serve(BROTHER);
+    const tree = await mount(ROUTE);
+
+    expect(cardProps(tree, 'nov-14-b').user.avatarUrl).toBe(OLD);
+    expect(headerUris(tree)).toContain(OLD);
   });
 });

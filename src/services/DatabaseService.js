@@ -162,8 +162,8 @@ class DatabaseServiceClass {
         location_lat, location_lng, location_name, location_city, location_region,
         location_country, location_country_code, visibility, location_sharing,
         reactions_likes, reactions_liked_by, comments_count,
-        sync_status, share_state, server_updated_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        sync_status, share_state, server_updated_at, narrator_name, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         entry.localId,
         entry.serverId || null,
@@ -200,6 +200,9 @@ class DatabaseServiceClass {
         // compares a capture moment against (FR-029, research R2), and null means it has no
         // threshold to apply.
         entry.serverUpdatedAt || null,
+        // 053 T024: the narrator's name, as the server's storyOf last sent it. Null for every
+        // entry with no narrator, which is every entry written before this column existed.
+        entry.narratorName || null,
         entry.createdAt || now,
         now,
       ]
@@ -255,6 +258,12 @@ class DatabaseServiceClass {
       fields.push('visibility = ?');
       values.push(updates.visibility);
     }
+    // 048 R4: whether the person picked a different audience that the server has not heard yet.
+    // Stored as 0/1; read back as a boolean by _mapEntryRow.
+    if (updates.audienceChanged !== undefined) {
+      fields.push('audience_changed = ?');
+      values.push(updates.audienceChanged ? 1 : 0);
+    }
     // Editing a memory can change who sees its exact position, so the edit has to be able to
     // write it. Without this an entry could only ever carry the level it was created with.
     if (updates.locationSharing !== undefined) {
@@ -276,6 +285,12 @@ class DatabaseServiceClass {
     if (updates.serverUpdatedAt !== undefined) {
       fields.push('server_updated_at = ?');
       values.push(updates.serverUpdatedAt);
+    }
+    // 053 T024: `!== undefined`, not a truthiness test, as with shareState above -- null is a
+    // real value here (an entry that turns out to carry no narrator), not "nothing to write".
+    if (updates.narratorName !== undefined) {
+      fields.push('narrator_name = ?');
+      values.push(updates.narratorName);
     }
     if (updates.syncedAt !== undefined) {
       fields.push('synced_at = ?');
@@ -715,6 +730,9 @@ class DatabaseServiceClass {
         ...(row.location_country_code && { countryCode: row.location_country_code }),
       } : null,
       visibility: row.visibility,
+      // 048 R4: true only while a different audience the person picked has not reached the
+      // server. The push reads the row back through here, so an unmapped column never gets sent.
+      audienceChanged: row.audience_changed === 1,
       // The push path reads the row back through here rather than from the queued snapshot
       // (see SyncEngine._processSingleOperation), so a column that is written but not mapped
       // never reaches the wire at all. The compose screen also pre-fills the picker from this.
@@ -736,6 +754,10 @@ class DatabaseServiceClass {
       // reference. Both are null when the row has nothing to say, never undefined.
       shareState: row.share_state ?? null,
       serverUpdatedAt: row.server_updated_at ?? null,
+      // 053 T024: the narrator's name, read back for the same reason every column in this
+      // method is -- a column that is written and never mapped never reaches a screen, which
+      // is this file's most repeated failure. Null means no narrator, never undefined.
+      narratorName: row.narrator_name ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,

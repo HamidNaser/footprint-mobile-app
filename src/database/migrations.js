@@ -292,6 +292,44 @@ export const migrations = [
       // Additive columns, harmless to an older build; not dropped, as with v5 through v8.
     ],
   },
+  {
+    version: 10,
+    description: 'capture_drafts.base_updated_at (046 stale-save rule)',
+    up: [
+      // Nullable with no DEFAULT: an unsaved edit kept before this has no record of which server
+      // copy it was read from, and a guess would be worse than none -- a draft with no base sends
+      // none, and the Hub then keeps every block changed on the server since.
+      'ALTER TABLE capture_drafts ADD COLUMN base_updated_at TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v9.
+    ],
+  },
+  {
+    version: 11,
+    description: 'journal_entries.audience_changed (048 R4: say when the audience really changed)',
+    up: [
+      // Defaulted to 0, not NULL: every existing row means "the person has not changed the
+      // audience since the server last heard it", which is what keeps an upgraded phone from
+      // removing anybody on its next text edit.
+      'ALTER TABLE journal_entries ADD COLUMN audience_changed INTEGER NOT NULL DEFAULT 0;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped.
+    ],
+  },
+  {
+    version: 12,
+    description: 'journal_entries.narrator_name (053 T024: the recorder\'s edit screen locked line)',
+    up: [
+      // Nullable with no DEFAULT: a row written before this column existed, or one with no
+      // narrator at all, has no name to backfill -- NULL means "no narrator", not "unknown".
+      'ALTER TABLE journal_entries ADD COLUMN narrator_name TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v11.
+    ],
+  },
 ];
 
 /**

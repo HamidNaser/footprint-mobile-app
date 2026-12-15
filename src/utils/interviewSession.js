@@ -1,5 +1,6 @@
 import { startInterview, updateInterview, completeInterview } from '../api/PlacesApi';
 import { toAnswerDtos, InterviewStatus } from './interviewAnswers';
+import { writtenOnAt } from './writtenOn';
 
 /**
  * The server side of an interview.
@@ -23,6 +24,8 @@ import { toAnswerDtos, InterviewStatus } from './interviewAnswers';
  */
 export function createInterviewSession({ subject, place, targetEntryId, onError } = {}) {
   let interviewId = null;
+  /** The phone's local day each answer was first seen (046 FR-012); resent unchanged after. */
+  const writtenOnByAnswer = new Map();
 
   /**
    * Created lazily on the first answer rather than up front, so opening the interview and
@@ -44,9 +47,15 @@ export function createInterviewSession({ subject, place, targetEntryId, onError 
     return interviewId;
   };
 
+  const withWrittenOn = (dtos) =>
+    dtos.map((dto) => {
+      if (!writtenOnByAnswer.has(dto.questionId)) writtenOnByAnswer.set(dto.questionId, writtenOnAt());
+      return { ...dto, writtenOn: writtenOnByAnswer.get(dto.questionId) };
+    });
+
   const saveDraft = async (id, questions, answers, photos) =>
     updateInterview(id, {
-      answers: toAnswerDtos(questions, answers, photos),
+      answers: withWrittenOn(toAnswerDtos(questions, answers, photos)),
       status: InterviewStatus.DRAFT,
     });
 
@@ -78,11 +87,17 @@ export function createInterviewSession({ subject, place, targetEntryId, onError 
     /**
      * Finish, and turn the answers into a journal entry.
      *
+     * @param {{visibility?: string, audience?: object}} [audienceFields] - 053 T016,
+     *   contracts/api.md: the same two fields and translation `POST /journals/entries` takes,
+     *   forwarded to `/interviews/{id}/complete` verbatim. Only meaningful when completing
+     *   creates a new entry -- the caller omits it (`undefined`) for the append-to-the-
+     *   recorder's-own-memory branch, which ignores it server-side regardless, so this never
+     *   sends a body for nothing.
      * @returns {Promise<{journalEntryId: string|null, interviewId: string}|null>} null when
      *   it could not be saved, so the caller keeps the screen open rather than closing over
      *   lost answers.
      */
-    async complete(questions, answers, photos) {
+    async complete(questions, answers, photos, audienceFields) {
       try {
         const id = await ensureInterview();
         if (!id) throw new Error('The interview was never started.');
@@ -91,7 +106,9 @@ export function createInterviewSession({ subject, place, targetEntryId, onError 
         // tick as this call and may not have been persisted yet.
         await saveDraft(id, questions, answers, photos);
 
-        const result = await completeInterview(id);
+        const result = audienceFields !== undefined
+          ? await completeInterview(id, audienceFields)
+          : await completeInterview(id);
         return { journalEntryId: result?.journalEntryId ?? null, interviewId: id };
       } catch (e) {
         onError?.(e?.message || 'Could not finish the interview. Your answers are still here.');

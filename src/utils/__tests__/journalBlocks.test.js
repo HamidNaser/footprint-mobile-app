@@ -129,6 +129,47 @@ describe('block payloads', () => {
   });
 });
 
+describe('053 review-fix: the composer form carries an already-uploaded item by id/url, not localPath', () => {
+  // PlaceMemoryScreen (053) uploads attachments before calling buildContentBlocks, the same way
+  // every other entry-creation path on this phone already does. Before this item reaches here it
+  // now carries the server's own `id`/`url` (MediaApi.uploadMedia's result) alongside its device
+  // `uri` -- and the Hub's `MediaInfoRequest.Id`/`.Url` are both required, non-nullable strings,
+  // so a media item with neither is refused outright. A `uri` with no `url` (nothing uploaded, as
+  // `JournalComposeModal`'s offline captures still are) is untouched: `localPath` as before.
+  it('emits a photo by id/url when it carries one, never a localPath alongside it', () => {
+    const blocks = buildContentBlocks({
+      attachedMedia: [{ type: 'photo', uri: 'file:///tmp/x.jpg', id: 'media-1', url: 'https://cdn/x.jpg' }],
+    });
+    expect(blocks[0].media[0].url).toBe('https://cdn/x.jpg');
+    expect(blocks[0].media[0].id).toBe('media-1');
+    expect(blocks[0].media[0].localPath).toBeUndefined();
+  });
+
+  it('emits a video by id/url the same way', () => {
+    const blocks = buildContentBlocks({
+      attachedMedia: [{ type: 'video', uri: 'file:///tmp/x.mp4', id: 'media-2', url: 'https://cdn/x.mp4', duration: 5000 }],
+    });
+    expect(blocks[0].media[0].url).toBe('https://cdn/x.mp4');
+    expect(blocks[0].media[0].id).toBe('media-2');
+    expect(blocks[0].media[0].localPath).toBeUndefined();
+  });
+
+  it('emits a voice recording by id/url the same way', () => {
+    const blocks = buildContentBlocks({
+      audioRecordings: [{ uri: 'file:///tmp/x.m4a', id: 'media-3', url: 'https://cdn/x.m4a', duration: 3000 }],
+    });
+    expect(blocks[0].media[0].url).toBe('https://cdn/x.m4a');
+    expect(blocks[0].media[0].id).toBe('media-3');
+    expect(blocks[0].media[0].localPath).toBeUndefined();
+  });
+
+  it('still falls back to localPath when nothing was uploaded (JournalComposeModal, unchanged)', () => {
+    const blocks = buildContentBlocks({ attachedMedia: [{ type: 'photo', uri: 'file:///tmp/x.jpg' }] });
+    expect(blocks[0].media[0].localPath).toBe('file:///tmp/x.jpg');
+    expect(blocks[0].media[0].url).toBeUndefined();
+  });
+});
+
 describe('edge cases', () => {
   it('returns nothing for an empty session', () => {
     expect(buildContentBlocks({})).toEqual([]);
@@ -618,5 +659,48 @@ describe('a photo run never merges two stored blocks into one (FR-021, review Im
 
     expect(kinds(blocks)).toEqual(['photos']);
     expect(blocks[0].media).toHaveLength(3);
+  });
+});
+
+describe('writing time and the stored block it came from (046 FR-012)', () => {
+  const textPiece = (overrides = {}) => ({
+    localId: 'n1', kind: 'text', content: 'we walked to the sea',
+    capturedAt: '2026-12-12T09:00:00.000Z', writtenOn: '2026-12-12', ...overrides,
+  });
+  const audioPiece = (overrides = {}) => ({
+    localId: 'a1', kind: 'audio', uri: 'file:///a.m4a', duration: 4,
+    capturedAt: '2026-12-12T09:00:00.000Z', writtenOn: '2026-12-12', ...overrides,
+  });
+
+  it('puts writtenOn, the day it was captured, on a new text block', () => {
+    const [block] = buildContentBlocks([textPiece()]);
+    expect(block.writtenOn).toBe('2026-12-12');
+    expect(block).not.toHaveProperty('id');
+  });
+
+  it('puts writtenOn on a new voice block', () => {
+    const [block] = buildContentBlocks([audioPiece()]);
+    expect(block.type).toBe('audio');
+    expect(block.writtenOn).toBe('2026-12-12');
+  });
+
+  it('keeps a stored piece\'s id, writtenOn and addedLater across an edit, never re-dating it', () => {
+    const [text, voice] = buildContentBlocks([
+      textPiece({ blockId: 'b-1', writtenOn: '2019-03-02', addedLater: true, content: 'edited today' }),
+      audioPiece({ blockId: 'b-2', writtenOn: '2019-03-03', addedLater: false, remote: { id: 'm', url: 'u' } }),
+    ]);
+    expect(text).toMatchObject({ id: 'b-1', writtenOn: '2019-03-02', addedLater: true, content: 'edited today' });
+    expect(voice).toMatchObject({ id: 'b-2', writtenOn: '2019-03-03', addedLater: false });
+  });
+
+  it('adds no writtenOn or addedLater key to a piece that has none (older pieces, photos)', () => {
+    const blocks = buildContentBlocks([
+      { localId: 'p1', kind: 'photo', uri: 'file:///p.jpg', capturedAt: '2026-12-12T09:00:00.000Z' },
+      textPiece({ writtenOn: undefined }),
+    ]);
+    blocks.forEach((block) => {
+      expect(block).not.toHaveProperty('writtenOn');
+      expect(block).not.toHaveProperty('addedLater');
+    });
   });
 });

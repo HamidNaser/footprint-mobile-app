@@ -25,14 +25,14 @@ import {
   FlatList,
   Dimensions,
   Animated,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import MemoryCard from './MemoryCard';
 import MemoryRequestCard from './MemoryRequestCard';
 import MemoryDetailModal from './MemoryDetailModal';
-import { getMemoriesForPlaceYear, PEOPLE, INTERVIEW_QUESTIONS } from '../../data/placesData';
+import ThenNowComparison from './ThenNowComparison';
+import { pickThenNow } from '../../utils/thenNow';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -104,7 +104,8 @@ const ViewToggle = memo(({ view, onViewChange }) => {
 });
 
 /**
- * Grid view of memories
+ * Grid view of memories. The grid variant draws no questions section, so none of the real-Hub
+ * props are needed here.
  */
 const MemoriesGrid = memo(({ memories, onMemoryPress }) => {
   return (
@@ -122,9 +123,13 @@ const MemoriesGrid = memo(({ memories, onMemoryPress }) => {
 });
 
 /**
- * Feed view of memories
+ * Feed view of memories. `questionsForMemory`, when given, resolves each memory's real Hub
+ * questions (053 T010) -- omitted, a memory just shows none (053 T018: no mock fallback left).
  */
-const MemoriesFeed = memo(({ memories, onMemoryPress, onStoryPromptPress, onAskAbout, onAnswerQuestion }) => {
+const MemoriesFeed = memo(({
+  memories, onMemoryPress, onStoryPromptPress, onAskAbout,
+  questionsForMemory, onAnswerRealQuestion, onNotNowQuestion, questionBusyId, questionFailedId,
+}) => {
   return (
     <View style={styles.feed}>
       {memories.map((memory) => (
@@ -135,7 +140,11 @@ const MemoriesFeed = memo(({ memories, onMemoryPress, onStoryPromptPress, onAskA
           onPress={onMemoryPress}
           onStoryPromptPress={onStoryPromptPress}
           onAskAbout={onAskAbout}
-          onAnswerQuestion={onAnswerQuestion}
+          questions={questionsForMemory ? questionsForMemory(memory.entryId || memory.id) : undefined}
+          onAnswerRealQuestion={onAnswerRealQuestion}
+          onNotNowQuestion={onNotNowQuestion}
+          questionBusyId={questionBusyId}
+          questionFailedId={questionFailedId}
         />
       ))}
     </View>
@@ -186,7 +195,7 @@ const IWasHereToo = memo(({ year, hasMyMemory, onPress }) => {
   if (hasMyMemory) return null;
 
   return (
-    <TouchableOpacity style={styles.iWasHereBanner} onPress={onPress}>
+    <TouchableOpacity testID="year-i-was-here-too-banner" style={styles.iWasHereBanner} onPress={onPress}>
       <View style={styles.iWasHereIcon}>
         <Ionicons name="add" size={20} color="#FFF" />
       </View>
@@ -207,9 +216,19 @@ const YearMemoriesModal = ({
   place,
   year,
   onClose,
-  onMemoryPress,
   onAddMemory,
   onStartInterview,
+  // 053 T010: real Hub questions about a memory in this year, threaded down to every
+  // `MemoryCard` / `MemoryDetailModal` this modal draws. `questionsForMemory` omitted means
+  // none of them show any questions (053 T018: no mock fallback left).
+  questionsForMemory,
+  onAnswerRealQuestion,
+  onNotNowQuestion,
+  questionBusyId,
+  questionFailedId,
+  // 053 T024: forwarded straight to this modal's own MemoryDetailModal -- the caller owns
+  // `place` and is what actually reloads it once the Hub confirms a recorded story is gone.
+  onDeleted,
 }) => {
   const [viewMode, setViewMode] = useState('grid');
   // Internal navigation stack for this modal host. Each entry is a view we
@@ -226,16 +245,22 @@ const YearMemoriesModal = ({
     setViewStack((s) => s.slice(0, -1));
   }, []);
 
-  // Get memories for this place/year. Prefer memories embedded in the live
-  // place detail; fall back to local mock data when they aren't present.
+  // Memories embedded in the live place detail for this year. No mock fallback left (053
+  // T018) -- a year with none embedded just shows none.
   const memories = useMemo(() => {
     if (!place || !year) return [];
     const yearData = (place.years || []).find((y) => y.year === year);
-    if (yearData?.memories?.length) {
-      return yearData.memories;
-    }
-    return getMemoriesForPlaceYear(place.id, year);
+    return yearData?.memories || [];
   }, [place, year]);
+
+  // Every memory at this place, across all years -- what Then & Now compares (same shape
+  // PlacesScreen's own `placeMemories` already builds). Independent of `year`/`memories` above:
+  // the point of Then & Now is comparing two eras, not just this one.
+  const placeMemories = useMemo(() => {
+    const years = place?.years || [];
+    return years.flatMap((y) => y.memories || []);
+  }, [place]);
+  const thenNowPair = useMemo(() => pickThenNow(placeMemories), [placeMemories]);
 
   // Get unique people
   const people = useMemo(() => {
@@ -259,10 +284,25 @@ const YearMemoriesModal = ({
   }, []);
 
   // Open the full memory reader when a card is tapped.
+  //
+  // Review fix (whole-branch review, Important 1): this used to ALSO call a parent-supplied
+  // `onMemoryPress`, which is how `PlacesScreen` mounted its own `MemoryDetailModal` on top of
+  // this one for the same tap -- two readers for one memory, with only this modal's own copy
+  // ever visible (its native `<Modal>` draws above the other's plain overlay), so the hidden one
+  // was pure dead weight carrying its own "Delete this story" button for a story that might
+  // already be gone via the visible copy. This modal's own view stack is the only state a tap
+  // here needs to change.
   const handleMemoryPress = useCallback((memory) => {
     pushView({ type: 'memory', memory });
-    onMemoryPress?.(memory);
-  }, [pushView, onMemoryPress]);
+  }, [pushView]);
+
+  // Then & Now, reached from this modal's own reader (its pill button, or its share sheet's row)
+  // -- another layer on the same view stack, never `PlacesScreen`'s `showThenNow` (review fix:
+  // that state lived one level too high for this flow to ever reach, which is why the share
+  // sheet's "Then & Now" row rendered here but did nothing).
+  const handleThenNow = useCallback(() => {
+    pushView({ type: 'thenNow' });
+  }, [pushView]);
 
   const handleStoryPromptPress = useCallback((memory) => {
     onStartInterview?.(memory);
@@ -273,42 +313,11 @@ const YearMemoriesModal = ({
     pushView({ type: 'ask', memory });
   }, [pushView]);
 
-  // Handle answering questions on YOUR OWN memory
-  const handleAnswerQuestion = useCallback((memory, pendingQuestions) => {
-    // For prototype: Show an alert with the questions
-    const questionList = pendingQuestions.map(q => `• ${q.asker.firstName}: "${q.question}"`).join('\n');
-    Alert.alert(
-      'Questions About Your Memory',
-      `People are curious about this memory!\n\n${questionList}`,
-      [
-        { text: 'Later', style: 'cancel' },
-        { 
-          text: 'Record Answer', 
-          onPress: () => {
-            // Navigate to interview mode to record an answer
-            onStartInterview?.(memory, pendingQuestions[0]);
-          }
-        },
-      ]
-    );
-  }, [onStartInterview]);
-
-  // Handle sending a memory request
-  const handleSendRequest = useCallback((requestData) => {
-    // In real app, this would call the API to create a request
-    console.log('Sending memory request:', requestData);
-    Alert.alert(
-      'Request Sent!',
-      `Your question has been sent to ${requestData.recipient.firstName}. They'll be notified to share their story.`,
-      [{ text: 'OK' }]
-    );
-    popView();
-  }, [popView]);
-
-  // Available recipients (people at this place excluding current user)
-  const potentialRecipients = useMemo(() => {
-    return people.filter(p => p.id !== 'me');
-  }, [people]);
+  // 053 T005: "Ask for a memory" on the year header itself -- not about any one memory
+  // (aboutEntryId stays unset), the phone counterpart of the place-header button.
+  const handleAskForMemory = useCallback(() => {
+    pushView({ type: 'ask', memory: null });
+  }, [pushView]);
 
   if (!place || !year) return null;
 
@@ -329,10 +338,22 @@ const YearMemoriesModal = ({
             <Text style={styles.headerTitle}>{place.name}</Text>
             <Text style={styles.headerYear}>{year}</Text>
           </View>
-          <ViewToggle view={viewMode} onViewChange={setViewMode} />
+          <View style={styles.headerRight}>
+            {/* "Ask for a memory" on the year header itself (contracts/screens.md). */}
+            <TouchableOpacity
+              style={styles.askHeaderButton}
+              onPress={handleAskForMemory}
+              testID="year-ask-for-memory-button"
+              accessibilityRole="button"
+              accessibilityLabel="Ask for a memory"
+            >
+              <Ionicons name="help-circle-outline" size={20} color={PRIMARY_COLOR} />
+            </TouchableOpacity>
+            <ViewToggle view={viewMode} onViewChange={setViewMode} />
+          </View>
         </View>
 
-        <ScrollView 
+        <ScrollView
           style={styles.content}
           showsVerticalScrollIndicator={false}
         >
@@ -364,12 +385,16 @@ const YearMemoriesModal = ({
                 onMemoryPress={handleMemoryPress} 
               />
             ) : (
-              <MemoriesFeed 
-                memories={memories} 
+              <MemoriesFeed
+                memories={memories}
                 onMemoryPress={handleMemoryPress}
                 onStoryPromptPress={handleStoryPromptPress}
                 onAskAbout={handleAskAbout}
-                onAnswerQuestion={handleAnswerQuestion}
+                questionsForMemory={questionsForMemory}
+                onAnswerRealQuestion={onAnswerRealQuestion}
+                onNotNowQuestion={onNotNowQuestion}
+                questionBusyId={questionBusyId}
+                questionFailedId={questionFailedId}
               />
             )}
           </View>
@@ -383,37 +408,44 @@ const YearMemoriesModal = ({
           <MemoryDetailModal
             memory={topView.memory}
             place={place}
+            placeMemories={placeMemories}
+            onThenNow={handleThenNow}
             onClose={popView}
             onAsk={handleAskAbout}
             onStartInterview={(memory) => {
               setViewStack([]);
               handleStoryPromptPress(memory);
             }}
+            questions={questionsForMemory ? questionsForMemory(topView.memory?.entryId || topView.memory?.id) : undefined}
+            onAnswerRealQuestion={onAnswerRealQuestion}
+            onNotNowQuestion={onNotNowQuestion}
+            questionBusyId={questionBusyId}
+            questionFailedId={questionFailedId}
+            onDeleted={onDeleted}
           />
         )}
 
-        {/* Ask for a Story - inline overlay, no nested Modal */}
+        {/* Then & Now -- another layer on this modal's own view stack (review fix, Important
+            1), never `PlacesScreen`'s. */}
+        {topView?.type === 'thenNow' && thenNowPair && (
+          <ThenNowComparison
+            thenMemory={thenNowPair.then}
+            nowMemory={thenNowPair.now}
+            placeName={place?.name}
+            onClose={popView}
+          />
+        )}
+
+        {/* Ask for a memory -- inline overlay (no nested Modal); real send, real people
+            (053 T005). `topView.memory` is set when opened from "Ask about this" on one
+            memory, unset from the year header's own "Ask for a memory". */}
         {topView?.type === 'ask' && (
-          <View style={styles.overlay}>
-            <SafeAreaView style={styles.requestModalContainer} edges={['top']}>
-              <View style={styles.requestModalHeader}>
-                <TouchableOpacity onPress={popView} style={styles.closeButton}>
-                  <Ionicons name="close" size={24} color={TEXT_COLOR} />
-                </TouchableOpacity>
-                <Text style={styles.requestModalTitle}>Ask for a Story</Text>
-                <View style={{ width: 32 }} />
-              </View>
-              <MemoryRequestCard
-                memory={topView.memory}
-                potentialRecipients={potentialRecipients}
-                preSelectedRecipient={topView.memory?.author}
-                place={place}
-                year={year}
-                onSend={handleSendRequest}
-                onCancel={popView}
-              />
-            </SafeAreaView>
-          </View>
+          <MemoryRequestCard
+            visible
+            place={place}
+            memory={topView.memory}
+            onClose={popView}
+          />
         )}
       </SafeAreaView>
     </Modal>
@@ -452,6 +484,14 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '700',
     color: PRIMARY_COLOR,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  askHeaderButton: {
+    padding: 4,
   },
 
   // View toggle
@@ -630,32 +670,6 @@ const styles = StyleSheet.create({
     gap: 0,
   },
 
-  // Request modal
-  requestModalContainer: {
-    flex: 1,
-    backgroundColor: BACKGROUND_COLOR,
-  },
-  // Inline overlay used for the memory reader / ask sheet (no nested Modal)
-  overlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: BACKGROUND_COLOR,
-    zIndex: 20,
-  },
-  requestModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
-  },
-  requestModalTitle: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: TEXT_COLOR,
-  },
 });
 
 export default YearMemoriesModal;

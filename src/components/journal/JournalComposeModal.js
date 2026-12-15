@@ -10,6 +10,7 @@
  */
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
+import { useBusyWhile } from '../../services/busyRegistry';
 import {
   View,
   Text,
@@ -35,6 +36,7 @@ import { geographyFromAddress } from '../../utils/locationGeography';
 import LocationService from '../../services/LocationService';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { withLocation } from '../../services/CaptureLocation';
+import { CHOSEN_PEOPLE_LABEL } from '../requests/requestsWording';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -54,6 +56,24 @@ export const VISIBILITY_CONFIG = {
   [VisibilityOptions.FRIENDS]: { icon: 'person-add', label: 'Friends', emoji: '👥' },
   [VisibilityOptions.FAMILY_FRIENDS]: { icon: 'globe-outline', label: 'Family & Friends', emoji: '🌐' },
 };
+
+/**
+ * A memory shared with a hand-picked list is stored as `custom` after a pull. It is not a choice
+ * this selector offers (so it is not in `VISIBILITY_CONFIG`, which the capture bar also lists),
+ * but a stored one has to read as something and stay as it is unless another choice is picked
+ * (048 FR-020).
+ */
+export const CUSTOM_VISIBILITY = 'custom';
+const CHOSEN_PEOPLE_CONFIG = { icon: 'people-circle-outline', label: CHOSEN_PEOPLE_LABEL };
+
+/**
+ * Words the web can store that this selector does not offer. Never shown as a more private choice
+ * than they are: `public` reads as public (the web's own wording, AudiencePicker), any other word
+ * reads neutrally. Each is listed only while current, and kept unless another choice is picked.
+ */
+export const PUBLIC_VISIBILITY = 'public';
+const PUBLIC_CONFIG = { icon: 'earth-outline', label: 'Anyone on the internet' };
+const UNKNOWN_CONFIG = { icon: 'help-circle-outline', label: 'Shared another way' };
 
 /**
  * Location sharing options — controls who sees the EXACT coordinates.
@@ -139,14 +159,23 @@ const AudioAttachment = ({ recording, onRemove, onPlay, primaryColor }) => {
 /**
  * Visibility selector
  */
-const VisibilitySelector = ({ value, onChange, primaryColor }) => {
+const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const config = VISIBILITY_CONFIG[value];
+  const offered = VISIBILITY_CONFIG[value];
+  const config = offered
+    || (value === CUSTOM_VISIBILITY ? CHOSEN_PEOPLE_CONFIG
+      : value === PUBLIC_VISIBILITY ? PUBLIC_CONFIG
+      : UNKNOWN_CONFIG);
+  // A kept-only state is listed only while it is the current value: it cannot be picked, only kept.
+  const options = offered
+    ? Object.entries(VISIBILITY_CONFIG)
+    : [[value, config], ...Object.entries(VISIBILITY_CONFIG)];
 
   return (
     <>
       <TouchableOpacity
         style={styles.visibilityButton}
+        accessibilityLabel={config.label}
         onPress={() => setIsOpen(true)}
       >
         <Ionicons name={config.icon} size={22} color={primaryColor} />
@@ -160,7 +189,31 @@ const VisibilitySelector = ({ value, onChange, primaryColor }) => {
         >
           <View style={styles.visibilityMenu}>
             <Text style={styles.visibilityMenuTitle}>Who can see this?</Text>
-            {Object.entries(VISIBILITY_CONFIG).map(([key, cfg]) => (
+            {/* 053 T024 (contracts/screens.md "Recorded stories"): the narrator the Hub always
+                keeps in the audience regardless of what is picked below -- shown as a locked
+                line here, not as a removable row inside the list, same as the interview
+                finish screen's own locked person note. Only ever true on this screen, since
+                it only ever edits the signed-in account's own entries: a self-narrated memory
+                never carries a narratorId at all (US3 scenario 3), so this can only appear on
+                an entry someone else's story was recorded onto.
+
+                ⚠ **Disclosed gap, not fixed here:** this modal is no longer how a real edit is
+                reached. T060 (predating 053) repointed Edit at `CaptureScreen`, which shows no
+                audience UI at all on an edit (see its own doc comment, "Save saves at once,
+                keeping the memory's audience, with no sheet"), so this line is currently
+                unreachable from any user action -- there is no screen on the phone today where
+                a recorder can change who sees an existing entry's audience at all. The wiring
+                stays (it is harmless, and this modal is still mounted and exercised by
+                `entryLocationSharing.journey.test.js` per `JournalScreen.js`'s own comment on
+                `handleSaveEntry`), but US3 scenario 10 is not actually satisfiable on the phone
+                today. Building a real audience editor for existing entries is a separate, larger
+                task -- see `task-24-report.md`. */}
+            {!!narratorName && (
+              <Text style={styles.visibilityLockedNote} testID="compose-locked-narrator-note">
+                {`${narratorName} can always see it.`}
+              </Text>
+            )}
+            {options.map(([key, cfg]) => (
               <TouchableOpacity
                 key={key}
                 style={[
@@ -225,6 +278,8 @@ export const JournalComposeModal = ({
   const [showTextNoteInput, setShowTextNoteInput] = useState(false);
   const [pendingNote, setPendingNote] = useState('');
   const [locationSharing, setLocationSharing] = useState(LocationSharingOptions.PRIVATE);
+  // 049 T015 (FR-007): held while the compose sheet is open (typed words, photos, a recording), so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(!!visible, 'compose');
 
   const textInputRef = useRef(null);
 
@@ -687,6 +742,7 @@ export const JournalComposeModal = ({
               value={visibility}
               onChange={setVisibility}
               primaryColor={primaryColor}
+              narratorName={entry?.narratorName || null}
             />
           </View>
         </KeyboardAvoidingView>
@@ -1027,6 +1083,13 @@ const styles = StyleSheet.create({
     color: '#000',
     textAlign: 'center',
     marginBottom: 16,
+  },
+  visibilityLockedNote: {
+    fontSize: 13,
+    color: '#8E8E93',
+    textAlign: 'center',
+    marginTop: -10,
+    marginBottom: 12,
   },
   visibilityOption: {
     flexDirection: 'row',

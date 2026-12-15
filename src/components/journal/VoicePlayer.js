@@ -148,6 +148,8 @@ export default function VoicePlayer({
   duration,
   waveform,
   isRecording = false,
+  // 049 T016: a fresh address is still being asked for; the control is inert and says so.
+  loading = false,
   testID = 'voice-player',
   color = '#007AFF',
   style,
@@ -181,7 +183,9 @@ export default function VoicePlayer({
    * Why this clip cannot be played, if it cannot. All three are the same defect in different
    * clothes -- a control that looks live and does nothing -- so all three disable it and say so.
    */
-  const unavailable = !uri
+  const unavailable = loading
+    ? 'Loading this voice clip'
+    : !uri
     ? 'This voice clip is unavailable'
     : isRecording
       ? // Playing would call `setAudioModeAsync({ allowsRecording: false, … })` on the one

@@ -1144,3 +1144,38 @@ describe('CaptureDraftStore: invisible to sync (FR-014, SC-004)', () => {
     expect(rowsOf('media_queue')).toEqual(mediaBefore);
   });
 });
+
+describe('the copy an edit was read from (046 stale-save rule)', () => {
+  const T1 = '2026-12-10T08:00:00.000Z';
+
+  it('keeps baseUpdatedAt with the edit draft, across further changes and a restart', async () => {
+    seedEntry('e1');
+    await store.startEdit('e1', [note('t1', 'old words')], { baseUpdatedAt: T1 });
+    await store.addPiece('edit', note('t2', 'new words'));
+    await store.removePiece('edit', 't2');
+
+    expect(rowFor('edit').base_updated_at).toBe(T1);
+
+    jest.resetModules();
+    await bootDatabase();
+    const restarted = loadStore();
+
+    expect((await restarted.getEditFor('e1')).baseUpdatedAt).toBe(T1);
+  });
+
+  it('keeps writtenOn on a piece, as captured', async () => {
+    seedEntry('e1');
+    await store.startEdit('e1', [{ ...note('t1', 'old words'), writtenOn: '2019-03-01' }]);
+    expect(piecesOf('edit')[0].writtenOn).toBe('2019-03-01');
+  });
+
+  it('holds none for a draft started without one, or a new memory', async () => {
+    seedEntry('e1');
+    await store.startEdit('e1', [note('t1', 'old words')]);
+    await store.addPiece('new', note('n1', 'a new memory'));
+
+    expect(rowFor('edit').base_updated_at).toBeNull();
+    expect(rowFor('new').base_updated_at).toBeNull();
+    expect((await store.getEditFor('e1')).baseUpdatedAt).toBeNull();
+  });
+});

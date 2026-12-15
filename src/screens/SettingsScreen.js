@@ -3,13 +3,13 @@
  * 
  * Settings and privacy management:
  * - Storage mode toggle (Cloud Sync / WiFi Only / Local Only)
- * - Data export functionality
- * - Delete cloud data option
+ * - Delete my account (opens DeleteAccountScreen)
  * - Sync status indicator
  * - Theme selection
  * - Notification settings
  */
 
+import { BLOCKED_PEOPLE_TITLE, BLOCKED_PEOPLE_ROW_SUBTITLE } from '../components/requests/requestsWording';
 import React, { useState, useEffect, useCallback, memo } from 'react';
 import {
   View,
@@ -19,18 +19,16 @@ import {
   TouchableOpacity,
   Switch,
   Alert,
-  ActivityIndicator,
   Linking,
   Platform,
-  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import * as FileSystem from 'expo-file-system/legacy';
 
 import SettingsService, { StorageMode, Theme } from '../services/SettingsService';
 import { SettingsApi, LOCATION_PRECISION_OPTIONS } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { privacyPolicyUrl, termsUrl } from '../config/web.config';
 import { useSync } from '../context';
 import { syncBadgeStatus, SyncBadgeStatus } from '../utils/syncStatus';
 
@@ -321,8 +319,6 @@ export default function SettingsScreen({ navigation }) {
   const [lastSyncStatus, setLastSyncStatus] = useState('');
   const [isOnline, setIsOnline] = useState(true);
   const [showStorageModal, setShowStorageModal] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
 
   // Location privacy (per-audience precision)
   // On by default, and notifications off by default: seeing a suggestion when you go
@@ -497,106 +493,6 @@ export default function SettingsScreen({ navigation }) {
   }, []);
 
   /**
-   * Export all data
-   */
-  const handleExportData = useCallback(async () => {
-    setIsExporting(true);
-    
-    try {
-      // TODO: Get actual data from JournalService
-      const exportData = {
-        exportedAt: new Date().toISOString(),
-        version: '1.0',
-        user: user ? { id: user.id, email: user.email } : null,
-        entries: [], // TODO: Fetch from JournalService
-        settings: {
-          storageMode,
-          theme,
-          notificationsEnabled,
-          autoBackup,
-        },
-      };
-
-      const jsonString = JSON.stringify(exportData, null, 2);
-      const fileName = `footprint-export-${new Date().toISOString().split('T')[0]}.json`;
-      const filePath = `${FileSystem.documentDirectory}${fileName}`;
-
-      await FileSystem.writeAsStringAsync(filePath, jsonString);
-
-      // Share the file
-      if (Platform.OS === 'ios') {
-        await Share.share({
-          url: filePath,
-          title: 'Export FootPrint Data',
-        });
-      } else {
-        await Share.share({
-          message: jsonString,
-          title: 'Export FootPrint Data',
-        });
-      }
-
-      Alert.alert('Export Complete', 'Your data has been exported successfully.');
-    } catch (error) {
-      console.error('[SettingsScreen] Export error:', error);
-      Alert.alert('Export Failed', 'Unable to export your data. Please try again.');
-    } finally {
-      setIsExporting(false);
-    }
-  }, [user, storageMode, theme, notificationsEnabled, autoBackup]);
-
-  /**
-   * Delete cloud data
-   */
-  const handleDeleteCloudData = useCallback(() => {
-    Alert.alert(
-      'Delete Cloud Data?',
-      'This will permanently delete all your data from our servers. Local data on this device will be kept.\n\nThis action cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            Alert.alert(
-              'Are you absolutely sure?',
-              'Type "DELETE" to confirm.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Yes, Delete Everything',
-                  style: 'destructive',
-                  onPress: async () => {
-                    setIsDeleting(true);
-                    try {
-                      // TODO: Call API to delete cloud data
-                      await new Promise(resolve => setTimeout(resolve, 2000));
-                      
-                      // Switch to local only mode
-                      await SettingsService.setStorageMode(StorageMode.LOCAL_ONLY);
-                      setStorageMode(StorageMode.LOCAL_ONLY);
-                      
-                      Alert.alert(
-                        'Cloud Data Deleted',
-                        'All your cloud data has been deleted. Your storage mode has been set to Local Only.'
-                      );
-                    } catch (error) {
-                      console.error('[SettingsScreen] Delete error:', error);
-                      Alert.alert('Delete Failed', 'Unable to delete cloud data. Please try again.');
-                    } finally {
-                      setIsDeleting(false);
-                    }
-                  },
-                },
-              ]
-            );
-          },
-        },
-      ]
-    );
-  }, []);
-
-  /**
    * Handle logout
    */
   const handleLogout = useCallback(() => {
@@ -641,14 +537,14 @@ export default function SettingsScreen({ navigation }) {
    * Open privacy policy
    */
   const handlePrivacyPolicy = useCallback(() => {
-    Linking.openURL('https://footprint.app/privacy');
+    Linking.openURL(privacyPolicyUrl());
   }, []);
 
   /**
    * Open terms of service
    */
   const handleTermsOfService = useCallback(() => {
-    Linking.openURL('https://footprint.app/terms');
+    Linking.openURL(termsUrl());
   }, []);
 
   const storageModeConfig = STORAGE_MODE_CONFIG[storageMode];
@@ -698,6 +594,14 @@ export default function SettingsScreen({ navigation }) {
             subtitle="Group your camera roll into entries"
             onPress={() => navigation.navigate('Import')}
           />
+          {/* 052 (T014): the way to the people found in the photographs. */}
+          <SettingsRow
+            icon="people-outline"
+            iconColor={PRIMARY_COLOR}
+            title="Faces in your photos"
+            subtitle="Find, name and look through the people in your photos"
+            onPress={() => navigation.navigate('People')}
+          />
           {/*
             * The import tells somebody photographs are "waiting for a date"; with no way through
             * to the place that supplies one, that sentence is a dead end (FR-013a).
@@ -708,6 +612,14 @@ export default function SettingsScreen({ navigation }) {
             title="Waiting for a date"
             subtitle="Photographs the import could not date"
             onPress={() => navigation.navigate('UndatedPhotos')}
+          />
+          {/* 046 (FR-005): the way back to the list when the Home card is gone for good. */}
+          <SettingsRow
+            icon="create-outline"
+            iconColor={PRIMARY_COLOR}
+            title="Memories still to write"
+            subtitle="Imported memories waiting for your words"
+            onPress={() => navigation.navigate('StoryBacklog')}
           />
         </View>
 
@@ -722,26 +634,12 @@ export default function SettingsScreen({ navigation }) {
             onPress={() => setShowStorageModal(true)}
           />
           <SettingsRow
-            icon="download-outline"
-            iconColor="#34C759"
-            title="Export My Data"
-            subtitle="Download all your data"
-            onPress={handleExportData}
-            rightComponent={isExporting ? <ActivityIndicator size="small" color={PRIMARY_COLOR} /> : null}
-            showChevron={!isExporting}
+            icon="ban-outline"
+            iconColor="#FF3B30"
+            title={BLOCKED_PEOPLE_TITLE}
+            subtitle={BLOCKED_PEOPLE_ROW_SUBTITLE}
+            onPress={() => navigation.navigate('BlockedPeople')}
           />
-          {storageMode !== StorageMode.LOCAL_ONLY && user && (
-            <SettingsRow
-              icon="trash-outline"
-              iconColor="#FF3B30"
-              title="Delete Cloud Data"
-              subtitle="Remove all data from servers"
-              onPress={handleDeleteCloudData}
-              danger
-              rightComponent={isDeleting ? <ActivityIndicator size="small" color="#FF3B30" /> : null}
-              showChevron={!isDeleting}
-            />
-          )}
         </View>
 
         {/* Location Privacy */}
@@ -844,10 +742,24 @@ export default function SettingsScreen({ navigation }) {
                 showChevron={false}
               />
               <SettingsRow
+                icon="key-outline"
+                iconColor="#8E8E93"
+                title="Change password"
+                onPress={() => navigation.navigate('ChangePassword')}
+              />
+              <SettingsRow
                 icon="log-out-outline"
                 iconColor="#FF3B30"
                 title="Log Out"
                 onPress={handleLogout}
+                danger
+              />
+              <SettingsRow
+                icon="trash-outline"
+                iconColor="#FF3B30"
+                title="Delete my account"
+                subtitle="Sign out and erase your account"
+                onPress={() => navigation.navigate('DeleteAccount')}
                 danger
               />
             </View>
@@ -868,6 +780,13 @@ export default function SettingsScreen({ navigation }) {
             iconColor="#8E8E93"
             title="Terms of Service"
             onPress={handleTermsOfService}
+          />
+          {/* 055 (T011, FR-009): same seven questions and answers as the web Help page. */}
+          <SettingsRow
+            icon="help-circle-outline"
+            iconColor="#8E8E93"
+            title="Help"
+            onPress={() => navigation.navigate('Help')}
           />
           <SettingsRow
             icon="information-circle-outline"

@@ -1,15 +1,17 @@
 /**
  * HomeFilterBar -- For You · Suggestions · Following (028 FR-003). For You is the default;
+ * 039 T041: `suggestionsCount` (waiting items) is shown on Suggestions; none at 0 or unknown.
  * `onChange(view)` is called with 'foryou' | 'suggestions' | 'following'.
  */
 
 import React, { memo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { HOME_VIEW_LABELS } from './homeScreenWording';
+import { suggestionsChipLabel } from '../requests/requestsWording';
 
 const VIEWS = ['foryou', 'suggestions', 'following'];
 
-const HomeFilterBar = memo(({ value = 'foryou', onChange }) => (
+const HomeFilterBar = memo(({ value = 'foryou', onChange, suggestionsCount }) => (
   <View style={styles.bar}>
     {VIEWS.map((view) => {
       const selected = view === value;
@@ -23,7 +25,9 @@ const HomeFilterBar = memo(({ value = 'foryou', onChange }) => (
           testID={`home-view-${view}`}
         >
           <Text style={[styles.label, selected && styles.labelSelected]}>
-            {HOME_VIEW_LABELS[view]}
+            {view === 'suggestions'
+              ? suggestionsChipLabel(HOME_VIEW_LABELS[view], suggestionsCount)
+              : HOME_VIEW_LABELS[view]}
           </Text>
           {selected && <View style={styles.underline} />}
         </TouchableOpacity>

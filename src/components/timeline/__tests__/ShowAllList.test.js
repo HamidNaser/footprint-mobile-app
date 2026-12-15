@@ -241,6 +241,78 @@ describe('ShowAllList (FR-016, read part)', () => {
 });
 
 // -------------------------------------------------------------------------------------------
+// 036 docsync 036-Q1.3: a relative's full list says whose it is and where, on every row --
+// the heading ("All of Sami's 2019") already says whose list this is, but the approved picture
+// (`phone-show-more.png`) still draws each row with the owner's face, name and place, the same
+// `ownerName`/`placeName` `MomentRow` already takes for Same year's own month-grouped rows
+// (`SameYearList.js`). The reader's own full list stays exactly as a person's own year page
+// always has -- plain, nothing added -- since there whose it is needs no saying.
+// -------------------------------------------------------------------------------------------
+
+describe('036 docsync 036-Q1.3: a relative\'s full list also names the owner and the place', () => {
+  it('gives every row the owner\'s name and the memory\'s place when showOwner is set', () => {
+    const tree = mount({
+      person: { name: 'Sami', avatar: 'sami.jpg' },
+      year: 2019,
+      moments: [moment({ entryId: 's1', location: { name: 'Zarqa' } })],
+      isOwnTimeline: false,
+      showOwner: true,
+    });
+
+    const [row] = tree.root.findAllByType(MomentRow);
+    expect(row.props.ownerName).toBe('Sami');
+    expect(row.props.placeName).toBe('Zarqa');
+  });
+
+  it('draws the owner\'s face beside each row when showOwner is set', () => {
+    const tree = mount({
+      person: { name: 'Sami', avatar: 'sami.jpg' },
+      year: 2019,
+      moments: [moment()],
+      isOwnTimeline: false,
+      showOwner: true,
+    });
+
+    const faces = tree.root.findAll((node) => node.type?.displayName === 'Avatar');
+    expect(faces.some((face) => face.props.name === 'Sami')).toBe(true);
+  });
+
+  it('leaves the reader\'s own full list exactly as it was -- no owner name, no place, no face', () => {
+    const tree = mount({
+      person: { name: 'Nadia', avatar: 'nadia.jpg' },
+      year: 2019,
+      moments: [moment({ location: { name: 'Amman' } })],
+      isOwnTimeline: true,
+    });
+
+    const [row] = tree.root.findAllByType(MomentRow);
+    expect(row.props.ownerName).toBe('');
+    expect(row.props.placeName).toBe('');
+    expect(tree.root.findAll((node) => node.type?.displayName === 'Avatar')).toHaveLength(0);
+  });
+
+  // Code review C1: `isOwnTimeline` means "this is the viewer's own Timeline", not "this is Same
+  // Year" -- `TimelineScreen.js`'s own (non-Same-Year) full list sets `isOwnTimeline={false}` for
+  // an ordinary relative's year page, which must stay exactly as it was (FR-031, SC-007). Without
+  // `showOwner`, that page's rows get no owner name, no place and no face, however
+  // `isOwnTimeline` reads.
+  it('stays exactly as it was on a relative\'s ordinary (non-Same-Year) full list -- no owner name, no place, no face, even though isOwnTimeline is false there too', () => {
+    const tree = mount({
+      person: { name: 'Sami', avatar: 'sami.jpg' },
+      year: 2019,
+      moments: [moment({ location: { name: 'Zarqa' } })],
+      isOwnTimeline: false,
+      // showOwner omitted -- TimelineScreen.js never sets it.
+    });
+
+    const [row] = tree.root.findAllByType(MomentRow);
+    expect(row.props.ownerName).toBe('');
+    expect(row.props.placeName).toBe('');
+    expect(tree.root.findAll((node) => node.type?.displayName === 'Avatar')).toHaveLength(0);
+  });
+});
+
+// -------------------------------------------------------------------------------------------
 // 033 T019 (FR-016, `029` FR-009/FR-010/FR-026): the owner's "Hidden trips" section -- to the
 // owner only, each hidden trip with "Show in highlights", and a trip the owner dismissed for
 // themselves only (the older per-viewer dismissal, `forEveryone: false`) marked "hidden for you
@@ -596,5 +668,122 @@ describe('033 T014 fix round: the expand control is forwarded to ShowAllList\'s 
       expect(scrollToIndex).not.toHaveBeenCalled();
       scrollToIndex.mockRestore();
     });
+  });
+});
+
+// -------------------------------------------------------------------------------------------
+// 036 T015: the optional `initialGroupKey` -- opens the list already positioned at one month's
+// group (036's own `showAllFor`, "the column whose full list is open ('and N more'), with a
+// starting month"), rather than always starting at the top. With no `initialGroupKey` given,
+// behaviour is unchanged -- every test above this block passes exactly as it did before this
+// prop existed, which is itself part of this task's own brief.
+// -------------------------------------------------------------------------------------------
+describe('036 T015: initialGroupKey opens the list positioned at one month\'s group', () => {
+  it('scrolls to the matching month\'s heading row on mount, un-animated', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    // rows: [heading-January(0), m-jan(1), heading-June(2), m-jun(3)] -- June's own heading is
+    // row index 2, never the memory row under it and never January's.
+    await mountAsync({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [
+        moment({ entryId: 'm-jan', date: '2019-01-03' }),
+        moment({ entryId: 'm-jun', date: '2019-06-10' }),
+      ],
+      initialGroupKey: 6,
+    });
+
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    expect(scrollToIndex).toHaveBeenCalledWith({ index: 2, animated: false });
+    scrollToIndex.mockRestore();
+  });
+
+  it('scrolls to the "sometime" group\'s heading row when initialGroupKey is the SOMETIME sentinel ("sometime")', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    // rows: [heading-January(0), m-jan(1), heading-sometime(2), m-sometime(3)].
+    await mountAsync({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [
+        moment({ entryId: 'm-jan', date: '2019-01-03' }),
+        moment({ entryId: 'm-sometime', date: '2019-01-01', datePrecision: 'year' }),
+      ],
+      initialGroupKey: 'sometime',
+    });
+
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    expect(scrollToIndex).toHaveBeenCalledWith({ index: 2, animated: false });
+    scrollToIndex.mockRestore();
+  });
+
+  it('never scrolls when initialGroupKey is not given (default, unchanged behaviour)', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    await mountAsync({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [
+        moment({ entryId: 'm-jan', date: '2019-01-03' }),
+        moment({ entryId: 'm-jun', date: '2019-06-10' }),
+      ],
+    });
+
+    expect(scrollToIndex).not.toHaveBeenCalled();
+    scrollToIndex.mockRestore();
+  });
+
+  it('does not call scrollToIndex when initialGroupKey matches no group (defensive -- never guesses)', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    await mountAsync({
+      person: { name: 'Layla' },
+      year: 2019,
+      moments: [moment({ entryId: 'm-jan', date: '2019-01-03' })],
+      initialGroupKey: 11,
+    });
+
+    expect(scrollToIndex).not.toHaveBeenCalled();
+    scrollToIndex.mockRestore();
+  });
+
+  it('positions once on mount and does not re-trigger when rows later change (e.g. moments refetching)', async () => {
+    const scrollToIndex = jest.spyOn(FlatList.prototype, 'scrollToIndex').mockImplementation(() => {});
+
+    let tree;
+    await act(async () => {
+      tree = create(
+        <ShowAllList
+          person={{ name: 'Layla' }}
+          year={2019}
+          moments={[moment({ entryId: 'm-jan', date: '2019-01-03' })]}
+          initialGroupKey={1}
+        />
+      );
+    });
+    await flushEffects();
+
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+
+    // A later re-render with a different `moments` array (e.g. after onAfterWrite's own
+    // refetch) changes `rows`, but must not scroll the list back to its starting point again.
+    await act(async () => {
+      tree.update(
+        <ShowAllList
+          person={{ name: 'Layla' }}
+          year={2019}
+          moments={[
+            moment({ entryId: 'm-jan', date: '2019-01-03' }),
+            moment({ entryId: 'm-jun', date: '2019-06-10' }),
+          ]}
+          initialGroupKey={1}
+        />
+      );
+    });
+    await flushEffects();
+
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    scrollToIndex.mockRestore();
   });
 });

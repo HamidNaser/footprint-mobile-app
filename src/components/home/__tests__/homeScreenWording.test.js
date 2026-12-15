@@ -123,10 +123,16 @@ describe('the lines, exactly as spec and research bind them', () => {
     expect(Object.values(wording.HOME_CHIP_LABELS)).toEqual(['All', 'Family', 'Friends', '★ Favorites']);
   });
 
-  it('says a chosen view is coming soon, and nothing for an unknown one', () => {
+  it('says Following is coming soon, and nothing for For You or an unknown view', () => {
     expect(wording.homeComingSoonLine('following')).toBe('Following is coming soon.');
-    expect(wording.homeComingSoonLine('suggestions')).toBe('Suggestions is coming soon.');
+    expect(wording.homeComingSoonLine('foryou')).toBe('');
     expect(wording.homeComingSoonLine('nope')).toBe('');
+  });
+
+  it('keeps the Suggestions line for a server with suggestions switched off (037 T025)', () => {
+    // Suggestions now shows the real list; this line is said only when the server answers `off`.
+    expect(wording.homeComingSoonLine('suggestions')).toBe('Suggestions is coming soon.');
+    expect(wording.HOME_SUGGESTIONS_OFF_TEXT).toBe('Suggestions is coming soon.');
   });
 
   it("R4's capped notes, per chip (Favorites uses All's)", () => {

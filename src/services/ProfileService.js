@@ -3,6 +3,7 @@
  */
 
 import { API_CONFIG } from '../config/api.config';
+import { notifyWaitingChanged } from './waitingChanged';
 
 const USERS_API_BASE_URL = API_CONFIG.HUB_BASE_URL; // Live AWS backend (see api.config.js)
 const API_VERSION = 'v1';
@@ -36,17 +37,23 @@ const authFetch = async (endpoint, accessToken, options = {}) => {
   return response.json();
 };
 
+// A school or job may carry an optional place { placeKey, text } and a job an optional
+// arrangement ('remote' | 'onSite' | 'hybrid'). Saves replace the whole entry, so a missing
+// one is sent as null -- that is how clearing it reaches the server (037 FR-034, FR-035).
+const withPlace = (entry) => ({ ...entry, place: entry?.place ?? null });
+const withPlaceAndArrangement = (entry) => ({ ...withPlace(entry), arrangement: entry?.arrangement ?? null });
+
 // ==================== EDUCATION ====================
 
 /**
  * Add education entry
  * @param {string} accessToken 
- * @param {Object} education - { institution, degree, field, startYear, endYear, gpa, description }
+ * @param {Object} education - { institution, degree, field, startYear, endYear, gpa, place, description }
  */
 export const addEducation = async (accessToken, education) => {
   return authFetch('/users/me/education', accessToken, {
     method: 'POST',
-    body: JSON.stringify(education),
+    body: JSON.stringify(withPlace(education)),
   });
 };
 
@@ -59,7 +66,7 @@ export const addEducation = async (accessToken, education) => {
 export const updateEducation = async (accessToken, educationId, education) => {
   return authFetch(`/users/me/education/${educationId}`, accessToken, {
     method: 'PUT',
-    body: JSON.stringify(education),
+    body: JSON.stringify(withPlace(education)),
   });
 };
 
@@ -79,12 +86,12 @@ export const deleteEducation = async (accessToken, educationId) => {
 /**
  * Add employment entry
  * @param {string} accessToken 
- * @param {Object} employment - { company, title, startDate, endDate, isCurrent, location, description }
+ * @param {Object} employment - { company, title, startDate, endDate, isCurrent, location, place, arrangement, description }
  */
 export const addEmployment = async (accessToken, employment) => {
   return authFetch('/users/me/employment', accessToken, {
     method: 'POST',
-    body: JSON.stringify(employment),
+    body: JSON.stringify(withPlaceAndArrangement(employment)),
   });
 };
 
@@ -97,7 +104,7 @@ export const addEmployment = async (accessToken, employment) => {
 export const updateEmployment = async (accessToken, employmentId, employment) => {
   return authFetch(`/users/me/employment/${employmentId}`, accessToken, {
     method: 'PUT',
-    body: JSON.stringify(employment),
+    body: JSON.stringify(withPlaceAndArrangement(employment)),
   });
 };
 
@@ -223,14 +230,23 @@ export const updateFamilyLink = async (accessToken, linkId, updates) => {
 };
 
 /**
+ * 048: the optional reason for a removal, "wrong_person" or "ended" -- omitted when not given (today's call).
+ * With "ended" and the other kind of link still standing, the server answers 200 { stillConnected: "family" | "friend" }.
+ */
+const removeReasonQuery = (reason) => (reason ? `?reason=${encodeURIComponent(reason)}` : '');
+
+/**
  * Delete family link
  * @param {string} accessToken 
  * @param {string} linkId 
+ * @param {'wrong_person'|'ended'} [reason] -- returns { stillConnected } when the server sends it, else null
  */
-export const deleteFamilyLink = async (accessToken, linkId) => {
-  return authFetch(`/users/me/family/${linkId}`, accessToken, {
+export const deleteFamilyLink = async (accessToken, linkId, reason) => {
+  const result = await authFetch(`/users/me/family/${linkId}${removeReasonQuery(reason)}`, accessToken, {
     method: 'DELETE',
   });
+  notifyWaitingChanged(); // 039 SC-006: a waiting word change on this link is gone too
+  return result;
 };
 
 // ==================== FRIENDS ====================
@@ -298,11 +314,14 @@ export const updateFriendLink = async (accessToken, linkId, updates) => {
  * Remove friend
  * @param {string} accessToken 
  * @param {string} linkId 
+ * @param {'wrong_person'|'ended'} [reason] -- returns { stillConnected } when the server sends it, else null
  */
-export const removeFriend = async (accessToken, linkId) => {
-  return authFetch(`/users/me/friends/${linkId}`, accessToken, {
+export const removeFriend = async (accessToken, linkId, reason) => {
+  const result = await authFetch(`/users/me/friends/${linkId}${removeReasonQuery(reason)}`, accessToken, {
     method: 'DELETE',
   });
+  notifyWaitingChanged(); // 039 SC-006: a waiting word change on this link is gone too
+  return result;
 };
 
 // ==================== USER SEARCH ====================

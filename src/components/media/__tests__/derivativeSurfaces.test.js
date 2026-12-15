@@ -28,7 +28,12 @@ const SURFACES = [
   // render `<DerivativeImage`; `HighlightList.js` and `ShowAllList.js` only delegate to
   // `MomentRow.js`/`TripRow.js` and never render a tile directly, so they stay out of this loop
   // the same way `TimelineScreen.js` does, for the same reason.
-  'components/timeline/YearList.js',
+  // 036 T009: `YearList.js` no longer renders a tile itself -- every place on a year's row is a
+  // `YearCard.js`, the one card both the Generations list and Same year's own list of years draw
+  // (FR-034). So the tile this sweep checks moved one file down, exactly as `HighlightList.js`
+  // and `ShowAllList.js` delegate theirs to `MomentRow.js`/`TripRow.js`; `YearList.js` leaves
+  // this loop for that same reason, and `YearCard.js` takes its place in it.
+  'components/timeline/YearCard.js',
   'components/timeline/YearMedia.js',
   'components/timeline/MomentRow.js',
   'components/timeline/TripRow.js',

@@ -50,6 +50,17 @@ jest.mock('../../services/DatabaseService', () => ({
 }));
 jest.mock('../../utils/resolveImportJournal', () => ({ resolveImportJournal: jest.fn() }));
 jest.mock('../../utils/contentHash', () => ({ contentHash: jest.fn() }));
+jest.mock('../../api/PeopleApi', () => {
+  const getPeopleSettings = jest.fn();
+  const setPeopleEnabled = jest.fn();
+  return {
+    __esModule: true,
+    getPeopleSettings,
+    setPeopleEnabled,
+    default: { getPeopleSettings, setPeopleEnabled },
+  };
+});
+jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
@@ -60,6 +71,8 @@ import JournalApi from '../../api/JournalApi';
 import DatabaseService from '../../services/DatabaseService';
 import { resolveImportJournal } from '../../utils/resolveImportJournal';
 import { contentHash } from '../../utils/contentHash';
+import { getPeopleSettings, setPeopleEnabled } from '../../api/PeopleApi';
+import { useAuth } from '../../context/AuthContext';
 import ImportScreen from '../ImportScreen';
 
 function texts(tree) {
@@ -130,6 +143,11 @@ beforeEach(() => {
   ImportApi.listBatchPhotos.mockResolvedValue({ photos: [] });
   ImportApi.registerPhotos.mockResolvedValue({ registered: 2, duplicates: 0, held: 1 });
   ImportApi.finalizeBatch.mockResolvedValue({ entriesCreated: 1, photosRemaining: 0, hasMore: false });
+
+  // 052: a person who already chose, so the existing import tests go straight through.
+  useAuth.mockReturnValue({ user: { id: 'u1' } });
+  getPeopleSettings.mockResolvedValue({ enabled: false, available: true, answered: true });
+  setPeopleEnabled.mockResolvedValue({ enabled: true, available: true, requeued: 0 });
 });
 
 describe('ImportScreen', () => {
@@ -308,6 +326,313 @@ describe('ImportScreen', () => {
 
       expect(walk.mediaType).toBe('photo');
       expect(walk.sortBy).toEqual([['creationTime', true]]);
+    });
+  });
+
+  /*
+   * 052, User Story 1: "Find the people in your photos?" before an import (FR-002 to FR-005).
+   * The choice is read on every press, before the journal is resolved or anything is uploaded.
+   */
+  describe('asking about the people in the photos first', () => {
+    const NEVER_CHOSE = { enabled: false, available: true, answered: false };
+
+    const ready = async () => {
+      const tree = await mount();
+      await press(tree, /Choose photos/);
+      return tree;
+    };
+
+    const sheetShown = (tree) => tree.root.findAll((n) => n.props?.testID === 'find-people-sheet').length > 0;
+    const byTestId = (tree, id) => tree.root.findAll((n) => n.props?.testID === id && typeof n.props.onPress === 'function')[0];
+    const tap = async (tree, id) => { await act(async () => { byTestId(tree, id).props.onPress(); }); };
+    const closeSheet = async (tree) => {
+      const modal = tree.root.findAll((n) => n.props?.testID === 'find-people-modal')[0];
+      await act(async () => { modal.props.onRequestClose(); });
+    };
+    const imported = () => expect(MediaApi.uploadMedia).toHaveBeenCalledTimes(2);
+    const nothingImported = () => {
+      expect(resolveImportJournal).not.toHaveBeenCalled();
+      expect(MediaApi.uploadMedia).not.toHaveBeenCalled();
+      expect(DatabaseService.savePhotoMetadata).not.toHaveBeenCalled();
+      expect(ImportApi.createBatch).not.toHaveBeenCalled();
+    };
+
+    function deferred() {
+      let resolve;
+      let reject;
+      const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+      return { promise, resolve, reject };
+    }
+
+    it('1: shows the page to somebody who never chose, and uploads nothing before the answer', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+
+      expect(sheetShown(tree)).toBe(true);
+      expect(shows(tree, /Find the people in your photos\?/)).toBe(true);
+      expect(setPeopleEnabled).not.toHaveBeenCalled();
+      nothingImported();
+    });
+
+    it('reads the choice before resolving or making the journal', async () => {
+      const order = [];
+      getPeopleSettings.mockImplementation(async () => { order.push('settings'); return NEVER_CHOSE; });
+      resolveImportJournal.mockImplementation(async () => { order.push('journal'); return { id: 'j1', name: 'Family' }; });
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      expect(order).toEqual(['settings']);
+
+      await tap(tree, 'find-people-not-now');
+      expect(order).toEqual(['settings', 'journal']);
+    });
+
+    it('2: "Yes, find them" is saved first, then the import starts', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const order = [];
+      setPeopleEnabled.mockImplementation(async (enabled) => { order.push(`save ${enabled}`); return {}; });
+      resolveImportJournal.mockImplementation(async () => { order.push('journal'); return { id: 'j1', name: 'Family' }; });
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      await tap(tree, 'find-people-yes');
+
+      expect(setPeopleEnabled).toHaveBeenCalledWith(true);
+      expect(order).toEqual(['save true', 'journal']);
+      expect(sheetShown(tree)).toBe(false);
+      imported();
+    });
+
+    it('3: "Not now" is saved as off and the import runs', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      await tap(tree, 'find-people-not-now');
+
+      expect(setPeopleEnabled).toHaveBeenCalledWith(false);
+      expect(sheetShown(tree)).toBe(false);
+      imported();
+    });
+
+    it('3: "Not now" whose save fails still imports', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      setPeopleEnabled.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      await tap(tree, 'find-people-not-now');
+
+      expect(sheetShown(tree)).toBe(false);
+      imported();
+      expect(shows(tree, /boom/)).toBe(false);
+    });
+
+    it.each([
+      ['turned on', { enabled: true, available: true, answered: true }],
+      ['left off', { enabled: false, available: true, answered: true }],
+    ])('4: no page for somebody who already chose (%s)', async (_label, settings) => {
+      getPeopleSettings.mockResolvedValue(settings);
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+
+      expect(sheetShown(tree)).toBe(false);
+      expect(setPeopleEnabled).not.toHaveBeenCalled();
+      imported();
+    });
+
+    it('reads the choice on every press, nothing cached', async () => {
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      await press(tree, /^Import$/);
+
+      expect(getPeopleSettings).toHaveBeenCalledTimes(2);
+    });
+
+    it('5: closing the page without choosing saves nothing, imports nothing, and the next press asks again', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      await closeSheet(tree);
+
+      expect(sheetShown(tree)).toBe(false);
+      expect(setPeopleEnabled).not.toHaveBeenCalled();
+      nothingImported();
+
+      await press(tree, /^Import$/);
+      expect(getPeopleSettings).toHaveBeenCalledTimes(2);
+      expect(sheetShown(tree)).toBe(true);
+    });
+
+    it('T014: the open question counts as busy for the 049 refresh, and lets go when closed', async () => {
+      const { isBusy, reasons, resetForTests } = require('../../services/busyRegistry');
+      resetForTests();
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const tree = await ready();
+      expect(isBusy()).toBe(false);
+      await press(tree, /^Import$/);
+      expect(sheetShown(tree)).toBe(true);
+      expect(reasons()).toContain('asking');
+      await closeSheet(tree);
+      expect(isBusy()).toBe(false);
+      resetForTests();
+    });
+
+    it('6: no page when finding people is not available; the import runs', async () => {
+      getPeopleSettings.mockResolvedValue({ enabled: false, available: false, answered: false });
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+
+      expect(sheetShown(tree)).toBe(false);
+      imported();
+    });
+
+    it('7: when the choice cannot be read, nothing is imported and the person is told', async () => {
+      getPeopleSettings.mockRejectedValue(Object.assign(new Error('internal detail'), { status: 503 }));
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+
+      expect(sheetShown(tree)).toBe(false);
+      expect(shows(tree, /^We couldn't check just now\. Try again\.$/)).toBe(true);
+      expect(shows(tree, /internal detail/)).toBe(false);
+      nothingImported();
+
+      // Pressing again tries again.
+      getPeopleSettings.mockResolvedValue({ enabled: false, available: true, answered: true });
+      await press(tree, /^Import$/);
+      expect(shows(tree, /We couldn't check just now/)).toBe(false);
+      imported();
+    });
+
+    it('8: a failed "Yes" keeps the page, says so, offers both buttons, and imports nothing', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      setPeopleEnabled.mockRejectedValue(Object.assign(new Error('internal detail'), { status: 500 }));
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      await tap(tree, 'find-people-yes');
+
+      expect(sheetShown(tree)).toBe(true);
+      expect(shows(tree, /^We couldn't turn it on\. Try again\.$/)).toBe(true);
+      expect(shows(tree, /internal detail/)).toBe(false);
+      expect(byTestId(tree, 'find-people-yes').props.disabled).toBe(false);
+      expect(byTestId(tree, 'find-people-not-now').props.disabled).toBe(false);
+      nothingImported();
+
+      // And trying again works.
+      setPeopleEnabled.mockResolvedValue({});
+      await tap(tree, 'find-people-yes');
+      expect(sheetShown(tree)).toBe(false);
+      imported();
+    });
+
+    it('a "Yes" refused because finding people is not available (409) closes the page and imports', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      setPeopleEnabled.mockRejectedValue(Object.assign(new Error('conflict'), { status: 409 }));
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      await tap(tree, 'find-people-yes');
+
+      expect(sheetShown(tree)).toBe(false);
+      expect(shows(tree, /couldn't turn it on/)).toBe(false);
+      imported();
+    });
+
+    it('the buttons are disabled while the answer is being saved', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const save = deferred();
+      setPeopleEnabled.mockReturnValue(save.promise);
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      await tap(tree, 'find-people-yes');
+
+      expect(byTestId(tree, 'find-people-yes').props.disabled).toBe(true);
+      await tap(tree, 'find-people-not-now');
+      expect(setPeopleEnabled).toHaveBeenCalledTimes(1);
+
+      await act(async () => { save.resolve({}); });
+      imported();
+    });
+
+    it('a second press while the check is running does nothing', async () => {
+      const read = deferred();
+      getPeopleSettings.mockReturnValue(read.promise);
+      const tree = await ready();
+      const importButton = pressable(tree, /^Import$/);
+
+      await act(async () => { importButton.props.onPress(); });
+      await act(async () => { importButton.props.onPress(); });
+      expect(getPeopleSettings).toHaveBeenCalledTimes(1);
+
+      await act(async () => { read.resolve({ enabled: false, available: true, answered: true }); });
+      await act(async () => {});
+      expect(MediaApi.uploadMedia).toHaveBeenCalledTimes(2);
+      expect(resolveImportJournal).toHaveBeenCalledTimes(1);
+    });
+
+    it('a second press while the page is open does nothing', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const tree = await ready();
+      const importButton = pressable(tree, /^Import$/);
+
+      await act(async () => { importButton.props.onPress(); });
+      await act(async () => { importButton.props.onPress(); });
+
+      expect(getPeopleSettings).toHaveBeenCalledTimes(1);
+      nothingImported();
+    });
+
+    it('imports nothing if the signed-in person changes while the choice is being read', async () => {
+      const read = deferred();
+      getPeopleSettings.mockReturnValue(read.promise);
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      useAuth.mockReturnValue({ user: { id: 'u2' } });
+      await act(async () => { tree.update(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
+      await act(async () => { read.resolve({ enabled: false, available: true, answered: true }); });
+      await act(async () => {});
+
+      expect(sheetShown(tree)).toBe(false);
+      nothingImported();
+    });
+
+    it('imports nothing if the signed-in person changes while the page is open', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      expect(sheetShown(tree)).toBe(true);
+      useAuth.mockReturnValue({ user: { id: 'u2' } });
+      await act(async () => { tree.update(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
+
+      expect(sheetShown(tree)).toBe(false);
+      nothingImported();
+    });
+
+    it('imports nothing if the signed-in person changes while "Yes" is being saved', async () => {
+      getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
+      const save = deferred();
+      setPeopleEnabled.mockReturnValue(save.promise);
+      const tree = await ready();
+
+      await press(tree, /^Import$/);
+      await tap(tree, 'find-people-yes');
+      useAuth.mockReturnValue({ user: { id: 'u2' } });
+      await act(async () => { tree.update(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
+      await act(async () => { save.resolve({}); });
+      await act(async () => {});
+
+      nothingImported();
     });
   });
 });

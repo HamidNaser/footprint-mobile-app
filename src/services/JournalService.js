@@ -758,6 +758,9 @@ class JournalServiceClass {
     // `failed` has something else to settle first, and `JournalRepository.update` is careful
     // about the same thing (`:346-349`).
     const updates = { visibility };
+    // 048 R4: an explicit pick of an audience for a memory the server holds. A create sends no
+    // flag, so one that is not on the server yet carries none.
+    if (entry.serverId) updates.audienceChanged = true;
     if (entry.syncStatus === SyncStatus.SYNCED) {
       updates.syncStatus = SyncStatus.PENDING;
     }

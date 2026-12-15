@@ -75,9 +75,57 @@ describe('pickEditableProfileFields', () => {
   it('lists only fields the server actually accepts', () => {
     // Mirrors UpdateProfileRequest. A field added to the editor and not to the contract is
     // a save that appears to work and changes nothing.
+    // 041 T015 (FR-014): `birthDate` joined this list once the general edit form gained a field
+    // for it -- "Add your birth year" has to actually save somewhere.
     expect(EDITABLE_PROFILE_FIELDS).toEqual(
-      expect.arrayContaining(['firstName', 'lastName', 'nameArabic', 'phoneNumber', 'bio'])
+      expect.arrayContaining(['firstName', 'lastName', 'nameArabic', 'phoneNumber', 'bio', 'birthPlace', 'familyOriginPlace', 'birthDate'])
     );
-    expect(EDITABLE_PROFILE_FIELDS).toHaveLength(5);
+    expect(EDITABLE_PROFILE_FIELDS).toHaveLength(8);
+  });
+
+  it('keeps a changed birth date (041 T015, FR-014)', () => {
+    const picked = pickEditableProfileFields({ birthDate: '1990-05-14' });
+    expect(picked).toEqual({ birthDate: '1990-05-14' });
+  });
+});
+
+/**
+ * 037 T041 -- the two optional origin places. Sent only when changed; null clears (contract
+ * profile-origin-fields: omitted = unchanged, null = cleared).
+ */
+describe('origin places (037 T041)', () => {
+  const amman = { placeKey: 'geo:JO.16.amman', text: 'Amman, Amman Governorate, Jordan' };
+  const village = { placeKey: null, text: 'Bishmizzine, Koura, Lebanon' };
+
+  it('are editable fields', () => {
+    expect(EDITABLE_PROFILE_FIELDS).toContain('birthPlace');
+    expect(EDITABLE_PROFILE_FIELDS).toContain('familyOriginPlace');
+  });
+
+  it('are left out when they did not change', () => {
+    const picked = pickEditableProfileFields({ firstName: 'Lina', birthPlace: amman, familyOriginPlace: village }, { birthPlace: { ...amman }, familyOriginPlace: { ...village } });
+    expect(picked).not.toHaveProperty('birthPlace');
+    expect(picked).not.toHaveProperty('familyOriginPlace');
+  });
+
+  it('are left out when never set and still empty', () => {
+    const picked = pickEditableProfileFields({ firstName: 'Lina', birthPlace: null }, { firstName: 'Lina' });
+    expect(picked).not.toHaveProperty('birthPlace');
+  });
+
+  it('send only the changed one, as placeKey and text', () => {
+    const picked = pickEditableProfileFields({ birthPlace: { ...amman, extra: 1 }, familyOriginPlace: village }, { birthPlace: null, familyOriginPlace: village });
+    expect(picked.birthPlace).toEqual(amman);
+    expect(picked).not.toHaveProperty('familyOriginPlace');
+  });
+
+  it('send a typed place with a null placeKey', () => {
+    const picked = pickEditableProfileFields({ familyOriginPlace: village }, {});
+    expect(picked.familyOriginPlace).toEqual({ placeKey: null, text: 'Bishmizzine, Koura, Lebanon' });
+  });
+
+  it('send null to clear a place that was set', () => {
+    const picked = pickEditableProfileFields({ birthPlace: null }, { birthPlace: amman });
+    expect(picked).toHaveProperty('birthPlace', null);
   });
 });

@@ -14,7 +14,6 @@ import {
   View,
   Text,
   ScrollView,
-  Image,
   TouchableOpacity,
   StyleSheet,
   Dimensions,
@@ -25,16 +24,20 @@ import {
   FlatList,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
 import { FailedSlot } from '../components/media/FailedTile';
 import { parseDateKey } from '../utils/journalDate';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { AudioPlayer } from '../components/media/AudioPlayer';
+import { FreshAudioPlayer } from '../components/media/FreshAudioPlayer';
+import { useFreshMediaUrl } from '../hooks/useFreshMediaUrl';
 import { VideoThumbnail } from '../components/media/VideoThumbnail';
 import { formatPeriodDate } from '../utils/periodDate';
 // The card's own words for a memory the server would not share, so this screen says the same
 // thing the card that opened it said (SC-010).
 import { NOT_SHARED_YET } from '../components/journal/shareLabels';
+import AddedLaterMark from '../components/journal/AddedLaterMark';
+import { pieceIsAddedLater } from '../utils/addedLater';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -150,11 +153,19 @@ const ImageViewerModal = ({ visible, images, initialIndex, onClose }) => {
 /**
  * Video player modal
  */
-const VideoPlayerModal = ({ visible, video, onClose }) => {
+const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
+  // 049 T016: the owner's own video with no file here asks for a fresh address first; null while it
+  // does, so no player starts on a link the phone received days ago.
+  const uri = useFreshMediaUrl({
+    mediaId: video?.id || video?.mediaId,
+    storedUrl: video?.serverUrl,
+    localUri: video?.localPath,
+    isOwn,
+  });
   // Called unconditionally with a conditional source: the modal renders whether or not a
   // video is selected, and a hook cannot be skipped on the empty pass.
   const player = useVideoPlayer(
-    video ? { uri: video.localPath || video.serverUrl } : null
+    video && uri ? { uri } : null
   );
 
   // Play when opened, pause when dismissed -- otherwise a closed modal keeps playing.
@@ -162,14 +173,14 @@ const VideoPlayerModal = ({ visible, video, onClose }) => {
     // Only touch the player when there is something loaded in it. This modal stays mounted
     // with `video` null for the life of the screen, and calling pause() on a player with no
     // source throws NotFoundException rather than doing nothing.
-    if (!video) return;
+    if (!video || !uri) return;
 
     if (visible) {
       player.play();
     } else {
       player.pause();
     }
-  }, [visible, video, player]);
+  }, [visible, video, uri, player]);
 
   return (
     <Modal visible={visible} transparent animationType="fade">
@@ -208,6 +219,8 @@ export const JournalEntryDetail = ({
   onBack,
   onLocationPress,
   primaryColor = '#007AFF',
+  // 049 T016: whether this is the reader's own memory; only then is a fresh media address asked for.
+  isOwn = false,
 }) => {
   const [imageViewerVisible, setImageViewerVisible] = useState(false);
   const [imageViewerIndex, setImageViewerIndex] = useState(0);
@@ -240,7 +253,7 @@ export const JournalEntryDetail = ({
   // wins where it has one, so a shape that ever carries it there is not overwritten.
   const audioItems = entry.contentBlocks
     ?.filter(b => b.type === 'audio')
-    .flatMap(b => (b.media || []).map(m => ({ ...m, waveform: m.waveform ?? b.waveform }))) || [];
+    .flatMap(b => (b.media || []).map(m => ({ ...m, waveform: m.waveform ?? b.waveform, addedLater: pieceIsAddedLater(b, entry) }))) || [];
   const location = entry.location || entry.contentBlocks?.find(b => b.type === 'location')?.location;
 
   const syncConfig = getSyncStatusConfig(entry.syncStatus);
@@ -328,10 +341,9 @@ export const JournalEntryDetail = ({
       >
         {/* User info */}
         <View style={styles.userInfo}>
-          <Image
-            source={{ uri: user?.avatarUrl || 'https://via.placeholder.com/48' }}
-            style={styles.avatar}
-          />
+          {/* Initials when there is no photo, never a stranger's face (055 User Story 3
+              item 5). */}
+          <Avatar src={user?.avatarUrl} name={user?.name} size={48} style={styles.avatar} />
           <View style={styles.userDetails}>
             <Text style={styles.userName}>{user?.name || 'You'}</Text>
             <Text style={styles.entryTime}>{formatTime(entry.createdAt)}</Text>
@@ -342,6 +354,7 @@ export const JournalEntryDetail = ({
         {textBlocks.map((block, index) => (
           <View key={index} style={styles.textBlock}>
             <Text style={styles.textContent}>{block.content}</Text>
+            {pieceIsAddedLater(block, entry) && <AddedLaterMark />}
           </View>
         ))}
 
@@ -407,13 +420,16 @@ export const JournalEntryDetail = ({
           <View style={styles.mediaSection}>
             <Text style={styles.mediaSectionTitle}>Voice Recordings</Text>
             {audioItems.map((audio, index) => (
-              <AudioPlayer
-                key={audio.localId || index}
-                uri={audio.localPath || audio.serverUrl}
-                waveformData={audio.waveform}
-                primaryColor={primaryColor}
-                style={styles.audioPlayer}
-              />
+              <React.Fragment key={audio.localId || index}>
+                <FreshAudioPlayer
+                  audio={audio}
+                  isOwn={isOwn}
+                  waveformData={audio.waveform}
+                  primaryColor={primaryColor}
+                  style={styles.audioPlayer}
+                />
+                {audio.addedLater && <AddedLaterMark />}
+              </React.Fragment>
             ))}
           </View>
         )}
@@ -499,6 +515,7 @@ export const JournalEntryDetail = ({
       <VideoPlayerModal
         visible={videoPlayerVisible}
         video={selectedVideo}
+        isOwn={isOwn}
         onClose={() => {
           setVideoPlayerVisible(false);
           setSelectedVideo(null);

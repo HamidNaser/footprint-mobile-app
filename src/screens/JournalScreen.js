@@ -19,7 +19,6 @@ import {
   FlatList,
   TouchableOpacity,
   RefreshControl,
-  Image,
   Dimensions,
   Platform,
   Animated,
@@ -37,6 +36,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 // whether `openEdit` will open one, and those two must agree (round-1 Minor 3).
 import { JournalEntryCard, isOwnMemory } from '../components/journal/JournalEntryCard';
 import { ViewportFlatList } from '../components/media/ViewportLists';
+import Avatar from '../components/Avatar';
 // The same viewability helper the media tiles use (007 FR-027), for the same reason: a card
 // off screen should not mount a native map view (013 research R10 *Lazy rendering*). Until the
 // list has reported anything every row counts as on screen, which is what makes the card's own
@@ -542,6 +542,7 @@ export default function JournalScreen({ navigation, route }) {
   const [viewerMedia, setViewerMedia] = useState([]);
   const [viewerMediaType, setViewerMediaType] = useState('photo');
   const [viewerInitialIndex, setViewerInitialIndex] = useState(0);
+  const [viewerIsOwn, setViewerIsOwn] = useState(false);
   
   // ---------------------------------------------------------------------------------------
   // The calendar sheet (016 User Story 1)
@@ -735,9 +736,13 @@ export default function JournalScreen({ navigation, route }) {
   // further down this function cannot be named in a dependency array up here.
 
   // User display info - uses authUser from context
+  //
+  // No stranger's photograph stands in for a missing one any more (055 User Story 3 item 5):
+  // `avatarUrl` is left null when there is none, and `Avatar` (below) draws this person's own
+  // initials instead.
   const user = useMemo(() => ({
     name: authUser?.name || 'You',
-    avatarUrl: authUser?.avatarUrl || 'https://randomuser.me/api/portraits/women/47.jpg',
+    avatarUrl: authUser?.avatarUrl || null,
   }), [authUser]);
 
   // `isSameDay` -- a civil-day comparison over the loaded feed -- lived here, and T008 took its
@@ -1767,13 +1772,15 @@ export default function JournalScreen({ navigation, route }) {
   /**
    * Handle video press from gallery modal - opens full screen viewer
    */
-  const handleGalleryVideoPress = useCallback((videos, index) => {
+  const handleGalleryVideoPress = useCallback((videos, index, entry) => {
     console.log('[JournalScreen] Open video viewer at index:', index);
     setViewerMedia(videos);
+    // 049 T016: whose memory the video is in, so the viewer asks for a fresh address only for her own.
+    setViewerIsOwn(isOwnMemory(entry, authUser?.id));
     setViewerMediaType('video');
     setViewerInitialIndex(index);
     setShowMediaViewer(true);
-  }, []);
+  }, [authUser?.id]);
 
   /**
    * Move the screen to the day a just-created entry belongs to, so a save is
@@ -2439,7 +2446,7 @@ export default function JournalScreen({ navigation, route }) {
           handleGalleryPhotoPress(photos, index);
         }}
         onVideoPress={(videos, index) => {
-          handleGalleryVideoPress(videos, index);
+          handleGalleryVideoPress(videos, index, item);
         }}
         onReact={handleReact}
         onAddResponse={handleAddResponse}
@@ -2497,6 +2504,7 @@ export default function JournalScreen({ navigation, route }) {
       <JournalEntryDetail
         entry={selectedEntry}
         user={detailUser}
+        isOwn={isOwnMemory(selectedEntry, authUser?.id)}
         // Edit opens the capture screen on this very memory, and saving there updates it
         // rather than creating a second one (FR-018). It used to open an *empty* composer,
         // which saved a new memory and left the one being edited untouched.
@@ -2574,10 +2582,9 @@ export default function JournalScreen({ navigation, route }) {
             )}
           </TouchableOpacity>
           <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
-            <Image
-              source={{ uri: user.avatarUrl }}
-              style={styles.headerAvatar}
-            />
+            {/* The signed-in person's own avatar: initials when there is no photo, never a
+                stranger's face (055 User Story 3 item 5). */}
+            <Avatar src={user.avatarUrl} name={user.name} size={36} style={styles.headerAvatar} />
           </TouchableOpacity>
         </View>
       </View>
@@ -2732,7 +2739,7 @@ export default function JournalScreen({ navigation, route }) {
           setGalleryEntry(null);
         }}
         onPhotoPress={handleGalleryPhotoPress}
-        onVideoPress={handleGalleryVideoPress}
+        onVideoPress={(videos, index) => handleGalleryVideoPress(videos, index, galleryEntry)}
         primaryColor={PRIMARY_COLOR}
       />
 
@@ -2742,6 +2749,7 @@ export default function JournalScreen({ navigation, route }) {
         media={viewerMedia}
         initialIndex={viewerInitialIndex}
         mediaType={viewerMediaType}
+        isOwn={viewerIsOwn}
         onClose={() => {
           setShowMediaViewer(false);
           setViewerMedia([]);

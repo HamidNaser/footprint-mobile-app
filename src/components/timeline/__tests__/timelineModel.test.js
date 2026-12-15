@@ -22,18 +22,22 @@ import {
 } from '../timelineModel';
 
 /**
- * Pinned at module top, before any `Date` use anywhere in this file -- the same negative-offset
- * zone (UTC-8/-7) `FamilySummaryScreen.calendar.test.js` pins its own worker to, and the same
- * placement: `beforeAll` is documented (`periodDate.test.js`) to run too late for Node to pick
- * the zone up. Restored in a module-level `afterAll` so no other suite sharing this worker
- * inherits it.
+ * ⚠ This file used to pin `process.env.TZ = 'America/Los_Angeles'` here, at module top. <b>That
+ * does nothing</b>: jest's sandbox gives each test file a `process` whose `env` is an ordinary
+ * object, so the write never reaches Node's real environment store -- and it is that store's own
+ * setter which tells V8 to drop its cached zone. Measured on this repo; `jest.config.js` carries
+ * the numbers, and `periodDate.test.js` and `memoryPieces.test.js` had each found it before.
+ *
+ * The zone is now pinned where it works, in the environment of the process that starts jest
+ * (`jest.config.js`, `America/Los_Angeles` unless the environment asks for another), so this
+ * file really does run west of Greenwich -- on a CI runner as much as on a developer's machine,
+ * which was not true while the pin lived here.
+ *
+ * Nothing in this file *depends* on that: the "under a negative UTC offset" block below asserts
+ * answers that are right in any zone, and the block after it removes `Date` altogether, which is
+ * the real proof. The three `sameYear/__tests__/sameYearModel.*` suites, whose guard test does
+ * assert the offset, install a west-of-Greenwich `Date` of their own rather than trust any zone.
  */
-const ORIGINAL_TZ = process.env.TZ;
-process.env.TZ = 'America/Los_Angeles';
-afterAll(() => {
-  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
-  else process.env.TZ = ORIGINAL_TZ;
-});
 
 describe('yearHeaderLine (FR-004)', () => {
   it('names the person alone when the birth year is unknown', () => {
@@ -161,8 +165,9 @@ describe('groupByMonthWithSometime (FR-024, civil dates only)', () => {
   /**
    * FR-024: never shifted by time zone. `new Date('2019-01-01')` is UTC midnight, which reads
    * back as 31 December 2018 anywhere west of Greenwich -- the exact defect SD-03 exists to
-   * rule out. The whole file already runs under `America/Los_Angeles` (UTC-8/-7, pinned at
-   * module top above), so these two cases just exercise the two ends of the year under it.
+   * rule out. The whole file runs under `America/Los_Angeles` (UTC-8/-7, pinned by
+   * `jest.config.js`; see the note above), so these two cases exercise the two ends of the year
+   * under it -- and they are the right answers in any zone, so the pin cannot flatter them.
    */
   describe('under a negative UTC offset', () => {
     it('still reads 1 January as January, not December of the year before', () => {
@@ -181,8 +186,8 @@ describe('groupByMonthWithSometime (FR-024, civil dates only)', () => {
   /**
    * The stronger version of the same guarantee: not merely "gives the right answer in one
    * zone", but "cannot possibly be reading the zone at all" -- `periodDate.test.js` makes the
-   * same move for the same reason (a `process.env.TZ` pin can be defeated by Node having
-   * already resolved its zone before the pin took effect; a `Date` that throws cannot).
+   * same move for the same reason (any zone pin is a fact about the environment and can be got
+   * wrong, as the inert `process.env.TZ` pin above was for months; a `Date` that throws cannot).
    */
   describe('without constructing a Date at all', () => {
     beforeAll(() => {

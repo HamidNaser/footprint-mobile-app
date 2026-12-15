@@ -1,0 +1,137 @@
+# Frozen copy of the four iPhone steps of .github/workflows/release.yml as of origin/release/1.0 (feature 044, T001).
+# Extraction rule (shared with the T002 test): a step block runs from its "      - name: <Step name>" line
+# up to the line before the next "      - name:" line (or end of file), with trailing blank lines and
+# trailing comment lines (they belong to the next step) stripped. Lines starting "#" at column 0 are skipped.
+# Blocks are byte-for-byte, LF endings, in order: What is building, Find the build, Read build number, Summary,
+# then the shared build steps (no difference allowed at all): Checkout code, Setup Node.js, Setup EAS,
+# Install dependencies, Guard against submitting a preview build, and the Build step (FR-005).
+      - name: What is building
+        run: |
+          if [ "${{ inputs.profile }}" = "production" ]; then
+            if [ "${{ inputs.submit }}" = "true" ]; then
+              LANDS="**TestFlight.** Same binary that is later promoted to App Store review."
+            else
+              LANDS="EAS artifact only — built but not uploaded to App Store Connect."
+            fi
+          else
+            LANDS="**Ad-hoc internal install** via the expo.dev build link. Does *not* appear in TestFlight."
+          fi
+          {
+            echo "## Building"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Branch | \`${{ github.ref_name }}\` |"
+            echo "| Commit | \`$(git rev-parse --short HEAD)\` — $(git log -1 --pretty=%s) |"
+            echo "| Platform | \`${{ inputs.platform }}\` |"
+            echo "| Profile | \`${{ inputs.profile }}\` |"
+            echo "| Where it lands | $LANDS |"
+            echo ""
+          } >> $GITHUB_STEP_SUMMARY
+
+      - name: Find the build
+        id: builtat
+        if: always()
+        continue-on-error: true
+        run: |
+          JSON="$(eas build:list --limit 1 --json --non-interactive 2>/dev/null || echo '[]')"
+          ID="$(node -p "try{JSON.parse(process.argv[1])[0].id||''}catch(e){''}" "$JSON")"
+          IPA="$(node -p "try{JSON.parse(process.argv[1])[0].artifacts.buildUrl||''}catch(e){''}" "$JSON")"
+          echo "id=$ID" >> $GITHUB_OUTPUT
+          echo "ipa=$IPA" >> $GITHUB_OUTPUT
+
+      - name: Read build number
+        id: buildnum
+        if: always()
+        continue-on-error: true
+        run: |
+          read_one() {
+            eas build:version:get --platform "$1" --non-interactive 2>/dev/null \
+              | grep -oE '[0-9]+' | tail -1
+          }
+          if [ "${{ inputs.platform }}" = "all" ]; then
+            LABEL="ios $(read_one ios) / android $(read_one android)"
+          else
+            LABEL="$(read_one ${{ inputs.platform }})"
+          fi
+          echo "label=${LABEL:-unknown}" >> $GITHUB_OUTPUT
+
+      - name: Summary
+        if: always()
+        run: |
+          BUILD="${{ steps.buildnum.outputs.label }}"
+          VERSION="$(node -p "require('./app.json').expo.version" 2>/dev/null || echo '?')"
+          {
+            echo "## Result: ${{ job.status }}"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            if [ "${{ job.status }}" = "success" ] && [ "${{ inputs.profile }}" = "production" ]; then
+              echo "| Look for in TestFlight | **$VERSION (${BUILD:-unknown})** |"
+            else
+              echo "| Build number | \`${BUILD:-unknown}\` — nothing reached TestFlight |"
+            fi
+            echo "| Branch | \`${{ github.ref_name }}\` |"
+            echo "| Commit | \`${{ github.sha }}\` |"
+            echo "| Submitted | \`${{ inputs.submit }}\` |"
+            echo "| Triggered by | @${{ github.actor }} |"
+            echo ""
+            PAGE=""
+            if [ -n "${{ steps.builtat.outputs.id }}" ]; then
+              PAGE="https://expo.dev/accounts/hamid.naser/projects/footprint-mobile-app/builds/${{ steps.builtat.outputs.id }}"
+            fi
+            if [ "${{ inputs.profile }}" != "production" ]; then
+              echo "> This is an **ad-hoc** build. It will **not** appear in TestFlight."
+              echo ""
+              if [ -n "$PAGE" ]; then
+                echo "### Install it"
+                echo ""
+                echo "Open this **on the iPhone** and press Install:"
+                echo ""
+                echo "$PAGE"
+                echo ""
+                echo "Delete the existing FootPrint first — iOS will not replace an app"
+                echo "signed a different way, and deleting takes the local database with it,"
+                echo "so let sync finish before you do."
+              else
+                echo "> Could not read the build link; find it in the builds list below."
+              fi
+            elif [ -n "$PAGE" ]; then
+              echo "- This build: $PAGE"
+            fi
+            echo ""
+            echo "- Builds (build number ↔ commit): https://expo.dev/accounts/hamid.naser/projects/footprint-mobile-app/builds"
+            echo "- TestFlight: https://appstoreconnect.apple.com/apps/6796826616/testflight/ios"
+          } >> $GITHUB_STEP_SUMMARY
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Guard against submitting a preview build
+        if: ${{ inputs.submit && inputs.profile != 'production' }}
+        run: |
+          echo "::error::The '${{ inputs.profile }}' profile is distribution:internal (ad-hoc) and cannot be submitted to a store. Re-run with profile=production, or with submit=false."
+          exit 1
+
+      - name: Build${{ inputs.submit && ' and submit' || '' }}
+        run: |
+          eas build \
+            --platform ${{ inputs.platform }} \
+            --profile ${{ inputs.profile }} \
+            --non-interactive \
+            ${{ inputs.submit && '--auto-submit' || '' }}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useBusyWhile } from '../services/busyRegistry';
 import {
   View,
   Text,
@@ -18,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import ProfileService from '../services/ProfileService';
 import { pickEditableProfileFields } from '../utils/profileFields';
+import PlaceSearchField from '../components/profile/PlaceSearchField';
 
 // ==================== SECTION COMPONENTS ====================
 
@@ -48,6 +50,14 @@ const EditableField = ({ label, value, onEdit, multiline = false }) => (
   </View>
 );
 
+const ARRANGEMENTS = [
+  { value: 'remote', label: 'Remote' },
+  { value: 'onSite', label: 'On-site' },
+  { value: 'hybrid', label: 'Hybrid' },
+];
+const arrangementLabel = (value) => ARRANGEMENTS.find((a) => a.value === value)?.label;
+const REMOTE_PLACE_LABEL = "Where you work from (your own city, not the company's headquarters)";
+
 const EducationCard = ({ education, onEdit, onDelete }) => (
   <View style={styles.card}>
     <View style={styles.cardHeader}>
@@ -72,6 +82,7 @@ const EducationCard = ({ education, onEdit, onDelete }) => (
         </Text>
       )}
       {education.gpa && <Text style={styles.cardMeta}>GPA: {education.gpa}</Text>}
+      {education.place?.text ? <Text style={styles.cardMeta}>{education.place.text}</Text> : null}
     </View>
     {education.description && <Text style={styles.cardDescription}>{education.description}</Text>}
   </View>
@@ -105,7 +116,8 @@ const EmploymentCard = ({ employment, onEdit, onDelete }) => {
         <Text style={styles.cardMeta}>
           {formatDate(employment.startDate)}{employment.isCurrent ? ' - Present' : employment.endDate ? ` - ${formatDate(employment.endDate)}` : ''}
         </Text>
-        {employment.location && <Text style={styles.cardMeta}>{employment.location}</Text>}
+        {employment.place?.text || employment.location ? <Text style={styles.cardMeta}>{employment.place?.text || employment.location}</Text> : null}
+        {arrangementLabel(employment.arrangement) ? <Text style={styles.cardMeta}>{arrangementLabel(employment.arrangement)}</Text> : null}
       </View>
       {employment.description && <Text style={styles.cardDescription}>{employment.description}</Text>}
     </View>
@@ -165,17 +177,23 @@ const AncestryResultCard = ({ result }) => (
 
 // ==================== MAIN COMPONENT ====================
 
-export default function ProfileScreen({ navigation }) {
+export default function ProfileScreen({ navigation, route }) {
   const { user, logout, fetchProfile, updateProfile, accessToken, isLoading: authLoading } = useAuth();
-  
+
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
-  
+
   // Modal states
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [editModalType, setEditModalType] = useState('');
   const [editModalData, setEditModalData] = useState({});
+  // 049 T015 (FR-007): held while a profile edit is open, so the 20-hour link refresh never remounts the screens over it.
+  useBusyWhile(editModalVisible, 'typing');
   const [isSaving, setIsSaving] = useState(false);
+  // 041 T015 (FR-014): which field inside the open modal should take focus, read back out by
+  // `EditModal`'s own `focusField` prop below -- `null` for every ordinary open (`openEditModal`'s
+  // own default), set only by the `route.params.edit` effect further down.
+  const [editFocusField, setEditFocusField] = useState(null);
 
   // Fetch profile on mount
   useEffect(() => {
@@ -265,17 +283,35 @@ export default function ProfileScreen({ navigation }) {
 
   // ==================== EDIT HANDLERS ====================
 
-  const openEditModal = (type, data = {}) => {
+  // 041 T015 (FR-014): `focusField` is new and optional -- every existing call site (the section
+  // headers' own `onAdd`, each field's own `onEdit`) passes only the first two arguments, so it
+  // defaults to `null` and none of them change behaviour.
+  const openEditModal = (type, data = {}, focusField = null) => {
     setEditModalType(type);
     setEditModalData(data);
     setEditModalVisible(true);
+    setEditFocusField(focusField);
   };
 
   const closeEditModal = () => {
     setEditModalVisible(false);
     setEditModalType('');
     setEditModalData({});
+    setEditFocusField(null);
   };
+
+  // 041 T015 (FR-014, research R8): Same age's own "Add your birth year" offer calls
+  // `navigation.navigate('Profile', { edit: 'birthDate' })`. This opens the existing general edit
+  // form -- the very one `onEdit={() => openEditModal('general', user)}` already opens for every
+  // field below -- with the birth date field focused, then clears the parameter
+  // (`navigation.setParams`) so navigating back to this screen normally does not reopen it. The
+  // same shape `JournalScreen.js`'s own `route.params.openMemory` already uses for the same reason.
+  useEffect(() => {
+    if (route?.params?.edit !== 'birthDate') return;
+    openEditModal('general', user, 'birthDate');
+    navigation?.setParams?.({ edit: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route?.params?.edit]);
 
   const handleSaveBasicInfo = async (data) => {
     setIsSaving(true);
@@ -283,7 +319,7 @@ export default function ProfileScreen({ navigation }) {
       // Only the fields the editor owns. It is opened with the whole user object, and
       // sending that back posts `_etag`, `id`, `email` and the education, employment and
       // address arrays along with the name -- fields the server does not accept.
-      await updateProfile(pickEditableProfileFields(data));
+      await updateProfile(pickEditableProfileFields(data, editModalData));
       closeEditModal();
       showAlert('Success', 'Profile updated successfully');
     } catch (err) {
@@ -485,6 +521,13 @@ export default function ProfileScreen({ navigation }) {
             </View>
           )}
           <Text style={styles.userEmail}>{user?.email}</Text>
+          <TouchableOpacity
+            style={styles.myPrivacyButton}
+            onPress={() => navigation.navigate('MyPrivacy')}
+          >
+            <Ionicons name="settings-outline" size={16} color="#007AFF" />
+            <Text style={styles.myPrivacyButtonText}>My privacy</Text>
+          </TouchableOpacity>
         </View>
 
         {/* General Information */}
@@ -509,6 +552,16 @@ export default function ProfileScreen({ navigation }) {
             <EditableField
               label="Birth Date"
               value={user?.birthDate ? new Date(user.birthDate).toLocaleDateString() : null}
+              onEdit={() => openEditModal('general', user)}
+            />
+            <EditableField
+              label="Where were you born"
+              value={user?.birthPlace?.text}
+              onEdit={() => openEditModal('general', user)}
+            />
+            <EditableField
+              label="Where your family comes from"
+              value={user?.familyOriginPlace?.text}
               onEdit={() => openEditModal('general', user)}
             />
             <EditableField
@@ -667,6 +720,8 @@ export default function ProfileScreen({ navigation }) {
           }
         }}
         isSaving={isSaving}
+        accessToken={accessToken}
+        focusField={editFocusField}
       />
     </SafeAreaView>
   );
@@ -674,19 +729,55 @@ export default function ProfileScreen({ navigation }) {
 
 // ==================== EDIT MODAL COMPONENT ====================
 
-const EditModal = ({ visible, type, data, onClose, onSave, isSaving }) => {
+// 041 T015 fix round 1 (review, Important): the exact shape `sameAgeModel.civilYearOf` already
+// reads by regex -- a plain four-digit year, a dash, two digits, a dash, two digits. Checked
+// locally so a malformed date (a bare year, "14/05/1990", anything else) is caught with a clear
+// message before it ever reaches the server, rather than round-tripping to a 400 whose message
+// ("Failed to update profile (400)", `AuthContext.js`'s own generic error text) says nothing about
+// which field or what shape was wrong.
+const BIRTH_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const BIRTH_DATE_FORMAT_ERROR = 'Use the format YYYY-MM-DD, for example 1990-05-14.';
+
+const EditModal = ({
+  visible, type, data, onClose, onSave, isSaving, accessToken, focusField = null,
+}) => {
   const [formData, setFormData] = useState({});
+  // 041 T015 fix round 1: the Birth Date field's own inline validation message -- `''` when there
+  // is nothing wrong (the common case, and every other field's own state).
+  const [birthDateError, setBirthDateError] = useState('');
 
   useEffect(() => {
-    setFormData(data || {});
+    const d = data || {};
+    // An old job has a free-text location and no place: show it in the place field so it can be seen and removed.
+    if (type === 'employment' && d.location?.trim() && !d.place) {
+      setFormData({ ...d, place: { placeKey: null, text: d.location.trim() } });
+    } else {
+      setFormData(d);
+    }
+    setBirthDateError('');
   }, [data, type]);
 
   const updateField = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    // A field the reader is actively correcting should not keep showing a stale complaint about
+    // whatever they typed before.
+    if (field === 'birthDate' && birthDateError) setBirthDateError('');
   };
 
   const handleSave = () => {
-    onSave(formData);
+    // Blank is allowed (the field is optional); only a *non-empty* value that does not match the
+    // one shape this app ever reads a birth date in is refused -- a malformed save is caught here,
+    // never sent, rather than coming back as an opaque server error on this one field.
+    if (type === 'general' && formData.birthDate && !BIRTH_DATE_PATTERN.test(formData.birthDate)) {
+      setBirthDateError(BIRTH_DATE_FORMAT_ERROR);
+      return;
+    }
+    // The place replaces the old free-text location: clearing it clears the location too.
+    if (type === 'employment') {
+      onSave({ ...formData, location: formData.place?.text ?? null });
+    } else {
+      onSave(formData);
+    }
   };
 
   const getTitle = () => {
@@ -714,6 +805,45 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving }) => {
             <ModalInput label="First Name" value={formData.firstName} onChange={(v) => updateField('firstName', v)} />
             <ModalInput label="Last Name" value={formData.lastName} onChange={(v) => updateField('lastName', v)} />
             <ModalInput label="Name (Arabic)" value={formData.nameArabic} onChange={(v) => updateField('nameArabic', v)} />
+            {/* 041 T015 (FR-014): the field "Add your birth year" exists to reach. There was no
+                way to edit a birth date in this form at all before this task -- the profile
+                screen only ever displayed it (`EditableField label="Birth Date"`, read-only) --
+                so FR-014's own "once a birth date is saved there, Same age MUST work" could not
+                otherwise be met. A plain `YYYY-MM-DD` text field, consistent with this form's
+                existing level of polish for a date-shaped value (`Education`'s own Start/End Year
+                are plain numeric `ModalInput`s beside it); `sameAgeModel.civilYearOf` already
+                reads exactly this shape by regex. */}
+            <ModalInput
+              label="Birth Date"
+              value={formData.birthDate}
+              onChange={(v) => updateField('birthDate', v)}
+              placeholder="YYYY-MM-DD"
+              testID="profile-birth-date"
+              autoFocus={focusField === 'birthDate'}
+            />
+            {/* 041 T015 fix round 1 (review, Important): shown only once Save was pressed with a
+                malformed value -- never while the field is merely empty or still being typed. */}
+            {!!birthDateError && (
+              <Text style={styles.fieldErrorText} testID="profile-birth-date-error">
+                {birthDateError}
+              </Text>
+            )}
+            <PlaceSearchField
+              label="Where were you born"
+              placeholder="Optional"
+              value={formData.birthPlace}
+              onChange={(v) => updateField('birthPlace', v)}
+              accessToken={accessToken}
+              testID="profile-birth-place"
+            />
+            <PlaceSearchField
+              label="Where your family comes from"
+              placeholder="Optional"
+              value={formData.familyOriginPlace}
+              onChange={(v) => updateField('familyOriginPlace', v)}
+              accessToken={accessToken}
+              testID="profile-family-origin-place"
+            />
             <ModalInput label="Phone Number" value={formData.phoneNumber} onChange={(v) => updateField('phoneNumber', v)} keyboardType="phone-pad" />
           </>
         );
@@ -737,6 +867,14 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving }) => {
               <ModalInput label="Start Year" value={formData.startYear?.toString()} onChange={(v) => updateField('startYear', parseInt(v) || null)} keyboardType="numeric" style={styles.halfInput} />
               <ModalInput label="End Year" value={formData.endYear?.toString()} onChange={(v) => updateField('endYear', parseInt(v) || null)} keyboardType="numeric" style={styles.halfInput} />
             </View>
+            <PlaceSearchField
+              label="City and state"
+              placeholder="Optional"
+              value={formData.place}
+              onChange={(v) => updateField('place', v)}
+              accessToken={accessToken}
+              testID="profile-education-place"
+            />
             <ModalInput label="GPA" value={formData.gpa} onChange={(v) => updateField('gpa', v)} />
             <ModalInput label="Description" value={formData.description} onChange={(v) => updateField('description', v)} multiline />
           </>
@@ -746,7 +884,34 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving }) => {
           <>
             <ModalInput label="Company *" value={formData.company} onChange={(v) => updateField('company', v)} />
             <ModalInput label="Title" value={formData.title} onChange={(v) => updateField('title', v)} />
-            <ModalInput label="Location" value={formData.location} onChange={(v) => updateField('location', v)} />
+            <View style={styles.modalInputContainer}>
+              <Text style={styles.modalInputLabel}>How do you work</Text>
+              <View style={styles.modalRow} accessibilityLabel="How do you work">
+                {ARRANGEMENTS.map((a) => {
+                  const selected = formData.arrangement === a.value;
+                  return (
+                    <TouchableOpacity
+                      key={a.value}
+                      testID={`profile-employment-arrangement-${a.value}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => updateField('arrangement', selected ? null : a.value)}
+                      style={[styles.arrangementOption, selected && styles.arrangementOptionSelected]}
+                    >
+                      <Text style={[styles.arrangementText, selected && styles.arrangementTextSelected]}>{a.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+            <PlaceSearchField
+              label={formData.arrangement === 'remote' ? REMOTE_PLACE_LABEL : 'City and state'}
+              placeholder="Optional"
+              value={formData.place}
+              onChange={(v) => updateField('place', v)}
+              accessToken={accessToken}
+              testID="profile-employment-place"
+            />
             <ModalInput label="Description" value={formData.description} onChange={(v) => updateField('description', v)} multiline />
           </>
         );
@@ -778,7 +943,7 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving }) => {
             <Text style={styles.modalCancelText}>Cancel</Text>
           </TouchableOpacity>
           <Text style={styles.modalTitle}>{getTitle()}</Text>
-          <TouchableOpacity onPress={handleSave} disabled={isSaving} style={styles.modalHeaderButton}>
+          <TouchableOpacity testID="profile-edit-save" onPress={handleSave} disabled={isSaving} style={styles.modalHeaderButton}>
             {isSaving ? (
               <ActivityIndicator size="small" color="#007AFF" />
             ) : (
@@ -794,10 +959,18 @@ const EditModal = ({ visible, type, data, onClose, onSave, isSaving }) => {
   );
 };
 
-const ModalInput = ({ label, value, onChange, multiline = false, numberOfLines = 1, keyboardType = 'default', placeholder, style }) => (
+// 041 T015 (FR-014): `testID` and `autoFocus` are new and both optional, forwarded straight to
+// the underlying `TextInput` -- every existing caller omits them and is unaffected (`testID`
+// `undefined`, same as not setting it at all; `autoFocus` defaults to `false`, its own existing
+// implicit default).
+const ModalInput = ({
+  label, value, onChange, multiline = false, numberOfLines = 1, keyboardType = 'default',
+  placeholder, style, testID, autoFocus = false,
+}) => (
   <View style={[styles.modalInputContainer, style]}>
     <Text style={styles.modalInputLabel}>{label}</Text>
     <TextInput
+      testID={testID}
       style={[styles.modalInput, multiline && styles.modalInputMultiline]}
       value={value || ''}
       onChangeText={onChange}
@@ -806,6 +979,7 @@ const ModalInput = ({ label, value, onChange, multiline = false, numberOfLines =
       keyboardType={keyboardType}
       placeholder={placeholder}
       placeholderTextColor="#999"
+      autoFocus={autoFocus}
     />
   </View>
 );
@@ -813,6 +987,28 @@ const ModalInput = ({ label, value, onChange, multiline = false, numberOfLines =
 // ==================== STYLES ====================
 
 const styles = StyleSheet.create({
+  arrangementOption: {
+    flex: 1,
+    paddingVertical: 10,
+    marginRight: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#DDD',
+    backgroundColor: '#FFF',
+    alignItems: 'center',
+  },
+  arrangementOptionSelected: {
+    borderColor: '#007AFF',
+    backgroundColor: '#E8F2FF',
+  },
+  arrangementText: {
+    fontSize: 14,
+    color: '#333',
+  },
+  arrangementTextSelected: {
+    color: '#007AFF',
+    fontWeight: '600',
+  },
   container: {
     flex: 1,
     backgroundColor: '#F2F2F7',
@@ -936,6 +1132,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#888',
     marginTop: 4,
+  },
+  myPrivacyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#007AFF',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    marginTop: 12,
+  },
+  myPrivacyButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#007AFF',
+    marginLeft: 6,
   },
 
   // Sections
@@ -1186,6 +1398,13 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   modalInputContainer: {
+    marginBottom: 16,
+  },
+  // 041 T015 fix round 1 (review, Important): the Birth Date field's own inline format message.
+  fieldErrorText: {
+    color: '#FF3B30',
+    fontSize: 13,
+    marginTop: -12,
     marginBottom: 16,
   },
   modalInputLabel: {

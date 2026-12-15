@@ -22,6 +22,25 @@ import { SettingsService } from '../services/SettingsService';
 import * as CaptureDraftStore from '../services/CaptureDraftStore';
 
 let _started = false;
+/** Bumped by every stopSync; a start that sees it change stops (042-Q1 item 4). */
+let _epoch = 0;
+/** The start in progress, if any: `{ epoch, promise }`. */
+let _starting = null;
+
+/**
+ * Before a wipe (042-Q1 item 4): stop the sync in flight at its next check, then wait for it to
+ * finish. Cancelling first makes the wait short and means a sync that outlives it still cannot
+ * write into the wiped store. Never throws.
+ */
+async function settleRunningSync() {
+  try {
+    if (typeof SyncEngine.holdSyncs === 'function') SyncEngine.holdSyncs();
+    else if (typeof SyncEngine.cancelRunningSync === 'function') SyncEngine.cancelRunningSync();
+    if (typeof SyncEngine.settle === 'function') await SyncEngine.settle();
+  } catch (error) {
+    console.warn('[SyncBootstrap] waiting for the running sync failed:', error?.message);
+  }
+}
 
 /**
  * Make the local default journal point at the user's server journal so that
@@ -59,29 +78,43 @@ async function reconcileDefaultJournal() {
  * Guarantee the local store belongs to the currently-authenticated user. If a
  * different account previously owned the on-device data, wipe it before syncing
  * so one user's journal can never bleed into another's session.
+ *
+ * Fails closed (feature 042, question 042-Q1 item 4): a sign-in that simply ran out now keeps
+ * the phone's data, so this is the one barrier between the last person's kept memories and the
+ * next person's account. An owner that cannot be read is treated as someone else (wipe), and a
+ * wipe step that fails throws, so startSync stops and the owner stays the previous person; then
+ * SyncEngine.sync() refuses every sync from any route (storeOwner.js) until a later start -- each
+ * token change runs startSync again -- completes the wipe.
  */
 async function ensureFreshLocalStore(userId) {
   if (!userId) return;
+  let previousOwner = null;
+  let ownerKnown = true;
   try {
-    const previousOwner = await SettingsService.getUserId();
-    if (previousOwner && previousOwner !== userId) {
-      console.log('[SyncBootstrap] Account switch detected; clearing local data', {
-        previousOwner,
-        userId,
-      });
-      // The unsaved memories first: they are the one piece of local data a *screen* reads
-      // straight back and offers to save, so they are the one that cannot be left behind.
-      // See `clearLocalDrafts`.
-      await clearLocalDrafts();
-      await DatabaseService.clearLocalData();
-      // Drop the previous account's journal id + sync cursor as well.
-      await SettingsService.clearSettings(true);
-    }
-    // Record the current owner of the local store.
-    await SettingsService.setUserId(userId);
+    previousOwner = await SettingsService.getUserId();
   } catch (error) {
-    console.warn('[SyncBootstrap] ensureFreshLocalStore failed:', error?.message);
+    ownerKnown = false;
+    console.warn('[SyncBootstrap] could not read the local store owner; wiping it:', error?.message);
   }
+
+  if (!ownerKnown || (previousOwner && previousOwner !== userId)) {
+    console.log('[SyncBootstrap] Account switch (or unknown owner); clearing local data', {
+      previousOwner,
+      userId,
+    });
+    // A sync still running for the previous person finishes (or stops) first, so nothing of
+    // theirs is written into the store after it is wiped.
+    await settleRunningSync();
+    // The unsaved memories first: they are the one piece of local data a *screen* reads
+    // straight back and offers to save, so they are the one that cannot be left behind.
+    // See `clearLocalDrafts`. Strict here, unlike sign-out: a failure must stop the sync.
+    await CaptureDraftStore.clearAllDrafts();
+    await DatabaseService.clearLocalData();
+    // Drop the previous account's journal id + sync cursor as well.
+    await SettingsService.clearSettings(true);
+  }
+  // Record the current owner of the local store -- only once it is really theirs.
+  await SettingsService.setUserId(userId);
 }
 
 /**
@@ -89,15 +122,38 @@ async function ensureFreshLocalStore(userId) {
  */
 export async function startSync(userId) {
   if (_started) return;
+  // One start at a time: a second call while one is running joins it rather than racing it
+  // (042-Q1 item 4 -- two starts could otherwise release each other's wipe hold).
+  if (_starting && _starting.epoch === _epoch) return _starting.promise;
+  const epoch = _epoch;
+  const promise = runStart(userId, epoch);
+  _starting = { epoch, promise };
+  try {
+    await promise;
+  } finally {
+    if (_starting?.promise === promise) _starting = null;
+  }
+}
 
+async function runStart(userId, epoch) {
+  // A sign-out (stopSync) during any await below makes this start stale: it then releases no
+  // hold, sets nothing and starts nothing, so it can neither lift a wipe's hold nor strand the
+  // next sign-in behind `_started` (042-Q1 item 4).
+  const stale = () => epoch !== _epoch;
   try {
     await DatabaseService.initialize();
+    if (stale()) return;
     await ensureFreshLocalStore(userId);
+    if (stale()) return;
     await ApiClient.initialize();
     await NetworkMonitor.initialize();
     await reconcileDefaultJournal();
     await SyncEngine.initialize();
+    if (stale()) return;
 
+    // A wipe (here, at sign-out, or on account deletion) holds every sync until the store is
+    // confirmed to be this person's; only now may syncs start again.
+    if (typeof SyncEngine.releaseSyncs === 'function') SyncEngine.releaseSyncs();
     _started = true;
 
     // Kick off an initial sync (pull is what populates a fresh device) then
@@ -110,7 +166,7 @@ export async function startSync(userId) {
     console.log('[SyncBootstrap] Sync started');
   } catch (error) {
     console.warn('[SyncBootstrap] start failed:', error?.message);
-    _started = false;
+    if (!stale()) _started = false;
   }
 }
 
@@ -118,6 +174,7 @@ export async function startSync(userId) {
  * Stop the sync stack (on logout).
  */
 export function stopSync() {
+  _epoch += 1; // any start still running is now stale
   try {
     SyncEngine.stopAutoSync();
   } catch (error) {
@@ -162,11 +219,16 @@ async function clearLocalDrafts() {
  */
 export async function teardownLocalData() {
   stopSync();
+  await settleRunningSync();
   await clearLocalDrafts();
   try {
     await DatabaseService.clearLocalData();
   } catch (error) {
-    console.warn('[SyncBootstrap] clearLocalData failed:', error?.message);
+    // Keep the settings -- the store owner above all. Clearing it would leave this person's rows
+    // with no owner, and an ownerless store is one the next person syncs without a wipe
+    // (042-Q1 item 4). With the owner kept, the next sign-in's account-switch check wipes it.
+    console.warn('[SyncBootstrap] clearLocalData failed; keeping the store owner:', error?.message);
+    return;
   }
   try {
     await SettingsService.clearSettings(true);

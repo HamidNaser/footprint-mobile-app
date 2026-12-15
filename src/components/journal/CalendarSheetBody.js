@@ -47,6 +47,48 @@
  * switch. **This component words none of it**, and the Journal tab passes nothing and renders
  * nothing new. See the prop's own note below.
  *
+ * ## Four optional props that let another feature borrow this calendar (036 T020)
+ *
+ * Same Year (`036`) wants this calendar rather than a second one, and wants it slightly
+ * differently: Month and Year only with no single day to show, opening on Month, a period that
+ * is *open* in a chosen person's life pickable even with no memories in it, and a line under
+ * the twelve months offering "The whole of 2019" (FR-021, FR-022). Four optional props, each
+ * documented at its own default below:
+ *
+ *   `views`              which of Date/Month/Year the switch offers
+ *   `startView`          which view a freshly opened sheet starts on
+ *   `isOpen(period)`     a month or year pickable even with no count -- it only ever adds
+ *   `monthFooter(year)`  one caller-supplied line under Month view's tiles
+ *
+ * ⚠ **The acceptance bar for all four is the four callers that pass none of them** -- the
+ * Journal tab, a person's journal, Family and Home -- because FR-025 is *"The Journal's own
+ * calendar MUST keep working as today."* So every one of them defaults to today's behaviour by
+ * construction rather than by coincidence: `viewsOffered` hands back the `VIEWS` array itself,
+ * `initialView` returns `openingView`'s own state object untouched, `periodPickable` falls
+ * through to `count > 0`, and `renderMonthView` adds no wrapping element when there is no
+ * footer to wrap. `CalendarSheet.test.js`'s last 036 case compares the rendered tree on every
+ * view, and the four screens' own calendar suites are what prove it from the outside.
+ *
+ * ## A fifth optional prop that turns the sheet's "year" into an age (041 T010, `ageForm`)
+ *
+ * Same Age (`041`) wants this same calendar, Month and its twelve-at-a-time Year view carried
+ * over almost unchanged -- but reads a "year" as an age (contracts/calendar-sheet-age-form.md),
+ * the phone counterpart of 040's web contract (`calendar-age-form.md`), mirrored rather than
+ * shared: the two features share no code, only a design.
+ *
+ * `ageForm = { yearLine(age), wholeLabel(age) }` is the one new prop. Absent, it changes nothing
+ * (FR-020, by the same by-construction discipline as the four props above: `ages` below is
+ * `Boolean(ageForm)`, and every `ages`-gated branch takes the branch 036 already had when it is
+ * false). Given, the sheet's own `year` is simply reused to mean an age everywhere it already
+ * was one -- the index lookups, the arrows, the twelve-at-a-time window, the current choice --
+ * and only three things are genuinely new: the tabs read Month and Age rather than Month and
+ * Year (`VIEWS_AGE`), Date is never offered, and the two boundaries that speak of an age by name
+ * rather than by standing in for a year -- `picked` coming in as `{ age, month }` or `{ age }`
+ * (`agePickedAsPeriod`) and `onPick` going out the same way. The Month view's own heading and
+ * foot ("Age {N}", `yearLine(N)`, `wholeLabel(N)`) and the Age view's own ("Ages {start} –
+ * {start + 11}") are new words this file speaks itself, gathered with `STEP_LABELS` as this
+ * file's own wording, or come from `ageForm`'s two functions -- never both.
+ *
  * ## Civil dates
  *
  * ⚠ **Nothing here hands a date string to `new Date`.** A date-only string parses, per the
@@ -138,6 +180,14 @@ const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SHEET_MAX_HEIGHT = Math.round(SCREEN_HEIGHT * 0.88);
 
 /**
+ * 041 T010: how far ‹ › in the age form's Month view look for the next age with something
+ * before giving up and staying put (`nextAgeWithSomething`) -- the web contract's own bound
+ * (`calendar-age-form.md`'s implementation), kept the same here so the two forms agree on how
+ * far "browsing still works" reaches.
+ */
+const AGE_SEARCH_LIMIT = 150;
+
+/**
  * The parchment palette of the approved prototype (`docs/prototypes/journal-calendar-prototype.html`,
  * "Phone app" mode), which is also the web calendar's: the same calendar in both apps, as the
  * design says, without sharing a line of code.
@@ -174,6 +224,39 @@ const VIEWS = [
 ];
 
 /**
+ * 041 T010: the same three slots with the Year tab reading "Age" -- `ageForm`'s own tabs
+ * (contracts/calendar-sheet-age-form.md: "Tabs read Month and Age"). `viewsOffered` below also
+ * drops Date from this one unconditionally: there is no single day in anybody's age, so it is
+ * never offered under `ageForm`, whatever the caller's own `views` says.
+ */
+const VIEWS_AGE = [
+  ['date', 'Date'],
+  ['month', 'Month'],
+  ['year', 'Age'],
+];
+
+/**
+ * Which views a caller has asked for, in **this** list's order rather than the caller's (036
+ * T020, `views`; 041 T010, `ages`).
+ *
+ * ⚠ It returns `VIEWS` *itself* when `ages` is false and the prop says nothing, so the unset
+ * path is not merely equivalent to today's but identical to it -- same array, same order, same
+ * objects, and therefore the same rendered switch down to the key order. That is what FR-025/
+ * FR-020 ("the Journal's own calendar MUST keep working as today") asks of this prop, and it is
+ * cheaper to guarantee by identity than to prove by comparison.
+ *
+ * An empty list, or anything that is not a list, is read as *the caller said nothing useful*
+ * and not as *offer no views at all*: a sheet with no view switch is one somebody could enter
+ * and never leave, and a malformed prop is not a reason to build one.
+ */
+function viewsOffered(views, ages) {
+  const source = ages ? VIEWS_AGE.filter(([view]) => view !== 'date') : VIEWS;
+  if (!Array.isArray(views)) return source;
+  const wanted = source.filter(([view]) => views.includes(view));
+  return wanted.length ? wanted : source;
+}
+
+/**
  * What ◄ ► would move, given the current list and view -- the open list first, then the view,
  * exactly as `step` below reads them. `step` is built on this rather than beside it, so the
  * sheet's own ◄ ► can never be labelled one thing and do another: the same branching decides
@@ -198,6 +281,40 @@ const STEP_LABELS = {
   year: ['Previous year', 'Next year'],
   window: ['Earlier years', 'Later years'],
 };
+
+/**
+ * 041 T010: the age form's own words for ◄ ► -- `stepTarget`'s `'year'` answer is really "the
+ * previous/next age with something" there (Month view), and its `'window'` answer is the Age
+ * view's twelve-at-a-time page. `'month'` never arises under `ageForm` (Date view is never
+ * offered), so it is not a key here.
+ */
+const AGE_STEP_LABELS = {
+  year: ['Previous age', 'Next age'],
+  window: ['Earlier ages', 'Later ages'],
+};
+
+/**
+ * 041 T010: the sheet's own words for the age form -- gathered here with `STEP_LABELS` above,
+ * which is this file's one home for the words it speaks itself, as opposed to `ageForm`'s own
+ * `yearLine`/`wholeLabel` (contracts/calendar-sheet-age-form.md: "Words come from the sheet's
+ * wording module or from `ageForm`").
+ */
+
+/** The Month view's heading, and the base of an Age-view tile's spoken name: "Age 30". */
+function ageHeaderText(age) {
+  return `Age ${age}`;
+}
+
+/** The Age view's own heading for the twelve ages from `start`: "Ages 24 – 35". */
+function agesHeaderText(start) {
+  return `Ages ${start} – ${start + 11}`;
+}
+
+/** A month tile's spoken name under the age form -- "June, age 30" rather than "June 30", which
+ * reads as a year. */
+function ageMonthLabel(age, month) {
+  return `${monthName(month)}, age ${age}`;
+}
 
 const DAY_KEY = /^(\d{4})-(\d{2})-(\d{2})/;
 
@@ -228,6 +345,24 @@ function civilDay(value) {
 }
 
 /**
+ * 041 T010: the age form's picked period -- `{ age, month }` or `{ age }` -- read as the sheet's
+ * own `{ kind, year, month }` shape, in which an age takes the year's place exactly as the index
+ * does (contracts/calendar-sheet-age-form.md). It is the mirror, at this one boundary, of what
+ * `onPick` hands back below: everywhere *inside* the state machinery an age is simply the
+ * sheet's `year`, and only `picked` coming in and `onPick` going out speak of an age at all.
+ *
+ * Anything else -- absent, not an object, an `age` that is not a whole number -- is read as
+ * nothing picked, which is `openingView`'s own fallback once `startView` (036 T020) carries the
+ * sheet onto an offered view.
+ */
+function agePickedAsPeriod(picked) {
+  if (!picked || !Number.isInteger(picked.age)) return null;
+  return Number.isInteger(picked.month)
+    ? { kind: 'month', year: picked.age, month: picked.month }
+    : { kind: 'year', year: picked.age };
+}
+
+/**
  * FR-014's spoken label for a tile: its own words, then its count -- or "unavailable" for a
  * faded one, which is what a faded tile says instead of a count it does not have. `showCount`
  * is false inside a drop-down list, matching what the tile shows there: the comment above this
@@ -255,7 +390,7 @@ function tileAccessibilityLabel(words, empty, count, showCount) {
  * least exists. The window always starts six years back, so the year on screen sits in the
  * middle of the twelve rather than in a corner of them.
  */
-function initialView(picked, today) {
+function openingView(picked, today) {
   if (picked && picked.kind === 'month'
     && Number.isInteger(picked.year) && Number.isInteger(picked.month)) {
     return {
@@ -279,6 +414,31 @@ function initialView(picked, today) {
     view: 'date', year: day.year, month: day.month, list: null,
     windowStart: windowStartFor(day.year),
   };
+}
+
+/**
+ * The same, with the two 036 T020 props applied: `startView` wins over what the picked period
+ * would have chosen, and whichever view is left must be one the switch is actually offering.
+ *
+ * Both halves are about the same failure. `openingView` answers Date view for a picked day, and
+ * a caller passing `views={['month', 'year']}` has removed the only tab that would have got
+ * somebody off it -- a sheet opened on a view it does not admit to having, with no way out but
+ * the ✕. So an unoffered view falls back to the first one that *is* offered, keeping the year
+ * and month `openingView` worked out: Same Year's Month view of the open year, rather than some
+ * default month.
+ *
+ * `startView` is deliberately part of **opening** and nothing else -- it is read by the effect
+ * that resets the view state when the sheet is reopened, so somebody who browsed off to Year
+ * view and closed the sheet is back on Month next time, exactly as somebody who browsed off to
+ * 2029 is back on the picked year. A caller cannot drive the current view with it.
+ */
+function initialView(picked, today, offered = VIEWS, startView = null) {
+  const state = openingView(picked, today);
+  const keys = offered.map(([view]) => view);
+
+  if (startView && keys.includes(startView)) return { ...state, view: startView };
+  if (!keys.includes(state.view)) return { ...state, view: keys[0] };
+  return state;
 }
 
 /** How many memories the index holds for a key: a number, and 0 for a period with none. */
@@ -315,6 +475,87 @@ export const CalendarSheetBody = ({
    * or year holding only extra days stays faded there. Absent or empty: exactly as before.
    */
   extraDays = null,
+  /**
+   * 036 T020: which of Date, Month and Year the switch offers, as a list of their keys --
+   * `['month', 'year']` for Same Year, which has no single day to show (FR-021). Order does not
+   * matter; the switch draws them in its own. Absent, empty or malformed: all three, exactly as
+   * before. An unoffered view is also one the sheet will not *open* on -- see `initialView`.
+   *
+   * ⚠ **It is one caller's constant, not something to change while the sheet is open.** Which
+   * view is *showing* is this component's own state, settled at opening; the switch is drawn
+   * from this prop on every render. So taking away the view somebody is currently on would
+   * leave them on a view with no tab, and there is deliberately no re-coercion for it: a
+   * never-exercised correction is a code path nothing could keep honest. Every caller passes a
+   * literal.
+   */
+  views = null,
+  /**
+   * 036 T020: which view a freshly opened sheet starts on, overriding what the picked period
+   * would have chosen -- `'month'` for Same Year, which taps a whole year and wants its twelve
+   * months rather than twelve years (FR-021). Ignored unless it is one of the offered views.
+   * Absent: whatever the picked period chooses, exactly as before.
+   */
+  startView = null,
+  /**
+   * 036 T020: whether a **month or year** period is pickable, asked with the same object
+   * `onPick` would be given -- `{kind: 'month', year, month}` or `{kind: 'year', year}`.
+   *
+   * It exists for FR-021: *"a period holding only life events can be picked and shows no
+   * count"*, and *"while a chosen person is loading or has failed, a period with nothing known
+   * is not faded"*. Both are periods the index has no memories for and which must still not
+   * look dead, and the same must hold **in the year drop-down list**, which is a second
+   * renderer and the half that would otherwise be missed.
+   *
+   * ⚠ **It widens the emptiness test and never narrows it**: a tile is pickable if it already
+   * has a count **or** this answers true, so `isOpen` can open an empty period and can never
+   * close a period the index has memories in. Every clause this prop exists for is permissive,
+   * and nothing in FR-021 asks for the other direction -- a caller that wrote `isOpen` from a
+   * life-event or loading index alone (the natural reading) would otherwise fade and disable
+   * every month that does have memories, which is FR-021's first clause inverted. It is also
+   * what keeps the tile self-consistent: were a counted period closable, it would render faded
+   * and disabled while still drawing its count, and speak "unavailable" with no count at all.
+   * The count itself is untouched either way -- an open period with none shows none and speaks
+   * none, exactly as 028's `extraDays` day does.
+   *
+   * ⚠ **It is not asked about a day.** `extraDays` is already the day-level version of this
+   * question, and two props deciding one tile is how they come to disagree; Date view is also
+   * the one view Same Year does not offer. Absent or not a function: the count decides, exactly
+   * as before.
+   */
+  isOpen = null,
+  /**
+   * 036 T020: one caller-supplied line under Month view's own twelve tiles, given the year on
+   * screen -- Same Year's "The whole of 2019" (FR-022). It moves with the arrows, because the
+   * year it is given is the year the tiles above it belong to.
+   *
+   * ⚠ **This component words none of it**, as it words none of `note`: FR-022 offers the whole
+   * year *"when that year has something"*, which only the caller can answer, so returning
+   * nothing for a year is how it says no -- and nothing is drawn, not a blank row. It is not
+   * drawn inside the month drop-down list either, which shows the same twelve tiles but is a
+   * browsing device that chooses nothing. Absent or not a function: no footer, exactly as
+   * before.
+   */
+  monthFooter = null,
+  /**
+   * 041 T010: with it, the sheet's "year" is an age (contracts/calendar-sheet-age-form.md) --
+   * `{ yearLine(age), wholeLabel(age) }`, both returning a plain string (or nothing, which draws
+   * nothing, exactly as `note` and `monthFooter` already do):
+   *
+   *   `yearLine(age)`    the line under the Month view's "Age {age}" heading -- each person's
+   *                      year for that age, "—" where the caller says nobody has reached it yet
+   *                      or has died by it. This component words none of it, as it words none
+   *                      of `note`.
+   *   `wholeLabel(age)`  "The whole of age {age}", spoken on the foot this component draws and
+   *                      taps itself (see `renderMonthView`) -- unlike `monthFooter` above, whose
+   *                      caller builds and taps its own node, `ageForm` supplies only the words
+   *                      and the sheet decides when to show them and what a tap on them does.
+   *
+   * Absent, `null`, or anything else falsy: the sheet is exactly as 036 leaves it (FR-020) --
+   * `views`/`startView`/`isOpen`/`monthFooter` above still work as they always have, Date is
+   * still offered, the index is still read as years, and a pick is still `{kind, year, month}`.
+   * `ages` below is the one flag everything that follows reads off.
+   */
+  ageForm = null,
   // The two platform facts, defaulting to a phone's answers -- see this file's header.
   useNativeDriver = true,
   sheetStyle = null,
@@ -325,7 +566,37 @@ export const CalendarSheetBody = ({
   // prop itself is a `'YYYY-MM-DD'` key and is never parsed here.
   const todayKey = today || toDateKey(new Date());
 
-  const [state, setState] = useState(() => initialView(picked, todayKey));
+  // 041 T010: whether the age form is on. Every "year" below -- the index lookups, the arrows,
+  // the window, the current choice -- is reused unmodified to mean an age; only the few things
+  // this comment's neighbours call out (the tabs' own words, the header, the foot, the picked
+  // shape at the two boundaries, and "no today") read `ages` at all. That is what makes FR-020's
+  // bar -- every existing caller, unchanged -- true by construction rather than by a parallel
+  // implementation: an absent `ageForm` makes `ages` false, and every `ages`-gated branch below
+  // then takes the branch 036 already had.
+  const ages = Boolean(ageForm);
+
+  // Derived from props alone, and `VIEWS` itself when `views` says nothing and `ageForm` is
+  // absent -- see `viewsOffered`.
+  const offered = viewsOffered(views, ages);
+
+  // 041 T010: the twelve-at-a-time window is the sheet's own (`windowStartFor`/`stepWindow`); the
+  // age form only additionally never starts or steps it below 0 -- there is no age -1.
+  const windowFor = (year) => (ages ? Math.max(0, windowStartFor(year)) : windowStartFor(year));
+
+  // 041 T010: `picked` read as an age under the age form -- see `agePickedAsPeriod`. A missing
+  // or unresolvable age (nothing yet, or the old `{kind, year, month}` shape passed by mistake)
+  // falls back to age 0 rather than to `null` -- which `openingView` would otherwise read as
+  // "nothing picked at all" and answer with *today's calendar year*, the one fallback that
+  // exists for the plain sheet and makes no sense here: a reader would see "Age 2026" rather
+  // than a neutral or merely-not-yet-ready sheet. Fix round 1 (Important): found by review
+  // before any real caller existed to trigger it, but Task 11 opening the sheet while an age is
+  // still loading would have hit it immediately.
+  const effectivePicked = ages ? (agePickedAsPeriod(picked) || { kind: 'year', year: 0 }) : picked;
+
+  const [state, setState] = useState(() => {
+    const initial = initialView(effectivePicked, todayKey, offered, startView);
+    return { ...initial, windowStart: windowFor(initial.year) };
+  });
 
   // ---------------------------------------------------------------------------------------------
   // Opening: the slide up (FR-001), and the view state discarded on close (`data-model.md`).
@@ -348,38 +619,54 @@ export const CalendarSheetBody = ({
       slide.setValue(0);
       return;
     }
-    setState(initialView(picked, todayKey));
+    const initial = initialView(effectivePicked, todayKey, offered, startView);
+    setState({ ...initial, windowStart: windowFor(initial.year) });
     Animated.timing(slide, { toValue: 1, duration: 220, useNativeDriver }).start();
     // `picked`, `todayKey` and `useNativeDriver` are deliberately not dependencies: this is
     // about *opening*, and re-running it because the Journal's own date changed would throw away
-    // where somebody had browsed to while the sheet was open in front of them.
+    // where somebody had browsed to while the sheet was open in front of them. `offered` and
+    // `startView` (036 T020) are out for the same reason and more sharply: they are what
+    // *opening* decides, so re-reading them mid-browse would snap a reader back to the starting
+    // view while they were still looking at the sheet.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   // ---------------------------------------------------------------------------------------------
   // Browsing. Not one of these tells the Journal anything.
+  //
+  // `step` and `switchView` are plain functions rather than `useCallback`s (041 T010): both now
+  // close over `ages` and, through `nextAgeWithSomething`, over `index` and `isOpen`, none of
+  // which a `useCallback([])` memoised once at mount would ever re-read. 036's own two,
+  // `toggleMonthList`/`toggleYearList` below, close over nothing that can change and are left as
+  // they were.
   // ---------------------------------------------------------------------------------------------
 
   /**
    * ◄ ► move by whatever set is on screen -- the open list first, then the view, read through
    * `stepTarget` so this and the buttons' own spoken labels read the same branching rather than
    * two copies of it (T009 fix round 1, item 2).
+   *
+   * 041 T010: under the age form, Month view's ◄ ► (`stepTarget`'s `'year'` answer) move to the
+   * previous or next age *with something* rather than the next number (`nextAgeWithSomething`,
+   * FR-010), and the Age view's own page (`'window'`) never starts below 0 (`windowFor`).
    */
-  const step = useCallback((delta) => {
+  const step = (delta) => {
     setState((s) => {
       const target = stepTarget(s);
+      if (ages && target === 'year') return { ...s, year: nextAgeWithSomething(s.year, delta) };
       if (target === 'month') {
         const next = stepMonth(s.year, s.month, delta);
         return { ...s, year: next.year, month: next.month };
       }
       if (target === 'year') return { ...s, year: stepYear(s.year, delta) };
-      return { ...s, windowStart: stepWindow(s.windowStart, delta) }; // target === 'window'
+      const nextStart = stepWindow(s.windowStart, delta);
+      return { ...s, windowStart: ages ? Math.max(0, nextStart) : nextStart }; // target === 'window'
     });
-  }, []);
+  };
 
-  const switchView = useCallback((view) => {
-    setState((s) => ({ ...s, view, list: null, windowStart: windowStartFor(s.year) }));
-  }, []);
+  const switchView = (view) => {
+    setState((s) => ({ ...s, view, list: null, windowStart: windowFor(s.year) }));
+  };
 
   /** Design §3: a second tap of the open header closes its own list, having chosen nothing. */
   const toggleMonthList = useCallback(() => {
@@ -413,19 +700,55 @@ export const CalendarSheetBody = ({
   // The month and the year the current choice falls in. A picked day names a definite month and
   // year -- the ones its own date falls in -- so the mark follows it onto Month and Year view
   // too. A picked year names no particular month, so no month tile ever matches it.
+  //
+  // 041 T010: read off `effectivePicked`, not the raw `picked` prop -- under the age form it is
+  // `picked` already translated from `{ age, month }` into this same shape (`agePickedAsPeriod`),
+  // so the mark follows an age onto the Month and Age views exactly as it follows a year today.
   const pickedIn = (() => {
-    if (picked && picked.kind === 'day') {
-      const day = civilDay(picked.date);
+    if (effectivePicked && effectivePicked.kind === 'day') {
+      const day = civilDay(effectivePicked.date);
       return day ? { year: day.year, month: day.month, key: day.key } : {};
     }
-    if (picked && picked.kind === 'month') return { year: picked.year, month: picked.month };
-    if (picked && picked.kind === 'year') return { year: picked.year };
+    if (effectivePicked && effectivePicked.kind === 'month') {
+      return { year: effectivePicked.year, month: effectivePicked.month };
+    }
+    if (effectivePicked && effectivePicked.kind === 'year') return { year: effectivePicked.year };
     return {};
   })();
 
   const todayCivil = civilDay(todayKey) || {};
 
   const extraDaySet = new Set(Array.isArray(extraDays) ? extraDays : []);
+
+  /**
+   * 036 T020: whether a month or year period is pickable -- a count, **or** the caller's `isOpen`
+   * saying the period is open anyway. See the prop's own note: `isOpen` only ever *adds*
+   * pickability, so a period the index has memories in stays pickable whatever it answers, and
+   * the count is consulted first on every branch.
+   */
+  const periodPickable = (period, count) => count > 0
+    || (typeof isOpen === 'function' && !!isOpen(period));
+
+  /**
+   * 041 T010: whether an age holds something to show -- a count above 0, or `isOpen` keeping it
+   * open anyway. The same permissive test every month and year tile already asks through
+   * `periodPickable`, asked here of the age as a whole (`{kind: 'year', year: age}`, exactly the
+   * object `isOpen` would be asked about a year tile) -- which is also what the Month view's
+   * foot and ◄ ► below both read "has something" as, so neither can disagree with the other.
+   */
+  const ageHasSomething = (age) => periodPickable({ kind: 'year', year: age }, yearCount(age));
+
+  /**
+   * 041 T010: the previous or next age *with something*, one age at a time, bounded by
+   * `AGE_SEARCH_LIMIT` so a journal with nothing past some age does not search forever; stays
+   * put past the last one (FR-010's ‹ › "to the previous or next age with something").
+   */
+  const nextAgeWithSomething = (from, delta) => {
+    for (let age = from + delta; age >= 0 && age <= AGE_SEARCH_LIMIT; age += delta) {
+      if (ageHasSomething(age)) return age;
+    }
+    return from;
+  };
 
   // ---------------------------------------------------------------------------------------------
   // The tiles.
@@ -514,11 +837,17 @@ export const CalendarSheetBody = ({
         const count = monthCount(state.year, month);
         const isPicked = pickedIn.year === state.year && pickedIn.month === month;
         const onScreenNow = inList && month === state.month;
-        const empty = count === 0 && !onScreenNow;
+        const empty = !periodPickable({ kind: 'month', year: state.year, month }, count)
+          && !onScreenNow;
         // No count inside a drop-down list, matching the visible tile beside it (the comment
-        // above these two renderers' own rule).
+        // above these two renderers' own rule) -- and none on a tile that has none to show,
+        // which is 036's open-but-empty period: the one condition for both the drawn number
+        // below and the spoken one, so the two cannot drift.
+        const showsCount = !inList && count > 0;
+        // 041 T010: "June, age 30" rather than "June 30", which reads as a year.
         const label = tileAccessibilityLabel(
-          `${monthName(month)} ${state.year}`, empty, count, !inList,
+          ages ? ageMonthLabel(state.year, month) : `${monthName(month)} ${state.year}`,
+          empty, count, showsCount,
         );
 
         return (
@@ -528,7 +857,9 @@ export const CalendarSheetBody = ({
             style={[
               styles.monthTile,
               empty && styles.tileEmpty,
-              todayCivil.year === state.year && todayCivil.month === month && styles.tileToday,
+              // 041 T010: an age is not a calendar year, so the age form rings no "today" at all.
+              !ages && todayCivil.year === state.year && todayCivil.month === month
+                && styles.tileToday,
               isPicked && styles.tilePicked,
             ]}
             accessibilityRole="button"
@@ -539,7 +870,7 @@ export const CalendarSheetBody = ({
               // In a list a tap browses: it moves the calendar to that month and closes the
               // list. In Month view's own grid it chooses.
               if (inList) setState((s) => ({ ...s, month, list: null }));
-              else onPick({ kind: 'month', year: state.year, month });
+              else onPick(ages ? { age: state.year, month } : { kind: 'month', year: state.year, month });
             }}
           >
             {/* Three letters of the one home of the twelve month words, rather than a second
@@ -549,7 +880,7 @@ export const CalendarSheetBody = ({
             <Text style={[styles.tileName, empty && styles.textFaded]}>
               {monthName(month).slice(0, 3)}
             </Text>
-            {!inList && count > 0 && (
+            {showsCount && (
               <Text style={styles.tileCount}>{count}</Text>
             )}
           </TouchableOpacity>
@@ -564,8 +895,11 @@ export const CalendarSheetBody = ({
         const count = yearCount(year);
         const isPicked = pickedIn.year === year;
         const onScreenNow = inList && year === state.year;
-        const empty = count === 0 && !onScreenNow;
-        const label = tileAccessibilityLabel(String(year), empty, count, !inList);
+        const empty = !periodPickable({ kind: 'year', year }, count) && !onScreenNow;
+        const showsCount = !inList && count > 0;
+        const label = tileAccessibilityLabel(
+          ages ? ageHeaderText(year) : String(year), empty, count, showsCount,
+        );
 
         return (
           <TouchableOpacity
@@ -574,7 +908,8 @@ export const CalendarSheetBody = ({
             style={[
               styles.yearTile,
               empty && styles.tileEmpty,
-              todayCivil.year === year && styles.tileToday,
+              // 041 T010: an age is not a calendar year, so the age form rings no "today" at all.
+              !ages && todayCivil.year === year && styles.tileToday,
               isPicked && styles.tilePicked,
             ]}
             accessibilityRole="button"
@@ -583,11 +918,11 @@ export const CalendarSheetBody = ({
             disabled={empty}
             onPress={empty ? undefined : () => {
               if (inList) setState((s) => ({ ...s, year, list: null }));
-              else onPick({ kind: 'year', year });
+              else onPick(ages ? { age: year } : { kind: 'year', year });
             }}
           >
             <Text style={[styles.tileName, empty && styles.textFaded]}>{year}</Text>
-            {!inList && count > 0 && (
+            {showsCount && (
               <Text style={styles.tileCount}>{count}</Text>
             )}
           </TouchableOpacity>
@@ -596,12 +931,110 @@ export const CalendarSheetBody = ({
     </View>
   );
 
+  /**
+   * 041 T010: the age form's own foot -- `ageForm.wholeLabel(age)`, offered only when the age
+   * has something (FR-010), and tapped here rather than left to the caller: unlike `monthFooter`
+   * below, whose caller builds and taps its own node, `ageForm` supplies only the words
+   * (contracts/calendar-sheet-age-form.md: "Words come from the sheet's wording module or from
+   * `ageForm`"), and this component decides when to draw them and calls `onPick({ age })` on a
+   * tap -- 036's own contract for a whole period picked this way.
+   */
+  const renderAgeWhole = () => {
+    if (!ageHasSomething(state.year)) return null;
+    const label = typeof ageForm?.wholeLabel === 'function' ? ageForm.wholeLabel(state.year) : null;
+    if (!label) return null;
+
+    return (
+      <TouchableOpacity
+        testID="calendar-age-whole"
+        style={styles.ageWhole}
+        onPress={() => onPick({ age: state.year })}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+      >
+        <Text style={styles.ageWholeText}>{label}</Text>
+      </TouchableOpacity>
+    );
+  };
+
+  /**
+   * Month view's own twelve tiles, and under them the caller's line if it gave one (036 T020,
+   * `monthFooter`) -- or, under the age form, `renderAgeWhole` above (041 T010).
+   *
+   * ⚠ **With no footer this returns `renderMonthTiles(false)` and nothing else** -- no wrapping
+   * `View`. The four callers that pass no `monthFooter` must get the tree they got before, and
+   * an extra element around the grid would be a new node in every one of their snapshots and a
+   * new layout box in every one of their sheets. So the wrapper exists only when there is a
+   * second child for it to hold.
+   */
+  const renderMonthView = () => {
+    if (ages) {
+      const whole = renderAgeWhole();
+      if (!whole) return renderMonthTiles(false);
+      return (
+        <View>
+          {renderMonthTiles(false)}
+          {whole}
+        </View>
+      );
+    }
+
+    const footer = typeof monthFooter === 'function' ? monthFooter(state.year) : null;
+    if (!footer) return renderMonthTiles(false);
+
+    return (
+      <View>
+        {renderMonthTiles(false)}
+        <View testID="calendar-month-footer" style={styles.monthFooter}>{footer}</View>
+      </View>
+    );
+  };
+
   const renderBody = () => {
     if (state.list === 'month') return renderMonthTiles(true);
     if (state.list === 'year') return renderYearTiles(true);
     if (state.view === 'date') return renderDayGrid();
-    if (state.view === 'month') return renderMonthTiles(false);
+    if (state.view === 'month') return renderMonthView();
     return renderYearTiles(false); // view === 'year'
+  };
+
+  /**
+   * 041 T010: the age form's own header -- contracts/calendar-sheet-age-form.md. Month view:
+   * "Age {N}", which switches straight to the Age view on a tap (there is no drop-down list
+   * here at all, unlike the plain sheet's year header -- an age is chosen by paging, never
+   * browsed a twelve-year window at a time from inside Month view), with `ageForm.yearLine(N)`
+   * under it. Age view: "Ages {start} – {start + 11}", through `agesHeaderText`.
+   */
+  const renderAgeHeader = () => {
+    if (state.view === 'year') {
+      return (
+        <Text testID="calendar-window-label" style={styles.windowLabel}>
+          {agesHeaderText(state.windowStart)}
+        </Text>
+      );
+    }
+
+    const yearLine = typeof ageForm?.yearLine === 'function' ? ageForm.yearLine(state.year) : null;
+
+    return (
+      <View>
+        <View style={styles.headerRow}>
+          <TouchableOpacity
+            testID="calendar-age-header"
+            style={styles.headerToggle}
+            onPress={() => switchView('year')}
+            accessibilityRole="button"
+            accessibilityLabel={`${ageHeaderText(state.year)}, change age`}
+          >
+            <Text style={styles.headerToggleText}>{ageHeaderText(state.year)}</Text>
+            <Ionicons name="chevron-down" size={14} color={C.ink} />
+          </TouchableOpacity>
+        </View>
+        {yearLine ? (
+          <Text testID="calendar-age-year-line" style={styles.ageYearLine}>{yearLine}</Text>
+        ) : null}
+      </View>
+    );
   };
 
   /**
@@ -610,8 +1043,12 @@ export const CalendarSheetBody = ({
    * Date view offers both headers; Month view offers the year alone, because the year list opens
    * from there too (FR-002, spec scenario 3); Year view offers neither -- it already *is* the
    * twelve years, so there is nothing for a header to open, and the range is a plain label.
+   *
+   * 041 T010: under the age form this is `renderAgeHeader` instead, in both its views.
    */
   const renderHeader = () => {
+    if (ages) return renderAgeHeader();
+
     if (state.view === 'year') {
       return (
         <Text testID="calendar-window-label" style={styles.windowLabel}>
@@ -664,7 +1101,11 @@ export const CalendarSheetBody = ({
   // view and inside the year drop-down list. Neither arrow has an end this component itself
   // ever refuses: unlike a tile, which the index can find empty, stepping the sheet's own month,
   // year or twelve-year window always succeeds, so `disabled` is honestly `false` on both.
-  const [navPreviousLabel, navNextLabel] = STEP_LABELS[stepTarget(state)];
+  //
+  // 041 T010: under the age form `AGE_STEP_LABELS` reads the same two answers (`stepTarget`
+  // never returns `'month'` there, since Date view is never offered) as "Previous/Next age" and
+  // "Earlier/Later ages".
+  const [navPreviousLabel, navNextLabel] = (ages ? AGE_STEP_LABELS : STEP_LABELS)[stepTarget(state)];
 
   if (!visible) return null;
 
@@ -708,7 +1149,7 @@ export const CalendarSheetBody = ({
 
           <View style={styles.toolbar}>
             <View style={styles.viewSwitch}>
-              {VIEWS.map(([view, label]) => (
+              {offered.map(([view, label]) => (
                 <TouchableOpacity
                   key={view}
                   testID={`calendar-view-${view}`}
@@ -1008,6 +1449,40 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: C.inkSoft,
     marginTop: 2,
+  },
+
+  // 036 T020: spacing only. The caller's own line decides how it reads; this holds it off the
+  // bottom row of tiles, which already carries its own `marginBottom`.
+  monthFooter: {
+    marginTop: 2,
+  },
+
+  // 041 T010: the age form's own two new lines -- `yearLine`, under the "Age {N}" heading, in
+  // the sheet's quiet voice (`note` above uses the same colour and size); and `wholeLabel`'s own
+  // foot, the sheet's own outlined pill in its own reserved "current choice" colour, the shape
+  // `SameYearCalendar.js`'s `monthFooter` already draws for Same Year's "The whole of <year>" --
+  // kept here rather than imported from there, since this is the sheet's own button now, not a
+  // caller-supplied node.
+  ageYearLine: {
+    marginTop: 4,
+    textAlign: 'center',
+    fontSize: 12,
+    color: C.inkSoft,
+  },
+  ageWhole: {
+    alignSelf: 'center',
+    marginTop: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: C.picked,
+    backgroundColor: C.tile,
+  },
+  ageWholeText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: C.picked,
   },
 });
 

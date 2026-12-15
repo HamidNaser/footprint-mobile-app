@@ -22,10 +22,10 @@
     "sourceRepository": "footprint-backend",
     "sourcePath": "Footprint.Hub/src/Footprint.Hub.Contracts/Api/Journals/sync-contract.record.json",
     "generatedBy": "Footprint.Hub.UnitTests/SyncContract/SyncContractRecordTests.cs",
-    "takenFromBackendBranch": "030-place-geography",
-    "takenOn": "2026-12-02",
+    "takenFromBackendBranch": "053-places-ask-for-a-memory",
+    "takenOn": "2026-12-14",
     "isCopy": true,
-    "takenFromBackendCommit": "1de17fad8cbb25dc32a177bf84f34b6bd77fcb50"
+    "takenFromBackendCommit": "b47840c9ca6d1c2e74e76e1d3ed5c05e38e361a2"
   },
   "serializerOptions": {
     "propertyNamingPolicy": "camelCase",
@@ -181,6 +181,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "id",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "location",
           "shape": "object:LocationRequest",
           "required": false,
@@ -197,12 +203,24 @@
           "shape": "string",
           "required": false,
           "omittedWhenNull": true
+        },
+        {
+          "name": "writtenOn",
+          "shape": "custom(NullableCivilDateJsonConverter)",
+          "required": false,
+          "omittedWhenNull": true
         }
       ]
     },
     "ContentBlockResponse": {
       "clrType": "Footprint.Hub.Contracts.Api.Journals.ContentBlockResponse",
       "properties": [
+        {
+          "name": "addedLater",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": false
+        },
         {
           "name": "capturedAt",
           "shape": "date-time",
@@ -248,6 +266,12 @@
         {
           "name": "waveform",
           "shape": "array<number>",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "writtenOn",
+          "shape": "custom(NullableCivilDateJsonConverter)",
           "required": false,
           "omittedWhenNull": true
         }
@@ -453,6 +477,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "readOnly",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": false
+        },
+        {
           "name": "resolvedAudience",
           "shape": "array<object:ResolvedAudienceMember>",
           "required": false,
@@ -461,6 +491,12 @@
         {
           "name": "sharedWith",
           "shape": "array<string>",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "storyOf",
+          "shape": "object:StoryOfResponse",
           "required": false,
           "omittedWhenNull": true
         },
@@ -752,6 +788,29 @@
         }
       ]
     },
+    "StoryOfResponse": {
+      "clrType": "Footprint.Hub.Contracts.Api.Journals.StoryOfResponse",
+      "properties": [
+        {
+          "name": "id",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "isMe",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": false
+        },
+        {
+          "name": "name",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        }
+      ]
+    },
     "SyncChangesResponse": {
       "clrType": "Footprint.Hub.Contracts.Api.Journals.SyncChangesResponse",
       "properties": [
@@ -860,6 +919,18 @@
           "omittedWhenNull": true
         },
         {
+          "name": "audienceChanged",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "baseUpdatedAt",
+          "shape": "date-time",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "contentBlocks",
           "shape": "array<object:ContentBlockRequest>",
           "required": false,
@@ -903,6 +974,18 @@
         {
           "name": "audience",
           "shape": "object:AudienceRequest",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "audienceChanged",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "baseUpdatedAt",
+          "shape": "date-time",
           "required": false,
           "omittedWhenNull": true
         },

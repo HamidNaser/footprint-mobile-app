@@ -24,6 +24,16 @@
  * household is plenty of cards.
  */
 
+// Home's story card (046 T014) reads AsyncStorage; this suite does not exercise it.
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: { getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined) },
+}));
+
+jest.mock('../../api/StoryBacklogApi', () => ({
+  getStoryBacklog: jest.fn(async () => ({ count: 0, next: null, places: [], skipped: [] })),
+}));
+
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
   const { View } = require('react-native');

@@ -142,6 +142,15 @@ export const JOURNAL_ENDPOINTS = {
 };
 
 /**
+ * Feature 046: imported memories still waiting for words, and Skip / Put back
+ * (contracts/api.md). The backlog's memory ids are SERVER ids.
+ */
+export const STORY_BACKLOG_ENDPOINTS = {
+  BACKLOG: '/journals/story-backlog',
+  SKIP: '/journals/entries/:id/story-skip',
+};
+
+/**
  * Media endpoints
  */
 export const MEDIA_ENDPOINTS = {
@@ -212,6 +221,21 @@ export const SETTINGS_ENDPOINTS = {
   UPDATE_LOCATION: '/settings/location',
   GET_SUGGESTIONS: '/settings/suggestions',
   UPDATE_SUGGESTIONS: '/settings/suggestions',
+};
+
+/**
+ * People-in-your-photos endpoints (feature 052). Every one is over the signed-in account only.
+ */
+export const PEOPLE_ENDPOINTS = {
+  SETTINGS: '/people/settings',
+  PROCESSING: '/people/processing',
+  LIST: '/people',
+  PERSON: '/people/:id',
+  MERGE: '/people/:id/merge',
+  SPLIT: '/people/:id/split',
+  PHOTOS: '/people/:id/photos',
+  MEDIA_FACES: '/media/:mediaId/faces',
+  FACE: '/faces/:faceId',
 };
 
 /**

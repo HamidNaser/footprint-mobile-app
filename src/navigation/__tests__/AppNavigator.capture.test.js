@@ -47,20 +47,29 @@ const SCREEN_NAMES = [
   'TimelineScreen',
   'ProfileScreen',
   'SettingsScreen',
+  'DeleteAccountScreen',
   'ImportScreen',
-  'UndatedPhotosScreen',
+  'UndatedPhotosScreen', 'StoryBacklogScreen',
   'LoginScreen',
   'InterviewModeScreen',
   'EventsScreen',
   'EventDetailScreen',
   'EventFormScreen',
+  'PlaceMemoryScreen',
 ];
 
-/** The six tabs, paired with the module name their `withCaptureFab` wrapper carries. */
+/**
+ * The six tabs, paired with the module name their `withCaptureFab` wrapper carries.
+ *
+ * Family's is `FamilyStack`, not `FamilyScreen`, since 038 T008: the Family tab holds a stack of
+ * its own (`FamilyHome` + `FamilyOf`) so that re-centring on somebody else's family pushes inside
+ * the tab and the tab bar stays visible. Only the *name this file looks the wrapper up by*
+ * changed -- what is being asserted about it, one capture FAB per tab, is untouched.
+ */
 const TABS = [
   ['Home', 'HomeScreen'],
   ['Journal', 'JournalScreen'],
-  ['Family', 'FamilyScreen'],
+  ['Family', 'FamilyStack'],
   ['Friends', 'FriendsScreen'],
   ['Places', 'PlacesScreen'],
   ['Timeline', 'TimelineScreen'],
@@ -250,6 +259,19 @@ describe('the root stack: Capture registered as a modal, Events left alone', () 
     const captureScreens = tree.root.findAllByProps({ name: 'Capture' });
     expect(captureScreens).toHaveLength(1);
     expect(captureScreens[0].props.options).toEqual({ presentation: 'fullScreenModal' });
+
+    await act(async () => {
+      tree.unmount();
+    });
+  });
+
+  it('registers StoryBacklog on the same root stack as Capture (046: Back to the list)', async () => {
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(AppNavigator));
+    });
+
+    expect(tree.root.findAllByProps({ name: 'StoryBacklog' })).toHaveLength(1);
 
     await act(async () => {
       tree.unmount();

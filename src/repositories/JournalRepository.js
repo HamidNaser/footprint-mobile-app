@@ -166,6 +166,14 @@ class JournalRepositoryClass extends BaseRepository {
       // server. Absent, this stays null, which means no threshold rather than a threshold of
       // now.
       serverUpdatedAt: serverEntry.updatedAt || null,
+      // 053 T024 (contracts/screens.md): the narrator's current name, off the server entry's
+      // `storyOf`. The Hub sends `storyOf` only to the recorder and the narrator themselves,
+      // and `GetChangedSinceAsync` -- what this pull reads through -- only ever returns
+      // entries THIS account owns, so on this phone `storyOf` can only ever describe an entry
+      // this account recorded about someone else; null means no narrator at all, or a name
+      // the Hub could not resolve. Used by JournalComposeModal's locked "<name> can always see
+      // it." line.
+      narratorName: serverEntry.storyOf?.name ?? null,
       syncStatus: SyncStatus.SYNCED,
       createdAt: serverEntry.createdAt ? new Date(serverEntry.createdAt).getTime() : now,
       updatedAt: now,
@@ -337,6 +345,13 @@ class JournalRepositoryClass extends BaseRepository {
     }
     if (updates.visibility !== undefined) {
       updateData.visibility = updates.visibility;
+      // 048 R4: the word is re-sent on every edit, so the server cannot tell a deliberate pick
+      // from a text edit. Say so only when the person really picked a different one, and only for
+      // a memory the server already holds -- a create sends no flag and has nobody to remove.
+      // Never set back to false here: an earlier pick not yet pushed still has to be said.
+      if (entry.serverId && updates.visibility !== entry.visibility) {
+        updateData.audienceChanged = true;
+      }
     }
     if (updates.locationSharing !== undefined) {
       updateData.locationSharing = updates.locationSharing;
@@ -400,7 +415,16 @@ class JournalRepositoryClass extends BaseRepository {
       await this._enqueueSync(
         SyncOperationType.UPDATE_ENTRY,
         localId,
-        { ...updated, local_id: localId },
+        {
+          ...updated,
+          local_id: localId,
+          // 046 stale-save rule: the server `updatedAt` of the copy this edit's blocks were
+          // read from, as the editor took it. Carried on the operation only -- never stored on
+          // the row, and never filled in from the row's `serverUpdatedAt`, which a later pull
+          // moves forward. Absent when the edit had none, so the Hub keeps every block changed
+          // on the server since.
+          ...(updates.baseUpdatedAt ? { baseUpdatedAt: updates.baseUpdatedAt } : {}),
+        },
         serverId,
       );
     }
@@ -472,18 +496,40 @@ class JournalRepositoryClass extends BaseRepository {
     const updateData = {};
     if (updates.contentBlocks !== undefined) updateData.contentBlocks = updates.contentBlocks;
     if (updates.location !== undefined) updateData.location = updates.location;
-    if (updates.visibility !== undefined) updateData.visibility = updates.visibility;
+    if (updates.visibility !== undefined) {
+      updateData.visibility = updates.visibility;
+      // The server's word is now the stored one, so there is no unsent pick left to say (048 R4).
+      updateData.audienceChanged = false;
+    }
     // The server copy's own `updatedAt`, the same ordering reference `createFromServer`
     // records (FR-029, research R2). Set only when the copy carried one, so a caller that
     // applies a partial update cannot erase a threshold that is still valid -- and in
     // particular cannot replace it with this phone's clock.
     if (updates.updatedAt !== undefined) updateData.serverUpdatedAt = updates.updatedAt;
+    // 053 T024: as above -- the narrator's name, kept in step with whatever the server's
+    // storyOf last said on a later copy of an entry this phone already holds.
+    if (updates.narratorName !== undefined) updateData.narratorName = updates.narratorName;
     updateData.syncStatus = SyncStatus.SYNCED;
     updateData.syncedAt = this.now();
 
     await this.dbService.updateEntry(localId, updateData);
 
     this.log('applyServerUpdate', { localId, fields: Object.keys(updateData) });
+  }
+
+  /**
+   * Clear the "the person picked a different audience" flag once a push carrying it succeeded
+   * (048 R4) -- but only if the stored audience is still the one that was sent. A second pick
+   * made while the push was in flight is a different audience the server has not heard, and its
+   * flag must survive.
+   * @param {string} localId - Local ID
+   * @param {string} sentVisibility - The visibility the successful push carried
+   */
+  async clearAudienceChanged(localId, sentVisibility) {
+    const row = await this.dbService.getEntryByLocalId(localId);
+    if (!row || !row.audienceChanged || row.visibility !== sentVisibility) return;
+    await this.dbService.updateEntry(localId, { audienceChanged: false }, { touchUpdatedAt: false });
+    this.log('clearAudienceChanged', { localId });
   }
 
   /**
@@ -693,6 +739,7 @@ class JournalRepositoryClass extends BaseRepository {
         name: row.location_name,
       } : null,
       visibility: row.visibility,
+      audienceChanged: row.audience_changed === 1,
       locationSharing: row.location_sharing,
       reactions: {
         likes: row.reactions_likes,
@@ -700,6 +747,10 @@ class JournalRepositoryClass extends BaseRepository {
       },
       commentsCount: row.comments_count,
       syncStatus: row.sync_status,
+      // 053 T024: as DatabaseService._mapEntryRow -- a column read via the raw-SQL paths
+      // below (search, date range, entries-with-media) has to be mapped here too, or those
+      // reads silently lose it the way every unmapped column in this file always has.
+      narratorName: row.narrator_name ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,

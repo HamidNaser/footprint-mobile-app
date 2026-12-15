@@ -126,6 +126,29 @@ jest.mock('../../services/HomeService', () => {
   };
 });
 
+/** 037 T025: Suggestions asks the server; on by default here, `{ off: true }` per test. */
+jest.mock('../../services/SuggestionsService', () => ({
+  getSuggestions: jest.fn(async () => ({ off: false, suggestions: [] })),
+  later: jest.fn(),
+  dismiss: jest.fn(),
+}));
+
+/** 046 T014: the imported-memories card reads the story backlog; none by default. */
+jest.mock('../../api/StoryBacklogApi', () => ({ getStoryBacklog: jest.fn() }));
+jest.mock('../../services/openMemoryToWrite', () => ({ openMemoryToWrite: jest.fn() }));
+
+/**
+ * 053 T010: WaitingForYou (inside Suggestions) and useWaitingCount (the Suggestions chip) both
+ * also read the Hub's own memory-request questions -- not this file's concern, kept empty and
+ * settled so every count and card here stays the Users-only one these tests already assert.
+ */
+jest.mock('../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+  getAnsweredMemoryQuestions: jest.fn().mockResolvedValue([]),
+  markMemoryQuestionSeen: jest.fn(),
+}));
+
 jest.mock('../../api', () => ({
   EventsApi: { getEvents: jest.fn() },
 }));
@@ -180,6 +203,10 @@ import { JournalDateBar } from '../../components/journal/JournalDateBar';
 import { getConnections, getFavourites, ConnectionsUnavailableError } from '../../services/HomeService';
 import { EventsApi } from '../../api';
 import { usePeopleCalendar } from '../../hooks/usePeopleCalendar';
+import { getStoryBacklog } from '../../api/StoryBacklogApi';
+import { getSuggestions } from '../../services/SuggestionsService';
+import { getAnsweredMemoryQuestions, markMemoryQuestionSeen } from '../../services/MemoryQuestionsService';
+import SuggestionsView from '../../components/suggestions/SuggestionsView';
 import { buildRows } from '../../utils/calendarModel';
 import {
   HOME_CALENDAR_ERROR_TEXT,
@@ -341,6 +368,8 @@ beforeEach(() => {
   getFavourites.mockResolvedValue([]);
   EventsApi.getEvents.mockReset();
   EventsApi.getEvents.mockResolvedValue([]);
+  getStoryBacklog.mockReset();
+  getStoryBacklog.mockResolvedValue({ count: 0, skippedCount: 0, latestImportId: null, next: null, places: [], skipped: [] });
 });
 
 afterEach(() => {
@@ -410,23 +439,116 @@ describe('the parts of Home', () => {
     expect(list.findAllByType(JournalDateBar)).toHaveLength(0);
   });
 
-  it('opens on For You; Suggestions and Following say they are coming soon and show nothing else (FR-003)', async () => {
+  it('opens on For You; Suggestions shows the suggestions; Following says it is coming soon (FR-003, 037 FR-027)', async () => {
     setCalendar({ entries: [memory('m1', 'me')] });
-    const tree = await mount();
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
     expect(cardIds(tree)).toEqual(['m1']);
+    expect(tree.root.findAllByType(SuggestionsView)).toHaveLength(0);
 
     await press(byTestId(tree, 'home-view-suggestions')[0]);
-    expect(shows(tree, /coming soon/i)).toBe(true);
+    expect(tree.root.findAllByType(SuggestionsView)).toHaveLength(1);
+    expect(getSuggestions).toHaveBeenCalledWith('main', 'token-1');
+    expect(shows(tree, /coming soon/i)).toBe(false);
     expect(cardIds(tree)).toEqual([]);
     expect(tree.root.findAllByType(JournalDateBar)).toHaveLength(0);
     expect(byTestId(tree, 'home-chip-all')).toHaveLength(0);
 
+    // The empty invitation opens Profile, where the missing detail is added (FR-029).
+    await press(byTestId(tree, 'suggestions-empty-invite')[0]);
+    expect(navigation.navigate).toHaveBeenCalledWith('Profile');
+
     await press(byTestId(tree, 'home-view-following')[0]);
     expect(shows(tree, 'Following is coming soon.')).toBe(true);
+    expect(tree.root.findAllByType(SuggestionsView)).toHaveLength(0);
     expect(cardIds(tree)).toEqual([]);
 
     await press(byTestId(tree, 'home-view-foryou')[0]);
     expect(cardIds(tree)).toEqual(['m1']);
+  });
+
+  it('Answer on a Hub question (the Home note, 053 T011) opens PlaceMemory locked to the asker', async () => {
+    setCalendar({ entries: [memory('m1', 'me')] });
+    const navigation = { navigate: jest.fn() };
+    const tree = await mount(navigation);
+    await press(byTestId(tree, 'home-view-suggestions')[0]);
+
+    // SuggestionsView has no navigation of its own (it is also mounted on the web-less phone's
+    // Requests screen directly): Home hands it the real destination, which this pins.
+    const suggestionsView = tree.root.findByType(SuggestionsView);
+    const item = { id: 'q1', placeId: 'place-9', placeName: 'Amman', requestedBy: { id: 'u9', name: 'Karim' } };
+    await act(async () => { suggestionsView.props.onAnswerQuestion(item); });
+
+    expect(navigation.navigate).toHaveBeenCalledWith('PlaceMemory', {
+      place: { id: 'place-9', name: 'Amman' },
+      lockedPerson: { userId: 'u9', name: 'Karim' },
+      answersRequestId: 'q1',
+    });
+  });
+
+  it('with suggestions switched off on the server, Suggestions keeps its coming-soon note (037)', async () => {
+    getSuggestions.mockResolvedValueOnce({ off: true, suggestions: [] });
+    setCalendar({ entries: [memory('m1', 'me')] });
+    const tree = await mount();
+
+    await press(byTestId(tree, 'home-view-suggestions')[0]);
+    expect(shows(tree, 'Suggestions is coming soon.')).toBe(true);
+    expect(byTestId(tree, 'home-coming-soon').length).toBeGreaterThan(0);
+    expect(cardIds(tree)).toEqual([]);
+    expect(byTestId(tree, 'home-chip-all')).toHaveLength(0);
+  });
+
+  describe('the Home note: an answered sent question (053 T011 fix, independent review, Critical 2, US2 5)', () => {
+    it('shows "<name> answered your question." with Open, above the page, on every view', async () => {
+      getAnsweredMemoryQuestions.mockResolvedValueOnce([
+        { id: 'r1', requestedFrom: { id: 'u8', name: 'Rami' }, answerEntryId: 'e1' },
+      ]);
+      setCalendar({ entries: [memory('m1', 'me')] });
+      const tree = await mount();
+
+      expect(shows(tree, 'Rami answered your question.')).toBe(true);
+      expect(byTestId(tree, 'memory-answered-note-open-r1').length).toBeGreaterThan(0);
+
+      // Still there on Suggestions: the note is not tied to one view.
+      await press(byTestId(tree, 'home-view-suggestions')[0]);
+      expect(shows(tree, 'Rami answered your question.')).toBe(true);
+    });
+
+    it('draws no note when nothing is answered-and-unseen', async () => {
+      setCalendar({ entries: [memory('m1', 'me')] });
+      const tree = await mount();
+      expect(shows(tree, /answered your question\./)).toBe(false);
+    });
+
+    it('Open navigates to the Journal to read the answered memory (contracts/journal-open.md)', async () => {
+      getAnsweredMemoryQuestions.mockResolvedValueOnce([
+        { id: 'r1', requestedFrom: { id: 'u8', name: 'Rami' }, answerEntryId: 'e1' },
+      ]);
+      setCalendar({ entries: [memory('m1', 'me')] });
+      const navigation = { navigate: jest.fn() };
+      const tree = await mount(navigation);
+
+      await press(byTestId(tree, 'memory-answered-note-open-r1')[0]);
+      expect(navigation.navigate).toHaveBeenCalledWith('Journal', {
+        openMemory: expect.objectContaining({ entryId: 'e1', returnTo: 'Home' }),
+      });
+    });
+
+    it('close marks it seen and the note leaves at once', async () => {
+      getAnsweredMemoryQuestions.mockResolvedValueOnce([
+        { id: 'r1', requestedFrom: { id: 'u8', name: 'Rami' }, answerEntryId: 'e1' },
+      ]);
+      markMemoryQuestionSeen.mockResolvedValueOnce(null);
+      setCalendar({ entries: [memory('m1', 'me')] });
+      const tree = await mount();
+      expect(byTestId(tree, 'memory-answered-note-close-r1').length).toBeGreaterThan(0);
+
+      await press(byTestId(tree, 'memory-answered-note-close-r1')[0]);
+
+      expect(markMemoryQuestionSeen).toHaveBeenCalledWith('r1', 'token-1');
+      expect(byTestId(tree, 'memory-answered-note-close-r1')).toHaveLength(0);
+      expect(shows(tree, 'Rami answered your question.')).toBe(false);
+    });
   });
 });
 
@@ -675,6 +797,16 @@ describe('coming back to Home', () => {
   it('does not reopen on the mount itself, where the book is already opening on today', async () => {
     await mount();
     expect(reopen).not.toHaveBeenCalled();
+  });
+
+  it('re-reads who the chips cover on a later focus, so a removed person drops out (048)', async () => {
+    await mount();
+    const calls = getConnections.mock.calls.length;
+    await act(async () => {
+      __refocus();
+    });
+    await settle();
+    expect(getConnections.mock.calls.length).toBeGreaterThan(calls);
   });
 
   it('re-reads the events on a later focus, so a new invitation shows (FR-014)', async () => {
@@ -1824,5 +1956,116 @@ describe('T024: a chip change keeps or moves the page (the real calendar, FR-011
     expect(dateShown(tree)).toBe(TODAY);
     expect(cardIds(tree)).toEqual([]);
     expect(shows(tree, HOME_TODAY_EMPTY_TEXT)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 039 final review item 2 (SC-006): the Suggestions count follows an answer made on Home
+// ---------------------------------------------------------------------------
+
+describe('the Suggestions count (039 SC-006)', () => {
+  const LINA = { id: 'r1', type: 'request', kind: 'family', from: { userId: 'u-lina', name: 'Lina Haddad', avatarUrl: null }, theirWord: 'Parent', preFilledWord: 'Child' };
+  const RAMI = { id: 'r2', type: 'request', kind: 'friend', from: { userId: 'u-rami', name: 'Rami Saleh', avatarUrl: null } };
+  const json = (body, status = 200) => ({ ok: status < 300, status, json: async () => body });
+  let waiting;
+  const savedFetch = global.fetch;
+
+  beforeEach(() => {
+    waiting = [LINA, RAMI];
+    global.fetch = jest.fn(async (url, init = {}) => {
+      if (String(url).endsWith('/requests/summary')) {
+        return json({ waitingCount: waiting.length, newest: waiting.slice(0, 2), confirmedNotes: [] });
+      }
+      if (init.method === 'POST' && /\/respond$/.test(String(url))) {
+        waiting = waiting.filter((w) => !String(url).includes(`/${w.id}/`));
+        return json({ status: 'connected' });
+      }
+      if (init.method === 'POST' && /\/blocks\//.test(String(url))) {
+        waiting = waiting.filter((w) => !String(url).endsWith(`/${w.from.userId}`));
+        return json(null, 204);
+      }
+      return json({}, 404);
+    });
+  });
+  afterEach(() => { global.fetch = savedFetch; });
+
+  const chip = (tree) => textOf(byTestId(tree, 'home-view-suggestions')[0].findAllByType(Text)[0]);
+
+  it('drops by one when a request is answered in Waiting for you on Home', async () => {
+    const tree = await mount({ navigate: jest.fn(), addListener: jest.fn(() => () => {}) });
+    expect(chip(tree)).toBe('Suggestions 2');
+    await press(byTestId(tree, 'home-view-suggestions')[0]);
+    await press(byTestId(tree, 'request-confirm-r1')[0]);
+    expect(chip(tree)).toBe('Suggestions 1');
+  });
+
+  it('drops when the sender is blocked from the card', async () => {
+    const tree = await mount({ navigate: jest.fn(), addListener: jest.fn(() => () => {}) });
+    await press(byTestId(tree, 'home-view-suggestions')[0]);
+    await press(byTestId(tree, 'request-more-r2')[0]);
+    await press(byTestId(tree, 'block-sheet-block')[0]);
+    await press(byTestId(tree, 'block-sheet-confirm')[0]);
+    expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/blocks\/u-rami$/), expect.objectContaining({ method: 'POST' }));
+    expect(chip(tree)).toBe('Suggestions 1');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 046 T014: the card for imported memories that still need words (FR-005)
+// ---------------------------------------------------------------------------
+
+describe('T014: the imported-memories card', () => {
+  const storyBacklog = (o = {}) => ({
+    count: 6, skippedCount: 0, latestImportId: 'imp-1', places: [], skipped: [],
+    next: { entryId: 'e1', journalId: 'j1', placeName: 'Toronto', date: '2019-06-14', datePrecision: 'day', photoCount: 3 },
+    ...o,
+  });
+
+  it('sits under the filter chips, with the count, the next memory and the four actions', async () => {
+    getStoryBacklog.mockResolvedValue(storyBacklog());
+    const tree = await mount();
+
+    const order = [];
+    tree.root.findAll((node) => {
+      const id = node.props?.testID;
+      const part = id === 'home-chip-all' ? 'chips' : id === 'home-story-card' ? 'storyCard' : null;
+      if (part && typeof node.type !== 'string' && order[order.length - 1] !== part) order.push(part);
+      return false;
+    });
+    expect(order).toEqual(['chips', 'storyCard']);
+    expect(shows(tree, '6 memories have no story yet')).toBe(true);
+    expect(shows(tree, /Toronto/)).toBe(true);
+    for (const label of ['Write it', 'See all', 'Later', 'Don’t show again']) {
+      expect(shows(tree, label)).toBe(true);
+    }
+  });
+
+  it('See all opens the list', async () => {
+    getStoryBacklog.mockResolvedValue(storyBacklog());
+    const navigate = jest.fn();
+    const tree = await mount({ navigate });
+    await press(pressable(tree, 'See all'));
+    expect(navigate).toHaveBeenCalledWith('StoryBacklog');
+  });
+
+  it('draws no card when nothing is left, and none (and no error) when the load fails', async () => {
+    const none = await mount();
+    expect(byTestId(none, 'home-story-card')).toHaveLength(0);
+
+    getStoryBacklog.mockRejectedValue(new Error('offline'));
+    const failed = await mount();
+    expect(byTestId(failed, 'home-story-card')).toHaveLength(0);
+    expect(shows(failed, /Couldn.t load/)).toBe(false);
+  });
+
+  it('re-reads when Home is focused again, so the count is the current one (FR-002)', async () => {
+    getStoryBacklog.mockResolvedValue(storyBacklog());
+    const tree = await mount();
+    expect(shows(tree, '6 memories have no story yet')).toBe(true);
+
+    getStoryBacklog.mockResolvedValue(storyBacklog({ count: 5 }));
+    await act(async () => { __refocus(); });
+    await settle();
+    expect(shows(tree, '5 memories have no story yet')).toBe(true);
   });
 });

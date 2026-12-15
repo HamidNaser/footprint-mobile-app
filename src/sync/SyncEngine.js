@@ -11,7 +11,7 @@ import { SyncQueue, SyncOperationType, OperationStatus } from './SyncQueue';
 import { ConflictResolver, ResolutionResult } from './ConflictResolver';
 import { JournalApi } from '../api/JournalApi';
 import { MediaApi } from '../api/MediaApi';
-import { ApiError } from '../api/ApiClient';
+import { ApiClient, ApiError } from '../api/ApiClient';
 import { JournalRepository } from '../repositories';
 import { JournalService } from '../services/JournalService';
 import { SettingsService, StorageMode } from '../services/SettingsService';
@@ -21,6 +21,29 @@ import { DatabaseService } from '../services/DatabaseService';
 // sync engine would be a dependency pointing the wrong way.
 import { SyncStatus, ShareState } from '../database/schema';
 import { API_CONFIG } from '../config/api.config';
+import { storeBelongsToSignedInPerson, subjectOf } from './storeOwner';
+
+/**
+ * The signed-in person changed while a sync was running (042-Q1 item 4). Thrown between network
+ * calls, so nothing more of the store is sent under the new person's token; sync() reports it as
+ * `session_changed`, and the next sync -- gated on the store's owner -- starts afresh.
+ */
+export class SessionChangedError extends Error {
+  constructor() {
+    super('The signed-in account changed during the sync');
+    this.name = 'SessionChangedError';
+  }
+}
+
+/** A session change, whether raised here or by ApiClient / MediaApi as an ApiError. */
+// The literal, not ApiClient's export: the match must not depend on that module's shape.
+const SESSION_CHANGED = 'SESSION_CHANGED'; // = ApiClient.SESSION_CHANGED_CODE
+const isSessionChange = (error) =>
+  error instanceof SessionChangedError
+  || (!!error && error.code === SESSION_CHANGED && error.status === 401);
+
+const currentSubject = () =>
+  (typeof ApiClient?.getAccessToken === 'function' ? subjectOf(ApiClient.getAccessToken()) : null);
 
 /**
  * The closed vocabulary `unresolvedAudience[].reason` uses
@@ -202,11 +225,29 @@ class SyncEngineClass {
   async sync(options = {}) {
     const { force = false } = options;
 
+    // Taken before the first await (042-Q1 item 4): a wipe that cancels while this sync is still
+    // starting must stop it, not be overwritten by a snapshot taken later.
+    const generation = this._generation ?? 0;
+
+    // A wipe is under way: start nothing until it is done.
+    if (this._held) {
+      console.log('[SyncEngine] A local wipe is under way; not syncing');
+      return { success: false, reason: 'wiping' };
+    }
+
     // Check if sync is allowed
     const canSync = await NetworkMonitor.shouldSync();
     if (!canSync && !force) {
       console.log('[SyncEngine] Sync not allowed in current state');
       return { success: false, reason: 'sync_not_allowed' };
+    }
+
+    // Never sync one person's local store under another person's token (042-Q1 item 4): a sign-in
+    // that ran out keeps the phone's data, and the next person may be someone else. startSync's
+    // account-switch wipe makes the store theirs; until it has, nothing is pushed or pulled.
+    if (!(await storeBelongsToSignedInPerson())) {
+      console.log('[SyncEngine] Local store belongs to another account; not syncing');
+      return { success: false, reason: 'store_owner_mismatch' };
     }
 
     // Prevent concurrent syncs
@@ -219,9 +260,10 @@ class SyncEngineClass {
     await this._updateState();
     this._emit(SyncEvent.SYNC_STARTED);
 
-    this._syncPromise = this._performSync()
+    this._syncPromise = this._performSync(generation)
       .then(result => {
-        this._lastSyncTime = new Date();
+        // A sync stopped because the signed-in person changed did not finish: not "last synced".
+        if (result?.reason !== 'session_changed') this._lastSyncTime = new Date();
         this._isSyncing = false;
         this._updateState();
         this._emit(SyncEvent.SYNC_COMPLETED, result);
@@ -241,7 +283,7 @@ class SyncEngineClass {
   /**
    * Perform the actual sync
    */
-  async _performSync() {
+  async _performSync(generation) {
     console.log('[SyncEngine] Starting sync...');
     const startTime = Date.now();
     const results = {
@@ -256,6 +298,12 @@ class SyncEngineClass {
       conflictDetails: [],
     };
 
+    // Whose token this sync started with. Checked before every network call below, because a
+    // sync outlives a sign-out: a person whose session ended while it ran must not have the rest
+    // of their store sent under the next person's token (042-Q1 item 4).
+    this._syncSubject = currentSubject();
+    this._syncGeneration = generation ?? this._generation ?? 0;
+
     try {
       // Step 1: Upload pending media.
       //
@@ -263,11 +311,13 @@ class SyncEngineClass {
       // media has a url the server can resolve -- push first and the payload still holds
       // local file paths, which the server rejects as invalid, and the entry burns a retry
       // on every sync while its media sits waiting for a step that runs afterwards.
+      this._assertSameSession();
       const mediaResult = await this._uploadPendingMedia();
       results.mediaUploaded = mediaResult.uploaded;
       results.errors += mediaResult.failed;
 
       // Step 2: Process outgoing queue (push local changes)
+      this._assertSameSession();
       const pushResult = await this._pushLocalChanges();
       results.pushed = pushResult.succeeded;
       results.errors += pushResult.failed;
@@ -275,6 +325,7 @@ class SyncEngineClass {
       results.conflictDetails.push(...pushResult.conflictDetails);
 
       // Step 3: Pull remote changes
+      this._assertSameSession();
       const pullResult = await this._pullRemoteChanges();
       results.pulled = pullResult.count;
       results.conflicts += pullResult.conflicts;
@@ -293,8 +344,61 @@ class SyncEngineClass {
         ...results,
       };
     } catch (error) {
+      if (isSessionChange(error)) {
+        console.log('[SyncEngine] Signed-in account changed (or a wipe began) mid-sync; stopped', results);
+        return { success: false, reason: 'session_changed', ...results };
+      }
       throw error;
+    } finally {
+      this._syncSubject = undefined;
     }
+  }
+
+  /**
+   * Throws SessionChangedError when the token now in use is not the one this sync started with.
+   * Outside a full sync (`_syncSubject` undefined -- a step driven on its own) there is nothing
+   * to compare, so it does nothing.
+   */
+  /**
+   * Wait for the sync in flight, if any, to finish (at most `maxMs`). The account-switch wipe and
+   * the sign-out wipe call this first, so an answer still arriving for the previous person cannot
+   * land in the store after it was wiped (042-Q1 item 4). Never throws.
+   */
+  async settle(maxMs = 10000) {
+    const running = this._isSyncing ? this._syncPromise : null;
+    if (!running) return;
+    let timer;
+    await Promise.race([
+      Promise.resolve(running).catch(() => {}),
+      new Promise((resolve) => { timer = setTimeout(resolve, maxMs); }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  _assertSameSession() {
+    if (this._syncSubject === undefined) return;
+    if ((this._generation ?? 0) !== this._syncGeneration) throw new SessionChangedError();
+    if (currentSubject() !== this._syncSubject) throw new SessionChangedError();
+  }
+
+  /**
+   * Stop the sync in flight at its next check, whoever is signed in. A wipe calls this before it
+   * waits (settle) and wipes, so a sync that outlives the wait -- a long upload on the deletion
+   * screen, where the person's own token is still in place -- can never write into the wiped
+   * store (042-Q1 item 4). The next sync starts afresh.
+   */
+  cancelRunningSync() {
+    this._generation = (this._generation ?? 0) + 1;
+  }
+
+  /** While held, sync() starts nothing (a wipe is under way). Cancels what is running. */
+  holdSyncs() {
+    this._held = true;
+    this.cancelRunningSync();
+  }
+
+  releaseSyncs() {
+    this._held = false;
   }
 
   /**
@@ -345,6 +449,7 @@ class SyncEngineClass {
     // the local row then carried the retry's server id the first copy was orphaned and
     // pulled back down as a brand-new entry: two memories on the person's own phone.
     let batchResult;
+    this._assertSameSession();
     try {
       batchResult = await JournalApi.batchSync({
         creates: creates.map(op => op.data),
@@ -358,6 +463,9 @@ class SyncEngineClass {
     } catch (error) {
       return await this._fallbackToSingleOperations(operations, result, error);
     }
+
+    // The answer belongs to the person this sync started for; never apply it to another's store.
+    this._assertSameSession();
 
     try {
       // Process results.
@@ -406,7 +514,7 @@ class SyncEngineClass {
       for (const updatedItem of batchResult.updated) {
         const op = updates.find(o => o.serverId === updatedItem.serverId);
         if (op) {
-          await this._handleUpdateSuccess(op);
+          await this._handleUpdateSuccess(op, op.data);
           await SyncQueue.markCompleted(op.id);
           completedOperationIds.add(op.id);
           result.succeeded++;
@@ -610,6 +718,7 @@ class SyncEngineClass {
     const safeToResendCreates = this._batchFailureProvesNothingWasSent(error);
 
     for (const op of operations) {
+      this._assertSameSession(); // outside the per-operation try: a session change stops the loop
       // Updates and deletes are idempotent -- a repeated PATCH or DELETE cannot make a
       // second memory -- so they always fall back. A create cannot, unless we know the
       // batch never landed.
@@ -626,6 +735,7 @@ class SyncEngineClass {
         await this._processSingleOperation(op);
         result.succeeded++;
       } catch (opError) {
+        if (isSessionChange(opError)) throw opError;
         // Before anything generic, and before this is logged as an error at all: an audience
         // the server could not apply is not an operation that failed. It is settled on the
         // memory itself, counted nowhere, and does not spend a retry (FR-011, round-3 H1).
@@ -1047,13 +1157,26 @@ class SyncEngineClass {
       ? await DatabaseService.getEntryByLocalId(operation.entityId).catch(() => null)
       : null;
     // The fresh row, with the blocks _withoutHeldEntries prepared for sending (when it ran).
+    //
+    // ⚠ Except `baseUpdatedAt` (046 stale-save rule): it is the server `updatedAt` of the copy
+    // the edit's blocks were READ from, so it comes from the queued operation and from nowhere
+    // else. The row's `serverUpdatedAt` is never a substitute -- a pull since the edit moves it
+    // forward, and sending that later time would let this save erase words added on the web.
+    // An edit queued without one sends none, and the Hub then keeps every server-changed block.
     const payload = currentEntry
-      ? { ...currentEntry, contentBlocks: operation.data?.contentBlocks ?? currentEntry.contentBlocks }
+      ? {
+        ...currentEntry,
+        contentBlocks: operation.data?.contentBlocks ?? currentEntry.contentBlocks,
+        baseUpdatedAt: operation.type === SyncOperationType.UPDATE_ENTRY
+          ? operation.data?.baseUpdatedAt
+          : undefined,
+      }
       : operation.data;
 
     switch (operation.type) {
       case SyncOperationType.CREATE_ENTRY: {
         const response = await JournalApi.createEntry(payload);
+        this._assertSameSession(); // the answer is for whoever this sync started for
         await this._handleCreateSuccess(operation, response.serverId);
         await SyncQueue.markCompleted(operation.id, { serverId: response.serverId });
         break;
@@ -1076,11 +1199,12 @@ class SyncEngineClass {
           payload,
           payload.updatedAt || operation.data?.updated_at
         );
+        this._assertSameSession();
         
         if (response.type === 'conflict') {
           await this._handleConflict(operation, response);
         } else {
-          await this._handleUpdateSuccess(operation);
+          await this._handleUpdateSuccess(operation, payload);
           await SyncQueue.markCompleted(operation.id);
         }
         break;
@@ -1088,6 +1212,7 @@ class SyncEngineClass {
 
       case SyncOperationType.DELETE_ENTRY: {
         await JournalApi.deleteEntry(operation.serverId);
+        this._assertSameSession();
         await SyncQueue.markCompleted(operation.id);
         break;
       }
@@ -1114,8 +1239,14 @@ class SyncEngineClass {
   /**
    * Handle successful entry update
    */
-  async _handleUpdateSuccess(operation) {
+  async _handleUpdateSuccess(operation, sent = null) {
     await JournalRepository.markSynced(operation.entityId);
+
+    // 048 R4: the push carried "the person picked a different audience", and the server has now
+    // heard it. Cleared only while the stored audience is still the one that was sent.
+    if (sent?.audienceChanged === true || sent?.audience_changed === 1) {
+      await JournalRepository.clearAudienceChanged(operation.entityId, sent.visibility);
+    }
 
     this._emit(SyncEvent.ENTRY_SYNCED, {
       localId: operation.entityId,
@@ -1173,17 +1304,23 @@ class SyncEngineClass {
 
     console.log('[SyncEngine] Pulling changes since:', lastPullTimestamp);
 
+    this._assertSameSession();
     try {
       const changes = await JournalApi.getChanges(lastPullTimestamp);
+      // After the answer too, not only before the call: an answer for the person whose session
+      // ended must never be written into the next person's store (042-Q1 item 4).
+      this._assertSameSession();
 
       // Process new/updated entries
       for (const serverEntry of changes.entries) {
+        this._assertSameSession();
         await this._processServerEntry(serverEntry);
         result.count++;
       }
 
       // Process deletions
       for (const deletedId of changes.deletedIds) {
+        this._assertSameSession();
         const localEntry = await JournalRepository.getByServerId(deletedId);
         if (localEntry) {
           await JournalRepository.hardDelete(localEntry.localId);
@@ -1192,6 +1329,7 @@ class SyncEngineClass {
       }
 
       // Update last pull timestamp
+      this._assertSameSession();
       if (changes.serverTimestamp) {
         await DatabaseService.setSyncMetadata('last_pull_timestamp', changes.serverTimestamp);
       }
@@ -1224,6 +1362,16 @@ class SyncEngineClass {
       if (source[f] !== undefined && source[f] !== null) position[f] = source[f];
     }
     return position;
+  }
+
+  /**
+   * Store one server copy of a memory exactly as a pull would (046 `openMemoryToWrite`): a new
+   * memory is created locally, a stored one is updated by the pull's own rules (held entries
+   * and conflicts included). One door, so a memory fetched to write on lands the same way as
+   * one that arrived by sync.
+   */
+  async storeServerEntry(serverEntry) {
+    await this._processServerEntry(serverEntry);
   }
 
   /**
@@ -1284,6 +1432,9 @@ class SyncEngineClass {
         // (FR-029, research R2), so a copy that updated everything except this would leave
         // the ordering judged against whatever the memory arrived with.
         updatedAt: mapped.updatedAt,
+        // 053 T024: kept in step with whatever storyOf this later copy carries, same as
+        // createFromServer. Null when this copy carries no narrator.
+        narratorName: mapped.storyOf?.name ?? null,
       });
     }
   }
@@ -1409,6 +1560,7 @@ class SyncEngineClass {
     console.log('[SyncEngine] Uploading', pending.length, 'media files');
 
     for (const media of pending) {
+      this._assertSameSession(); // outside the per-file try, so it stops the loop
       try {
         // Mark as uploading
         await DatabaseService.updateMediaQueueItem(media.id, { status: 'uploading' });
@@ -1420,6 +1572,8 @@ class SyncEngineClass {
           entryId: media.entry_id,
           filename: media.filename,
         });
+        // The answer belongs to whoever this sync started for, and no wipe may have begun since.
+        this._assertSameSession();
 
         // No media id means nothing the entry can safely reference (007 R12). Failed, not
         // completed: it is retried, and the entry stays held until an upload returns one.
@@ -1447,6 +1601,7 @@ class SyncEngineClass {
         });
 
       } catch (error) {
+        if (isSessionChange(error)) throw error;
         console.error('[SyncEngine] Media upload failed:', media.id, error);
         await DatabaseService.updateMediaQueueItem(media.id, {
           status: 'failed',
