@@ -57,6 +57,20 @@
  *   - **Save saves at once, keeping the memory's audience, with no sheet** (FR-010, the
  *     owner's round-2 answer). The sheet is for choosing an audience a memory does not have
  *     yet; asking again about one that has one is a question with a wrong answer available.
+ *
+ *     **053 T024 gap, disclosed here on purpose:** `contracts/screens.md` ("Recorded stories")
+ *     expects "the recorder's edit screen, at who can see it" to show a locked, non-removable
+ *     "<name> can always see it." line for a narrator recorded onto this entry. This screen --
+ *     the real, reachable edit screen since T060 repointed Edit here from
+ *     `JournalComposeModal` -- shows no audience UI at all on an edit, by the rule directly
+ *     above, so there is nowhere on it to put that line. `JournalComposeModal` still carries the
+ *     locked-line wiring (053 T024), but nothing opens it as an edit any more, so that wiring is
+ *     unreachable from any real user action. **Net effect: the phone has no screen today where
+ *     a recorder can change who sees an existing entry's audience at all**, so US3 scenario 10
+ *     ("Sara later changes who can see the story... her edit screen says '<name> can always see
+ *     it.'") is not reachable on the phone. This predates 053 (decided by 048's FR-010) and
+ *     building a real audience-editor for existing entries is out of this task's scope -- a
+ *     separate, larger task. See `task-24-report.md`'s fix report for the full writeup.
  *   - **Everything that is not a piece is carried through, where it was.** A memory can hold a
  *     `location` block -- `entry.location` written out again by the old composer -- which is
  *     not a captured piece and which `JournalEntryDetail` reads as where the memory happened

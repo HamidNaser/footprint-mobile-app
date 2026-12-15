@@ -195,7 +195,19 @@ const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => 
                 finish screen's own locked person note. Only ever true on this screen, since
                 it only ever edits the signed-in account's own entries: a self-narrated memory
                 never carries a narratorId at all (US3 scenario 3), so this can only appear on
-                an entry someone else's story was recorded onto. */}
+                an entry someone else's story was recorded onto.
+
+                ⚠ **Disclosed gap, not fixed here:** this modal is no longer how a real edit is
+                reached. T060 (predating 053) repointed Edit at `CaptureScreen`, which shows no
+                audience UI at all on an edit (see its own doc comment, "Save saves at once,
+                keeping the memory's audience, with no sheet"), so this line is currently
+                unreachable from any user action -- there is no screen on the phone today where
+                a recorder can change who sees an existing entry's audience at all. The wiring
+                stays (it is harmless, and this modal is still mounted and exercised by
+                `entryLocationSharing.journey.test.js` per `JournalScreen.js`'s own comment on
+                `handleSaveEntry`), but US3 scenario 10 is not actually satisfiable on the phone
+                today. Building a real audience editor for existing entries is a separate, larger
+                task -- see `task-24-report.md`. */}
             {!!narratorName && (
               <Text style={styles.visibilityLockedNote} testID="compose-locked-narrator-note">
                 {`${narratorName} can always see it.`}
