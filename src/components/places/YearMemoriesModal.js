@@ -225,6 +225,9 @@ const YearMemoriesModal = ({
   onNotNowQuestion,
   questionBusyId,
   questionFailedId,
+  // 053 T024: forwarded straight to this modal's own MemoryDetailModal -- the caller owns
+  // `place` and is what actually reloads it once the Hub confirms a recorded story is gone.
+  onDeleted,
 }) => {
   const [viewMode, setViewMode] = useState('grid');
   // Internal navigation stack for this modal host. Each entry is a view we
@@ -391,6 +394,7 @@ const YearMemoriesModal = ({
             onNotNowQuestion={onNotNowQuestion}
             questionBusyId={questionBusyId}
             questionFailedId={questionFailedId}
+            onDeleted={onDeleted}
           />
         )}
 

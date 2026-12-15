@@ -159,7 +159,7 @@ const AudioAttachment = ({ recording, onRemove, onPlay, primaryColor }) => {
 /**
  * Visibility selector
  */
-const VisibilitySelector = ({ value, onChange, primaryColor }) => {
+const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => {
   const [isOpen, setIsOpen] = useState(false);
   const offered = VISIBILITY_CONFIG[value];
   const config = offered
@@ -189,6 +189,18 @@ const VisibilitySelector = ({ value, onChange, primaryColor }) => {
         >
           <View style={styles.visibilityMenu}>
             <Text style={styles.visibilityMenuTitle}>Who can see this?</Text>
+            {/* 053 T024 (contracts/screens.md "Recorded stories"): the narrator the Hub always
+                keeps in the audience regardless of what is picked below -- shown as a locked
+                line here, not as a removable row inside the list, same as the interview
+                finish screen's own locked person note. Only ever true on this screen, since
+                it only ever edits the signed-in account's own entries: a self-narrated memory
+                never carries a narratorId at all (US3 scenario 3), so this can only appear on
+                an entry someone else's story was recorded onto. */}
+            {!!narratorName && (
+              <Text style={styles.visibilityLockedNote} testID="compose-locked-narrator-note">
+                {`${narratorName} can always see it.`}
+              </Text>
+            )}
             {options.map(([key, cfg]) => (
               <TouchableOpacity
                 key={key}
@@ -718,6 +730,7 @@ export const JournalComposeModal = ({
               value={visibility}
               onChange={setVisibility}
               primaryColor={primaryColor}
+              narratorName={entry?.narratorName || null}
             />
           </View>
         </KeyboardAvoidingView>
@@ -1058,6 +1071,13 @@ const styles = StyleSheet.create({
     color: '#000',
     textAlign: 'center',
     marginBottom: 16,
+  },
+  visibilityLockedNote: {
+    fontSize: 13,
+    color: '#8E8E93',
+    textAlign: 'center',
+    marginTop: -10,
+    marginBottom: 12,
   },
   visibilityOption: {
     flexDirection: 'row',

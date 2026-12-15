@@ -318,6 +318,18 @@ export const migrations = [
       // Additive column, harmless to an older build; not dropped.
     ],
   },
+  {
+    version: 12,
+    description: 'journal_entries.narrator_name (053 T024: the recorder\'s edit screen locked line)',
+    up: [
+      // Nullable with no DEFAULT: a row written before this column existed, or one with no
+      // narrator at all, has no name to backfill -- NULL means "no narrator", not "unknown".
+      'ALTER TABLE journal_entries ADD COLUMN narrator_name TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v11.
+    ],
+  },
 ];
 
 /**

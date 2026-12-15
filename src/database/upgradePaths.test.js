@@ -165,7 +165,11 @@ describe('migration numbering', () => {
 
   it("048 lands journal_entries.audience_changed as v11, on top of 046's v10", () => {
     expect(versionAdding('audience_changed')).toBe(11);
-    expect(SCHEMA_VERSION).toBe(11);
+  });
+
+  it("053 lands journal_entries.narrator_name as v12, on top of 048's v11", () => {
+    expect(versionAdding('narrator_name')).toBe(12);
+    expect(SCHEMA_VERSION).toBe(12);
   });
 });
 

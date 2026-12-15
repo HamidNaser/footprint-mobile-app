@@ -166,6 +166,14 @@ class JournalRepositoryClass extends BaseRepository {
       // server. Absent, this stays null, which means no threshold rather than a threshold of
       // now.
       serverUpdatedAt: serverEntry.updatedAt || null,
+      // 053 T024 (contracts/screens.md): the narrator's current name, off the server entry's
+      // `storyOf`. The Hub sends `storyOf` only to the recorder and the narrator themselves,
+      // and `GetChangedSinceAsync` -- what this pull reads through -- only ever returns
+      // entries THIS account owns, so on this phone `storyOf` can only ever describe an entry
+      // this account recorded about someone else; null means no narrator at all, or a name
+      // the Hub could not resolve. Used by JournalComposeModal's locked "<name> can always see
+      // it." line.
+      narratorName: serverEntry.storyOf?.name ?? null,
       syncStatus: SyncStatus.SYNCED,
       createdAt: serverEntry.createdAt ? new Date(serverEntry.createdAt).getTime() : now,
       updatedAt: now,
@@ -498,6 +506,9 @@ class JournalRepositoryClass extends BaseRepository {
     // applies a partial update cannot erase a threshold that is still valid -- and in
     // particular cannot replace it with this phone's clock.
     if (updates.updatedAt !== undefined) updateData.serverUpdatedAt = updates.updatedAt;
+    // 053 T024: as above -- the narrator's name, kept in step with whatever the server's
+    // storyOf last said on a later copy of an entry this phone already holds.
+    if (updates.narratorName !== undefined) updateData.narratorName = updates.narratorName;
     updateData.syncStatus = SyncStatus.SYNCED;
     updateData.syncedAt = this.now();
 
@@ -736,6 +747,10 @@ class JournalRepositoryClass extends BaseRepository {
       },
       commentsCount: row.comments_count,
       syncStatus: row.sync_status,
+      // 053 T024: as DatabaseService._mapEntryRow -- a column read via the raw-SQL paths
+      // below (search, date range, entries-with-media) has to be mapped here too, or those
+      // reads silently lose it the way every unmapped column in this file always has.
+      narratorName: row.narrator_name ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,

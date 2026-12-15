@@ -709,6 +709,14 @@ export default function PlacesScreen() {
 
   const closeAsk = useCallback(() => setAskTarget(null), []);
 
+  // 053 T024 (US3 scenario 8): after the Hub confirms a recorded story is gone, reload the
+  // place so the grid/feed and Then & Now stop showing it. Both MemoryDetailModal call sites
+  // (this screen's own, and the one YearMemoriesModal renders over the same `place`) share
+  // this handler, since both read memories off `selectedPlace`.
+  const handleMemoryDeleted = useCallback(() => {
+    if (selectedPlace) enrichSelectedPlace(selectedPlace);
+  }, [selectedPlace, enrichSelectedPlace]);
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Header with Search */}
@@ -836,6 +844,7 @@ export default function PlacesScreen() {
         onNotNowQuestion={handleNotNowQuestion}
         questionBusyId={hubQuestions.busyId}
         questionFailedId={hubQuestions.failedId}
+        onDeleted={handleMemoryDeleted}
       />
 
       {/* Reading one memory, with the three actions on it. Hidden while the Ask overlay is
@@ -858,6 +867,7 @@ export default function PlacesScreen() {
           onNotNowQuestion={handleNotNowQuestion}
           questionBusyId={hubQuestions.busyId}
           questionFailedId={hubQuestions.failedId}
+          onDeleted={handleMemoryDeleted}
         />
       )}
 

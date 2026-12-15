@@ -22,10 +22,10 @@
     "sourceRepository": "footprint-backend",
     "sourcePath": "Footprint.Hub/src/Footprint.Hub.Contracts/Api/Journals/sync-contract.record.json",
     "generatedBy": "Footprint.Hub.UnitTests/SyncContract/SyncContractRecordTests.cs",
-    "takenFromBackendBranch": "048-safety-block-and-remove",
-    "takenOn": "2026-12-13",
+    "takenFromBackendBranch": "053-places-ask-for-a-memory",
+    "takenOn": "2026-12-14",
     "isCopy": true,
-    "takenFromBackendCommit": "142c20f7f605a9f20e69fc3f766c19e5c804421f"
+    "takenFromBackendCommit": "b47840c9ca6d1c2e74e76e1d3ed5c05e38e361a2"
   },
   "serializerOptions": {
     "propertyNamingPolicy": "camelCase",
@@ -495,6 +495,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "storyOf",
+          "shape": "object:StoryOfResponse",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "updatedAt",
           "shape": "date-time",
           "required": false,
@@ -776,6 +782,29 @@
         },
         {
           "name": "userId",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        }
+      ]
+    },
+    "StoryOfResponse": {
+      "clrType": "Footprint.Hub.Contracts.Api.Journals.StoryOfResponse",
+      "properties": [
+        {
+          "name": "id",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "isMe",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": false
+        },
+        {
+          "name": "name",
           "shape": "string",
           "required": false,
           "omittedWhenNull": true

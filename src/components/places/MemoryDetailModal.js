@@ -19,6 +19,8 @@ import {
   ScrollView,
   FlatList,
   Dimensions,
+  Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,6 +30,7 @@ import DerivativeImage from '../media/DerivativeImage';
 import AddedLaterMark from '../journal/AddedLaterMark';
 import MemoryQuestionCard from '../requests/MemoryQuestionCard';
 import ShareMemorySheet from './ShareMemorySheet';
+import { JournalApi } from '../../api/JournalApi';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -120,11 +123,59 @@ const MemoryDetailModal = ({
   onNotNowQuestion,
   questionBusyId,
   questionFailedId,
+  // 053 T024 (US3 scenario 8): called after the Hub confirms a recorded story is gone, so the
+  // caller can reload the place -- the removal has to reach the grid/feed and Then & Now, not
+  // just this modal, which closes itself on success.
+  onDeleted,
 }) => {
   // 053 T017 fix: the share icon below opens the real share sheet -- the sheet existed and
   // was fully tested, but nothing on the phone ever opened it (no caller wired a tap to it
   // anywhere in tasks.md), so "share a memory" was unreachable by a real tap.
   const [shareOpen, setShareOpen] = useState(false);
+  // 053 T024: this modal's own delete flow -- confirm, call the Hub, show a failure inline.
+  const [deletingStory, setDeletingStory] = useState(false);
+  const [deleteStoryFailed, setDeleteStoryFailed] = useState(false);
+
+  // contracts/screens.md "Recorded stories": offered only to the person the story is about,
+  // never to the recorder (who has no edit here either -- "No edit is offered to the person
+  // whose story it is") and never to anyone else who can merely see it.
+  const canDeleteStory = memory?.storyOf?.isMe === true;
+
+  const handleDeleteStory = useCallback(async () => {
+    const entryId = memory?.entryId || memory?.id;
+    if (!entryId) return;
+    setDeletingStory(true);
+    setDeleteStoryFailed(false);
+    try {
+      // 053 T024 (FR-017): the Hub directly, via a plain API call -- NEVER through
+      // SyncEngine's offline write queue. This phone is the narrator's, not the recorder's,
+      // and sync's own pull (`GetChangedSinceAsync`) only ever returns entries this account
+      // owns, so this entry was never in this phone's own sync write queue to begin with.
+      await JournalApi.deleteEntry(entryId);
+      onClose?.();
+      onDeleted?.(entryId);
+    } catch (err) {
+      setDeletingStory(false);
+      setDeleteStoryFailed(true);
+    }
+  }, [memory, onClose, onDeleted]);
+
+  const confirmDeleteStory = useCallback(() => {
+    const recorderName = memory?.author?.name || 'the recorder';
+    // contracts/screens.md "Recorded stories": exact confirm wording, Delete/Cancel.
+    Alert.alert(
+      'Delete this story?',
+      `It is removed for everyone, including ${recorderName}. This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => { void handleDeleteStory(); },
+        },
+      ],
+    );
+  }, [memory, handleDeleteStory]);
 
   if (!memory) return null;
 
@@ -260,7 +311,39 @@ const MemoryDetailModal = ({
                   <Text style={styles.pillSecondaryText}>Then &amp; Now</Text>
                 </TouchableOpacity>
               )}
+
+              {/* 053 T024 (contracts/screens.md "Recorded stories", US3 scenario 8): offered
+                  only to the person the story is about ("No edit is offered" to them either,
+                  which is why this is the only action here, not a swap for the others). */}
+              {canDeleteStory && (
+                <TouchableOpacity
+                  style={[styles.pill, styles.pillDanger]}
+                  onPress={confirmDeleteStory}
+                  disabled={deletingStory}
+                  testID="memory-detail-delete-story-button"
+                >
+                  {deletingStory ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <Ionicons name="trash-outline" size={15} color="#FFF" />
+                  )}
+                  <Text style={styles.pillPrimaryText}>Delete this story</Text>
+                </TouchableOpacity>
+              )}
             </View>
+
+            {/* contracts/screens.md "Recorded stories": "Couldn't delete it." + Try again. */}
+            {deleteStoryFailed && (
+              <View style={styles.deleteStoryFailedBanner} testID="delete-story-failed">
+                <Text style={styles.deleteStoryFailedText}>Couldn&apos;t delete it.</Text>
+                <TouchableOpacity
+                  onPress={() => { void handleDeleteStory(); }}
+                  testID="delete-story-retry"
+                >
+                  <Text style={styles.deleteStoryRetryText}>Try again</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {/* Story prompt */}
             {!!storyPrompt && (
@@ -469,6 +552,32 @@ const styles = StyleSheet.create({
     color: PRIMARY_COLOR,
     fontSize: 13,
     fontWeight: '600',
+  },
+  pillDanger: {
+    backgroundColor: '#FF3B30',
+  },
+  deleteStoryFailedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    backgroundColor: 'rgba(255, 59, 48, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 59, 48, 0.3)',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  deleteStoryFailedText: {
+    color: '#FF3B30',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  deleteStoryRetryText: {
+    color: '#FF3B30',
+    fontSize: 13,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
   storyPrompt: {
     flexDirection: 'row',

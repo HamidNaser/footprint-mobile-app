@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /**
  * SQL statements to create all tables
@@ -69,6 +69,12 @@ export const CREATE_TABLES = {
       -- applyServerUpdate). The reference for the read-time piece-ordering rule; NULL means no
       -- threshold applies (research R2), which is why this is nullable rather than defaulted.
       server_updated_at TEXT,
+      -- 053 T024 (contracts/screens.md): the narrator's current display name, carried on the
+      -- server entry's storyOf and kept so JournalComposeModal can show "<name> can always see
+      -- it." on the recorder's own edit screen without a live call. Nullable with no default:
+      -- an entry with no narrator, or one pulled before this column existed, has nothing to
+      -- backfill -- NULL means "no narrator", not "unknown".
+      narrator_name TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       synced_at INTEGER,

@@ -128,6 +128,13 @@ const adaptMemory = (m, placeId, year) => {
     // 046 FR-013: true when any text or voice piece of this memory was written more than 2 days
     // after its day. The Places views show the memory, not its pieces, so the flag is per memory.
     addedLater: !!m.addedLater,
+    // 053 T024 (contracts/screens.md): who this recorded story is about, exactly as
+    // PlaceMemoryResponse.StoryOf -- null for a memory nobody recorded, or when this viewer is
+    // neither the recorder nor the narrator (the Hub decides that, never this adapter).
+    // MemoryDetailModal reads `storyOf?.isMe` to offer Delete this story only to the narrator.
+    storyOf: m.storyOf
+      ? { id: m.storyOf.id, name: m.storyOf.name ?? null, isMe: !!m.storyOf.isMe }
+      : null,
   };
 };
 

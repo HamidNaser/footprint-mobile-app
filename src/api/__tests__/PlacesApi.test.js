@@ -387,6 +387,26 @@ describe('048 T026: the memory-level readOnly flag', () => {
   });
 });
 
+describe('053 T024: the storyOf passthrough', () => {
+  it('keeps storyOf when the Hub sends it, null when it does not', async () => {
+    const detail = detailFixture();
+    detail.years[0].memories[0].storyOf = { id: 'omar', name: 'Omar', isMe: true };
+    ApiClient.get.mockResolvedValue(detail);
+    const place = await getPlace('paris');
+    expect(place.years[0].memories[0].storyOf).toEqual({ id: 'omar', name: 'Omar', isMe: true });
+    // Nothing set on the fixture's second memory -- absent reads as null, not undefined.
+    expect(place.years[1].memories[0].storyOf).toBeNull();
+  });
+
+  it('defaults a missing name or isMe rather than dropping the field', async () => {
+    const detail = detailFixture();
+    detail.years[0].memories[0].storyOf = { id: 'omar' };
+    ApiClient.get.mockResolvedValue(detail);
+    const place = await getPlace('paris');
+    expect(place.years[0].memories[0].storyOf).toEqual({ id: 'omar', name: null, isMe: false });
+  });
+});
+
 describe('getPlace', () => {
   it('calls the versioned detail endpoint and adapts the response', async () => {
     ApiClient.get.mockResolvedValue(detailFixture());

@@ -1432,6 +1432,9 @@ class SyncEngineClass {
         // (FR-029, research R2), so a copy that updated everything except this would leave
         // the ordering judged against whatever the memory arrived with.
         updatedAt: mapped.updatedAt,
+        // 053 T024: kept in step with whatever storyOf this later copy carries, same as
+        // createFromServer. Null when this copy carries no narrator.
+        narratorName: mapped.storyOf?.name ?? null,
       });
     }
   }
