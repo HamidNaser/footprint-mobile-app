@@ -25,10 +25,10 @@ import {
   Dimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { getQuestionsForMemory } from '../../data/placesData';
 import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
 import AddedLaterMark from '../journal/AddedLaterMark';
+import MemoryQuestionCard from '../requests/MemoryQuestionCard';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -75,7 +75,17 @@ const MemoryCard = memo(({
   onAuthorPress,
   onStoryPromptPress,
   onAskAbout,  // Handler for asking about someone else's memory
-  onAnswerQuestion,  // Handler for answering questions on YOUR memory
+  // 053 T010 (053 T018: the mock fallback this used to have is gone): real Hub questions about
+  // this specific memory (contracts/api.md), pre-filtered by the caller to
+  // `about.entryId === memory.entryId`, `status: 'pending'` or `'declined'` (the latter tagged
+  // `variant: 'notNow'` by the caller -- review fix, Important 2: a put-off question stays
+  // visible here too, not just in Requests). Omitted or empty both mean "no questions to show"
+  // -- there is no invented list left to fall back to.
+  questions,
+  onAnswerRealQuestion, // Answer on a real question -- a stub to Task 11, like the web's own.
+  onNotNowQuestion, // Not now on a real question -- PUT {"status":"declined"}, owned by the caller.
+  questionBusyId,
+  questionFailedId,
   variant = 'default', // 'default' | 'compact' | 'grid'
 }) => {
   const { author, media, caption, date, isCurrentUser, hasStory, storyPrompt, needsStory } = memory;
@@ -85,21 +95,14 @@ const MemoryCard = memo(({
   // the place's list uses, so the two never disagree about the same photographs.
   const [{ prompt: livePrompt } = {}] = buildStoryPrompts([memory], memory.year);
   const relationshipColor = RELATIONSHIP_COLORS[author.relationship] || RELATIONSHIP_COLORS.friend;
-  
+
   // Get primary image
   const primaryMedia = media[0]; // a media item, rendered through DerivativeImage
   const additionalCount = media.length - 1;
 
-  // Get questions for this memory
-  const allQuestions = getQuestionsForMemory(memory.id);
-  
-  // For YOUR OWN memory: questions others asked you (pending)
-  const pendingQuestions = isCurrentUser ? allQuestions.filter(q => q.status === 'pending') : [];
-  const hasPendingQuestions = pendingQuestions.length > 0;
-
-  // For OTHERS' memories: did you ask a question? What's the status?
-  const myQuestion = !isCurrentUser ? allQuestions.find(q => q.askerId === 'me') : null;
-  const myQuestionStatus = myQuestion?.status; // 'pending' | 'answered' | undefined
+  // For YOUR OWN memory: real Hub questions others asked you (pending). No mock fallback left
+  // to consult -- omitted or empty both mean nothing to show.
+  const myPendingQuestions = isCurrentUser ? (questions || []) : [];
 
   if (variant === 'grid') {
     return (
@@ -205,8 +208,10 @@ const MemoryCard = memo(({
 
       {/* Story Prompt - if this memory has an untold story */}
       {/* Live now. `hasStory` was a hand-typed boolean on a few seeded records, so this
-          prompt could never appear on a real memory. */}
-      {(needsStory || hasStory) && (livePrompt || storyPrompt) && (
+          prompt could never appear on a real memory.
+          053 T016 (US3 scenario 7, same gate "Ask about this" uses below): not offered on a
+          read-only memory (048's flag) -- "Record a story" is this prompt's own entry point. */}
+      {!readOnly && (needsStory || hasStory) && (livePrompt || storyPrompt) && (
         <TouchableOpacity 
           style={styles.storyPromptContainer}
           onPress={() => onStoryPromptPress?.(memory)}
@@ -222,52 +227,24 @@ const MemoryCard = memo(({
         </TouchableOpacity>
       )}
 
-      {/* SOMEONE ASKED ABOUT THIS - Shows on YOUR memory when someone asked you a question */}
-      {isCurrentUser && hasPendingQuestions && (
-        <TouchableOpacity 
-          style={styles.questionReceivedContainer}
-          onPress={() => onAnswerQuestion?.(memory, pendingQuestions)}
-        >
-          <View style={styles.questionReceivedIcon}>
-            <Ionicons name="chatbubble-ellipses" size={18} color="#FFF" />
-            {pendingQuestions.length > 1 && (
-              <View style={styles.questionCountBadge}>
-                <Text style={styles.questionCountText}>{pendingQuestions.length}</Text>
-              </View>
-            )}
-          </View>
-          <View style={styles.questionReceivedContent}>
-            <Text style={styles.questionReceivedText}>
-              {pendingQuestions.length === 1 
-                ? `${pendingQuestions[0].asker.firstName} asked about this`
-                : `${pendingQuestions.length} people asked about this`
-              }
-            </Text>
-            <Text style={styles.questionReceivedHint}>Tap to answer</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color="#F59E0B" />
-        </TouchableOpacity>
-      )}
-
-      {/* YOUR QUESTION STATUS - Shows on others' memories when you've asked about it */}
-      {myQuestion && (
-        <View style={[
-          styles.myQuestionStatus,
-          myQuestionStatus === 'answered' && styles.myQuestionAnswered
-        ]}>
-          <Ionicons 
-            name={myQuestionStatus === 'answered' ? 'checkmark-circle' : 'time-outline'} 
-            size={16} 
-            color={myQuestionStatus === 'answered' ? '#10B981' : '#6B7280'} 
-          />
-          <Text style={[
-            styles.myQuestionStatusText,
-            myQuestionStatus === 'answered' && styles.myQuestionAnsweredText
-          ]}>
-            {myQuestionStatus === 'answered' 
-              ? 'Your question was answered!' 
-              : 'Waiting for answer...'}
-          </Text>
+      {/* SOMEONE ASKED ABOUT THIS - Shows on YOUR memory when someone asked you a question.
+          053 T010: the actual question cards (Answer / Not now), not a collapsed badge that
+          opens an alert. */}
+      {isCurrentUser && myPendingQuestions.length > 0 && (
+        <View style={styles.realQuestions}>
+          {myPendingQuestions.map((q) => (
+            <MemoryQuestionCard
+              key={q.id}
+              item={q}
+              variant={q.variant || 'waiting'}
+              busy={questionBusyId === q.id}
+              failed={questionFailedId === q.id}
+              onAnswer={onAnswerRealQuestion}
+              // Already put off (review fix, Important 2): Not now a second time would change
+              // nothing -- same contract RequestsScreen's own declined section already has.
+              onNotNow={q.variant === 'notNow' ? undefined : onNotNowQuestion}
+            />
+          ))}
         </View>
       )}
 
@@ -286,8 +263,9 @@ const MemoryCard = memo(({
         <TouchableOpacity style={styles.actionButton}>
           <Ionicons name="share-outline" size={22} color={TEXT_COLOR} />
         </TouchableOpacity>
-        {/* Ask about this - small icon button for non-user memories */}
-        {!isCurrentUser && onAskAbout && (
+        {/* Ask about this - small icon button for non-user memories. Not offered on a
+            read-only memory (053, 048's flag) -- same gate as the Like/Comment icons above. */}
+        {!isCurrentUser && !readOnly && onAskAbout && (
           <TouchableOpacity 
             style={styles.askActionButton}
             onPress={() => onAskAbout?.(memory)}
@@ -433,81 +411,10 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  // Question received (for YOUR memories when someone asked you)
-  questionReceivedContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    margin: 12,
-    padding: 12,
-    backgroundColor: '#FFF7ED',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#FED7AA',
-  },
-  questionReceivedIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#F59E0B',
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  questionCountBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    backgroundColor: '#DC2626',
-    borderRadius: 10,
-    minWidth: 18,
-    height: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFF7ED',
-  },
-  questionCountText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#FFF',
-  },
-  questionReceivedContent: {
-    flex: 1,
-    marginLeft: 10,
-  },
-  questionReceivedText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: TEXT_COLOR,
-  },
-  questionReceivedHint: {
-    fontSize: 11,
-    color: '#F59E0B',
-    marginTop: 2,
-  },
-
-  // Your question status (shows when you've asked about someone's memory)
-  myQuestionStatus: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  // Real Hub questions about this memory (053 T010) -- actual MemoryQuestionCard rows.
+  realQuestions: {
     marginHorizontal: 12,
-    marginBottom: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    backgroundColor: '#F3F4F6',
-    borderRadius: 8,
-    gap: 6,
-  },
-  myQuestionAnswered: {
-    backgroundColor: '#ECFDF5',
-  },
-  myQuestionStatusText: {
-    fontSize: 12,
-    color: '#6B7280',
-  },
-  myQuestionAnsweredText: {
-    color: '#10B981',
-    fontWeight: '500',
+    marginTop: 12,
   },
 
   // Action bar

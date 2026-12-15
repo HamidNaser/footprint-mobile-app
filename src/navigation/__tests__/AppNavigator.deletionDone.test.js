@@ -10,7 +10,7 @@ const SCREEN_NAMES = [
   'FriendsScreen', 'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen',
   'DeleteAccountScreen', 'ImportScreen', 'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen',
   'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen', 'EventFormScreen',
-  'PersonProfileScreen', 'MyPrivacyScreen', 'capture/CaptureScreen',
+  'PersonProfileScreen', 'MyPrivacyScreen', 'capture/CaptureScreen', 'PlaceMemoryScreen',
 ];
 
 describe('AppNavigator after a deletion request', () => {

@@ -93,7 +93,7 @@
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Alert, AppState, Linking, TextInput } from 'react-native';
+import { Alert, AppState, Linking, Text, TextInput } from 'react-native';
 
 // ============================================================
 // Mocks
@@ -3129,6 +3129,30 @@ describe('CaptureScreen: editing a saved memory (FR-018)', () => {
     );
     expect(sent.filter((block) => block.type === 'photos')).toHaveLength(1);
     expect(sent.filter((block) => block.type === 'audio')).toHaveLength(1);
+  });
+
+  /**
+   * 053 T024 gap, pinned so it cannot be fixed by accident on one side only: this screen is
+   * the *real* edit screen (Edit has opened here, not `JournalComposeModal`, since T060), and
+   * it shows no audience UI at all on an edit -- the test right above asserts exactly that.
+   * `contracts/screens.md` ("Recorded stories") expects "the recorder's edit screen, at who
+   * can see it" to show a locked "<name> can always see it." line for a narrator recorded onto
+   * this entry, and `JournalComposeModal` carries that wiring (053 T024) -- but nothing opens
+   * that modal as an edit any more, so the line can never actually appear. This asserts the
+   * negative directly: an entry with a narrator, opened here, renders no such line and no
+   * audience control at all. If this screen ever grows a real audience editor for existing
+   * entries, this test must start failing, and whatever adds that editor must add the locked
+   * line too -- see the doc comment above this `describe` block and `task-24-report.md`.
+   */
+  it('shows no locked narrator line and no audience control on an edit (053 T024 disclosed gap)', async () => {
+    const tree = await openEdit({ narratorName: 'Omar' });
+
+    const allText = tree.root
+      .findAllByType(Text)
+      .map((node) => [].concat(node.props.children).join(''))
+      .join(' | ');
+    expect(allText).not.toContain('can always see it');
+    expect(has(tree, 'audience-sheet')).toBe(false);
   });
 
   it('keeps every unchanged piece moment and place, and a reworded note too (FR-019)', async () => {

@@ -9,6 +9,11 @@ jest.mock('../../../services/RequestsService', () => ({
   getSent: jest.fn(), block: jest.fn(), changeMyWord: jest.fn(), letGo: jest.fn(),
   confirmClaim: jest.fn(), rejectClaim: jest.fn(),
 }));
+// 053 T010: the Hub's own memory-request questions -- not this test's concern, kept empty and settled.
+jest.mock('../../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+}));
 
 import WaitingForYou from '../WaitingForYou';
 import { getSummary, confirmClaim, rejectClaim, block } from '../../../services/RequestsService';

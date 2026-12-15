@@ -8,6 +8,7 @@ const SCREEN_NAMES = [
   'DeleteAccountScreen', 'ChangePasswordScreen', 'HelpScreen', 'ImportScreen', 'UndatedPhotosScreen',
   'StoryBacklogScreen', 'LoginScreen', 'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen',
   'EventFormScreen', 'capture/CaptureScreen', 'MyPrivacyScreen', 'PersonProfileScreen',
+  'PlaceMemoryScreen',
 ];
 
 const body = (due) => ({ findable: null, due });

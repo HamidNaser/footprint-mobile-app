@@ -21,6 +21,13 @@ jest.mock('../../../services/RequestsService', () => ({
   respondFriend: jest.fn(),
   dismissNote: jest.fn(),
 }));
+// 053 T010: WaitingForYou (rendered inside this view) also reads the Hub's own memory-request
+// questions -- not this test's concern, kept empty and settled.
+jest.mock('../../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+}));
+jest.mock('../../Avatar', () => () => null);
 
 import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
@@ -30,6 +37,7 @@ import SuggestionsView from '../SuggestionsView';
 import SuggestionCard from '../SuggestionCard';
 import { getSuggestions, later, dismiss, accept } from '../../../services/SuggestionsService';
 import { getSummary, respondFamily, dismissNote } from '../../../services/RequestsService';
+import { getReceivedMemoryQuestions } from '../../../services/MemoryQuestionsService';
 import {
   MAYBE_LATER_TEXT,
   MAYBE_LATER_INTRO_TEXT,
@@ -540,5 +548,19 @@ describe('Waiting for you (039 FR-026a, FR-026b)', () => {
     expect(shows(tree, 'Waiting for you (1)')).toBe(true);
     expect(shows(tree, 'Rami confirmed. You are now friends.')).toBe(true);
     expect(tree.root.findAllByProps({ testID: 'request-card-r1' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Answer on a Hub question (053 T011)', () => {
+  const KARIM_Q = { id: 'q1', status: 'pending', placeName: 'Amman', requestedBy: { id: 'u9', name: 'Karim' } };
+
+  it('forwards the pressed question to the caller\'s onAnswerQuestion -- this view has no navigation of its own', async () => {
+    getReceivedMemoryQuestions.mockResolvedValue([KARIM_Q]);
+    const onAnswerQuestion = jest.fn();
+    const tree = await mount({ onAnswerQuestion });
+    await act(async () => {
+      tree.root.findByProps({ testID: 'memory-question-answer-q1' }).props.onPress();
+    });
+    expect(onAnswerQuestion).toHaveBeenCalledWith(KARIM_Q);
   });
 });

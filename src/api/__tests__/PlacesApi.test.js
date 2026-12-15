@@ -387,6 +387,26 @@ describe('048 T026: the memory-level readOnly flag', () => {
   });
 });
 
+describe('053 T024: the storyOf passthrough', () => {
+  it('keeps storyOf when the Hub sends it, null when it does not', async () => {
+    const detail = detailFixture();
+    detail.years[0].memories[0].storyOf = { id: 'omar', name: 'Omar', isMe: true };
+    ApiClient.get.mockResolvedValue(detail);
+    const place = await getPlace('paris');
+    expect(place.years[0].memories[0].storyOf).toEqual({ id: 'omar', name: 'Omar', isMe: true });
+    // Nothing set on the fixture's second memory -- absent reads as null, not undefined.
+    expect(place.years[1].memories[0].storyOf).toBeNull();
+  });
+
+  it('defaults a missing name or isMe rather than dropping the field', async () => {
+    const detail = detailFixture();
+    detail.years[0].memories[0].storyOf = { id: 'omar' };
+    ApiClient.get.mockResolvedValue(detail);
+    const place = await getPlace('paris');
+    expect(place.years[0].memories[0].storyOf).toEqual({ id: 'omar', name: null, isMe: false });
+  });
+});
+
 describe('getPlace', () => {
   it('calls the versioned detail endpoint and adapts the response', async () => {
     ApiClient.get.mockResolvedValue(detailFixture());
@@ -490,6 +510,26 @@ describe('interview endpoints', () => {
     await completeInterview('i1');
     expect(ApiClient.post.mock.calls[0][0]).toContain('/api/v1/interviews/i1/complete');
   });
+
+  // 053 T016, contracts/api.md: the optional `{ visibility?, audience? }` body, forwarded
+  // verbatim -- `InterviewModeScreen`'s finish step builds it, this just carries it.
+  it('completeInterview with no second argument sends no body, same as before this parameter existed', async () => {
+    ApiClient.post.mockResolvedValue({ interview: { id: 'i1' }, journalEntryId: null });
+    await completeInterview('i1');
+    expect(ApiClient.post.mock.calls[0][1]).toBeNull();
+  });
+
+  it('completeInterview forwards a chosen visibility', async () => {
+    ApiClient.post.mockResolvedValue({ interview: { id: 'i1' }, journalEntryId: 'e1' });
+    await completeInterview('i1', { visibility: 'family' });
+    expect(ApiClient.post.mock.calls[0][1]).toEqual({ visibility: 'family' });
+  });
+
+  it('completeInterview forwards a hand-picked audience', async () => {
+    ApiClient.post.mockResolvedValue({ interview: { id: 'i1' }, journalEntryId: 'e1' });
+    await completeInterview('i1', { audience: { kind: 'people', userIds: ['p1', 'p2'] } });
+    expect(ApiClient.post.mock.calls[0][1]).toEqual({ audience: { kind: 'people', userIds: ['p1', 'p2'] } });
+  });
 });
 
 describe('memory request endpoints', () => {
@@ -511,6 +551,43 @@ describe('memory request endpoints', () => {
       placeName: 'Paris',
       message: 'Tell me!',
     });
+  });
+
+  it('createMemoryRequest includes aboutEntryId when asking about a specific memory', async () => {
+    ApiClient.post.mockResolvedValue({ id: 'r1', status: 'pending' });
+
+    await createMemoryRequest({
+      placeId: 'paris',
+      requestedFromId: 'grandpa',
+      placeName: 'Paris',
+      message: 'Tell me!',
+      aboutEntryId: 'e1',
+    });
+
+    const [, body] = ApiClient.post.mock.calls[0];
+    expect(body.aboutEntryId).toBe('e1');
+  });
+
+  it('createMemoryRequest marks a 404 not_available response', async () => {
+    const err = new Error('not available');
+    err.status = 404;
+    err.data = { code: 'not_available' };
+    ApiClient.post.mockRejectedValue(err);
+
+    await expect(
+      createMemoryRequest({ placeId: 'paris', requestedFromId: 'stranger', placeName: 'Paris', message: 'Hi' })
+    ).rejects.toMatchObject({ code: 'NOT_AVAILABLE' });
+  });
+
+  it('createMemoryRequest marks a 503 connections_unavailable response', async () => {
+    const err = new Error('unavailable');
+    err.status = 503;
+    err.data = { reason: 'connections_unavailable' };
+    ApiClient.post.mockRejectedValue(err);
+
+    await expect(
+      createMemoryRequest({ placeId: 'paris', requestedFromId: 'grandpa', placeName: 'Paris', message: 'Hi' })
+    ).rejects.toMatchObject({ code: 'CONNECTIONS_UNAVAILABLE' });
   });
 
   it('getMemoryRequests builds the type query and returns the requests array', async () => {

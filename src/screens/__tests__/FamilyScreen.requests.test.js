@@ -14,6 +14,9 @@ jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
 jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn(), getFamilyOf: jest.fn() }));
 jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), getSummary: jest.fn() }));
+// 053 T010: useWaitingCount also folds in the Hub's own pending-question count -- not this
+// test's concern, kept empty and settled so the banner's count is the Users one alone.
+jest.mock('../../services/MemoryQuestionsService', () => ({ getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]) }));
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';

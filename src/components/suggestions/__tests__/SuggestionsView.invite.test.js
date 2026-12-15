@@ -9,6 +9,12 @@ jest.mock('../../../services/RequestsService', () => ({
   getSummary: jest.fn(), getWaiting: jest.fn(), respondFamily: jest.fn(), respondFriend: jest.fn(), dismissNote: jest.fn(),
   sendFamily: jest.fn(), sendFriend: jest.fn(), createLink: jest.fn(),
 }));
+// 053 T010: WaitingForYou (rendered inside this view) also reads the Hub's own memory-request
+// questions -- not this test's concern, kept empty and settled.
+jest.mock('../../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+}));
 
 import React from 'react';
 import { Text, Share } from 'react-native';

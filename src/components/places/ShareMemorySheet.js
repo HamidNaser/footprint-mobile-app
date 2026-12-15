@@ -1,30 +1,45 @@
 /**
- * ShareMemorySheet - Bottom sheet for sharing memory options
- * 
- * Allows users to share their memories via various channels.
- * 
- * Features:
- * - Share to social media
- * - Send to family/friends
- * - Create "Then & Now" comparison to share
- * - Copy link
- * - Save to device
+ * ShareMemorySheet - the share sheet opened from a memory.
+ *
+ * 053 T017 (contracts/screens.md "Share sheet"; FR-013; research.md R7, R10): rebuilt to the
+ * four real actions -- Share link, Copy link, Then & Now, Save photo (own memories only) --
+ * replacing the invented "Send to...", "Send in Message" and "Send via Email" rows, which
+ * listed recipients nobody actually picked and did nothing at all when pressed.
+ *
+ * The shared/copied text is the exact fixed sentence web's `shareMemory.js` (053 T013) uses --
+ * "A memory on FootPrint" plus the link, never a caption and never a photo's own address
+ * (FR-013): a caption is the one thing a sender did not necessarily mean to hand to whoever
+ * they shared the link with, and a photo address is exactly what a saved or shared link must
+ * never be. The link opens the same shared `/memory/:entryId` page web links to (open to
+ * anyone who may see the memory, not only the owner's own book), built from `getWebBaseUrl()`
+ * so it is right on a dev build, a preview and in production without being told which it is.
+ *
+ * "Save photo" is gated on the memory being the viewer's own (`memory.isCurrentUser`), and
+ * asks the server for a fresh signed address *every time it is pressed* -- never a stored or
+ * previously-fetched one (049's link-expiry work; research.md R10) -- then downloads that
+ * address and writes it to the device's photo library. It reports "Saved" only once that
+ * download and library write have actually both finished, never optimistically.
  */
 
-import React, { memo } from 'react';
+import React, { memo, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  Image,
   Modal,
   Share,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as MediaLibrary from 'expo-media-library/legacy';
 import DerivativeImage from '../media/DerivativeImage';
+import { MediaApi } from '../../api/MediaApi';
+import { getWebBaseUrl } from '../../config/web.config';
 
 // Theme colors
 const PRIMARY_COLOR = '#4361ee';
@@ -33,25 +48,41 @@ const TEXT_MUTED = '#666666';
 const BORDER_COLOR = '#e0e0e0';
 const SURFACE_COLOR = '#FFFFFF';
 
+/** The fixed sentence every shared memory carries, word for word (`contracts/screens.md`). */
+export const SHARE_SENTENCE = 'A memory on FootPrint';
+
+/** A link that opens this memory's page -- the same `/memory/:entryId` page web shares. */
+export function shareUrl(memory, baseUrl = getWebBaseUrl()) {
+  const id = memory?.entryId || memory?.id;
+  return id ? `${baseUrl}/memory/${encodeURIComponent(id)}` : baseUrl;
+}
+
+/**
+ * The fixed sentence plus the link, and nothing else (FR-013): no caption, no photo address.
+ * What the native share sheet's message carries, and what is copied to the clipboard.
+ */
+export function shareText(memory, baseUrl) {
+  return `${SHARE_SENTENCE} ${shareUrl(memory, baseUrl)}`;
+}
+
 /**
  * Share option button
  */
-const ShareOption = memo(({ icon, label, color, onPress }) => (
-  <TouchableOpacity style={styles.shareOption} onPress={onPress}>
-    <View style={[styles.shareIconContainer, { backgroundColor: color }]}>
-      <Ionicons name={icon} size={24} color="#FFF" />
+const ShareOption = memo(({ icon, label, color, onPress, disabled, testID, busy }) => (
+  <TouchableOpacity
+    style={styles.shareOption}
+    onPress={onPress}
+    disabled={disabled}
+    testID={testID}
+  >
+    <View style={[styles.shareIconContainer, { backgroundColor: color, opacity: disabled ? 0.6 : 1 }]}>
+      {busy ? (
+        <ActivityIndicator color="#FFF" size="small" />
+      ) : (
+        <Ionicons name={icon} size={24} color="#FFF" />
+      )}
     </View>
     <Text style={styles.shareLabel}>{label}</Text>
-  </TouchableOpacity>
-));
-
-/**
- * Send to person item
- */
-const SendToPerson = memo(({ person, onPress }) => (
-  <TouchableOpacity style={styles.personItem} onPress={() => onPress(person)}>
-    <Image source={{ uri: person.avatar }} style={styles.personAvatar} />
-    <Text style={styles.personName}>{person.firstName}</Text>
   </TouchableOpacity>
 ));
 
@@ -76,41 +107,79 @@ const MemoryPreview = memo(({ memory }) => (
 const ShareMemorySheet = ({
   visible,
   memory,
-  suggestedPeople = [],
   onClose,
-  onShareNative,
-  onSendToPerson,
-  onSaveToDevice,
-  onCopyLink,
-  onCreateThenNow,
+  onThenNow,
+  onShared,
+  onCopied,
+  onSaved,
 }) => {
-  const handleNativeShare = async () => {
+  const [saving, setSaving] = useState(false);
+
+  if (!memory) return null;
+
+  const isOwn = memory.isCurrentUser === true;
+  const text = shareText(memory);
+
+  const handleShareLink = async () => {
     try {
-      await Share.share({
-        message: memory?.caption 
-          ? `Check out this memory: ${memory.caption}` 
-          : 'Check out this memory from Footprint!',
-        title: 'Share Memory',
-      });
-      onShareNative?.();
+      await Share.share({ message: text });
+      onShared?.();
     } catch (error) {
-      console.error('Error sharing:', error);
+      // A closed share sheet, or a platform refusal -- not a failure the user needs to hear
+      // about twice; the sheet staying open is feedback enough.
+      console.error('Error sharing memory link:', error);
     }
   };
 
-  const handleCopyLink = () => {
-    // In a real app, this would copy a deep link
-    Alert.alert('Link Copied', 'Memory link copied to clipboard');
-    onCopyLink?.();
+  const handleCopyLink = async () => {
+    try {
+      await Clipboard.setStringAsync(text);
+      Alert.alert('Link copied', 'This memory’s link was copied to your clipboard.');
+      onCopied?.();
+    } catch (error) {
+      console.error('Error copying memory link:', error);
+      Alert.alert('Could not copy link', 'Please try again.');
+    }
   };
 
-  const handleSaveToDevice = () => {
-    // In a real app, this would save the image
-    Alert.alert('Saved', 'Memory saved to your device');
-    onSaveToDevice?.();
-  };
+  const handleSavePhoto = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const mediaItem = memory?.media?.[0];
+      const mediaId = mediaItem?.id ?? mediaItem?.mediaId;
+      if (!mediaId) {
+        throw new Error('There is no photo on this memory to save.');
+      }
 
-  if (!memory) return null;
+      const permission = await MediaLibrary.requestPermissionsAsync(true);
+      if (!permission?.granted) {
+        throw new Error('Allow photo library access to save this photo.');
+      }
+
+      // Always a fresh address, fetched now -- never the stored/cached one (FR-013;
+      // research.md R10). A link this old is the one most likely to have expired.
+      const fresh = await MediaApi.getMedia(mediaId);
+      const url = typeof fresh?.url === 'string' && fresh.url ? fresh.url : null;
+      if (!url) {
+        throw new Error('Could not get this photo right now.');
+      }
+
+      const dest = `${FileSystem.cacheDirectory}share-photo-${mediaId}-${Date.now()}.jpg`;
+      const { uri: localUri } = await FileSystem.downloadAsync(url, dest);
+      await MediaLibrary.saveToLibraryAsync(localUri);
+
+      // Only reported once the download and the library write have both actually finished --
+      // never optimistically.
+      Alert.alert('Saved', 'Photo saved to your device.');
+      onSaved?.();
+    } catch (error) {
+      console.error('Error saving photo:', error);
+      Alert.alert('Could not save photo', error?.message || 'Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Modal
@@ -121,7 +190,7 @@ const ShareMemorySheet = ({
     >
       <View style={styles.overlay}>
         <TouchableOpacity style={styles.backdrop} onPress={onClose} />
-        
+
         <View style={styles.sheet}>
           <SafeAreaView edges={['bottom']}>
             {/* Handle */}
@@ -132,7 +201,7 @@ const ShareMemorySheet = ({
             {/* Header */}
             <View style={styles.header}>
               <Text style={styles.headerTitle}>Share Memory</Text>
-              <TouchableOpacity onPress={onClose}>
+              <TouchableOpacity onPress={onClose} testID="share-sheet-close">
                 <Ionicons name="close" size={24} color={TEXT_MUTED} />
               </TouchableOpacity>
             </View>
@@ -140,69 +209,40 @@ const ShareMemorySheet = ({
             {/* Memory preview */}
             <MemoryPreview memory={memory} />
 
-            {/* Share options */}
+            {/* Share options -- exactly the contract's four, "Save photo" own-only */}
             <View style={styles.shareOptions}>
-              <ShareOption 
-                icon="share-social" 
-                label="Share" 
+              <ShareOption
+                icon="share-social"
+                label="Share link"
                 color="#1DA1F2"
-                onPress={handleNativeShare}
+                onPress={handleShareLink}
+                testID="share-link-button"
               />
-              <ShareOption 
-                icon="link" 
-                label="Copy Link" 
+              <ShareOption
+                icon="link"
+                label="Copy link"
                 color="#64748b"
                 onPress={handleCopyLink}
+                testID="copy-link-button"
               />
-              <ShareOption 
-                icon="download" 
-                label="Save" 
-                color="#10b981"
-                onPress={handleSaveToDevice}
-              />
-              <ShareOption 
-                icon="git-compare" 
-                label="Then & Now" 
+              <ShareOption
+                icon="git-compare"
+                label="Then & Now"
                 color={PRIMARY_COLOR}
-                onPress={onCreateThenNow}
+                onPress={() => onThenNow?.(memory)}
+                testID="then-now-button"
               />
-            </View>
-
-            {/* Send to people */}
-            {suggestedPeople.length > 0 && (
-              <View style={styles.sendToSection}>
-                <Text style={styles.sectionTitle}>Send to...</Text>
-                <View style={styles.peopleRow}>
-                  {suggestedPeople.map((person) => (
-                    <SendToPerson 
-                      key={person.id} 
-                      person={person} 
-                      onPress={onSendToPerson}
-                    />
-                  ))}
-                </View>
-              </View>
-            )}
-
-            {/* Quick actions */}
-            <View style={styles.quickActions}>
-              <TouchableOpacity style={styles.quickAction}>
-                <Ionicons name="chatbubbles-outline" size={20} color={TEXT_COLOR} />
-                <Text style={styles.quickActionText}>Send in Message</Text>
-                <Ionicons name="chevron-forward" size={20} color={TEXT_MUTED} />
-              </TouchableOpacity>
-              
-              <TouchableOpacity style={styles.quickAction}>
-                <Ionicons name="mail-outline" size={20} color={TEXT_COLOR} />
-                <Text style={styles.quickActionText}>Send via Email</Text>
-                <Ionicons name="chevron-forward" size={20} color={TEXT_MUTED} />
-              </TouchableOpacity>
-              
-              <TouchableOpacity style={styles.quickAction}>
-                <Ionicons name="people-outline" size={20} color={TEXT_COLOR} />
-                <Text style={styles.quickActionText}>Request Family Story</Text>
-                <Ionicons name="chevron-forward" size={20} color={TEXT_MUTED} />
-              </TouchableOpacity>
+              {isOwn && (
+                <ShareOption
+                  icon="download"
+                  label="Save photo"
+                  color="#10b981"
+                  onPress={handleSavePhoto}
+                  disabled={saving}
+                  busy={saving}
+                  testID="save-photo-button"
+                />
+              )}
             </View>
           </SafeAreaView>
         </View>
@@ -287,8 +327,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-around',
     paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    paddingBottom: 24,
   },
   shareOption: {
     alignItems: 'center',
@@ -305,57 +344,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: TEXT_COLOR,
     fontWeight: '500',
-  },
-
-  // Send to section
-  sendToSection: {
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
-  },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: TEXT_MUTED,
-    marginBottom: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  peopleRow: {
-    flexDirection: 'row',
-    gap: 16,
-  },
-  personItem: {
-    alignItems: 'center',
-    gap: 6,
-  },
-  personAvatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    borderWidth: 2,
-    borderColor: BORDER_COLOR,
-  },
-  personName: {
-    fontSize: 12,
-    color: TEXT_COLOR,
-    fontWeight: '500',
-  },
-
-  // Quick actions
-  quickActions: {
-    padding: 8,
-  },
-  quickAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    gap: 12,
-  },
-  quickActionText: {
-    flex: 1,
-    fontSize: 15,
-    color: TEXT_COLOR,
   },
 });
 

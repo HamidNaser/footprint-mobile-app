@@ -11,7 +11,7 @@ const SCREENS = [
   'HelpScreen', 'RequestsScreen', 'BlockedPeopleScreen', 'DeleteAccountScreen', 'ImportScreen',
   'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'AccountDeletionDoneScreen',
   'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen', 'EventFormScreen',
-  'capture/CaptureScreen', 'PersonProfileScreen', 'MyPrivacyScreen',
+  'capture/CaptureScreen', 'PersonProfileScreen', 'MyPrivacyScreen', 'PlaceMemoryScreen',
 ];
 
 const HOUR = 60 * 60 * 1000;

@@ -16,6 +16,13 @@ jest.mock('../../services/RequestsService', () => ({
   acceptLater: jest.fn(), remove: jest.fn(), block: jest.fn(), sendAgain: jest.fn(),
 }));
 jest.mock('../../components/Avatar', () => () => null);
+// 053 T010: the Hub's own memory-request questions -- its own describe block below covers it;
+// everything else in this file keeps it empty and settled, same as before 053.
+jest.mock('../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+  getSentMemoryQuestions: jest.fn().mockResolvedValue([]),
+}));
 
 jest.mock('../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 import { clearFamilyTreeCache } from '../../hooks/useFamilyTree';

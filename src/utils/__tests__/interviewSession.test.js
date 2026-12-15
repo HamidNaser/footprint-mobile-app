@@ -140,4 +140,26 @@ describe('createInterviewSession', () => {
       expect.objectContaining({ targetEntryId: undefined }),
     );
   });
+
+  // 053 T016, contracts/api.md: the finish step's audience, forwarded to `completeInterview`
+  // only when the caller actually has one to send.
+  describe('audience (053 T016)', () => {
+    it('sends no audience body when the caller passes none, same as before this existed', async () => {
+      const session = make();
+      await session.complete(questions, { q2: 'A wedding' });
+      expect(completeInterview).toHaveBeenCalledWith('i1');
+    });
+
+    it('forwards a chosen visibility to completeInterview', async () => {
+      const session = make();
+      await session.complete(questions, { q2: 'A wedding' }, [], { visibility: 'family' });
+      expect(completeInterview).toHaveBeenCalledWith('i1', { visibility: 'family' });
+    });
+
+    it('forwards a hand-picked audience to completeInterview', async () => {
+      const session = make();
+      await session.complete(questions, { q2: 'A wedding' }, [], { audience: { kind: 'people', userIds: ['p1'] } });
+      expect(completeInterview).toHaveBeenCalledWith('i1', { audience: { kind: 'people', userIds: ['p1'] } });
+    });
+  });
 });

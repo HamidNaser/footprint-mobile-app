@@ -35,8 +35,11 @@ This creates an emotional bridge between family members across time, preserving 
 
 | File | Description |
 |------|-------------|
-| `src/data/placesData.js` | Mock data with PEOPLE, PLACE_MEMORIES, INTERVIEW_QUESTIONS |
-| `src/api/PlacesApi.js` | API service layer (ready for backend integration) |
+| `src/api/PlacesApi.js` | API service layer |
+
+`src/data/placesData.js` -- the mock PEOPLE, PLACE_MEMORIES and MEMORY_QUESTIONS this doc
+originally described -- was deleted (053 T018, FR-012). `INTERVIEW_QUESTIONS` moved out to
+`src/utils/interviewQuestions.js` first (053 T016); the rest had no real counterpart to move to.
 
 ### Navigation
 
@@ -288,8 +291,6 @@ src/
 │       ├── IWasHereIndicator.js  # Visit indicators
 │       ├── MemoryRequestCard.js  # Request memories UI
 │       └── ShareMemorySheet.js   # Share bottom sheet
-├── data/
-│   └── placesData.js             # Mock data + helpers
 ├── screens/
 │   ├── PlacesScreen.js           # Main places screen
 │   └── InterviewModeScreen.js    # Interview recording screen

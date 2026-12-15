@@ -13,6 +13,12 @@ jest.mock('../../../services/RequestsService', () => ({
   getSummary: jest.fn(), respondFamily: jest.fn(), respondFriend: jest.fn(), dismissNote: jest.fn(),
   getSent: jest.fn(), block: jest.fn(),
 }));
+// 053 T010: the Hub's own memory-request questions, beside the Users ones above -- not this
+// test's concern, kept empty and settled so it never contributes a card or a count.
+jest.mock('../../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+}));
 
 jest.mock('../../../hooks/useFamilyTree', () => ({ clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 import { clearFamilyTreeCache } from '../../../hooks/useFamilyTree';
