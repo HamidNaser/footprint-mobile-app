@@ -77,8 +77,10 @@ const MemoryCard = memo(({
   onAskAbout,  // Handler for asking about someone else's memory
   // 053 T010 (053 T018: the mock fallback this used to have is gone): real Hub questions about
   // this specific memory (contracts/api.md), pre-filtered by the caller to
-  // `about.entryId === memory.entryId` and `status: 'pending'`. Omitted or empty both mean "no
-  // questions to show" -- there is no invented list left to fall back to.
+  // `about.entryId === memory.entryId`, `status: 'pending'` or `'declined'` (the latter tagged
+  // `variant: 'notNow'` by the caller -- review fix, Important 2: a put-off question stays
+  // visible here too, not just in Requests). Omitted or empty both mean "no questions to show"
+  // -- there is no invented list left to fall back to.
   questions,
   onAnswerRealQuestion, // Answer on a real question -- a stub to Task 11, like the web's own.
   onNotNowQuestion, // Not now on a real question -- PUT {"status":"declined"}, owned by the caller.
@@ -234,10 +236,13 @@ const MemoryCard = memo(({
             <MemoryQuestionCard
               key={q.id}
               item={q}
+              variant={q.variant || 'waiting'}
               busy={questionBusyId === q.id}
               failed={questionFailedId === q.id}
               onAnswer={onAnswerRealQuestion}
-              onNotNow={onNotNowQuestion}
+              // Already put off (review fix, Important 2): Not now a second time would change
+              // nothing -- same contract RequestsScreen's own declined section already has.
+              onNotNow={q.variant === 'notNow' ? undefined : onNotNowQuestion}
             />
           ))}
         </View>

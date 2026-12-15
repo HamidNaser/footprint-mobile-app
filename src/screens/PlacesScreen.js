@@ -404,10 +404,13 @@ const PlaceDetailModal = memo(({
                   <MemoryQuestionCard
                     key={q.id}
                     item={q}
+                    variant={q.variant || 'waiting'}
                     busy={questionBusyId === q.id}
                     failed={questionFailedId === q.id}
                     onAnswer={onAnswerRealQuestion}
-                    onNotNow={onNotNowQuestion}
+                    // Already put off: offering Not now a second time changes nothing (same
+                    // contract RequestsScreen's own declined section already has).
+                    onNotNow={q.variant === 'notNow' ? undefined : onNotNowQuestion}
                   />
                 ))}
               </View>
@@ -499,14 +502,37 @@ export default function PlacesScreen() {
 
   // 053 T010: the Hub's own pending questions, read once here and filtered per place/memory for
   // every card and modal below -- its own fetch, its own failure, independent of `places` above.
+  //
+  // Review fix (whole-branch review, Important 2): both filters below used to read
+  // `hubQuestions.pending` alone, so a question the viewer put off ("Not now") simply vanished
+  // from the place/memory view the moment `sayNotNow` moved it out of `pending` -- US2 Scenario 4
+  // requires it to stay "on the place", under Not now, the same way `RequestsScreen` already
+  // keeps it under its own Not now heading. Each is now `pending` plus `hubQuestions.notNow`,
+  // the latter tagged `variant: 'notNow'` so `MemoryQuestionCard` draws the plain label instead
+  // of a (pointless, already-answered-by-declining) second Not now button, while Answer still
+  // works -- nothing in the contract or the backend stops answering a question later.
   const hubQuestions = useMemoryQuestionsSummary(accessToken);
   const questionsForMemory = useCallback(
-    (entryId) => (entryId ? hubQuestions.pending.filter((q) => q.about?.entryId === entryId) : []),
-    [hubQuestions.pending],
+    (entryId) => (entryId
+      ? [
+          ...hubQuestions.pending.filter((q) => q.about?.entryId === entryId),
+          ...hubQuestions.notNow
+            .filter((q) => q.about?.entryId === entryId)
+            .map((q) => ({ ...q, variant: 'notNow' })),
+        ]
+      : []),
+    [hubQuestions.pending, hubQuestions.notNow],
   );
   const questionsForPlace = useCallback(
-    (placeId) => (placeId ? hubQuestions.pending.filter((q) => q.placeId === placeId && !q.about) : []),
-    [hubQuestions.pending],
+    (placeId) => (placeId
+      ? [
+          ...hubQuestions.pending.filter((q) => q.placeId === placeId && !q.about),
+          ...hubQuestions.notNow
+            .filter((q) => q.placeId === placeId && !q.about)
+            .map((q) => ({ ...q, variant: 'notNow' })),
+        ]
+      : []),
+    [hubQuestions.pending, hubQuestions.notNow],
   );
   // Answer (053 T011 fix): opens PlaceMemoryScreen locked to the asker, same as every other
   // place a Hub question's Answer button renders (RequestsScreen's "For you"/"Declined", the
@@ -668,6 +694,11 @@ export default function PlacesScreen() {
 
   // Opening a memory used to be a console.log, which is why MemoryDetailModal -- and the
   // three actions on it -- had never appeared on a screen despite being written.
+  //
+  // Only `PlaceDetailModal`'s own `onOpenMemory` reaches this any more (review fix, Important
+  // 1): `YearMemoriesModal` used to also call a parent-supplied `onMemoryPress` on the same tap,
+  // mounting this screen's `MemoryDetailModal` a second time behind its own -- `YearMemoriesModal`
+  // now manages its own reader (and its own Then & Now) entirely on its internal view stack.
   const handleMemoryPress = useCallback((memory) => {
     setDetailMemory(memory);
   }, []);
@@ -836,7 +867,6 @@ export default function PlacesScreen() {
         place={selectedPlace}
         year={selectedYear}
         onClose={handleCloseYearMemories}
-        onMemoryPress={handleMemoryPress}
         onAddMemory={handleAddMemory}
         onStartInterview={handleStartInterview}
         questionsForMemory={questionsForMemory}

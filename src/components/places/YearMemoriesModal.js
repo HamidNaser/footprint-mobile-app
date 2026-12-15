@@ -31,6 +31,8 @@ import { Ionicons } from '@expo/vector-icons';
 import MemoryCard from './MemoryCard';
 import MemoryRequestCard from './MemoryRequestCard';
 import MemoryDetailModal from './MemoryDetailModal';
+import ThenNowComparison from './ThenNowComparison';
+import { pickThenNow } from '../../utils/thenNow';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -214,7 +216,6 @@ const YearMemoriesModal = ({
   place,
   year,
   onClose,
-  onMemoryPress,
   onAddMemory,
   onStartInterview,
   // 053 T010: real Hub questions about a memory in this year, threaded down to every
@@ -252,6 +253,15 @@ const YearMemoriesModal = ({
     return yearData?.memories || [];
   }, [place, year]);
 
+  // Every memory at this place, across all years -- what Then & Now compares (same shape
+  // PlacesScreen's own `placeMemories` already builds). Independent of `year`/`memories` above:
+  // the point of Then & Now is comparing two eras, not just this one.
+  const placeMemories = useMemo(() => {
+    const years = place?.years || [];
+    return years.flatMap((y) => y.memories || []);
+  }, [place]);
+  const thenNowPair = useMemo(() => pickThenNow(placeMemories), [placeMemories]);
+
   // Get unique people
   const people = useMemo(() => {
     const peopleMap = {};
@@ -274,10 +284,25 @@ const YearMemoriesModal = ({
   }, []);
 
   // Open the full memory reader when a card is tapped.
+  //
+  // Review fix (whole-branch review, Important 1): this used to ALSO call a parent-supplied
+  // `onMemoryPress`, which is how `PlacesScreen` mounted its own `MemoryDetailModal` on top of
+  // this one for the same tap -- two readers for one memory, with only this modal's own copy
+  // ever visible (its native `<Modal>` draws above the other's plain overlay), so the hidden one
+  // was pure dead weight carrying its own "Delete this story" button for a story that might
+  // already be gone via the visible copy. This modal's own view stack is the only state a tap
+  // here needs to change.
   const handleMemoryPress = useCallback((memory) => {
     pushView({ type: 'memory', memory });
-    onMemoryPress?.(memory);
-  }, [pushView, onMemoryPress]);
+  }, [pushView]);
+
+  // Then & Now, reached from this modal's own reader (its pill button, or its share sheet's row)
+  // -- another layer on the same view stack, never `PlacesScreen`'s `showThenNow` (review fix:
+  // that state lived one level too high for this flow to ever reach, which is why the share
+  // sheet's "Then & Now" row rendered here but did nothing).
+  const handleThenNow = useCallback(() => {
+    pushView({ type: 'thenNow' });
+  }, [pushView]);
 
   const handleStoryPromptPress = useCallback((memory) => {
     onStartInterview?.(memory);
@@ -383,6 +408,8 @@ const YearMemoriesModal = ({
           <MemoryDetailModal
             memory={topView.memory}
             place={place}
+            placeMemories={placeMemories}
+            onThenNow={handleThenNow}
             onClose={popView}
             onAsk={handleAskAbout}
             onStartInterview={(memory) => {
@@ -395,6 +422,17 @@ const YearMemoriesModal = ({
             questionBusyId={questionBusyId}
             questionFailedId={questionFailedId}
             onDeleted={onDeleted}
+          />
+        )}
+
+        {/* Then & Now -- another layer on this modal's own view stack (review fix, Important
+            1), never `PlacesScreen`'s. */}
+        {topView?.type === 'thenNow' && thenNowPair && (
+          <ThenNowComparison
+            thenMemory={thenNowPair.then}
+            nowMemory={thenNowPair.now}
+            placeName={place?.name}
+            onClose={popView}
           />
         )}
 

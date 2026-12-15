@@ -129,6 +129,47 @@ describe('block payloads', () => {
   });
 });
 
+describe('053 review-fix: the composer form carries an already-uploaded item by id/url, not localPath', () => {
+  // PlaceMemoryScreen (053) uploads attachments before calling buildContentBlocks, the same way
+  // every other entry-creation path on this phone already does. Before this item reaches here it
+  // now carries the server's own `id`/`url` (MediaApi.uploadMedia's result) alongside its device
+  // `uri` -- and the Hub's `MediaInfoRequest.Id`/`.Url` are both required, non-nullable strings,
+  // so a media item with neither is refused outright. A `uri` with no `url` (nothing uploaded, as
+  // `JournalComposeModal`'s offline captures still are) is untouched: `localPath` as before.
+  it('emits a photo by id/url when it carries one, never a localPath alongside it', () => {
+    const blocks = buildContentBlocks({
+      attachedMedia: [{ type: 'photo', uri: 'file:///tmp/x.jpg', id: 'media-1', url: 'https://cdn/x.jpg' }],
+    });
+    expect(blocks[0].media[0].url).toBe('https://cdn/x.jpg');
+    expect(blocks[0].media[0].id).toBe('media-1');
+    expect(blocks[0].media[0].localPath).toBeUndefined();
+  });
+
+  it('emits a video by id/url the same way', () => {
+    const blocks = buildContentBlocks({
+      attachedMedia: [{ type: 'video', uri: 'file:///tmp/x.mp4', id: 'media-2', url: 'https://cdn/x.mp4', duration: 5000 }],
+    });
+    expect(blocks[0].media[0].url).toBe('https://cdn/x.mp4');
+    expect(blocks[0].media[0].id).toBe('media-2');
+    expect(blocks[0].media[0].localPath).toBeUndefined();
+  });
+
+  it('emits a voice recording by id/url the same way', () => {
+    const blocks = buildContentBlocks({
+      audioRecordings: [{ uri: 'file:///tmp/x.m4a', id: 'media-3', url: 'https://cdn/x.m4a', duration: 3000 }],
+    });
+    expect(blocks[0].media[0].url).toBe('https://cdn/x.m4a');
+    expect(blocks[0].media[0].id).toBe('media-3');
+    expect(blocks[0].media[0].localPath).toBeUndefined();
+  });
+
+  it('still falls back to localPath when nothing was uploaded (JournalComposeModal, unchanged)', () => {
+    const blocks = buildContentBlocks({ attachedMedia: [{ type: 'photo', uri: 'file:///tmp/x.jpg' }] });
+    expect(blocks[0].media[0].localPath).toBe('file:///tmp/x.jpg');
+    expect(blocks[0].media[0].url).toBeUndefined();
+  });
+});
+
 describe('edge cases', () => {
   it('returns nothing for an empty session', () => {
     expect(buildContentBlocks({})).toEqual([]);

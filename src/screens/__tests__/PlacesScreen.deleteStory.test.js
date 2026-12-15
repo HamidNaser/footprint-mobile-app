@@ -160,9 +160,10 @@ describe('PlacesScreen: reloading the place after a story is deleted', () => {
     // Babel's loose-mode destructuring transform here renames the component's parameter and
     // its function loses the name React would otherwise infer from `const MemoryCard = ...`,
     // so neither `findAllByType(MemoryCard)` (reference) nor a `.name` lookup finds it. This
-    // opens through YearMemoriesModal's own handler, which both shows its own inline reader AND
-    // forwards up to PlacesScreen's -- so there can be more than one MemoryDetailModal mounted
-    // at once; either one's onDeleted is the same callback PlacesScreen handed down.
+    // opens through YearMemoriesModal's own handler, which shows its own inline reader --
+    // exactly one (review fix, whole-branch review Important 1: this used to also forward up to
+    // PlacesScreen's own, mounting a second, hidden `MemoryDetailModal` for the same tap; see
+    // `PlacesScreen.yearMemoryDetailMount.test.js`).
     const memoryCardNode = tree.root.findAll(
       (n) => n.props && n.props.variant === 'grid' && n.props.memory?.entryId === 'e1'
     )[0];
@@ -174,7 +175,7 @@ describe('PlacesScreen: reloading the place after a story is deleted', () => {
       (n) => n.props && n.props.memory?.entryId === 'e1' && typeof n.props.onDeleted === 'function'
         && typeof n.props.onAsk === 'function'
     );
-    expect(modals.length).toBeGreaterThan(0);
+    expect(modals).toHaveLength(1);
 
     await act(async () => { modals[0].props.onDeleted('e1'); });
     await flush();

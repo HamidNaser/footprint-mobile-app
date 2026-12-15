@@ -362,10 +362,14 @@ const MemoryDetailModal = ({
                   <MemoryQuestionCard
                     key={q.id}
                     item={q}
+                    variant={q.variant || 'waiting'}
                     busy={questionBusyId === q.id}
                     failed={questionFailedId === q.id}
                     onAnswer={onAnswerRealQuestion}
-                    onNotNow={onNotNowQuestion}
+                    // Already put off (review fix, Important 2): Not now a second time would
+                    // change nothing -- same contract RequestsScreen's own declined section
+                    // already has.
+                    onNotNow={q.variant === 'notNow' ? undefined : onNotNowQuestion}
                   />
                 ))}
               </View>

@@ -55,6 +55,7 @@ import { VisibilityOptions, VISIBILITY_CONFIG, CUSTOM_VISIBILITY } from '../comp
 import { buildContentBlocks } from '../utils/journalBlocks';
 import { toDateKey } from '../utils/journalDate';
 import JournalApi from '../api/JournalApi';
+import MediaApi from '../api/MediaApi';
 import SettingsService from '../services/SettingsService';
 import { useAskablePeople } from '../hooks/useAskablePeople';
 import { updateMemoryQuestion } from '../services/MemoryQuestionsService';
@@ -176,16 +177,49 @@ export default function PlaceMemoryScreen() {
     setAudioRecordings((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
+  // Whole-branch review, Critical: every other entry-creation path on this phone uploads its
+  // media BEFORE building the wire copy (`JournalService._queueMediaBlockForUpload`,
+  // `SyncEngine._planEntryMedia`) -- this screen never did, because it is the one path with no
+  // offline queue to catch an unsent attachment (online only, research R5). A saved photo,
+  // video or voice recording posted nothing but a bare device `file://` path, which the Hub's
+  // `MediaInfoRequest` cannot bind at all (`Id` and `Url` are both required, non-nullable
+  // strings) -- the create 400s on every save with an attachment. Uploaded here, one call per
+  // item through `MediaApi.uploadMedia`, the same pattern `InterviewModeScreen`'s own
+  // `handleStopRecording`/`handleAddPhoto` already use: the result's `id`/`url` ride on the
+  // same item, and `journalBlocks.blocksFromComposer` emits a media item by that server address
+  // instead of its device path the moment it sees one (053 review-fix).
+  const uploadAttachment = useCallback(async (item, type) => {
+    const uploaded = await MediaApi.uploadMedia({
+      localUri: item.uri,
+      type,
+      width: item.width,
+      height: item.height,
+      duration: item.duration,
+      photoMetadata: item.photoMetadata,
+    });
+    return { ...item, id: uploaded.mediaId, url: uploaded.url };
+  }, []);
+
   const handleSave = useCallback(async () => {
     if (!hasContent || isSaving) return;
     setIsSaving(true);
     setSaveFailed(false);
 
     try {
+      // Left as local variables, never written back to `attachedMedia`/`audioRecordings`
+      // state: a failed upload must leave every word, photo and recording exactly as the
+      // screen already had them (same rule the `catch` below keeps for a failed create).
+      const uploadedMedia = await Promise.all(
+        attachedMedia.map((m) => uploadAttachment(m, m.type === 'video' ? 'video' : 'image')),
+      );
+      const uploadedAudio = await Promise.all(
+        audioRecordings.map((a) => uploadAttachment(a, 'audio')),
+      );
+
       const contentBlocks = buildContentBlocks({
         text,
-        attachedMedia,
-        audioRecordings,
+        attachedMedia: uploadedMedia,
+        audioRecordings: uploadedAudio,
         textNotes: [],
         blockLocation,
         mediaLocation: () => blockLocation,
@@ -242,6 +276,7 @@ export default function PlaceMemoryScreen() {
   }, [
     hasContent, isSaving, text, attachedMedia, audioRecordings, blockLocation, user?.id,
     pickedPeopleIds, dateInput, visibility, answersRequestId, navigation, accessToken,
+    uploadAttachment,
   ]);
 
   const handleClose = useCallback(() => navigation.goBack(), [navigation]);

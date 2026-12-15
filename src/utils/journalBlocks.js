@@ -379,6 +379,26 @@ function mediaItemFor(piece) {
  * @param {object} [params.blockLocation] - entry-level `{lat, lng, name}`
  * @param {(m: object) => object|undefined} [params.mediaLocation] - per-item coordinate resolver
  */
+/**
+ * The address of one legacy-composer media item: the server's own `id`/`url` when the item has
+ * already been uploaded, `localPath` otherwise (053 review-fix).
+ *
+ * `JournalComposeModal`'s captures are never uploaded before this call -- they go through the
+ * offline queue instead, so they only ever carry a device `uri` and this falls back exactly as
+ * it always has. `PlaceMemoryScreen` (053, online-only, no queue to catch an unsent attachment)
+ * now uploads each attachment through `MediaApi.uploadMedia` first and passes the result's
+ * `id`/`url` on the same item, alongside its still-present `uri` -- so `url` is what decides the
+ * shape, not which screen called in. Without this, every media item this form built carried
+ * `localPath` alone, which is a bare device path the Hub's `MediaInfoRequest` cannot bind at all
+ * (`Id` and `Url` are both required, non-nullable strings) -- the create 400s, or stores a media
+ * row that resolves to nothing, on every save with an attachment.
+ */
+function mediaAddressOf(item) {
+  return item?.url
+    ? { id: item.id, url: item.url }
+    : { localPath: item?.uri };
+}
+
 function blocksFromComposer({
   text = '',
   attachedMedia = [],
@@ -414,7 +434,7 @@ function blocksFromComposer({
       location: blockLocation,
       media: run.map((p) => ({
         localId: p.localId || `photo-${p.capturedAt ?? 0}-${p.uri}`,
-        localPath: p.uri,
+        ...mediaAddressOf(p),
         width: p.width,
         height: p.height,
         location: mediaLocation(p),
@@ -426,7 +446,7 @@ function blocksFromComposer({
       location: blockLocation,
       media: [{
         localId: item.localId || `video-${item.capturedAt ?? 0}-${item.uri}`,
-        localPath: item.uri,
+        ...mediaAddressOf(item),
         width: item.width,
         height: item.height,
         duration: item.duration,
@@ -445,7 +465,7 @@ function blocksFromComposer({
         location: recordedAt,
         media: [{
           localId: item.localId || `audio-${item.capturedAt ?? 0}-${item.uri}`,
-          localPath: item.uri,
+          ...mediaAddressOf(item),
           location: recordedAt,
         }],
         duration: item.duration,
