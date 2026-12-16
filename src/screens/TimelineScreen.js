@@ -588,7 +588,7 @@ import { SAME_YEAR_VIEW } from '../components/timeline/sameYear/useSameYearPlace
 import SameAge, { SAME_AGE_VIEW } from '../components/timeline/sameAge/SameAge';
 import { SameAgeStatus } from '../components/timeline/sameAge/sameAgeModel';
 import { momentsFromHighlights } from '../components/timeline/timelineModel';
-import { TIMELINE_TRAVEL_HEADING_STYLE } from '../components/timeline/timelineStyles';
+import { useTravelHeadingStyle } from '../components/timeline/timelineStyles';
 // 036 T022: 033 T025's own swipe rule, moved out of this file so Same year's list swipes the same
 // way -- see `timelineSwipe.js`'s own header, and this file's "033 T025" section.
 import { yearSwipePanConfig } from '../components/timeline/timelineSwipe';
@@ -603,11 +603,13 @@ import {
   TIMELINE_SAME_AGE_TAB_TEXT,
   timelineAllOfYearText,
 } from '../components/timeline/timelineWording';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
-const PRIMARY = '#4361ee';
-const BG = '#0a1424';
-const TEXT = '#E8EEF7';
-const MUTED = '#8AA0BC';
+
+
+
+
 
 /** How far above the opened row's own measured top `toggleMemory` scrolls it to -- enough that
  * the row is not pinned to the very edge of the screen. See this file's own header,
@@ -659,6 +661,7 @@ const MODE_OPTIONS = Object.freeze([
  * mounting (see this file's own header, "036 T012").
  */
 function ModeSwitch({ mode, onChange }) {
+  const styles = useStyles();
   return (
     <View style={styles.modeSwitch} testID="timeline-mode-switch">
       {MODE_OPTIONS.map((option) => {
@@ -685,6 +688,7 @@ function ModeSwitch({ mode, onChange }) {
  * prototype state `year-error`) -- shared between the highlights read and the `all` read, since
  * it is one fact ("this read failed") rendered the same way wherever it happens. */
 function YearLoadError({ onRetry }) {
+  const styles = useStyles();
   return (
     <View style={styles.centered} testID="year-load-error">
       <Text style={styles.errorText}>{TIMELINE_YEAR_LOAD_ERROR_TEXT}</Text>
@@ -701,6 +705,9 @@ function YearLoadError({ onRetry }) {
 }
 
 export default function TimelineScreen({ navigation } = {}) {
+  const styles = useStyles();
+  const travelHeadingStyle = useTravelHeadingStyle();
+  const { palette } = useLook();
   // --- data-model.md's own state table -----------------------------------------------------
   // depth (Generations): "the one chosen place in the line; 0, the reader, at start". 036 T010
   // (research R14) replaces 033's own `personId` state with it -- whose life is on screen is now
@@ -1455,7 +1462,7 @@ export default function TimelineScreen({ navigation } = {}) {
         />
         {/* Shared with Same year's own copy of this heading, from `timelineStyles.js`, rather
             than written out twice (fix round 1, review Minor). */}
-        <Text style={TIMELINE_TRAVEL_HEADING_STYLE}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
+        <Text style={travelHeadingStyle}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
         <YearList
           ref={yearsListRef}
           status={overviewStatus}
@@ -1496,7 +1503,7 @@ export default function TimelineScreen({ navigation } = {}) {
 
         {highlightsYear.status === TimelineLoadStatus.LOADING && (
           <View style={styles.centered} testID="year-loading">
-            <ActivityIndicator color={PRIMARY} size="large" />
+            <ActivityIndicator color={palette.primaryText} size="large" />
           </View>
         )}
 
@@ -1584,7 +1591,7 @@ export default function TimelineScreen({ navigation } = {}) {
                 <View style={styles.flexFill}>
                   {allYear.status === TimelineLoadStatus.LOADING && (
                     <View style={styles.centered} testID="show-all-loading">
-                      <ActivityIndicator color={PRIMARY} size="large" />
+                      <ActivityIndicator color={palette.primaryText} size="large" />
                     </View>
                   )}
 
@@ -1703,9 +1710,9 @@ export default function TimelineScreen({ navigation } = {}) {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: BG },
-  brand: { color: TEXT, fontSize: 24, fontWeight: '800', paddingHorizontal: 18, paddingTop: 12 },
+const useStyles = makeStyles((p) => ({
+  root: { flex: 1, backgroundColor: p.timelinePage },
+  brand: { color: p.timelineText, fontSize: 24, fontWeight: '800', paddingHorizontal: 18, paddingTop: 12 },
   // `travelHeading` used to live here; it is now `TIMELINE_TRAVEL_HEADING_STYLE` in
   // `components/timeline/timelineStyles.js`, shared with `sameYear/SameYear.js`.
   // 036 T012: one pane per side, both always rendered once Same year has been used. `display:
@@ -1719,12 +1726,12 @@ const styles = StyleSheet.create({
     marginTop: 12,
     padding: 3,
     borderRadius: 10,
-    backgroundColor: '#16263f',
+    backgroundColor: p.timelinePanel,
   },
   modeOption: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
-  modeOptionSelected: { backgroundColor: PRIMARY },
-  modeText: { color: MUTED, fontSize: 13, fontWeight: '700' },
-  modeTextSelected: { color: '#fff' },
+  modeOptionSelected: { backgroundColor: p.primary },
+  modeText: { color: p.timelineMuted, fontSize: 13, fontWeight: '700' },
+  modeTextSelected: { color: p.onPrimary },
   headerWrap: { paddingHorizontal: 18, paddingTop: 8 },
   flexFill: { flex: 1, paddingHorizontal: 18 },
   scroll: { flex: 1, paddingHorizontal: 18 },
@@ -1733,22 +1740,22 @@ const styles = StyleSheet.create({
   // here too would double it.
   swipeRegion: { flex: 1 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 40, gap: 12 },
-  errorText: { color: MUTED, fontSize: 14, textAlign: 'center' },
+  errorText: { color: p.timelineMuted, fontSize: 14, textAlign: 'center' },
   // Fix (C2/I1): small and unobtrusive, by design -- this must never read as a loading state
   // that implies anything below it is not really there yet (it is; see this file's own header).
-  refreshingText: { color: MUTED, fontSize: 11, fontWeight: '600', marginTop: 4, marginBottom: -2 },
-  retryBtn: { paddingVertical: 10, paddingHorizontal: 22, borderRadius: 20, backgroundColor: PRIMARY },
-  retryText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  refreshingText: { color: p.timelineMuted, fontSize: 11, fontWeight: '600', marginTop: 4, marginBottom: -2 },
+  retryBtn: { paddingVertical: 10, paddingHorizontal: 22, borderRadius: 20, backgroundColor: p.primary },
+  retryText: { color: p.onPrimary, fontSize: 14, fontWeight: '600' },
   sectionHeadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, marginBottom: 6 },
-  sectionHeading: { color: TEXT, fontSize: 16, fontWeight: '800' },
+  sectionHeading: { color: p.timelineText, fontSize: 16, fontWeight: '800' },
   sectionCount: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 12,
     fontWeight: '700',
-    backgroundColor: '#16263f',
+    backgroundColor: p.timelinePanel,
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 1,
     overflow: 'hidden',
   },
-});
+}));

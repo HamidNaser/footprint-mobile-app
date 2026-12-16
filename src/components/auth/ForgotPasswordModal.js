@@ -5,7 +5,6 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  StyleSheet,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
@@ -13,8 +12,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
-
-const PRIMARY = '#4361EE';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
 
 /**
  * Setting a new password from a code sent by email.
@@ -28,6 +28,8 @@ const PRIMARY = '#4361EE';
  */
 export default function ForgotPasswordModal({ visible, initialEmail = '', onClose, onDone }) {
   const { requestPasswordReset, resetPasswordWithCode } = useAuth();
+  const styles = useStyles();
+  const { look, palette } = useLook();
 
   const [step, setStep] = useState('request');
   const [email, setEmail] = useState(initialEmail);
@@ -93,7 +95,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
       >
         <View style={styles.panel}>
           <TouchableOpacity style={styles.close} onPress={close} accessibilityLabel="Close">
-            <Ionicons name="close" size={24} color="#888" />
+            <Ionicons name="close" size={24} color={palette.textGrey} />
           </TouchableOpacity>
 
           <ScrollView keyboardShouldPersistTaps="handled">
@@ -113,6 +115,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                   keyboardType="email-address"
                   textContentType="emailAddress"
                   placeholder="you@example.com"
+                  placeholderTextColor={placeholderColour({ look, palette })}
                 />
 
                 {!!error && <Text style={styles.error}>{error}</Text>}
@@ -123,7 +126,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                   disabled={busy || !email.trim()}
                 >
                   {busy
-                    ? <ActivityIndicator color="#FFF" />
+                    ? <ActivityIndicator color={palette.onPrimary} />
                     : <Text style={styles.submitText}>Send the code</Text>}
                 </TouchableOpacity>
 
@@ -148,6 +151,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                   keyboardType="number-pad"
                   maxLength={6}
                   placeholder="000000"
+                  placeholderTextColor={placeholderColour({ look, palette })}
                 />
 
                 <Text style={styles.label}>New password</Text>
@@ -178,7 +182,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                   disabled={busy || code.length !== 6 || !password}
                 >
                   {busy
-                    ? <ActivityIndicator color="#FFF" />
+                    ? <ActivityIndicator color={palette.onPrimary} />
                     : <Text style={styles.submitText}>Set the password</Text>}
                 </TouchableOpacity>
 
@@ -201,31 +205,32 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: {
     flex: 1,
     justifyContent: 'center',
     padding: 20,
-    backgroundColor: 'rgba(20,20,20,0.55)',
+    backgroundColor: p.overlayModal,
   },
   panel: {
     maxHeight: '85%',
     padding: 24,
     borderRadius: 14,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
   },
   close: { position: 'absolute', top: 10, right: 12, zIndex: 1, padding: 6 },
-  title: { fontSize: 20, fontWeight: '600', color: '#222', marginBottom: 8 },
-  desc: { fontSize: 14, lineHeight: 20, color: '#666', marginBottom: 20 },
-  label: { fontSize: 13, fontWeight: '500', color: '#444', marginBottom: 6 },
+  title: { fontSize: 20, fontWeight: '600', color: p.textDeep, marginBottom: 8 },
+  desc: { fontSize: 14, lineHeight: 20, color: p.textSecondary, marginBottom: 20 },
+  label: { fontSize: 13, fontWeight: '500', color: p.textDark, marginBottom: 6 },
   input: {
     borderWidth: 1,
-    borderColor: '#DDD',
+    borderColor: p.lineInput,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
     marginBottom: 16,
+    color: p.textStrong, // 059: the field set no text colour (platform black = textStrong on White)
   },
   // Six digits read off a screen and typed in one go: spacing them makes a transposed
   // pair visible before it is submitted.
@@ -233,20 +238,20 @@ const styles = StyleSheet.create({
   submit: {
     paddingVertical: 13,
     borderRadius: 8,
-    backgroundColor: PRIMARY,
+    backgroundColor: p.primary,
     alignItems: 'center',
   },
-  submitDisabled: { backgroundColor: '#B9C2E8' },
-  submitText: { color: '#FFF', fontSize: 15, fontWeight: '500' },
+  submitDisabled: { backgroundColor: p.primaryDisabled },
+  submitText: { color: p.onPrimary, fontSize: 15, fontWeight: '500' },
   secondary: { marginTop: 10, paddingVertical: 8, alignItems: 'center' },
-  secondaryText: { color: PRIMARY, fontSize: 13 },
+  secondaryText: { color: p.primaryText, fontSize: 13 },
   error: {
     marginBottom: 14,
     padding: 10,
     borderRadius: 6,
-    backgroundColor: '#FDECEA',
-    color: '#B3261E',
+    backgroundColor: p.dangerTintForm,
+    color: p.dangerMaterial,
     fontSize: 13,
   },
-  note: { marginTop: 14, fontSize: 12, lineHeight: 18, color: '#777' },
-});
+  note: { marginTop: 14, fontSize: 12, lineHeight: 18, color: p.textGreyMid },
+}));

@@ -6,10 +6,11 @@
  */
 
 import React, { memo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
 
 /**
  * JournalMapView - Web Version
@@ -23,11 +24,13 @@ export const JournalMapView = memo(({
   showCurrentLocation = true,
   style,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   return (
     <View style={[styles.container, style]}>
       <View style={styles.content}>
         <View style={styles.iconContainer}>
-          <Ionicons name="map-outline" size={64} color="#C7C7CC" />
+          <Ionicons name="map-outline" size={64} color={palette.iconFaint} />
         </View>
         <Text style={styles.title}>Map View Not Available</Text>
         <Text style={styles.subtitle}>
@@ -43,10 +46,10 @@ export const JournalMapView = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F7',
+    backgroundColor: p.fillWeb,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -59,7 +62,7 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: '#E5E5EA',
+    backgroundColor: p.line,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,
@@ -67,22 +70,22 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 15,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     lineHeight: 22,
   },
   entriesCount: {
     fontSize: 14,
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     marginTop: 16,
     fontWeight: '500',
   },
-});
+}));
 
 export default JournalMapView;

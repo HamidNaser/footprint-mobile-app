@@ -24,6 +24,8 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** The row's height, and so how far above it the recording bar sits. */
 export const DOCK_ROW_HEIGHT = 72;
@@ -37,6 +39,8 @@ export const DOCK_ROW_HEIGHT = 72;
  *   the row instead of as the row's middle button. Never remounts `voice`.
  */
 export default function CaptureDock({ onType, onCamera, voice, isRecording = false }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   return (
     <View testID="capture-dock" style={styles.dock}>
       <TouchableOpacity
@@ -46,7 +50,7 @@ export default function CaptureDock({ onType, onCamera, voice, isRecording = fal
         style={styles.button}
         onPress={onType}
       >
-        <Ionicons name="create-outline" size={22} color="#2B7DE9" />
+        <Ionicons name="create-outline" size={22} color={palette.brand} />
         <Text style={styles.label}>Type</Text>
       </TouchableOpacity>
 
@@ -59,14 +63,14 @@ export default function CaptureDock({ onType, onCamera, voice, isRecording = fal
         style={styles.button}
         onPress={onCamera}
       >
-        <Ionicons name="camera-outline" size={22} color="#2B7DE9" />
+        <Ionicons name="camera-outline" size={22} color={palette.brand} />
         <Text style={styles.label}>Camera</Text>
       </TouchableOpacity>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   dock: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -74,8 +78,8 @@ const styles = StyleSheet.create({
     height: DOCK_ROW_HEIGHT,
     paddingHorizontal: 16,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E5E5EA',
-    backgroundColor: '#FFFFFF',
+    borderTopColor: p.line,
+    backgroundColor: p.surface,
   },
   button: {
     width: 88,
@@ -86,7 +90,7 @@ const styles = StyleSheet.create({
   label: {
     marginTop: 4,
     fontSize: 12,
-    color: '#2B7DE9',
+    color: p.brand,
   },
   voiceSlot: {
     width: 88,
@@ -109,4 +113,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     alignItems: 'stretch',
   },
-});
+}));

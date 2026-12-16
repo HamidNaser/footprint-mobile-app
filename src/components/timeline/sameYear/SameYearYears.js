@@ -138,8 +138,8 @@ import YearCard, {
   YEAR_PLACES_PER_ROW,
   YEAR_ROW_GAP,
   YEAR_LIST_SIDE_PADDING,
-  YEAR_CARD_BADGE_STYLE,
-  YEAR_CARD_BADGE_TEXT_STYLE,
+  yearCardBadgeStyle,
+  yearCardBadgeTextStyle,
 } from '../YearCard';
 import {
   TIMELINE_RETRY_BUTTON_TEXT,
@@ -157,8 +157,10 @@ import {
   shownColumns,
   yearHasSomething,
 } from './sameYearModel';
+import { makeStyles } from '../../../theme/makeStyles';
+import { useLook } from '../../../theme/LookProvider';
 
-const PRIMARY = '#4361ee';
+
 
 /** A read nobody has started, for a shown column with no entry at all: loading, never an empty
  * ready one (FR-027, and the same default `useSameYearData` itself applies). */
@@ -313,6 +315,7 @@ const SameYearRow = React.memo(function SameYearRow({
   onOpenCard,
   onRetryPerson,
 }) {
+  const styles = useStyles();
   return (
     <TouchableOpacity
       style={styles.row}
@@ -471,6 +474,8 @@ const SameYearYears = forwardRef(function SameYearYears({
   onContentSizeChange,
   cardYearText,
 }, ref) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const width = Math.min(
     Array.isArray(columns) ? columns.length : 0,
     YEAR_PLACES_PER_ROW,
@@ -564,14 +569,14 @@ const SameYearYears = forwardRef(function SameYearYears({
 
   return (
     <View style={styles.message} testID="same-year-years-loading">
-      <ActivityIndicator size="large" color={PRIMARY} />
+      <ActivityIndicator size="large" color={palette.primaryText} />
     </View>
   );
 });
 
 export default SameYearYears;
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   list: {
     // From `YearCard.js`, never a literal: the card size is measured from this very number, and
     // the two must not drift apart (FR-034's "never grow").
@@ -603,8 +608,8 @@ const styles = StyleSheet.create({
   // `sameAge/SameAgeAges.js`'s own identical badge, so the two cannot silently drift apart -- see
   // that constant's own header for why only the *look* is shared, never the two files' different
   // gapWording logic.
-  cardYear: YEAR_CARD_BADGE_STYLE,
-  cardYearText: YEAR_CARD_BADGE_TEXT_STYLE,
+  cardYear: yearCardBadgeStyle(p),
+  cardYearText: yearCardBadgeTextStyle(p),
   message: {
     flex: 1,
     alignItems: 'center',
@@ -614,7 +619,7 @@ const styles = StyleSheet.create({
   },
   messageText: {
     fontSize: 14,
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     textAlign: 'center',
   },
   retryBtn: {
@@ -622,11 +627,11 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 20,
     borderRadius: 20,
-    backgroundColor: PRIMARY,
+    backgroundColor: p.primary,
   },
   retryText: {
-    color: '#fff',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
-});
+}));

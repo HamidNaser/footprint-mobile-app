@@ -27,9 +27,8 @@ import FaceTile from './FaceTile';
 import { ViewportScrollView, ViewportTile } from '../media/ViewportLists';
 import useFinishedClosing from './useFinishedClosing';
 import { NO_NAME_TEXT, CANCEL_TEXT } from './PeopleList';
-
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 export const PICKER_TITLE = 'Move this face to…';
 export const PICKER_LOAD_FAILED_TEXT = "We couldn't load your people just now. Try again.";
@@ -62,6 +61,8 @@ export default function PeoplePicker({
   closeLabel = 'Close without moving this face',
   onClosed,
 }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   // { people: object[] | null, loading, failed }
   const [state, setState] = useState({ people: null, loading: false, failed: false });
   const inFlight = useRef(false);
@@ -112,7 +113,7 @@ export default function PeoplePicker({
       </View>
     );
   } else if (!others) {
-    body = <ActivityIndicator style={styles.center} color={PRIMARY_COLOR} />;
+    body = <ActivityIndicator style={styles.center} color={palette.primary} />;
   } else if (others.length === 0) {
     body = <Text style={styles.muted}>{emptyText}</Text>;
   } else {
@@ -167,24 +168,24 @@ export default function PeoplePicker({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.35)' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: p.overlaySoft },
   sheet: {
-    backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 32,
+    backgroundColor: p.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 32,
     maxHeight: '75%',
   },
-  title: { fontSize: 17, fontWeight: '700', color: '#1a1a2e', marginBottom: 8 },
+  title: { fontSize: 17, fontWeight: '700', color: p.textInk, marginBottom: 8 },
   list: { flexGrow: 0 },
   row: {
     flexDirection: 'row', alignItems: 'center', paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e2e8f0',
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.lineSlate,
   },
   face: { borderRadius: 22, marginRight: 12 },
-  name: { fontSize: 16, color: '#1a1a2e' },
-  noName: { fontSize: 16, fontStyle: 'italic', color: TEXT_MUTED },
+  name: { fontSize: 16, color: p.textInk },
+  noName: { fontSize: 16, fontStyle: 'italic', color: p.textSlateMuted },
   center: { alignItems: 'center', marginVertical: 12 },
-  error: { fontSize: 14, color: '#dc2626', textAlign: 'center' },
-  muted: { fontSize: 14, color: TEXT_MUTED, marginVertical: 12, textAlign: 'center' },
-  link: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR, paddingVertical: 10, textAlign: 'center' },
-});
+  error: { fontSize: 14, color: p.dangerStrong, textAlign: 'center' },
+  muted: { fontSize: 14, color: p.textSlateMuted, marginVertical: 12, textAlign: 'center' },
+  link: { fontSize: 15, fontWeight: '600', color: p.primaryText, paddingVertical: 10, textAlign: 'center' },
+}));

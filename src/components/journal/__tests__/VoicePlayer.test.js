@@ -625,7 +625,7 @@ describe('VoicePlayer: the strip stays, and works (FR-021)', () => {
       flexDirection: 'row',
       alignItems: 'center',
       padding: 8,
-      backgroundColor: '#F5F5F5',
+      backgroundColor: '#f5f5f5',
       borderRadius: 8,
     });
 
@@ -660,7 +660,7 @@ describe('VoicePlayer: the strip stays, and works (FR-021)', () => {
 
     expect(flattenStyle(timeNode(tree, 'clip-a').props.style)).toMatchObject({
       fontSize: 11,
-      color: '#999',
+      color: '#999999',
       fontVariant: ['tabular-nums'],
       minWidth: 70,
       textAlign: 'right',

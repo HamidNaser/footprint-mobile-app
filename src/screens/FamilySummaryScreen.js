@@ -110,6 +110,8 @@ import { useAuth } from '../context/AuthContext';
 import { usePeopleCalendar } from '../hooks/usePeopleCalendar';
 import { getJournalBook } from '../services/SocialService';
 import { parseDateKey, toDateKey, todayKey } from '../utils/journalDate';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 /**
  * The look-ups take 1-50 people, so a household larger than that is covered to its first 50, as
@@ -142,11 +144,14 @@ export function nextDayKey(day) {
  * Nothing to read, in whatever words the caller has for it -- the whole book's, or the period's.
  * Drawn in this screen's own quiet style, as today.
  */
-const NothingToRead = ({ message }) => (
+const NothingToRead = ({ message }) => {
+  const styles = useStyles();
+  return (
   <View style={styles.centered}>
     <Text style={styles.statusText}>{message}</Text>
   </View>
 );
+};
 
 /**
  * This screen's own failure message, with a way to try again -- **unchanged wording** (FR-011).
@@ -155,7 +160,9 @@ const NothingToRead = ({ message }) => (
  * a page -- because from the reader's side they are one thing: the family's journal did not
  * arrive. What must never appear in its place is the empty message.
  */
-const CouldNotLoad = ({ onRetry }) => (
+const CouldNotLoad = ({ onRetry }) => {
+  const styles = useStyles();
+  return (
   <View style={styles.centered}>
     <Text style={styles.statusText}>Couldn't load the family summary.</Text>
     <TouchableOpacity
@@ -168,8 +175,11 @@ const CouldNotLoad = ({ onRetry }) => (
     </TouchableOpacity>
   </View>
 );
+};
 
 export default function FamilySummaryScreen({ navigation, route }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { user, accessToken } = useAuth();
   // Which household. A tree-node id, absent when it is your own.
   const memberId = route?.params?.memberId;
@@ -704,7 +714,7 @@ export default function FamilySummaryScreen({ navigation, route }) {
           style={styles.backButton}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="chevron-back" size={24} color="#4a453f" />
+          <Ionicons name="chevron-back" size={24} color={palette.textPaper} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
           <Text style={styles.headerTitle} numberOfLines={1}>{title}</Text>
@@ -827,8 +837,8 @@ export default function FamilySummaryScreen({ navigation, route }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#faf8f4' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.backgroundPaper },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -836,17 +846,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#e6e1d8',
+    borderBottomColor: p.linePaperSoft,
   },
   backButton: { width: 32, alignItems: 'flex-start' },
   headerCenter: { flex: 1, alignItems: 'center' },
-  headerTitle: { fontSize: 16, fontWeight: '600', color: '#4a453f' },
-  headerSubtitle: { fontSize: 12, color: '#948e86', marginTop: 2 },
+  headerTitle: { fontSize: 16, fontWeight: '600', color: p.textPaper },
+  headerSubtitle: { fontSize: 12, color: p.textPaperFaint, marginTop: 2 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 },
-  statusText: { fontSize: 14, color: '#948e86', textAlign: 'center', lineHeight: 20 },
+  statusText: { fontSize: 14, color: p.textPaperFaint, textAlign: 'center', lineHeight: 20 },
   retry: { paddingHorizontal: 16, paddingVertical: 8 },
-  retryText: { fontSize: 14, fontWeight: '600', color: '#4a453f' },
+  retryText: { fontSize: 14, fontWeight: '600', color: p.textPaper },
   // `flexGrow` so an empty page's message sits in the middle of the screen rather than at the
   // top of a list with nothing in it.
   listContent: { paddingBottom: 32, flexGrow: 1 },
-});
+}));

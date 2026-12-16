@@ -103,8 +103,9 @@ import {
   TIMELINE_SAME_AGE_NEEDS_BIRTH_YEAR_TEXT,
 } from '../timelineWording';
 import { SameAgeReaderState, droppedNotices, isDropped } from './sameAgeModel';
+import { makeStyles } from '../../../theme/makeStyles';
 
-const MUTED = '#8AA0BC';
+
 const FACE_SIZE = 24;
 
 // 041 T019 (FR-019): the same hit-slop every other small text link in this feature already
@@ -167,6 +168,7 @@ export function droppedFaceMask(columns) {
  * dropped notice drawing a dim one would be the odd state out) and the words
  * {@link droppedNotices} already worked out. */
 function NoticeRow({ notice }) {
+  const styles = useStyles();
   return (
     <View style={styles.row} testID={`same-age-notice-${notice.column}`}>
       <Avatar src={notice.person?.avatar ?? null} name={notice.person?.name || ''} size={FACE_SIZE} />
@@ -207,6 +209,7 @@ function readerNoticeWording(state) {
  *   {@link SameAgeReaderState.FAILED}, which offers no button at all.
  */
 export function ReaderNotice({ state, onAddBirthYear }) {
+  const styles = useStyles();
   const notice = readerNoticeWording(state);
   if (!notice) return null;
 
@@ -263,7 +266,7 @@ export default function SameAgeNotices({ columns, readerState, onAddBirthYear })
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -273,13 +276,13 @@ const styles = StyleSheet.create({
   },
   text: {
     flex: 1,
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 13,
   },
   // T015 (FR-014): "Add your birth year" -- the one notice in this file with an offer attached.
   offer: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '600',
   },
-});
+}));

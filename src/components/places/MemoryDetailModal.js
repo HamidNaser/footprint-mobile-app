@@ -31,28 +31,24 @@ import AddedLaterMark from '../journal/AddedLaterMark';
 import MemoryQuestionCard from '../requests/MemoryQuestionCard';
 import ShareMemorySheet from './ShareMemorySheet';
 import { JournalApi } from '../../api/JournalApi';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const BORDER_COLOR = '#e0e0e0';
-const SURFACE_COLOR = '#FFFFFF';
-const BACKGROUND_COLOR = '#F0F4FF';
 
-const RELATIONSHIP_COLORS = {
-  self: '#4361ee',
-  grandfather: '#9333ea',
-  grandmother: '#9333ea',
-  father: '#059669',
-  mother: '#059669',
-  uncle: '#0891b2',
-  aunt: '#0891b2',
-  cousin: '#ea580c',
-  friend: '#64748b',
-};
+const relationshipColours = (palette) => ({
+  self: palette.primaryText,
+  grandfather: palette.relationGrandparent,
+  grandmother: palette.relationGrandparent,
+  father: palette.relationParent,
+  mother: palette.relationParent,
+  uncle: palette.relationAuntUncle,
+  aunt: palette.relationAuntUncle,
+  cousin: palette.relationCousin,
+  friend: palette.textSlateMuted,
+});
 
 const formatDate = (dateString) => {
   if (!dateString) return '';
@@ -69,6 +65,7 @@ const formatDate = (dateString) => {
  * Swipeable media carousel with page dots.
  */
 const MediaCarousel = memo(({ media }) => {
+  const styles = useStyles();
   const [index, setIndex] = useState(0);
   // Keep pending photos: a photo that is still being prepared shows its plate, not a gap.
   const items = (media || []).filter(Boolean);
@@ -128,6 +125,8 @@ const MemoryDetailModal = ({
   // just this modal, which closes itself on success.
   onDeleted,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   // 053 T017 fix: the share icon below opens the real share sheet -- the sheet existed and
   // was fully tested, but nothing on the phone ever opened it (no caller wired a tap to it
   // anywhere in tasks.md), so "share a memory" was unreachable by a real tap.
@@ -181,7 +180,7 @@ const MemoryDetailModal = ({
 
   const author = memory.author || {};
   const relationshipColor =
-    RELATIONSHIP_COLORS[author.relationship] || RELATIONSHIP_COLORS.friend;
+    relationshipColours(palette)[author.relationship] || relationshipColours(palette).friend;
   // No mock fallback left to consult -- omitted or empty both mean nothing to show.
   const pendingQuestions = questions || [];
   const subtitle = [place?.name, memory.year].filter(Boolean).join(' · ');
@@ -201,7 +200,7 @@ const MemoryDetailModal = ({
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-            <Ionicons name="chevron-back" size={24} color={TEXT_COLOR} />
+            <Ionicons name="chevron-back" size={24} color={palette.text} />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
             <Text style={styles.headerTitle}>Memory</Text>
@@ -253,18 +252,18 @@ const MemoryDetailModal = ({
             {/* Action bar */}
             <View style={styles.actionBar}>
               {memory.readOnly !== true && (
-                <Ionicons name="heart-outline" size={22} color={TEXT_MUTED} />
+                <Ionicons name="heart-outline" size={22} color={palette.textSecondary} />
               )}
               {memory.readOnly !== true && (
-                <Ionicons name="chatbubble-outline" size={20} color={TEXT_MUTED} />
+                <Ionicons name="chatbubble-outline" size={20} color={palette.textSecondary} />
               )}
               <TouchableOpacity onPress={() => setShareOpen(true)} testID="memory-detail-share-button">
-                <Ionicons name="share-social-outline" size={20} color={TEXT_MUTED} />
+                <Ionicons name="share-social-outline" size={20} color={palette.textSecondary} />
               </TouchableOpacity>
               <Ionicons
                 name="bookmark-outline"
                 size={20}
-                color={TEXT_MUTED}
+                color={palette.textSecondary}
                 style={{ marginLeft: 'auto' }}
               />
             </View>
@@ -278,7 +277,7 @@ const MemoryDetailModal = ({
                   style={[styles.pill, styles.pillPrimary]}
                   onPress={() => onAsk?.(memory)}
                 >
-                  <Ionicons name="help-circle-outline" size={15} color="#FFF" />
+                  <Ionicons name="help-circle-outline" size={15} color={palette.onPrimary} />
                   <Text style={styles.pillPrimaryText}>Ask about this</Text>
                 </TouchableOpacity>
               )}
@@ -293,7 +292,7 @@ const MemoryDetailModal = ({
                   style={[styles.pill, styles.pillPrimary]}
                   onPress={() => onStartInterview?.(memory)}
                 >
-                  <Ionicons name="mic-outline" size={15} color="#FFF" />
+                  <Ionicons name="mic-outline" size={15} color={palette.onPrimary} />
                   <Text style={styles.pillPrimaryText}>Record a story</Text>
                 </TouchableOpacity>
               )}
@@ -307,7 +306,7 @@ const MemoryDetailModal = ({
                   style={[styles.pill, styles.pillSecondary]}
                   onPress={() => onThenNow?.(memory)}
                 >
-                  <Ionicons name="swap-horizontal-outline" size={15} color={PRIMARY_COLOR} />
+                  <Ionicons name="swap-horizontal-outline" size={15} color={palette.primaryText} />
                   <Text style={styles.pillSecondaryText}>Then &amp; Now</Text>
                 </TouchableOpacity>
               )}
@@ -323,9 +322,9 @@ const MemoryDetailModal = ({
                   testID="memory-detail-delete-story-button"
                 >
                   {deletingStory ? (
-                    <ActivityIndicator size="small" color="#FFF" />
+                    <ActivityIndicator size="small" color={palette.onPrimary} />
                   ) : (
-                    <Ionicons name="trash-outline" size={15} color="#FFF" />
+                    <Ionicons name="trash-outline" size={15} color={palette.onPrimary} />
                   )}
                   <Text style={styles.pillPrimaryText}>Delete this story</Text>
                 </TouchableOpacity>
@@ -348,7 +347,7 @@ const MemoryDetailModal = ({
             {/* Story prompt */}
             {!!storyPrompt && (
               <View style={styles.storyPrompt}>
-                <Ionicons name="mic" size={18} color={PRIMARY_COLOR} />
+                <Ionicons name="mic" size={18} color={palette.primaryText} />
                 <Text style={styles.storyPromptText}>{storyPrompt}</Text>
               </View>
             )}
@@ -395,15 +394,15 @@ const MemoryDetailModal = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: p.backgroundBlue,
     zIndex: 20,
   },
   container: {
     flex: 1,
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: p.backgroundBlue,
   },
   header: {
     flexDirection: 'row',
@@ -411,9 +410,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    borderBottomColor: p.lineGrey,
   },
   closeButton: {
     padding: 4,
@@ -426,11 +425,11 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   headerSubtitle: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginTop: 2,
   },
   content: {
@@ -439,7 +438,7 @@ const styles = StyleSheet.create({
   media: {
     width: SCREEN_WIDTH,
     height: SCREEN_WIDTH * 0.85,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
   },
   dots: {
     flexDirection: 'row',
@@ -451,10 +450,10 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: BORDER_COLOR,
+    backgroundColor: p.lineGrey,
   },
   dotActive: {
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     width: 18,
   },
   body: {
@@ -472,12 +471,12 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   authorAvatarFallback: {
-    backgroundColor: '#3a527a',
+    backgroundColor: p.placesSlate,
     alignItems: 'center',
     justifyContent: 'center',
   },
   authorInitial: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontWeight: '700',
     fontSize: 18,
   },
@@ -492,7 +491,7 @@ const styles = StyleSheet.create({
   authorName: {
     fontSize: 15,
     fontWeight: '700',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   relationshipBadge: {
     paddingHorizontal: 8,
@@ -500,20 +499,20 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   relationshipText: {
-    color: '#FFF',
+    color: p.onInk,
     fontSize: 11,
     fontWeight: '600',
     textTransform: 'capitalize',
   },
   dateText: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginTop: 2,
   },
   caption: {
     fontSize: 15,
     lineHeight: 22,
-    color: TEXT_COLOR,
+    color: p.text,
     marginBottom: 14,
   },
   actionBar: {
@@ -523,7 +522,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: '#f1f5f9',
+    borderColor: p.fillSlate,
   },
   pills: {
     flexDirection: 'row',
@@ -540,45 +539,45 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   pillPrimary: {
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
   },
   pillPrimaryText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 13,
     fontWeight: '600',
   },
   pillSecondary: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderWidth: 1,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   pillSecondaryText: {
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '600',
   },
   pillDanger: {
-    backgroundColor: '#FF3B30',
+    backgroundColor: p.danger,
   },
   deleteStoryFailedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 10,
-    backgroundColor: 'rgba(255, 59, 48, 0.08)',
+    backgroundColor: p.dangerWashFaint,
     borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.3)',
+    borderColor: p.dangerWash,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   deleteStoryFailedText: {
-    color: '#FF3B30',
+    color: p.danger,
     fontSize: 13,
     fontWeight: '600',
   },
   deleteStoryRetryText: {
-    color: '#FF3B30',
+    color: p.danger,
     fontSize: 13,
     fontWeight: '700',
     textDecorationLine: 'underline',
@@ -588,15 +587,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     marginTop: 16,
-    backgroundColor: 'rgba(67, 97, 238, 0.06)',
+    backgroundColor: p.primaryWashFaintest,
     borderWidth: 1,
-    borderColor: 'rgba(67, 97, 238, 0.2)',
+    borderColor: p.primaryWash,
     borderRadius: 12,
     padding: 12,
   },
   storyPromptText: {
     flex: 1,
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '600',
   },
@@ -606,9 +605,9 @@ const styles = StyleSheet.create({
   questionsTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: TEXT_COLOR,
+    color: p.text,
     marginBottom: 10,
   },
-});
+}));
 
 export default memo(MemoryDetailModal);

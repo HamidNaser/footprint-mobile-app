@@ -18,6 +18,7 @@ import {
   FIND_PEOPLE_NOT_NOW,
   FIND_PEOPLE_LINK,
 } from './findPeopleWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 /**
  * @param {object} props
@@ -38,6 +39,7 @@ export default function FindPeopleSheet({
   onNotNow,
   onClose,
 }) {
+  const styles = useStyles();
   if (!visible) return null;
 
   const close = () => {
@@ -122,44 +124,44 @@ export default function FindPeopleSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: p.overlayLight },
   sheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
     paddingBottom: 8,
   },
   handleRow: { alignItems: 'center', paddingVertical: 10 },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
-  title: { fontSize: 18, fontWeight: '700', color: '#1C1C1E', marginBottom: 8 },
-  body: { fontSize: 15, color: '#3A3A3C', marginBottom: 10 },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: p.sheetHandle },
+  title: { fontSize: 18, fontWeight: '700', color: p.textLabel, marginBottom: 8 },
+  body: { fontSize: 15, color: p.textCharcoal, marginBottom: 10 },
   bulletRow: { flexDirection: 'row', marginBottom: 6 },
-  bulletDot: { fontSize: 15, color: '#3A3A3C', width: 16 },
-  bullet: { flex: 1, fontSize: 15, color: '#3A3A3C' },
-  error: { fontSize: 14, color: '#D93025', marginVertical: 8 },
+  bulletDot: { fontSize: 15, color: p.textCharcoal, width: 16 },
+  bullet: { flex: 1, fontSize: 15, color: p.textCharcoal },
+  error: { fontSize: 14, color: p.dangerGoogle, marginVertical: 8 },
   primary: {
     alignItems: 'center',
     paddingVertical: 14,
     borderRadius: 12,
-    backgroundColor: '#2B7DE9',
+    backgroundColor: p.brandFill,
     marginTop: 8,
   },
-  primaryLabel: { fontSize: 16, fontWeight: '600', color: '#FFFFFF' },
+  primaryLabel: { fontSize: 16, fontWeight: '600', color: p.onPrimary },
   secondary: {
     alignItems: 'center',
     paddingVertical: 14,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E5EA',
+    borderColor: p.line,
     marginTop: 8,
   },
-  secondaryLabel: { fontSize: 16, fontWeight: '600', color: '#1C1C1E' },
+  secondaryLabel: { fontSize: 16, fontWeight: '600', color: p.textLabel },
   disabled: { opacity: 0.5 },
   link: { alignItems: 'center', paddingVertical: 14 },
-  linkLabel: { fontSize: 15, color: '#2B7DE9', textDecorationLine: 'underline' },
-});
+  linkLabel: { fontSize: 15, color: p.brand, textDecorationLine: 'underline' },
+}));
 
 export { FindPeopleSheet };

@@ -50,8 +50,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { groupByDecade } from './timelineModel';
 import { TIMELINE_JUMP_TO_A_YEAR_TEXT } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 export default function JumpToYear({ visible, years, currentYear, onSelectYear, onDismiss }) {
+  const styles = useStyles();
   // Closed means nothing of it exists -- not a hidden `Modal` still holding its subtree, the
   // same discipline `SaveAudienceSheet.js` already follows.
   if (!visible) return null;
@@ -132,17 +134,17 @@ export default function JumpToYear({ visible, years, currentYear, onSelectYear, 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
   },
   sheet: {
-    backgroundColor: '#0f1c30',
+    backgroundColor: p.timelineSheet,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     maxHeight: '75%',
@@ -156,10 +158,10 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#3A4A62',
+    backgroundColor: p.timelineHandle,
   },
   title: {
-    color: '#E8EEF7',
+    color: p.timelineText,
     fontSize: 18,
     fontWeight: '800',
     marginBottom: 12,
@@ -168,7 +170,7 @@ const styles = StyleSheet.create({
     maxHeight: '100%',
   },
   decadeLabel: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.6,
@@ -187,23 +189,23 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     borderRadius: 12,
-    backgroundColor: '#16263f',
+    backgroundColor: p.timelinePanel,
     alignItems: 'center',
   },
   yearTileCurrent: {
-    backgroundColor: '#4361ee',
+    backgroundColor: p.primary,
   },
   yearText: {
-    color: '#E8EEF7',
+    color: p.timelineText,
     fontSize: 16,
     fontWeight: '700',
   },
   yearTextCurrent: {
-    color: '#fff',
+    color: p.onPrimary,
   },
   countText: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 11,
     marginTop: 2,
   },
-});
+}));

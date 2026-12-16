@@ -47,6 +47,8 @@ import { useAuth } from '../context/AuthContext';
 import Avatar from '../components/Avatar';
 import { getPersonProfile, formatBirthday, locationText } from '../services/SocialService';
 import { notConnectedReason } from './personMenuRules';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 /** "← Back to Family" / "← Back to Friends" -- or plain "← Back" for anything else. */
 function backWordsFor(from) {
@@ -55,7 +57,9 @@ function backWordsFor(from) {
 }
 
 /** The one way out of this screen, worded by where the viewer came from (FR-017). */
-const BackPill = ({ from, onPress }) => (
+const BackPill = ({ from, onPress }) => {
+  const styles = useStyles();
+  return (
   <TouchableOpacity
     style={styles.backPill}
     onPress={onPress}
@@ -65,9 +69,11 @@ const BackPill = ({ from, onPress }) => (
     <Text style={styles.backPillText}>{backWordsFor(from)}</Text>
   </TouchableOpacity>
 );
+};
 
 /** A read-only section: absent entirely, heading included, when `visible` is false (FR-018). */
 const Section = ({ title, visible, children }) => {
+  const styles = useStyles();
   if (!visible) return null;
   return (
     <View style={styles.section}>
@@ -79,10 +85,13 @@ const Section = ({ title, visible, children }) => {
   );
 };
 
-const EducationRow = ({ education }) => (
+const EducationRow = ({ education }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.card}>
     <View style={styles.cardIconContainer}>
-      <Ionicons name="school" size={20} color="#007AFF" />
+      <Ionicons name="school" size={20} color={palette.accentText} />
     </View>
     <Text style={styles.cardTitle}>{education.institution}</Text>
     {education.degree ? (
@@ -97,20 +106,27 @@ const EducationRow = ({ education }) => (
     ) : null}
   </View>
 );
+};
 
-const EmploymentRow = ({ employment }) => (
+const EmploymentRow = ({ employment }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.card}>
     <View style={styles.cardIconContainer}>
-      <Ionicons name="briefcase" size={20} color="#34C759" />
+      <Ionicons name="briefcase" size={20} color={palette.success} />
     </View>
     <Text style={styles.cardTitle}>{employment.title || 'Position'}</Text>
     {employment.company ? <Text style={styles.cardSubtitle}>{employment.company}</Text> : null}
     {employment.isCurrent ? <Text style={styles.cardMeta}>Present</Text> : null}
   </View>
 );
+};
 
 /** Only ← Back and the message (FR-025); Try again for `cannotCheck` alone. */
-const Notice = ({ from, name, status, onBack, onRetry }) => (
+const Notice = ({ from, name, status, onBack, onRetry }) => {
+  const styles = useStyles();
+  return (
   <SafeAreaView style={styles.container}>
     <BackPill from={from} onPress={onBack} />
     <View style={styles.notice}>
@@ -130,8 +146,11 @@ const Notice = ({ from, name, status, onBack, onRetry }) => (
     </View>
   </SafeAreaView>
 );
+};
 
 export default function PersonProfileScreen({ route, navigation }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { accessToken } = useAuth();
   const params = route?.params || {};
   const { userId, name, from } = params;
@@ -164,7 +183,7 @@ export default function PersonProfileScreen({ route, navigation }) {
       <SafeAreaView style={styles.container}>
         <BackPill from={from} onPress={handleBack} />
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#007AFF" />
+          <ActivityIndicator size="large" color={palette.accent} />
         </View>
       </SafeAreaView>
     );
@@ -188,7 +207,7 @@ export default function PersonProfileScreen({ route, navigation }) {
           <Text style={styles.userName}>{profile.name}</Text>
           {locationLine ? (
             <View style={styles.locationRow}>
-              <Ionicons name="location-outline" size={14} color="#666" />
+              <Ionicons name="location-outline" size={14} color={palette.textSecondary} />
               <Text style={styles.locationText}>{locationLine}</Text>
             </View>
           ) : null}
@@ -221,10 +240,10 @@ export default function PersonProfileScreen({ route, navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   centered: {
     flex: 1,
@@ -241,7 +260,7 @@ const styles = StyleSheet.create({
   // Back pill
   backPill: {
     alignSelf: 'flex-start',
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderRadius: 20,
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -250,14 +269,14 @@ const styles = StyleSheet.create({
   backPillText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#007AFF',
+    color: p.accentText,
   },
 
   // Header
   header: {
     alignItems: 'center',
     paddingBottom: 24,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     marginBottom: 16,
   },
   avatar: {
@@ -266,7 +285,7 @@ const styles = StyleSheet.create({
   userName: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#000',
+    color: p.textStrong,
   },
   locationRow: {
     flexDirection: 'row',
@@ -275,25 +294,25 @@ const styles = StyleSheet.create({
   },
   locationText: {
     fontSize: 14,
-    color: '#666',
+    color: p.textSecondary,
     marginLeft: 4,
   },
 
   // Sections
   section: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     marginBottom: 16,
   },
   sectionHeader: {
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5E5',
+    borderBottomColor: p.lineLight,
   },
   sectionTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   sectionContent: {
     padding: 16,
@@ -305,18 +324,18 @@ const styles = StyleSheet.create({
   },
   fieldLabel: {
     fontSize: 12,
-    color: '#666',
+    color: p.textSecondary,
     marginBottom: 4,
     textTransform: 'uppercase',
   },
   fieldValue: {
     fontSize: 16,
-    color: '#000',
+    color: p.textStrong,
   },
 
   // Education / Employment cards
   card: {
-    backgroundColor: '#F8F8F8',
+    backgroundColor: p.backgroundProfile,
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
@@ -327,22 +346,22 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   cardSubtitle: {
     fontSize: 14,
-    color: '#666',
+    color: p.textSecondary,
     marginTop: 2,
   },
   cardMeta: {
     fontSize: 13,
-    color: '#888',
+    color: p.textGrey,
     marginTop: 8,
   },
 
   // Notice (notAllowed / notFound / cannotCheck)
   notice: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderRadius: 12,
     marginHorizontal: 16,
     marginTop: 8,
@@ -352,13 +371,13 @@ const styles = StyleSheet.create({
   noticeText: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
     textAlign: 'center',
   },
   retryButton: {
     marginTop: 16,
     borderWidth: 1,
-    borderColor: '#007AFF',
+    borderColor: p.accent,
     borderRadius: 20,
     paddingHorizontal: 20,
     paddingVertical: 10,
@@ -366,6 +385,6 @@ const styles = StyleSheet.create({
   retryText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#007AFF',
+    color: p.accentText,
   },
-});
+}));

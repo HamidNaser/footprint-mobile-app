@@ -6,7 +6,9 @@
  */
 
 import React, { memo } from 'react';
-import { View, StyleSheet, Dimensions } from 'react-native';
+import { View, Dimensions } from 'react-native';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -17,7 +19,10 @@ const COIL_COUNT = 7;
  * Single realistic wire coil element
  * Creates a 3D spiral effect with shadows and highlights
  */
-const Coil = memo(({ color = '#8B9097', size = 28 }) => {
+const Coil = memo(({ color: colorProp, size = 28 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const color = colorProp === undefined ? palette.calendarCoil : colorProp;
   const wireWidth = Math.max(4, size * 0.18);
   
   return (
@@ -90,7 +95,7 @@ const Coil = memo(({ color = '#8B9097', size = 28 }) => {
           height: size * 0.35,
           left: wireWidth + 2,
           top: size * 0.2,
-          backgroundColor: 'rgba(0,0,0,0.15)',
+          backgroundColor: palette.shadowSoft,
         }
       ]} />
     </View>
@@ -128,10 +133,13 @@ function adjustColor(color, amount) {
  */
 const CalendarCoils = memo(({ 
   coilCount = COIL_COUNT, 
-  color = '#8B9097', // Default to metallic gray
+  color: colorProp, // Default to metallic gray
   coilSize = 28,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const color = colorProp === undefined ? palette.calendarCoil : colorProp;
   const coils = Array.from({ length: coilCount }, (_, i) => i);
 
   return (
@@ -158,7 +166,7 @@ const CalendarCoils = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     width: '100%',
     alignItems: 'center',
@@ -180,9 +188,9 @@ const styles = StyleSheet.create({
     width: 12,
     height: 12,
     borderRadius: 6,
-    backgroundColor: '#E8E8E8',
+    backgroundColor: p.lineSoft,
     borderWidth: 1,
-    borderColor: '#D0D0D0',
+    borderColor: p.calendarCoilLine,
   },
 
   paperEdge: {
@@ -191,7 +199,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 20,
-    backgroundColor: '#FAFAFA',
+    backgroundColor: p.calendarPage,
     zIndex: -1,
   },
 
@@ -201,7 +209,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 1,
-    backgroundColor: '#E0E0E0',
+    backgroundColor: p.lineGrey,
   },
 
   coilsRow: {
@@ -219,7 +227,7 @@ const styles = StyleSheet.create({
 
   coilShadow: {
     position: 'absolute',
-    backgroundColor: 'rgba(0,0,0,0.08)',
+    backgroundColor: p.calendarShadow,
     borderRadius: 20,
   },
 
@@ -255,7 +263,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     borderRadius: 2,
   },
-});
+}));
 
 export { CalendarCoils };
 export default CalendarCoils;

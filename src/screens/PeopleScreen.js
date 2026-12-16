@@ -35,10 +35,8 @@ import PeopleList, {
 import { ViewportScrollView } from '../components/media/ViewportLists';
 import FindPeopleSheet from '../components/people/FindPeopleSheet';
 import { COULD_NOT_TURN_ON_TEXT } from '../components/people/findPeopleWording';
-
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
-const DANGER = '#dc2626';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 // ---- Words --------------------------------------------------------------------------------------
 
@@ -142,6 +140,8 @@ function selectMessages({ settings, summary, anyoneFound }) {
  * @param {object} props.navigation
  */
 export default function PeopleScreen({ navigation }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   // null until read; never a guess. `failed` is a read that did not come back.
   // `ignored`: undefined while not asked for (or being read), null if that read failed, else the list.
   const [data, setData] = useState(null); // { settings, summary, people, ignored }
@@ -407,7 +407,7 @@ export default function PeopleScreen({ navigation }) {
         </View>
       );
     }
-    if (!data) return <ActivityIndicator style={styles.center} color={PRIMARY_COLOR} />;
+    if (!data) return <ActivityIndicator style={styles.center} color={palette.primary} />;
 
     const { settings, summary, people, anyoneFound } = data;
     const messages = selectMessages({ settings, summary, anyoneFound });
@@ -427,8 +427,8 @@ export default function PeopleScreen({ navigation }) {
               value={Boolean(settings.enabled)}
               disabled={cannotTurnOn || busy}
               onValueChange={onSwitch}
-              trackColor={{ false: '#E5E5EA', true: PRIMARY_COLOR + '80' }}
-              thumbColor={settings.enabled ? PRIMARY_COLOR : '#FFF'}
+              trackColor={{ false: palette.line, true: palette.primary + '80' }}
+              thumbColor={settings.enabled ? palette.primary : palette.switchThumb}
             />
           </View>
           {messages ? messages.map((m) => <Text key={m} style={styles.message}>{m}</Text>) : null}
@@ -484,7 +484,7 @@ export default function PeopleScreen({ navigation }) {
           accessibilityLabel="Back"
           testID="people-back"
         >
-          <Ionicons name="chevron-back" size={26} color={PRIMARY_COLOR} />
+          <Ionicons name="chevron-back" size={26} color={palette.primaryText} />
         </TouchableOpacity>
         <Text style={styles.title}>{PEOPLE_SCREEN_TITLE}</Text>
       </View>
@@ -505,23 +505,23 @@ export default function PeopleScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.pageSoft },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8 },
-  title: { fontSize: 26, fontWeight: '700', color: '#1a1a2e', marginLeft: 4 },
+  title: { fontSize: 26, fontWeight: '700', color: p.textInk, marginLeft: 4 },
   body: { padding: 16 },
-  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: p.surface },
   switchRow: { flexDirection: 'row', alignItems: 'center' },
   switchText: { flex: 1, marginRight: 12 },
-  label: { fontSize: 16, fontWeight: '600', color: '#1a1a2e' },
-  hint: { fontSize: 13, color: TEXT_MUTED, marginTop: 4 },
-  message: { fontSize: 14, color: '#334155', marginTop: 12 },
-  count: { fontSize: 15, color: '#1a1a2e', marginVertical: 3 },
-  saved: { fontSize: 14, color: '#15803d', marginBottom: 12 },
-  error: { fontSize: 14, color: DANGER, marginBottom: 12 },
-  muted: { fontSize: 13, color: TEXT_MUTED, marginBottom: 12, textAlign: 'center' },
+  label: { fontSize: 16, fontWeight: '600', color: p.textInk },
+  hint: { fontSize: 13, color: p.textSlateMuted, marginTop: 4 },
+  message: { fontSize: 14, color: p.textSlateStrong, marginTop: 12 },
+  count: { fontSize: 15, color: p.textInk, marginVertical: 3 },
+  saved: { fontSize: 14, color: p.successText, marginBottom: 12 },
+  error: { fontSize: 14, color: p.dangerStrong, marginBottom: 12 },
+  muted: { fontSize: 13, color: p.textSlateMuted, marginBottom: 12, textAlign: 'center' },
   center: { alignItems: 'center', marginVertical: 24 },
-  link: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR, paddingVertical: 8 },
-  danger: { fontSize: 16, fontWeight: '600', color: DANGER, paddingVertical: 4 },
+  link: { fontSize: 15, fontWeight: '600', color: p.primaryText, paddingVertical: 8 },
+  danger: { fontSize: 16, fontWeight: '600', color: p.dangerStrong, paddingVertical: 4 },
   disabled: { opacity: 0.5 },
-});
+}));

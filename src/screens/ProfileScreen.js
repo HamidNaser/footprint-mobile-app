@@ -20,21 +20,30 @@ import { useAuth } from '../context/AuthContext';
 import ProfileService from '../services/ProfileService';
 import { pickEditableProfileFields } from '../utils/profileFields';
 import PlaceSearchField from '../components/profile/PlaceSearchField';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 // ==================== SECTION COMPONENTS ====================
 
-const SectionHeader = ({ title, onAdd, editable = true }) => (
+const SectionHeader = ({ title, onAdd, editable = true }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.sectionHeader}>
     <Text style={styles.sectionTitle}>{title}</Text>
     {editable && (
       <TouchableOpacity onPress={onAdd} style={styles.addButton}>
-        <Ionicons name="add-circle-outline" size={24} color="#007AFF" />
+        <Ionicons name="add-circle-outline" size={24} color={palette.accentText} />
       </TouchableOpacity>
     )}
   </View>
 );
+};
 
-const EditableField = ({ label, value, onEdit, multiline = false }) => (
+const EditableField = ({ label, value, onEdit, multiline = false }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.fieldContainer}>
     <Text style={styles.fieldLabel}>{label}</Text>
     <View style={styles.fieldValueContainer}>
@@ -43,12 +52,13 @@ const EditableField = ({ label, value, onEdit, multiline = false }) => (
       </Text>
       {onEdit && (
         <TouchableOpacity onPress={onEdit} style={styles.editFieldButton}>
-          <Ionicons name="pencil" size={16} color="#007AFF" />
+          <Ionicons name="pencil" size={16} color={palette.accentText} />
         </TouchableOpacity>
       )}
     </View>
   </View>
 );
+};
 
 const ARRANGEMENTS = [
   { value: 'remote', label: 'Remote' },
@@ -58,18 +68,21 @@ const ARRANGEMENTS = [
 const arrangementLabel = (value) => ARRANGEMENTS.find((a) => a.value === value)?.label;
 const REMOTE_PLACE_LABEL = "Where you work from (your own city, not the company's headquarters)";
 
-const EducationCard = ({ education, onEdit, onDelete }) => (
+const EducationCard = ({ education, onEdit, onDelete }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.card}>
     <View style={styles.cardHeader}>
       <View style={styles.cardIconContainer}>
-        <Ionicons name="school" size={20} color="#007AFF" />
+        <Ionicons name="school" size={20} color={palette.accentText} />
       </View>
       <View style={styles.cardActions}>
         <TouchableOpacity onPress={onEdit} style={styles.cardAction}>
-          <Ionicons name="pencil" size={16} color="#666" />
+          <Ionicons name="pencil" size={16} color={palette.textSecondary} />
         </TouchableOpacity>
         <TouchableOpacity onPress={onDelete} style={styles.cardAction}>
-          <Ionicons name="trash" size={16} color="#FF3B30" />
+          <Ionicons name="trash" size={16} color={palette.danger} />
         </TouchableOpacity>
       </View>
     </View>
@@ -87,8 +100,11 @@ const EducationCard = ({ education, onEdit, onDelete }) => (
     {education.description && <Text style={styles.cardDescription}>{education.description}</Text>}
   </View>
 );
+};
 
 const EmploymentCard = ({ employment, onEdit, onDelete }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const formatDate = (date) => {
     if (!date) return '';
     const d = new Date(date);
@@ -99,14 +115,14 @@ const EmploymentCard = ({ employment, onEdit, onDelete }) => {
     <View style={styles.card}>
       <View style={styles.cardHeader}>
         <View style={styles.cardIconContainer}>
-          <Ionicons name="briefcase" size={20} color="#34C759" />
+          <Ionicons name="briefcase" size={20} color={palette.success} />
         </View>
         <View style={styles.cardActions}>
           <TouchableOpacity onPress={onEdit} style={styles.cardAction}>
-            <Ionicons name="pencil" size={16} color="#666" />
+            <Ionicons name="pencil" size={16} color={palette.textSecondary} />
           </TouchableOpacity>
           <TouchableOpacity onPress={onDelete} style={styles.cardAction}>
-            <Ionicons name="trash" size={16} color="#FF3B30" />
+            <Ionicons name="trash" size={16} color={palette.danger} />
           </TouchableOpacity>
         </View>
       </View>
@@ -124,21 +140,24 @@ const EmploymentCard = ({ employment, onEdit, onDelete }) => {
   );
 };
 
-const AddressCard = ({ address, onEdit, onDelete }) => (
+const AddressCard = ({ address, onEdit, onDelete }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.card}>
     <View style={styles.cardHeader}>
       <View style={styles.cardIconContainer}>
-        <Ionicons name="location" size={20} color="#FF9500" />
+        <Ionicons name="location" size={20} color={palette.warning} />
       </View>
-      <View style={[styles.cardLabelBadge, { backgroundColor: '#FF950020' }]}>
-        <Text style={[styles.cardLabelText, { color: '#FF9500' }]}>{address.label}</Text>
+      <View style={[styles.cardLabelBadge, { backgroundColor: palette.warningWash }]}>
+        <Text style={[styles.cardLabelText, { color: palette.warning }]}>{address.label}</Text>
       </View>
       <View style={styles.cardActions}>
         <TouchableOpacity onPress={onEdit} style={styles.cardAction}>
-          <Ionicons name="pencil" size={16} color="#666" />
+          <Ionicons name="pencil" size={16} color={palette.textSecondary} />
         </TouchableOpacity>
         <TouchableOpacity onPress={onDelete} style={styles.cardAction}>
-          <Ionicons name="trash" size={16} color="#FF3B30" />
+          <Ionicons name="trash" size={16} color={palette.danger} />
         </TouchableOpacity>
       </View>
     </View>
@@ -154,30 +173,40 @@ const AddressCard = ({ address, onEdit, onDelete }) => (
     )}
   </View>
 );
+};
 
-const EthnicityBar = ({ component }) => (
+const EthnicityBar = ({ component }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.ethnicityItem}>
     <View style={styles.ethnicityHeader}>
       <Text style={styles.ethnicityName}>{component.name}</Text>
       <Text style={styles.ethnicityPercent}>{component.percentage}%</Text>
     </View>
     <View style={styles.ethnicityBarBg}>
-      <View style={[styles.ethnicityBarFill, { width: `${component.percentage}%`, backgroundColor: component.color || '#007AFF' }]} />
+      <View style={[styles.ethnicityBarFill, { width: `${component.percentage}%`, backgroundColor: component.color || palette.accent }]} />
     </View>
   </View>
 );
+};
 
-const AncestryResultCard = ({ result }) => (
+const AncestryResultCard = ({ result }) => {
+  const styles = useStyles();
+  return (
   <View style={styles.ancestryCard}>
     <Text style={styles.ancestryHeritage}>{result.heritage}</Text>
     {result.percentage && <Text style={styles.ancestryPercent}>{result.percentage}%</Text>}
     {result.description && <Text style={styles.ancestryDescription}>{result.description}</Text>}
   </View>
 );
+};
 
 // ==================== MAIN COMPONENT ====================
 
 export default function ProfileScreen({ navigation, route }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { user, logout, fetchProfile, updateProfile, accessToken, isLoading: authLoading } = useAuth();
 
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -458,7 +487,7 @@ export default function ProfileScreen({ navigation, route }) {
     return (
       <SafeAreaView style={styles.container}>
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#007AFF" />
+          <ActivityIndicator size="large" color={palette.accent} />
           <Text style={styles.loadingText}>Loading profile...</Text>
         </View>
       </SafeAreaView>
@@ -473,7 +502,7 @@ export default function ProfileScreen({ navigation, route }) {
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
-          <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor="#007AFF" />
+          <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={palette.accent} />
         }
       >
         {error ? (
@@ -489,7 +518,7 @@ export default function ProfileScreen({ navigation, route }) {
             style={styles.backButton}
             onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MainTabs'))}
           >
-            <Ionicons name="chevron-back" size={24} color="#007AFF" />
+            <Ionicons name="chevron-back" size={24} color={palette.accentText} />
           </TouchableOpacity>
 
           {/* Settings Button */}
@@ -497,7 +526,7 @@ export default function ProfileScreen({ navigation, route }) {
             style={styles.settingsButton}
             onPress={() => navigation.navigate('Settings')}
           >
-            <Ionicons name="settings-outline" size={24} color="#007AFF" />
+            <Ionicons name="settings-outline" size={24} color={palette.accentText} />
           </TouchableOpacity>
           
           <View style={styles.avatarContainer}>
@@ -509,14 +538,14 @@ export default function ProfileScreen({ navigation, route }) {
               </View>
             )}
             <TouchableOpacity style={styles.avatarEditButton}>
-              <Ionicons name="camera" size={16} color="#FFF" />
+              <Ionicons name="camera" size={16} color={palette.onPrimary} />
             </TouchableOpacity>
           </View>
           <Text style={styles.userName}>{getFullName()}</Text>
           {user?.nameArabic && <Text style={styles.userNameArabic}>{user.nameArabic}</Text>}
           {getLocation() && (
             <View style={styles.locationRow}>
-              <Ionicons name="location-outline" size={14} color="#666" />
+              <Ionicons name="location-outline" size={14} color={palette.textSecondary} />
               <Text style={styles.locationText}>{getLocation()}</Text>
             </View>
           )}
@@ -525,7 +554,7 @@ export default function ProfileScreen({ navigation, route }) {
             style={styles.myPrivacyButton}
             onPress={() => navigation.navigate('MyPrivacy')}
           >
-            <Ionicons name="settings-outline" size={16} color="#007AFF" />
+            <Ionicons name="settings-outline" size={16} color={palette.accentText} />
             <Text style={styles.myPrivacyButtonText}>My privacy</Text>
           </TouchableOpacity>
         </View>
@@ -670,7 +699,7 @@ export default function ProfileScreen({ navigation, route }) {
 
         {/* Logout Button */}
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-          <Ionicons name="log-out-outline" size={20} color="#FF3B30" />
+          <Ionicons name="log-out-outline" size={20} color={palette.danger} />
           <Text style={styles.logoutText}>Log Out</Text>
         </TouchableOpacity>
 
@@ -741,6 +770,8 @@ const BIRTH_DATE_FORMAT_ERROR = 'Use the format YYYY-MM-DD, for example 1990-05-
 const EditModal = ({
   visible, type, data, onClose, onSave, isSaving, accessToken, focusField = null,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const [formData, setFormData] = useState({});
   // 041 T015 fix round 1: the Birth Date field's own inline validation message -- `''` when there
   // is nothing wrong (the common case, and every other field's own state).
@@ -945,7 +976,7 @@ const EditModal = ({
           <Text style={styles.modalTitle}>{getTitle()}</Text>
           <TouchableOpacity testID="profile-edit-save" onPress={handleSave} disabled={isSaving} style={styles.modalHeaderButton}>
             {isSaving ? (
-              <ActivityIndicator size="small" color="#007AFF" />
+              <ActivityIndicator size="small" color={palette.accent} />
             ) : (
               <Text style={styles.modalSaveText}>Save</Text>
             )}
@@ -966,7 +997,10 @@ const EditModal = ({
 const ModalInput = ({
   label, value, onChange, multiline = false, numberOfLines = 1, keyboardType = 'default',
   placeholder, style, testID, autoFocus = false,
-}) => (
+}) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={[styles.modalInputContainer, style]}>
     <Text style={styles.modalInputLabel}>{label}</Text>
     <TextInput
@@ -978,40 +1012,41 @@ const ModalInput = ({
       numberOfLines={numberOfLines}
       keyboardType={keyboardType}
       placeholder={placeholder}
-      placeholderTextColor="#999"
+      placeholderTextColor={palette.textFaint}
       autoFocus={autoFocus}
     />
   </View>
 );
+};
 
 // ==================== STYLES ====================
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   arrangementOption: {
     flex: 1,
     paddingVertical: 10,
     marginRight: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#DDD',
-    backgroundColor: '#FFF',
+    borderColor: p.lineInput,
+    backgroundColor: p.surface,
     alignItems: 'center',
   },
   arrangementOptionSelected: {
-    borderColor: '#007AFF',
-    backgroundColor: '#E8F2FF',
+    borderColor: p.accent,
+    backgroundColor: p.accentTint,
   },
   arrangementText: {
     fontSize: 14,
-    color: '#333',
+    color: p.text,
   },
   arrangementTextSelected: {
-    color: '#007AFF',
+    color: p.accentText,
     fontWeight: '600',
   },
   container: {
     flex: 1,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   loadingContainer: {
     flex: 1,
@@ -1020,7 +1055,7 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 12,
-    color: '#666',
+    color: p.textSecondary,
     fontSize: 16,
   },
   scrollView: {
@@ -1030,14 +1065,14 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   errorContainer: {
-    backgroundColor: '#FFE5E5',
+    backgroundColor: p.dangerTintProfile,
     padding: 12,
     marginHorizontal: 16,
     marginTop: 8,
     borderRadius: 8,
   },
   errorText: {
-    color: '#FF3B30',
+    color: p.danger,
     textAlign: 'center',
   },
 
@@ -1045,7 +1080,7 @@ const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
     paddingVertical: 24,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     marginBottom: 16,
     position: 'relative',
   },
@@ -1056,7 +1091,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 10,
@@ -1068,7 +1103,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
     justifyContent: 'center',
     alignItems: 'center',
     zIndex: 10,
@@ -1086,36 +1121,36 @@ const styles = StyleSheet.create({
     width: 100,
     height: 100,
     borderRadius: 50,
-    backgroundColor: '#007AFF',
+    backgroundColor: p.accent,
     justifyContent: 'center',
     alignItems: 'center',
   },
   avatarInitials: {
     fontSize: 36,
     fontWeight: 'bold',
-    color: '#FFF',
+    color: p.onPrimary,
   },
   avatarEditButton: {
     position: 'absolute',
     bottom: 0,
     right: 0,
-    backgroundColor: '#007AFF',
+    backgroundColor: p.accent,
     width: 32,
     height: 32,
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 3,
-    borderColor: '#FFF',
+    borderColor: p.surfaceEdge,
   },
   userName: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#000',
+    color: p.textStrong,
   },
   userNameArabic: {
     fontSize: 18,
-    color: '#666',
+    color: p.textSecondary,
     marginTop: 4,
   },
   locationRow: {
@@ -1125,19 +1160,19 @@ const styles = StyleSheet.create({
   },
   locationText: {
     fontSize: 14,
-    color: '#666',
+    color: p.textSecondary,
     marginLeft: 4,
   },
   userEmail: {
     fontSize: 14,
-    color: '#888',
+    color: p.textGrey,
     marginTop: 4,
   },
   myPrivacyButton: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#007AFF',
+    borderColor: p.accent,
     borderRadius: 20,
     paddingHorizontal: 16,
     paddingVertical: 8,
@@ -1146,13 +1181,13 @@ const styles = StyleSheet.create({
   myPrivacyButtonText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#007AFF',
+    color: p.accentText,
     marginLeft: 6,
   },
 
   // Sections
   section: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     marginBottom: 16,
   },
   sectionHeader: {
@@ -1162,12 +1197,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5E5',
+    borderBottomColor: p.lineLight,
   },
   sectionTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   addButton: {
     padding: 4,
@@ -1182,7 +1217,7 @@ const styles = StyleSheet.create({
   },
   fieldLabel: {
     fontSize: 12,
-    color: '#666',
+    color: p.textSecondary,
     marginBottom: 4,
     textTransform: 'uppercase',
   },
@@ -1193,11 +1228,11 @@ const styles = StyleSheet.create({
   },
   fieldValue: {
     fontSize: 16,
-    color: '#000',
+    color: p.textStrong,
     flex: 1,
   },
   emptyValue: {
-    color: '#999',
+    color: p.textFaint,
     fontStyle: 'italic',
   },
   editFieldButton: {
@@ -1207,13 +1242,13 @@ const styles = StyleSheet.create({
   // Bio
   bioText: {
     fontSize: 16,
-    color: '#333',
+    color: p.text,
     lineHeight: 24,
   },
 
   // Cards
   card: {
-    backgroundColor: '#F8F8F8',
+    backgroundColor: p.backgroundProfile,
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
@@ -1246,11 +1281,11 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   cardSubtitle: {
     fontSize: 14,
-    color: '#666',
+    color: p.textSecondary,
     marginTop: 2,
   },
   cardMetaRow: {
@@ -1261,11 +1296,11 @@ const styles = StyleSheet.create({
   },
   cardMeta: {
     fontSize: 13,
-    color: '#888',
+    color: p.textGrey,
   },
   cardDescription: {
     fontSize: 14,
-    color: '#666',
+    color: p.textSecondary,
     marginTop: 8,
     lineHeight: 20,
   },
@@ -1281,16 +1316,16 @@ const styles = StyleSheet.create({
   },
   ethnicityName: {
     fontSize: 14,
-    color: '#333',
+    color: p.text,
   },
   ethnicityPercent: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#007AFF',
+    color: p.accentText,
   },
   ethnicityBarBg: {
     height: 8,
-    backgroundColor: '#E5E5E5',
+    backgroundColor: p.lineLight,
     borderRadius: 4,
   },
   ethnicityBarFill: {
@@ -1300,7 +1335,7 @@ const styles = StyleSheet.create({
 
   // Ancestry
   ancestryCard: {
-    backgroundColor: '#F8F8F8',
+    backgroundColor: p.backgroundProfile,
     borderRadius: 8,
     padding: 12,
     marginBottom: 8,
@@ -1308,23 +1343,23 @@ const styles = StyleSheet.create({
   ancestryHeritage: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   ancestryPercent: {
     fontSize: 14,
-    color: '#007AFF',
+    color: p.accentText,
     marginTop: 2,
   },
   ancestryDescription: {
     fontSize: 14,
-    color: '#666',
+    color: p.textSecondary,
     marginTop: 4,
   },
 
   // Empty states
   emptyText: {
     fontSize: 14,
-    color: '#999',
+    color: p.textFaint,
     textAlign: 'center',
     fontStyle: 'italic',
   },
@@ -1334,7 +1369,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     paddingVertical: 16,
     marginHorizontal: 16,
     marginTop: 8,
@@ -1342,7 +1377,7 @@ const styles = StyleSheet.create({
   },
   logoutText: {
     fontSize: 16,
-    color: '#FF3B30',
+    color: p.danger,
     marginLeft: 8,
     fontWeight: '500',
   },
@@ -1354,14 +1389,14 @@ const styles = StyleSheet.create({
   },
   footerText: {
     fontSize: 12,
-    color: '#999',
+    color: p.textFaint,
     marginTop: 4,
   },
 
   // Modal
   modalContainer: {
     flex: 1,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1369,9 +1404,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5E5',
+    borderBottomColor: p.lineLight,
   },
   modalHeaderButton: {
     minWidth: 60,
@@ -1379,15 +1414,15 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   modalCancelText: {
     fontSize: 17,
-    color: '#007AFF',
+    color: p.accentText,
   },
   modalSaveText: {
     fontSize: 17,
-    color: '#007AFF',
+    color: p.accentText,
     fontWeight: '600',
     textAlign: 'right',
   },
@@ -1402,7 +1437,7 @@ const styles = StyleSheet.create({
   },
   // 041 T015 fix round 1 (review, Important): the Birth Date field's own inline format message.
   fieldErrorText: {
-    color: '#FF3B30',
+    color: p.danger,
     fontSize: 13,
     marginTop: -12,
     marginBottom: 16,
@@ -1410,17 +1445,18 @@ const styles = StyleSheet.create({
   modalInputLabel: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#333',
+    color: p.text,
     marginBottom: 8,
   },
   modalInput: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
+    color: p.textStrong,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 12,
     fontSize: 16,
     borderWidth: 1,
-    borderColor: '#E5E5E5',
+    borderColor: p.lineLight,
   },
   modalInputMultiline: {
     minHeight: 100,
@@ -1433,4 +1469,4 @@ const styles = StyleSheet.create({
   halfInput: {
     flex: 1,
   },
-});
+}));

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { useMediaDerivative } from '../../hooks/useMediaDerivative';
 import { faceCrop } from './faceCrop';
+import { makeStyles } from '../../theme/makeStyles';
 
 /**
  * A square close-up of a face (feature 051's crop, see faceCrop.js). There is no face-crop
@@ -21,6 +22,7 @@ import { faceCrop } from './faceCrop';
  * component state.
  */
 export default function FaceTile({ mediaId, box, size = 64, accessibilityLabel = '', style, testID = 'face-tile' }) {
+  const styles = useStyles();
   const { src, state, onError } = useMediaDerivative({ mediaId }, { variant: 'display' });
   const [natural, setNatural] = useState(null); // { src, W, H }
 
@@ -50,8 +52,8 @@ export default function FaceTile({ mediaId, box, size = 64, accessibilityLabel =
   );
 }
 
-const styles = StyleSheet.create({
-  tile: { backgroundColor: '#E0E0E0', overflow: 'hidden' },
+const useStyles = makeStyles((p) => ({
+  tile: { backgroundColor: p.lineGrey, overflow: 'hidden' },
   image: { position: 'absolute' },
   hidden: { opacity: 0, width: '100%', height: '100%', left: 0, top: 0 },
-});
+}));

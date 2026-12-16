@@ -18,6 +18,9 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -36,6 +39,9 @@ const formatDateString = (date) => {
  * Web calendar component using TouchableOpacity grid
  */
 const WebCalendar = memo(({ selectedDate, onSelectDate, primaryColor, markedDates = {} }) => {
+  const webCalendarStyles = useWebCalendarStyles();
+  const { palette } = useLook();
+  const primaryInk = inkFor(palette, primaryColor);
   const [viewDate, setViewDate] = useState(new Date(selectedDate));
   
   const daysInMonth = useMemo(() => {
@@ -91,11 +97,11 @@ const WebCalendar = memo(({ selectedDate, onSelectDate, primaryColor, markedDate
       {/* Month navigation */}
       <View style={webCalendarStyles.monthNav}>
         <TouchableOpacity onPress={goToPrevMonth} style={webCalendarStyles.navButton}>
-          <Ionicons name="chevron-back" size={20} color={primaryColor} />
+          <Ionicons name="chevron-back" size={20} color={primaryInk} />
         </TouchableOpacity>
         <Text style={webCalendarStyles.monthText}>{monthName}</Text>
         <TouchableOpacity onPress={goToNextMonth} style={webCalendarStyles.navButton}>
-          <Ionicons name="chevron-forward" size={20} color={primaryColor} />
+          <Ionicons name="chevron-forward" size={20} color={primaryInk} />
         </TouchableOpacity>
       </View>
       
@@ -124,12 +130,12 @@ const WebCalendar = memo(({ selectedDate, onSelectDate, primaryColor, markedDate
                 <Text style={[
                   webCalendarStyles.dayText,
                   isSelected(date) && webCalendarStyles.selectedText,
-                  isToday(date) && !isSelected(date) && { color: primaryColor, fontWeight: '700' },
+                  isToday(date) && !isSelected(date) && { color: primaryInk, fontWeight: '700' },
                 ]}>
                   {date.getDate()}
                 </Text>
                 {hasEntries(date) && (
-                  <View style={[webCalendarStyles.entryDot, { backgroundColor: isSelected(date) ? '#fff' : primaryColor }]} />
+                  <View style={[webCalendarStyles.entryDot, { backgroundColor: isSelected(date) ? palette.surface : primaryColor }]} />
                 )}
               </>
             )}
@@ -140,7 +146,7 @@ const WebCalendar = memo(({ selectedDate, onSelectDate, primaryColor, markedDate
   );
 });
 
-const webCalendarStyles = StyleSheet.create({
+const useWebCalendarStyles = makeStyles((p) => ({
   container: {
     padding: 16,
   },
@@ -156,7 +162,7 @@ const webCalendarStyles = StyleSheet.create({
   monthText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
   },
   dayHeaders: {
     flexDirection: 'row',
@@ -167,7 +173,7 @@ const webCalendarStyles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 12,
     fontWeight: '500',
-    color: '#666',
+    color: p.textSecondary,
   },
   grid: {
     flexDirection: 'row',
@@ -189,17 +195,17 @@ const webCalendarStyles = StyleSheet.create({
   },
   todayCell: {
     borderWidth: 1,
-    borderColor: '#4361ee',
+    borderColor: p.primary,
   },
   dayText: {
     fontSize: 14,
-    color: '#333',
+    color: p.text,
   },
   selectedText: {
-    color: '#FFFFFF',
+    color: p.onPrimary,
     fontWeight: '600',
   },
-});
+}));
 
 /**
  * CalendarPickerModal component (Web version)
@@ -210,10 +216,13 @@ export const CalendarPickerModal = memo(({
   onSelectDate,
   onClose,
   markedDates = {},
-  primaryColor = '#4361ee',
+  primaryColor: primaryColorProp,
   minDate,
   maxDate,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.primary : primaryColorProp;
   /**
    * Go to today
    */
@@ -238,7 +247,7 @@ export const CalendarPickerModal = memo(({
               <View style={styles.header}>
                 <Text style={styles.headerTitle}>Select Date</Text>
                 <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-                  <Ionicons name="close" size={24} color="#666" />
+                  <Ionicons name="close" size={24} color={palette.textSecondary} />
                 </TouchableOpacity>
               </View>
 
@@ -259,7 +268,7 @@ export const CalendarPickerModal = memo(({
                   style={[styles.todayButton, { backgroundColor: primaryColor }]}
                   onPress={goToToday}
                 >
-                  <Ionicons name="today-outline" size={18} color="#FFF" />
+                  <Ionicons name="today-outline" size={18} color={palette.onPrimary} />
                   <Text style={styles.todayButtonText}>Today</Text>
                 </TouchableOpacity>
               </View>
@@ -271,23 +280,23 @@ export const CalendarPickerModal = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: p.overlay,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
   },
 
   modalContainer: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
     borderRadius: 16,
     width: Math.min(SCREEN_WIDTH - 40, 360),
     maxWidth: 400,
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.15,
         shadowRadius: 12,
@@ -313,7 +322,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
   },
 
   closeButton: {
@@ -328,7 +337,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 16,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E5E5E5',
+    borderTopColor: p.lineLight,
   },
 
   todayButton: {
@@ -342,10 +351,10 @@ const styles = StyleSheet.create({
   },
 
   todayButtonText: {
-    color: '#FFFFFF',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
-});
+}));
 
 export default CalendarPickerModal;

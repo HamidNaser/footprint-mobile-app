@@ -99,7 +99,7 @@ describe('WaveformStrip: the clip you can see', () => {
     // Today's rule, kept deliberately (FR-021): a bar counts as played once the playhead has
     // *reached* it, so half way through four bars lights three -- the same reason position 0
     // lights the first one rather than none.
-    expect(colours(tree)).toEqual([ACCENT, ACCENT, ACCENT, '#DDD']);
+    expect(colours(tree)).toEqual([ACCENT, ACCENT, ACCENT, '#dddddd']);
   });
 
   it('plays nothing yet at progress 0, and everything at progress 1', () => {
@@ -107,7 +107,7 @@ describe('WaveformStrip: the clip you can see', () => {
     const atEnd = render({ levels: [0.4, 0.4], bars: 2, progress: 1 });
 
     // The first bar is the one being played at position 0, so it reads as played.
-    expect(colours(atStart)).toEqual([ACCENT, '#DDD']);
+    expect(colours(atStart)).toEqual([ACCENT, '#dddddd']);
     expect(colours(atEnd)).toEqual([ACCENT, ACCENT]);
   });
 });

@@ -7,8 +7,7 @@
 
 import React, { memo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-
-const PRIMARY_COLOR = '#4361ee';
+import { useLook } from '../../theme/LookProvider';
 
 /**
  * EntryMarker - Web Stub
@@ -21,7 +20,10 @@ export const EntryMarker = memo(({ entry, onPress, clustered = false }) => {
 /**
  * ClusterMarker - Web Stub
  */
-export const ClusterMarker = memo(({ count, onPress, color = PRIMARY_COLOR }) => {
+export const ClusterMarker = memo(({ count, onPress, color }) => {
+  // 059: the default is the palette's primary (White #4361ee, as before); nothing is drawn on web.
+  const { palette } = useLook();
+  const fill = color ?? palette.primary;
   // On web, markers are not rendered (no map support)
   return null;
 });

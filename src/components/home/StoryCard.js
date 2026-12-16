@@ -12,7 +12,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 
@@ -20,14 +20,17 @@ import { getStoryBacklog } from '../../api/StoryBacklogApi';
 import { openMemoryToWrite } from '../../services/openMemoryToWrite';
 import { storyBacklogSession, writeParams } from '../../services/storyBacklogSession';
 import { formatPeriodDate } from '../../utils/periodDate';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 export const STORY_CARD_LATER_KEY = '@footprint/story_card_later_import';
 export const STORY_CARD_NEVER_KEY = '@footprint/story_card_never';
 
-const PRIMARY_COLOR = '#5BA0F2';
 const OPEN_FAILED = 'Couldn’t open that memory. Try again.';
 
 export default function StoryCard({ navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [backlog, setBacklog] = useState(null);
   const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -119,7 +122,7 @@ export default function StoryCard({ navigation }) {
           accessibilityLabel="Write it"
         >
           {opening
-            ? <ActivityIndicator size="small" color="#FFF" />
+            ? <ActivityIndicator size="small" color={palette.onPrimary} />
             : <Text style={styles.primaryText}>Write it</Text>}
         </TouchableOpacity>
         <TouchableOpacity
@@ -146,24 +149,24 @@ export default function StoryCard({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   card: {
-    backgroundColor: '#FFF', borderRadius: 12, padding: 14,
+    backgroundColor: p.card, borderRadius: 12, padding: 14,
     marginHorizontal: 16, marginVertical: 8,
   },
-  headline: { fontSize: 16, fontWeight: '700', color: '#1C1C1E' },
-  next: { fontSize: 14, color: '#636366', marginTop: 4 },
+  headline: { fontSize: 16, fontWeight: '700', color: p.textLabel },
+  next: { fontSize: 14, color: p.textLabelTertiary, marginTop: 4 },
   error: {
-    fontSize: 14, color: '#B3261E', backgroundColor: '#FDE8E6',
+    fontSize: 14, color: p.dangerMaterial, backgroundColor: p.dangerTintSoft,
     borderRadius: 12, padding: 10, marginTop: 8,
   },
   actions: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 16 },
   primary: {
-    backgroundColor: PRIMARY_COLOR, borderRadius: 20, minWidth: 88,
+    backgroundColor: p.storyPrimary, borderRadius: 20, minWidth: 88,
     paddingVertical: 10, paddingHorizontal: 20, alignItems: 'center',
   },
-  primaryText: { color: '#FFF', fontSize: 15, fontWeight: '600' },
-  link: { fontSize: 14, color: '#636366', textDecorationLine: 'underline' },
+  primaryText: { color: p.onPrimary, fontSize: 15, fontWeight: '600' },
+  link: { fontSize: 14, color: p.textLabelTertiary, textDecorationLine: 'underline' },
   spacer: { flex: 1 },
   never: { alignSelf: 'flex-end', marginTop: 10 },
-});
+}));

@@ -18,7 +18,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
@@ -62,12 +62,14 @@ import {
   INVITATION_ALREADY_OPENED_TEXT,
   willBeAskedToAgree,
 } from '../components/requests/requestsWording';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
 const isCarded = (item) => !item.type || item.type === 'request' || item.type === 'counter_question' || item.type === 'word_change' || item.type === 'claim';
 
 export default function RequestsScreen({ navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const { accessToken, user } = useAuth();
   const [tab, setTab] = useState('forYou');
   const [items, setItems] = useState(null); // null = loading
@@ -430,7 +432,7 @@ export default function RequestsScreen({ navigation }) {
     <SafeAreaView style={styles.container} testID="requests-screen">
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel={BACK_LABEL} testID="requests-back">
-          <Ionicons name="chevron-back" size={26} color={PRIMARY_COLOR} />
+          <Ionicons name="chevron-back" size={26} color={palette.primaryText} />
         </TouchableOpacity>
         <Text style={styles.title}>{REQUESTS_TITLE}</Text>
       </View>
@@ -464,25 +466,25 @@ export default function RequestsScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.pageSoft },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8 },
-  title: { fontSize: 26, fontWeight: '700', color: '#1a1a2e', marginLeft: 4 },
-  segments: { flexDirection: 'row', marginHorizontal: 16, backgroundColor: '#e5e7eb', borderRadius: 10, padding: 3 },
+  title: { fontSize: 26, fontWeight: '700', color: p.textInk, marginLeft: 4 },
+  segments: { flexDirection: 'row', marginHorizontal: 16, backgroundColor: p.fillTab, borderRadius: 10, padding: 3 },
   segment: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 8 },
-  segmentActive: { backgroundColor: '#fff' },
-  segmentText: { fontSize: 14, color: TEXT_MUTED, fontWeight: '500' },
-  segmentTextActive: { color: '#1a1a2e', fontWeight: '700' },
+  segmentActive: { backgroundColor: p.segmentActive },
+  segmentText: { fontSize: 14, color: p.textSlateMuted, fontWeight: '500' },
+  segmentTextActive: { color: p.textInk, fontWeight: '700' },
   body: { padding: 16 },
-  muted: { fontSize: 13, color: TEXT_MUTED, marginBottom: 12 },
-  empty: { fontSize: 15, color: TEXT_MUTED, textAlign: 'center', marginVertical: 24 },
+  muted: { fontSize: 13, color: p.textSlateMuted, marginBottom: 12 },
+  empty: { fontSize: 15, color: p.textSlateMuted, textAlign: 'center', marginVertical: 24 },
   center: { alignItems: 'center', marginVertical: 24 },
-  sentRow: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
-  sentTitle: { fontSize: 16, fontWeight: '600', color: '#1a1a2e' },
-  sentLine: { fontSize: 14, color: TEXT_MUTED, marginTop: 2 },
-  sentButton: { alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: '#F2F2F7', marginTop: 12 },
-  sentButtonDisabled: { backgroundColor: '#e2e8f0' },
-  sentButtonText: { fontSize: 15, fontWeight: '600', color: TEXT_MUTED },
-  failed: { fontSize: 13, color: '#dc2626', marginTop: 8 },
-  link: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR, paddingVertical: 8 },
-});
+  sentRow: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: p.card },
+  sentTitle: { fontSize: 16, fontWeight: '600', color: p.textInk },
+  sentLine: { fontSize: 14, color: p.textSlateMuted, marginTop: 2 },
+  sentButton: { alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: p.fillGroupedOnPanel, marginTop: 12 },
+  sentButtonDisabled: { backgroundColor: p.fillDisabledSlate },
+  sentButtonText: { fontSize: 15, fontWeight: '600', color: p.textSlateMuted },
+  failed: { fontSize: 13, color: p.dangerStrong, marginTop: 8 },
+  link: { fontSize: 15, fontWeight: '600', color: p.primaryText, paddingVertical: 8 },
+}));

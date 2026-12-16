@@ -30,6 +30,9 @@ import {
   SafeAreaView,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 /** Coerce whatever the caller passed into a valid Date, falling back to today. */
 const toDate = (value) => {
@@ -44,10 +47,14 @@ export const CalendarPickerModal = memo(({
   onClose,
   // eslint-disable-next-line no-unused-vars
   markedDates = {}, // accepted for API compatibility; see note above
-  primaryColor = '#4361ee',
+  primaryColor: primaryColorProp,
   minDate,
   maxDate,
 }) => {
+  const styles = useStyles();
+  const { palette, look } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.primary : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   // Held locally so the inline picker can be scrubbed without committing, and
   // Cancel can discard. Re-synced whenever the sheet is reopened.
   const [draftDate, setDraftDate] = useState(() => toDate(selectedDate));
@@ -95,13 +102,13 @@ export const CalendarPickerModal = memo(({
       <SafeAreaView style={styles.sheet}>
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} hitSlop={12}>
-            <Text style={[styles.headerAction, { color: primaryColor }]}>Cancel</Text>
+            <Text style={[styles.headerAction, { color: primaryInk }]}>Cancel</Text>
           </TouchableOpacity>
 
           <Text style={styles.headerTitle}>Select Date</Text>
 
           <TouchableOpacity onPress={() => commit(draftDate)} hitSlop={12}>
-            <Text style={[styles.headerAction, styles.headerActionStrong, { color: primaryColor }]}>
+            <Text style={[styles.headerAction, styles.headerActionStrong, { color: primaryInk }]}>
               Done
             </Text>
           </TouchableOpacity>
@@ -113,7 +120,7 @@ export const CalendarPickerModal = memo(({
             mode="date"
             display="inline"
             accentColor={primaryColor}
-            themeVariant="light"
+            themeVariant={look === 'dark' ? 'dark' : 'light'}
             minimumDate={minDate ? toDate(minDate) : undefined}
             maximumDate={maxDate ? toDate(maxDate) : undefined}
             onChange={(_event, date) => { if (date) setDraftDate(date); }}
@@ -134,10 +141,10 @@ export const CalendarPickerModal = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   sheet: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
   },
 
   header: {
@@ -147,13 +154,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5E5',
+    borderBottomColor: p.lineLight,
   },
 
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
   },
 
   headerAction: {
@@ -183,7 +190,7 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 16,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E5E5E5',
+    borderTopColor: p.lineLight,
   },
 
   todayButton: {
@@ -195,10 +202,10 @@ const styles = StyleSheet.create({
   },
 
   todayButtonText: {
-    color: '#FFFFFF',
+    color: p.onPrimary,
     fontSize: 15,
     fontWeight: '600',
   },
-});
+}));
 
 export default CalendarPickerModal;

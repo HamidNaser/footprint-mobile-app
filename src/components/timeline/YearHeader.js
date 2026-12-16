@@ -51,6 +51,8 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { yearHeaderLine } from './timelineModel';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** The listed year immediately below/above `year`, or `null` when there is none -- `year` is
  * not itself required to be in `listedYears` (defensive: both arrows are simply disabled then,
@@ -70,6 +72,8 @@ export function neighboursOf(year, listedYears) {
 }
 
 export default function YearHeader({ person, year, listedYears, onBack, onPrevYear, onNextYear, onTapYear }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const { previousYear, nextYear } = neighboursOf(year, listedYears);
   const headerLine = yearHeaderLine(person, year);
 
@@ -93,7 +97,7 @@ export default function YearHeader({ person, year, listedYears, onBack, onPrevYe
           accessibilityLabel="Back to years"
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <Ionicons name="arrow-back" size={20} color="#E8EEF7" />
+          <Ionicons name="arrow-back" size={20} color={palette.timelineText} />
         </TouchableOpacity>
 
         <View style={styles.yearRow}>
@@ -107,7 +111,7 @@ export default function YearHeader({ person, year, listedYears, onBack, onPrevYe
             accessibilityState={{ disabled: previousYear == null }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons name="chevron-back" size={20} color={previousYear == null ? '#4A5A72' : '#8AA0BC'} />
+            <Ionicons name="chevron-back" size={20} color={previousYear == null ? palette.timelineDisabled : palette.timelineMuted} />
           </TouchableOpacity>
 
           <YearControl testID="year-header-year" style={styles.yearTextWrap} {...yearControlProps}>
@@ -124,7 +128,7 @@ export default function YearHeader({ person, year, listedYears, onBack, onPrevYe
             accessibilityState={{ disabled: nextYear == null }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Ionicons name="chevron-forward" size={20} color={nextYear == null ? '#4A5A72' : '#8AA0BC'} />
+            <Ionicons name="chevron-forward" size={20} color={nextYear == null ? palette.timelineDisabled : palette.timelineMuted} />
           </TouchableOpacity>
         </View>
 
@@ -137,7 +141,7 @@ export default function YearHeader({ person, year, listedYears, onBack, onPrevYe
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     alignItems: 'center',
     paddingVertical: 8,
@@ -166,13 +170,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   year: {
-    color: '#E8EEF7',
+    color: p.timelineText,
     fontSize: 22,
     fontWeight: '700',
   },
   headerLine: {
     marginTop: 4,
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 14,
   },
-});
+}));

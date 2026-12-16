@@ -7,8 +7,9 @@
  * stale-link remount (`useStaleLinkRefresh`) waits until the last answer is saved.
  */
 import React, { useEffect, useState } from 'react';
-import { BackHandler, View, StyleSheet } from 'react-native';
+import { BackHandler, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
+import { makeStyles } from '../../theme/makeStyles';
 import { usePrivacyStatus } from '../../context/PrivacyStatusContext';
 import { useBusyWhile } from '../../services/busyRegistry';
 import { setFindability, setLivesIn, setHiddenDetails } from '../../services/PrivacyChoicesService';
@@ -17,6 +18,7 @@ import ChoiceQuestionScreen from './ChoiceQuestionScreen';
 import LivesInScreen from './LivesInScreen';
 
 export default function PrivacyQuestionsGate() {
+  const styles = useStyles();
   const { accessToken, logout } = useAuth();
   const { due, apply } = usePrivacyStatus();
   const [saving, setSaving] = useState(false);
@@ -58,6 +60,6 @@ export default function PrivacyQuestionsGate() {
   return <View style={styles.overlay}>{screen}</View>;
 }
 
-const styles = StyleSheet.create({
-  overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#fff', zIndex: 1000, elevation: 1000 },
-});
+const useStyles = makeStyles((p) => ({
+  overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: p.surface, zIndex: 1000, elevation: 1000 },
+}));

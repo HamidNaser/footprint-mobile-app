@@ -11,7 +11,6 @@ import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TextInput,
   TouchableOpacity,
   ScrollView,
@@ -27,7 +26,9 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { LocationPicker } from '../components/map';
 import { TemplateCard, DateTimeField } from '../components/events';
 import { EventsApi } from '../api';
-import { EVENT_TEMPLATES, getTemplate } from '../data/eventsData';
+import { EVENT_TEMPLATES, getTemplate, templateColours } from '../data/eventsData';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
 const buildInitialForm = (event) => {
   if (event) {
@@ -60,14 +61,19 @@ const buildInitialForm = (event) => {
   };
 };
 
-const Field = ({ label, children }) => (
+const Field = ({ label, children }) => {
+  const styles = useStyles();
+  return (
   <View style={styles.field}>
     <Text style={styles.fieldLabel}>{label}</Text>
     {children}
   </View>
-);
+  );
+};
 
 export default function EventFormScreen() {
+  const styles = useStyles();
+  const { palette } = useLook();
   const navigation = useNavigation();
   const route = useRoute();
   const { mode = 'create', event } = route.params || {};
@@ -78,6 +84,7 @@ export default function EventFormScreen() {
   const [showLocation, setShowLocation] = useState(false);
 
   const template = useMemo(() => getTemplate(form.templateId), [form.templateId]);
+  const accent = templateColours(template, palette).accent;
 
   const update = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), []);
 
@@ -150,12 +157,12 @@ export default function EventFormScreen() {
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{isEdit ? 'Edit event' : 'New event'}</Text>
         <TouchableOpacity
-          style={[styles.saveBtn, { backgroundColor: template.accent }]}
+          style={[styles.saveBtn, { backgroundColor: accent }]}
           onPress={handleSave}
           disabled={saving}
         >
           {saving ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <ActivityIndicator size="small" color={palette.onPrimary} />
           ) : (
             <Text style={styles.saveText}>{isEdit ? 'Save' : 'Create'}</Text>
           )}
@@ -195,7 +202,7 @@ export default function EventFormScreen() {
             <TextInput
               style={styles.input}
               placeholder="e.g. Ava's Birthday"
-              placeholderTextColor="#9aa5b6"
+              placeholderTextColor={palette.placeholderEvent}
               value={form.title}
               onChangeText={(title) => update({ title })}
             />
@@ -205,7 +212,7 @@ export default function EventFormScreen() {
             <TextInput
               style={styles.input}
               placeholder="e.g. Backyard party"
-              placeholderTextColor="#9aa5b6"
+              placeholderTextColor={palette.placeholderEvent}
               value={form.subtitle}
               onChangeText={(subtitle) => update({ subtitle })}
             />
@@ -215,7 +222,7 @@ export default function EventFormScreen() {
             <DateTimeField
               value={form.date}
               onChange={(date) => update({ date })}
-              accent={template.accent}
+              accent={accent}
             />
           </Field>
 
@@ -224,12 +231,12 @@ export default function EventFormScreen() {
               <Ionicons
                 name={form.location.lat != null ? 'location' : 'location-outline'}
                 size={18}
-                color={template.accent}
+                color={accent}
               />
               <Text style={[styles.locationText, !form.location.name && styles.locationPlaceholder]}>
                 {form.location.name || 'Pick a location'}
               </Text>
-              <Ionicons name="chevron-forward" size={18} color="#cbd5e1" />
+              <Ionicons name="chevron-forward" size={18} color={palette.iconSlateFaint} />
             </TouchableOpacity>
           </Field>
 
@@ -237,7 +244,7 @@ export default function EventFormScreen() {
             <TextInput
               style={[styles.input, styles.textarea]}
               placeholder="Add details for your guests…"
-              placeholderTextColor="#9aa5b6"
+              placeholderTextColor={palette.placeholderEvent}
               value={form.description}
               onChangeText={(description) => update({ description })}
               multiline
@@ -255,7 +262,7 @@ export default function EventFormScreen() {
             <Switch
               value={form.publish}
               onValueChange={(publish) => update({ publish })}
-              trackColor={{ true: template.accent }}
+              trackColor={{ true: accent }}
             />
           </View>
         </ScrollView>
@@ -271,14 +278,14 @@ export default function EventFormScreen() {
             : undefined
         }
         title="Event location"
-        primaryColor={template.accent}
+        primaryColor={accent}
       />
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F0F4FF' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.backgroundBlue },
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',
@@ -287,12 +294,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-    backgroundColor: '#fff',
+    borderBottomColor: p.lineSlate,
+    backgroundColor: p.surface,
   },
   headerBtn: { minWidth: 60 },
-  cancelText: { fontSize: 15, color: '#64748b' },
-  headerTitle: { fontSize: 17, fontWeight: '700', color: '#1e293b' },
+  cancelText: { fontSize: 15, color: p.textSlateMuted },
+  headerTitle: { fontSize: 17, fontWeight: '700', color: p.textSlate },
   saveBtn: {
     minWidth: 60,
     paddingHorizontal: 14,
@@ -300,45 +307,45 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
   },
-  saveText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  saveText: { color: p.onPrimary, fontSize: 14, fontWeight: '700' },
   content: { padding: 16, paddingBottom: 48 },
-  sectionLabel: { fontSize: 13, fontWeight: '700', color: '#475569', marginBottom: 10 },
+  sectionLabel: { fontSize: 13, fontWeight: '700', color: p.textSlateSecondary, marginBottom: 10 },
   carousel: { marginBottom: 20, marginHorizontal: -16 },
   carouselContent: { paddingHorizontal: 16 },
   field: { marginBottom: 16 },
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: '#334155', marginBottom: 6 },
+  fieldLabel: { fontSize: 13, fontWeight: '600', color: p.textSlateStrong, marginBottom: 6 },
   input: {
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: p.lineSlate,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 12,
     fontSize: 15,
-    color: '#1e293b',
+    color: p.textSlate,
   },
   textarea: { height: 100 },
   locationBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: p.lineSlate,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 12,
   },
-  locationText: { flex: 1, fontSize: 15, color: '#1e293b' },
-  locationPlaceholder: { color: '#9aa5b6' },
+  locationText: { flex: 1, fontSize: 15, color: p.textSlate },
+  locationPlaceholder: { color: p.placeholderEvent },
   publishRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
     borderRadius: 12,
     padding: 16,
     marginTop: 4,
   },
-  publishTitle: { fontSize: 15, fontWeight: '600', color: '#1e293b' },
-  publishHint: { fontSize: 12, color: '#64748b', marginTop: 2 },
-});
+  publishTitle: { fontSize: 15, fontWeight: '600', color: p.textSlate },
+  publishHint: { fontSize: 12, color: p.textSlateMuted, marginTop: 2 },
+}));

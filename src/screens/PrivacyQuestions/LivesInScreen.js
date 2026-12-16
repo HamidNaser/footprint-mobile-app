@@ -1,11 +1,17 @@
 /** "Which state or country do you live in?": a searchable list, nothing preselected (054 T019). */
 import React, { useEffect, useState } from 'react';
 import { Text, TextInput, TouchableOpacity, View, StyleSheet } from 'react-native';
-import PrivacyQuestionFrame, { choiceStyles } from './PrivacyQuestionFrame';
+import PrivacyQuestionFrame, { useChoiceStyles } from './PrivacyQuestionFrame';
+import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
+import { makeStyles } from '../../theme/makeStyles';
 import { LIVES_IN, CONTINUE, LOAD_FAILED } from './wording';
 import { getPlaces } from '../../services/PrivacyChoicesService';
 
 export default function LivesInScreen({ accessToken, onSave, saving, error, onSignOut }) {
+  const styles = useStyles();
+  const { look, palette } = useLook();
+  const choiceStyles = useChoiceStyles();
   const [places, setPlaces] = useState([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [query, setQuery] = useState('');
@@ -29,6 +35,7 @@ export default function LivesInScreen({ accessToken, onSave, saving, error, onSi
         value={query}
         onChangeText={setQuery}
         placeholder="Search"
+        placeholderTextColor={placeholderColour({ look, palette })}
         accessibilityLabel="Search"
         autoCorrect={false}
       />
@@ -64,11 +71,12 @@ export default function LivesInScreen({ accessToken, onSave, saving, error, onSi
   );
 }
 
-const styles = StyleSheet.create({
-  search: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10, fontSize: 16, marginBottom: 8 },
-  row: { paddingVertical: 12, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#ddd' },
-  rowOn: { backgroundColor: '#E6F0FD' },
-  rowText: { fontSize: 16, color: '#222' },
-  failed: { color: '#C0392B', marginVertical: 8 },
+const useStyles = makeStyles((p) => ({
+  // 059: the field set no text colour (platform black); textStrong is that same black on White.
+  search: { borderWidth: 1, borderColor: p.lineMid, color: p.textStrong, borderRadius: 8, padding: 10, fontSize: 16, marginBottom: 8 },
+  row: { paddingVertical: 12, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: p.lineInput },
+  rowOn: { backgroundColor: p.selectedTintSoft },
+  rowText: { fontSize: 16, color: p.textDeep },
+  failed: { color: p.dangerDeep, marginVertical: 8 },
   disabled: { opacity: 0.4 },
-});
+}));

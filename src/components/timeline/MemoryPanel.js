@@ -43,7 +43,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { JournalApi } from '../../api/JournalApi';
 import { adaptEntry } from '../../services/SocialService';
 import { isOwnMemory } from '../journal/JournalEntryCard';
@@ -57,8 +57,8 @@ import {
   TIMELINE_MEMORY_LOAD_ERROR_TEXT,
   TIMELINE_RETRY_BUTTON_TEXT,
 } from './timelineWording';
-
-const PRIMARY = '#4361ee';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** Named after the prototype's own state names (see this file's header and the task brief),
  * so a test or a reviewer can go straight from a screenshot to the branch that renders it. */
@@ -107,6 +107,8 @@ function audioItemsOf(entry) {
  *   mirrors `YearList`'s own `onSelectYear` boundary.
  */
 export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJournal }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [status, setStatus] = useState(MemoryPanelStatus.LOADING);
   const [entry, setEntry] = useState(null);
 
@@ -161,7 +163,7 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
   if (status === MemoryPanelStatus.LOADING) {
     return (
       <View style={styles.panel} testID="memory-panel-loading">
-        <ActivityIndicator size="small" color={PRIMARY} />
+        <ActivityIndicator size="small" color={palette.primaryText} />
       </View>
     );
   }
@@ -204,7 +206,7 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
       {textBlocks.map((block, index) => (
         <View key={block.id || index}>
           <Text style={styles.text}>{block.content}</Text>
-          {pieceIsAddedLater(block, entry) && <AddedLaterMark color={MUTED} />}
+          {pieceIsAddedLater(block, entry) && <AddedLaterMark color={palette.timelineMuted} />}
         </View>
       ))}
 
@@ -219,11 +221,11 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
             audio={audio}
             isOwn={showOpenInJournal}
             waveformData={audio.waveform}
-            primaryColor={PRIMARY}
+            primaryColor={palette.primary}
             compact
             style={styles.audioPlayer}
           />
-          {audio.addedLater && <AddedLaterMark color={MUTED} />}
+          {audio.addedLater && <AddedLaterMark color={palette.timelineMuted} />}
         </React.Fragment>
       ))}
 
@@ -241,23 +243,21 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
   );
 }
 
-const MUTED = '#8AA0BC';
-
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   panel: {
     marginTop: 8,
     marginBottom: 4,
     padding: 14,
     borderRadius: 12,
-    backgroundColor: '#111a29',
+    backgroundColor: p.timelineMemoryPanel,
     gap: 10,
   },
   meta: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
   },
   text: {
-    color: '#E8EEF7',
+    color: p.timelineText,
     fontSize: 14,
     lineHeight: 20,
   },
@@ -269,15 +269,15 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 10,
     alignItems: 'center',
-    backgroundColor: PRIMARY,
+    backgroundColor: p.primary,
   },
   openButtonText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
   message: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 13,
     textAlign: 'center',
   },
@@ -287,11 +287,11 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 20,
     borderRadius: 10,
-    backgroundColor: PRIMARY,
+    backgroundColor: p.primary,
   },
   retryText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 13,
     fontWeight: '600',
   },
-});
+}));

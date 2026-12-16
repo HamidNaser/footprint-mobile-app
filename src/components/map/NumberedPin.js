@@ -25,8 +25,10 @@
  */
 
 import React, { memo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { Marker } from 'react-native-maps';
+import { makeStyles } from '../../theme/makeStyles';
+import { palettes } from '../../theme/palettes';
 
 /**
  * The prototype's colour per kind of piece; its map legend reads "Note | Voice | Photo |
@@ -35,19 +37,31 @@ import { Marker } from 'react-native-maps';
  * Exported because the same number badge appears on the piece itself in the card (FR-023), and
  * the pin and the badge have to agree about what colour a voice clip is.
  */
-export const PIN_COLOURS = {
-  text: '#4361ee',
-  audio: '#8e44ad',
-  photo: '#2f9e6e',
-  video: '#c27c0e',
-};
+export function pinColours(palette) {
+  return {
+    text: palette.primary,
+    audio: palette.pinAudio,
+    photo: palette.pinPhoto,
+    video: palette.pinVideo,
+  };
+}
+
+/**
+ * 059: a pin sits on the map tile, which keeps its own colours under both looks (FR-011), so a
+ * pin's colour is the same on White and on Dark (`primary` and the `pin*` roles are one value in
+ * both palettes). That is why this stays a plain table: it is read without a hook by the card's
+ * number badge and by the tests, and it is the White palette's values.
+ */
+export const PIN_COLOURS = pinColours(palettes.white);
 
 /**
  * An unrecognised kind still gets a pin, in a neutral colour. A piece whose kind this file
  * does not know is still a piece in a place, and it is still numbered; hiding its pin would
  * leave a number in the card with nothing on the map to tap.
  */
-const UNKNOWN_COLOUR = '#8E8E93';
+
+const unknownColour = (palette) => palette.pinUnknown;
+const UNKNOWN_COLOUR = unknownColour(palettes.white);
 
 export const pinColour = (kind) => PIN_COLOURS[kind] ?? UNKNOWN_COLOUR;
 
@@ -62,6 +76,7 @@ export const pinColour = (kind) => PIN_COLOURS[kind] ?? UNKNOWN_COLOUR;
  * @param {(numbers: number[]) => void} [props.onPress] Given every number the pin holds.
  */
 function NumberedPin({ numbers = [], kind, lat, lng, onPress }) {
+  const styles = useStyles();
   if (lat == null || lng == null || numbers.length === 0) return null;
 
   const merged = numbers.length > 1;
@@ -84,7 +99,7 @@ function NumberedPin({ numbers = [], kind, lat, lng, onPress }) {
 
 export default memo(NumberedPin);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   pin: {
     width: 26,
     height: 26,
@@ -92,16 +107,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
   },
   label: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 12,
     fontWeight: '700',
   },
-});
+}));

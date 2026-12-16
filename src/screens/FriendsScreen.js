@@ -35,6 +35,8 @@ import { clearFamilyTreeCache } from '../hooks/useFamilyTree';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
 import InviteLinkSheet from '../components/requests/InviteLinkSheet';
 import { senderNameOf } from '../components/requests/invitationShare';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules`/
  * `FamilyScreen` use for the same purpose (038 T033, the PersonProfile failure notice). */
@@ -43,12 +45,6 @@ function firstNameOf(name) {
 }
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const BORDER_COLOR = '#e0e0e0';
-const TEXT_COLOR = '#333';
-const TEXT_MUTED = '#888';
-const SURFACE_COLOR = '#fff';
-const LINK_COLOR = '#2563eb';
 
 // The ⋮ sheet (038 T022, FR-005): friends are always connected (research R9), so unlike
 // Family's `menuFor` there is no access check and no "Show family" row -- a friend is not a
@@ -66,6 +62,7 @@ const FRIEND_MENU_ROWS = [
  * View Toggle Component
  */
 const ViewToggle = memo(({ activeView, onViewChange }) => {
+  const styles = useStyles();
   return (
     <View style={styles.toggleContainer}>
       <TouchableOpacity
@@ -92,11 +89,13 @@ const ViewToggle = memo(({ activeView, onViewChange }) => {
  * Friend Detail Row - Shows icon + label + value
  */
 const FriendDetailRow = memo(({ iconName, label, value, isLink }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   if (!value) return null;
 
   return (
     <View style={styles.detailRow}>
-      <Ionicons name={iconName} size={14} color={TEXT_MUTED} style={styles.detailIcon} />
+      <Ionicons name={iconName} size={14} color={palette.textGrey} style={styles.detailIcon} />
       <Text style={styles.detailLabel}>{label}</Text>
       <Text style={[styles.detailValue, isLink && styles.detailValueLink]} numberOfLines={1}>
         {value}
@@ -116,6 +115,8 @@ const FriendDetailRow = memo(({ iconName, label, value, isLink }) => {
  * currently produce.
  */
 const FriendMenuButton = memo(({ friend, onPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   if (!friend?.id) return null;
   return (
     <TouchableOpacity
@@ -125,7 +126,7 @@ const FriendMenuButton = memo(({ friend, onPress }) => {
       style={styles.friendMenuButton}
       onPress={() => onPress?.(friend)}
     >
-      <Ionicons name="ellipsis-vertical" size={16} color={TEXT_MUTED} />
+      <Ionicons name="ellipsis-vertical" size={16} color={palette.textGrey} />
     </TouchableOpacity>
   );
 });
@@ -134,6 +135,7 @@ const FriendMenuButton = memo(({ friend, onPress }) => {
  * Friend List Card - Detailed card for list view
  */
 const FriendListCard = memo(({ friend, isSelected, onPress, onMenuPress, starFor }) => {
+  const styles = useStyles();
   return (
     <TouchableOpacity
       style={[styles.friendListCard, isSelected && styles.friendListCardSelected]}
@@ -187,10 +189,12 @@ const FriendListCard = memo(({ friend, isSelected, onPress, onMenuPress, starFor
 const ListView = memo(({
   data, selectedFriend, onFriendPress, onMenuPress, loading, failed, refreshing, onRefresh, starFor,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   if (loading && (!data || data.length === 0)) {
     return (
       <View style={styles.centerFill}>
-        <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+        <ActivityIndicator size="large" color={palette.primary} />
       </View>
     );
   }
@@ -204,7 +208,7 @@ const ListView = memo(({
         <Ionicons
           name={failed ? 'cloud-offline-outline' : 'people-outline'}
           size={34}
-          color="#9aa3ad"
+          color={palette.textCoolMuted}
         />
         <Text style={styles.emptyTitle}>
           {failed ? 'Couldn’t load your friends' : 'No friends yet'}
@@ -223,7 +227,7 @@ const ListView = memo(({
       style={styles.listScrollView}
       showsVerticalScrollIndicator={false}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={PRIMARY_COLOR} />
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
       }
     >
       <View style={styles.listContainer}>
@@ -246,6 +250,8 @@ const ListView = memo(({
  * Friend Card - Small card for tree view
  */
 const FriendCard = memo(({ friend, onPress, onMenuPress, starFor }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   return (
     <TouchableOpacity
       style={styles.friendCard}
@@ -263,7 +269,7 @@ const FriendCard = memo(({ friend, onPress, onMenuPress, starFor }) => {
       {starFor?.(friend.id, friend.name)}
       <FriendMenuButton friend={friend} onPress={onMenuPress} />
       <TouchableOpacity style={styles.friendCardAction}>
-        <Ionicons name="person-circle-outline" size={20} color={PRIMARY_COLOR} />
+        <Ionicons name="person-circle-outline" size={20} color={palette.primaryText} />
       </TouchableOpacity>
     </TouchableOpacity>
   );
@@ -275,6 +281,8 @@ const FriendCard = memo(({ friend, onPress, onMenuPress, starFor }) => {
  * - Tap individual friend = view that friend's journal
  */
 const OrganizationPanel = memo(({ org, onOrgPress, onFriendPress, onMenuPress, starFor }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   return (
     <View style={styles.orgPanel}>
       {/* Org Header - Tap for group journal */}
@@ -288,7 +296,7 @@ const OrganizationPanel = memo(({ org, onOrgPress, onFriendPress, onMenuPress, s
         <Text style={styles.orgCount}>
           {org.friends.length} {org.friends.length === 1 ? 'friend' : 'friends'}
         </Text>
-        <Ionicons name="chevron-forward" size={16} color={TEXT_MUTED} />
+        <Ionicons name="chevron-forward" size={16} color={palette.textGrey} />
       </TouchableOpacity>
 
       {/* Friends */}
@@ -311,11 +319,13 @@ const OrganizationPanel = memo(({ org, onOrgPress, onFriendPress, onMenuPress, s
  * Category Icon Card - Left side showing category icon (like FamilyHeadCard)
  */
 const CategoryIconCard = memo(({ category, isLast }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   return (
     <View style={styles.categoryIconWrapper}>
       {/* Category Icon Circle */}
       <View style={styles.categoryIconCircle}>
-        <Ionicons name={category.icon} size={18} color="#fff" />
+        <Ionicons name={category.icon} size={18} color={palette.onPrimary} />
       </View>
 
       {/* Vertical connector to next category (dashed line) */}
@@ -328,6 +338,7 @@ const CategoryIconCard = memo(({ category, isLast }) => {
  * Category Organizations - Right side showing organizations (like FamilyBranchMembers)
  */
 const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress, onMenuPress, starFor }) => {
+  const styles = useStyles();
   return (
     <View style={styles.categoryOrgsContainer}>
       {/* Horizontal connector line */}
@@ -354,6 +365,7 @@ const CategoryOrganizations = memo(({ organizations, onOrgPress, onFriendPress, 
  * Mirrors FamilyHeadGroup structure
  */
 const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress, onMenuPress, starFor }) => {
+  const styles = useStyles();
   return (
     <View style={styles.categoryGroup}>
       <CategoryIconCard category={category} isLast={isLast} />
@@ -375,12 +387,14 @@ const CategorySection = memo(({ category, isLast, onOrgPress, onFriendPress, onM
 const TreeView = memo(({
   data, ungrouped, onOrgPress, onFriendPress, onMenuPress, loading, failed, refreshing, onRefresh, starFor,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const categories = data?.categories ?? [];
 
   if (loading && categories.length === 0) {
     return (
       <View style={styles.centerFill}>
-        <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+        <ActivityIndicator size="large" color={palette.primary} />
       </View>
     );
   }
@@ -396,7 +410,7 @@ const TreeView = memo(({
         <Ionicons
           name={failed ? 'cloud-offline-outline' : 'git-network-outline'}
           size={34}
-          color="#9aa3ad"
+          color={palette.textCoolMuted}
         />
         <Text style={styles.emptyTitle}>
           {failed
@@ -421,7 +435,7 @@ const TreeView = memo(({
       style={styles.treeScrollView}
       showsVerticalScrollIndicator={false}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={PRIMARY_COLOR} />
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.primary} />
       }
     >
       <View style={styles.treeContainer}>
@@ -433,7 +447,7 @@ const TreeView = memo(({
               <View style={styles.userAvatarWrapper}>
                 <Avatar src={data.user.avatar} name={data.user.name} size={56} style={styles.userAvatar} />
                 <View style={styles.userBadge}>
-                  <Ionicons name="people" size={12} color="#fff" />
+                  <Ionicons name="people" size={12} color={palette.onPrimary} />
                 </View>
               </View>
               <Text style={styles.userName}>{data.user.name}</Text>
@@ -494,9 +508,11 @@ const TreeView = memo(({
  * Location FAB
  */
 const LocationFAB = memo(({ onPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   return (
     <TouchableOpacity style={styles.fab} onPress={onPress}>
-      <Ionicons name="location" size={24} color="#fff" />
+      <Ionicons name="location" size={24} color={palette.onPrimary} />
     </TouchableOpacity>
   );
 });
@@ -505,6 +521,8 @@ const LocationFAB = memo(({ onPress }) => {
  * Main FriendsScreen Component
  */
 export default function FriendsScreen({ navigation }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { user, accessToken } = useAuth();
   const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
   const [linkOpen, setLinkOpen] = useState(false); // 039 T053: Send invitation's link mode
@@ -683,7 +701,7 @@ export default function FriendsScreen({ navigation }) {
         <Text style={styles.headerTitle}>Friends</Text>
         <View style={styles.headerRight}>
           <TouchableOpacity style={styles.headerIcon}>
-            <Ionicons name="notifications-outline" size={24} color="#333" />
+            <Ionicons name="notifications-outline" size={24} color={palette.text} />
           </TouchableOpacity>
           <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
             <Image
@@ -777,17 +795,17 @@ export default function FriendsScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: p.fillLightPage,
   },
-  emptyTitle: { marginTop: 10, fontSize: 16, fontWeight: '600', color: '#4a545e' },
+  emptyTitle: { marginTop: 10, fontSize: 16, fontWeight: '600', color: p.textMutedDeep },
   emptyHint: {
     marginTop: 4,
     fontSize: 13,
     lineHeight: 19,
-    color: '#8a939d',
+    color: p.textFriendMuted,
     textAlign: 'center',
     paddingHorizontal: 40,
   },
@@ -804,7 +822,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 20,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   headerRight: {
     flexDirection: 'row',
@@ -819,7 +837,7 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 2,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
 
   // View Toggle
@@ -827,7 +845,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginHorizontal: 16,
     marginBottom: 16,
-    backgroundColor: '#f0f0f0',
+    backgroundColor: p.fillOnPanel,
     borderRadius: 25,
     padding: 4,
   },
@@ -838,8 +856,8 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   toggleButtonActive: {
-    backgroundColor: SURFACE_COLOR,
-    shadowColor: '#000',
+    backgroundColor: p.surface,
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
     shadowRadius: 2,
@@ -848,10 +866,10 @@ const styles = StyleSheet.create({
   toggleText: {
     fontSize: 14,
     fontWeight: '500',
-    color: TEXT_MUTED,
+    color: p.textGrey,
   },
   toggleTextActive: {
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
 
   // The ⋮ (038 T022): a fixed touch target beside a friend's name/action, same size as
@@ -880,15 +898,15 @@ const styles = StyleSheet.create({
 
   // Friend List Card
   friendListCard: {
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
     padding: 12,
     marginBottom: 12,
   },
   friendListCardSelected: {
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   friendListCardHeader: {
     flexDirection: 'row',
@@ -900,20 +918,20 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 24,
     borderWidth: 2,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
   friendListName: {
     flex: 1,
     fontSize: 16,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
     marginLeft: 12,
   },
   addButton: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -932,16 +950,16 @@ const styles = StyleSheet.create({
   },
   detailLabel: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textGrey,
     width: 60,
   },
   detailValue: {
     flex: 1,
     fontSize: 12,
-    color: TEXT_COLOR,
+    color: p.text,
   },
   detailValueLink: {
-    color: LINK_COLOR,
+    color: p.link,
   },
 
   // Tree View - mirrors Family screen structure
@@ -965,10 +983,10 @@ const styles = StyleSheet.create({
 
   // User Profile Card
   userProfileCard: {
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
     padding: 12,
     alignItems: 'center',
     width: 100,
@@ -982,7 +1000,7 @@ const styles = StyleSheet.create({
     height: 60,
     borderRadius: 30,
     borderWidth: 2,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
   userBadge: {
     position: 'absolute',
@@ -991,21 +1009,21 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: SURFACE_COLOR,
+    borderColor: p.surface,
   },
   userName: {
     fontSize: 14,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
     textAlign: 'center',
   },
   userBirth: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textGrey,
     marginTop: 2,
   },
 
@@ -1014,7 +1032,7 @@ const styles = StyleSheet.create({
     width: 2,
     height: 24,
     borderLeftWidth: 2,
-    borderLeftColor: BORDER_COLOR,
+    borderLeftColor: p.lineGrey,
     borderStyle: 'dashed',
   },
 
@@ -1040,7 +1058,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1050,7 +1068,7 @@ const styles = StyleSheet.create({
     width: 2,
     flex: 1,
     minHeight: 24,
-    backgroundColor: BORDER_COLOR,
+    backgroundColor: p.lineGrey,
   },
 
   // Category Organizations Container (like branchMembersContainer in Family)
@@ -1064,7 +1082,7 @@ const styles = StyleSheet.create({
   categoryHorizontalConnector: {
     width: 16,
     height: 2,
-    backgroundColor: BORDER_COLOR,
+    backgroundColor: p.lineGrey,
     marginTop: 17, // Center with icon (36/2 - 1)
   },
 
@@ -1077,10 +1095,10 @@ const styles = StyleSheet.create({
   // Organization Panel
   orgPanel: {
     flex: 1,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
     padding: 12,
   },
   orgHeader: {
@@ -1089,7 +1107,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     paddingBottom: 8,
     borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    borderBottomColor: p.lineGrey,
   },
   orgLogo: {
     marginRight: 8,
@@ -1097,12 +1115,12 @@ const styles = StyleSheet.create({
   orgName: {
     fontSize: 14,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
     flex: 1,
   },
   orgCount: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textGrey,
     marginRight: 6,
   },
   orgFriends: {
@@ -1114,17 +1132,17 @@ const styles = StyleSheet.create({
     marginTop: 20,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: BORDER_COLOR,
+    borderTopColor: p.lineGrey,
     gap: 8,
   },
   ungroupedTitle: {
     fontSize: 14,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   ungroupedHint: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textGrey,
     marginBottom: 4,
   },
 
@@ -1139,7 +1157,7 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
   friendCardInfo: {
     flex: 1,
@@ -1148,11 +1166,11 @@ const styles = StyleSheet.create({
   friendCardName: {
     fontSize: 13,
     fontWeight: '500',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   friendCardLocation: {
     fontSize: 11,
-    color: TEXT_MUTED,
+    color: p.textGrey,
   },
   friendCardAction: {
     padding: 4,
@@ -1169,13 +1187,13 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#f97316',
+    backgroundColor: p.orangeFill,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 8,
   },
-});
+}));

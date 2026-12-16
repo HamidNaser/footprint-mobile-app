@@ -89,11 +89,13 @@ import {
   TIMELINE_TURN_OFF_CAPTION_TEXT,
   timelineCaptionCounterText,
 } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 const KNOWN_SOURCES = new Set(['auto', 'own']);
 const CAPTION_MAX_LENGTH = 120;
 
 export default function YearCaption({ caption, year = null, isOwnTimeline = false, onAfterWrite }) {
+  const styles = useStyles();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -271,13 +273,13 @@ export default function YearCaption({ caption, year = null, isOwnTimeline = fals
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     marginTop: 6,
     paddingHorizontal: 4,
   },
   badge: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 11,
     fontWeight: '600',
     textTransform: 'uppercase',
@@ -285,11 +287,11 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   text: {
-    color: '#C7D3E3',
+    color: p.timelineCaption,
     fontSize: 14,
   },
   addText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -300,29 +302,29 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   editText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 12,
     fontWeight: '700',
   },
   turnOffText: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     fontWeight: '600',
   },
   error: {
-    color: '#e05656',
+    color: p.timelineDanger,
     fontSize: 12,
     marginTop: 4,
   },
   input: {
-    color: '#E8EEF7',
+    color: p.timelineText,
     fontSize: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#2a3a52',
+    borderBottomColor: p.timelineCaptionLine,
     paddingVertical: 4,
   },
   hint: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 11,
     marginTop: 4,
   },
@@ -333,18 +335,18 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   saveText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '700',
   },
   cancelText: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 13,
     fontWeight: '600',
   },
   counter: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 11,
     marginLeft: 'auto',
   },
-});
+}));

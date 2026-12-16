@@ -9,7 +9,6 @@ import React, { useState, memo } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   Modal,
   TextInput,
@@ -17,13 +16,16 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
 
 /**
  * LocationDisplay Component - Shows selected location
  */
 export const LocationDisplay = memo(({ location, onPress, onRemove, compact = false }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   if (!location) return null;
 
   const displayName = location.name || location.address || 
@@ -32,13 +34,13 @@ export const LocationDisplay = memo(({ location, onPress, onRemove, compact = fa
   if (compact) {
     return (
       <TouchableOpacity style={styles.compactLocation} onPress={onPress}>
-        <Ionicons name="location" size={16} color={PRIMARY_COLOR} />
+        <Ionicons name="location" size={16} color={palette.primaryText} />
         <Text style={styles.compactLocationText} numberOfLines={1}>
           {displayName}
         </Text>
         {onRemove && (
           <TouchableOpacity onPress={onRemove} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Ionicons name="close-circle" size={18} color="#8E8E93" />
+            <Ionicons name="close-circle" size={18} color={palette.textMuted} />
           </TouchableOpacity>
         )}
       </TouchableOpacity>
@@ -48,7 +50,7 @@ export const LocationDisplay = memo(({ location, onPress, onRemove, compact = fa
   return (
     <TouchableOpacity style={styles.locationDisplay} onPress={onPress}>
       <View style={styles.locationIconContainer}>
-        <Ionicons name="location" size={20} color={PRIMARY_COLOR} />
+        <Ionicons name="location" size={20} color={palette.primaryText} />
       </View>
       <View style={styles.locationInfo}>
         <Text style={styles.locationName} numberOfLines={1}>
@@ -62,7 +64,7 @@ export const LocationDisplay = memo(({ location, onPress, onRemove, compact = fa
       </View>
       {onRemove && (
         <TouchableOpacity style={styles.removeButton} onPress={onRemove}>
-          <Ionicons name="close-circle" size={22} color="#8E8E93" />
+          <Ionicons name="close-circle" size={22} color={palette.textMuted} />
         </TouchableOpacity>
       )}
     </TouchableOpacity>
@@ -78,8 +80,11 @@ export const LocationPicker = ({
   onClose,
   onSelect,
   initialLocation = null,
-  primaryColor = PRIMARY_COLOR,
+  primaryColor: primaryColorProp,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? palette.primary;
   const [locationName, setLocationName] = useState(initialLocation?.name || '');
   const [latitude, setLatitude] = useState(initialLocation?.lat?.toString() || '');
   const [longitude, setLongitude] = useState(initialLocation?.lng?.toString() || '');
@@ -119,7 +124,7 @@ export const LocationPicker = ({
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity style={styles.headerButton} onPress={onClose}>
-            <Ionicons name="close" size={24} color="#333" />
+            <Ionicons name="close" size={24} color={palette.text} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Add Location</Text>
           <TouchableOpacity 
@@ -132,7 +137,7 @@ export const LocationPicker = ({
 
         {/* Web Notice */}
         <View style={styles.webNotice}>
-          <Ionicons name="information-circle" size={20} color="#FF9500" />
+          <Ionicons name="information-circle" size={20} color={palette.warning} />
           <Text style={styles.webNoticeText}>
             Map view is not available on web. Please enter location details manually.
           </Text>
@@ -147,7 +152,7 @@ export const LocationPicker = ({
               placeholder="e.g., San Francisco, CA"
               value={locationName}
               onChangeText={setLocationName}
-              placeholderTextColor="#999"
+              placeholderTextColor={palette.textFaint}
             />
           </View>
 
@@ -160,7 +165,7 @@ export const LocationPicker = ({
                 value={latitude}
                 onChangeText={setLatitude}
                 keyboardType="numeric"
-                placeholderTextColor="#999"
+                placeholderTextColor={palette.textFaint}
               />
             </View>
             <View style={[styles.inputGroup, { flex: 1, marginLeft: 8 }]}>
@@ -171,14 +176,14 @@ export const LocationPicker = ({
                 value={longitude}
                 onChangeText={setLongitude}
                 keyboardType="numeric"
-                placeholderTextColor="#999"
+                placeholderTextColor={palette.textFaint}
               />
             </View>
           </View>
 
           {(locationName || latitude || longitude) && (
             <TouchableOpacity style={styles.clearButton} onPress={handleClear}>
-              <Ionicons name="trash-outline" size={18} color="#FF3B30" />
+              <Ionicons name="trash-outline" size={18} color={palette.danger} />
               <Text style={styles.clearButtonText}>Clear</Text>
             </TouchableOpacity>
           )}
@@ -188,10 +193,10 @@ export const LocationPicker = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
   },
   header: {
     flexDirection: 'row',
@@ -200,7 +205,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   headerButton: {
     padding: 8,
@@ -210,7 +215,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   confirmButton: {
     borderRadius: 8,
@@ -218,14 +223,14 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   confirmText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 15,
     fontWeight: '600',
   },
   webNotice: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF9E6',
+    backgroundColor: p.noticeTint,
     padding: 12,
     margin: 16,
     borderRadius: 8,
@@ -234,7 +239,7 @@ const styles = StyleSheet.create({
   webNoticeText: {
     flex: 1,
     fontSize: 14,
-    color: '#996600',
+    color: p.noticeText,
   },
   form: {
     padding: 16,
@@ -245,17 +250,18 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#666',
+    color: p.textSecondary,
     marginBottom: 8,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#E5E5EA',
+    borderColor: p.line,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 12,
     fontSize: 16,
-    backgroundColor: '#F9F9F9',
+    backgroundColor: p.fillInputOnPanel,
+    color: p.textStrong,
   },
   row: {
     flexDirection: 'row',
@@ -270,14 +276,14 @@ const styles = StyleSheet.create({
   },
   clearButtonText: {
     fontSize: 15,
-    color: '#FF3B30',
+    color: p.danger,
   },
 
   // LocationDisplay styles
   locationDisplay: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F5F5F7',
+    backgroundColor: p.fillWeb,
     borderRadius: 12,
     padding: 12,
     marginVertical: 8,
@@ -286,7 +292,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: PRIMARY_COLOR + '20',
+    backgroundColor: `${p.primary}20`,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -297,11 +303,11 @@ const styles = StyleSheet.create({
   locationName: {
     fontSize: 15,
     fontWeight: '500',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   locationAddress: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 2,
   },
   removeButton: {
@@ -310,7 +316,7 @@ const styles = StyleSheet.create({
   compactLocation: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: PRIMARY_COLOR + '15',
+    backgroundColor: `${p.primary}15`,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 16,
@@ -318,9 +324,9 @@ const styles = StyleSheet.create({
   },
   compactLocationText: {
     fontSize: 13,
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     maxWidth: 150,
   },
-});
+}));
 
 export default LocationPicker;

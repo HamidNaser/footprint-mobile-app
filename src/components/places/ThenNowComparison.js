@@ -16,7 +16,6 @@ import React, { useState, memo, useRef } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   Image,
   Dimensions,
@@ -25,19 +24,19 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DerivativeImage from '../media/DerivativeImage';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const SURFACE_COLOR = '#FFFFFF';
 
 /**
  * Year label badge
  */
-const YearBadge = memo(({ year, author, position }) => (
+const YearBadge = memo(({ year, author, position }) => {
+  const styles = useStyles();
+  return (
   <View style={[styles.yearBadge, position === 'left' ? styles.yearBadgeLeft : styles.yearBadgeRight]}>
     <Text style={styles.yearText}>{year}</Text>
     {author && (
@@ -47,12 +46,16 @@ const YearBadge = memo(({ year, author, position }) => (
       </View>
     )}
   </View>
-));
+);
+});
 
 /**
  * Side-by-side comparison view
  */
-const SideBySideView = memo(({ thenMemory, nowMemory, onImagePress }) => (
+const SideBySideView = memo(({ thenMemory, nowMemory, onImagePress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.sideBySide}>
     <TouchableOpacity 
       style={styles.sideBySideImage}
@@ -66,7 +69,7 @@ const SideBySideView = memo(({ thenMemory, nowMemory, onImagePress }) => (
     <View style={styles.divider}>
       <View style={styles.dividerLine} />
       <View style={styles.dividerIcon}>
-        <Ionicons name="swap-horizontal" size={16} color="#FFF" />
+        <Ionicons name="swap-horizontal" size={16} color={palette.onPrimary} />
       </View>
       <View style={styles.dividerLine} />
     </View>
@@ -80,12 +83,15 @@ const SideBySideView = memo(({ thenMemory, nowMemory, onImagePress }) => (
       <YearBadge year={nowMemory.year} author={nowMemory.author} position="right" />
     </TouchableOpacity>
   </View>
-));
+);
+});
 
 /**
  * Slider comparison view with draggable divider
  */
 const SliderView = memo(({ thenMemory, nowMemory }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const slidePosition = useRef(new Animated.Value(SCREEN_WIDTH / 2)).current;
   
   const panResponder = useRef(
@@ -121,7 +127,7 @@ const SliderView = memo(({ thenMemory, nowMemory }) => {
       >
         <View style={styles.sliderLine} />
         <View style={styles.sliderKnob}>
-          <Ionicons name="code" size={16} color="#FFF" />
+          <Ionicons name="code" size={16} color={palette.onPrimary} />
         </View>
         <View style={styles.sliderLine} />
       </Animated.View>
@@ -146,6 +152,8 @@ const ThenNowComparison = ({
   onShare,
   onClose,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const [viewMode, setViewMode] = useState('side'); // 'side' | 'slider'
 
   if (!thenMemory || !nowMemory) return null;
@@ -155,14 +163,14 @@ const ThenNowComparison = ({
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-          <Ionicons name="close" size={24} color={TEXT_COLOR} />
+          <Ionicons name="close" size={24} color={palette.text} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
           <Text style={styles.headerTitle}>Then & Now</Text>
           <Text style={styles.headerSubtitle}>{placeName}</Text>
         </View>
         <TouchableOpacity onPress={onShare} style={styles.shareButton}>
-          <Ionicons name="share-outline" size={24} color={PRIMARY_COLOR} />
+          <Ionicons name="share-outline" size={24} color={palette.primaryText} />
         </TouchableOpacity>
       </View>
 
@@ -175,7 +183,7 @@ const ThenNowComparison = ({
           <Ionicons 
             name="albums-outline" 
             size={18} 
-            color={viewMode === 'side' ? '#FFF' : TEXT_MUTED} 
+            color={viewMode === 'side' ? palette.onPrimary : palette.textSecondary} 
           />
           <Text style={[styles.modeText, viewMode === 'side' && styles.modeTextActive]}>
             Side by Side
@@ -188,7 +196,7 @@ const ThenNowComparison = ({
           <Ionicons 
             name="git-compare-outline" 
             size={18} 
-            color={viewMode === 'slider' ? '#FFF' : TEXT_MUTED} 
+            color={viewMode === 'slider' ? palette.onPrimary : palette.textSecondary} 
           />
           <Text style={[styles.modeText, viewMode === 'slider' && styles.modeTextActive]}>
             Slider
@@ -231,7 +239,7 @@ const ThenNowComparison = ({
 
       {/* Years apart */}
       <View style={styles.yearsDiff}>
-        <Ionicons name="time-outline" size={16} color={PRIMARY_COLOR} />
+        <Ionicons name="time-outline" size={16} color={palette.primaryText} />
         <Text style={styles.yearsDiffText}>
           {nowMemory.year - thenMemory.year} years apart
         </Text>
@@ -240,10 +248,10 @@ const ThenNowComparison = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
   },
 
   // Header
@@ -253,7 +261,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
   },
   closeButton: {
     padding: 4,
@@ -264,11 +272,11 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   headerSubtitle: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginTop: 2,
   },
   shareButton: {
@@ -278,7 +286,7 @@ const styles = StyleSheet.create({
   // Mode toggle
   modeToggle: {
     flexDirection: 'row',
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     paddingHorizontal: 16,
     paddingBottom: 12,
     gap: 8,
@@ -290,19 +298,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 8,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
     borderRadius: 8,
   },
   modeButtonActive: {
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
   },
   modeText: {
     fontSize: 13,
     fontWeight: '500',
-    color: TEXT_MUTED,
+    color: p.textSecondary,
   },
   modeTextActive: {
-    color: '#FFF',
+    color: p.onPrimary,
   },
 
   // Comparison area
@@ -325,20 +333,20 @@ const styles = StyleSheet.create({
   },
   divider: {
     width: 4,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dividerLine: {
     flex: 1,
     width: 2,
-    backgroundColor: '#FFF',
+    backgroundColor: p.onMedia,
   },
   dividerIcon: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -348,7 +356,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 16,
     padding: 8,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: p.scrimStrong,
     borderRadius: 8,
   },
   yearBadgeLeft: {
@@ -360,7 +368,7 @@ const styles = StyleSheet.create({
   yearText: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#FFF',
+    color: p.onMedia,
   },
   authorRow: {
     flexDirection: 'row',
@@ -373,11 +381,11 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     borderWidth: 1,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
   },
   authorName: {
     fontSize: 11,
-    color: '#FFF',
+    color: p.onMedia,
   },
 
   // Slider view
@@ -406,17 +414,17 @@ const styles = StyleSheet.create({
   sliderLine: {
     flex: 1,
     width: 3,
-    backgroundColor: '#FFF',
+    backgroundColor: p.onMedia,
   },
   sliderKnob: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 3,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
   },
   sliderLabels: {
     position: 'absolute',
@@ -430,7 +438,7 @@ const styles = StyleSheet.create({
   // Captions
   captions: {
     flexDirection: 'row',
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     padding: 12,
   },
   captionBox: {
@@ -439,18 +447,18 @@ const styles = StyleSheet.create({
   },
   captionDivider: {
     width: 1,
-    backgroundColor: '#E0E0E0',
+    backgroundColor: p.lineGrey,
     marginVertical: 4,
   },
   captionYear: {
     fontSize: 14,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     marginBottom: 4,
   },
   captionText: {
     fontSize: 13,
-    color: TEXT_COLOR,
+    color: p.text,
     lineHeight: 18,
   },
 
@@ -461,15 +469,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderTopWidth: 1,
-    borderTopColor: '#E0E0E0',
+    borderTopColor: p.lineGrey,
   },
   yearsDiffText: {
     fontSize: 14,
     fontWeight: '500',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
-});
+}));
 
 export default ThenNowComparison;

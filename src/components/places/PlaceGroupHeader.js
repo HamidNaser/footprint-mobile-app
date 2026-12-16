@@ -3,9 +3,10 @@
  * Shows an open/closed marker, the name and the memory count; tapping toggles it.
  */
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { PRIMARY_COLOR, TEXT_COLOR, BORDER_COLOR, placesStyles } from './placesTheme';
+import { makeStyles } from '../../theme/makeStyles';
+import { usePlacesColours, usePlacesStyles, placesColours } from './placesTheme';
 
 const LEVEL_STYLES = [
   { fontSize: 18, fontWeight: '700', inset: 0 }, // country
@@ -14,12 +15,15 @@ const LEVEL_STYLES = [
 ];
 
 export default function PlaceGroupHeader({ name, count, level = 0, expanded = false, onPress, testID }) {
+  const { PRIMARY_TEXT } = usePlacesColours();
+  const styles = useStyles();
+  const placesStyles = usePlacesStyles();
   const lv = LEVEL_STYLES[Math.min(Math.max(level, 0), LEVEL_STYLES.length - 1)];
   const label = `${name}, ${count} ${count === 1 ? 'memory' : 'memories'}`;
   const body = (
     <>
       <View style={styles.marker}>
-        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={16} color={PRIMARY_COLOR} />
+        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={16} color={PRIMARY_TEXT} />
       </View>
       <Text style={[styles.name, { fontSize: lv.fontSize, fontWeight: lv.fontWeight }]} numberOfLines={1}>
         {name}
@@ -56,7 +60,9 @@ export default function PlaceGroupHeader({ name, count, level = 0, expanded = fa
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => {
+  const { TEXT_COLOR, BORDER_COLOR } = placesColours(p);
+  return {
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -67,4 +73,5 @@ const styles = StyleSheet.create({
   },
   marker: { width: 22 },
   name: { flex: 1, color: TEXT_COLOR },
+  };
 });

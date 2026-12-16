@@ -78,6 +78,9 @@ import {
   setLivesIn,
 } from '../services/PrivacyChoicesService';
 import { MY_PRIVACY } from './PrivacyQuestions/wording';
+import { useLook } from '../theme/LookProvider';
+import { placeholderColour } from '../theme/placeholderColour';
+import { makeStyles } from '../theme/makeStyles';
 
 const YES_NO_CHOICES = [
   { value: true, label: MY_PRIVACY.yes },
@@ -134,7 +137,9 @@ function valuesFromProfileVisibility(profileVisibility) {
 /** One row of choice chips; the currently-stored value is shown pressed. `disabled` -- a group
  * that cannot be read (FR-023) -- blocks every chip and is passed through to
  * `accessibilityState` so a test (and a screen reader) can tell. */
-const ChoiceRow = ({ label, choices, value, testID, disabled, onPick }) => (
+const ChoiceRow = ({ label, choices, value, testID, disabled, onPick }) => {
+  const styles = useStyles();
+  return (
   <View style={styles.row}>
     <Text style={styles.rowLabel}>{label}</Text>
     <View style={styles.chips}>
@@ -161,6 +166,7 @@ const ChoiceRow = ({ label, choices, value, testID, disabled, onPick }) => (
     </View>
   </View>
 );
+};
 
 /** "Couldn't load this setting — try again" (FR-023) -- no choice shown as stored, never a
  * guessed Close family.
@@ -171,7 +177,9 @@ const ChoiceRow = ({ label, choices, value, testID, disabled, onPick }) => (
  * tests, and `PersonProfileScreen`'s before it, use for every button) would then match this
  * wrapper first and stop there, never reaching the button, so `.props.onPress` would read as
  * `undefined` instead of the retry handler. */
-const NotLoaded = ({ onRetry, retryTestID }) => (
+const NotLoaded = ({ onRetry, retryTestID }) => {
+  const styles = useStyles();
+  return (
   <View style={styles.notLoaded}>
     <Text style={styles.notLoadedText}>{NOT_LOADED_TEXT}</Text>
     <TouchableOpacity
@@ -184,8 +192,11 @@ const NotLoaded = ({ onRetry, retryTestID }) => (
     </TouchableOpacity>
   </View>
 );
+};
 
 export default function MyPrivacyScreen({ navigation }) {
+  const { look, palette } = useLook();
+  const styles = useStyles();
   const { user, accessToken, fetchProfile } = useAuth();
 
   const [familyStatus, setFamilyStatus] = useState('loading'); // 'loading' | 'ok' | 'cannotRead'
@@ -390,10 +401,10 @@ export default function MyPrivacyScreen({ navigation }) {
             accessibilityRole="button"
             testID="my-privacy-back"
           >
-            <Ionicons name="chevron-back" size={24} color="#007AFF" />
+            <Ionicons name="chevron-back" size={24} color={palette.accentText} />
           </TouchableOpacity>
           <View style={styles.titleRow}>
-            <Ionicons name="settings-outline" size={18} color="#000" />
+            <Ionicons name="settings-outline" size={18} color={palette.textStrong} />
             <Text style={styles.title}>My privacy</Text>
           </View>
         </View>
@@ -407,7 +418,7 @@ export default function MyPrivacyScreen({ navigation }) {
           <Text style={styles.sectionTitle}>Who can open my family?</Text>
           <Text style={styles.sectionHelp}>{familyHelpText(user?.firstName)}</Text>
           {familyStatus === 'loading' ? (
-            <ActivityIndicator size="small" color="#007AFF" style={styles.loading} />
+            <ActivityIndicator size="small" color={palette.accent} style={styles.loading} />
           ) : (
             <>
               <ChoiceRow
@@ -453,7 +464,7 @@ export default function MyPrivacyScreen({ navigation }) {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{MY_PRIVACY.group}</Text>
           {privacyStatus === 'loading' ? (
-            <ActivityIndicator size="small" color="#007AFF" style={styles.loading} />
+            <ActivityIndicator size="small" color={palette.accent} style={styles.loading} />
           ) : (
             <>
               <ChoiceRow
@@ -495,6 +506,7 @@ export default function MyPrivacyScreen({ navigation }) {
                       value={placeQuery}
                       onChangeText={setPlaceQuery}
                       placeholder="Search"
+                      placeholderTextColor={placeholderColour({ look, palette })}
                       accessibilityLabel="Search"
                       autoCorrect={false}
                     />
@@ -527,10 +539,10 @@ export default function MyPrivacyScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   scrollView: {
     flex: 1,
@@ -545,7 +557,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 8,
     paddingVertical: 12,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
   },
   backButton: {
     width: 40,
@@ -562,16 +574,16 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#000',
+    color: p.textStrong,
   },
 
   // Explanation
   explanation: {
     fontSize: 15,
-    color: '#333',
+    color: p.text,
     lineHeight: 21,
     padding: 16,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     marginBottom: 16,
   },
   explanationBold: {
@@ -580,7 +592,7 @@ const styles = StyleSheet.create({
 
   // Sections
   section: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     marginBottom: 16,
     paddingHorizontal: 16,
     paddingVertical: 12,
@@ -588,18 +600,18 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
     marginBottom: 4,
   },
   sectionHelp: {
     fontSize: 13,
-    color: '#666',
+    color: p.textSecondary,
     marginBottom: 12,
   },
 
   // Rows / chips
   row: {
-    backgroundColor: '#F8F8F8',
+    backgroundColor: p.backgroundProfile,
     borderRadius: 12,
     padding: 12,
     marginBottom: 12,
@@ -607,7 +619,7 @@ const styles = StyleSheet.create({
   rowLabel: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
     marginBottom: 8,
   },
   chips: {
@@ -617,26 +629,28 @@ const styles = StyleSheet.create({
   },
   chip: {
     borderWidth: 1,
-    borderColor: '#D0D0D5',
+    borderColor: p.lineInputSoft,
     borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
   chipActive: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
+    backgroundColor: p.accent,
+    borderColor: p.accent,
   },
   chipText: {
     fontSize: 14,
-    color: '#333',
+    color: p.text,
   },
   chipTextActive: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontWeight: '600',
   },
   search: {
     borderWidth: 1,
-    borderColor: '#ccc',
+    // 059 T022: the field set no text colour, so it typed in the platform's black (textStrong on White).
+    color: p.textStrong,
+    borderColor: p.lineMid,
     borderRadius: 8,
     padding: 10,
     fontSize: 16,
@@ -647,11 +661,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: '#ddd',
+    borderColor: p.lineInput,
   },
   placeText: {
     fontSize: 16,
-    color: '#222',
+    color: p.textDeep,
   },
   chipDisabled: {
     opacity: 0.4,
@@ -666,18 +680,18 @@ const styles = StyleSheet.create({
   },
   notLoadedText: {
     fontSize: 14,
-    color: '#FF3B30',
+    color: p.danger,
   },
   saveFailedText: {
     fontSize: 14,
-    color: '#FF3B30',
+    color: p.danger,
     marginTop: 4,
   },
   retryButton: {
     marginTop: 8,
     alignSelf: 'flex-start',
     borderWidth: 1,
-    borderColor: '#007AFF',
+    borderColor: p.accent,
     borderRadius: 16,
     paddingHorizontal: 16,
     paddingVertical: 8,
@@ -685,6 +699,6 @@ const styles = StyleSheet.create({
   retryText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#007AFF',
+    color: p.accentText,
   },
-});
+}));

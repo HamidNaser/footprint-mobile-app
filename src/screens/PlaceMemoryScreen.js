@@ -61,13 +61,9 @@ import SettingsService from '../services/SettingsService';
 import { useAskablePeople } from '../hooks/useAskablePeople';
 import { updateMemoryQuestion } from '../services/MemoryQuestionsService';
 import { notifyWaitingChanged } from '../services/waitingChanged';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const BORDER_COLOR = '#e0e0e0';
-const SURFACE_COLOR = '#FFFFFF';
-const BACKGROUND_COLOR = '#F0F4FF';
 
 /** contracts/screens.md, "Not saved". Shown on every failed save, whatever the real error was. */
 const SAVE_FAILED_MESSAGE = 'Not saved. Your words are still here.';
@@ -75,6 +71,8 @@ const SAVE_FAILED_MESSAGE = 'Not saved. Your words are still here.';
 const BUILT_IN_CHOICES = Object.values(VisibilityOptions);
 
 export default function PlaceMemoryScreen() {
+  const { palette } = useLook();
+  const styles = useStyles();
   const navigation = useNavigation();
   const route = useRoute();
   const { user, accessToken } = useAuth();
@@ -289,7 +287,7 @@ export default function PlaceMemoryScreen() {
         onClose={() => setShowCamera(false)}
         onDone={() => setShowCamera(false)}
         captureCount={attachedMedia.length}
-        primaryColor={PRIMARY_COLOR}
+        primaryColor={palette.primary}
       />
     );
   }
@@ -299,7 +297,7 @@ export default function PlaceMemoryScreen() {
       <SafeAreaView style={styles.container}>
         <View style={styles.audioRecorderHeader}>
           <TouchableOpacity onPress={() => setShowAudioRecorder(false)} testID="place-memory-audio-close">
-            <Ionicons name="close" size={28} color={TEXT_COLOR} />
+            <Ionicons name="close" size={28} color={palette.text} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Voice Recording</Text>
           <View style={{ width: 28 }} />
@@ -307,7 +305,7 @@ export default function PlaceMemoryScreen() {
         <AudioRecorder
           onRecordingComplete={handleAudioComplete}
           onCancel={() => setShowAudioRecorder(false)}
-          primaryColor={PRIMARY_COLOR}
+          primaryColor={palette.primary}
         />
       </SafeAreaView>
     );
@@ -323,12 +321,12 @@ export default function PlaceMemoryScreen() {
           <Text style={styles.headerTitle} numberOfLines={1}>{place?.name || 'New memory'}</Text>
           <TouchableOpacity
             testID="place-memory-save"
-            style={[styles.saveButton, { backgroundColor: hasContent ? PRIMARY_COLOR : '#E5E5EA' }]}
+            style={[styles.saveButton, { backgroundColor: hasContent ? palette.primary : palette.line }]}
             onPress={handleSave}
             disabled={!hasContent || isSaving}
           >
             {isSaving
-              ? <ActivityIndicator color="#FFF" size="small" />
+              ? <ActivityIndicator color={palette.onPrimary} size="small" />
               : <Text style={[styles.saveText, !hasContent && styles.saveTextDisabled]}>Save</Text>}
           </TouchableOpacity>
         </View>
@@ -345,20 +343,20 @@ export default function PlaceMemoryScreen() {
 
           {/* Place -- always the place this screen was opened from, never editable. */}
           <View style={styles.row}>
-            <Ionicons name="location" size={18} color={PRIMARY_COLOR} />
+            <Ionicons name="location" size={18} color={palette.primaryText} />
             <Text style={styles.placeName} testID="place-memory-place-name">{place?.name}</Text>
           </View>
 
           {/* Date -- pre-filled from the year preset, free to adjust. */}
           <View style={styles.row}>
-            <Ionicons name="calendar-outline" size={18} color={PRIMARY_COLOR} />
+            <Ionicons name="calendar-outline" size={18} color={palette.primaryText} />
             <TextInput
               testID="place-memory-date-input"
               style={styles.dateInput}
               value={dateInput}
               onChangeText={setDateInput}
               placeholder="YYYY-MM-DD"
-              placeholderTextColor={TEXT_MUTED}
+              placeholderTextColor={palette.textSecondary}
             />
           </View>
 
@@ -366,7 +364,7 @@ export default function PlaceMemoryScreen() {
             testID="place-memory-text-input"
             style={styles.textInput}
             placeholder="What do you remember?"
-            placeholderTextColor={TEXT_MUTED}
+            placeholderTextColor={palette.textSecondary}
             value={text}
             onChangeText={setText}
             multiline
@@ -387,7 +385,7 @@ export default function PlaceMemoryScreen() {
                     style={styles.removeMediaButton}
                     onPress={() => handleRemoveMedia(media)}
                   >
-                    <Ionicons name="close-circle" size={20} color="#FF3B30" />
+                    <Ionicons name="close-circle" size={20} color={palette.danger} />
                   </TouchableOpacity>
                 </View>
               ))}
@@ -396,23 +394,23 @@ export default function PlaceMemoryScreen() {
 
           {audioRecordings.map((rec, index) => (
             <View key={rec.localId || rec.uri || index} style={styles.audioAttachment}>
-              <Ionicons name="mic" size={18} color={PRIMARY_COLOR} />
+              <Ionicons name="mic" size={18} color={palette.primaryText} />
               <Text style={styles.audioLabel}>Voice recording</Text>
               <TouchableOpacity testID={`place-memory-remove-audio-${index}`} onPress={() => handleRemoveAudio(index)}>
-                <Ionicons name="close-circle" size={20} color="#FF3B30" />
+                <Ionicons name="close-circle" size={20} color={palette.danger} />
               </TouchableOpacity>
             </View>
           ))}
 
           <View style={styles.toolbar}>
             <TouchableOpacity testID="place-memory-camera-button" style={styles.toolbarButton} onPress={() => setShowCamera(true)}>
-              <Ionicons name="camera-outline" size={24} color={PRIMARY_COLOR} />
+              <Ionicons name="camera-outline" size={24} color={palette.primaryText} />
             </TouchableOpacity>
             <TouchableOpacity testID="place-memory-gallery-button" style={styles.toolbarButton} onPress={handlePickMedia}>
-              <Ionicons name="images-outline" size={24} color={PRIMARY_COLOR} />
+              <Ionicons name="images-outline" size={24} color={palette.primaryText} />
             </TouchableOpacity>
             <TouchableOpacity testID="place-memory-audio-button" style={styles.toolbarButton} onPress={() => setShowAudioRecorder(true)}>
-              <Ionicons name="mic-outline" size={24} color={PRIMARY_COLOR} />
+              <Ionicons name="mic-outline" size={24} color={palette.primaryText} />
             </TouchableOpacity>
           </View>
 
@@ -468,12 +466,12 @@ export default function PlaceMemoryScreen() {
             style={styles.addPeopleButton}
             onPress={() => setShowPeoplePicker((v) => !v)}
           >
-            <Ionicons name="person-add-outline" size={16} color={PRIMARY_COLOR} />
+            <Ionicons name="person-add-outline" size={16} color={palette.primaryText} />
             <Text style={styles.addPeopleText}>Add people</Text>
           </TouchableOpacity>
 
           {showPeoplePicker && askablePeopleLoading && (
-            <ActivityIndicator style={styles.peopleLoading} color={PRIMARY_COLOR} testID="place-memory-people-loading" />
+            <ActivityIndicator style={styles.peopleLoading} color={palette.primaryText} testID="place-memory-people-loading" />
           )}
 
           {/* Fails closed (FR-003): a failed read is never shown as "nobody to add", which is
@@ -506,7 +504,7 @@ export default function PlaceMemoryScreen() {
                   <Ionicons
                     name={picked ? 'checkmark-circle' : 'ellipse-outline'}
                     size={20}
-                    color={picked ? PRIMARY_COLOR : TEXT_MUTED}
+                    color={picked ? palette.primaryText : palette.textSecondary}
                   />
                 )}
               </TouchableOpacity>
@@ -520,8 +518,8 @@ export default function PlaceMemoryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: SURFACE_COLOR },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.surface },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -529,59 +527,59 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
-    backgroundColor: SURFACE_COLOR,
+    borderBottomColor: p.lineGrey,
+    backgroundColor: p.surface,
   },
   headerButton: { padding: 4 },
-  headerTitle: { fontSize: 17, fontWeight: '600', color: TEXT_COLOR, flex: 1, textAlign: 'center' },
-  cancelText: { fontSize: 16, color: PRIMARY_COLOR },
+  headerTitle: { fontSize: 17, fontWeight: '600', color: p.text, flex: 1, textAlign: 'center' },
+  cancelText: { fontSize: 16, color: p.primaryText },
   saveButton: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 16 },
-  saveText: { fontSize: 15, fontWeight: '600', color: '#FFF' },
-  saveTextDisabled: { color: TEXT_MUTED },
+  saveText: { fontSize: 15, fontWeight: '600', color: p.onPrimary },
+  saveTextDisabled: { color: p.textSecondary },
   content: { flex: 1 },
   contentContainer: { padding: 16 },
   errorBanner: { marginBottom: 12 },
-  errorText: { fontSize: 14, fontWeight: '600', color: '#DC2626' },
-  retryText: { fontSize: 14, fontWeight: '600', color: PRIMARY_COLOR, marginTop: 4 },
+  errorText: { fontSize: 14, fontWeight: '600', color: p.dangerStrong },
+  retryText: { fontSize: 14, fontWeight: '600', color: p.primaryText, marginTop: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
-  placeName: { fontSize: 16, fontWeight: '600', color: TEXT_COLOR },
-  dateInput: { fontSize: 15, color: TEXT_COLOR, flex: 1 },
-  textInput: { fontSize: 16, lineHeight: 22, color: TEXT_COLOR, minHeight: 120, marginBottom: 16 },
+  placeName: { fontSize: 16, fontWeight: '600', color: p.text },
+  dateInput: { fontSize: 15, color: p.text, flex: 1 },
+  textInput: { fontSize: 16, lineHeight: 22, color: p.text, minHeight: 120, marginBottom: 16 },
   mediaRow: { marginBottom: 12 },
   attachedMedia: { width: 72, height: 72, borderRadius: 8, marginRight: 8, overflow: 'hidden' },
   attachedImage: { width: '100%', height: '100%' },
-  removeMediaButton: { position: 'absolute', top: -4, right: -4, backgroundColor: '#FFF', borderRadius: 10 },
+  removeMediaButton: { position: 'absolute', top: -4, right: -4, backgroundColor: p.surface, borderRadius: 10 },
   audioAttachment: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, backgroundColor: '#F2F2F7',
+    flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, backgroundColor: p.chipFill,
     borderRadius: 10, marginBottom: 8,
   },
-  audioLabel: { flex: 1, fontSize: 14, color: TEXT_COLOR },
+  audioLabel: { flex: 1, fontSize: 14, color: p.text },
   toolbar: { flexDirection: 'row', gap: 16, marginBottom: 20 },
   toolbarButton: { padding: 8 },
-  sectionTitle: { fontSize: 14, fontWeight: '700', color: TEXT_COLOR, marginBottom: 8 },
+  sectionTitle: { fontSize: 14, fontWeight: '700', color: p.text, marginBottom: 8 },
   visibilityRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
   visibilityChip: {
-    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: '#F2F2F7',
-    borderWidth: 1, borderColor: BORDER_COLOR,
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, backgroundColor: p.chipFill,
+    borderWidth: 1, borderColor: p.lineGrey,
   },
-  visibilityChipActive: { backgroundColor: PRIMARY_COLOR + '20', borderColor: PRIMARY_COLOR },
+  visibilityChipActive: { backgroundColor: `${p.primary}20`, borderColor: p.primary },
   visibilityChipDisabled: { opacity: 0.4 },
-  visibilityChipText: { fontSize: 13, color: TEXT_MUTED, fontWeight: '500' },
-  visibilityChipTextActive: { color: PRIMARY_COLOR, fontWeight: '700' },
+  visibilityChipText: { fontSize: 13, color: p.textSecondary, fontWeight: '500' },
+  visibilityChipTextActive: { color: p.primaryText, fontWeight: '700' },
   personRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10,
-    paddingHorizontal: 12, backgroundColor: BACKGROUND_COLOR, borderRadius: 10, marginBottom: 6,
+    paddingHorizontal: 12, backgroundColor: p.backgroundBlue, borderRadius: 10, marginBottom: 6,
   },
-  personName: { fontSize: 14, color: TEXT_COLOR },
-  lockedNote: { fontSize: 12, color: TEXT_MUTED, fontStyle: 'italic' },
+  personName: { fontSize: 14, color: p.text },
+  lockedNote: { fontSize: 12, color: p.textSecondary, fontStyle: 'italic' },
   addPeopleButton: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10, paddingVertical: 6 },
-  addPeopleText: { fontSize: 14, color: PRIMARY_COLOR, fontWeight: '600' },
+  addPeopleText: { fontSize: 14, color: p.primaryText, fontWeight: '600' },
   peopleLoading: { marginVertical: 12 },
   peopleError: { alignItems: 'flex-start', marginBottom: 10 },
-  peopleErrorText: { fontSize: 13, color: TEXT_MUTED, marginBottom: 4 },
-  peopleRetryText: { fontSize: 13, fontWeight: '600', color: PRIMARY_COLOR },
+  peopleErrorText: { fontSize: 13, color: p.textSecondary, marginBottom: 4 },
+  peopleRetryText: { fontSize: 13, fontWeight: '600', color: p.primaryText },
   audioRecorderHeader: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16,
-    paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: BORDER_COLOR,
+    paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.lineGrey,
   },
-});
+}));

@@ -69,6 +69,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 import { listGroups, groupPeople, connections } from '../../services/AudienceService';
 import PeopleChooser from './PeopleChooser';
 import { NetworkMonitor } from '../../sync/NetworkMonitor';
@@ -198,6 +200,8 @@ export default function SaveAudienceSheet({
   onDismiss,
   preSelected = PRE_SELECTED_AUDIENCE,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const accessToken = useSignedInToken();
   const online = useOnline();
   const groupsState = useGroups(visible, accessToken, online);
@@ -331,7 +335,7 @@ export default function SaveAudienceSheet({
     if (groupsState.status === 'loading') {
       return (
         <View testID="audience-groups-loading" style={styles.noteRow}>
-          <ActivityIndicator size="small" color="#8E8E93" />
+          <ActivityIndicator size="small" color={palette.textMuted} />
           <Text style={styles.note}>{GROUP_LINES.loading}</Text>
         </View>
       );
@@ -368,7 +372,7 @@ export default function SaveAudienceSheet({
         >
           <Text style={[styles.optionLabel, empty && styles.labelDisabled]}>{group.name}</Text>
           {waiting ? (
-            <ActivityIndicator size="small" color="#8E8E93" />
+            <ActivityIndicator size="small" color={palette.textMuted} />
           ) : (
             <Text style={styles.optionCount}>{count}</Text>
           )}
@@ -434,14 +438,14 @@ export default function SaveAudienceSheet({
                         style={[styles.option, isPreSelected && styles.optionSelected]}
                         onPress={() => chooseWord(value)}
                       >
-                        <Ionicons name={icon} size={20} color="#1C1C1E" />
+                        <Ionicons name={icon} size={20} color={palette.textLabel} />
                         <Text style={styles.optionLabel}>{label}</Text>
                         {isPreSelected && (
                           <Ionicons
                             testID={`audience-option-${value}-selected`}
                             name="checkmark"
                             size={20}
-                            color="#2B7DE9"
+                            color={palette.brand}
                           />
                         )}
                       </TouchableOpacity>
@@ -470,7 +474,7 @@ export default function SaveAudienceSheet({
                     <Text style={[styles.optionLabel, !online && styles.labelDisabled]}>
                       Specific people
                     </Text>
-                    <Ionicons name="chevron-forward" size={18} color="#8E8E93" />
+                    <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
                   </TouchableOpacity>
                   {!online && (
                     <Text testID="audience-offline-note" style={styles.note}>
@@ -497,17 +501,17 @@ export default function SaveAudienceSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: p.overlayLight,
   },
   sheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
@@ -530,18 +534,18 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#D1D1D6',
+    backgroundColor: p.sheetHandle,
   },
   title: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   subtitle: {
     marginTop: 4,
     marginBottom: 12,
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   option: {
     flexDirection: 'row',
@@ -552,32 +556,32 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E5EA',
-    backgroundColor: '#FFFFFF',
+    borderColor: p.line,
+    backgroundColor: p.card,
   },
   optionSelected: {
-    borderColor: '#2B7DE9',
-    backgroundColor: '#F2F7FF',
+    borderColor: p.brand,
+    backgroundColor: p.selectedTint,
   },
   optionLabel: {
     flex: 1,
     fontSize: 16,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   optionDisabled: {
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   labelDisabled: {
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   optionCount: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   divider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: '#E5E5EA',
+    backgroundColor: p.line,
     marginTop: 2,
     marginBottom: 10,
   },
@@ -588,12 +592,12 @@ const styles = StyleSheet.create({
   },
   note: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginBottom: 8,
   },
   error: {
     fontSize: 13,
-    color: '#FF3B30',
+    color: p.danger,
     marginBottom: 8,
   },
   cancel: {
@@ -603,8 +607,8 @@ const styles = StyleSheet.create({
   cancelLabel: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#8E8E93',
+    color: p.textMuted,
   },
-});
+}));
 
 export { SaveAudienceSheet };

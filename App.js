@@ -1,21 +1,68 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 import { AuthProvider } from './src/context/AuthContext';
 import { RealtimeProvider } from './src/context/RealtimeContext';
 import { SyncProvider } from './src/context/SyncContext';
+import { LookProvider, readLook, useLook } from './src/theme/LookProvider';
+
+// 059 (FR-006, SC-004): keep the splash up until the saved look is known and the app has laid
+// out in it, so a person who chose Dark never sees a White frame. Called at load, before the
+// first render, as expo-splash-screen requires.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
+const LOOK_READ_TIMEOUT_MS = 1500;
+
+/** Light status bar text on Dark; today's 'auto' on White. */
+function LookStatusBar() {
+  const { look } = useLook();
+  return <StatusBar style={look === 'dark' ? 'light' : 'auto'} />;
+}
 
 export default function App() {
+  // null while the look is being read: nothing renders and the splash stays up.
+  const [initialLook, setInitialLook] = useState(null);
+  const splashHidden = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    // readLook never throws: an unreadable store reads White. A read that never settles must not
+    // hold the splash forever, so it is raced against a short timeout that reads White.
+    const timer = setTimeout(() => {
+      if (alive) setInitialLook('white');
+    }, LOOK_READ_TIMEOUT_MS);
+    readLook().then((look) => {
+      clearTimeout(timer);
+      if (alive) setInitialLook(look);
+    });
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  const onLayout = useCallback(() => {
+    if (splashHidden.current) return;
+    splashHidden.current = true;
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
+
+  if (initialLook === null) return null;
+
   return (
-    <SafeAreaProvider>
-      <AuthProvider>
-        <SyncProvider>
-          <RealtimeProvider>
-            <AppNavigator />
-            <StatusBar style="auto" />
-          </RealtimeProvider>
-        </SyncProvider>
-      </AuthProvider>
-    </SafeAreaProvider>
+    <LookProvider initialLook={initialLook}>
+      <SafeAreaProvider onLayout={onLayout}>
+        <AuthProvider>
+          <SyncProvider>
+            <RealtimeProvider>
+              <AppNavigator />
+              <LookStatusBar />
+            </RealtimeProvider>
+          </SyncProvider>
+        </AuthProvider>
+      </SafeAreaProvider>
+    </LookProvider>
   );
 }

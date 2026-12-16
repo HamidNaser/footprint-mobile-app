@@ -9,14 +9,16 @@
  * and the hook's own `close`.
  */
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { OPEN_BUTTON, memoryAnsweredNoteText } from './requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
 
 export default function MemoryAnsweredNote({ item, onOpen, onClose }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   if (!item) return null;
   const id = item.id;
 
@@ -39,14 +41,14 @@ export default function MemoryAnsweredNote({ item, onOpen, onClose }) {
           accessibilityLabel="Close"
           testID={`memory-answered-note-close-${id}`}
         >
-          <Ionicons name="close" size={18} color={TEXT_MUTED} />
+          <Ionicons name="close" size={18} color={palette.textSlateMuted} />
         </TouchableOpacity>
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -55,9 +57,9 @@ const styles = StyleSheet.create({
     marginTop: 12,
     padding: 14,
     borderRadius: 14,
-    backgroundColor: '#fff',
+    backgroundColor: p.card,
   },
-  text: { flex: 1, fontSize: 14, color: '#1a1a2e', marginRight: 12 },
+  text: { flex: 1, fontSize: 14, color: p.textInk, marginRight: 12 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  open: { fontSize: 14, fontWeight: '700', color: PRIMARY_COLOR },
-});
+  open: { fontSize: 14, fontWeight: '700', color: p.primaryText },
+}));

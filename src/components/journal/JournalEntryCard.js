@@ -45,6 +45,9 @@ import { pinColour } from '../map/NumberedPin';
 import { toNumberedPieces } from '../../utils/memoryPieces';
 import AddedLaterMark from './AddedLaterMark';
 import { pieceIsAddedLater } from '../../utils/addedLater';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -80,7 +83,6 @@ export const isOwnMemory = (entry, currentUserId) =>
 const UNFINISHED_EDIT_LINE = 'Unfinished edit — continue';
 
 /** The map's own route colour, so a lit piece reads as "the map is pointing at this one". */
-const HIGHLIGHT_COLOUR = '#4361ee';
 
 /** `blockIndex` and `mediaIndex` from `toNumberedPieces`, as one lookup key. */
 const pieceKey = (blockIndex, mediaIndex) => `${blockIndex}:${mediaIndex ?? ''}`;
@@ -138,7 +140,9 @@ function slotNumbersFor(badges, index, total) {
  * paragraph covers the first words of it, and one laid over the voice pill covers the play
  * control FR-020 exists for.
  */
-const PieceBadge = ({ number, kind, style }) => (
+const PieceBadge = ({ number, kind, style }) => {
+    const styles = useStyles();
+    return (
   <View
     testID={`piece-badge-${number}`}
     style={[styles.pieceBadge, { backgroundColor: pinColour(kind) }, style]}
@@ -146,6 +150,7 @@ const PieceBadge = ({ number, kind, style }) => (
     <Text style={styles.pieceBadgeText}>{String(number)}</Text>
   </View>
 );
+  };
 
 /**
  * One piece of a saved memory: the view the card measures, the badge that matches its pin, and
@@ -175,6 +180,7 @@ const PieceSlot = ({
   badgeStyle,
   children,
 }) => {
+  const styles = useStyles();
   const mine = numbers || (badge ? [badge.number] : []);
   // Which number names this view, for a test id and for the ring. The tile's own when it has
   // one, so `memory-piece-4` stays on the fourth tile whatever else it answers for.
@@ -252,20 +258,22 @@ function useTileOffsets(onPieceLayout) {
  * Sync status indicator
  */
 const SyncStatusBadge = ({ status }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const getStatusConfig = () => {
     switch (status) {
       case 'synced':
-        return { icon: 'cloud-done-outline', color: '#34C759', label: 'Synced' };
+        return { icon: 'cloud-done-outline', color: palette.success, label: 'Synced' };
       case 'syncing':
-        return { icon: 'cloud-upload-outline', color: '#007AFF', label: 'Syncing' };
+        return { icon: 'cloud-upload-outline', color: palette.accentText, label: 'Syncing' };
       case 'pending':
-        return { icon: 'cloud-offline-outline', color: '#FF9500', label: 'Pending' };
+        return { icon: 'cloud-offline-outline', color: palette.warning, label: 'Pending' };
       case 'conflict':
-        return { icon: 'warning-outline', color: '#FF3B30', label: 'Conflict' };
+        return { icon: 'warning-outline', color: palette.danger, label: 'Conflict' };
       case 'local_only':
-        return { icon: 'phone-portrait-outline', color: '#8E8E93', label: 'Local' };
+        return { icon: 'phone-portrait-outline', color: palette.textMuted, label: 'Local' };
       default:
-        return { icon: 'cloud-outline', color: '#8E8E93', label: '' };
+        return { icon: 'cloud-outline', color: palette.textMuted, label: '' };
     }
   };
 
@@ -282,6 +290,7 @@ const SyncStatusBadge = ({ status }) => {
  * Text block component
  */
 const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater }) => {
+  const styles = useStyles();
   const [isExpanded, setIsExpanded] = useState(false);
   const MAX_LENGTH = 300;
   const shouldTruncate = content.length > MAX_LENGTH;
@@ -317,18 +326,24 @@ const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, added
  * Module-level on purpose: a component defined inside PhotoBlock is a new type on every
  * render, so its hook (the display-copy lifecycle) would restart each time.
  */
-const NotUploadedTile = ({ style }) => (
-  <View style={[styles.photo, style, { alignItems: 'center', justifyContent: 'center', backgroundColor: '#E0E0E0' }]}>
+const NotUploadedTile = ({ style }) => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
+  <View style={[styles.photo, style, { alignItems: 'center', justifyContent: 'center', backgroundColor: palette.lineGrey }]}>
     <Text style={styles.failedTileText}>Photo couldn't be uploaded</Text>
   </View>
 );
+  };
 
 /**
  * One grid tile. Takes the media item, never a URL: DerivativeImage picks the thumbnail
  * (device copy first) and renders the pending placeholder when there is no source yet.
  */
 const PhotoImage = ({ media, style, onPress, failed }) =>
-  failed ? (
+  {
+    const styles = useStyles();
+    return failed ? (
     <NotUploadedTile style={style} />
   ) : (
     // The owner's Try again / Download original for a failed photo render beside the touchable
@@ -341,6 +356,7 @@ const PhotoImage = ({ media, style, onPress, failed }) =>
       )}
     </FailedSlot>
   );
+  };
 
 /**
  * Photo block - displays photos in a grid
@@ -352,6 +368,7 @@ const PhotoImage = ({ media, style, onPress, failed }) =>
  * properly gets the display copy, because the viewer picks its own source.
  */
 const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLayout, testID }) => {
+  const styles = useStyles();
   const { onBlockLayout, onTileLayout } = useTileOffsets(onPieceLayout);
 
   if (!Array.isArray(photos) || photos.length === 0) return null;
@@ -474,6 +491,7 @@ const PhotoBlock = memo(({ photos, onPhotoPress, badges, highlighted, onPieceLay
  * Video block - displays video thumbnails
  */
 const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLayout, testID }) => {
+  const styles = useStyles();
   const { onBlockLayout, onTileLayout } = useTileOffsets(onPieceLayout);
 
   if (!Array.isArray(videos) || videos.length === 0) return null;
@@ -527,6 +545,9 @@ const VideoBlock = memo(({ videos, onVideoPress, badges, highlighted, onPieceLay
  * (`waveformData={audio.waveform}`), which was always `undefined`.
  */
 const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, onMeasure, testID, addedLater, isOwn }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryInk = inkFor(palette, primaryColor);
   if (!audio) return null;
 
   return (
@@ -540,7 +561,7 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
     >
       <View style={styles.audioWrapper}>
         <View style={styles.audioIcon}>
-          <Ionicons name="mic" size={18} color="#FFF" />
+          <Ionicons name="mic" size={18} color={palette.onPrimary} />
         </View>
         <FreshVoicePlayer
           testID={testID}
@@ -548,7 +569,7 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
           isOwn={isOwn}
           duration={audio.duration}
           waveform={waveform}
-          color={primaryColor}
+          color={primaryInk}
           style={styles.audioPlayer}
         />
       </View>
@@ -612,7 +633,7 @@ export const JournalEntryCard = memo(({
   // The unfinished edit, asked for again: (entry) => void. The card reopens nothing itself, as
   // it re-shares nothing itself; it has neither a navigator nor the draft store.
   onContinueEdit,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   showSyncStatus = true,
   showEngagement = true,  // Show reactions/comments section
   // Whether the list this card is in reports it as on screen. **True by default**, and
@@ -629,6 +650,10 @@ export const JournalEntryCard = memo(({
   relationLabel,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   // Determine if this is the current user's entry — the same rule `JournalScreen` applies to
   // decide whether Edit is offered and whether it is allowed (`isOwnMemory`, above).
   const isOwnEntry = isOwnMemory(entry, currentUserId);
@@ -905,7 +930,7 @@ export const JournalEntryCard = memo(({
             {shareState ? (
               <View style={styles.headerVisibility}>
                 <Text style={styles.headerVisibilityDot}>·</Text>
-                <Ionicons name="eye-off-outline" size={12} color="#8E8E93" />
+                <Ionicons name="eye-off-outline" size={12} color={palette.textMuted} />
                 <Text style={styles.headerVisibilityText}>{NOT_SHARED_YET}</Text>
               </View>
             ) : (
@@ -913,7 +938,7 @@ export const JournalEntryCard = memo(({
               isOwnEntry && audience && (
                 <View style={styles.headerVisibility}>
                   <Text style={styles.headerVisibilityDot}>·</Text>
-                  <Ionicons name={audience.icon} size={12} color="#8E8E93" />
+                  <Ionicons name={audience.icon} size={12} color={palette.textMuted} />
                   <Text style={styles.headerVisibilityText}>{audience.label}</Text>
                 </View>
               )
@@ -921,7 +946,7 @@ export const JournalEntryCard = memo(({
           </View>
         </View>
         <TouchableOpacity style={styles.menuButton} onPress={() => onMenuPress?.(entry)}>
-          <Ionicons name="ellipsis-horizontal" size={20} color="#8E8E93" />
+          <Ionicons name="ellipsis-horizontal" size={20} color={palette.textMuted} />
         </TouchableOpacity>
       </View>
 
@@ -950,7 +975,7 @@ export const JournalEntryCard = memo(({
           accessibilityLabel={SHARE_LINES[ShareState.REFUSED]}
           activeOpacity={0.7}
         >
-          <Ionicons name="eye-off-outline" size={14} color="#C7682A" />
+          <Ionicons name="eye-off-outline" size={14} color={palette.textAmber} />
           <Text style={[styles.shareLineText, styles.shareLineRefused]}>
             {SHARE_LINES[ShareState.REFUSED]}
           </Text>
@@ -961,7 +986,7 @@ export const JournalEntryCard = memo(({
           audience for a memory whose first one has not been answered. */}
       {shareState === ShareState.WAITING && (
         <View style={styles.shareLine}>
-          <Ionicons name="time-outline" size={14} color="#8E8E93" />
+          <Ionicons name="time-outline" size={14} color={palette.textMuted} />
           <Text style={styles.shareLineText}>{SHARE_LINES[ShareState.WAITING]}</Text>
         </View>
       )}
@@ -986,8 +1011,8 @@ export const JournalEntryCard = memo(({
           accessibilityLabel={UNFINISHED_EDIT_LINE}
           activeOpacity={0.7}
         >
-          <Ionicons name="create-outline" size={14} color={primaryColor} />
-          <Text style={[styles.shareLineText, { color: primaryColor }]}>
+          <Ionicons name="create-outline" size={14} color={primaryInk} />
+          <Text style={[styles.shareLineText, { color: primaryInk }]}>
             {UNFINISHED_EDIT_LINE}
           </Text>
         </TouchableOpacity>
@@ -1066,7 +1091,7 @@ export const JournalEntryCard = memo(({
             onPress={() => onGalleryPress?.(entry)}
             activeOpacity={0.8}
           >
-            <Ionicons name="images-outline" size={18} color="#FFF" />
+            <Ionicons name="images-outline" size={18} color={palette.onMedia} />
           </TouchableOpacity>
         </View>
       )}
@@ -1077,12 +1102,12 @@ export const JournalEntryCard = memo(({
 const PHOTO_HEIGHT = 200;
 const GRID_GAP = 4;
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   card: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     marginHorizontal: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E0E0E0',
+    borderBottomColor: p.lineGrey,
   },
 
   // Header
@@ -1096,7 +1121,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
   headerInfo: {
     flex: 1,
@@ -1114,17 +1139,17 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     fontSize: 11,
     fontWeight: '600',
-    color: '#8E8E93',
-    backgroundColor: '#F2F2F7',
+    color: p.textMuted,
+    backgroundColor: p.background,
   },
   userName: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   timestamp: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   timestampRow: {
     flexDirection: 'row',
@@ -1136,13 +1161,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   headerVisibilityDot: {
-    color: '#8E8E93',
+    color: p.textMuted,
     marginHorizontal: 4,
     fontSize: 12,
   },
   headerVisibilityText: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginLeft: 3,
   },
   menuButton: {
@@ -1166,10 +1191,10 @@ const styles = StyleSheet.create({
   },
   shareLineText: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   shareLineRefused: {
-    color: '#C7682A',
+    color: p.textAmber,
     fontWeight: '500',
   },
 
@@ -1192,7 +1217,7 @@ const styles = StyleSheet.create({
   mapPlaceholder: {
     marginTop: MEMORY_ROUTE_MAP_GAP,
     borderRadius: 12,
-    backgroundColor: '#E8EEFF',
+    backgroundColor: p.primaryTint,
   },
   pieceBadge: {
     position: 'absolute',
@@ -1205,7 +1230,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
-    borderColor: '#FFF',
+    borderColor: p.surfaceEdge,
   },
   // A note's and a voice clip's badge, above the piece rather than over it.
   pieceBadgeInline: {
@@ -1216,7 +1241,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   pieceBadgeText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1225,8 +1250,8 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: HIGHLIGHT_COLOUR,
-    backgroundColor: 'rgba(67, 97, 238, 0.10)',
+    borderColor: p.primary,
+    backgroundColor: p.primaryWashFaint,
   },
 
   // Text blocks
@@ -1239,13 +1264,13 @@ const styles = StyleSheet.create({
   textContent: {
     fontSize: 15,
     lineHeight: 22,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   readMore: {
     fontSize: 14,
     fontWeight: '500',
     marginTop: 4,
-    color: '#007AFF',
+    color: p.accentText,
   },
 
   // Media blocks
@@ -1259,7 +1284,7 @@ const styles = StyleSheet.create({
   photo: {
     width: '100%',
     borderRadius: 12,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
   photoRow: {
     flexDirection: 'row',
@@ -1277,23 +1302,23 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     borderRadius: 12,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
   moreOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
   failedTileText: {
-    color: '#555',
+    color: p.textMidDark,
     fontSize: 13,
     textAlign: 'center',
     paddingHorizontal: 8,
   },
   moreText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 20,
     fontWeight: '600',
   },
@@ -1316,7 +1341,7 @@ const styles = StyleSheet.create({
   audioWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F0F4FF',
+    backgroundColor: p.backgroundBlue,
     borderRadius: 24,
     paddingVertical: 8,
     paddingHorizontal: 12,
@@ -1325,7 +1350,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#007AFF',
+    backgroundColor: p.accent,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
@@ -1353,7 +1378,7 @@ const styles = StyleSheet.create({
   },
   visibilityText: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginLeft: 4,
   },
   
@@ -1366,7 +1391,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.2,
         shadowRadius: 3,
@@ -1379,6 +1404,6 @@ const styles = StyleSheet.create({
       },
     }),
   },
-});
+}));
 
 export default JournalEntryCard;

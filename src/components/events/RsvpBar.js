@@ -5,20 +5,26 @@
  */
 
 import React, { memo } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
-const OPTIONS = [
-  { status: 'going', label: 'Going', icon: 'checkmark-circle', color: '#16a34a' },
-  { status: 'maybe', label: 'Maybe', icon: 'help-circle', color: '#d97706' },
-  { status: 'declined', label: 'Declined', icon: 'close-circle', color: '#dc2626' },
+const optionsFor = (palette) => [
+  { status: 'going', label: 'Going', icon: 'checkmark-circle', color: palette.successDeep },
+  { status: 'maybe', label: 'Maybe', icon: 'help-circle', color: palette.warningDeep },
+  { status: 'declined', label: 'Declined', icon: 'close-circle', color: palette.dangerStrong },
 ];
 
-const RsvpBar = memo(({ value, onChange, pending = false }) => (
+const RsvpBar = memo(({ value, onChange, pending = false }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const options = optionsFor(palette);
+  return (
   <View style={styles.container}>
     <Text style={styles.label}>Will you attend?</Text>
     <View style={styles.row}>
-      {OPTIONS.map((opt) => {
+      {options.map((opt) => {
         const active = value === opt.status;
         return (
           <TouchableOpacity
@@ -34,7 +40,7 @@ const RsvpBar = memo(({ value, onChange, pending = false }) => (
             <Ionicons
               name={opt.icon}
               size={18}
-              color={active ? opt.color : '#8a94a6'}
+              color={active ? opt.color : palette.textEventMuted}
             />
             <Text style={[styles.segmentText, active && { color: opt.color }]}>
               {opt.label}
@@ -44,18 +50,19 @@ const RsvpBar = memo(({ value, onChange, pending = false }) => (
       })}
     </View>
   </View>
-));
+  );
+});
 
 RsvpBar.displayName = 'RsvpBar';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     marginTop: 4,
   },
   label: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#475569',
+    color: p.textSlateSecondary,
     marginBottom: 8,
   },
   row: {
@@ -71,14 +78,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: '#e2e8f0',
-    backgroundColor: '#fff',
+    borderColor: p.lineSlate,
+    backgroundColor: p.surface,
   },
   segmentText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#8a94a6',
+    color: p.textEventMuted,
   },
-});
+}));
 
 export default RsvpBar;

@@ -31,11 +31,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../context/AuthContext';
-
-const PRIMARY_COLOR = '#4361ee';
-const DANGER_COLOR = '#FF3B30';
-const SUCCESS_COLOR = '#34C759';
-const PLACEHOLDER_COLOR = '#999';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
 // The buttons the account could have signed in with. Never a literal brand name beyond these --
 // the {Google}-shaped placeholder in the "No password" row is whichever of these the account
@@ -77,6 +74,8 @@ const DO_NOT_MATCH_MESSAGE = 'The two new passwords are not the same.';
 const DONE_MESSAGE = 'Your password is changed. Your other devices will be signed out.';
 
 export default function ChangePasswordScreen({ navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const { getPasswordState, changePassword } = useAuth();
 
   // 'loading' | 'error' | 'no-password' | 'ready'
@@ -172,7 +171,7 @@ export default function ChangePasswordScreen({ navigation }) {
       <SafeAreaView style={styles.container}>
         {header}
         <View style={styles.centered}>
-          <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          <ActivityIndicator size="large" color={palette.primaryText} />
         </View>
       </SafeAreaView>
     );
@@ -218,7 +217,7 @@ export default function ChangePasswordScreen({ navigation }) {
         <TextInput
           testID="current-password"
           style={styles.input}
-          placeholderTextColor={PLACEHOLDER_COLOR}
+          placeholderTextColor={palette.textFaint}
           accessibilityLabel="Current password"
           secureTextEntry
           autoCapitalize="none"
@@ -232,7 +231,7 @@ export default function ChangePasswordScreen({ navigation }) {
         <TextInput
           testID="new-password"
           style={styles.input}
-          placeholderTextColor={PLACEHOLDER_COLOR}
+          placeholderTextColor={palette.textFaint}
           accessibilityLabel="New password"
           secureTextEntry
           autoCapitalize="none"
@@ -246,7 +245,7 @@ export default function ChangePasswordScreen({ navigation }) {
         <TextInput
           testID="new-password-again"
           style={styles.input}
-          placeholderTextColor={PLACEHOLDER_COLOR}
+          placeholderTextColor={palette.textFaint}
           accessibilityLabel="New password again"
           secureTextEntry
           autoCapitalize="none"
@@ -270,7 +269,7 @@ export default function ChangePasswordScreen({ navigation }) {
           accessibilityState={{ disabled: !canSubmit }}
         >
           {busy
-            ? <ActivityIndicator color="#fff" />
+            ? <ActivityIndicator color={palette.onPrimary} />
             : <Text style={styles.buttonText}>Change password</Text>}
         </TouchableOpacity>
       </ScrollView>
@@ -278,36 +277,37 @@ export default function ChangePasswordScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F2F2F7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.background },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#fff',
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E5E5EA',
+    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: p.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line,
   },
-  headerTitle: { fontSize: 17, fontWeight: '600', color: '#000' },
+  headerTitle: { fontSize: 17, fontWeight: '600', color: p.textStrong },
   headerSpacer: { width: 70 },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   content: { padding: 16, paddingBottom: 40 },
-  label: { fontSize: 13, fontWeight: '600', color: '#8E8E93', marginBottom: 6, marginTop: 16 },
-  body: { fontSize: 15, color: '#3C3C43', lineHeight: 21, padding: 16 },
+  label: { fontSize: 13, fontWeight: '600', color: p.textMuted, marginBottom: 6, marginTop: 16 },
+  body: { fontSize: 15, color: p.textLabelSecondary, lineHeight: 21, padding: 16 },
   input: {
-    backgroundColor: '#fff', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#C7C7CC', padding: 14, fontSize: 17,
+    backgroundColor: p.card, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: p.lineInputIos, padding: 14, fontSize: 17,
+    color: p.textStrong, // 059: the field set no text colour (platform black = textStrong on White)
   },
-  hint: { fontSize: 13, color: '#8E8E93', marginTop: 16, lineHeight: 18 },
-  error: { fontSize: 14, color: DANGER_COLOR, marginTop: 14 },
-  done: { fontSize: 14, color: SUCCESS_COLOR, marginTop: 14 },
+  hint: { fontSize: 13, color: p.textMuted, marginTop: 16, lineHeight: 18 },
+  error: { fontSize: 14, color: p.danger, marginTop: 14 },
+  done: { fontSize: 14, color: p.success, marginTop: 14 },
   button: {
-    backgroundColor: PRIMARY_COLOR, borderRadius: 14, paddingVertical: 16,
+    backgroundColor: p.primary, borderRadius: 14, paddingVertical: 16,
     alignItems: 'center', marginTop: 24,
   },
   buttonDisabled: { opacity: 0.4 },
-  buttonText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  buttonText: { color: p.onPrimary, fontSize: 17, fontWeight: '700' },
   retryButton: {
     marginTop: 16, paddingHorizontal: 20, paddingVertical: 10,
-    borderRadius: 10, backgroundColor: PRIMARY_COLOR,
+    borderRadius: 10, backgroundColor: p.primary,
   },
-  retryButtonText: { color: '#fff', fontSize: 15, fontWeight: '600' },
-  link: { fontSize: 16, color: PRIMARY_COLOR, fontWeight: '500' },
-});
+  retryButtonText: { color: p.onPrimary, fontSize: 15, fontWeight: '600' },
+  link: { fontSize: 16, color: p.primaryText, fontWeight: '500' },
+}));

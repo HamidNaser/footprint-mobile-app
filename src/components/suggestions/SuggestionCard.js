@@ -18,9 +18,8 @@ import {
   cardKindLine,
   familyReasoningText,
 } from './suggestionsWording';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
 const MAX_REASONS = 3;
 
 const capitalise = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -39,7 +38,9 @@ export function reasonLines(suggestion) {
     .slice(0, MAX_REASONS);
 }
 
-const Answer = ({ label, onPress, primary, testID }) => (
+const Answer = ({ label, onPress, primary, testID }) => {
+  const styles = useStyles();
+  return (
   <TouchableOpacity
     style={[styles.answer, primary && styles.answerPrimary]}
     onPress={onPress}
@@ -49,8 +50,10 @@ const Answer = ({ label, onPress, primary, testID }) => (
     <Text style={[styles.answerText, primary && styles.answerTextPrimary]}>{label}</Text>
   </TouchableOpacity>
 );
+};
 
 const SuggestionCard = memo(({ suggestion, onYes, onNotNow, onNo }) => {
+  const styles = useStyles();
   const id = suggestion?.userId;
   const kindLine = cardKindLine(suggestion?.kind, suggestion?.relationship);
   return (
@@ -79,29 +82,29 @@ const SuggestionCard = memo(({ suggestion, onYes, onNotNow, onNo }) => {
 
 SuggestionCard.displayName = 'SuggestionCard';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   card: {
     marginBottom: 12,
     padding: 16,
     borderRadius: 16,
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
   },
   person: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   who: { marginLeft: 12, flex: 1 },
-  name: { fontSize: 16, fontWeight: '600', color: '#1a1a2e' },
-  kind: { fontSize: 14, color: PRIMARY_COLOR, marginTop: 2 },
-  reason: { fontSize: 14, color: '#333', marginTop: 4 },
+  name: { fontSize: 16, fontWeight: '600', color: p.textInk },
+  kind: { fontSize: 14, color: p.primaryText, marginTop: 2 },
+  reason: { fontSize: 14, color: p.text, marginTop: 4 },
   answers: { flexDirection: 'row', gap: 8, marginTop: 12 },
   answer: {
     flex: 1,
     alignItems: 'center',
     paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
-  answerPrimary: { backgroundColor: PRIMARY_COLOR },
-  answerText: { fontSize: 15, fontWeight: '600', color: TEXT_MUTED },
-  answerTextPrimary: { color: '#fff' },
-});
+  answerPrimary: { backgroundColor: p.primary },
+  answerText: { fontSize: 15, fontWeight: '600', color: p.textSlateMuted },
+  answerTextPrimary: { color: p.onPrimary },
+}));
 
 export default SuggestionCard;

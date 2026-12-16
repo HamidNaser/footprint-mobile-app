@@ -40,13 +40,10 @@ import * as MediaLibrary from 'expo-media-library/legacy';
 import DerivativeImage from '../media/DerivativeImage';
 import { MediaApi } from '../../api/MediaApi';
 import { getWebBaseUrl } from '../../config/web.config';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const BORDER_COLOR = '#e0e0e0';
-const SURFACE_COLOR = '#FFFFFF';
 
 /** The fixed sentence every shared memory carries, word for word (`contracts/screens.md`). */
 export const SHARE_SENTENCE = 'A memory on FootPrint';
@@ -68,7 +65,10 @@ export function shareText(memory, baseUrl) {
 /**
  * Share option button
  */
-const ShareOption = memo(({ icon, label, color, onPress, disabled, testID, busy }) => (
+const ShareOption = memo(({ icon, label, color, onPress, disabled, testID, busy }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <TouchableOpacity
     style={styles.shareOption}
     onPress={onPress}
@@ -77,19 +77,22 @@ const ShareOption = memo(({ icon, label, color, onPress, disabled, testID, busy 
   >
     <View style={[styles.shareIconContainer, { backgroundColor: color, opacity: disabled ? 0.6 : 1 }]}>
       {busy ? (
-        <ActivityIndicator color="#FFF" size="small" />
+        <ActivityIndicator color={palette.onPrimary} size="small" />
       ) : (
-        <Ionicons name={icon} size={24} color="#FFF" />
+        <Ionicons name={icon} size={24} color={palette.onPrimary} />
       )}
     </View>
     <Text style={styles.shareLabel}>{label}</Text>
   </TouchableOpacity>
-));
+);
+});
 
 /**
  * Memory preview card
  */
-const MemoryPreview = memo(({ memory }) => (
+const MemoryPreview = memo(({ memory }) => {
+  const styles = useStyles();
+  return (
   <View style={styles.preview}>
     <DerivativeImage media={memory.media[0]} style={styles.previewImage} />
     <View style={styles.previewInfo}>
@@ -99,7 +102,8 @@ const MemoryPreview = memo(({ memory }) => (
       <Text style={styles.previewDate}>{memory.year}</Text>
     </View>
   </View>
-));
+);
+});
 
 /**
  * Main ShareMemorySheet component
@@ -113,6 +117,8 @@ const ShareMemorySheet = ({
   onCopied,
   onSaved,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const [saving, setSaving] = useState(false);
 
   if (!memory) return null;
@@ -202,7 +208,7 @@ const ShareMemorySheet = ({
             <View style={styles.header}>
               <Text style={styles.headerTitle}>Share Memory</Text>
               <TouchableOpacity onPress={onClose} testID="share-sheet-close">
-                <Ionicons name="close" size={24} color={TEXT_MUTED} />
+                <Ionicons name="close" size={24} color={palette.textSecondary} />
               </TouchableOpacity>
             </View>
 
@@ -214,21 +220,21 @@ const ShareMemorySheet = ({
               <ShareOption
                 icon="share-social"
                 label="Share link"
-                color="#1DA1F2"
+                color={palette.twitterBlue}
                 onPress={handleShareLink}
                 testID="share-link-button"
               />
               <ShareOption
                 icon="link"
                 label="Copy link"
-                color="#64748b"
+                color={palette.slateFill}
                 onPress={handleCopyLink}
                 testID="copy-link-button"
               />
               <ShareOption
                 icon="git-compare"
                 label="Then & Now"
-                color={PRIMARY_COLOR}
+                color={palette.primary}
                 onPress={() => onThenNow?.(memory)}
                 testID="then-now-button"
               />
@@ -236,7 +242,7 @@ const ShareMemorySheet = ({
                 <ShareOption
                   icon="download"
                   label="Save photo"
-                  color="#10b981"
+                  color={palette.successGreenFill}
                   onPress={handleSavePhoto}
                   disabled={saving}
                   busy={saving}
@@ -251,17 +257,17 @@ const ShareMemorySheet = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
   },
   sheet: {
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     maxHeight: '80%',
@@ -275,7 +281,7 @@ const styles = StyleSheet.create({
   handle: {
     width: 36,
     height: 4,
-    backgroundColor: '#D1D5DB',
+    backgroundColor: p.fillNeutral,
     borderRadius: 2,
   },
 
@@ -287,12 +293,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    borderBottomColor: p.lineGrey,
   },
   headerTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
 
   // Preview
@@ -305,7 +311,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 8,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
   previewInfo: {
     flex: 1,
@@ -314,12 +320,12 @@ const styles = StyleSheet.create({
   previewCaption: {
     fontSize: 14,
     fontWeight: '500',
-    color: TEXT_COLOR,
+    color: p.text,
     marginBottom: 4,
   },
   previewDate: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
   },
 
   // Share options
@@ -342,9 +348,9 @@ const styles = StyleSheet.create({
   },
   shareLabel: {
     fontSize: 11,
-    color: TEXT_COLOR,
+    color: p.text,
     fontWeight: '500',
   },
-});
+}));
 
 export default ShareMemorySheet;

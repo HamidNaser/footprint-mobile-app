@@ -23,6 +23,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { REACTIONS, getReactionByKey, ReactionPicker } from './ReactionPicker';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 /**
  * Format relative time for comments
@@ -48,6 +51,7 @@ const formatRelativeTime = (timestamp) => {
  * Single comment/response item
  */
 const ResponseItem = memo(({ response, onReply }) => {
+  const styles = useStyles();
   return (
     <View style={styles.responseItem}>
       <Avatar
@@ -75,6 +79,7 @@ const ResponseItem = memo(({ response, onReply }) => {
  * Reactions summary - who reacted with what
  */
 const ReactionsSummary = memo(({ reactions }) => {
+  const styles = useStyles();
   if (!reactions || Object.keys(reactions).length === 0) {
     return null;
   }
@@ -115,11 +120,15 @@ export const EngagementSection = memo(({
   onAddResponse,
   onViewAllResponses,
   currentUserId,
-  primaryColor = '#4361ee',
+  primaryColor: primaryColorProp,
   isExpanded: controlledExpanded,
   onToggleExpand,
   readOnly = false, // 048 T026: no Like, no Comment, no comment box; counts and comments stay
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.primary : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   // Internal expansion state if not controlled
   const [internalExpanded, setInternalExpanded] = useState(false);
   const isExpanded = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
@@ -210,7 +219,7 @@ export const EngagementSection = memo(({
           
           {totalResponses > 0 && (
             <View style={styles.countItem}>
-              <Ionicons name="chatbubble-outline" size={16} color="#666" />
+              <Ionicons name="chatbubble-outline" size={16} color={palette.textSecondary} />
               <Text style={styles.countText}>{totalResponses}</Text>
             </View>
           )}
@@ -219,7 +228,7 @@ export const EngagementSection = memo(({
             <Ionicons 
               name={isExpanded ? "chevron-up" : "chevron-down"} 
               size={16} 
-              color="#999" 
+              color={palette.textFaint} 
               style={styles.expandIcon}
             />
           )}
@@ -241,7 +250,7 @@ export const EngagementSection = memo(({
                 {getReactionByKey(userReaction)?.emoji || '❤️'}
               </Text>
             ) : (
-              <Ionicons name="heart-outline" size={20} color="#666" />
+              <Ionicons name="heart-outline" size={20} color={palette.textSecondary} />
             )}
           </TouchableOpacity>
 
@@ -251,7 +260,7 @@ export const EngagementSection = memo(({
             onPress={handleToggle}
             activeOpacity={0.7}
           >
-            <Ionicons name="chatbubble-outline" size={20} color="#666" />
+            <Ionicons name="chatbubble-outline" size={20} color={palette.textSecondary} />
           </TouchableOpacity>
         </View>
         )}
@@ -281,7 +290,7 @@ export const EngagementSection = memo(({
                   style={styles.viewAllButton}
                   onPress={onViewAllResponses}
                 >
-                  <Text style={[styles.viewAllText, { color: primaryColor }]}>
+                  <Text style={[styles.viewAllText, { color: primaryInk }]}>
                     View all {totalResponses} responses
                   </Text>
                 </TouchableOpacity>
@@ -295,7 +304,7 @@ export const EngagementSection = memo(({
             <TextInput
               style={styles.responseTextInput}
               placeholder="Write a response..."
-              placeholderTextColor="#999"
+              placeholderTextColor={palette.textFaint}
               value={responseText}
               onChangeText={setResponseText}
               multiline
@@ -306,7 +315,7 @@ export const EngagementSection = memo(({
                 style={[styles.sendButton, { backgroundColor: primaryColor }]}
                 onPress={handleSubmitResponse}
               >
-                <Ionicons name="send" size={16} color="#FFF" />
+                <Ionicons name="send" size={16} color={palette.onPrimary} />
               </TouchableOpacity>
             )}
           </View>
@@ -326,10 +335,10 @@ export const EngagementSection = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E8E8E8',
+    borderTopColor: p.lineSoft,
     marginTop: 8,
   },
 
@@ -364,7 +373,7 @@ const styles = StyleSheet.create({
 
   countText: {
     fontSize: 14,
-    color: '#666',
+    color: p.textSecondary,
     marginLeft: 4,
   },
 
@@ -394,7 +403,7 @@ const styles = StyleSheet.create({
   sectionLabel: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#666',
+    color: p.textSecondary,
     marginBottom: 8,
     marginTop: 8,
   },
@@ -403,7 +412,7 @@ const styles = StyleSheet.create({
   reactionsSummary: {
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E8E8E8',
+    borderBottomColor: p.lineSoft,
   },
 
   reactionRow: {
@@ -419,7 +428,7 @@ const styles = StyleSheet.create({
 
   reactionRowNames: {
     fontSize: 14,
-    color: '#333',
+    color: p.text,
     flex: 1,
   },
 
@@ -437,7 +446,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#E0E0E0',
+    backgroundColor: p.lineGrey,
   },
 
   responseContent: {
@@ -446,7 +455,7 @@ const styles = StyleSheet.create({
   },
 
   responseBubble: {
-    backgroundColor: '#F0F2F5',
+    backgroundColor: p.fillComment,
     borderRadius: 16,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -455,13 +464,13 @@ const styles = StyleSheet.create({
   responseName: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
     marginBottom: 2,
   },
 
   responseText: {
     fontSize: 14,
-    color: '#1C1C1E',
+    color: p.textLabel,
     lineHeight: 18,
   },
 
@@ -474,14 +483,14 @@ const styles = StyleSheet.create({
 
   responseTime: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginRight: 12,
   },
 
   responseReplyButton: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#666',
+    color: p.textSecondary,
   },
 
   viewAllButton: {
@@ -497,7 +506,7 @@ const styles = StyleSheet.create({
   responseInput: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    backgroundColor: '#F0F2F5',
+    backgroundColor: p.fillComment,
     borderRadius: 20,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -507,7 +516,7 @@ const styles = StyleSheet.create({
   responseTextInput: {
     flex: 1,
     fontSize: 14,
-    color: '#000',
+    color: p.textStrong,
     maxHeight: 80,
     paddingVertical: Platform.OS === 'ios' ? 4 : 0,
   },
@@ -520,6 +529,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginLeft: 8,
   },
-});
+}));
 
 export default EngagementSection;

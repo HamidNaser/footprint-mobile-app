@@ -99,8 +99,10 @@ import {
   TIMELINE_YEARS_LOAD_ERROR_TEXT,
   TIMELINE_RETRY_BUTTON_TEXT,
 } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
-const PRIMARY = '#4361ee';
+
 
 /** Newest first, years with nothing visible dropped (FR-003). A defensive sort/filter, not a
  * trust that the server already did either. */
@@ -120,6 +122,7 @@ function placesOf(row) {
 }
 
 const YearRow = React.memo(function YearRow({ row, position, face, onSelectYear }) {
+  const styles = useStyles();
   const places = placesOf(row);
   const memoryWord = row.momentCount === 1 ? 'memory' : 'memories';
 
@@ -166,6 +169,8 @@ const YearList = forwardRef(function YearList({
   onScroll,
   onContentSizeChange,
 }, ref) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const rows = useMemo(() => visibleYearsNewestFirst(years), [years]);
   // One object for the whole list rather than one per row, so `YearRow`'s own `React.memo` is
   // not defeated by a fresh `face` on every render.
@@ -195,7 +200,7 @@ const YearList = forwardRef(function YearList({
   if (status === TimelineLoadStatus.LOADING) {
     return (
       <View style={styles.message} testID="year-list-loading">
-        <ActivityIndicator size="large" color={PRIMARY} />
+        <ActivityIndicator size="large" color={palette.primaryText} />
       </View>
     );
   }
@@ -230,7 +235,7 @@ const YearList = forwardRef(function YearList({
 
 export default YearList;
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   list: {
     // From `YearCard.js`, not a literal 16: the card size is measured from this same number, so
     // the two cannot be allowed to drift apart (FR-034's "never grow").
@@ -260,7 +265,7 @@ const styles = StyleSheet.create({
   },
   messageText: {
     fontSize: 14,
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     textAlign: 'center',
   },
   retryBtn: {
@@ -268,11 +273,11 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 20,
     borderRadius: 20,
-    backgroundColor: PRIMARY,
+    backgroundColor: p.primary,
   },
   retryText: {
-    color: '#fff',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
-});
+}));

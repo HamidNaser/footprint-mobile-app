@@ -15,7 +15,7 @@
 import React, { useState } from 'react';
 import { useBusyWhile } from '../../services/busyRegistry';
 import { Ionicons } from '@expo/vector-icons';
-import { View, Text, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity } from 'react-native';
 import Avatar from '../Avatar';
 import BlockSheet from './BlockSheet';
 import { fittingWords, fitsWord } from './wordFit';
@@ -39,9 +39,10 @@ import {
   wordChangeLine,
   yourWordLabel,
 } from './requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
 const ELSE = 'else';
 
 /**
@@ -55,7 +56,9 @@ function initialChoice(word) {
   return match ? { key: match.relationship, own: '' } : { key: ELSE, own: word.trim() };
 }
 
-const Answer = ({ label, onPress, primary, disabled, testID }) => (
+const Answer = ({ label, onPress, primary, disabled, testID }) => {
+  const styles = useStyles();
+  return (
   <TouchableOpacity
     style={[styles.answer, primary && styles.answerPrimary, disabled && styles.answerDisabled]}
     onPress={onPress}
@@ -66,13 +69,16 @@ const Answer = ({ label, onPress, primary, disabled, testID }) => (
   >
     <Text style={[styles.answerText, primary && styles.answerTextPrimary, disabled && styles.answerTextDisabled]}>{label}</Text>
   </TouchableOpacity>
-);
+  );
+};
 
 export default function RequestCard({
   item, busy = false, failed = false, onConfirm, onDecline,
   subtitle, confirmLabel = CONFIRM_BUTTON, declineLabel = DECLINE_BUTTON,
   onWithdraw, wordRequired = false, onBlock, blockBusy = false, blockFailed = false, checkInvitation,
 }) {
+  const styles = useStyles();
+  const { look, palette } = useLook();
   const [blockOpen, setBlockOpen] = useState(false);
   const id = item?.id;
   const from = item?.from ?? {};
@@ -157,7 +163,7 @@ export default function RequestCard({
             accessibilityLabel={moreOptionsLabel(from.name)}
             testID={`request-more-${id}`}
           >
-            <Ionicons name="ellipsis-horizontal" size={20} color={TEXT_MUTED} />
+            <Ionicons name="ellipsis-horizontal" size={20} color={palette.textSlateMuted} />
           </TouchableOpacity>
         )}
       </View>
@@ -207,6 +213,7 @@ export default function RequestCard({
           value={own}
           onChangeText={setOwn}
           placeholder={OWN_WORD_LABEL}
+          placeholderTextColor={placeholderColour({ look, palette })}
           accessibilityLabel={OWN_WORD_LABEL}
           maxLength={50}
           testID={`request-own-${id}`}
@@ -253,28 +260,28 @@ export default function RequestCard({
   );
 }
 
-const styles = StyleSheet.create({
-  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+const useStyles = makeStyles((p) => ({
+  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: p.card },
   person: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   who: { marginLeft: 12, flex: 1 },
   more: { padding: 8 },
-  name: { fontSize: 16, fontWeight: '600', color: '#1a1a2e' },
-  line: { fontSize: 14, color: '#333', marginTop: 2 },
+  name: { fontSize: 16, fontWeight: '600', color: p.textInk },
+  line: { fontSize: 14, color: p.text, marginTop: 2 },
   pickerRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  pickerLabel: { fontSize: 14, color: TEXT_MUTED },
-  pickerButton: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: PRIMARY_COLOR },
-  pickerValue: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR },
-  options: { marginTop: 8, borderRadius: 12, backgroundColor: '#F2F2F7', padding: 4 },
+  pickerLabel: { fontSize: 14, color: p.textSlateMuted },
+  pickerButton: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: p.primaryText },
+  pickerValue: { fontSize: 15, fontWeight: '600', color: p.primaryText },
+  options: { marginTop: 8, borderRadius: 12, backgroundColor: p.fillGroupedOnPanel, padding: 4 },
   option: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8 },
-  optionSelected: { backgroundColor: '#dbe4ff' },
-  optionLabel: { fontSize: 15, color: '#1a1a2e' },
-  ownInput: { marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: '#cbd5e1', fontSize: 15 },
-  failed: { fontSize: 13, color: '#dc2626', marginTop: 8 },
+  optionSelected: { backgroundColor: p.requestTint },
+  optionLabel: { fontSize: 15, color: p.textInk },
+  ownInput: { marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: p.lineSlateStrong, fontSize: 15, color: p.textStrong },
+  failed: { fontSize: 13, color: p.dangerStrong, marginTop: 8 },
   answers: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  answer: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: '#F2F2F7' },
-  answerPrimary: { backgroundColor: PRIMARY_COLOR },
-  answerDisabled: { backgroundColor: '#e2e8f0' },
-  answerText: { fontSize: 15, fontWeight: '600', color: TEXT_MUTED },
-  answerTextPrimary: { color: '#fff' },
-  answerTextDisabled: { color: '#94a3b8' },
-});
+  answer: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: p.fillGroupedOnPanel },
+  answerPrimary: { backgroundColor: p.primary },
+  answerDisabled: { backgroundColor: p.fillDisabledSlate },
+  answerText: { fontSize: 15, fontWeight: '600', color: p.textSlateMuted },
+  answerTextPrimary: { color: p.onPrimary },
+  answerTextDisabled: { color: p.textSlateFaint },
+}));

@@ -28,6 +28,8 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 import { Ionicons } from '@expo/vector-icons';
 import { thumbnailSource, videoSource } from '../../utils/mediaSource';
 import { VideoPosterTile, posterMediaOf } from './VideoPosterTile';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /**
  * Format duration in mm:ss
@@ -142,6 +144,8 @@ const LegacyVideoThumbnail = ({
   style,
   imageStyle,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const videoUri = videoUriProp ?? videoSource(media);
   // A poster the device made is a file:// path; the server's is an https copy. Never the original.
   // For a video `localPath` is the VIDEO file, so it must never stand in as the poster image.
@@ -208,7 +212,7 @@ const LegacyVideoThumbnail = ({
     if (isLoading) {
       return (
         <View style={[styles.placeholder, { width, height }]}>
-          <ActivityIndicator size="small" color="#999" />
+          <ActivityIndicator size="small" color={palette.textFaint} />
         </View>
       );
     }
@@ -220,7 +224,7 @@ const LegacyVideoThumbnail = ({
           style={[styles.placeholder, styles.errorPlaceholder, { width, height }]}
           onPress={handleRetry}
         >
-          <Ionicons name="videocam-outline" size={24} color="#999" />
+          <Ionicons name="videocam-outline" size={24} color={palette.textFaint} />
           <Text style={styles.errorText}>Tap to retry</Text>
         </TouchableOpacity>
       );
@@ -252,7 +256,7 @@ const LegacyVideoThumbnail = ({
       {showPlayIcon && thumbnailUri && !isLoading && !hasError && (
         <View style={styles.playIconContainer}>
           <View style={styles.playIcon}>
-            <Ionicons name="play" size={20} color="#FFF" />
+            <Ionicons name="play" size={20} color={palette.onMedia} />
           </View>
         </View>
       )}
@@ -280,8 +284,11 @@ export const VideoThumbnailGridItem = memo(({
   onPress,
   onLongPress,
   size = 100,
-  selectionColor = '#007AFF',
+  selectionColor: selectionColorProp,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const selectionColor = selectionColorProp === undefined ? palette.accent : selectionColorProp;
   return (
     <TouchableOpacity
       style={[
@@ -306,7 +313,7 @@ export const VideoThumbnailGridItem = memo(({
       {/* Selection checkmark */}
       {isSelected && (
         <View style={[styles.selectionCheck, { backgroundColor: selectionColor }]}>
-          <Ionicons name="checkmark" size={14} color="#FFF" />
+          <Ionicons name="checkmark" size={14} color={palette.onPrimary} />
         </View>
       )}
 
@@ -356,11 +363,11 @@ export const generateThumbnailStrip = async (videoUri, options = {}) => {
   return thumbnails;
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     borderRadius: 8,
     overflow: 'hidden',
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
   thumbnail: {
     borderRadius: 8,
@@ -368,15 +375,15 @@ const styles = StyleSheet.create({
   placeholder: {
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
     borderRadius: 8,
   },
   errorPlaceholder: {
-    backgroundColor: '#F5F5F5',
+    backgroundColor: p.fillGreyOnPanel,
   },
   errorText: {
     fontSize: 10,
-    color: '#999',
+    color: p.textFaint,
     marginTop: 4,
   },
   playIconContainer: {
@@ -388,7 +395,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
     justifyContent: 'center',
     alignItems: 'center',
     paddingLeft: 3, // Offset play icon to look centered
@@ -397,13 +404,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 4,
     right: 4,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: p.scrimStrong,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
   durationText: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 11,
     fontWeight: '500',
     fontVariant: ['tabular-nums'],
@@ -425,26 +432,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
   },
   titleOverlay: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: p.scrim,
     paddingHorizontal: 6,
     paddingVertical: 4,
   },
   titleText: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 11,
     fontWeight: '500',
   },
   subtitleText: {
-    color: 'rgba(255,255,255,0.7)',
+    color: p.onMediaFaint,
     fontSize: 9,
   },
-});
+}));
 
 export default VideoThumbnail;

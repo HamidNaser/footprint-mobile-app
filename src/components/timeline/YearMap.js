@@ -60,6 +60,7 @@ import { View, StyleSheet, Platform } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { mapPinsFromGallery } from './timelineModel';
 import YearMapPin from './YearMapPin';
+import { makeStyles } from '../../theme/makeStyles';
 
 /** The frame's own height -- `YEAR_MAP_HEIGHT` on both platform files, compared by a test, so a
  * caller (T022) reserves the same space for either. No spec gives a pixel figure for this; it is
@@ -121,6 +122,7 @@ function pinsKeyOf(pins) {
  * @returns {React.ReactElement|null} `null` when nothing in `gallery` has a place to plot.
  */
 export default function YearMap({ gallery, currentIndex = 0, small = false }) {
+  const styles = useStyles();
   const pins = useMemo(() => mapPinsFromGallery(gallery), [gallery]);
   const pinsKey = pinsKeyOf(pins);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -177,15 +179,15 @@ export default function YearMap({ gallery, currentIndex = 0, small = false }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     width: '100%',
     height: YEAR_MAP_HEIGHT,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#E8EEFF',
+    backgroundColor: p.primaryTint,
   },
   containerSmall: {
     height: YEAR_MAP_HEIGHT_SMALL,
   },
-});
+}));

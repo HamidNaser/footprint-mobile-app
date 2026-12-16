@@ -18,6 +18,8 @@ import {
 } from 'react-native';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -61,6 +63,8 @@ export const CameraCapture = ({
   videoQuality = '720p',
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [permission, requestPermission] = useCameraPermissions();
   // Video records audio, which is a separate grant from the camera itself.
   // Without it recordAsync fails on iOS rather than silently producing a
@@ -302,7 +306,7 @@ export const CameraCapture = ({
   if (!permission.granted) {
     return (
       <View style={[styles.container, styles.centered, style]}>
-        <Ionicons name="camera-outline" size={64} color="#999" />
+        <Ionicons name="camera-outline" size={64} color={palette.textFaint} />
         <Text style={styles.permissionText}>Camera access is required</Text>
         <TouchableOpacity style={styles.permissionButton} onPress={requestPermission}>
           <Text style={styles.permissionButtonText}>Grant Permission</Text>
@@ -351,13 +355,13 @@ export const CameraCapture = ({
         <View style={styles.topControls}>
           {/* Close button */}
           <TouchableOpacity style={styles.topButton} onPress={onClose}>
-            <Ionicons name="close" size={28} color="#FFF" />
+            <Ionicons name="close" size={28} color={palette.onMedia} />
           </TouchableOpacity>
 
           {/* Flash toggle */}
           {allowFlash && mode === CameraMode.PHOTO && (
             <TouchableOpacity style={styles.topButton} onPress={cycleFlash}>
-              <Ionicons name={getFlashIcon()} size={24} color="#FFF" />
+              <Ionicons name={getFlashIcon()} size={24} color={palette.onMedia} />
             </TouchableOpacity>
           )}
 
@@ -419,7 +423,7 @@ export const CameraCapture = ({
               <Ionicons
                 name="camera-reverse-outline"
                 size={28}
-                color="#FFF"
+                color={palette.onMedia}
               />
             </TouchableOpacity>
           </View>
@@ -429,10 +433,10 @@ export const CameraCapture = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
   },
   centered: {
     justifyContent: 'center',
@@ -449,7 +453,7 @@ const styles = StyleSheet.create({
   },
   flashOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#FFF',
+    backgroundColor: p.onMedia,
   },
   
   // Top controls
@@ -464,7 +468,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    backgroundColor: p.overlayFaint,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -476,19 +480,19 @@ const styles = StyleSheet.create({
     height: 44,
     paddingHorizontal: 16,
     borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: p.mediaGlass,
   },
 
   doneCount: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#000',
+    color: p.onMediaGlass,
   },
 
   doneLabel: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#000',
+    color: p.onMediaGlass,
   },
 
   // Recording indicator
@@ -498,7 +502,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
@@ -507,11 +511,11 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#FF3B30',
+    backgroundColor: p.dangerFill,
     marginRight: 8,
   },
   recordingTime: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 14,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
@@ -541,48 +545,48 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    backgroundColor: p.onMediaControl,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 4,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
   },
   captureButtonVideo: {
-    borderColor: '#FF3B30',
+    borderColor: p.danger,
   },
   captureButtonRecording: {
-    backgroundColor: 'rgba(255,59,48,0.3)',
+    backgroundColor: p.dangerWash,
   },
   captureButtonInner: {
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: '#FFF',
+    backgroundColor: p.onMedia,
   },
   captureButtonInnerRecording: {
     width: 30,
     height: 30,
     borderRadius: 6,
-    backgroundColor: '#FF3B30',
+    backgroundColor: p.dangerFill,
   },
 
   // Permission screen
   permissionText: {
-    color: '#999',
+    color: p.textFaint,
     fontSize: 16,
     marginTop: 16,
     marginBottom: 24,
     textAlign: 'center',
   },
   permissionButton: {
-    backgroundColor: '#007AFF',
+    backgroundColor: p.accent,
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 8,
     marginBottom: 12,
   },
   permissionButtonText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 16,
     fontWeight: '600',
   },
@@ -590,9 +594,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   closeButtonText: {
-    color: '#007AFF',
+    color: p.accentText,
     fontSize: 16,
   },
-});
+}));
 
 export default CameraCapture;

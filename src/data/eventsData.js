@@ -33,15 +33,14 @@ export const EVENT_TABS = [
 ];
 
 // ---- Invitation templates (visual themes) ----------------------------------
-// RN has no CSS gradients, so each template carries an `accent` (primary color),
-// `accentSoft` (light tinted background) and an Ionicons `icon` for the theme.
+// RN has no CSS gradients, so each template carries an Ionicons `icon` for the theme. Its colours
+// (`accent`, `accentSoft`) are app-defined chrome, so they are not stored here as hex: they are
+// resolved through the palette by `templateColours(template, palette)` below (059 T019 fix).
 export const EVENT_TEMPLATES = [
   {
     id: 'wedding',
     name: 'Wedding Invite',
     tagline: 'Elegant floral invitation',
-    accent: '#b08968',
-    accentSoft: '#f3ece1',
     icon: 'heart',
     cover: 'https://images.unsplash.com/photo-1519741497674-611481863552?w=800&h=1000&fit=crop',
   },
@@ -49,8 +48,6 @@ export const EVENT_TEMPLATES = [
     id: 'birthday',
     name: 'Birthday Invite',
     tagline: 'Fun & colorful celebration',
-    accent: '#e0a500',
-    accentSoft: '#fff3d6',
     icon: 'gift',
     cover: 'https://images.unsplash.com/photo-1464349095431-e9a21285b5f3?w=800&h=1000&fit=crop',
   },
@@ -58,8 +55,6 @@ export const EVENT_TEMPLATES = [
     id: 'party',
     name: 'Party Invite',
     tagline: 'Modern get-together',
-    accent: '#5b6cff',
-    accentSoft: '#e8ecff',
     icon: 'sparkles',
     cover: 'https://images.unsplash.com/photo-1530103862676-de8c9debad1d?w=800&h=1000&fit=crop',
   },
@@ -110,13 +105,50 @@ export function formatEventShort(date) {
 }
 
 // ---- Status display metadata (shared by pills / rings) ---------------------
+// Label and icon only; the colours come from the palette through `statusMeta`.
 export const RSVP_STATUS_META = {
-  going: { label: 'Going', color: '#16a34a', soft: '#dcfce7', icon: 'checkmark-circle' },
-  maybe: { label: 'Maybe', color: '#d97706', soft: '#fef3c7', icon: 'help-circle' },
-  declined: { label: 'Declined', color: '#dc2626', soft: '#fee2e2', icon: 'close-circle' },
-  invited: { label: 'Invited', color: '#64748b', soft: '#e2e8f0', icon: 'mail' },
+  going: { label: 'Going', icon: 'checkmark-circle' },
+  maybe: { label: 'Maybe', icon: 'help-circle' },
+  declined: { label: 'Declined', icon: 'close-circle' },
+  invited: { label: 'Invited', icon: 'mail' },
 };
 
 export function getStatusMeta(status) {
   return RSVP_STATUS_META[status] || RSVP_STATUS_META.invited;
+}
+
+/**
+ * Status display metadata with its colours resolved through the palette:
+ * `{ label, icon, color, soft }` (`color` for text, icons and rings; `soft` for the pill fill).
+ * White: going #16a34a on #dcfce7, maybe #d97706 on #fef3c7, declined #dc2626 on #fee2e2,
+ * invited #64748b on #e2e8f0 (as before the move).
+ */
+export function statusMeta(status, palette) {
+  const base = getStatusMeta(status);
+  switch (status) {
+    case 'going':
+      return { ...base, color: palette.successDeep, soft: palette.eventSoftGreen };
+    case 'maybe':
+      return { ...base, color: palette.warningDeep, soft: palette.eventSoftAmber };
+    case 'declined':
+      return { ...base, color: palette.dangerStrong, soft: palette.eventSoftRed };
+    default:
+      return { ...base, color: palette.textSlateMuted, soft: palette.eventSoftSlate };
+  }
+}
+
+/**
+ * A template's colours through the palette: `{ accent, accentInk, accentSoft }`: `accent` for fills
+ * under white content, `accentInk` for an icon drawn on `accentSoft`.
+ * White: wedding #b08968 on #f3ece1, birthday #e0a500 on #fff3d6, party #5b6cff on #e8ecff.
+ */
+export function templateColours(template, palette) {
+  switch (template?.id) {
+    case 'birthday':
+      return { accent: palette.eventAccentGold, accentInk: palette.eventAccentGold, accentSoft: palette.eventAccentGoldSoft };
+    case 'party':
+      return { accent: palette.eventAccentBlue, accentInk: palette.eventAccentBlueInk, accentSoft: palette.eventAccentBlueSoft };
+    default:
+      return { accent: palette.eventAccentWarm, accentInk: palette.eventAccentWarm, accentSoft: palette.eventAccentWarmSoft };
+  }
 }

@@ -24,9 +24,10 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { EntryMarker, ClusterMarker, UserMarker } from './EntryMarker';
 import LocationService, { PermissionStatus } from '../../services/LocationService';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const PRIMARY_COLOR = '#4361ee';
 
 // Default region (San Francisco)
 const DEFAULT_REGION = {
@@ -81,39 +82,50 @@ const clusterEntries = (entries, threshold = CLUSTER_THRESHOLD) => {
 /**
  * Map type selector button
  */
-const MapTypeButton = memo(({ mapType, onPress }) => (
+const MapTypeButton = memo(({ mapType, onPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <TouchableOpacity style={styles.mapTypeButton} onPress={onPress}>
     <Ionicons
       name={mapType === 'standard' ? 'map' : 'satellite'}
       size={22}
-      color="#333"
+      color={palette.text}
     />
   </TouchableOpacity>
-));
+);
+});
 
 MapTypeButton.displayName = 'MapTypeButton';
 
 /**
  * Center on location button
  */
-const CenterButton = memo(({ onPress, loading }) => (
+const CenterButton = memo(({ onPress, loading }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <TouchableOpacity style={styles.centerButton} onPress={onPress} disabled={loading}>
     {loading ? (
-      <ActivityIndicator size="small" color={PRIMARY_COLOR} />
+      <ActivityIndicator size="small" color={palette.primaryText} />
     ) : (
-      <Ionicons name="locate" size={22} color={PRIMARY_COLOR} />
+      <Ionicons name="locate" size={22} color={palette.primaryText} />
     )}
   </TouchableOpacity>
-));
+);
+});
 
 CenterButton.displayName = 'CenterButton';
 
 /**
  * Permission denied overlay
  */
-const PermissionOverlay = memo(({ onRequestPermission }) => (
+const PermissionOverlay = memo(({ onRequestPermission }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.permissionOverlay}>
-    <Ionicons name="location-outline" size={48} color="#8E8E93" />
+    <Ionicons name="location-outline" size={48} color={palette.textMuted} />
     <Text style={styles.permissionTitle}>Location Access</Text>
     <Text style={styles.permissionText}>
       Enable location to see your entries on the map
@@ -122,7 +134,8 @@ const PermissionOverlay = memo(({ onRequestPermission }) => (
       <Text style={styles.permissionButtonText}>Enable Location</Text>
     </TouchableOpacity>
   </View>
-));
+);
+});
 
 PermissionOverlay.displayName = 'PermissionOverlay';
 
@@ -140,9 +153,12 @@ export const JournalMapView = ({
   enableClustering = true,
   clusterThreshold = CLUSTER_THRESHOLD,
   markerSize = 40,
-  primaryColor = PRIMARY_COLOR,
+  primaryColor: primaryColorProp,
   style,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? palette.primary;
   const mapRef = useRef(null);
   
   // State
@@ -418,7 +434,7 @@ export const JournalMapView = ({
         )}
         {entriesWithLocation.length > 0 && (
           <TouchableOpacity style={styles.fitButton} onPress={fitToEntries}>
-            <Ionicons name="scan" size={22} color="#333" />
+            <Ionicons name="scan" size={22} color={palette.text} />
           </TouchableOpacity>
         )}
       </View>
@@ -431,10 +447,10 @@ export const JournalMapView = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#F0F4FF',
+    backgroundColor: p.backgroundBlue,
   },
   map: {
     flex: 1,
@@ -451,11 +467,11 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 4,
@@ -464,11 +480,11 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 4,
@@ -477,11 +493,11 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 4,
@@ -490,7 +506,7 @@ const styles = StyleSheet.create({
   // Permission overlay
   permissionOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    backgroundColor: p.mapGlassStrong,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 32,
@@ -498,27 +514,27 @@ const styles = StyleSheet.create({
   permissionTitle: {
     fontSize: 20,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
     marginTop: 16,
     marginBottom: 8,
   },
   permissionText: {
     fontSize: 15,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     marginBottom: 24,
   },
   permissionButton: {
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 8,
   },
   permissionButtonText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 16,
     fontWeight: '600',
   },
-});
+}));
 
 export default JournalMapView;

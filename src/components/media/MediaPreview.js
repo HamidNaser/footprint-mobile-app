@@ -22,6 +22,9 @@ import { VideoView, useVideoPlayer } from 'expo-video';
 import { useEvent } from 'expo';
 import { Ionicons } from '@expo/vector-icons';
 import { AudioPlayer } from './AudioPlayer';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -46,9 +49,13 @@ export const MediaPreview = ({
   retakeText = 'Retake',
   cancelText = 'Cancel',
   showMetadata = true,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [duration, setDuration] = useState(0);
@@ -161,7 +168,7 @@ export const MediaPreview = ({
       />
       {isLoading && (
         <View style={styles.loadingOverlay}>
-          <ActivityIndicator size="large" color="#FFF" />
+          <ActivityIndicator size="large" color={palette.onMedia} />
         </View>
       )}
     </View>
@@ -186,10 +193,10 @@ export const MediaPreview = ({
         activeOpacity={0.9}
       >
         {isLoading ? (
-          <ActivityIndicator size="large" color="#FFF" />
+          <ActivityIndicator size="large" color={palette.onMedia} />
         ) : !isPlaying ? (
           <View style={styles.playButton}>
-            <Ionicons name="play" size={40} color="#FFF" />
+            <Ionicons name="play" size={40} color={palette.onMedia} />
           </View>
         ) : null}
       </TouchableOpacity>
@@ -219,7 +226,7 @@ export const MediaPreview = ({
   const renderAudioPreview = () => (
     <View style={styles.audioContainer}>
       <View style={styles.audioIconContainer}>
-        <Ionicons name="musical-notes" size={60} color={primaryColor} />
+        <Ionicons name="musical-notes" size={60} color={primaryInk} />
       </View>
       <AudioPlayer
         uri={media.uri}
@@ -236,7 +243,7 @@ export const MediaPreview = ({
     if (error) {
       return (
         <View style={styles.errorContainer}>
-          <Ionicons name="alert-circle-outline" size={48} color="#FF3B30" />
+          <Ionicons name="alert-circle-outline" size={48} color={palette.danger} />
           <Text style={styles.errorText}>{error}</Text>
           <TouchableOpacity style={styles.retryButton} onPress={() => setError(null)}>
             <Text style={styles.retryButtonText}>Try Again</Text>
@@ -293,7 +300,7 @@ export const MediaPreview = ({
       <View style={styles.header}>
         {onCancel && (
           <TouchableOpacity style={styles.headerButton} onPress={onCancel}>
-            <Ionicons name="close" size={28} color="#FFF" />
+            <Ionicons name="close" size={28} color={palette.onMedia} />
           </TouchableOpacity>
         )}
         <View style={styles.headerSpacer} />
@@ -309,7 +316,7 @@ export const MediaPreview = ({
       <View style={styles.footer}>
         {onRetake && (
           <TouchableOpacity style={styles.footerButton} onPress={onRetake}>
-            <Ionicons name="refresh-outline" size={24} color="#FFF" />
+            <Ionicons name="refresh-outline" size={24} color={palette.onMedia} />
             <Text style={styles.footerButtonText}>{retakeText}</Text>
           </TouchableOpacity>
         )}
@@ -319,7 +326,7 @@ export const MediaPreview = ({
             style={[styles.confirmButton, { backgroundColor: primaryColor }]}
             onPress={() => onConfirm(media)}
           >
-            <Ionicons name="checkmark" size={24} color="#FFF" />
+            <Ionicons name="checkmark" size={24} color={palette.onPrimary} />
             <Text style={styles.confirmButtonText}>{confirmText}</Text>
           </TouchableOpacity>
         )}
@@ -360,8 +367,11 @@ export const MediaPreviewCarousel = ({
   onConfirm,
   onRemove,
   onCancel,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const scrollViewRef = useRef(null);
 
@@ -413,7 +423,7 @@ export const MediaPreviewCarousel = ({
       {/* Header */}
       <View style={styles.carouselHeader}>
         <TouchableOpacity style={styles.headerButton} onPress={onCancel}>
-          <Ionicons name="close" size={28} color="#FFF" />
+          <Ionicons name="close" size={28} color={palette.onMedia} />
         </TouchableOpacity>
 
         <Text style={styles.carouselCounter}>
@@ -422,7 +432,7 @@ export const MediaPreviewCarousel = ({
 
         {onRemove && (
           <TouchableOpacity style={styles.headerButton} onPress={handleRemove}>
-            <Ionicons name="trash-outline" size={24} color="#FF3B30" />
+            <Ionicons name="trash-outline" size={24} color={palette.danger} />
           </TouchableOpacity>
         )}
       </View>
@@ -463,7 +473,7 @@ export const MediaPreviewCarousel = ({
               style={[styles.navButton, styles.navButtonLeft]}
               onPress={goToPrevious}
             >
-              <Ionicons name="chevron-back" size={30} color="#FFF" />
+              <Ionicons name="chevron-back" size={30} color={palette.onMedia} />
             </TouchableOpacity>
           )}
           {currentIndex < mediaItems.length - 1 && (
@@ -471,7 +481,7 @@ export const MediaPreviewCarousel = ({
               style={[styles.navButton, styles.navButtonRight]}
               onPress={goToNext}
             >
-              <Ionicons name="chevron-forward" size={30} color="#FFF" />
+              <Ionicons name="chevron-forward" size={30} color={palette.onMedia} />
             </TouchableOpacity>
           )}
         </>
@@ -492,10 +502,10 @@ export const MediaPreviewCarousel = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
   },
 
   // Header
@@ -505,7 +515,7 @@ const styles = StyleSheet.create({
     paddingTop: Platform.OS === 'ios' ? 50 : 10,
     paddingHorizontal: 10,
     paddingBottom: 10,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
     position: 'absolute',
     top: 0,
     left: 0,
@@ -524,7 +534,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   metadataText: {
-    color: 'rgba(255,255,255,0.7)',
+    color: p.onMediaFaint,
     fontSize: 12,
   },
 
@@ -567,7 +577,7 @@ const styles = StyleSheet.create({
     width: 70,
     height: 70,
     borderRadius: 35,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
     justifyContent: 'center',
     alignItems: 'center',
     paddingLeft: 5,
@@ -578,12 +588,12 @@ const styles = StyleSheet.create({
     left: 20,
     right: 20,
     height: 3,
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    backgroundColor: p.onMediaControl,
     borderRadius: 2,
   },
   progressBar: {
     height: '100%',
-    backgroundColor: '#FFF',
+    backgroundColor: p.onMedia,
     borderRadius: 2,
   },
   videoDuration: {
@@ -592,7 +602,7 @@ const styles = StyleSheet.create({
     right: 20,
   },
   durationText: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 12,
     fontVariant: ['tabular-nums'],
   },
@@ -609,7 +619,7 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: p.onMediaWash,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 30,
@@ -626,7 +636,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   errorText: {
-    color: '#FF3B30',
+    color: p.danger,
     fontSize: 16,
     marginTop: 10,
     textAlign: 'center',
@@ -635,11 +645,11 @@ const styles = StyleSheet.create({
     marginTop: 20,
     paddingVertical: 10,
     paddingHorizontal: 20,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: p.onMediaWash,
     borderRadius: 8,
   },
   retryButtonText: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 14,
   },
 
@@ -648,7 +658,7 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
   },
 
   // Footer
@@ -659,7 +669,7 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
     paddingHorizontal: 20,
     paddingBottom: Platform.OS === 'ios' ? 40 : 20,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
   },
   footerButton: {
     flexDirection: 'row',
@@ -668,7 +678,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   footerButtonText: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 16,
     marginLeft: 8,
   },
@@ -680,7 +690,7 @@ const styles = StyleSheet.create({
     borderRadius: 25,
   },
   confirmButtonText: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 16,
     fontWeight: '600',
     marginLeft: 8,
@@ -689,7 +699,7 @@ const styles = StyleSheet.create({
   // Carousel
   carouselContainer: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
   },
   carouselHeader: {
     flexDirection: 'row',
@@ -698,7 +708,7 @@ const styles = StyleSheet.create({
     paddingTop: Platform.OS === 'ios' ? 50 : 10,
     paddingHorizontal: 10,
     paddingBottom: 10,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
     position: 'absolute',
     top: 0,
     left: 0,
@@ -706,7 +716,7 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   carouselCounter: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 16,
     fontWeight: '600',
   },
@@ -727,7 +737,7 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 25,
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    backgroundColor: p.overlayFaint,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -745,8 +755,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 20,
     paddingBottom: Platform.OS === 'ios' ? 40 : 20,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
   },
-});
+}));
 
 export default MediaPreview;

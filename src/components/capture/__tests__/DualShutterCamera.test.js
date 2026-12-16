@@ -385,8 +385,9 @@ describe('DualShutterCamera: two shutters side by side, no mode switch (FR-008)'
       row.findAll((n) => n.props?.testID === 'camera-video-button').length,
     ).toBeGreaterThan(0);
 
-    expect(bg(pressable(tree, 'camera-photo-button'))).toBe('#FFFFFF');
-    expect(bg(pressable(tree, 'camera-video-button'))).toBe('#E5484D');
+    // 059: the same colours, spelled as the palette spells them (lower case).
+    expect(bg(pressable(tree, 'camera-photo-button'))).toBe('#ffffff');
+    expect(bg(pressable(tree, 'camera-video-button'))).toBe('#e5484d');
 
     expect(textAt(tree, 'camera-photo-label')).toBe('Photo');
     expect(textAt(tree, 'camera-video-label')).toBe('Video');

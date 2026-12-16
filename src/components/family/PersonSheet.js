@@ -39,6 +39,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import Avatar from '../Avatar';
 import { BLOCK_ACTION, CHANGE_WORD_ROW, REMOVE_FAMILY_ROW, REMOVE_FRIEND_ROW } from '../requests/requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 /** "Salma Haddad" -> "Salma"; an empty/missing name reads as "this person" (personMenuRules). */
 function firstName(name) {
@@ -106,6 +107,7 @@ function yearsLabel(birthYear, deathYear) {
  * no route back to the menu.
  */
 function PersonDetails({ person, details, onClose }) {
+  const styles = useStyles();
   const years = yearsLabel(details?.birthYear, details?.deathYear);
   const recordedBy = details?.recordedByFirstName;
 
@@ -168,6 +170,7 @@ export default function PersonSheet({
   onRemove,
   onClose,
 }) {
+  const styles = useStyles();
   // T018: which content the sheet shows -- the menu (rows + Cancel) or the details view a
   // `viewDetails` row's tap swaps in, inside this same sheet. Reset to the menu every time the
   // sheet opens: this component instance is reused across people (FamilyScreen renders one
@@ -277,17 +280,17 @@ export default function PersonSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
   },
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: p.overlayLight,
   },
   sheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
@@ -301,7 +304,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#D1D1D6',
+    backgroundColor: p.sheetHandle,
   },
   header: {
     flexDirection: 'row',
@@ -312,7 +315,7 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   row: {
     paddingVertical: 14,
@@ -320,23 +323,23 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E5EA',
-    backgroundColor: '#FFFFFF',
+    borderColor: p.line,
+    backgroundColor: p.surface,
   },
   rowDisabled: {
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   rowLabel: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   rowLabelDisabled: {
-    color: '#AEAEB2',
+    color: p.iconMuted,
   },
   reason: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     paddingHorizontal: 14,
     marginBottom: 12,
   },
@@ -349,18 +352,18 @@ const styles = StyleSheet.create({
   detailsName: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
     marginTop: 16,
     textAlign: 'center',
   },
   detailsYears: {
     fontSize: 15,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 4,
   },
   detailsRecordedBy: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 20,
     textAlign: 'center',
   },
@@ -372,7 +375,7 @@ const styles = StyleSheet.create({
   detailsCloseLabel: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#4361ee',
+    color: p.primaryText,
   },
   cancel: {
     alignItems: 'center',
@@ -382,8 +385,8 @@ const styles = StyleSheet.create({
   cancelLabel: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#8E8E93',
+    color: p.textMuted,
   },
-});
+}));
 
 export { PersonSheet };

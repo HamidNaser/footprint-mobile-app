@@ -10,10 +10,13 @@ import React, { memo } from 'react';
 import { View, StyleSheet, Platform } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
 
 const PlaceMapPreview = memo(({ lat, lng, height = 160 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   if (lat == null || lng == null) return null;
 
   const region = {
@@ -38,7 +41,7 @@ const PlaceMapPreview = memo(({ lat, lng, height = 160 }) => {
       >
         <Marker coordinate={{ latitude: lat, longitude: lng }}>
           <View style={styles.marker}>
-            <Ionicons name="location" size={28} color={PRIMARY_COLOR} />
+            <Ionicons name="location" size={28} color={palette.primary} />
           </View>
         </Marker>
       </MapView>
@@ -48,17 +51,17 @@ const PlaceMapPreview = memo(({ lat, lng, height = 160 }) => {
 
 PlaceMapPreview.displayName = 'PlaceMapPreview';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     borderRadius: 12,
     overflow: 'hidden',
     marginTop: 12,
-    backgroundColor: '#E8EEFF',
+    backgroundColor: p.primaryTint,
   },
   marker: {
     alignItems: 'center',
     justifyContent: 'center',
   },
-});
+}));
 
 export default PlaceMapPreview;

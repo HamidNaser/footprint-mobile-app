@@ -7,6 +7,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 export const CameraMode = {
   PHOTO: 'photo',
@@ -23,13 +25,16 @@ export const CameraCapture = ({
   onCapture,
   onClose,
   mode = CameraMode.PHOTO,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
   return (
     <View style={styles.container}>
       <View style={styles.content}>
         <View style={styles.iconContainer}>
-          <Ionicons name="camera-outline" size={64} color="#C7C7CC" />
+          <Ionicons name="camera-outline" size={64} color={palette.iconFaint} />
         </View>
         <Text style={styles.title}>Camera Not Available</Text>
         <Text style={styles.subtitle}>
@@ -48,10 +53,10 @@ export const CameraCapture = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -64,7 +69,7 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: '#1C1C1E',
+    backgroundColor: p.mediaPanel,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 24,
@@ -72,13 +77,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onMedia,
     marginBottom: 12,
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 16,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     lineHeight: 24,
   },
@@ -91,8 +96,8 @@ const styles = StyleSheet.create({
   closeText: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onPrimary,
   },
-});
+}));
 
 export default CameraCapture;

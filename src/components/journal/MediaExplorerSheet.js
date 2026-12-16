@@ -31,6 +31,8 @@ import DerivativeImage from '../media/DerivativeImage';
 import { FailedSlot } from '../media/FailedTile';
 import { ViewportFlatList } from '../media/ViewportLists';
 import MapView, { Marker } from 'react-native-maps';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -51,7 +53,10 @@ const MediaThumbnail = memo(({
   isSelected, 
   onPress, 
   type = 'photo',
-}) => (
+}) => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
   <FailedSlot
     style={[
       styles.thumbnail,
@@ -75,7 +80,7 @@ const MediaThumbnail = memo(({
     {/* Video indicator */}
     {type === 'video' && (
       <View style={styles.videoIndicator}>
-        <Ionicons name="play-circle" size={28} color="#FFF" />
+        <Ionicons name="play-circle" size={28} color={palette.onMedia} />
         {item.duration && (
           <Text style={styles.videoDuration}>
             {formatDuration(item.duration)}
@@ -87,20 +92,21 @@ const MediaThumbnail = memo(({
     {/* Location indicator */}
     {item.location && (
       <View style={styles.locationBadge}>
-        <Ionicons name="location" size={10} color="#FFF" />
+        <Ionicons name="location" size={10} color={palette.onPrimary} />
       </View>
     )}
     
     {/* Selection indicator */}
     {isSelected && (
       <View style={styles.selectionOverlay}>
-        <Ionicons name="checkmark-circle" size={24} color="#4361ee" />
+        <Ionicons name="checkmark-circle" size={24} color={palette.primaryText} />
       </View>
     )}
   </TouchableOpacity>
     )}
   </FailedSlot>
-));
+);
+  });
 
 /**
  * Horizontal media row
@@ -113,10 +119,13 @@ const MediaRow = memo(({
   onSelect, 
   type,
   emptyMessage,
-}) => (
+}) => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
   <View style={styles.mediaRow}>
     <View style={styles.rowHeader}>
-      <Ionicons name={icon} size={18} color="#333" />
+      <Ionicons name={icon} size={18} color={palette.text} />
       <Text style={styles.rowTitle}>{title}</Text>
       <Text style={styles.rowCount}>{data.length}</Text>
     </View>
@@ -144,7 +153,8 @@ const MediaRow = memo(({
       </View>
     )}
   </View>
-));
+);
+  });
 
 /**
  * Format duration in seconds to mm:ss
@@ -166,8 +176,11 @@ const MediaExplorerSheet = ({
   selectedDate,
   onPhotoPress,
   onVideoPress,
-  primaryColor = '#4361ee',
+  primaryColor: primaryColorProp,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.primary : primaryColorProp;
   // Animation value for sheet position
   const translateY = useRef(new Animated.Value(SHEET_HIDDEN)).current;
   
@@ -345,7 +358,7 @@ const MediaExplorerSheet = ({
         <View style={styles.dateHeader}>
           <Text style={styles.dateText}>{formattedDate}</Text>
           <TouchableOpacity onPress={closeSheet} style={styles.closeButton}>
-            <Ionicons name="close" size={24} color="#333" />
+            <Ionicons name="close" size={24} color={palette.text} />
           </TouchableOpacity>
         </View>
 
@@ -364,7 +377,7 @@ const MediaExplorerSheet = ({
                   latitude: item.location.latitude,
                   longitude: item.location.longitude,
                 }}
-                pinColor={item.type === 'photo' ? primaryColor : '#FF2D55'}
+                pinColor={item.type === 'photo' ? primaryColor : palette.pink}
                 onPress={() => handleMediaSelect(item, item.type)}
               />
             ))}
@@ -373,14 +386,14 @@ const MediaExplorerSheet = ({
             {selectedLocation && (
               <Marker
                 coordinate={selectedLocation}
-                pinColor="#FFD700"
+                pinColor={palette.pinGold}
               />
             )}
           </MapView>
           
           {/* Current location button */}
           <TouchableOpacity style={styles.locationButton}>
-            <Ionicons name="locate" size={22} color="#333" />
+            <Ionicons name="locate" size={22} color={palette.text} />
           </TouchableOpacity>
         </View>
 
@@ -413,10 +426,10 @@ const MediaExplorerSheet = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   backdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    backgroundColor: p.overlayFaint,
   },
 
   sheet: {
@@ -424,10 +437,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: SCREEN_HEIGHT,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: -3 },
     shadowOpacity: 0.1,
     shadowRadius: 5,
@@ -442,7 +455,7 @@ const styles = StyleSheet.create({
   handle: {
     width: 40,
     height: 4,
-    backgroundColor: '#DADADA',
+    backgroundColor: p.fillPlaceholder,
     borderRadius: 2,
   },
 
@@ -453,13 +466,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5E5',
+    borderBottomColor: p.lineLight,
   },
 
   dateText: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
   },
 
   closeButton: {
@@ -471,7 +484,7 @@ const styles = StyleSheet.create({
     margin: 16,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#F0F4FF',
+    backgroundColor: p.backgroundBlue,
   },
 
   map: {
@@ -485,10 +498,10 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -515,13 +528,13 @@ const styles = StyleSheet.create({
   rowTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
     flex: 1,
   },
 
   rowCount: {
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
 
   rowContent: {
@@ -533,13 +546,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginHorizontal: 16,
-    backgroundColor: '#F8F9FA',
+    backgroundColor: p.fillLightOnPanel,
     borderRadius: 8,
   },
 
   emptyRowText: {
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
 
   thumbnail: {
@@ -547,12 +560,12 @@ const styles = StyleSheet.create({
     height: THUMBNAIL_SIZE,
     borderRadius: 8,
     overflow: 'hidden',
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
 
   thumbnailSelected: {
     borderWidth: 3,
-    borderColor: '#4361ee',
+    borderColor: p.primary,
   },
 
   thumbnailImage: {
@@ -570,12 +583,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 4,
     paddingVertical: 2,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: p.overlay,
   },
 
   videoDuration: {
     fontSize: 11,
-    color: '#FFF',
+    color: p.onPrimary,
     fontWeight: '500',
   },
 
@@ -586,18 +599,18 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: p.overlay,
     justifyContent: 'center',
     alignItems: 'center',
   },
 
   selectionOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(67, 97, 238, 0.2)',
+    backgroundColor: p.primaryWash,
     justifyContent: 'center',
     alignItems: 'center',
   },
-});
+}));
 
 export { MediaExplorerSheet };
 export default MediaExplorerSheet;
