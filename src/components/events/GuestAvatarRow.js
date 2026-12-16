@@ -5,13 +5,15 @@
 
 import React, { memo } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
-import { getStatusMeta } from '../../data/eventsData';
+import { statusMeta } from '../../data/eventsData';
 import SharedAvatar from '../Avatar';
 import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const Avatar = memo(({ guest, index }) => {
   const styles = useStyles();
-  const meta = getStatusMeta(guest.status);
+  const { palette } = useLook();
+  const meta = statusMeta(guest.status, palette);
   return (
     <View
       style={[

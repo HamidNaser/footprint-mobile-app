@@ -6,19 +6,20 @@
 import React, { memo } from 'react';
 import { View, Text, Image, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { templateColours } from '../../data/eventsData';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 
 const TemplateCard = memo(({ template, selected, onPress }) => {
   const styles = useStyles();
-  const { look, palette } = useLook();
+  const { palette } = useLook();
+  const colours = templateColours(template, palette);
   return (
   <TouchableOpacity
     style={[
       styles.card,
-      // The template's own pale tint is a light-look colour; on Dark the card is a panel so its text reads.
-      { backgroundColor: look === 'dark' ? palette.card : template.accentSoft },
-      selected && { borderColor: template.accent },
+      { backgroundColor: colours.accentSoft },
+      selected && { borderColor: colours.accent },
     ]}
     onPress={() => onPress?.(template)}
     activeOpacity={0.85}
@@ -26,13 +27,13 @@ const TemplateCard = memo(({ template, selected, onPress }) => {
     <View style={styles.coverWrap}>
       <Image source={{ uri: template.cover }} style={styles.cover} />
       {selected && (
-        <View style={[styles.check, { backgroundColor: template.accent }]}>
+        <View style={[styles.check, { backgroundColor: colours.accent }]}>
           <Ionicons name="checkmark" size={16} color={palette.onPrimary} />
         </View>
       )}
     </View>
     <View style={styles.info}>
-      <View style={[styles.iconChip, { backgroundColor: template.accent }]}>
+      <View style={[styles.iconChip, { backgroundColor: colours.accent }]}>
         <Ionicons name={template.icon} size={14} color={palette.onPrimary} />
       </View>
       <View style={styles.textCol}>

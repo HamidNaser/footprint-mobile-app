@@ -9,6 +9,7 @@ import { View, Text, Image, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   getTemplate,
+  templateColours,
   formatEventShort,
   getGuestCounts,
 } from '../../data/eventsData';
@@ -21,17 +22,18 @@ const EventCard = memo(({ event, onPress }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const template = getTemplate(event.templateId);
+  const colours = templateColours(template, palette);
   const counts = getGuestCounts(event);
   const isHost = event.tab === 'my' || event.tab === 'drafts';
   const cover = event.coverImage || template.cover;
 
   return (
     <TouchableOpacity style={styles.card} onPress={() => onPress?.(event)} activeOpacity={0.85}>
-      <View style={[styles.thumbWrap, { backgroundColor: template.accentSoft }]}>
+      <View style={[styles.thumbWrap, { backgroundColor: colours.accentSoft }]}>
         {cover ? (
           <Image source={{ uri: cover }} style={styles.thumb} />
         ) : (
-          <Ionicons name={template.icon} size={24} color={template.accent} />
+          <Ionicons name={template.icon} size={24} color={colours.accentInk} />
         )}
       </View>
 

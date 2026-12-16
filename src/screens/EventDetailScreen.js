@@ -28,8 +28,9 @@ import { GuestAvatarRow, RsvpBar, RsvpPill } from '../components/events';
 import { EventsApi } from '../api';
 import {
   getTemplate,
+  templateColours,
+  statusMeta,
   getGuestCounts,
-  getStatusMeta,
   formatEventDate,
   formatEventTime,
 } from '../data/eventsData';
@@ -53,7 +54,7 @@ const GuestListModal = memo(({ visible, event, onClose }) => {
           </View>
           <View style={styles.countsRow}>
             {['going', 'maybe', 'declined', 'invited'].map((s) => {
-              const meta = getStatusMeta(s);
+              const meta = statusMeta(s, palette);
               return (
                 <View key={s} style={styles.countChip}>
                   <Text style={[styles.countNum, { color: meta.color }]}>{counts[s]}</Text>
@@ -64,7 +65,6 @@ const GuestListModal = memo(({ visible, event, onClose }) => {
           </View>
           <ScrollView style={styles.guestScroll}>
             {guests.map((g) => {
-              const meta = getStatusMeta(g.status);
               return (
                 <View key={g.id} style={styles.guestRow}>
                   {/* Initials when a guest has no photo, never a stranger's face (055 User
@@ -193,6 +193,7 @@ export default function EventDetailScreen() {
   }
 
   const template = getTemplate(event.templateId);
+  const colours = templateColours(template, palette);
   const cover = event.coverImage || template.cover;
   const counts = getGuestCounts(event);
 
@@ -211,7 +212,7 @@ export default function EventDetailScreen() {
             </TouchableOpacity>
           </SafeAreaView>
           <View style={styles.heroContent}>
-            <View style={[styles.kicker, { backgroundColor: template.accent }]}>
+            <View style={[styles.kicker, { backgroundColor: colours.accent }]}>
               <Ionicons name={template.icon} size={13} color={palette.onMedia} />
               <Text style={styles.kickerText}>{template.name}</Text>
             </View>
@@ -230,8 +231,8 @@ export default function EventDetailScreen() {
           {/* Details */}
           <View style={styles.card}>
             <View style={styles.detailRow}>
-              <View style={[styles.detailIcon, { backgroundColor: template.accentSoft }]}>
-                <Ionicons name="time-outline" size={18} color={template.accent} />
+              <View style={[styles.detailIcon, { backgroundColor: colours.accentSoft }]}>
+                <Ionicons name="time-outline" size={18} color={colours.accentInk} />
               </View>
               <View style={styles.detailText}>
                 <Text style={styles.detailLabel}>When</Text>
@@ -243,8 +244,8 @@ export default function EventDetailScreen() {
 
             {!!event.location?.name && (
               <View style={styles.detailRow}>
-                <View style={[styles.detailIcon, { backgroundColor: template.accentSoft }]}>
-                  <Ionicons name="location-outline" size={18} color={template.accent} />
+                <View style={[styles.detailIcon, { backgroundColor: colours.accentSoft }]}>
+                  <Ionicons name="location-outline" size={18} color={colours.accentInk} />
                 </View>
                 <View style={styles.detailText}>
                   <Text style={styles.detailLabel}>Where</Text>

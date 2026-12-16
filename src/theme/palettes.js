@@ -450,7 +450,7 @@ const TABLE = {
   // White #0a1424 — BG:1 in TimelineScreen
   timelinePage: ['#0a1424', '#0a1424'],
   // White #b08968 — accent:1 in src/data/eventsData
-  eventAccentWarm: ['#b08968', '#c9a283'],
+  eventAccentWarm: ['#b08968', '#b08968'],
   // White #f3ece1 — accentSoft:1 in src/data/eventsData
   eventAccentWarmSoft: ['#f3ece1', '#2e261c'],
   // White #e0a500 — accent:1 in src/data/eventsData
@@ -458,15 +458,19 @@ const TABLE = {
   // White #fff3d6 — accentSoft:1 in src/data/eventsData
   eventAccentGoldSoft: ['#fff3d6', '#3a2f14'],
   // White #5b6cff — accent:1 in src/data/eventsData
-  eventAccentBlue: ['#5b6cff', '#7d8aff'],
+  eventAccentBlue: ['#5b6cff', '#5b6cff'],
   // White #e8ecff — accentSoft:1 in src/data/eventsData
-  eventAccentBlueSoft: ['#e8ecff', '#1a2c55'],
+  eventAccentBlueSoft: ['#e8ecff', '#2a3f7d'],
+  // White #5b6cff — the party accent drawn as an icon on its soft fill (accentInk in src/data/eventsData); Dark lightened so the icon reads on #2a3f7d
+  eventAccentBlueInk: ['#5b6cff', '#9aa6ff'],
   // White #dcfce7 — soft:1 in src/data/eventsData
   eventSoftGreen: ['#dcfce7', '#123323'],
   // White #fef3c7 — soft:1 in src/data/eventsData
   eventSoftAmber: ['#fef3c7', '#3a2f14'],
   // White #fee2e2 — soft:1 in src/data/eventsData
   eventSoftRed: ['#fee2e2', '#3a1d24'],
+  // White #e2e8f0 — soft fill behind the Invited RSVP pill (soft in src/data/eventsData); Dark a panel-visible slate
+  eventSoftSlate: ['#e2e8f0', '#2a3b57'],
   // White #808080 — tab bar inactive tint ('gray' in today's code); tabBarInactiveTintColor:1 in src/navigation/AppNavigator
   tabInactive: ['#808080', '#8aa0bc'],
   // React Navigation's theme (059 T009). Today AppNavigator gives NavigationContainer no theme, so

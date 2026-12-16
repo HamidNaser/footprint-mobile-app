@@ -26,7 +26,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { LocationPicker } from '../components/map';
 import { TemplateCard, DateTimeField } from '../components/events';
 import { EventsApi } from '../api';
-import { EVENT_TEMPLATES, getTemplate } from '../data/eventsData';
+import { EVENT_TEMPLATES, getTemplate, templateColours } from '../data/eventsData';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
 
@@ -84,6 +84,7 @@ export default function EventFormScreen() {
   const [showLocation, setShowLocation] = useState(false);
 
   const template = useMemo(() => getTemplate(form.templateId), [form.templateId]);
+  const accent = templateColours(template, palette).accent;
 
   const update = useCallback((patch) => setForm((f) => ({ ...f, ...patch })), []);
 
@@ -156,7 +157,7 @@ export default function EventFormScreen() {
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{isEdit ? 'Edit event' : 'New event'}</Text>
         <TouchableOpacity
-          style={[styles.saveBtn, { backgroundColor: template.accent }]}
+          style={[styles.saveBtn, { backgroundColor: accent }]}
           onPress={handleSave}
           disabled={saving}
         >
@@ -221,7 +222,7 @@ export default function EventFormScreen() {
             <DateTimeField
               value={form.date}
               onChange={(date) => update({ date })}
-              accent={template.accent}
+              accent={accent}
             />
           </Field>
 
@@ -230,7 +231,7 @@ export default function EventFormScreen() {
               <Ionicons
                 name={form.location.lat != null ? 'location' : 'location-outline'}
                 size={18}
-                color={template.accent}
+                color={accent}
               />
               <Text style={[styles.locationText, !form.location.name && styles.locationPlaceholder]}>
                 {form.location.name || 'Pick a location'}
@@ -261,7 +262,7 @@ export default function EventFormScreen() {
             <Switch
               value={form.publish}
               onValueChange={(publish) => update({ publish })}
-              trackColor={{ true: template.accent }}
+              trackColor={{ true: accent }}
             />
           </View>
         </ScrollView>
@@ -277,7 +278,7 @@ export default function EventFormScreen() {
             : undefined
         }
         title="Event location"
-        primaryColor={template.accent}
+        primaryColor={accent}
       />
     </SafeAreaView>
   );

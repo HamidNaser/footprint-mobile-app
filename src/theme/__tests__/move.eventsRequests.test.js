@@ -12,10 +12,9 @@
  * against its panel. On White the same nodes still resolve to White palette values;
  * `whiteUnchanged.test.js` separately checks every colour of every file.
  *
- * An event's cover photograph and the colours a template or guest status brings (`template.accent`,
- * `accentSoft`, the status colours in `eventsData`) are person-chosen or data colours (FR-011) and
- * keep their own colours; the template card's pale tint is the one template colour that follows the
- * look, because text sits on it.
+ * An event's cover photograph is person-made and keeps its colours (FR-011). A template's accent and
+ * soft fill and a guest status's colour and soft fill are app-defined chrome: since the T019 fix
+ * they come from palette roles (`templateColours`, `statusMeta` in `eventsData`) and follow the look.
  */
 jest.setTimeout(30000);
 
@@ -99,7 +98,7 @@ import EventDetailScreen from '../../screens/EventDetailScreen';
 import EventFormScreen from '../../screens/EventFormScreen';
 import RequestsScreen from '../../screens/RequestsScreen';
 import { EventCard, EventsList, GuestAvatarRow, RsvpBar, TemplateCard, DateTimeField } from '../../components/events';
-import { EVENT_TEMPLATES, getStatusMeta } from '../../data/eventsData';
+import { EVENT_TEMPLATES, statusMeta, templateColours } from '../../data/eventsData';
 import AddSomeoneSheet, { InviteButton } from '../../components/requests/AddSomeoneSheet';
 import BlockSheet from '../../components/requests/BlockSheet';
 import ChangeWordSheet from '../../components/requests/ChangeWordSheet';
@@ -109,6 +108,7 @@ import MemoryAnsweredNote from '../../components/requests/MemoryAnsweredNote';
 import MemoryQuestionCard from '../../components/requests/MemoryQuestionCard';
 import RemoveSheet from '../../components/requests/RemoveSheet';
 import RequestCard from '../../components/requests/RequestCard';
+import RsvpPill from '../../components/events/RsvpPill';
 import RequestsBanner from '../../components/requests/RequestsBanner';
 import WaitingForYou from '../../components/requests/WaitingForYou';
 
@@ -143,25 +143,22 @@ const MQ = { id: 'q1', placeId: 'p1', placeName: 'Amman', message: 'What was the
 
 const press = async (tree, id) => { await act(async () => { tree.root.findByProps({ testID: id }).props.onPress(); }); };
 
-// Template and guest-status colours come from eventsData (person-chosen / data), so they are allowed.
-const TEMPLATE_TINTS = [
-  ...EVENT_TEMPLATES.map((t) => String(t.accentSoft).toLowerCase()),
-  ...EVENT_TEMPLATES.map((t) => String(t.accent).toLowerCase()),
-  ...['going', 'maybe', 'declined', 'invited'].map((s) => String(getStatusMeta(s).soft).toLowerCase()),
-];
+// Template and guest-status colours are palette roles (059 T019 fix), so nothing is exempt from the
+// White-left scan: a template's soft fill and a status pill's soft fill must follow the look.
+// Only a template's accent chip carrying a white icon is exempt from the contrast scan (see below).
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',');
-const TEMPLATE_ACCENT_RGB = EVENT_TEMPLATES.map((t) => hexRgb(String(t.accent).toLowerCase()));
+const TEMPLATE_ACCENT_RGB = EVENT_TEMPLATES.map((t) => hexRgb(String(templateColours(t, palettes.white).accent).toLowerCase()));
 
 const CASES = {
   EventsScreen: {
     el: () => <EventsScreen route={{ params: {} }} />,
     setup: () => useEvents.mockImplementation(() => ({ events: [EVENT, INVITE], isLoading: false, error: null, refresh: jest.fn() })),
-    allowed: TEMPLATE_TINTS, settle: 3,
+    settle: 3,
   },
   'EventsScreen (drafts)': {
     el: () => <EventsScreen route={{ params: { initialTab: 'drafts' } }} />,
     setup: () => useEvents.mockImplementation(() => ({ events: [DRAFT], isLoading: false, error: null, refresh: jest.fn() })),
-    allowed: TEMPLATE_TINTS, settle: 3,
+    settle: 3,
   },
   'EventsScreen (empty)': {
     el: () => <EventsScreen route={{ params: {} }} />,
@@ -181,7 +178,7 @@ const CASES = {
       const nav = require('@react-navigation/native');
       nav.useRoute = () => ({ params: { eventId: EVENT.id, event: EVENT } });
     },
-    allowed: TEMPLATE_TINTS, settle: 3,
+    settle: 3,
   },
   'EventDetailScreen (guest)': {
     el: () => <EventDetailScreen />,
@@ -189,7 +186,7 @@ const CASES = {
       const nav = require('@react-navigation/native');
       nav.useRoute = () => ({ params: { eventId: INVITE.id, event: { ...INVITE, host: { id: 'other', name: 'Someone', avatar: null } } } });
     },
-    allowed: TEMPLATE_TINTS, settle: 3,
+    settle: 3,
   },
   EventFormScreen: {
     el: () => <EventFormScreen />,
@@ -197,12 +194,12 @@ const CASES = {
       const nav = require('@react-navigation/native');
       nav.useRoute = () => ({ params: {} });
     },
-    allowed: TEMPLATE_TINTS, settle: 3,
+    settle: 3,
   },
-  EventCard: { el: () => (<><EventCard event={EVENT} onPress={noop} /><EventCard event={DRAFT} onPress={noop} /><EventCard event={INVITE} onPress={noop} /></>), allowed: TEMPLATE_TINTS },
+  EventCard: { el: () => (<><EventCard event={EVENT} onPress={noop} /><EventCard event={DRAFT} onPress={noop} /><EventCard event={INVITE} onPress={noop} /></>) },
   'EventsList (sectioned, rows)': {
     el: () => <EventsList upcoming={[EVENT]} past={[INVITE]} draftsCount={2} onDrafts={noop} onCreate={noop} onSelect={noop} />,
-    allowed: TEMPLATE_TINTS,
+   
   },
   'EventsList (empty)': { el: () => <EventsList events={[]} tab="my" onSelect={noop} /> },
   'EventsList (failed)': { el: () => <EventsList events={[]} error={{ message: 'Down', status: 503, code: 'X' }} onRetry={noop} onSelect={noop} /> },
@@ -211,7 +208,7 @@ const CASES = {
   RsvpBar: { el: () => (<><RsvpBar value="going" onChange={noop} /><RsvpBar value={null} onChange={noop} pending /></>) },
   TemplateCard: {
     el: () => (<>{EVENT_TEMPLATES.map((t, i) => <TemplateCard key={t.id} template={t} selected={i === 0} onPress={noop} />)}</>),
-    allowed: TEMPLATE_TINTS,
+   
   },
   DateTimeField: { el: () => <DateTimeField value={soon} onChange={noop} /> },
   RequestsScreen: {
@@ -314,8 +311,6 @@ describe.each(Object.keys(CASES))('%s', (name) => {
     expect(white.icons.length).toBe(dark.icons.length);
     const values = new Set(Object.values(palettes.white).map(norm));
     // A role plus an alpha (`${p.primary}15`, `opt.color + '18'`) is a role; a template or status colour is data.
-    TEMPLATE_TINTS.forEach((t) => values.add(norm(t)));
-    EVENT_TEMPLATES.forEach((t) => { values.add(norm(t.accent)); values.add(norm(t.accentSoft)); });
     const strays = [...white.backgrounds, ...white.texts.map((t) => t.colour), ...white.icons.map((i) => i.colour)]
       .filter(Boolean)
       .filter((c) => !values.has(norm(c)) && !/^hsl\(/.test(c) && !/^#[0-9a-f]{6}[0-9a-f]{2}$/i.test(c));
@@ -373,7 +368,7 @@ describe('what the tests above cannot see', () => {
     const tree = await draw('EventDetailScreen', 'dark');
     const json = JSON.stringify(tree.toJSON());
     const party = EVENT_TEMPLATES.find((t) => t.id === 'party');
-    expect(json).toContain(party.accent);
+    expect(json).toContain(templateColours(party, palettes.dark).accent);
     expect(json).toContain('https://cdn/cover.jpg');
   });
 });
@@ -404,5 +399,64 @@ describe('selected and active states', () => {
     going.forEach((g) => expect(norm(g.backgroundColor)).toBe(norm(palettes[look].successDeep + '18')));
     expect(norm(going[0].borderColor)).toBe(norm(palettes[look].successDeep));
     expect(norm(going[0].backgroundColor)).toBe(norm(palettes[look].successDeep + '18'));
+  });
+});
+
+describe('template and RSVP colours follow the look (T019 fix round 1)', () => {
+  const { StyleSheet } = require('react-native');
+  const STATUSES = ['going', 'maybe', 'declined', 'invited'];
+
+  const bgs = (tree) => tree.root.findAll((n) => typeof n.type === 'string' && n.props.style)
+    .map((n) => StyleSheet.flatten(n.props.style).backgroundColor).filter(Boolean).map(norm);
+
+  it.each(['white', 'dark'])('RsvpPill: every status draws its soft fill and colour from the palette on %s', async (look) => {
+    const found = [];
+    for (const st of STATUSES) {
+      const tree = await renderLook(<RsvpPill status={st} />, look);
+      const meta = statusMeta(st, palettes[look]);
+      expect(bgs(tree)).toContain(norm(meta.soft));
+      const f = scan(tree, look);
+      found.push(f);
+      if (look === 'dark') expect(unreadable(f)).toEqual([]);
+      expect(f.icons.map((i) => norm(i.colour))).toContain(norm(meta.color));
+    }
+    if (look === 'dark') {
+      found.forEach((f) => expect(whiteLeft(f)).toEqual([]));
+    } else {
+      expect(norm(statusMeta('going', palettes.white).soft)).toBe('#dcfce7');
+      expect(norm(statusMeta('maybe', palettes.white).color)).toBe('#d97706');
+      expect(norm(statusMeta('declined', palettes.white).soft)).toBe('#fee2e2');
+      expect(norm(statusMeta('invited', palettes.white).color)).toBe('#64748b');
+      expect(norm(statusMeta('invited', palettes.white).soft)).toBe('#e2e8f0');
+    }
+  });
+
+  it.each([['wedding', '#b08968', '#f3ece1'], ['birthday', '#e0a500', '#fff3d6'], ['party', '#5b6cff', '#e8ecff']])(
+    'templateColours: %s is %s on %s on White, and its soft fill is dark on Dark',
+    (id, accent, soft) => {
+      const t = EVENT_TEMPLATES.find((x) => x.id === id);
+      expect(norm(templateColours(t, palettes.white).accent)).toBe(accent);
+      expect(norm(templateColours(t, palettes.white).accentSoft)).toBe(soft);
+      expect(whiteLeft({ backgrounds: [templateColours(t, palettes.dark).accentSoft] })).toEqual([]);
+    });
+
+  it.each(EVENT_TEMPLATES.map((t) => [t.id]))('EventCard thumbnail well (%s) is the template soft fill from the palette, and is not a white box on Dark', async (id) => {
+    const NOCOVER = { ...EVENT, templateId: id, coverImage: null };
+    for (const look of ['white', 'dark']) {
+      const tree = await renderLook(<EventCard event={{ ...NOCOVER }} onPress={noop} />, look);
+      const t = EVENT_TEMPLATES.find((x) => x.id === id);
+      expect(bgs(tree)).toContain(norm(templateColours(t, palettes[look]).accentSoft));
+      const f = scan(tree, look);
+      if (look === 'dark') expect(whiteLeft(f)).toEqual([]);
+      await unmountAll();
+    }
+  });
+
+  it.each(['white', 'dark'])('EventDetailScreen: the time and place icon squares use the template soft fill on %s', async (look) => {
+    const tree = await draw('EventDetailScreen', look);
+    const party = EVENT_TEMPLATES.find((t) => t.id === EVENT.templateId) || EVENT_TEMPLATES[0];
+    const soft = norm(templateColours(party, palettes[look]).accentSoft);
+    expect(bgs(tree).filter((c) => c === soft).length).toBeGreaterThanOrEqual(1);
+    if (look === 'dark') expect(whiteLeft(scan(tree, 'dark'))).toEqual([]);
   });
 });
