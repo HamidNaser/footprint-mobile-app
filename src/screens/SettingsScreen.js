@@ -30,6 +30,7 @@ import { SettingsApi, LOCATION_PRECISION_OPTIONS } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { privacyPolicyUrl, termsUrl } from '../config/web.config';
 import { useSync } from '../context';
+import { useLook } from '../theme/LookProvider';
 import { syncBadgeStatus, SyncBadgeStatus } from '../utils/syncStatus';
 
 const PRIMARY_COLOR = '#4361ee';
@@ -63,12 +64,11 @@ const STORAGE_MODE_CONFIG = {
   },
 };
 
-// Theme configuration. 059 T007 narrowed the setting to White and Dark (anything else reads as
-// White); T010 replaces this cycling row with the White / Dark control.
-const THEME_CONFIG = {
-  white: { icon: 'sunny', title: 'White' },
-  dark: { icon: 'moon', title: 'Dark' },
-};
+// 059 T010: the two looks the phone offers, and nothing else (FR-009).
+const LOOK_OPTIONS = [
+  { look: 'white', icon: 'sunny', title: 'White' },
+  { look: 'dark', icon: 'moon', title: 'Dark' },
+];
 
 /**
  * Section header component
@@ -313,7 +313,7 @@ export default function SettingsScreen({ navigation }) {
 
   // State
   const [storageMode, setStorageMode] = useState(StorageMode.CLOUD_SYNC);
-  const [theme, setTheme] = useState('white');
+  const { look, setLook } = useLook();
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [autoBackup, setAutoBackup] = useState(true);
   const [lastSyncStatus, setLastSyncStatus] = useState('');
@@ -342,16 +342,14 @@ export default function SettingsScreen({ navigation }) {
    */
   const loadSettings = async () => {
     try {
-      const [mode, currentTheme, notifications, backup, syncStatus] = await Promise.all([
+      const [mode, notifications, backup, syncStatus] = await Promise.all([
         SettingsService.getStorageMode(),
-        SettingsService.getTheme(),
         SettingsService.areNotificationsEnabled(),
         SettingsService.isAutoBackupEnabled(),
         SettingsService.getLastSyncStatus(),
       ]);
 
       setStorageMode(mode);
-      setTheme(currentTheme);
       setNotificationsEnabled(notifications);
       setAutoBackup(backup);
       setLastSyncStatus(syncStatus);
@@ -465,16 +463,6 @@ export default function SettingsScreen({ navigation }) {
   }, []);
 
   /**
-   * Handle theme change
-   */
-  const handleThemeChange = useCallback(async () => {
-    const nextTheme = theme === 'dark' ? 'white' : 'dark';
-
-    await SettingsService.setTheme(nextTheme);
-    setTheme(nextTheme);
-  }, [theme]);
-
-  /**
    * Handle notifications toggle
    */
   const handleNotificationsToggle = useCallback(async (value) => {
@@ -546,7 +534,6 @@ export default function SettingsScreen({ navigation }) {
   }, []);
 
   const storageModeConfig = STORAGE_MODE_CONFIG[storageMode];
-  const themeConfig = THEME_CONFIG[theme] || THEME_CONFIG.white;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -695,13 +682,26 @@ export default function SettingsScreen({ navigation }) {
         {/* Appearance */}
         <SectionHeader title="APPEARANCE" icon="color-palette" />
         <View style={styles.section}>
-          <SettingsRow
-            icon={themeConfig.icon}
-            iconColor="#FF9500"
-            title="Theme"
-            value={themeConfig.title}
-            onPress={handleThemeChange}
-          />
+          {LOOK_OPTIONS.map((option) => (
+            <TouchableOpacity
+              key={option.look}
+              style={styles.settingsRow}
+              onPress={() => setLook(option.look)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: look === option.look }}
+              activeOpacity={0.7}
+            >
+              <View style={[styles.settingsIcon, { backgroundColor: '#FF9500' + '20' }]}>
+                <Ionicons name={option.icon} size={20} color="#FF9500" />
+              </View>
+              <View style={styles.settingsContent}>
+                <Text style={styles.settingsTitle}>{option.title}</Text>
+              </View>
+              {look === option.look && (
+                <Ionicons name="checkmark-circle" size={20} color={PRIMARY_COLOR} />
+              )}
+            </TouchableOpacity>
+          ))}
         </View>
 
         {/* Notifications */}
