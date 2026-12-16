@@ -211,6 +211,8 @@ class ConflictResolverClass {
     await JournalRepository.applyServerUpdate(localEntry.localId, {
       contentBlocks: serverEntry.contentBlocks || [],
       visibility: serverEntry.visibility,
+      // 058: the server's list with the server's word, never this phone's list under it.
+      sharedWith: serverEntry.sharedWith ?? null,
       // The accepted copy's own `updatedAt`, which is the last save the server knows about
       // and the reference a capture moment is judged against at read time (FR-029, research
       // R2). This is the third place a server copy lands locally, beside the pull's
@@ -270,8 +272,10 @@ class ConflictResolverClass {
         serverEntry.contentBlocks || []
       ),
       
-      // Use local visibility preference
+      // Use local visibility preference -- and the local list that goes with it (058), never
+      // the server's list under the local word.
       visibility: localEntry.visibility,
+      sharedWith: localEntry.sharedWith ?? null,
       
       // Use local mood/weather (user preference)
       mood: localEntry.mood || serverEntry.mood,
