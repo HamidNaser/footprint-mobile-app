@@ -29,12 +29,35 @@
  *
  * There is no swipe-to-dismiss: this is a React Native `Modal`, and the app carries no gesture
  * library to implement one. Should one be added, it must call `onDismiss` and nothing else.
+ *
+ * **058 T007 -- the person's own groups, under the four.** The sheet is no longer purely
+ * presentational: when it opens it reads the groups (`AudienceService.listGroups`) with the
+ * signed-in token from `useAuth()`, as the screens read it. Outside an `AuthProvider`
+ * `useAuth` throws; here that means only "no token", so the sheet says its groups could not
+ * be read instead of taking the four choices down with it. The
+ * four choices never wait for that read. Tapping a group asks the Hub who it means **now**
+ * (`groupPeople`) and hands up `{ visibility: 'custom', sharedWith }` -- never an empty list
+ * (FR-005). While that is waiting a second group tap does nothing; a failure, or a group that
+ * means nobody, saves nothing and says so in the sheet. Leaving the sheet while it is waiting,
+ * by any route, or tapping one of the four instead, makes the late answer count for nothing
+ * (FR-004): every request carries a generation number and only the current one may report.
+ * Nothing is cached: each opening reads afresh.
  */
 
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Modal } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Modal,
+  ScrollView,
+  ActivityIndicator,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../../context/AuthContext';
+import { listGroups, groupPeople } from '../../services/AudienceService';
 
 /** FR-010, in the order the sheet shows them. Values: research R13. */
 export const AUDIENCE_OPTIONS = [
@@ -53,8 +76,9 @@ export const PRE_SELECTED_AUDIENCE = 'family';
 /**
  * @param {object} props
  * @param {boolean} props.visible
- * @param {(visibility: 'private'|'family'|'friends'|'family_friends') => void} props.onChoose
- *   The explicit choice FR-011 requires. Called with the visibility and nothing else.
+ * @param {(choice: 'private'|'family'|'friends'|'family_friends'|{visibility: 'custom', sharedWith: string[]}) => void} props.onChoose
+ *   The explicit choice FR-011 requires. Called with one of the four words, or (058) with
+ *   `{ visibility: 'custom', sharedWith }` for a group -- `sharedWith` is never empty.
  * @param {() => void} props.onDismiss Left without choosing. Nothing is saved (FR-011).
  * @param {'private'|'family'|'friends'|'family_friends'} [props.preSelected]
  *   Which option opens ticked. Defaults to Family (FR-010).
@@ -72,15 +96,199 @@ export const PRE_SELECTED_AUDIENCE = 'family';
  *   makes the person say what they mean, not one quietly suggesting an audience that may be
  *   wider than they wanted. Either way nothing is ever sent without a tap.
  */
+/** "3 people", "1 person"; a group with nobody says so rather than "0 people". */
+export const peopleCount = (n) => (n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`);
+
+/** Draft wording (058): the spec does not settle it. */
+export const GROUP_LINES = {
+  loading: 'Getting your groups…',
+  none: 'No groups yet. You can make groups on the website.',
+  failed: 'Your groups could not be loaded. The choices above still work.',
+  nobody: (name) => `Nobody is in ${name} right now. Nothing was saved.`,
+  failedPeople: (name) => `The people in ${name} could not be loaded. Nothing was saved.`,
+};
+
+/**
+ * The signed-in token, or null. `useAuth` is always called (so the hook order never changes);
+ * only its throw -- no `AuthProvider` above this sheet -- is turned into "no token".
+ */
+function useSignedInToken() {
+  try {
+    return useAuth()?.accessToken ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The groups, read once per opening. `status` is `loading`, `ready` or `failed`.
+ * (058 T012 adds the offline state here: no connection means no read and its own line.)
+ */
+function useGroups(visible, accessToken) {
+  const [state, setState] = useState({ status: 'loading', groups: [] });
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    let current = true;
+    setState({ status: 'loading', groups: [] });
+    if (!accessToken) {
+      // Not signed in (or rendered outside an AuthProvider): there is nobody to ask for.
+      setState({ status: 'failed', groups: [] });
+      return undefined;
+    }
+    listGroups(accessToken).then(
+      (groups) => {
+        if (current) setState({ status: 'ready', groups });
+      },
+      () => {
+        if (current) setState({ status: 'failed', groups: [] });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [visible, accessToken]);
+
+  return state;
+}
+
 export default function SaveAudienceSheet({
   visible,
   onChoose,
   onDismiss,
   preSelected = PRE_SELECTED_AUDIENCE,
 }) {
+  const accessToken = useSignedInToken();
+  const groupsState = useGroups(visible, accessToken);
+
+  // The group whose people are being read, and what went wrong with the last one.
+  const [pendingGroupId, setPendingGroupId] = useState(null);
+  const [groupError, setGroupError] = useState(null);
+  // Synchronous twins of the above: a second tap can land before React re-renders.
+  const pendingRef = useRef(null);
+  // Bumped by every way out and every other choice; a group answer from an older generation
+  // is ignored (FR-004).
+  const generationRef = useRef(0);
+
+  const abandonPending = useCallback(() => {
+    generationRef.current += 1;
+    pendingRef.current = null;
+  }, []);
+
+  // Closing (from inside or by the caller) abandons whatever was waiting, and the next
+  // opening starts clean.
+  useEffect(() => {
+    if (!visible) {
+      abandonPending();
+      setPendingGroupId(null);
+      setGroupError(null);
+    }
+  }, [visible, abandonPending]);
+  useEffect(() => abandonPending, [abandonPending]);
+
+  const dismiss = useCallback(() => {
+    abandonPending();
+    onDismiss?.();
+  }, [abandonPending, onDismiss]);
+
+  const chooseWord = useCallback(
+    (value) => {
+      // A word tapped while a group was waiting is the person's latest choice; the group's
+      // late answer must not save a second time.
+      abandonPending();
+      setPendingGroupId(null);
+      onChoose?.(value);
+    },
+    [abandonPending, onChoose],
+  );
+
+  const chooseGroup = useCallback(
+    async (group) => {
+      if (pendingRef.current || group.memberCount === 0) return;
+      const generation = generationRef.current;
+      pendingRef.current = group.id;
+      setPendingGroupId(group.id);
+      setGroupError(null);
+
+      let people = null;
+      let message = null;
+      try {
+        people = await groupPeople(group.id, accessToken);
+        if (!Array.isArray(people) || people.length === 0) {
+          people = null;
+          message = GROUP_LINES.nobody(group.name);
+        }
+      } catch (err) {
+        message =
+          err?.code === 'nobody_in_group'
+            ? GROUP_LINES.nobody(group.name)
+            : GROUP_LINES.failedPeople(group.name);
+      }
+
+      if (generation !== generationRef.current) return; // left, or chose otherwise, meanwhile
+      pendingRef.current = null;
+      setPendingGroupId(null);
+      if (people) {
+        onChoose?.({ visibility: 'custom', sharedWith: people });
+      } else {
+        setGroupError(message);
+      }
+    },
+    [accessToken, onChoose],
+  );
+
   // Closed means nothing of it exists -- not a hidden `Modal` still holding its subtree, and
   // so nothing that could be reached while it is not on screen.
   if (!visible) return null;
+
+  const renderGroups = () => {
+    if (groupsState.status === 'loading') {
+      return (
+        <View testID="audience-groups-loading" style={styles.noteRow}>
+          <ActivityIndicator size="small" color="#8E8E93" />
+          <Text style={styles.note}>{GROUP_LINES.loading}</Text>
+        </View>
+      );
+    }
+    if (groupsState.status === 'failed') {
+      return (
+        <Text testID="audience-groups-failed" style={styles.note}>
+          {GROUP_LINES.failed}
+        </Text>
+      );
+    }
+    if (groupsState.groups.length === 0) {
+      return (
+        <Text testID="audience-groups-none" style={styles.note}>
+          {GROUP_LINES.none}
+        </Text>
+      );
+    }
+    return groupsState.groups.map((group) => {
+      const empty = group.memberCount === 0;
+      const waiting = pendingGroupId === group.id;
+      const count = peopleCount(group.memberCount);
+      return (
+        <TouchableOpacity
+          key={group.id}
+          testID={`audience-group-${group.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={`${group.name}, ${count}`}
+          accessibilityState={{ selected: false, disabled: empty, busy: waiting }}
+          disabled={empty}
+          style={[styles.option, empty && styles.optionDisabled]}
+          onPress={() => chooseGroup(group)}
+        >
+          <Text style={[styles.optionLabel, empty && styles.labelDisabled]}>{group.name}</Text>
+          {waiting ? (
+            <ActivityIndicator size="small" color="#8E8E93" />
+          ) : (
+            <Text style={styles.optionCount}>{count}</Text>
+          )}
+        </TouchableOpacity>
+      );
+    });
+  };
 
   return (
     <Modal
@@ -90,7 +298,7 @@ export default function SaveAudienceSheet({
       animationType="slide"
       // Android's back button. The one way out with no control on screen, and it must save
       // no more than the other two (FR-011).
-      onRequestClose={onDismiss}
+      onRequestClose={dismiss}
     >
       <View style={styles.overlay}>
         <TouchableOpacity
@@ -98,11 +306,11 @@ export default function SaveAudienceSheet({
           accessibilityRole="button"
           accessibilityLabel="Close without saving"
           style={styles.backdrop}
-          onPress={onDismiss}
+          onPress={dismiss}
         />
 
         <View testID="audience-sheet" style={styles.sheet}>
-          <SafeAreaView edges={['bottom']}>
+          <SafeAreaView edges={['bottom']} style={styles.sheetInner}>
             <View style={styles.handleRow}>
               <View style={styles.handle} />
             </View>
@@ -110,38 +318,50 @@ export default function SaveAudienceSheet({
             <Text style={styles.title}>Who can see it?</Text>
             <Text style={styles.subtitle}>One tap saves. You can change it later.</Text>
 
-            {AUDIENCE_OPTIONS.map(({ value, label, icon }) => {
-              const isPreSelected = value === preSelected;
-              return (
-                <TouchableOpacity
-                  key={value}
-                  testID={`audience-option-${value}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={label}
-                  accessibilityState={{ selected: isPreSelected }}
-                  style={[styles.option, isPreSelected && styles.optionSelected]}
-                  onPress={() => onChoose?.(value)}
-                >
-                  <Ionicons name={icon} size={20} color="#1C1C1E" />
-                  <Text style={styles.optionLabel}>{label}</Text>
-                  {isPreSelected && (
-                    <Ionicons
-                      testID={`audience-option-${value}-selected`}
-                      name="checkmark"
-                      size={20}
-                      color="#2B7DE9"
-                    />
-                  )}
-                </TouchableOpacity>
-              );
-            })}
+            {/* Many groups scroll; Cancel sits outside the list so it is always reachable. */}
+            <ScrollView testID="audience-sheet-scroll" style={styles.scroll} bounces={false}>
+              {AUDIENCE_OPTIONS.map(({ value, label, icon }) => {
+                const isPreSelected = value === preSelected;
+                return (
+                  <TouchableOpacity
+                    key={value}
+                    testID={`audience-option-${value}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityState={{ selected: isPreSelected }}
+                    style={[styles.option, isPreSelected && styles.optionSelected]}
+                    onPress={() => chooseWord(value)}
+                  >
+                    <Ionicons name={icon} size={20} color="#1C1C1E" />
+                    <Text style={styles.optionLabel}>{label}</Text>
+                    {isPreSelected && (
+                      <Ionicons
+                        testID={`audience-option-${value}-selected`}
+                        name="checkmark"
+                        size={20}
+                        color="#2B7DE9"
+                      />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+
+              <View style={styles.divider} />
+              {renderGroups()}
+              {groupError && (
+                <Text testID="audience-group-error" style={styles.error} accessibilityLiveRegion="polite">
+                  {groupError}
+                </Text>
+              )}
+              {/* 058 T011: the "Specific people" row goes here, after its own divider. */}
+            </ScrollView>
 
             <TouchableOpacity
               testID="audience-sheet-cancel-button"
               accessibilityRole="button"
               accessibilityLabel="Cancel without saving"
               style={styles.cancel}
-              onPress={onDismiss}
+              onPress={dismiss}
             >
               <Text style={styles.cancelLabel}>Cancel</Text>
             </TouchableOpacity>
@@ -167,6 +387,15 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
     paddingBottom: 8,
+    // 058: with many groups the list scrolls inside this height, Cancel below it.
+    maxHeight: '85%',
+  },
+  sheetInner: {
+    flexShrink: 1,
+  },
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 1,
   },
   handleRow: {
     alignItems: 'center',
@@ -210,6 +439,37 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: '#1C1C1E',
+  },
+  optionDisabled: {
+    backgroundColor: '#F2F2F7',
+  },
+  labelDisabled: {
+    color: '#8E8E93',
+  },
+  optionCount: {
+    fontSize: 13,
+    color: '#8E8E93',
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: '#E5E5EA',
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  noteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  note: {
+    fontSize: 13,
+    color: '#8E8E93',
+    marginBottom: 8,
+  },
+  error: {
+    fontSize: 13,
+    color: '#FF3B30',
+    marginBottom: 8,
   },
   cancel: {
     alignItems: 'center',
