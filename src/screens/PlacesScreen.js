@@ -15,7 +15,6 @@ import React, { useState, memo, useCallback, useMemo, useEffect, useRef } from '
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   Image,
   ScrollView,
@@ -32,15 +31,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { getPlaces, getPlace } from '../api/PlacesApi';
 import { YearMemoriesModal, IWasHereIndicator, ThenNowComparison, PlaceGroupHeader } from '../components/places';
-import {
-  PRIMARY_COLOR,
-  SURFACE_COLOR,
-  TEXT_COLOR,
-  TEXT_MUTED,
-  BORDER_COLOR,
-  BACKGROUND_COLOR,
-  placesStyles,
-} from '../components/places/placesTheme';
+import { placesColours, usePlacesColours, usePlacesStyles } from '../components/places/placesTheme';
 import { buildPlacesTree, visibleRows, pruneOpenKeys } from '../utils/placesTree';
 import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
 import MemoryDetailModal from '../components/places/MemoryDetailModal';
@@ -53,6 +44,8 @@ import PlaceMapPreview from '../components/map/PlaceMapPreview';
 import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
 import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -69,13 +62,16 @@ const PLACE_FILTERS = [
  * Header with search and avatar
  */
 const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
+  const { palette } = useLook();
+  const { TEXT_MUTED } = usePlacesColours();
+  const styles = useStyles();
   return (
     <View style={styles.header}>
       <View style={styles.headerTop}>
         <Text style={styles.headerTitle}>Places</Text>
         <View style={styles.headerRight}>
           <TouchableOpacity style={styles.headerIcon}>
-            <Ionicons name="notifications-outline" size={24} color="#333" />
+            <Ionicons name="notifications-outline" size={24} color={palette.text} />
           </TouchableOpacity>
           <TouchableOpacity onPress={onAvatarPress}>
             {/* The signed-in person's own avatar: initials when there is no photo, never a
@@ -104,6 +100,9 @@ const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
  * Filter tab bar
  */
 const FilterTabs = memo(({ button, onButtonChange }) => {
+  const { palette } = useLook();
+  const { TEXT_MUTED } = usePlacesColours();
+  const styles = useStyles();
   return (
     <View style={styles.filterContainer}>
       <ScrollView 
@@ -124,7 +123,7 @@ const FilterTabs = memo(({ button, onButtonChange }) => {
             <Ionicons 
               name={filter.icon} 
               size={16} 
-              color={button === filter.id ? '#FFF' : TEXT_MUTED} 
+              color={button === filter.id ? palette.onPrimary : TEXT_MUTED} 
             />
             <Text 
               style={[
@@ -145,6 +144,7 @@ const FilterTabs = memo(({ button, onButtonChange }) => {
  * Avatar group for year visitors
  */
 const AvatarGroup = memo(({ avatars, maxVisible = 4 }) => {
+  const styles = useStyles();
   const visibleAvatars = avatars.slice(0, maxVisible);
   const extraCount = avatars.length - maxVisible;
 
@@ -174,13 +174,16 @@ const AvatarGroup = memo(({ avatars, maxVisible = 4 }) => {
  * (`faces`, `count`), never the adapted year's `avatars`/`memoryCount`.
  */
 const YearRow = memo(({ year, faces, count, hasUntoldStory, onPress, testID }) => {
+  const { palette } = useLook();
+  const placesStyles = usePlacesStyles();
+  const styles = useStyles();
   return (
     <TouchableOpacity style={styles.yearRow} onPress={onPress} testID={testID}>
       <View style={styles.yearLabelContainer}>
         <Text style={styles.yearLabel}>{year}</Text>
         {hasUntoldStory && (
           <View style={styles.storyIndicator}>
-            <Ionicons name="mic" size={10} color="#FFF" />
+            <Ionicons name="mic" size={10} color={palette.onPrimary} />
           </View>
         )}
       </View>
@@ -198,6 +201,8 @@ const YearRow = memo(({ year, faces, count, hasUntoldStory, onPress, testID }) =
  * node's year views, which are what the years panel shows.
  */
 const PlaceCard = memo(({ place, years, isSelected, onPress, onYearPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   return (
     <View style={styles.placeCardContainer}>
       {/* Place Info Card */}
@@ -220,7 +225,7 @@ const PlaceCard = memo(({ place, years, isSelected, onPress, onYearPress }) => {
             </View>
           )}
           <View style={styles.placeBadge}>
-            <Ionicons name="location" size={12} color="#FFF" />
+            <Ionicons name="location" size={12} color={palette.onPrimary} />
           </View>
           {/* I was here indicator */}
           {place.iWasHere && (
@@ -259,6 +264,7 @@ const PlaceCard = memo(({ place, years, isSelected, onPress, onYearPress }) => {
  * Image carousel for place detail
  */
 const ImageCarousel = memo(({ photos }) => {
+  const styles = useStyles();
   const [currentIndex, setCurrentIndex] = useState(0);
 
   const handleScroll = (event) => {
@@ -313,6 +319,8 @@ const PlaceDetailModal = memo(({
   // level questions ever existed).
   questionsForPlace, onAnswerRealQuestion, onNotNowQuestion, questionBusyId, questionFailedId,
 }) => {
+  const { TEXT_COLOR, PRIMARY_TEXT, TEXT_MUTED } = usePlacesColours();
+  const styles = useStyles();
   // Before the early return: hooks cannot sit behind a conditional.
   const [tab, setTab] = useState('timeline');
   const [selectedPeopleIds, setSelectedPeopleIds] = useState([]);
@@ -359,7 +367,7 @@ const PlaceDetailModal = memo(({
             accessibilityRole="button"
             accessibilityLabel="Ask for a memory"
           >
-            <Ionicons name="help-circle-outline" size={22} color={PRIMARY_COLOR} />
+            <Ionicons name="help-circle-outline" size={22} color={PRIMARY_TEXT} />
           </TouchableOpacity>
         </View>
 
@@ -376,11 +384,11 @@ const PlaceDetailModal = memo(({
               </View>
               <View style={styles.statsRow}>
                 <View style={styles.statItem}>
-                  <Ionicons name="images-outline" size={18} color={PRIMARY_COLOR} />
+                  <Ionicons name="images-outline" size={18} color={PRIMARY_TEXT} />
                   <Text style={styles.statText}>{totalMemories}</Text>
                 </View>
                 <View style={styles.statItem}>
-                  <Ionicons name="people-outline" size={18} color={PRIMARY_COLOR} />
+                  <Ionicons name="people-outline" size={18} color={PRIMARY_TEXT} />
                   <Text style={styles.statText}>{totalVisitors}</Text>
                 </View>
               </View>
@@ -434,7 +442,7 @@ const PlaceDetailModal = memo(({
                   <Ionicons
                     name={t.icon}
                     size={16}
-                    color={tab === t.id ? PRIMARY_COLOR : TEXT_MUTED}
+                    color={tab === t.id ? PRIMARY_TEXT : TEXT_MUTED}
                   />
                   <Text style={[styles.tabText, tab === t.id && styles.tabTextActive]}>
                     {t.label}
@@ -476,6 +484,9 @@ const PlaceDetailModal = memo(({
  * PlacesScreen component
  */
 export default function PlacesScreen() {
+  const { palette } = useLook();
+  const { PRIMARY_TEXT, TEXT_MUTED } = usePlacesColours();
+  const styles = useStyles();
   const navigation = useNavigation();
   const { user, accessToken } = useAuth();
   
@@ -773,22 +784,22 @@ export default function PlacesScreen() {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={handlePullToRefresh}
-            tintColor={PRIMARY_COLOR}
-            colors={[PRIMARY_COLOR]}
+            tintColor={PRIMARY_TEXT}
+            colors={[PRIMARY_TEXT]}
           />
         }
       >
         {isLoadingPlaces ? (
           <View style={styles.emptyState}>
-            <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+            <ActivityIndicator size="large" color={PRIMARY_TEXT} />
           </View>
         ) : loadError?.unavailable ? (
           <View style={styles.emptyState}>
-            <Ionicons name="cloud-offline-outline" size={48} color="#FF3B30" />
+            <Ionicons name="cloud-offline-outline" size={48} color={palette.danger} />
             <Text style={styles.emptyStateText}>Couldn't load your places</Text>
             <Text style={styles.emptyStateSubtext}>We couldn't check who your family and friends are right now.</Text>
             <TouchableOpacity style={styles.retryButton} onPress={retryLoadPlaces}>
-              <Ionicons name="refresh" size={18} color="#FFF" />
+              <Ionicons name="refresh" size={18} color={palette.onPrimary} />
               <Text style={styles.retryButtonText}>Try again</Text>
             </TouchableOpacity>
           </View>
@@ -818,7 +829,7 @@ export default function PlacesScreen() {
           )
         ) : loadError ? (
           <View style={styles.emptyState}>
-            <Ionicons name="cloud-offline-outline" size={48} color="#FF3B30" />
+            <Ionicons name="cloud-offline-outline" size={48} color={palette.danger} />
             <Text style={styles.emptyStateText}>Couldn't load places</Text>
             <Text style={styles.emptyStateSubtext}>{loadError.message}</Text>
             {(loadError.status || loadError.code) && (
@@ -827,7 +838,7 @@ export default function PlacesScreen() {
               </Text>
             )}
             <TouchableOpacity style={styles.retryButton} onPress={retryLoadPlaces}>
-              <Ionicons name="refresh" size={18} color="#FFF" />
+              <Ionicons name="refresh" size={18} color={palette.onPrimary} />
               <Text style={styles.retryButtonText}>Try again</Text>
             </TouchableOpacity>
           </View>
@@ -926,7 +937,9 @@ export default function PlacesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => {
+  const { PRIMARY_COLOR, PRIMARY_TEXT, SURFACE_COLOR, TEXT_COLOR, TEXT_MUTED, BORDER_COLOR, BACKGROUND_COLOR } = placesColours(p);
+  return {
   container: {
     flex: 1,
     backgroundColor: BACKGROUND_COLOR,
@@ -971,7 +984,7 @@ const styles = StyleSheet.create({
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
+    backgroundColor: p.fillGreyOnPanel,
     borderRadius: 10,
     paddingHorizontal: 12,
     height: 40,
@@ -1000,7 +1013,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
     gap: 6,
   },
   filterTabActive: {
@@ -1012,7 +1025,7 @@ const styles = StyleSheet.create({
     color: TEXT_MUTED,
   },
   filterTabTextActive: {
-    color: '#FFF',
+    color: p.onPrimary,
   },
 
   // Places List
@@ -1042,7 +1055,7 @@ const styles = StyleSheet.create({
   },
   placeCardSelected: {
     borderColor: PRIMARY_COLOR,
-    backgroundColor: '#F7FAFF',
+    backgroundColor: p.backgroundPlaces,
   },
   placeImageWrapper: {
     position: 'relative',
@@ -1059,12 +1072,12 @@ const styles = StyleSheet.create({
   placeImageEmpty: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#ece7df',
+    backgroundColor: p.fillPaper,
   },
   placeImageEmptyText: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#8a7f6d',
+    color: p.textPaperOlive,
   },
   placeBadge: {
     position: 'absolute',
@@ -1077,7 +1090,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#FFF',
+    borderColor: p.surfaceEdge,
   },
   placeName: {
     fontSize: 12,
@@ -1109,8 +1122,8 @@ const styles = StyleSheet.create({
     borderColor: BORDER_COLOR,
   },
   yearsPanelSelected: {
-    borderColor: '#BCD8FF',
-    backgroundColor: '#F7FAFF',
+    borderColor: p.selectedEdge,
+    backgroundColor: p.backgroundPlaces,
   },
 
   // Year Row
@@ -1125,7 +1138,7 @@ const styles = StyleSheet.create({
   yearLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: PRIMARY_TEXT,
     minWidth: 36,
   },
 
@@ -1140,10 +1153,10 @@ const styles = StyleSheet.create({
     height: 28,
     borderRadius: 14,
     borderWidth: 2,
-    borderColor: '#FFF',
+    borderColor: p.surfaceEdge,
   },
   avatarExtra: {
-    backgroundColor: '#E0E0E0',
+    backgroundColor: p.lineGrey,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1194,7 +1207,7 @@ const styles = StyleSheet.create({
   },
 
   retryButtonText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -1286,7 +1299,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#E8F0FE',
+    backgroundColor: p.placesTint,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 16,
@@ -1294,12 +1307,12 @@ const styles = StyleSheet.create({
   statText: {
     fontSize: 13,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: PRIMARY_TEXT,
   },
 
   // Map Preview
   mapPreview: {
-    backgroundColor: '#F5F5F5',
+    backgroundColor: p.fillGreyOnPanel,
     borderRadius: 12,
     padding: 20,
     alignItems: 'center',
@@ -1330,10 +1343,10 @@ const styles = StyleSheet.create({
   },
   tabActive: {
     borderColor: PRIMARY_COLOR,
-    backgroundColor: '#eef2ff',
+    backgroundColor: p.primaryTintSoft,
   },
   tabText: { fontSize: 13, fontWeight: '600', color: TEXT_MUTED },
-  tabTextActive: { color: PRIMARY_COLOR },
+  tabTextActive: { color: PRIMARY_TEXT },
   sectionTitle: {
     fontSize: 16,
     fontWeight: '600',
@@ -1361,7 +1374,7 @@ const styles = StyleSheet.create({
   timelineYearLabel: {
     fontSize: 16,
     fontWeight: '700',
-    color: PRIMARY_COLOR,
+    color: PRIMARY_TEXT,
   },
   timelineMemoryCount: {
     fontSize: 12,
@@ -1379,7 +1392,7 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: '#f97316',
+    backgroundColor: p.orange,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1390,4 +1403,5 @@ const styles = StyleSheet.create({
     bottom: -4,
     right: -8,
   },
+  };
 });

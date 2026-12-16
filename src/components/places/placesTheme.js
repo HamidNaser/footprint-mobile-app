@@ -1,19 +1,38 @@
 /**
  * Places theme -- the colours and count-badge style the Places screen uses.
  * Same values as the constants in src/screens/PlacesScreen.js.
+ *
+ * 059: these are no longer fixed colours. They are read from the palette of the look the phone is on
+ * (White gives exactly today's values), so there is no second theme system: `placesColours(palette)`
+ * names the palette roles the Places screens use, `usePlacesColours()` is that for a component, and
+ * `usePlacesStyles()` is the count badge.
+ *   PRIMARY_COLOR  -- the brand blue as a FILL or border (selected chips, buttons)
+ *   PRIMARY_TEXT   -- the same blue as TEXT or an icon on the page (lightened on Dark)
  */
-import { StyleSheet } from 'react-native';
+import { useMemo } from 'react';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
-export const PRIMARY_COLOR = '#4361ee';
-export const SURFACE_COLOR = '#FFFFFF';
-export const TEXT_COLOR = '#333333';
-export const TEXT_MUTED = '#666666';
-export const BORDER_COLOR = '#e0e0e0';
-export const BACKGROUND_COLOR = '#F0F4FF';
+export function placesColours(palette) {
+  return {
+    PRIMARY_COLOR: palette.primary,
+    PRIMARY_TEXT: palette.primaryText,
+    SURFACE_COLOR: palette.surface,
+    TEXT_COLOR: palette.text,
+    TEXT_MUTED: palette.textSecondary,
+    BORDER_COLOR: palette.lineGrey,
+    BACKGROUND_COLOR: palette.backgroundBlue,
+  };
+}
 
-export const placesStyles = StyleSheet.create({
+export function usePlacesColours() {
+  const { palette } = useLook();
+  return useMemo(() => placesColours(palette), [palette]);
+}
+
+export const usePlacesStyles = makeStyles((p) => ({
   memoryBadge: {
-    backgroundColor: '#E8F0FE',
+    backgroundColor: p.placesTint,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 10,
@@ -21,6 +40,6 @@ export const placesStyles = StyleSheet.create({
   memoryBadgeText: {
     fontSize: 11,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
-});
+}));

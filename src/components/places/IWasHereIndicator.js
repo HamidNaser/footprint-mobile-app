@@ -15,20 +15,20 @@ import React, { memo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   Animated,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const SUCCESS_COLOR = '#10b981';
-const SURFACE_COLOR = '#FFFFFF';
 
 /**
  * Simple "I was here" badge
  */
 export const IWasHereBadge = memo(({ size = 'default' }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.8)).current;
 
@@ -63,7 +63,7 @@ export const IWasHereBadge = memo(({ size = 'default' }) => {
       <Ionicons 
         name="checkmark-circle" 
         size={isSmall ? 12 : 14} 
-        color="#FFF" 
+        color={palette.onPrimary} 
       />
       {!isSmall && <Text style={styles.badgeText}>I was here</Text>}
     </Animated.View>
@@ -74,11 +74,13 @@ export const IWasHereBadge = memo(({ size = 'default' }) => {
  * Visit count badge (shows number of visits)
  */
 export const VisitCountBadge = memo(({ count }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   if (count <= 1) return <IWasHereBadge />;
 
   return (
     <View style={styles.countBadge}>
-      <Ionicons name="location" size={14} color="#FFF" />
+      <Ionicons name="location" size={14} color={palette.onPrimary} />
       <Text style={styles.countText}>{count}x</Text>
     </View>
   );
@@ -88,6 +90,7 @@ export const VisitCountBadge = memo(({ count }) => {
  * Year pills showing when user visited
  */
 export const VisitYearsPills = memo(({ years, maxDisplay = 3 }) => {
+  const styles = useStyles();
   if (!years || years.length === 0) return null;
 
   const displayYears = years.slice(0, maxDisplay);
@@ -118,6 +121,7 @@ const IWasHereIndicator = memo(({
   variant = 'badge', // 'badge' | 'count' | 'years' | 'full'
   size = 'default',
 }) => {
+  const styles = useStyles();
   if (!iWasHere) return null;
 
   if (variant === 'badge') {
@@ -141,12 +145,12 @@ const IWasHereIndicator = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   // Simple badge
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: SUCCESS_COLOR,
+    backgroundColor: p.successGreenFill,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 12,
@@ -160,14 +164,14 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onPrimary,
   },
 
   // Count badge
   countBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 12,
@@ -176,7 +180,7 @@ const styles = StyleSheet.create({
   countText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#FFF',
+    color: p.onPrimary,
   },
 
   // Year pills
@@ -186,18 +190,18 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   yearPill: {
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 8,
   },
   yearPillMore: {
-    backgroundColor: '#64748b',
+    backgroundColor: p.slateFill,
   },
   yearPillText: {
     fontSize: 10,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onPrimary,
   },
 
   // Full container
@@ -206,6 +210,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-});
+}));
 
 export default IWasHereIndicator;

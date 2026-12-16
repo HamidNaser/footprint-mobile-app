@@ -282,7 +282,7 @@ const TABLE = {
   // White #3a527a — backgroundColor:2 in places/MemoryDetailModal, places/MemoryRequestCard
   placesSlate: ['#3a527a', '#3a527a'],
   // White #e8f0fe — backgroundColor:2 in places/placesTheme, PlacesScreen
-  placesTint: ['#e8f0fe', '#1a2c55'],
+  placesTint: ['#e8f0fe', '#22386e'],
   // White #dbe4ff — backgroundColor:2 in requests/ChangeWordSheet, requests/RequestCard
   requestTint: ['#dbe4ff', '#213a6b'],
   // White rgba(67,97,238,0.14) — backgroundColor:2 in timeline/MomentRow, timeline/TripRow
@@ -416,7 +416,7 @@ const TABLE = {
   // White #d1d5db — backgroundColor:1 in places/ShareMemorySheet
   fillNeutral: ['#d1d5db', '#3a4a62'],
   // White #fff7ed — backgroundColor:1 in places/YearMemoriesModal
-  yearTint: ['#fff7ed', '#3a2614'],
+  yearTint: ['#fff7ed', '#4a3418'],
   // White #fed7aa — borderColor:1 in places/YearMemoriesModal
   yearEdge: ['#fed7aa', '#7a4a1e'],
   // White #ecfdf5 — backgroundColor:1 in requests/ConfirmedNote
@@ -557,6 +557,18 @@ const TABLE = {
   warningFill: ['#ff9500', '#ff9500'],
   // White #34c759 — the green action fill under a white icon (journal FAB menu); same on Dark
   successFill: ['#34c759', '#34c759'],
+  // White #f5f5f5 — a grey fill drawn ON a panel or card (Places search field, photo placeholders, YearMemoriesModal); Dark is lifted so it shows against the panel
+  fillGreyOnPanel: ['#f5f5f5', '#2a4163'],
+  // White #10b981 — the green badge FILL under white content (IWasHereIndicator); `successGreen` is for text and icons
+  successGreenFill: ['#10b981', '#0b8a5f'],
+  // White #64748b — a slate FILL under white content (IWasHereIndicator count badge, ShareMemorySheet share option); `textSlateMuted` is for text
+  slateFill: ['#64748b', '#51647f'],
+  // White #8e8e93 — a map pin of unknown kind, drawn on the map tile (NumberedPin); same on both looks
+  pinUnknown: ['#8e8e93', '#8e8e93'],
+  // White #f1f5f9 — the track of a segmented toggle drawn ON a panel (PlaceDetailsExplorer); Dark is lifted so the active segment (a surface) shows against it
+  fillSlateOnPanel: ['#f1f5f9', '#2a4163'],
+  // White #f9f9f9 — a text field's fill drawn ON a panel (LocationPicker.web); Dark is lifted so the field shows against the panel
+  fillInputOnPanel: ['#f9f9f9', '#2a4163'],
 };
 
 function column(index) {

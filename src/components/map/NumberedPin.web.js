@@ -16,17 +16,29 @@
  */
 
 import { memo } from 'react';
+import { palettes } from '../../theme/palettes';
 
 /** The same table as the native file's, compared against it in `NumberedPin.web.test.js`. */
-export const PIN_COLOURS = {
-  text: '#4361ee',
-  audio: '#8e44ad',
-  photo: '#2f9e6e',
-  video: '#c27c0e',
-};
+export function pinColours(palette) {
+  return {
+    text: palette.primary,
+    audio: palette.pinAudio,
+    photo: palette.pinPhoto,
+    video: palette.pinVideo,
+  };
+}
+
+/**
+ * 059: a pin sits on the map tile, which keeps its own colours under both looks (FR-011), so a
+ * pin's colour is the same on White and on Dark (`primary` and the `pin*` roles are one value in
+ * both palettes). That is why this stays a plain table: it is read without a hook by the card's
+ * number badge and by the tests, and it is the White palette's values.
+ */
+export const PIN_COLOURS = pinColours(palettes.white);
 
 /** The neutral colour for a kind this app does not know, as on the native side. */
-const UNKNOWN_COLOUR = '#8E8E93';
+const unknownColour = (palette) => palette.pinUnknown;
+const UNKNOWN_COLOUR = unknownColour(palettes.white);
 
 export const pinColour = (kind) => PIN_COLOURS[kind] ?? UNKNOWN_COLOUR;
 

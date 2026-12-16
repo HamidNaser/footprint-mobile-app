@@ -19,7 +19,6 @@ import React, { memo } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   Image,
   Dimensions,
@@ -29,30 +28,27 @@ import { buildStoryPrompts } from '../../utils/storyPrompts';
 import DerivativeImage from '../media/DerivativeImage';
 import AddedLaterMark from '../journal/AddedLaterMark';
 import MemoryQuestionCard from '../requests/MemoryQuestionCard';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const BORDER_COLOR = '#e0e0e0';
-const SURFACE_COLOR = '#FFFFFF';
 
 /**
  * Relationship badge colors
  */
-const RELATIONSHIP_COLORS = {
-  self: '#4361ee',
-  grandfather: '#9333ea',
-  grandmother: '#9333ea',
-  father: '#059669',
-  mother: '#059669',
-  uncle: '#0891b2',
-  aunt: '#0891b2',
-  cousin: '#ea580c',
-  friend: '#64748b',
-};
+const relationshipColours = (palette) => ({
+  self: palette.primaryText,
+  grandfather: palette.relationGrandparent,
+  grandmother: palette.relationGrandparent,
+  father: palette.relationParent,
+  mother: palette.relationParent,
+  uncle: palette.relationAuntUncle,
+  aunt: palette.relationAuntUncle,
+  cousin: palette.relationCousin,
+  friend: palette.textSlateMuted,
+});
 
 /**
  * Format date for display
@@ -88,13 +84,15 @@ const MemoryCard = memo(({
   questionFailedId,
   variant = 'default', // 'default' | 'compact' | 'grid'
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { author, media, caption, date, isCurrentUser, hasStory, storyPrompt, needsStory } = memory;
   const readOnly = memory.readOnly === true; // 048 T026: no Like or Comment
 
   // A seeded memory keeps its hand-written prompt; a live one is worded from the same rule
   // the place's list uses, so the two never disagree about the same photographs.
   const [{ prompt: livePrompt } = {}] = buildStoryPrompts([memory], memory.year);
-  const relationshipColor = RELATIONSHIP_COLORS[author.relationship] || RELATIONSHIP_COLORS.friend;
+  const relationshipColor = relationshipColours(palette)[author.relationship] || relationshipColours(palette).friend;
 
   // Get primary image
   const primaryMedia = media[0]; // a media item, rendered through DerivativeImage
@@ -178,7 +176,7 @@ const MemoryCard = memo(({
         </View>
         {!isCurrentUser && (
           <TouchableOpacity style={styles.moreButton}>
-            <Ionicons name="ellipsis-horizontal" size={20} color={TEXT_MUTED} />
+            <Ionicons name="ellipsis-horizontal" size={20} color={palette.textSecondary} />
           </TouchableOpacity>
         )}
       </TouchableOpacity>
@@ -192,7 +190,7 @@ const MemoryCard = memo(({
         <DerivativeImage media={primaryMedia} style={styles.mainImage} />
         {additionalCount > 0 && (
           <View style={styles.additionalBadge}>
-            <Ionicons name="images" size={14} color="#FFF" />
+            <Ionicons name="images" size={14} color={palette.onMedia} />
             <Text style={styles.additionalText}>+{additionalCount}</Text>
           </View>
         )}
@@ -217,13 +215,13 @@ const MemoryCard = memo(({
           onPress={() => onStoryPromptPress?.(memory)}
         >
           <View style={styles.storyPromptIcon}>
-            <Ionicons name="mic" size={18} color={PRIMARY_COLOR} />
+            <Ionicons name="mic" size={18} color={palette.primaryText} />
           </View>
           <View style={styles.storyPromptContent}>
             <Text style={styles.storyPromptText}>{livePrompt || storyPrompt}</Text>
             <Text style={styles.storyPromptHint}>Tap to record their story</Text>
           </View>
-          <Ionicons name="chevron-forward" size={20} color={TEXT_MUTED} />
+          <Ionicons name="chevron-forward" size={20} color={palette.textSecondary} />
         </TouchableOpacity>
       )}
 
@@ -252,16 +250,16 @@ const MemoryCard = memo(({
       <View style={styles.actionBar}>
         {!readOnly && (
           <TouchableOpacity style={styles.actionButton}>
-            <Ionicons name="heart-outline" size={22} color={TEXT_COLOR} />
+            <Ionicons name="heart-outline" size={22} color={palette.text} />
           </TouchableOpacity>
         )}
         {!readOnly && (
           <TouchableOpacity style={styles.actionButton}>
-            <Ionicons name="chatbubble-outline" size={20} color={TEXT_COLOR} />
+            <Ionicons name="chatbubble-outline" size={20} color={palette.text} />
           </TouchableOpacity>
         )}
         <TouchableOpacity style={styles.actionButton}>
-          <Ionicons name="share-outline" size={22} color={TEXT_COLOR} />
+          <Ionicons name="share-outline" size={22} color={palette.text} />
         </TouchableOpacity>
         {/* Ask about this - small icon button for non-user memories. Not offered on a
             read-only memory (053, 048's flag) -- same gate as the Like/Comment icons above. */}
@@ -270,28 +268,28 @@ const MemoryCard = memo(({
             style={styles.askActionButton}
             onPress={() => onAskAbout?.(memory)}
           >
-            <Ionicons name="help-circle-outline" size={20} color={PRIMARY_COLOR} />
+            <Ionicons name="help-circle-outline" size={20} color={palette.primaryText} />
             <Text style={styles.askActionText}>Ask</Text>
           </TouchableOpacity>
         )}
         <View style={{ flex: 1 }} />
         <TouchableOpacity style={styles.actionButton}>
-          <Ionicons name="bookmark-outline" size={22} color={TEXT_COLOR} />
+          <Ionicons name="bookmark-outline" size={22} color={palette.text} />
         </TouchableOpacity>
       </View>
     </View>
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   // Default card styles
   card: {
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 16,
     marginBottom: 16,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
   header: {
     flexDirection: 'row',
@@ -303,7 +301,7 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     borderWidth: 2,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
   authorInfo: {
     flex: 1,
@@ -317,7 +315,7 @@ const styles = StyleSheet.create({
   authorName: {
     fontSize: 15,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   relationshipBadge: {
     paddingHorizontal: 8,
@@ -327,12 +325,12 @@ const styles = StyleSheet.create({
   relationshipText: {
     fontSize: 10,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onInk,
     textTransform: 'capitalize',
   },
   dateText: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginTop: 2,
   },
   moreButton: {
@@ -346,13 +344,13 @@ const styles = StyleSheet.create({
   mainImage: {
     width: '100%',
     height: 280,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
   additionalBadge: {
     position: 'absolute',
     bottom: 12,
     right: 12,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: p.scrimStrong,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
@@ -363,7 +361,7 @@ const styles = StyleSheet.create({
   additionalText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onMedia,
   },
 
   // Caption
@@ -373,7 +371,7 @@ const styles = StyleSheet.create({
   },
   caption: {
     fontSize: 14,
-    color: TEXT_COLOR,
+    color: p.text,
     lineHeight: 20,
   },
 
@@ -383,16 +381,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     margin: 12,
     padding: 12,
-    backgroundColor: '#F0F4FF',
+    backgroundColor: p.backgroundBlue,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#D0DCFF',
+    borderColor: p.memoryEdge,
   },
   storyPromptIcon: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#E0EAFF',
+    backgroundColor: p.memoryTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -403,11 +401,11 @@ const styles = StyleSheet.create({
   storyPromptText: {
     fontSize: 13,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   storyPromptHint: {
     fontSize: 11,
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     marginTop: 2,
   },
 
@@ -424,7 +422,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 8,
     borderTopWidth: 1,
-    borderTopColor: BORDER_COLOR,
+    borderTopColor: p.lineGrey,
   },
   actionButton: {
     padding: 8,
@@ -434,7 +432,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 6,
-    backgroundColor: '#F0F4FF',
+    backgroundColor: p.backgroundBlue,
     borderRadius: 14,
     marginLeft: 4,
     gap: 4,
@@ -442,7 +440,7 @@ const styles = StyleSheet.create({
   askActionText: {
     fontSize: 12,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
 
   // Grid variant
@@ -456,13 +454,13 @@ const styles = StyleSheet.create({
   gridImage: {
     width: '100%',
     height: '100%',
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
   gridBadge: {
     position: 'absolute',
     top: 6,
     right: 6,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: p.scrim,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 8,
@@ -470,7 +468,7 @@ const styles = StyleSheet.create({
   gridBadgeText: {
     fontSize: 10,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onMedia,
   },
   gridAuthor: {
     position: 'absolute',
@@ -482,13 +480,13 @@ const styles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
   },
   youBadge: {
     position: 'absolute',
     bottom: 6,
     right: 6,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
@@ -496,23 +494,23 @@ const styles = StyleSheet.create({
   youBadgeText: {
     fontSize: 9,
     fontWeight: '700',
-    color: '#FFF',
+    color: p.onPrimary,
   },
 
   // Compact variant
   compactCard: {
     flexDirection: 'row',
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
     marginBottom: 8,
   },
   compactImage: {
     width: 80,
     height: 80,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
   compactContent: {
     flex: 1,
@@ -533,13 +531,13 @@ const styles = StyleSheet.create({
   compactAuthorName: {
     fontSize: 13,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   compactCaption: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     lineHeight: 16,
   },
-});
+}));
 
 export default MemoryCard;

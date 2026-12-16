@@ -17,7 +17,6 @@ import React, { useState, memo, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   Image,
   ScrollView,
@@ -33,21 +32,18 @@ import MemoryRequestCard from './MemoryRequestCard';
 import MemoryDetailModal from './MemoryDetailModal';
 import ThenNowComparison from './ThenNowComparison';
 import { pickThenNow } from '../../utils/thenNow';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const BORDER_COLOR = '#e0e0e0';
-const SURFACE_COLOR = '#FFFFFF';
-const BACKGROUND_COLOR = '#F0F4FF';
 
 /**
  * People strip showing who was here this year
  */
 const PeopleStrip = memo(({ people, onPersonPress }) => {
+  const styles = useStyles();
   return (
     <View style={styles.peopleStrip}>
       <Text style={styles.peopleLabel}>Who was here:</Text>
@@ -77,6 +73,8 @@ const PeopleStrip = memo(({ people, onPersonPress }) => {
  * View toggle (Grid / Feed)
  */
 const ViewToggle = memo(({ view, onViewChange }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   return (
     <View style={styles.viewToggle}>
       <TouchableOpacity
@@ -86,7 +84,7 @@ const ViewToggle = memo(({ view, onViewChange }) => {
         <Ionicons 
           name="grid-outline" 
           size={18} 
-          color={view === 'grid' ? '#FFF' : TEXT_MUTED} 
+          color={view === 'grid' ? palette.onPrimary : palette.textSecondary} 
         />
       </TouchableOpacity>
       <TouchableOpacity
@@ -96,7 +94,7 @@ const ViewToggle = memo(({ view, onViewChange }) => {
         <Ionicons 
           name="list-outline" 
           size={18} 
-          color={view === 'feed' ? '#FFF' : TEXT_MUTED} 
+          color={view === 'feed' ? palette.onPrimary : palette.textSecondary} 
         />
       </TouchableOpacity>
     </View>
@@ -108,6 +106,7 @@ const ViewToggle = memo(({ view, onViewChange }) => {
  * props are needed here.
  */
 const MemoriesGrid = memo(({ memories, onMemoryPress }) => {
+  const styles = useStyles();
   return (
     <View style={styles.grid}>
       {memories.map((memory) => (
@@ -130,6 +129,7 @@ const MemoriesFeed = memo(({
   memories, onMemoryPress, onStoryPromptPress, onAskAbout,
   questionsForMemory, onAnswerRealQuestion, onNotNowQuestion, questionBusyId, questionFailedId,
 }) => {
+  const styles = useStyles();
   return (
     <View style={styles.feed}>
       {memories.map((memory) => (
@@ -155,6 +155,8 @@ const MemoriesFeed = memo(({
  * Story prompts section
  */
 const StoryPrompts = memo(({ memories, onPromptPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const memoriesWithStories = memories.filter(m => m.hasStory);
   
   if (memoriesWithStories.length === 0) return null;
@@ -162,7 +164,7 @@ const StoryPrompts = memo(({ memories, onPromptPress }) => {
   return (
     <View style={styles.storyPromptsSection}>
       <View style={styles.storyPromptsHeader}>
-        <Ionicons name="mic" size={20} color={PRIMARY_COLOR} />
+        <Ionicons name="mic" size={20} color={palette.primaryText} />
         <Text style={styles.storyPromptsTitle}>Untold Stories</Text>
       </View>
       <Text style={styles.storyPromptsSubtitle}>
@@ -181,7 +183,7 @@ const StoryPrompts = memo(({ memories, onPromptPress }) => {
               Ask {memory.author.firstName}
             </Text>
           </View>
-          <Ionicons name="arrow-forward-circle" size={28} color={PRIMARY_COLOR} />
+          <Ionicons name="arrow-forward-circle" size={28} color={palette.primaryText} />
         </TouchableOpacity>
       ))}
     </View>
@@ -192,18 +194,20 @@ const StoryPrompts = memo(({ memories, onPromptPress }) => {
  * "I was here too" banner for adding your memory
  */
 const IWasHereToo = memo(({ year, hasMyMemory, onPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   if (hasMyMemory) return null;
 
   return (
     <TouchableOpacity testID="year-i-was-here-too-banner" style={styles.iWasHereBanner} onPress={onPress}>
       <View style={styles.iWasHereIcon}>
-        <Ionicons name="add" size={20} color="#FFF" />
+        <Ionicons name="add" size={20} color={palette.onPrimary} />
       </View>
       <View style={styles.iWasHereContent}>
         <Text style={styles.iWasHereTitle}>Were you here in {year}?</Text>
         <Text style={styles.iWasHereSubtitle}>Add your photos and join the memories</Text>
       </View>
-      <Ionicons name="chevron-forward" size={20} color={PRIMARY_COLOR} />
+      <Ionicons name="chevron-forward" size={20} color={palette.primaryText} />
     </TouchableOpacity>
   );
 });
@@ -230,6 +234,8 @@ const YearMemoriesModal = ({
   // `place` and is what actually reloads it once the Hub confirms a recorded story is gone.
   onDeleted,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const [viewMode, setViewMode] = useState('grid');
   // Internal navigation stack for this modal host. Each entry is a view we
   // layer over the year list (e.g. { type: 'memory' } or { type: 'ask' }).
@@ -332,7 +338,7 @@ const YearMemoriesModal = ({
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-            <Ionicons name="close" size={24} color={TEXT_COLOR} />
+            <Ionicons name="close" size={24} color={palette.text} />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
             <Text style={styles.headerTitle}>{place.name}</Text>
@@ -347,7 +353,7 @@ const YearMemoriesModal = ({
               accessibilityRole="button"
               accessibilityLabel="Ask for a memory"
             >
-              <Ionicons name="help-circle-outline" size={20} color={PRIMARY_COLOR} />
+              <Ionicons name="help-circle-outline" size={20} color={palette.primaryText} />
             </TouchableOpacity>
             <ViewToggle view={viewMode} onViewChange={setViewMode} />
           </View>
@@ -452,10 +458,10 @@ const YearMemoriesModal = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: p.backgroundBlue,
   },
 
   // Header
@@ -465,9 +471,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    borderBottomColor: p.lineGrey,
   },
   closeButton: {
     padding: 4,
@@ -478,12 +484,12 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   headerYear: {
     fontSize: 24,
     fontWeight: '700',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
   headerRight: {
     flexDirection: 'row',
@@ -497,7 +503,7 @@ const styles = StyleSheet.create({
   // View toggle
   viewToggle: {
     flexDirection: 'row',
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
     borderRadius: 8,
     padding: 2,
   },
@@ -506,7 +512,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   toggleButtonActive: {
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
   },
 
   // Content
@@ -517,12 +523,12 @@ const styles = StyleSheet.create({
   // People strip
   peopleStrip: {
     paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
   },
   peopleLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     paddingHorizontal: 16,
     marginBottom: 8,
     textTransform: 'uppercase',
@@ -535,7 +541,7 @@ const styles = StyleSheet.create({
   personChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
+    backgroundColor: p.fillGreyOnPanel,
     paddingVertical: 6,
     paddingHorizontal: 10,
     paddingRight: 14,
@@ -547,12 +553,12 @@ const styles = StyleSheet.create({
     height: 28,
     borderRadius: 14,
     borderWidth: 2,
-    borderColor: '#FFF',
+    borderColor: p.surfaceEdge,
   },
   personName: {
     fontSize: 13,
     fontWeight: '500',
-    color: TEXT_COLOR,
+    color: p.text,
   },
 
   // "I was here too" banner
@@ -561,17 +567,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     margin: 16,
     padding: 14,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
     borderStyle: 'dashed',
   },
   iWasHereIcon: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -582,11 +588,11 @@ const styles = StyleSheet.create({
   iWasHereTitle: {
     fontSize: 14,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   iWasHereSubtitle: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginTop: 2,
   },
 
@@ -594,10 +600,10 @@ const styles = StyleSheet.create({
   storyPromptsSection: {
     margin: 16,
     padding: 16,
-    backgroundColor: '#FFF7ED',
+    backgroundColor: p.yearTint,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#FED7AA',
+    borderColor: p.yearEdge,
   },
   storyPromptsHeader: {
     flexDirection: 'row',
@@ -608,17 +614,17 @@ const styles = StyleSheet.create({
   storyPromptsTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   storyPromptsSubtitle: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginBottom: 12,
   },
   storyPromptCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 10,
     padding: 10,
     marginTop: 8,
@@ -628,7 +634,7 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 20,
     borderWidth: 2,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
   promptContent: {
     flex: 1,
@@ -637,11 +643,11 @@ const styles = StyleSheet.create({
   promptText: {
     fontSize: 13,
     fontWeight: '500',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   promptAuthor: {
     fontSize: 11,
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     marginTop: 2,
   },
 
@@ -652,7 +658,7 @@ const styles = StyleSheet.create({
   memoriesTitle: {
     fontSize: 14,
     fontWeight: '600',
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginBottom: 12,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -670,6 +676,6 @@ const styles = StyleSheet.create({
     gap: 0,
   },
 
-});
+}));
 
 export default YearMemoriesModal;

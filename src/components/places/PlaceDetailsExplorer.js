@@ -14,7 +14,6 @@ import React, { memo, useMemo } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   Image,
   ScrollView,
   TouchableOpacity,
@@ -28,19 +27,20 @@ import {
   buildGroups,
   placeStats,
 } from '../../utils/placeExplorer';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const BORDER_COLOR = '#e0e0e0';
 
-const Initials = ({ name, size }) => (
+const Initials = ({ name, size }) => {
+  const styles = useStyles();
+  return (
   <View style={[styles.avatarFallback, { width: size, height: size, borderRadius: size / 2 }]}>
     <Text style={styles.avatarFallbackText}>
       {(name || '?').trim().charAt(0).toUpperCase()}
     </Text>
   </View>
 );
+};
 
 const PlaceDetailsExplorer = memo(({
   memories = [],
@@ -50,6 +50,8 @@ const PlaceDetailsExplorer = memo(({
   onGroupBy,
   onOpenMemory,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const people = useMemo(() => peopleAtPlace(memories), [memories]);
   const stats = useMemo(() => placeStats(memories), [memories]);
   const groups = useMemo(
@@ -61,12 +63,12 @@ const PlaceDetailsExplorer = memo(({
     <View>
       <View style={styles.stats}>
         <View style={styles.stat}>
-          <Ionicons name="images-outline" size={18} color={PRIMARY_COLOR} />
+          <Ionicons name="images-outline" size={18} color={palette.primaryText} />
           <Text style={styles.statValue}>{stats.memories}</Text>
           <Text style={styles.statLabel}>memories</Text>
         </View>
         <View style={styles.stat}>
-          <Ionicons name="people-outline" size={18} color={PRIMARY_COLOR} />
+          <Ionicons name="people-outline" size={18} color={palette.primaryText} />
           <Text style={styles.statValue}>{stats.visitors}</Text>
           <Text style={styles.statLabel}>visitors</Text>
         </View>
@@ -166,11 +168,11 @@ const PlaceDetailsExplorer = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   stats: { flexDirection: 'row', gap: 24, marginBottom: 18 },
   stat: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  statValue: { fontWeight: '700', color: TEXT_COLOR, fontSize: 15 },
-  statLabel: { color: TEXT_MUTED, fontSize: 13 },
+  statValue: { fontWeight: '700', color: p.text, fontSize: 15 },
+  statLabel: { color: p.textSecondary, fontSize: 13 },
 
   section: { marginBottom: 18 },
   sectionHead: {
@@ -179,8 +181,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 10,
   },
-  sectionTitle: { fontSize: 12, fontWeight: '700', color: TEXT_MUTED, letterSpacing: 0.5 },
-  clear: { color: PRIMARY_COLOR, fontSize: 12, fontWeight: '600' },
+  sectionTitle: { fontSize: 12, fontWeight: '700', color: p.textSecondary, letterSpacing: 0.5 },
+  clear: { color: p.primaryText, fontSize: 12, fontWeight: '600' },
 
   person: { alignItems: 'center', width: 62, marginRight: 8 },
   avatar: {
@@ -188,22 +190,22 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 24,
     borderWidth: 2,
-    borderColor: 'transparent',
+    borderColor: p.transparent,
   },
   // A ring rather than a size change, so the strip does not reflow as people are picked.
-  avatarActive: { borderColor: PRIMARY_COLOR },
-  avatarFallback: { backgroundColor: '#cbd5e1', alignItems: 'center', justifyContent: 'center' },
-  avatarFallbackText: { color: '#fff', fontWeight: '700' },
-  personName: { fontSize: 11, color: TEXT_COLOR, marginTop: 4, maxWidth: 60 },
-  personNameActive: { color: PRIMARY_COLOR, fontWeight: '600' },
+  avatarActive: { borderColor: p.primary },
+  avatarFallback: { backgroundColor: p.lineSlateStrong, alignItems: 'center', justifyContent: 'center' },
+  avatarFallbackText: { color: p.onPrimary, fontWeight: '700' },
+  personName: { fontSize: 11, color: p.text, marginTop: 4, maxWidth: 60 },
+  personNameActive: { color: p.primaryText, fontWeight: '600' },
 
   groupBar: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
-  groupLabel: { fontSize: 13, color: TEXT_MUTED, fontWeight: '600' },
-  toggle: { flexDirection: 'row', backgroundColor: '#f1f5f9', borderRadius: 999, padding: 3 },
+  groupLabel: { fontSize: 13, color: p.textSecondary, fontWeight: '600' },
+  toggle: { flexDirection: 'row', backgroundColor: p.fillSlateOnPanel, borderRadius: 999, padding: 3 },
   toggleBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999 },
-  toggleBtnActive: { backgroundColor: '#fff' },
-  toggleText: { fontSize: 13, fontWeight: '600', color: TEXT_MUTED },
-  toggleTextActive: { color: PRIMARY_COLOR },
+  toggleBtnActive: { backgroundColor: p.surface },
+  toggleText: { fontSize: 13, fontWeight: '600', color: p.textSecondary },
+  toggleTextActive: { color: p.primaryText },
 
   group: { marginBottom: 20 },
   groupHead: {
@@ -213,13 +215,13 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingBottom: 6,
     borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    borderBottomColor: p.lineGrey,
   },
   groupAvatar: { width: 26, height: 26, borderRadius: 13 },
-  groupTitle: { fontSize: 15, fontWeight: '700', color: TEXT_COLOR },
-  groupCount: { marginLeft: 'auto', fontSize: 12, color: TEXT_MUTED },
+  groupTitle: { fontSize: 15, fontWeight: '700', color: p.text },
+  groupCount: { marginLeft: 'auto', fontSize: 12, color: p.textSecondary },
 
-  empty: { color: TEXT_MUTED, fontSize: 14, textAlign: 'center', paddingVertical: 24 },
-});
+  empty: { color: p.textSecondary, fontSize: 14, textAlign: 'center', paddingVertical: 24 },
+}));
 
 export default PlaceDetailsExplorer;

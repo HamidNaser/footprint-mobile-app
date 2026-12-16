@@ -10,14 +10,14 @@ import React, { memo, useMemo, useState, useEffect, useRef, useCallback } from '
 import {
   View,
   Text,
-  StyleSheet,
   Platform,
 } from 'react-native';
 import { Marker, Callout } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
 import DerivativeImage from '../media/DerivativeImage';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
 
 /**
  * A native marker is a snapshot of its view: with tracksViewChanges off it never repaints,
@@ -88,7 +88,10 @@ const getTextPreview = (entry, maxLength = 50) => {
 /**
  * Custom marker content
  */
-const MarkerContent = memo(({ entry, size = 40, primaryColor = PRIMARY_COLOR, onPhotoState }) => {
+const MarkerContent = memo(({ entry, size = 40, primaryColor: primaryColorProp, onPhotoState }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? palette.primary;
   const photo = useMemo(() => getFirstPhoto(entry), [entry]);
   const icon = useMemo(() => getEntryIcon(entry), [entry]);
 
@@ -107,7 +110,7 @@ const MarkerContent = memo(({ entry, size = 40, primaryColor = PRIMARY_COLOR, on
 
   return (
     <View style={[styles.iconMarker, { width: size, height: size, backgroundColor: primaryColor }]}>
-      <Ionicons name={icon} size={size * 0.5} color="#FFF" />
+      <Ionicons name={icon} size={size * 0.5} color={palette.onPrimary} />
     </View>
   );
 });
@@ -117,7 +120,10 @@ MarkerContent.displayName = 'MarkerContent';
 /**
  * Callout content for marker
  */
-const CalloutContent = memo(({ entry, primaryColor = PRIMARY_COLOR }) => {
+const CalloutContent = memo(({ entry, primaryColor: primaryColorProp }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? palette.primary;
   const photo = useMemo(() => getFirstPhoto(entry), [entry]);
   const preview = useMemo(() => getTextPreview(entry), [entry]);
   const time = useMemo(() => formatTime(entry.createdAt), [entry.createdAt]);
@@ -152,10 +158,13 @@ export const EntryMarker = memo(({
   onCalloutPress,
   markerSize = 40,
   showCallout = true,
-  primaryColor = PRIMARY_COLOR,
+  primaryColor: primaryColorProp,
   coordinate,
   ...props
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? palette.primary;
   const hasPhoto = useMemo(() => !!getFirstPhoto(entry), [entry]);
   // Icon-only markers start settled; a photo marker tracks until its photo settles.
   const [tracking, setTracking] = useState(hasPhoto);
@@ -230,8 +239,12 @@ export const ClusterMarker = memo(({
   coordinate,
   onPress,
   size = 44,
-  primaryColor = PRIMARY_COLOR,
-}) => (
+  primaryColor: primaryColorProp,
+}) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? palette.primary;
+  return (
   <Marker
     coordinate={coordinate}
     onPress={onPress}
@@ -241,7 +254,8 @@ export const ClusterMarker = memo(({
       <Text style={styles.clusterText}>{count}</Text>
     </View>
   </Marker>
-));
+);
+});
 
 ClusterMarker.displayName = 'ClusterMarker';
 
@@ -251,8 +265,12 @@ ClusterMarker.displayName = 'ClusterMarker';
 export const UserMarker = memo(({
   coordinate,
   size = 20,
-  primaryColor = PRIMARY_COLOR,
-}) => (
+  primaryColor: primaryColorProp,
+}) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? palette.primary;
+  return (
   <Marker
     coordinate={coordinate}
     tracksViewChanges={false}
@@ -262,20 +280,21 @@ export const UserMarker = memo(({
       <View style={[styles.userMarkerInner, { width: size, height: size, backgroundColor: primaryColor }]} />
     </View>
   </Marker>
-));
+);
+});
 
 UserMarker.displayName = 'UserMarker';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   // Photo marker
   photoMarker: {
     borderRadius: 8,
     borderWidth: 2,
-    borderColor: '#FFF',
-    backgroundColor: '#FFF',
+    borderColor: p.onMedia,
+    backgroundColor: p.onMedia,
     overflow: 'hidden',
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
@@ -290,9 +309,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
@@ -303,13 +322,13 @@ const styles = StyleSheet.create({
     width: 220,
   },
   calloutContainer: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderRadius: 12,
     overflow: 'hidden',
     minWidth: 200,
     maxWidth: 250,
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 4,
@@ -324,18 +343,18 @@ const styles = StyleSheet.create({
   calloutLocation: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
     marginBottom: 4,
   },
   calloutPreview: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     lineHeight: 18,
     marginBottom: 6,
   },
   calloutTime: {
     fontSize: 11,
-    color: '#AEAEB2',
+    color: p.iconMuted,
   },
 
   // Cluster marker
@@ -344,15 +363,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 3,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
   },
   clusterText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: 'bold',
   },
@@ -360,19 +379,19 @@ const styles = StyleSheet.create({
   // User marker
   userMarkerOuter: {
     padding: 8,
-    backgroundColor: 'rgba(67, 97, 238, 0.2)',
+    backgroundColor: p.primaryWash,
     borderRadius: 50,
   },
   userMarkerInner: {
     borderRadius: 50,
     borderWidth: 3,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
   },
-});
+}));
 
 export default EntryMarker;
