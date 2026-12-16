@@ -294,6 +294,22 @@ const STORY_BACKLOG_ROUTE = 'StoryBacklog';
  * an ordinary capture never needs; a static import would load both (and AsyncStorage) for every
  * memory made on this screen.
  */
+/**
+ * The save sheet's choice, as the fields `createEntry` takes (058 FR-002, FR-006).
+ *
+ * A word (`'family'`, ...) is `{visibility}`; a group's people arrive as
+ * `{visibility: 'custom', sharedWith: [ids]}` and the list is **copied here**, at the tap, so
+ * whatever later happens to the group -- or to the array the sheet handed over -- cannot change
+ * who this memory is for. The copy is what a retry reuses, so a retry sends the same people.
+ */
+const audienceOfSheetChoice = (choice) =>
+  choice !== null && typeof choice === 'object'
+    ? {
+        visibility: choice.visibility,
+        sharedWith: Array.isArray(choice.sharedWith) ? [...choice.sharedWith] : choice.sharedWith,
+      }
+    : { visibility: choice };
+
 const storyWriting = () => ({
   ...require('../../services/storyBacklogSession'),
   ...require('../../services/openMemoryToWrite'),
@@ -658,8 +674,8 @@ export default function CaptureScreen({ route, navigation }) {
    * pre-selection is the sheet's rule, and stating it in two places is how the two drift apart.
    *
    * It is a pre-selection and nothing more. FR-011 still holds: nothing is saved without a tap,
-   * and this value is never sent anywhere by itself -- `performSave` is only ever reached from
-   * `handleAudienceChosen` (or, on an edit, from the memory's own audience).
+   * and this value is never sent anywhere by itself -- a new memory's audience only ever comes
+   * from `handleAudienceChosen`, and an edit sends none at all.
    */
   const carriedAudience = route?.params?.audience;
 
@@ -731,8 +747,6 @@ export default function CaptureScreen({ route, navigation }) {
    * memory, which has nothing to carry.
    */
   const carriedBlocksRef = useRef([]);
-  /** The audience the memory already has, which an edit keeps (FR-010). */
-  const entryVisibilityRef = useRef(undefined);
   /**
    * What an edit was read from, as a promise: `{baseUpdatedAt, date, datePrecision}` (046).
    *
@@ -1060,7 +1074,6 @@ export default function CaptureScreen({ route, navigation }) {
       }
       if (cancelled) return;
 
-      entryVisibilityRef.current = memory.entry.visibility;
       carriedBlocksRef.current = memory.carried;
 
       if (memory.existing?.pieces?.length) {
@@ -1703,7 +1716,8 @@ export default function CaptureScreen({ route, navigation }) {
    *     failure for exactly this reason.
    */
   const performSave = useCallback(
-    async (visibility) => {
+    /** @param audience `{visibility, sharedWith?}` from the sheet; ignored on an edit. */
+    async (audience) => {
       // Synchronous, before any render can carry `isSaving`: both callers are taps, and Try
       // again's second tap in a tick would otherwise be a second memory.
       if (saveInFlightRef.current) return;
@@ -1729,16 +1743,20 @@ export default function CaptureScreen({ route, navigation }) {
           // may have moved on. None when there is none, and the server then keeps every block
           // changed there since.
           const basis = await editBasisRef.current?.catch(() => null);
+          //
+          // ⚠ No `visibility` and no `sharedWith` (058 FR-011): the repository keeps the audience
+          // the row has when neither is sent. Sending the word read when the editor opened would
+          // be stale, and for a memory saved for chosen people it is `'custom'` with no list --
+          // which is refused, or would rewrite who can see it.
           await updateEntry(entryLocalId, {
             contentBlocks,
-            visibility,
             ...(basis?.baseUpdatedAt ? { baseUpdatedAt: basis.baseUpdatedAt } : {}),
           });
         } else {
           await createEntry({
             userId: user?.id || 'local_user',
             contentBlocks,
-            visibility,
+            ...audience,
             // No title, and no other field: FR-010 asks for the audience and nothing else. The
             // memory's date is left to default, as every memory saved on this phone does.
           });
@@ -1871,7 +1889,7 @@ export default function CaptureScreen({ route, navigation }) {
     setSaveError(null);
 
     if (isEditMode) {
-      void performSave(entryVisibilityRef.current);
+      void performSave(null);
       return;
     }
 
@@ -1880,11 +1898,14 @@ export default function CaptureScreen({ route, navigation }) {
 
   /** FR-011: a choice saves; a dismissal saves nothing and defaults to nothing. */
   const handleAudienceChosen = useCallback(
-    (visibility) => {
+    (choice) => {
       setIsAudienceSheetOpen(false);
-      // Kept so that Try again does not ask the same question about the same memory twice.
-      setChosenAudience(visibility);
-      void performSave(visibility);
+      // A word or a group's people (058), fixed now: the people are the group's at this tap.
+      const audience = audienceOfSheetChoice(choice);
+      // Kept so that Try again does not ask the same question about the same memory twice, and
+      // sends exactly what this attempt sent.
+      setChosenAudience(audience);
+      void performSave(audience);
     },
     [performSave],
   );
@@ -1900,9 +1921,8 @@ export default function CaptureScreen({ route, navigation }) {
    *
    * It does not ask for the audience again: the person has already answered that about this
    * memory, and asking twice would also let a dismissal strand a memory they had already said
-   * who could see. On an edit there was never a question -- the memory's own audience is what
-   * the first attempt used and what the retry uses, so the gate is the mode and not an answer
-   * that was never given.
+   * who could see. On an edit there was never a question -- neither attempt sends an audience,
+   * so the memory keeps its own, and the gate is the mode and not an answer never given.
    */
   const handleRetrySave = useCallback(() => {
     if (isSaving) return;
@@ -1915,7 +1935,7 @@ export default function CaptureScreen({ route, navigation }) {
     }
 
     setSaveError(null);
-    void performSave(isEditMode ? entryVisibilityRef.current : chosenAudience);
+    void performSave(isEditMode ? null : chosenAudience);
   }, [chosenAudience, isEditMode, isSaving, performSave, saveBlockedMessage]);
 
   const handleAudienceDismissed = useCallback(() => {
