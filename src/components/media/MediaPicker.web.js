@@ -7,6 +7,9 @@
 import React, { useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 export const MediaPickerType = {
   IMAGES: 'images',
@@ -79,9 +82,13 @@ export const MediaPicker = ({
   mediaType = MediaPickerType.ALL,
   allowMultiple = false,
   maxSelection = 10,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   const handleSelectMedia = async () => {
     const result = await pickMedia({ mediaType, allowMultiple });
     if (!result.canceled && result.assets) {
@@ -93,7 +100,7 @@ export const MediaPicker = ({
     <View style={[styles.container, style]}>
       <View style={styles.content}>
         <View style={styles.iconContainer}>
-          <Ionicons name="images-outline" size={48} color="#C7C7CC" />
+          <Ionicons name="images-outline" size={48} color={palette.iconFaint} />
         </View>
         <Text style={styles.title}>Select Media</Text>
         <Text style={styles.subtitle}>
@@ -103,12 +110,12 @@ export const MediaPicker = ({
           style={[styles.selectButton, { backgroundColor: primaryColor }]}
           onPress={handleSelectMedia}
         >
-          <Ionicons name="folder-open-outline" size={20} color="#FFF" />
+          <Ionicons name="folder-open-outline" size={20} color={palette.onPrimary} />
           <Text style={styles.selectText}>Choose Files</Text>
         </TouchableOpacity>
         {onCancel && (
           <TouchableOpacity style={styles.cancelButton} onPress={onCancel}>
-            <Text style={[styles.cancelText, { color: primaryColor }]}>Cancel</Text>
+            <Text style={[styles.cancelText, { color: primaryInk }]}>Cancel</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -116,7 +123,7 @@ export const MediaPicker = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     padding: 24,
     alignItems: 'center',
@@ -129,7 +136,7 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#F5F5F7',
+    backgroundColor: p.fillWeb,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
@@ -137,13 +144,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     lineHeight: 20,
     marginBottom: 20,
@@ -159,7 +166,7 @@ const styles = StyleSheet.create({
   selectText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onPrimary,
   },
   cancelButton: {
     marginTop: 16,
@@ -168,6 +175,6 @@ const styles = StyleSheet.create({
   cancelText: {
     fontSize: 16,
   },
-});
+}));
 
 export default MediaPicker;

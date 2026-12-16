@@ -28,39 +28,48 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRealtime } from '../../context';
 import { ConnectionState } from '../../services/SignalRService';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /**
  * Connection status configuration
  */
-const STATUS_CONFIG = {
+// `color` is for text and icons on the page; `fill` is the banner's background under white text
+// (the two differ on Dark, where a light text colour would leave white text unreadable).
+const statusConfig = (palette) => ({
   [ConnectionState.CONNECTED]: {
-    color: '#34C759', // Green
+    color: palette.success, // Green
+    fill: palette.successFill,
     icon: 'checkmark-circle',
     text: 'Connected',
   },
   [ConnectionState.CONNECTING]: {
-    color: '#FF9500', // Orange
+    color: palette.warning, // Orange
+    fill: palette.amberFill,
     icon: 'sync',
     text: 'Connecting...',
     showSpinner: true,
   },
   [ConnectionState.RECONNECTING]: {
-    color: '#FF9500', // Orange
+    color: palette.warning, // Orange
+    fill: palette.amberFill,
     icon: 'sync',
     text: 'Reconnecting...',
     showSpinner: true,
   },
   [ConnectionState.DISCONNECTED]: {
-    color: '#FF3B30', // Red
+    color: palette.danger, // Red
+    fill: palette.dangerFill,
     icon: 'cloud-offline',
     text: 'Offline',
   },
   [ConnectionState.DISCONNECTING]: {
-    color: '#8E8E93', // Gray
+    color: palette.textMuted, // Gray
+    fill: palette.mutedFill,
     icon: 'close-circle',
     text: 'Disconnecting...',
   },
-};
+});
 
 /**
  * Connection Status Indicator Component
@@ -79,6 +88,9 @@ export function ConnectionStatusIndicator({
     reconnect 
   } = useRealtime();
 
+  const { palette } = useLook();
+  const styles = useStyles();
+  const STATUS_CONFIG = statusConfig(palette);
   const config = STATUS_CONFIG[connectionState] || STATUS_CONFIG[ConnectionState.DISCONNECTED];
 
   const handlePress = () => {
@@ -162,14 +174,14 @@ export function ConnectionStatusIndicator({
 
     return (
       <TouchableOpacity 
-        style={[styles.banner, { backgroundColor: config.color }, style]}
+        style={[styles.banner, { backgroundColor: config.fill }, style]}
         onPress={handlePress}
         activeOpacity={showReconnectButton ? 0.7 : 1}
       >
         {config.showSpinner ? (
-          <ActivityIndicator size="small" color="#FFF" style={styles.bannerIcon} />
+          <ActivityIndicator size="small" color={palette.onPrimary} style={styles.bannerIcon} />
         ) : (
-          <Ionicons name={config.icon} size={18} color="#FFF" style={styles.bannerIcon} />
+          <Ionicons name={config.icon} size={18} color={palette.onPrimary} style={styles.bannerIcon} />
         )}
         <Text style={styles.bannerText}>
           {config.text}
@@ -185,7 +197,7 @@ export function ConnectionStatusIndicator({
   return null;
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   // Dot variant
   dot: {
     width: 8,
@@ -228,16 +240,16 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   bannerText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: '500',
   },
   bannerAction: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 12,
     marginLeft: 8,
     opacity: 0.9,
   },
-});
+}));
 
 export default ConnectionStatusIndicator;

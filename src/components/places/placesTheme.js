@@ -1,6 +1,6 @@
 /**
- * Places theme -- the colours and count-badge style the Places screen uses.
- * Same values as the constants in src/screens/PlacesScreen.js.
+ * Places theme -- the colours and count-badge style shared by the Places screen
+ * (src/screens/PlacesScreen.js) and the components in src/components/places.
  *
  * 059: these are no longer fixed colours. They are read from the palette of the look the phone is on
  * (White gives exactly today's values), so there is no second theme system: `placesColours(palette)`

@@ -31,6 +31,8 @@
 
 import React, { useCallback, useMemo, useRef } from 'react';
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** How many bars a strip draws when it has to invent them. Today's compact count. */
 export const BARS_COMPACT = 30;
@@ -41,7 +43,6 @@ export const BARS_FULL = 50;
 /** The strip's height before anything measures it, as the code this replaces assumed. */
 const ASSUMED_WIDTH = 200;
 
-const UNPLAYED_COLOUR = '#DDD';
 
 /** FNV-1a, so one string becomes one number the same way every time. */
 const hashSeed = (seed) => {
@@ -124,7 +125,7 @@ export default function WaveformStrip({
   seed,
   bars = BARS_COMPACT,
   progress = 0,
-  color = '#007AFF',
+  color: colorProp,
   barHeight = 24,
   height = 50,
   onSeek,
@@ -132,6 +133,9 @@ export default function WaveformStrip({
   testID = 'waveform-strip',
   style,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const color = colorProp === undefined ? palette.accentText : colorProp;
   const recorded = Array.isArray(levels) && levels.length > 0;
 
   const drawn = useMemo(
@@ -187,7 +191,7 @@ export default function WaveformStrip({
             {
               height: level * barHeight,
               // The bar being played counts as played, so position 0 lights the first one.
-              backgroundColor: index / drawn.length <= played ? color : UNPLAYED_COLOUR,
+              backgroundColor: index / drawn.length <= played ? color : palette.lineInput,
             },
           ]}
         />
@@ -196,7 +200,7 @@ export default function WaveformStrip({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   strip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -205,6 +209,6 @@ const styles = StyleSheet.create({
   bar: {
     width: 3,
     borderRadius: 2,
-    backgroundColor: UNPLAYED_COLOUR,
+    backgroundColor: p.lineInput,
   },
-});
+}));

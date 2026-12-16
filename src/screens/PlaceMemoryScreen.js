@@ -287,7 +287,7 @@ export default function PlaceMemoryScreen() {
         onClose={() => setShowCamera(false)}
         onDone={() => setShowCamera(false)}
         captureCount={attachedMedia.length}
-        primaryColor={palette.primaryText}
+        primaryColor={palette.primary}
       />
     );
   }
@@ -305,7 +305,7 @@ export default function PlaceMemoryScreen() {
         <AudioRecorder
           onRecordingComplete={handleAudioComplete}
           onCancel={() => setShowAudioRecorder(false)}
-          primaryColor={palette.primaryText}
+          primaryColor={palette.primary}
         />
       </SafeAreaView>
     );

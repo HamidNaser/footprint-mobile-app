@@ -5,6 +5,8 @@ import { useMediaDerivative } from '../../hooks/useMediaDerivative';
 import { FailedActions, FailedTile, originalUrlOf } from './FailedTile';
 import { PHOTO_NOT_UPLOADED, PHOTO_PREPARING, PHOTO_UNAVAILABLE, SMALL_TILE_PX } from './DerivativeImage';
 import { videoSource } from '../../utils/mediaSource';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /**
  * A video tile driven through the 007 lifecycle (final review I1; FR-021, FR-022, FR-024).
@@ -46,6 +48,7 @@ export function posterMediaOf(media) {
 }
 
 function Plate({ width, height, testID, label }) {
+  const styles = useStyles();
   const small = [width, height].some((d) => typeof d === 'number' && d < SMALL_TILE_PX);
   return (
     <View
@@ -78,6 +81,8 @@ export function VideoPosterTile({
   style,
   imageStyle,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const posterMedia = useMemo(() => posterMediaOf(media), [media]);
   const { src, state, failureReason, onError, tryAgain, retrying, retryError } = useMediaDerivative(posterMedia);
 
@@ -140,7 +145,7 @@ export function VideoPosterTile({
       {showPlayIcon && shownUri ? (
         <View style={styles.playIconContainer} pointerEvents="none">
           <View style={styles.playIcon}>
-            <Ionicons name="play" size={20} color="#FFF" />
+            <Ionicons name="play" size={20} color={palette.onMedia} />
           </View>
         </View>
       ) : null}
@@ -165,17 +170,17 @@ export function VideoPosterTile({
   return tile;
 }
 
-const styles = StyleSheet.create({
-  container: { borderRadius: 8, overflow: 'hidden', backgroundColor: '#F0F0F0' },
+const useStyles = makeStyles((p) => ({
+  container: { borderRadius: 8, overflow: 'hidden', backgroundColor: p.fillOnPanel },
   thumbnail: { borderRadius: 8 },
-  plate: { backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  plateText: { color: '#666', fontSize: 12, textAlign: 'center', paddingHorizontal: 8 },
+  plate: { backgroundColor: p.fillPlateOnPanel, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  plateText: { color: p.textSecondary, fontSize: 12, textAlign: 'center', paddingHorizontal: 8 },
   playIconContainer: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center' },
   playIcon: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
     justifyContent: 'center',
     alignItems: 'center',
     paddingLeft: 3,
@@ -184,20 +189,20 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 4,
     right: 4,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: p.scrimStrong,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
-  durationText: { color: '#FFF', fontSize: 11, fontWeight: '500', fontVariant: ['tabular-nums'] },
+  durationText: { color: p.onMedia, fontSize: 11, fontWeight: '500', fontVariant: ['tabular-nums'] },
   slotActions: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: p.plateGlass,
     paddingBottom: 2,
   },
-});
+}));
 
 export default VideoPosterTile;

@@ -24,6 +24,9 @@ import {
   AudioQuality,
 } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 /**
  * Recording quality presets
@@ -115,9 +118,14 @@ export const AudioRecorder = ({
   quality = 'MEDIUM',
   maxDuration = 300000, // 5 minutes default
   showWaveform = true,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  // The fill (buttons) and the ink (text, icons, bars on the page) differ on Dark; White is one blue.
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   const [recordingState, setRecordingState] = useState(RecordingState.IDLE);
   // 049 T015 (FR-007): held while a recording runs, so the 20-hour link refresh never remounts the screens over it.
   useBusyWhile(recordingState === RecordingState.RECORDING || recordingState === RecordingState.PAUSED, 'recording');
@@ -358,8 +366,8 @@ export const AudioRecorder = ({
               {
                 height: Math.max(4, level * 40),
                 backgroundColor: recordingState === RecordingState.RECORDING
-                  ? primaryColor
-                  : '#CCC',
+                  ? primaryInk
+                  : palette.lineMid,
               },
             ]}
           />
@@ -376,7 +384,7 @@ export const AudioRecorder = ({
           style={styles.permissionButton}
           onPress={requestPermissions}
         >
-          <Ionicons name="mic-off-outline" size={32} color="#999" />
+          <Ionicons name="mic-off-outline" size={32} color={palette.textFaint} />
           <Text style={styles.permissionText}>
             Tap to enable microphone access
           </Text>
@@ -397,7 +405,7 @@ export const AudioRecorder = ({
       {renderWaveform()}
 
       {/* Duration display */}
-      <Text style={[styles.duration, { color: primaryColor }]}>
+      <Text style={[styles.duration, { color: primaryInk }]}>
         {formatDuration(duration)}
         {maxDuration && (
           <Text style={styles.maxDuration}> / {formatDuration(maxDuration)}</Text>
@@ -412,7 +420,7 @@ export const AudioRecorder = ({
             style={styles.secondaryButton}
             onPress={cancelRecording}
           >
-            <Ionicons name="close" size={24} color="#FF3B30" />
+            <Ionicons name="close" size={24} color={palette.danger} />
           </TouchableOpacity>
         )}
 
@@ -422,7 +430,7 @@ export const AudioRecorder = ({
             style={[
               styles.mainButton,
               recordingState === RecordingState.RECORDING && {
-                backgroundColor: '#FF3B30',
+                backgroundColor: palette.dangerFill,
               },
               recordingState === RecordingState.IDLE && {
                 backgroundColor: primaryColor,
@@ -434,13 +442,13 @@ export const AudioRecorder = ({
             onPress={handleMainButtonPress}
           >
             {recordingState === RecordingState.IDLE && (
-              <Ionicons name="mic" size={32} color="#FFF" />
+              <Ionicons name="mic" size={32} color={palette.onPrimary} />
             )}
             {recordingState === RecordingState.RECORDING && (
-              <Ionicons name="stop" size={28} color="#FFF" />
+              <Ionicons name="stop" size={28} color={palette.onPrimary} />
             )}
             {recordingState === RecordingState.PAUSED && (
-              <Ionicons name="play" size={28} color="#FFF" />
+              <Ionicons name="play" size={28} color={palette.onPrimary} />
             )}
           </TouchableOpacity>
         </Animated.View>
@@ -451,7 +459,7 @@ export const AudioRecorder = ({
             style={styles.secondaryButton}
             onPress={pauseRecording}
           >
-            <Ionicons name="pause" size={24} color={primaryColor} />
+            <Ionicons name="pause" size={24} color={primaryInk} />
           </TouchableOpacity>
         )}
 
@@ -461,7 +469,7 @@ export const AudioRecorder = ({
             style={styles.secondaryButton}
             onPress={stopRecording}
           >
-            <Ionicons name="checkmark" size={24} color="#34C759" />
+            <Ionicons name="checkmark" size={24} color={palette.success} />
           </TouchableOpacity>
         )}
       </View>
@@ -476,7 +484,7 @@ export const AudioRecorder = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     alignItems: 'center',
     padding: 20,
@@ -487,7 +495,7 @@ const styles = StyleSheet.create({
   },
   permissionText: {
     marginTop: 10,
-    color: '#999',
+    color: p.textFaint,
     fontSize: 14,
   },
   waveformContainer: {
@@ -501,7 +509,7 @@ const styles = StyleSheet.create({
     width: 3,
     marginHorizontal: 1,
     borderRadius: 2,
-    backgroundColor: '#007AFF',
+    backgroundColor: p.accent,
   },
   duration: {
     fontSize: 36,
@@ -511,7 +519,7 @@ const styles = StyleSheet.create({
   },
   maxDuration: {
     fontSize: 18,
-    color: '#999',
+    color: p.textFaint,
   },
   controls: {
     flexDirection: 'row',
@@ -523,12 +531,12 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 36,
-    backgroundColor: '#007AFF',
+    backgroundColor: p.accent,
     alignItems: 'center',
     justifyContent: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.25,
         shadowRadius: 4,
@@ -542,15 +550,15 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.fillGroupedOnPanel,
     alignItems: 'center',
     justifyContent: 'center',
   },
   statusText: {
     marginTop: 16,
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
-});
+}));
 
 export default AudioRecorder;

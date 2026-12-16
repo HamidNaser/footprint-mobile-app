@@ -7,6 +7,8 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 export const PreviewMediaType = {
   IMAGE: 'image',
@@ -25,6 +27,8 @@ export const MediaPreview = ({
   showControls = true,
   onClose,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   if (type === PreviewMediaType.IMAGE) {
     return (
       <View style={[styles.container, style]}>
@@ -35,7 +39,7 @@ export const MediaPreview = ({
         />
         {showControls && onClose && (
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Ionicons name="close" size={24} color="#FFF" />
+            <Ionicons name="close" size={24} color={palette.onMedia} />
           </TouchableOpacity>
         )}
       </View>
@@ -46,13 +50,13 @@ export const MediaPreview = ({
     return (
       <View style={[styles.container, styles.videoContainer, style]}>
         <View style={styles.videoPlaceholder}>
-          <Ionicons name="videocam" size={48} color="#8E8E93" />
+          <Ionicons name="videocam" size={48} color={palette.textMuted} />
           <Text style={styles.videoText}>Video Preview</Text>
           <Text style={styles.videoSubtext}>Video playback not available on web</Text>
         </View>
         {showControls && onClose && (
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Ionicons name="close" size={24} color="#FFF" />
+            <Ionicons name="close" size={24} color={palette.onMedia} />
           </TouchableOpacity>
         )}
       </View>
@@ -62,7 +66,7 @@ export const MediaPreview = ({
   if (type === PreviewMediaType.AUDIO) {
     return (
       <View style={[styles.audioContainer, style]}>
-        <Ionicons name="musical-notes" size={32} color="#8E8E93" />
+        <Ionicons name="musical-notes" size={32} color={palette.textMuted} />
         <Text style={styles.audioText}>Audio file</Text>
       </View>
     );
@@ -80,6 +84,8 @@ export const MediaPreviewCarousel = ({
   onClose,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
   if (items.length === 0) return null;
@@ -102,7 +108,7 @@ export const MediaPreviewCarousel = ({
             onPress={() => setCurrentIndex(Math.max(0, currentIndex - 1))}
             disabled={currentIndex === 0}
           >
-            <Ionicons name="chevron-back" size={24} color={currentIndex === 0 ? '#666' : '#FFF'} />
+            <Ionicons name="chevron-back" size={24} color={currentIndex === 0 ? palette.mediaDisabled : palette.mediaDisabled} />
           </TouchableOpacity>
           <Text style={styles.navText}>
             {currentIndex + 1} / {items.length}
@@ -112,24 +118,24 @@ export const MediaPreviewCarousel = ({
             onPress={() => setCurrentIndex(Math.min(items.length - 1, currentIndex + 1))}
             disabled={currentIndex === items.length - 1}
           >
-            <Ionicons name="chevron-forward" size={24} color={currentIndex === items.length - 1 ? '#666' : '#FFF'} />
+            <Ionicons name="chevron-forward" size={24} color={currentIndex === items.length - 1 ? palette.mediaDisabled : palette.mediaDisabled} />
           </TouchableOpacity>
         </View>
       )}
 
       {onClose && (
         <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-          <Ionicons name="close" size={24} color="#FFF" />
+          <Ionicons name="close" size={24} color={palette.onMedia} />
         </TouchableOpacity>
       )}
     </View>
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
   },
   image: {
     flex: 1,
@@ -147,25 +153,25 @@ const styles = StyleSheet.create({
   videoText: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onMedia,
     marginTop: 16,
   },
   videoSubtext: {
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 8,
   },
   audioContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
-    backgroundColor: '#F5F5F7',
+    backgroundColor: p.fillWeb,
     borderRadius: 8,
     gap: 12,
   },
   audioText: {
     fontSize: 15,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   closeButton: {
     position: 'absolute',
@@ -174,13 +180,13 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: p.overlay,
     justifyContent: 'center',
     alignItems: 'center',
   },
   carouselContainer: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
   },
   carouselNav: {
     position: 'absolute',
@@ -196,7 +202,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: p.onMediaWashMid,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -205,9 +211,9 @@ const styles = StyleSheet.create({
   },
   navText: {
     fontSize: 16,
-    color: '#FFF',
+    color: p.onMedia,
     fontWeight: '500',
   },
-});
+}));
 
 export default MediaPreview;

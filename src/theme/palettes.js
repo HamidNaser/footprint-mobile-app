@@ -568,9 +568,9 @@ const TABLE = {
   // White #f97316 (same as orange) — the orange round button FILL under a white icon (FamilyScreen, FriendsScreen "Places" button); Dark is deeper so the white icon reads (5.2:1), where `orange` is light
   orangeFill: ['#f97316', '#c2410c'],
   // White #f1f5f9 (same as fillSlate) — the hairline between rows of the place search results (borderBottomColor in profile/PlaceSearchField); Dark is a subtle line, where fillSlate is a panel fill
+  lineSlateFaint: ['#f1f5f9', '#2a3b57'],
   // White #5856d6 (same as indigo) — an indigo ICON on its own 12% wash (iconColor in SettingsScreen); Dark is lighter so the icon reads on the wash (3.6:1), where `indigo` is a fill
   indigoIcon: ['#5856d6', '#8f8dff'],
-  lineSlateFaint: ['#f1f5f9', '#2a3b57'],
   // White #8e8e93 — a map pin of unknown kind, drawn on the map tile (NumberedPin); same on both looks
   pinUnknown: ['#8e8e93', '#8e8e93'],
   // White #f1f5f9 — the track of a segmented toggle drawn ON a panel (PlaceDetailsExplorer); Dark is lifted so the active segment (a surface) shows against it
@@ -589,6 +589,22 @@ const TABLE = {
   fillGroupedOnPanel: ['#f2f2f7', '#2a4163'],
   // White #f1f5f9 — the soft white subtitle drawn over an event's cover photo (color in EventDetailScreen); kept on both looks (FR-011)
   onMediaSoft: ['#f1f5f9', '#f1f5f9'],
+  // White #ff3b30 (same as danger) — the red FILL under white content (NotificationBadge, offline banner, camera record badge, recorder stop); Dark is deeper so white text reads, where `danger` is for text and icons
+  dangerFill: ['#ff3b30', '#d92d24'],
+  // White #ff9500 (same as warning) — the orange banner or button FILL under white text (ConnectionStatusIndicator connecting, SyncStatusBadge pending); Dark is deeper so white text reads (4.2:1), where `warningFill` stays saturated for a white icon
+  amberFill: ['#ff9500', '#b36b00'],
+  // White #8e8e93 (same as textMuted) — the grey banner FILL under white content (ConnectionStatusIndicator "Disconnecting"); Dark is deeper so white text reads, where `textMuted` is light
+  mutedFill: ['#8e8e93', '#5f7391'],
+  // White #1c1c1e — the dark panel behind the icon on the "camera not available" page (CameraCapture.web), drawn on the black camera backdrop; kept on both looks (FR-011)
+  mediaPanel: ['#1c1c1e', '#1c1c1e'],
+  // White #000000 — black text on the white glass labels over the camera (CameraCapture); kept on both looks (FR-011), where `textStrong` turns light on Dark
+  onMediaGlass: ['#000000', '#000000'],
+  // White #666666 — a disabled arrow on the black photo/video viewer (MediaPreview.web); kept on both looks (FR-011)
+  mediaDisabled: ['#666666', '#666666'],
+  // White #e0e0e0 — a placeholder plate or track drawn ON a panel or card (failed or missing media tile, video poster, audio progress track); Dark is lifted so it shows against the panel
+  fillPlateOnPanel: ['#e0e0e0', '#2a4163'],
+  // White rgba(255,255,255,0.85) — the strip of actions at the foot of a failed or missing media tile (a control, so it follows the look); `mediaGlassSoft` stays white over photos
+  plateGlass: ['rgba(255,255,255,0.85)', 'rgba(22,38,63,0.85)'],
 };
 
 function column(index) {

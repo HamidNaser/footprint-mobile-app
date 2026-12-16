@@ -5,8 +5,10 @@
 
 import React, { memo, useCallback } from 'react';
 import { Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { makeStyles } from '../theme/makeStyles';
 
 const StarButton = memo(({ starred = false, onPress, name, style }) => {
+  const styles = useStyles();
   const handlePress = useCallback((event) => {
     event?.stopPropagation?.();
     onPress?.();
@@ -30,10 +32,10 @@ const StarButton = memo(({ starred = false, onPress, name, style }) => {
 
 StarButton.displayName = 'StarButton';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   button: { paddingHorizontal: 6, paddingVertical: 4, justifyContent: 'center', alignItems: 'center' },
-  glyph: { fontSize: 22, color: '#8E8E93' },
-  glyphStarred: { color: '#FFB800' },
-});
+  glyph: { fontSize: 22, color: p.textMuted },
+  glyphStarred: { color: p.star },
+}));
 
 export default StarButton;

@@ -9,6 +9,8 @@ import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { thumbnailSource, videoSource } from '../../utils/mediaSource';
 import { VideoPosterTile } from './VideoPosterTile';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /**
  * Generate thumbnail - returns null on web
@@ -60,6 +62,8 @@ const LegacyVideoThumbnail = ({
   onPress,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const videoUri = videoUriProp ?? videoSource(media);
   const thumbnailUri = thumbnailUriProp ?? (media ? thumbnailSource({ ...media, localPath: null }) : null);
   const formatDuration = (ms) => {
@@ -84,7 +88,7 @@ const LegacyVideoThumbnail = ({
         <Image source={{ uri: thumbnailUri }} style={{ width, height }} resizeMode="cover" />
       ) : (
         <View style={styles.placeholder}>
-          <Ionicons name="videocam" size={24} color="#8E8E93" />
+          <Ionicons name="videocam" size={24} color={palette.textMuted} />
         </View>
       )}
       {showDuration && !!duration && (
@@ -93,7 +97,7 @@ const LegacyVideoThumbnail = ({
         </View>
       )}
       <View style={styles.playIcon}>
-        <Ionicons name="play" size={16} color="#FFF" />
+        <Ionicons name="play" size={16} color={palette.onMedia} />
       </View>
     </TouchableOpacity>
   );
@@ -110,6 +114,7 @@ export const VideoThumbnailGridItem = ({
   selectionIndex,
   style,
 }) => {
+  const styles = useStyles();
   return (
     <View style={[styles.gridItem, selected && styles.gridItemSelected, style]}>
       <VideoThumbnail
@@ -127,9 +132,9 @@ export const VideoThumbnailGridItem = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
-    backgroundColor: '#2C2C2E',
+    backgroundColor: p.videoFallback,
     borderRadius: 8,
     overflow: 'hidden',
     justifyContent: 'center',
@@ -144,14 +149,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 4,
     right: 4,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: p.scrimStrong,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
   durationText: {
     fontSize: 11,
-    color: '#FFF',
+    color: p.onMedia,
     fontWeight: '500',
   },
   playIcon: {
@@ -159,7 +164,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    backgroundColor: p.overlay,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -170,7 +175,7 @@ const styles = StyleSheet.create({
   },
   gridItemSelected: {
     borderWidth: 2,
-    borderColor: '#007AFF',
+    borderColor: p.accent,
   },
   selectionBadge: {
     position: 'absolute',
@@ -179,15 +184,15 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#007AFF',
+    backgroundColor: p.accent,
     justifyContent: 'center',
     alignItems: 'center',
   },
   selectionText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onPrimary,
   },
-});
+}));
 
 export default VideoThumbnail;

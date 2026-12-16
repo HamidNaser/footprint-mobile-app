@@ -20,6 +20,9 @@ import * as MediaLibrary from 'expo-media-library';
 import { Ionicons } from '@expo/vector-icons';
 import LocationService from '../../services/LocationService';
 import { buildPhotoMetadata } from '../../utils/photoMetadata';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 /**
  * Media picker types
@@ -42,9 +45,13 @@ export const MediaPicker = ({
   quality = 0.8,
   allowsEditing = false,
   videoMaxDuration = 60, // seconds
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   const [isLoading, setIsLoading] = useState(false);
 
   /**
@@ -252,16 +259,16 @@ export const MediaPicker = ({
   return (
     <View style={[styles.container, style]}>
       {isLoading ? (
-        <ActivityIndicator size="large" color={primaryColor} />
+        <ActivityIndicator size="large" color={primaryInk} />
       ) : (
         <View style={styles.buttonsContainer}>
           {/* Library button */}
           <TouchableOpacity
-            style={[styles.optionButton, { borderColor: primaryColor }]}
+            style={[styles.optionButton, { borderColor: primaryInk }]}
             onPress={launchLibrary}
           >
-            <Ionicons name="images-outline" size={32} color={primaryColor} />
-            <Text style={[styles.optionText, { color: primaryColor }]}>
+            <Ionicons name="images-outline" size={32} color={primaryInk} />
+            <Text style={[styles.optionText, { color: primaryInk }]}>
               Photo Library
             </Text>
           </TouchableOpacity>
@@ -269,11 +276,11 @@ export const MediaPicker = ({
           {/* Camera button */}
           {mediaType !== MediaPickerType.VIDEOS && (
             <TouchableOpacity
-              style={[styles.optionButton, { borderColor: primaryColor }]}
+              style={[styles.optionButton, { borderColor: primaryInk }]}
               onPress={() => launchCamera(false)}
             >
-              <Ionicons name="camera-outline" size={32} color={primaryColor} />
-              <Text style={[styles.optionText, { color: primaryColor }]}>
+              <Ionicons name="camera-outline" size={32} color={primaryInk} />
+              <Text style={[styles.optionText, { color: primaryInk }]}>
                 Take Photo
               </Text>
             </TouchableOpacity>
@@ -282,11 +289,11 @@ export const MediaPicker = ({
           {/* Video button */}
           {mediaType !== MediaPickerType.IMAGES && (
             <TouchableOpacity
-              style={[styles.optionButton, { borderColor: primaryColor }]}
+              style={[styles.optionButton, { borderColor: primaryInk }]}
               onPress={() => launchCamera(true)}
             >
-              <Ionicons name="videocam-outline" size={32} color={primaryColor} />
-              <Text style={[styles.optionText, { color: primaryColor }]}>
+              <Ionicons name="videocam-outline" size={32} color={primaryInk} />
+              <Text style={[styles.optionText, { color: primaryInk }]}>
                 Record Video
               </Text>
             </TouchableOpacity>
@@ -447,7 +454,7 @@ export const recordVideo = async (options = {}) => {
   };
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     padding: 20,
     alignItems: 'center',
@@ -465,10 +472,10 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.1,
         shadowRadius: 2,
@@ -490,9 +497,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   cancelText: {
-    color: '#FF3B30',
+    color: p.danger,
     fontSize: 16,
   },
-});
+}));
 
 export default MediaPicker;

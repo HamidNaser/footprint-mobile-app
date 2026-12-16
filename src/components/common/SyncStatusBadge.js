@@ -28,38 +28,47 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSync, SyncState } from '../../context';
 import { syncBadgeStatus, SyncBadgeStatus } from '../../utils/syncStatus';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /**
  * Sync status configuration
  */
-const STATUS_CONFIG = {
+// `color` is for text and icons on the page; `fill` is the Retry button's background under white
+// text (the two differ on Dark).
+const statusConfig = (palette) => ({
   [SyncState.IDLE]: {
-    color: '#34C759', // Green
+    color: palette.success, // Green
+    fill: palette.successFill,
     icon: 'checkmark-circle',
     text: 'Synced',
   },
   [SyncState.SYNCING]: {
-    color: '#007AFF', // Blue
+    color: palette.accentText, // Blue
+    fill: palette.accent,
     icon: 'sync',
     text: 'Syncing...',
     showSpinner: true,
   },
   [SyncState.OFFLINE]: {
-    color: '#8E8E93', // Gray
+    color: palette.textMuted, // Gray
+    fill: palette.mutedFill,
     icon: 'cloud-offline',
     text: 'Offline',
   },
   [SyncState.ERROR]: {
-    color: '#FF3B30', // Red
+    color: palette.danger, // Red
+    fill: palette.dangerFill,
     icon: 'alert-circle',
     text: 'Sync Error',
   },
   [SyncState.DISABLED]: {
-    color: '#8E8E93', // Gray
+    color: palette.textMuted, // Gray
+    fill: palette.mutedFill,
     icon: 'pause-circle',
     text: 'Sync Disabled',
   },
-};
+});
 
 /**
  * Format time ago string
@@ -89,6 +98,9 @@ export function SyncStatusBadge({
   onPress,
   style,
 }) {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const STATUS_CONFIG = statusConfig(palette);
   const {
     syncState,
     isSyncing,
@@ -112,18 +124,20 @@ export function SyncStatusBadge({
   const config =
     status === SyncBadgeStatus.PENDING
       ? {
-          color: '#FF9500', // Amber: waiting, not broken
+          color: palette.warning, // Amber: waiting, not broken
+          fill: palette.amberFill,
           icon: 'cloud-upload-outline',
           text: `${pendingCount} pending`,
         }
       : status === SyncBadgeStatus.FAILED && failedCount > 0
       ? {
-          color: '#FF3B30',
+          color: palette.danger,
+          fill: palette.dangerFill,
           icon: 'alert-circle',
           text: failedCount === 1 ? '1 not sent' : `${failedCount} not sent`,
         }
       : STATUS_CONFIG[syncState] || STATUS_CONFIG[SyncState.IDLE];
-  const { color, icon, text, showSpinner } = config;
+  const { color, fill, icon, text, showSpinner } = config;
 
   // Queued or failed work is exactly what the banner exists to surface, so it must
   // stay visible even though the engine is sitting idle.
@@ -219,7 +233,7 @@ export function SyncStatusBadge({
           </View>
           {showRetryButton && (syncState === SyncState.ERROR || hasUnsentWork) && (
             <TouchableOpacity
-              style={[styles.retryButton, { backgroundColor: color }]}
+              style={[styles.retryButton, { backgroundColor: fill }]}
               onPress={handleRetry}
             >
               <Text style={styles.retryButtonText}>Retry</Text>
@@ -262,7 +276,7 @@ export function SyncStatusBadge({
   return null;
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   // Dot styles
   dot: {
     width: 8,
@@ -277,7 +291,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#F5F5F5',
+    backgroundColor: p.fillGreyOnPanel,
   },
 
   // Inline styles
@@ -294,7 +308,7 @@ const styles = StyleSheet.create({
   },
   lastSyncText: {
     fontSize: 11,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginLeft: 4,
   },
 
@@ -330,7 +344,7 @@ const styles = StyleSheet.create({
   },
   bannerLastSync: {
     fontSize: 11,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 2,
   },
   retryButton: {
@@ -340,7 +354,7 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
   retryButtonText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 12,
     fontWeight: '600',
   },
@@ -356,18 +370,18 @@ const styles = StyleSheet.create({
   refusedTitle: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   refusedDay: {
     fontSize: 11,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 1,
   },
   refusedWhy: {
     fontSize: 12,
-    color: '#3A3A3C',
+    color: p.textCharcoal,
     marginTop: 1,
   },
-});
+}));
 
 export default SyncStatusBadge;

@@ -18,6 +18,9 @@ import {
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
 import WaveformStrip, { BARS_COMPACT, BARS_FULL } from './WaveformStrip';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 /**
  * Format duration in mm:ss
@@ -57,10 +60,14 @@ export const AudioPlayer = ({
   autoPlay = false,
   showWaveform = true,
   showDuration = true,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   compact = false,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   const [playbackState, setPlaybackState] = useState(PlaybackState.LOADING);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(initialDuration || 0);
@@ -264,7 +271,7 @@ export const AudioPlayer = ({
         seed={uri}
         bars={compact ? BARS_COMPACT : BARS_FULL}
         progress={duration > 0 ? position / duration : 0}
-        color={primaryColor}
+        color={primaryInk}
         barHeight={compact ? 24 : 40}
         onSeek={(fraction) => seekTo(fraction * duration)}
         style={styles.waveformContainer}
@@ -289,7 +296,7 @@ export const AudioPlayer = ({
             style={[
               styles.progressBarFill,
               {
-                backgroundColor: primaryColor,
+                backgroundColor: primaryInk,
                 width: progressAnim.interpolate({
                   inputRange: [0, 1],
                   outputRange: ['0%', '100%'],
@@ -307,7 +314,7 @@ export const AudioPlayer = ({
     return (
       <View style={[styles.container, compact && styles.containerCompact, style]}>
         <View style={styles.loadingContainer}>
-          <Ionicons name="hourglass-outline" size={24} color="#999" />
+          <Ionicons name="hourglass-outline" size={24} color={palette.textFaint} />
           <Text style={styles.loadingText}>Loading...</Text>
         </View>
       </View>
@@ -319,7 +326,7 @@ export const AudioPlayer = ({
     return (
       <View style={[styles.container, compact && styles.containerCompact, style]}>
         <TouchableOpacity style={styles.errorContainer} onPress={loadAudio}>
-          <Ionicons name="alert-circle-outline" size={24} color="#FF3B30" />
+          <Ionicons name="alert-circle-outline" size={24} color={palette.danger} />
           <Text style={styles.errorText}>Failed to load audio. Tap to retry.</Text>
         </TouchableOpacity>
       </View>
@@ -337,7 +344,7 @@ export const AudioPlayer = ({
           <Ionicons
             name={playbackState === PlaybackState.PLAYING ? 'pause' : 'play'}
             size={16}
-            color="#FFF"
+            color={palette.onPrimary}
           />
         </TouchableOpacity>
         
@@ -377,7 +384,7 @@ export const AudioPlayer = ({
           style={styles.controlButton}
           onPress={() => seekTo(Math.max(0, position - 10000))}
         >
-          <Ionicons name="play-back" size={24} color="#666" />
+          <Ionicons name="play-back" size={24} color={palette.textSecondary} />
           <Text style={styles.skipText}>10</Text>
         </TouchableOpacity>
 
@@ -389,7 +396,7 @@ export const AudioPlayer = ({
           <Ionicons
             name={playbackState === PlaybackState.PLAYING ? 'pause' : 'play'}
             size={32}
-            color="#FFF"
+            color={palette.onPrimary}
           />
         </TouchableOpacity>
 
@@ -398,7 +405,7 @@ export const AudioPlayer = ({
           style={styles.controlButton}
           onPress={() => seekTo(Math.min(duration, position + 10000))}
         >
-          <Ionicons name="play-forward" size={24} color="#666" />
+          <Ionicons name="play-forward" size={24} color={palette.textSecondary} />
           <Text style={styles.skipText}>10</Text>
         </TouchableOpacity>
       </View>
@@ -406,7 +413,7 @@ export const AudioPlayer = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     padding: 16,
   },
@@ -414,7 +421,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 8,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: p.fillGreyOnPanel,
     borderRadius: 8,
   },
   loadingContainer: {
@@ -425,7 +432,7 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginLeft: 8,
-    color: '#999',
+    color: p.textFaint,
     fontSize: 14,
   },
   errorContainer: {
@@ -436,7 +443,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     marginLeft: 8,
-    color: '#FF3B30',
+    color: p.danger,
     fontSize: 14,
   },
   // The row and bar styles now live in `WaveformStrip`; this is only the space the strip
@@ -449,7 +456,7 @@ const styles = StyleSheet.create({
   },
   progressBarBackground: {
     height: 4,
-    backgroundColor: '#E0E0E0',
+    backgroundColor: p.fillPlateOnPanel,
     borderRadius: 2,
     overflow: 'hidden',
   },
@@ -464,7 +471,7 @@ const styles = StyleSheet.create({
   },
   timeText: {
     fontSize: 12,
-    color: '#999',
+    color: p.textFaint,
     fontVariant: ['tabular-nums'],
   },
   controls: {
@@ -478,7 +485,7 @@ const styles = StyleSheet.create({
   },
   skipText: {
     fontSize: 10,
-    color: '#666',
+    color: p.textSecondary,
     marginTop: -4,
   },
   playButton: {
@@ -489,7 +496,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.2,
         shadowRadius: 4,
@@ -514,11 +521,11 @@ const styles = StyleSheet.create({
   },
   durationCompact: {
     fontSize: 11,
-    color: '#999',
+    color: p.textFaint,
     fontVariant: ['tabular-nums'],
     minWidth: 70,
     textAlign: 'right',
   },
-});
+}));
 
 export default AudioPlayer;

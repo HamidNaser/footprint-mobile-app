@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { AudioPlayer } from './AudioPlayer';
 import { useFreshMediaUrl } from '../../hooks/useFreshMediaUrl';
+import { makeStyles } from '../../theme/makeStyles';
 
 /**
  * 049 T016: an AudioPlayer for a stored voice note that asks for a fresh address first when it is
@@ -9,6 +10,7 @@ import { useFreshMediaUrl } from '../../hooks/useFreshMediaUrl';
  * inert "Loading..." pill (the player's own container style) so nothing jumps when it arrives.
  */
 export function FreshAudioPlayer({ audio, isOwn, style, ...rest }) {
+  const styles = useStyles();
   const uri = useFreshMediaUrl({
     mediaId: audio?.id || audio?.mediaId,
     storedUrl: audio?.serverUrl,
@@ -25,9 +27,9 @@ export function FreshAudioPlayer({ audio, isOwn, style, ...rest }) {
   return <AudioPlayer uri={uri} style={style} {...rest} />;
 }
 
-const styles = StyleSheet.create({
-  pill: { minHeight: 48, borderRadius: 12, backgroundColor: '#F2F2F7', justifyContent: 'center', paddingHorizontal: 12 },
-  text: { color: '#999', fontSize: 13 },
-});
+const useStyles = makeStyles((p) => ({
+  pill: { minHeight: 48, borderRadius: 12, backgroundColor: p.fillGroupedOnPanel, justifyContent: 'center', paddingHorizontal: 12 },
+  text: { color: p.textFaint, fontSize: 13 },
+}));
 
 export default FreshAudioPlayer;
