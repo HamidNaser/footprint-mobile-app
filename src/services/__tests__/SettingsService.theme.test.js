@@ -74,3 +74,18 @@ describe('setTheme', () => {
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   });
 });
+
+describe('clearSettings keeps the look (the choice belongs to this phone, not the account)', () => {
+  it.each([false, true])('clearSettings(%p) never removes the theme key', async (keepLocalData) => {
+    await SettingsService.clearSettings(keepLocalData);
+    const removed = AsyncStorage.multiRemove.mock.calls.flatMap((c) => c[0]);
+    expect(removed.length).toBeGreaterThan(0);
+    expect(removed).not.toContain(KEY);
+  });
+
+  it('a full clear still removes the other settings', async () => {
+    await SettingsService.clearSettings(false);
+    const removed = AsyncStorage.multiRemove.mock.calls.flatMap((c) => c[0]);
+    expect(removed.length).toBeGreaterThan(3);
+  });
+});

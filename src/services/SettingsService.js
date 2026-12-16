@@ -362,8 +362,8 @@ class SettingsServiceClass {
         KEYS.JOURNAL_ID,
       ]);
     } else {
-      // Clear all settings
-      await AsyncStorage.multiRemove(Object.values(KEYS));
+      // Clear all settings, except the look: it belongs to this phone, not to the account (059).
+      await AsyncStorage.multiRemove(Object.values(KEYS).filter((key) => key !== KEYS.THEME));
     }
     
     // Clear cache

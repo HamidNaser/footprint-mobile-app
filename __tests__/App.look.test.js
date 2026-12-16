@@ -142,3 +142,24 @@ it('changes the status bar at once when the look changes', async () => {
   expect(tree.root.findByType(StatusBar).props.style).toBe('light');
   await act(async () => tree.unmount());
 });
+
+it('opens on White and releases the splash when reading the look never settles', async () => {
+  jest.useFakeTimers();
+  try {
+    AsyncStorage.getItem.mockImplementationOnce(() => new Promise(() => {}));
+    let tree;
+    await act(async () => {
+      tree = create(<App />);
+    });
+    expect(mockLooks.length).toBe(0);
+    await act(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+    expect(mockLooks[0]).toBe('white');
+    await layOut(tree);
+    expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+    await act(async () => tree.unmount());
+  } finally {
+    jest.useRealTimers();
+  }
+});

@@ -25,6 +25,10 @@
 // a role (a typo) is reported as a problem and fails the file: the guard must see every role.
 // Passing a palette along whole (`<Child palette={palette} />`) is fine -- the receiver is checked.
 //
+// Limit: the check is per file, not per property. A move that uses a role whose White value is
+// right for the file but wrong for the purpose (say a text role for a border that happens to share
+// the colour) passes here. Role choice is checked by the Dark render tests and by review.
+//
 // `dynamic` in the baseline lists colours built at run time (`hsl(${hue}, ...)`, `${PRIMARY}15`).
 // They are not literals and not in the per-file sets; the colours they are built FROM are, so a
 // move such as `${p.warning}20` is covered by the role read.

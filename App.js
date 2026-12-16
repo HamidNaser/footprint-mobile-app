@@ -13,6 +13,8 @@ import { LookProvider, readLook, useLook } from './src/theme/LookProvider';
 // first render, as expo-splash-screen requires.
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+const LOOK_READ_TIMEOUT_MS = 1500;
+
 /** Light status bar text on Dark; today's 'auto' on White. */
 function LookStatusBar() {
   const { look } = useLook();
@@ -26,12 +28,18 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    // readLook never throws: an unreadable store reads White.
+    // readLook never throws: an unreadable store reads White. A read that never settles must not
+    // hold the splash forever, so it is raced against a short timeout that reads White.
+    const timer = setTimeout(() => {
+      if (alive) setInitialLook('white');
+    }, LOOK_READ_TIMEOUT_MS);
     readLook().then((look) => {
+      clearTimeout(timer);
       if (alive) setInitialLook(look);
     });
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, []);
 
