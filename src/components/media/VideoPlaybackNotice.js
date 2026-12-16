@@ -28,7 +28,7 @@ export function VideoPlaybackNotice({ playback, media, style }) {
         retryError={playback.retryError}
       />
     ) : (
-      <View style={[styles.failed, styles.center, style]} testID="media-failed" accessible accessibilityLabel={failedLabel(posterMediaOf(media))}>
+      <View style={[styles.failed, styles.center, styles.plate, style]} testID="media-failed" accessible accessibilityLabel={failedLabel(posterMediaOf(media))}>
         <Text style={styles.label}>{failedLabel(posterMediaOf(media))}</Text>
       </View>
     );
@@ -52,6 +52,7 @@ const useStyles = makeStyles((p) => ({
   fill: { width: '100%', height: '100%' },
   center: { alignItems: 'center', justifyContent: 'center' },
   failed: { width: '100%', minHeight: 200, borderRadius: 8 },
+  plate: { backgroundColor: p.fillPlateOnPanel },
   label: { color: p.textDark, fontSize: 14, fontWeight: '600', textAlign: 'center', paddingHorizontal: 16 },
   badgeHolder: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   badge: { backgroundColor: p.overlay, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, maxWidth: '90%' },

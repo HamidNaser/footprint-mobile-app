@@ -114,13 +114,14 @@ export function createMediaStatusPoller({ status = fetchStatus, appState = AppSt
     if (!waiting) {
       for (const cb of entry.playback) entry.callbacks.delete(cb);
       entry.playback.clear();
+      lastSeen.delete(id); // the picture path keeps its own, shorter key
     }
     if (entry.callbacks.size === 0) {
       watchers.delete(id);
       lastSeen.delete(id);
       return true;
     }
-    lastSeen.set(id, key);
+    if (waiting) lastSeen.set(id, key);
     return changed;
   }
 

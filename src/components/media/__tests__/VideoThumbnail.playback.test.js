@@ -76,6 +76,14 @@ describe.each([
     expect(playIcons(tree)).toHaveLength(0);
   });
 
+  it('preparing on a small tile: a compact indicator and the label, not a bare poster (FR-008)', () => {
+    useVideoPlayback.mockReturnValue(playback({ state: 'preparing' }));
+    const tree = render(Thumb, { media: VIDEO, onPress: jest.fn(), width: 40, height: 40 });
+    expect(tree.root.findAll((n) => n.props.name === 'time-outline').length).toBeGreaterThan(0);
+    expect(tile(tree).props.accessibilityLabel).toBe('Video is still being prepared');
+    expect(tile(tree).props.disabled).toBe(true);
+  });
+
   it('preparing with no poster yet still says so', () => {
     useVideoPlayback.mockReturnValue(playback({ state: 'preparing' }));
     const tree = render(Thumb, { media: { id: 'v1', kind: 'video', url: VIDEO.url }, onPress: jest.fn() });

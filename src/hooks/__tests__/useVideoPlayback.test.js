@@ -84,6 +84,14 @@ describe('useVideoPlayback', () => {
     expect(mediaStatusPoller.watch).not.toHaveBeenCalled();
   });
 
+  it('a disabled hook ignores the cached answer (a video on the phone plays from the phone)', () => {
+    const first = setup('v1');
+    deliver({ ...base, playback: { status: 'preparing' } });
+    first.unmount();
+    expect(setup('v1', { enabled: true }).out.current.state).toBe('preparing'); // off-screen tiles keep the cache
+    expect(setup('v1', { enabled: false }).out.current.state).toBe('absent');
+  });
+
   it('goes preparing, then ready with the url', () => {
     const { out } = setup();
     deliver({ ...base, playback: { status: 'preparing' } });

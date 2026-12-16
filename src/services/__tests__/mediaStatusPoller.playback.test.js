@@ -102,4 +102,17 @@ describe('mediaStatusPoller video playback (062)', () => {
     await jest.advanceTimersByTimeAsync(60000);
     expect(status).toHaveBeenCalledTimes(1);
   });
+
+  it('after the playback watchers leave, the picture path does not see a phantom change', async () => {
+    const pic = jest.fn();
+    poller.watch('v1', pic);
+    poller.watch('v1', jest.fn(), { playback: true });
+    // pending: the picture watcher stays, the playback watcher leaves (nothing preparing)
+    status.mockResolvedValue({ items: [{ id: 'v1', status: 'pending', updatedAt: 't1' }], partial: false });
+    await jest.advanceTimersByTimeAsync(2000); // tick 1
+    await jest.advanceTimersByTimeAsync(2000); // tick 2: nothing changed
+    expect(status).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(2500); // a phantom change would call again at +2000
+    expect(status).toHaveBeenCalledTimes(2);
+  });
 });

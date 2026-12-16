@@ -55,6 +55,7 @@ export function posterMediaOf(media) {
 
 function Plate({ width, height, testID, label }) {
   const styles = useStyles();
+  const { palette } = useLook();
   const small = [width, height].some((d) => typeof d === 'number' && d < SMALL_TILE_PX);
   return (
     <View
@@ -63,7 +64,11 @@ function Plate({ width, height, testID, label }) {
       accessible
       accessibilityLabel={label.replace(/…$/, '')}
     >
-      {small ? null : <Text style={styles.plateText}>{label}</Text>}
+      {small ? (
+        testID === 'media-preparing' ? <Ionicons name="time-outline" size={16} color={palette.textSecondary} /> : null
+      ) : (
+        <Text style={styles.plateText}>{label}</Text>
+      )}
     </View>
   );
 }
@@ -172,7 +177,12 @@ export function VideoPosterTile({
       {content}
       {playback.state === 'preparing' && shownUri ? (
         <View style={styles.preparingContainer} pointerEvents="none">
-          {small ? null : (
+          {small ? (
+            // Too small for words: a compact clock, with the words on the tile's accessibility label.
+            <View style={styles.preparingDot}>
+              <Ionicons name="time-outline" size={16} color={palette.onMedia} />
+            </View>
+          ) : (
             <View style={styles.preparingBadge}>
               <Text style={styles.preparingText}>{VIDEO_PREPARING}</Text>
             </View>
@@ -220,6 +230,7 @@ const useStyles = makeStyles((p) => ({
     paddingVertical: 6,
     maxWidth: '90%',
   },
+  preparingDot: { backgroundColor: p.overlay, borderRadius: 12, padding: 4 },
   preparingText: { color: p.onMedia, fontSize: 12, textAlign: 'center' },
   playIconContainer: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center' },
   playIcon: {

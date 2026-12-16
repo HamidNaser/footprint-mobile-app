@@ -30,7 +30,9 @@ const UNKNOWN = { state: 'unknown', url: null, failureReason: null };
 export const UNKNOWN_FALLBACK_MS = 10000;
 
 function initialView(mediaId, enabled) {
-  return lastKnown.get(mediaId) ?? (mediaId && enabled ? UNKNOWN : ABSENT);
+  // Disabled means the file is on the phone: play it from there, whatever was cached (local first).
+  if (!enabled) return ABSENT;
+  return lastKnown.get(mediaId) ?? (mediaId ? UNKNOWN : ABSENT);
 }
 
 // The last answer seen per media id, so a player opened over a tile that already knows the
