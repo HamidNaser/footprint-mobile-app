@@ -356,7 +356,7 @@ const TABLE = {
   // White rgba(58,47,38,0.62) — inkSoft:1 in journal/CalendarSheetBody
   calendarInkSoft: ['rgba(58,47,38,0.62)', 'rgba(232,238,247,0.62)'],
   // White rgba(58,47,38,0.34) — faded:1 in journal/CalendarSheetBody
-  calendarFaded: ['rgba(58,47,38,0.34)', 'rgba(232,238,247,0.34)'],
+  calendarFaded: ['rgba(58,47,38,0.34)', 'rgba(232,238,247,0.45)'],
   // White #1f4ea6 — picked:1 in journal/CalendarSheetBody
   calendarPicked: ['#1f4ea6', '#4a7fe0'],
   // White #d4e2fa — pickedSoft:1 in journal/CalendarSheetBody
@@ -545,6 +545,12 @@ const TABLE = {
   onInk: ['#ffffff', '#0a1424'],
   // White #9333ea — the Video label on a piece row in capture (color); relationGrandparent is for family relations
   pieceVideo: ['#9333ea', '#b77cf5'],
+  // White #ef4444 — a record or stop button FILL under white content (backgroundColor, InterviewModeScreen); `recording` is for the dot and time text
+  recordingFill: ['#ef4444', '#dc2626'],
+  // White #ff9500 — the orange action fill under a white icon (journal FAB menu); same on Dark, a saturated fill like the camera's
+  warningFill: ['#ff9500', '#ff9500'],
+  // White #34c759 — the green action fill under a white icon (journal FAB menu); same on Dark
+  successFill: ['#34c759', '#34c759'],
 };
 
 function column(index) {
@@ -561,5 +567,17 @@ export const dark = column(1);
 
 /** The looks a person can choose, by the name stored in settings. */
 export const palettes = Object.freeze({ white, dark });
+
+/**
+ * 059 T013/T014: the colour to draw TEXT or an ICON in when a screen was handed a fill colour as
+ * `primaryColor`. The same value is a button fill under white content and a link on the page; on
+ * White those are one blue, on Dark the fill stays deep and the link is lightened so it can be read.
+ * A colour that is neither of the two brand fills is returned as it came.
+ */
+export function inkFor(palette, colour) {
+  if (colour === palette.primary) return palette.primaryText;
+  if (colour === palette.accent) return palette.accentText;
+  return colour;
+}
 
 export default palettes;

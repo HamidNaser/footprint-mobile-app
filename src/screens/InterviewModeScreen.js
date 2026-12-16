@@ -24,7 +24,6 @@ import React, { useState, useRef, useEffect, useCallback, useMemo, memo } from '
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   Image,
   ScrollView,
@@ -49,16 +48,10 @@ import { createInterviewSession } from '../utils/interviewSession';
 import { INTERVIEW_QUESTIONS } from '../utils/interviewQuestions';
 import { VisibilityOptions, VISIBILITY_CONFIG } from '../components/journal/JournalComposeModal';
 import { useAskablePeople } from '../hooks/useAskablePeople';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const BORDER_COLOR = '#e0e0e0';
-const SURFACE_COLOR = '#FFFFFF';
-const BACKGROUND_COLOR = '#F0F4FF';
-const SUCCESS_COLOR = '#10b981';
-const RECORDING_COLOR = '#ef4444';
 
 /** contracts/screens.md, "Story finish"/"Story saved"/"Nothing recorded"/"Not saved" -- same
  * wording as web's InterviewView.jsx (053 T014). */
@@ -74,6 +67,7 @@ const AUDIENCE_CHOICES = Object.values(VisibilityOptions);
  * Progress bar component
  */
 const ProgressBar = memo(({ current, total }) => {
+  const styles = useStyles();
   const progress = (current / total) * 100;
 
   return (
@@ -93,10 +87,13 @@ const ProgressBar = memo(({ current, total }) => {
 /**
  * Interviewee header
  */
-const IntervieweeHeader = memo(({ person, place, onClose }) => (
+const IntervieweeHeader = memo(({ person, place, onClose }) => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
   <View style={styles.header}>
     <TouchableOpacity onPress={onClose} style={styles.closeButton} testID="interview-close">
-      <Ionicons name="close" size={28} color={TEXT_COLOR} />
+      <Ionicons name="close" size={28} color={palette.text} />
     </TouchableOpacity>
     <View style={styles.headerCenter}>
       <Image source={{ uri: person?.avatar }} style={styles.headerAvatar} />
@@ -108,15 +105,18 @@ const IntervieweeHeader = memo(({ person, place, onClose }) => (
       </Text>
     </View>
     <TouchableOpacity style={styles.helpButton}>
-      <Ionicons name="help-circle-outline" size={28} color={TEXT_MUTED} />
+      <Ionicons name="help-circle-outline" size={28} color={palette.textSecondary} />
     </TouchableOpacity>
   </View>
-));
+);
+  });
 
 /**
  * Large question card
  */
-const QuestionCard = memo(({ question, questionNumber }) => (
+const QuestionCard = memo(({ question, questionNumber }) => {
+    const styles = useStyles();
+    return (
   <View style={styles.questionCard}>
     <View style={styles.questionNumber}>
       <Text style={styles.questionNumberText}>{questionNumber}</Text>
@@ -126,7 +126,8 @@ const QuestionCard = memo(({ question, questionNumber }) => (
       <Text style={styles.questionHint}>{question.hint}</Text>
     )}
   </View>
-));
+);
+  });
 
 /**
  * Recording interface (large button for accessibility)
@@ -139,6 +140,8 @@ const RecordingInterface = memo(({
   onPlayback,
   hasRecording,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -189,7 +192,7 @@ const RecordingInterface = memo(({
             <Ionicons
               name={isRecording ? 'stop' : 'mic'}
               size={48}
-              color="#FFF"
+              color={palette.onPrimary}
             />
           </TouchableOpacity>
         </Animated.View>
@@ -205,7 +208,7 @@ const RecordingInterface = memo(({
 
       {hasRecording && !isRecording && (
         <TouchableOpacity style={styles.playbackButton} onPress={onPlayback}>
-          <Ionicons name="play-circle" size={32} color={PRIMARY_COLOR} />
+          <Ionicons name="play-circle" size={32} color={palette.primaryText} />
           <Text style={styles.playbackText}>Play Recording</Text>
         </TouchableOpacity>
       )}
@@ -216,24 +219,31 @@ const RecordingInterface = memo(({
 /**
  * Text answer interface
  */
-const TextAnswerInterface = memo(({ value, onChange }) => (
+const TextAnswerInterface = memo(({ value, onChange }) => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
   <View style={styles.textAnswerContainer}>
     <TextInput
       style={styles.textAnswer}
       value={value}
       onChangeText={onChange}
       placeholder="Type the answer here..."
-      placeholderTextColor={TEXT_MUTED}
+      placeholderTextColor={palette.textSecondary}
       multiline
       numberOfLines={4}
     />
   </View>
-));
+);
+  });
 
 /**
  * Photo attachment button
  */
-const PhotoAttachment = memo(({ photos, onAddPhoto }) => (
+const PhotoAttachment = memo(({ photos, onAddPhoto }) => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
   <View style={styles.photoSection}>
     <Text style={styles.photoLabel}>Add photos (optional)</Text>
     <View style={styles.photoRow}>
@@ -243,12 +253,13 @@ const PhotoAttachment = memo(({ photos, onAddPhoto }) => (
         </View>
       ))}
       <TouchableOpacity style={styles.addPhotoButton} onPress={onAddPhoto}>
-        <Ionicons name="camera" size={24} color={PRIMARY_COLOR} />
+        <Ionicons name="camera" size={24} color={palette.primaryText} />
         <Text style={styles.addPhotoText}>Add</Text>
       </TouchableOpacity>
     </View>
   </View>
-));
+);
+  });
 
 /**
  * The finish step's own audience question (053 T016, same lines/behaviour as web's T014
@@ -266,6 +277,8 @@ const PhotoAttachment = memo(({ photos, onAddPhoto }) => (
 const AudienceStep = memo(({
   subjectName, place, visibility, onVisibilityChange, pickedPeopleIds, onTogglePerson,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const {
     people: askablePeople, isLoading: askablePeopleLoading, error: askablePeopleError, retry: retryAskablePeople,
   } = useAskablePeople(place);
@@ -306,12 +319,12 @@ const AudienceStep = memo(({
         style={styles.addPeopleButton}
         onPress={() => setShowPeoplePicker((v) => !v)}
       >
-        <Ionicons name="person-add-outline" size={16} color={PRIMARY_COLOR} />
+        <Ionicons name="person-add-outline" size={16} color={palette.primaryText} />
         <Text style={styles.addPeopleText}>Add people</Text>
       </TouchableOpacity>
 
       {showPeoplePicker && askablePeopleLoading && (
-        <ActivityIndicator style={styles.peopleLoading} color={PRIMARY_COLOR} testID="interview-people-loading" />
+        <ActivityIndicator style={styles.peopleLoading} color={palette.primaryText} testID="interview-people-loading" />
       )}
 
       {/* Fails closed (FR-003), same as PlaceMemoryScreen.js: a failed read is never shown as
@@ -339,7 +352,7 @@ const AudienceStep = memo(({
             <Ionicons
               name={picked ? 'checkmark-circle' : 'ellipse-outline'}
               size={20}
-              color={picked ? PRIMARY_COLOR : TEXT_MUTED}
+              color={picked ? palette.primaryText : palette.textSecondary}
             />
           </TouchableOpacity>
         );
@@ -360,7 +373,10 @@ const NavigationButtons = memo(({
   onNext,
   onFinish,
   onSkip,
-}) => (
+}) => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
   <View style={styles.navigationContainer}>
     <TouchableOpacity
       style={[styles.navButton, styles.backButton, !canGoBack && styles.navButtonDisabled]}
@@ -368,7 +384,7 @@ const NavigationButtons = memo(({
       disabled={!canGoBack}
       testID="interview-back-button"
     >
-      <Ionicons name="arrow-back" size={24} color={canGoBack ? TEXT_COLOR : TEXT_MUTED} />
+      <Ionicons name="arrow-back" size={24} color={canGoBack ? palette.text : palette.textSecondary} />
       <Text style={[styles.navButtonText, !canGoBack && styles.navButtonTextDisabled]}>
         Back
       </Text>
@@ -390,16 +406,19 @@ const NavigationButtons = memo(({
       <Ionicons
         name={isLastQuestion ? 'checkmark' : 'arrow-forward'}
         size={24}
-        color="#FFF"
+        color={palette.onPrimary}
       />
     </TouchableOpacity>
   </View>
-));
+);
+  });
 
 /**
  * Main InterviewModeScreen component
  */
 const InterviewModeScreen = () => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const navigation = useNavigation();
   const route = useRoute();
   const { person, place, memory, questionCategory = 'general' } = route.params || {};
@@ -651,7 +670,7 @@ const InterviewModeScreen = () => {
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <View style={styles.header}>
           <TouchableOpacity onPress={handleClose} style={styles.closeButton} testID="interview-close">
-            <Ionicons name="close" size={28} color={TEXT_COLOR} />
+            <Ionicons name="close" size={28} color={palette.text} />
           </TouchableOpacity>
         </View>
         <View style={styles.noSubjectContainer}>
@@ -768,23 +787,23 @@ const InterviewModeScreen = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   interviewBusy: {
     textAlign: 'center',
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     fontSize: 13,
     marginTop: 12,
   },
   interviewError: {
     textAlign: 'center',
-    color: '#EF4444',
+    color: p.recording,
     fontSize: 13,
     marginTop: 12,
     paddingHorizontal: 24,
   },
   container: {
     flex: 1,
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: p.backgroundBlue,
   },
   noSubjectContainer: {
     flex: 1,
@@ -794,7 +813,7 @@ const styles = StyleSheet.create({
   },
   noSubjectText: {
     fontSize: 15,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     textAlign: 'center',
   },
   outcomeContainer: {
@@ -805,7 +824,7 @@ const styles = StyleSheet.create({
   },
   outcomeText: {
     fontSize: 16,
-    color: TEXT_COLOR,
+    color: p.text,
     textAlign: 'center',
   },
 
@@ -815,9 +834,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    borderBottomColor: p.lineGrey,
   },
   closeButton: {
     padding: 4,
@@ -831,17 +850,17 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 24,
     borderWidth: 3,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
     marginBottom: 4,
   },
   headerTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   headerSubtitle: {
     fontSize: 13,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
   },
   helpButton: {
     padding: 4,
@@ -851,22 +870,22 @@ const styles = StyleSheet.create({
   progressContainer: {
     paddingHorizontal: 20,
     paddingVertical: 16,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
   },
   progressBar: {
     height: 8,
-    backgroundColor: '#E0E0E0',
+    backgroundColor: p.lineGrey,
     borderRadius: 4,
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
-    backgroundColor: SUCCESS_COLOR,
+    backgroundColor: p.successGreen,
     borderRadius: 4,
   },
   progressText: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     textAlign: 'center',
     marginTop: 8,
   },
@@ -881,19 +900,19 @@ const styles = StyleSheet.create({
 
   // Question card
   questionCard: {
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 20,
     padding: 24,
     marginBottom: 24,
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
     alignItems: 'center',
   },
   questionNumber: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
@@ -901,18 +920,18 @@ const styles = StyleSheet.create({
   questionNumberText: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#FFF',
+    color: p.onPrimary,
   },
   questionText: {
     fontSize: 22,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
     textAlign: 'center',
     lineHeight: 30,
   },
   questionHint: {
     fontSize: 14,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     textAlign: 'center',
     marginTop: 8,
   },
@@ -932,12 +951,12 @@ const styles = StyleSheet.create({
     width: 12,
     height: 12,
     borderRadius: 6,
-    backgroundColor: RECORDING_COLOR,
+    backgroundColor: p.recording,
   },
   recordingTime: {
     fontSize: 24,
     fontWeight: '600',
-    color: RECORDING_COLOR,
+    color: p.recording,
   },
   recordingControls: {
     alignItems: 'center',
@@ -946,22 +965,22 @@ const styles = StyleSheet.create({
     width: 100,
     height: 100,
     borderRadius: 50,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: PRIMARY_COLOR,
+    shadowColor: p.primary,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 8,
   },
   recordButtonRecording: {
-    backgroundColor: RECORDING_COLOR,
-    shadowColor: RECORDING_COLOR,
+    backgroundColor: p.recordingFill,
+    shadowColor: p.recordingFill,
   },
   recordingLabel: {
     fontSize: 14,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginTop: 12,
   },
   playbackButton: {
@@ -970,13 +989,13 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 16,
     padding: 12,
-    backgroundColor: '#F0F4FF',
+    backgroundColor: p.backgroundBlue,
     borderRadius: 12,
   },
   playbackText: {
     fontSize: 14,
     fontWeight: '500',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
 
   // Text answer
@@ -984,15 +1003,15 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   textAnswer: {
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 16,
     padding: 16,
     fontSize: 18,
-    color: TEXT_COLOR,
+    color: p.text,
     minHeight: 120,
     textAlignVertical: 'top',
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
 
   // Photo section
@@ -1002,7 +1021,7 @@ const styles = StyleSheet.create({
   photoLabel: {
     fontSize: 13,
     fontWeight: '600',
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginBottom: 12,
   },
   photoRow: {
@@ -1024,15 +1043,15 @@ const styles = StyleSheet.create({
     height: 70,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F0F4FF',
+    backgroundColor: p.backgroundBlue,
   },
   addPhotoText: {
     fontSize: 11,
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     marginTop: 2,
   },
 
@@ -1041,17 +1060,17 @@ const styles = StyleSheet.create({
     marginBottom: 24,
     paddingTop: 16,
     borderTopWidth: 1,
-    borderTopColor: BORDER_COLOR,
+    borderTopColor: p.lineGrey,
   },
   audienceHeading: {
     fontSize: 15,
     fontWeight: '700',
-    color: TEXT_COLOR,
+    color: p.text,
     marginBottom: 4,
   },
   audienceLockedNote: {
     fontSize: 13,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginBottom: 12,
   },
   visibilityRow: {
@@ -1064,21 +1083,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 16,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
   visibilityChipActive: {
-    backgroundColor: PRIMARY_COLOR + '20',
-    borderColor: PRIMARY_COLOR,
+    backgroundColor: p.primaryText + '20',
+    borderColor: p.primary,
   },
   visibilityChipText: {
     fontSize: 13,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     fontWeight: '500',
   },
   visibilityChipTextActive: {
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     fontWeight: '700',
   },
   personRow: {
@@ -1087,13 +1106,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: 10,
     paddingHorizontal: 12,
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: p.backgroundBlue,
     borderRadius: 10,
     marginBottom: 6,
   },
   personName: {
     fontSize: 14,
-    color: TEXT_COLOR,
+    color: p.text,
   },
   addPeopleButton: {
     flexDirection: 'row',
@@ -1104,7 +1123,7 @@ const styles = StyleSheet.create({
   },
   addPeopleText: {
     fontSize: 14,
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     fontWeight: '600',
   },
   peopleLoading: {
@@ -1116,13 +1135,13 @@ const styles = StyleSheet.create({
   },
   peopleErrorText: {
     fontSize: 13,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     marginBottom: 4,
   },
   peopleRetryText: {
     fontSize: 13,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
 
   // Navigation
@@ -1131,9 +1150,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 16,
     paddingBottom: 8,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderTopWidth: 1,
-    borderTopColor: BORDER_COLOR,
+    borderTopColor: p.lineGrey,
     gap: 12,
   },
   navButton: {
@@ -1148,15 +1167,15 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   backButton: {
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillSubtle,
   },
   navButtonText: {
     fontSize: 15,
     fontWeight: '500',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   navButtonTextDisabled: {
-    color: TEXT_MUTED,
+    color: p.textSecondary,
   },
   skipButton: {
     flex: 1,
@@ -1165,16 +1184,16 @@ const styles = StyleSheet.create({
   },
   skipButtonText: {
     fontSize: 14,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
   },
   nextButton: {
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
   },
   nextButtonText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onPrimary,
   },
-});
+}));
 
 export default InterviewModeScreen;
