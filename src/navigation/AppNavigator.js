@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
+import React, { useMemo } from 'react';
+import { DefaultTheme, NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -49,6 +49,9 @@ import { useStaleLinkRefresh } from '../hooks/useStaleLinkRefresh';
 import { PrivacyStatusProvider } from '../context/PrivacyStatusContext';
 import { usePlaceRuleCheck } from '../hooks/usePlaceRuleCheck';
 import PrivacyQuestionsGate from '../screens/PrivacyQuestions/PrivacyQuestionsGate';
+// 059: the look (White or Dark) and its palette.
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -84,6 +87,7 @@ const PlacesTab = withCaptureFab(PlacesScreen);
 const TimelineTab = withCaptureFab(TimelineScreen);
 
 function MainTabs() {
+  const { palette } = useLook();
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -115,8 +119,8 @@ function MainTabs() {
 
           return <Ionicons name={iconName} size={size} color={color} />;
         },
-        tabBarActiveTintColor: '#2B7DE9',
-        tabBarInactiveTintColor: 'gray',
+        tabBarActiveTintColor: palette.brand,
+        tabBarInactiveTintColor: palette.tabInactive,
         headerShown: false,
       })}
     >
@@ -138,8 +142,31 @@ export default function AppNavigator() {
   );
 }
 
+/**
+ * 059: React Navigation's theme from the palette -- tab bar and header backgrounds, page
+ * background, borders, text and tint. On White it is exactly `DefaultTheme`, which is what the
+ * container drew before it was given a theme (the `nav*` roles hold DefaultTheme's values).
+ */
+export function navigationTheme(palette, look) {
+  return {
+    ...DefaultTheme,
+    dark: look === 'dark',
+    colors: {
+      primary: palette.navPrimary,
+      background: palette.navBackground,
+      card: palette.navCard,
+      text: palette.navText,
+      border: palette.navBorder,
+      notification: palette.navNotification,
+    },
+  };
+}
+
 function AppNavigatorBody() {
   const { isAuthenticated, isLoading, deletionScheduled } = useAuth();
+  const { look, palette } = useLook();
+  const lookStyles = useLookStyles();
+  const theme = useMemo(() => navigationTheme(palette, look), [palette, look]);
   // Checks the phone's place while open, only if location is already allowed (054 T021).
   usePlaceRuleCheck();
 
@@ -155,8 +182,8 @@ function AppNavigatorBody() {
   // Show loading screen while checking auth status
   if (isLoading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#2B7DE9" />
+      <View style={lookStyles.loadingContainer}>
+        <ActivityIndicator size="large" color={palette.brand} />
       </View>
     );
   }
@@ -168,6 +195,7 @@ function AppNavigatorBody() {
       ref={navigationRef}
       initialState={initialState}
       onReady={onReady}
+      theme={theme}
     >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {isAuthenticated ? (
@@ -375,13 +403,16 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-  },
   tabScreenContainer: {
     flex: 1,
   },
 });
+
+const useLookStyles = makeStyles((p) => ({
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: p.surface,
+  },
+}));

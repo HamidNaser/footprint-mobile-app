@@ -50,9 +50,16 @@ describe('White covers today\'s colours (T003 inventory)', () => {
   // eslint-disable-next-line global-require
   const baseline = require('./whiteBaseline.json');
 
+  // "Today's colours" are the literals in `files` plus the library defaults a file drew without
+  // a literal (`implicit`: React Navigation's DefaultTheme behind AppNavigator, T009).
+  const todays = () => [
+    ...Object.values(baseline.files).flat(),
+    ...Object.values(baseline.implicit || {}).flatMap((entry) => entry.colours),
+  ];
+
   it('has a role for every distinct colour in the release/1.0 baseline', () => {
     const whites = new Set(Object.values(palettes.white).map(normaliseColour));
-    const missing = [...new Set(Object.values(baseline.files).flat())].filter((c) => !whites.has(c));
+    const missing = [...new Set(todays())].filter((c) => !whites.has(c));
     expect(missing).toEqual([]);
   });
 
@@ -60,7 +67,7 @@ describe('White covers today\'s colours (T003 inventory)', () => {
   // from relaxing this assertion. React Native default surfaces and the `dynamic` colours are the
   // expected cases.
   it('holds no White value that today\'s code does not use', () => {
-    const used = new Set(Object.values(baseline.files).flat());
+    const used = new Set(todays());
     const extra = Object.values(palettes.white).map(normaliseColour).filter((c) => !used.has(c));
     expect(extra).toEqual([]);
   });

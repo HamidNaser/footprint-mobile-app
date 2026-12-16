@@ -21,9 +21,15 @@ import SettingsService, { Theme } from '../SettingsService';
 
 const KEY = '@footprint/theme';
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 beforeEach(() => {
   Object.keys(mockStore).forEach((k) => delete mockStore[k]);
   jest.clearAllMocks();
+  // An unreadable store is expected in some cases here; SettingsService warns about it.
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 describe('Theme', () => {

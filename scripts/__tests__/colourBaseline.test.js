@@ -39,3 +39,17 @@ describe('extractColours', () => {
     expect(dynamic).toEqual(['${…}33']);
   });
 });
+
+describe('implicitColours (059 T009)', () => {
+  // eslint-disable-next-line global-require
+  const { implicitColours } = require('../colourBaseline');
+
+  it('records the colours AppNavigator draws through React Navigation\'s DefaultTheme', () => {
+    // eslint-disable-next-line global-require
+    const { DefaultTheme } = require('@react-navigation/native');
+    const implicit = implicitColours();
+    const nav = implicit['src/navigation/AppNavigator.js'];
+    expect(nav.from).toMatch(/DefaultTheme/);
+    expect(nav.colours).toEqual(Object.values(DefaultTheme.colors).map(normaliseColour).sort());
+  });
+});

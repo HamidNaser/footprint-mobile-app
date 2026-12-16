@@ -34,6 +34,7 @@
  */
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+const path = require('path');
 const { parse } = require('@babel/parser');
 
 const NAMED = {
@@ -226,6 +227,33 @@ function roleReferences(source, roleNames) {
   return { roles: [...found].sort(), problems };
 }
 
+/**
+ * 059 T009: colours a file draws through a library default instead of a literal, so they are not
+ * found by `extractColours` but are part of what White looks like today. AppNavigator gives its
+ * NavigationContainer no theme on release/1.0, so React Navigation draws its `DefaultTheme`
+ * (tab bar, card and page backgrounds, borders). A move that builds that theme from the palette
+ * must keep exactly these colours on White. Read from the installed package's own source, with
+ * the same extractor, so the record is the library's values and not a copy typed by hand.
+ */
+const IMPLICIT = {
+  'src/navigation/AppNavigator.js': {
+    from: '@react-navigation/native DefaultTheme (NavigationContainer drawn with no theme prop)',
+    pkg: '@react-navigation/native',
+    file: 'lib/module/theming/DefaultTheme.js',
+  },
+};
+
+function implicitColours(root = path.resolve(__dirname, '..')) {
+  const out = {};
+  for (const [target, { from, pkg, file }] of Object.entries(IMPLICIT)) {
+    const dir = path.join(root, 'node_modules', ...pkg.split('/'));
+    const { version } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    const source = fs.readFileSync(path.join(dir, file), 'utf8');
+    out[target] = { from, source: `${pkg}@${version}/${file}`, colours: extractColours(source).colours };
+  }
+  return out;
+}
+
 function main() {
   const [ref, listFile] = process.argv.slice(2);
   if (!ref || !listFile) {
@@ -254,14 +282,16 @@ function main() {
       'named colours to hex (white #ffffff, black #000000, gray #808080), transparent kept as transparent.',
       'Only string values in code count (comments and JSX text are never read); a named colour only when it is the whole string.',
       '"dynamic" lists colours built at run time, which are not literals and so are not in "files".',
+      '"implicit" lists colours a file drew through a library default rather than a literal (059 T009); they are part of its White.',
     ],
     source: { ref, commit },
     files,
     dynamic,
+    implicit: implicitColours(),
   };
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');
 }
 
-module.exports = { normaliseColour, extractColours, roleReferences, NAMED };
+module.exports = { normaliseColour, extractColours, roleReferences, implicitColours, NAMED };
 
 if (require.main === module) main();

@@ -457,6 +457,16 @@ const TABLE = {
   eventSoftRed: ['#fee2e2', '#3a1d24'],
   // White #808080 — tab bar inactive tint ('gray' in today's code); tabBarInactiveTintColor:1 in src/navigation/AppNavigator
   tabInactive: ['#808080', '#8aa0bc'],
+  // React Navigation's theme (059 T009). Today AppNavigator gives NavigationContainer no theme, so
+  // the library draws its DefaultTheme; these White values are DefaultTheme's own strings,
+  // recorded under `implicit` in the baseline. Tab bar and header background (card), the
+  // screens' page behind content (background), borders, text, tint and badge.
+  navPrimary: ['rgb(0, 122, 255)', '#0a84ff'],
+  navBackground: ['rgb(242, 242, 242)', '#0a1424'],
+  navCard: ['rgb(255, 255, 255)', '#16263f'],
+  navText: ['rgb(28, 28, 30)', '#e8eef7'],
+  navBorder: ['rgb(216, 216, 216)', '#2a3b57'],
+  navNotification: ['rgb(255, 59, 48)', '#ff453a'],
   // White #ececf0 — backgroundColor:1 in DeleteAccountScreen
   fillDelete: ['#ececf0', '#142a40'],
   // White #fef2f2 — backgroundColor:1 in EventDetailScreen

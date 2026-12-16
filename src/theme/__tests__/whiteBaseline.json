@@ -5,7 +5,8 @@
     "Normalised: hex lower case with 3/4-digit forms expanded; rgb/rgba lower case without spaces, numbers as JS prints them;",
     "named colours to hex (white #ffffff, black #000000, gray #808080), transparent kept as transparent.",
     "Only string values in code count (comments and JSX text are never read); a named colour only when it is the whole string.",
-    "\"dynamic\" lists colours built at run time, which are not literals and so are not in \"files\"."
+    "\"dynamic\" lists colours built at run time, which are not literals and so are not in \"files\".",
+    "\"implicit\" lists colours a file drew through a library default rather than a literal (059 T009); they are part of its White."
   ],
   "source": {
     "ref": "origin/release/1.0",
@@ -1593,5 +1594,19 @@
     "src/screens/PersonJournalScreen.js": [
       "${…}15"
     ]
+  },
+  "implicit": {
+    "src/navigation/AppNavigator.js": {
+      "from": "@react-navigation/native DefaultTheme (NavigationContainer drawn with no theme prop)",
+      "source": "@react-navigation/native@7.3.18/lib/module/theming/DefaultTheme.js",
+      "colours": [
+        "rgb(0,122,255)",
+        "rgb(216,216,216)",
+        "rgb(242,242,242)",
+        "rgb(255,255,255)",
+        "rgb(255,59,48)",
+        "rgb(28,28,30)"
+      ]
+    }
   }
 }
