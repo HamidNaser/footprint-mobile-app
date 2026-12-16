@@ -110,15 +110,15 @@
  */
 
 import React, { useCallback, useMemo } from 'react';
-import { StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { Text, TouchableOpacity } from 'react-native';
 
-import CalendarSheet, { CALENDAR_SHEET_COLOURS } from '../../journal/CalendarSheet';
+import CalendarSheet from '../../journal/CalendarSheet';
+import { calendarSheetColours } from '../../journal/CalendarSheetBody';
+import { makeStyles } from '../../../theme/makeStyles';
 import { shortName } from '../PeopleRail';
 import { timelineSameAgeWholeOfAgeText, timelineWholeOfYearText } from '../timelineWording';
 import { calendarCounts, calendarPeriodOpen, pickedMonth } from './sameYearModel';
 import { ageCalendarCounts, ageCalendarPeriodOpen, knownYear, yearForAge } from '../sameAge/sameAgeModel';
-
-const C = CALENDAR_SHEET_COLOURS;
 
 /** FR-021: "Month and Year views" -- a frozen constant rather than a fresh array per render,
  * because `CalendarSheetBody` reads this prop while deciding which view to *open* on. */
@@ -171,6 +171,7 @@ export default function SameYearCalendar({
   onOpenAge,
   onSeeWholeAge,
 }) {
+  const styles = useStyles();
   const openYear = Number.isInteger(year) ? year : null;
 
   // 041 T011: the one flag everything below reads off -- see this file's header.
@@ -359,7 +360,9 @@ export default function SameYearCalendar({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => {
+  const C = calendarSheetColours(p);
+  return {
   // The approved prototype's own outlined pill, in the sheet's own palette: blue is reserved
   // there for the current choice, and this is the choice the Month view is offering.
   wholeYear: {
@@ -376,4 +379,5 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: C.picked,
   },
+};
 });

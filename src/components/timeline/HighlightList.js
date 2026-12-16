@@ -133,6 +133,7 @@ import {
   TIMELINE_HIGHLIGHTS_EMPTY_TEXT,
   TIMELINE_HIGHLIGHTS_EMPTY_HINT_TEXT,
 } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 /** A stable key per highlight: a moment's own id, a trip's own dismiss key, or (a declared life
  * event has neither) its position -- the same fallback chain the web's own `highlightKey` uses,
@@ -182,6 +183,7 @@ export default function HighlightList({
   // 033 T018: "the Timeline's own personId" the dismiss call needs. Forwarded unchanged.
   personId = null,
 }) {
+  const styles = useStyles();
   const list = highlights || [];
   const moreText = timelineMoreMemoriesText(moreCount, year);
 
@@ -308,7 +310,7 @@ export default function HighlightList({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     width: '100%',
   },
@@ -321,21 +323,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   emptyText: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 14,
     textAlign: 'center',
   },
   emptyHint: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     textAlign: 'center',
     marginTop: 4,
   },
   moreText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '600',
     marginTop: 12,
     textAlign: 'center',
   },
-});
+}));

@@ -58,8 +58,8 @@ import YearCard, {
   YEAR_LIST_SIDE_PADDING,
   YEAR_PLACES_PER_ROW,
   YEAR_ROW_GAP,
-  YEAR_CARD_BADGE_STYLE,
-  YEAR_CARD_BADGE_TEXT_STYLE,
+  yearCardBadgeStyle,
+  yearCardBadgeTextStyle,
   yearCircleColor,
 } from '../YearCard';
 import {
@@ -69,12 +69,15 @@ import {
 } from '../timelineWording';
 import { SameAgeGapKind, SameAgeStatus } from './sameAgeModel';
 import { buildAgeRows } from './sameAgeRows';
+import { makeStyles } from '../../../theme/makeStyles';
+import { useLook } from '../../../theme/LookProvider';
 
-const PRIMARY = '#4361ee';
+
 
 /** One age's own circle, beside its row -- `YearCircle`'s own size and palette (`YearCard.js`),
  * with "Age" over the number since this row names an age, never a calendar year. */
 function AgeCircle({ age, position = 0, testID }) {
+  const styles = useStyles();
   return (
     <View style={[styles.circle, { backgroundColor: yearCircleColor(position) }]} testID={testID}>
       <Text style={styles.circleLabel}>Age</Text>
@@ -106,6 +109,7 @@ export const SameAgeRow = React.memo(function SameAgeRow({
   onOpenCard,
   onRetryPerson,
 }) {
+  const styles = useStyles();
   return (
     <TouchableOpacity
       style={styles.row}
@@ -219,6 +223,8 @@ const SameAgeAges = forwardRef(function SameAgeAges({
   onScroll,
   onContentSizeChange,
 }, ref) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const width = Math.min(Array.isArray(columns) ? columns.length : 0, YEAR_PLACES_PER_ROW);
 
   const { rows, anyFailed, nothingYet } = useMemo(() => buildAgeRows({
@@ -283,14 +289,14 @@ const SameAgeAges = forwardRef(function SameAgeAges({
 
   return (
     <View style={styles.message} testID="same-age-ages-loading">
-      <ActivityIndicator size="large" color={PRIMARY} />
+      <ActivityIndicator size="large" color={palette.primaryText} />
     </View>
   );
 });
 
 export default SameAgeAges;
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   list: {
     paddingHorizontal: YEAR_LIST_SIDE_PADDING,
     paddingTop: 8,
@@ -319,20 +325,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   circleLabel: {
-    color: '#fff',
+    color: p.onPrimary,
     fontSize: 9,
     fontWeight: '600',
     opacity: 0.85,
   },
   circleText: {
-    color: '#fff',
+    color: p.onPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
   // Fix round 1 (code review): shared with `SameYearYears.js`'s own identical badge, via
   // `YearCard.js` -- see this file's own header for why only the look is shared, not the logic.
-  cardYear: YEAR_CARD_BADGE_STYLE,
-  cardYearText: YEAR_CARD_BADGE_TEXT_STYLE,
+  cardYear: yearCardBadgeStyle(p),
+  cardYearText: yearCardBadgeTextStyle(p),
   message: {
     flex: 1,
     alignItems: 'center',
@@ -342,7 +348,7 @@ const styles = StyleSheet.create({
   },
   messageText: {
     fontSize: 14,
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     textAlign: 'center',
   },
   retryBtn: {
@@ -350,11 +356,11 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 20,
     borderRadius: 20,
-    backgroundColor: PRIMARY,
+    backgroundColor: p.primary,
   },
   retryText: {
-    color: '#fff',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
-});
+}));

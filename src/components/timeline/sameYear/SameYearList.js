@@ -294,11 +294,12 @@ import {
   yearFor,
   yearHasSomething,
 } from './sameYearModel';
+import { makeStyles } from '../../../theme/makeStyles';
 
-const MUTED = '#8AA0BC';
-const TEXT = '#E8EEF7';
-const HEADING = '#d8a657';
-const LINK = '#4361ee';
+
+
+
+
 
 /** The approved prototype's own dot beside the month whose memories are the ones shown above --
  * arrangement, not wording (`timelineWording.js` holds the words). */
@@ -611,6 +612,7 @@ export function sameYearOpenMemoryShown(props) {
  * </p>
  */
 function MonthHeading({ group, picked, onTap, sometimeLabel }) {
+  const styles = useStyles();
   const headingText = group.key === SOMETIME && typeof sometimeLabel === 'string'
     ? sometimeLabel
     : group.label;
@@ -702,6 +704,7 @@ function MonthHeading({ group, picked, onTap, sometimeLabel }) {
  * </p>
  */
 function Owner({ who, column, testID, onShowOnlyPerson }) {
+  const styles = useStyles();
   const label = who?.label || '';
   const face = <Avatar src={who?.avatar} name={who?.name || ''} size={OWNER_FACE_SIZE} />;
 
@@ -849,6 +852,7 @@ export default function SameYearList({
   gapByColumn,
   style,
 }) {
+  const styles = useStyles();
   const shownList = useMemo(() => shownEntries(shown), [shown]);
 
   /** Which month, if any, is the one the photos, rows and map above this list are limited to --
@@ -1276,7 +1280,7 @@ export default function SameYearList({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     width: '100%',
     paddingHorizontal: 16,
@@ -1293,7 +1297,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   heading: {
-    color: HEADING,
+    color: p.timelineHeading,
     fontSize: 16,
     fontWeight: '700',
     marginTop: 16,
@@ -1314,17 +1318,17 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   showAbove: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 11,
     fontWeight: '600',
   },
   // The month actually shown above is stated in the link colour, as the current choice elsewhere
   // on this side (`SameYearHeader.js`, the calendar's own picked period).
   shownAbove: {
-    color: LINK,
+    color: p.primaryText,
   },
   shownMarker: {
-    color: LINK,
+    color: p.primaryText,
     fontSize: 9,
   },
   item: {
@@ -1349,7 +1353,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   countText: {
-    color: LINK,
+    color: p.primaryText,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -1365,7 +1369,7 @@ const styles = StyleSheet.create({
   // Whose part of the year this is (036 T030). Not `flex`, so a long name never squeezes the
   // words that say *what* happened down to nothing; `numberOfLines={1}` truncates it instead.
   gapName: {
-    color: TEXT,
+    color: p.timelineText,
     fontSize: 13,
     fontWeight: '600',
     maxWidth: 120,
@@ -1373,7 +1377,7 @@ const styles = StyleSheet.create({
   },
   gapText: {
     flex: 1,
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 13,
     fontStyle: 'italic',
   },
@@ -1381,8 +1385,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   moreText: {
-    color: LINK,
+    color: p.primaryText,
     fontSize: 14,
     fontWeight: '600',
   },
-});
+}));

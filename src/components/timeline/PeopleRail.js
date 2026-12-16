@@ -109,6 +109,8 @@ import {
   timelineRealName,
   timelineShortName,
 } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** One step per generation -- the same literal strings `LifelineApi.js`'s `path` travels as
  * (`path=father,mother`), and the web's own `useLifelineChain.js` exports under these names. */
@@ -119,11 +121,11 @@ export const MOTHER = 'mother';
  * `useSameYearData.SAME_YEAR_COLUMNS`). Depth is not capped; the window moves. */
 export const VISIBLE = 3;
 
-const PRIMARY = '#4361ee';
-const TEXT = '#E8EEF7';
-const MUTED = '#8AA0BC';
-const DISABLED = '#4A5A72';
-const LINE = '#2a3b57';
+
+
+
+
+
 
 /** The avatar's own diameter, and so where the joining line and the switches sit: on the faces'
  * own centre line, not under them. */
@@ -166,6 +168,8 @@ function lifespan(person) {
 function GenerationSwitch({
   depth, chosen, hasFather, hasMother, fatherName, motherName, onChoose, style,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const isMother = chosen === MOTHER;
 
   return (
@@ -183,7 +187,7 @@ function GenerationSwitch({
             : 'No father recorded'
         }
       >
-        <Ionicons name="male" size={14} color={!hasFather ? DISABLED : (isMother ? MUTED : PRIMARY)} />
+        <Ionicons name="male" size={14} color={!hasFather ? palette.timelineDisabled : (isMother ? palette.timelineMuted : palette.primaryText)} />
       </TouchableOpacity>
       <TouchableOpacity
         testID={`people-rail-mother-${depth}`}
@@ -198,7 +202,7 @@ function GenerationSwitch({
             : 'No mother recorded'
         }
       >
-        <Ionicons name="female" size={14} color={!hasMother ? DISABLED : (isMother ? PRIMARY : MUTED)} />
+        <Ionicons name="female" size={14} color={!hasMother ? palette.timelineDisabled : (isMother ? palette.primaryText : palette.timelineMuted)} />
       </TouchableOpacity>
     </View>
   );
@@ -291,6 +295,8 @@ export default function PeopleRail({
   faceHint = TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
   visible = VISIBLE,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [ownStart, setOwnStart] = useState(0);
 
   if (!steps.length) return null;
@@ -371,7 +377,7 @@ export default function PeopleRail({
               accessibilityLabel="Show a more recent generation"
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Ionicons name="chevron-back" size={18} color={MUTED} />
+              <Ionicons name="chevron-back" size={18} color={palette.timelineMuted} />
             </TouchableOpacity>
           )}
         </View>
@@ -425,7 +431,7 @@ export default function PeopleRail({
                       <Avatar src={person.avatar} name={realName(person)} size={FACE} />
                       {isChosen && (
                         <View style={styles.tick} testID={`people-rail-tick-${column}`}>
-                          <Ionicons name="checkmark" size={11} color="#fff" />
+                          <Ionicons name="checkmark" size={11} color={palette.onPrimary} />
                         </View>
                       )}
                     </View>
@@ -479,7 +485,7 @@ export default function PeopleRail({
               accessibilityLabel="Show an earlier generation"
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Ionicons name="chevron-forward" size={18} color={MUTED} />
+              <Ionicons name="chevron-forward" size={18} color={palette.timelineMuted} />
             </TouchableOpacity>
           )}
         </View>
@@ -503,9 +509,9 @@ export default function PeopleRail({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   heading: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.6,
@@ -528,7 +534,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: FACE / 2,
     height: 1,
-    backgroundColor: LINE,
+    backgroundColor: p.timelineLine,
   },
   face: { alignItems: 'center' },
   // The ring is always drawn, transparent when the face is not chosen, so a face does not grow by
@@ -536,11 +542,11 @@ const styles = StyleSheet.create({
   ring: {
     borderRadius: (FACE + 6) / 2,
     borderWidth: 2,
-    borderColor: 'transparent',
+    borderColor: p.transparent,
     padding: 1,
     opacity: 1,
   },
-  ringChosen: { borderColor: PRIMARY },
+  ringChosen: { borderColor: p.primary },
   // Dimmed, not removed, and still tappable -- the whole point is that the person stays on the row.
   ringDimmed: { opacity: 0.35 },
   tick: {
@@ -550,15 +556,15 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: PRIMARY,
+    backgroundColor: p.primary,
     borderWidth: 2,
-    borderColor: '#fff',
+    borderColor: p.onMedia,
     alignItems: 'center',
     justifyContent: 'center',
   },
   empty: { width: FACE, height: FACE },
-  name: { marginTop: 4, fontSize: 11, color: MUTED },
-  nameChosen: { color: TEXT, fontWeight: '700' },
+  name: { marginTop: 4, fontSize: 11, color: p.timelineMuted },
+  nameChosen: { color: p.timelineText, fontWeight: '700' },
   nameDimmed: { opacity: 0.35 },
   switchWrap: {
     position: 'absolute',
@@ -567,7 +573,7 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     alignItems: 'center',
     borderRadius: 999,
-    backgroundColor: '#16263f',
+    backgroundColor: p.timelinePanel,
     paddingVertical: 2,
   },
   switchHalf: { paddingVertical: 3, paddingHorizontal: 5, alignItems: 'center' },
@@ -578,7 +584,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     marginTop: 6,
   },
-  captionName: { color: TEXT, fontSize: 14, fontWeight: '700' },
-  captionYears: { color: MUTED, fontSize: 12 },
-  note: { color: MUTED, fontSize: 12, paddingHorizontal: 18, marginTop: 6 },
-});
+  captionName: { color: p.timelineText, fontSize: 14, fontWeight: '700' },
+  captionYears: { color: p.timelineMuted, fontSize: 12 },
+  note: { color: p.timelineMuted, fontSize: 12, paddingHorizontal: 18, marginTop: 6 },
+}));

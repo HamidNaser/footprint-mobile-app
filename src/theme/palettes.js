@@ -18,6 +18,8 @@
  *     borders subtle, accents kept or lightened to stay readable on dark.
  *   - Roles named `timeline*` hold the Timeline's own colours: it is dark blue on White today, so
  *     its White value is today's and its Dark value is the same, so it looks identical on both.
+ *     T020: that Dark blue family IS the app-wide Dark (page = `background`, text = `text`, panels =
+ *     `surface`/`card`, lines = `line`), so the Timeline and the rest of the app show one dark blue.
  *   - Colours over photographs, video, the camera and map tiles (`onMedia*`, `media*`, `camera*`,
  *     `pin*`, black scrims) are not recoloured (FR-011): Dark equals White.
  *   - Translucent black overlays (modal backdrops) stay dark translucent on both looks.

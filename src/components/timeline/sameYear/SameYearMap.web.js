@@ -26,6 +26,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { SameYearMapShape, mapPlaces } from './sameYearModel';
 import { timelineMapApproximateAreaText, timelineShortName } from '../timelineWording';
+import { makeStyles } from '../../../theme/makeStyles';
+import { useLook } from '../../../theme/LookProvider';
 
 /** The same height the native map takes, so a caller reserves the same room either way --
  * compared with the native file's own constant by a test. */
@@ -52,6 +54,8 @@ export default function SameYearMap({
   yearOf,
   style,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const places = useMemo(
     () => mapPlaces({ shown, media, byColumn, month, authorOf }),
     [shown, media, byColumn, month, authorOf],
@@ -84,7 +88,7 @@ export default function SameYearMap({
   return (
     <View style={[styles.container, style]} testID="same-year-map">
       <View testID="same-year-map-frame" style={[styles.frame, { height }]}>
-        <Ionicons name="map-outline" size={40} color="#C7C7CC" />
+        <Ionicons name="map-outline" size={40} color={palette.iconFaint} />
         <Text testID="same-year-map-unsupported" style={styles.unsupported}>
           The map is only available on iOS and Android.
         </Text>
@@ -108,39 +112,39 @@ export default function SameYearMap({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     width: '100%',
   },
   frame: {
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#142a40',
+    backgroundColor: p.timelineMapPanel,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   unsupported: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     paddingHorizontal: 16,
   },
   currentLabel: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#E8EEF7',
+    color: p.timelineText,
     paddingHorizontal: 16,
   },
   areaNote: {
     fontSize: 11,
-    color: '#5b8fd0',
+    color: p.timelineArea,
     paddingHorizontal: 16,
   },
   // 041 T003: the caller's own `yearOf` line.
   yearNote: {
     fontSize: 11,
-    color: '#E8EEF7',
+    color: p.timelineText,
     paddingHorizontal: 16,
   },
-});
+}));
