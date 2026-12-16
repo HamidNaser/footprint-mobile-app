@@ -205,7 +205,9 @@ function findDefaults(code) {
       const name = elementName(p.node);
       if (!name) return;
       const line = p.node.loc.start.line;
-      const push = (kind, verdict, why) => hits.push({ line, kind, element: name, verdict, why });
+      const styleAttr = attr(p.node, 'style');
+      const detail = styleAttr ? code.slice(valueOf(styleAttr).start, valueOf(styleAttr).end).replace(/\s+/g, ' ') : '(no style)';
+      const push = (kind, verdict, why, d = detail) => hits.push({ line, kind, element: name, verdict, why, detail: d });
 
       if (name === 'Text' || name === 'TextInput') {
         if (name === 'Text') {
@@ -240,16 +242,16 @@ function findDefaults(code) {
         const kids = p.parent.children.filter((c) => c.type === 'JSXElement'
           && !(c.openingElement.name.type === 'JSXIdentifier' && c.openingElement.name.name === 'StatusBar'));
         const first = kids[0];
-        if (!first) { push('modal-opaque', 'unknown', 'opaque Modal with no element child'); return; }
+        if (!first) { push('modal-opaque', 'unknown', 'opaque Modal with no element child', '(none)'); return; }
         const childName = first.openingElement.name.type === 'JSXIdentifier' ? first.openingElement.name.name : code.slice(first.openingElement.name.start, first.openingElement.name.end);
         const st = attr(first.openingElement, 'style');
         if (!st) {
           push('modal-opaque', /^[A-Z]/.test(childName) && !rnNames.has(childName) && childName !== 'SafeAreaView' ? 'unknown' : NO,
-            `opaque Modal: its first child <${childName}> sets no style, so the white window shows`);
+            `opaque Modal: its first child <${childName}> sets no style, so the white window shows`, `<${childName}>`);
           return;
         }
         const r = evaluate(valueOf(st), 'backgroundColor', p.scope);
-        if (r.v !== YES) push('modal-opaque', r.v, `opaque Modal: its first child <${childName}> ${r.why || 'paints no background'}`);
+        if (r.v !== YES) push('modal-opaque', r.v, `opaque Modal: its first child <${childName}> ${r.why || 'paints no background'}`, `<${childName}>`);
       }
     },
   });
@@ -265,7 +267,7 @@ if (require.main === module) {
     const code = fs.readFileSync(f, 'utf8');
     for (const h of findDefaults(code)) {
       if (kinds.length && !kinds.includes(h.kind)) continue;
-      process.stdout.write(`${rel}:${h.line}\t${h.kind}\t${h.verdict}\t${h.why || ''}\n`);
+      process.stdout.write(`${rel}:${h.line}\t${h.kind}\t${h.verdict}\t${h.detail}\t${h.why || ''}\n`);
     }
   }
 }

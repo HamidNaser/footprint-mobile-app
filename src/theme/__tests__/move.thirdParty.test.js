@@ -39,7 +39,7 @@ const path = require('path');
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { TouchableOpacity, Platform } from 'react-native';
-import { renderLook, scan, unreadable, whiteLeft, unmountAll, norm } from '../testing/lookKit';
+import { renderLook, scan, unreadable, whiteLeft, unmountAll, norm, faintPlaceholders } from '../testing/lookKit';
 import { useLook } from '../LookProvider';
 import { palettes } from '../palettes';
 import CalendarPickerModal from '../../components/journal/CalendarPickerModal';
@@ -92,6 +92,7 @@ describe('the date picker follows the look', () => {
     const tree = await renderLook(<CalendarPickerModal visible selectedDate="2026-11-08" onSelectDate={noop} onClose={noop} />, 'dark');
     const found = scan(tree);
     expect(unreadable(found)).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     expect(whiteLeft(found)).toEqual([]);
   });
 

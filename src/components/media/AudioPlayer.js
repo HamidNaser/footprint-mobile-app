@@ -84,16 +84,20 @@ export const AudioPlayer = ({
     };
   }, [uri]);
 
-  // Update progress animation
+  // Update progress animation. Stopped on cleanup so a frame never fires after unmount (a new
+  // animation on the same value stops the last one anyway, so nothing else changes).
   useEffect(() => {
     if (!isSeeking && duration > 0) {
       const progress = position / duration;
-      Animated.timing(progressAnim, {
+      const animation = Animated.timing(progressAnim, {
         toValue: progress,
         duration: 100,
         useNativeDriver: false,
-      }).start();
+      });
+      animation.start();
+      return () => animation.stop();
     }
+    return undefined;
   }, [position, duration, isSeeking]);
 
   /**

@@ -672,6 +672,7 @@ export default function FacePersonScreen({ navigation, route }) {
             style={styles.input}
             value={editing.draft}
             placeholder={ADD_NAME_TEXT}
+            placeholderTextColor={palette.placeholderSystem}
             autoFocus
             maxLength={100}
             returnKeyType="done"

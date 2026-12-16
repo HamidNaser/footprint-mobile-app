@@ -126,7 +126,7 @@ jest.mock('expo-location', () => ({
 
 import React from 'react';
 import { act } from 'react-test-renderer';
-import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
 
 import PlacesScreen from '../../screens/PlacesScreen';
@@ -254,6 +254,7 @@ describe.each(Object.keys(CASES))('%s', (name) => {
   it('on Dark: everything is readable and no White-only surface is left', async () => {
     const found = scan(await draw(name, 'dark'), 'dark');
     expect(unreadable(found).filter((m) => !(CASES[name].sameAsWhite || []).some((k) => m.includes(k)))).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     expect(whiteLeft(found, ['#000000', 'rgba(0,0,0,0.5)', ...allowed])).toEqual([]);
   });
 

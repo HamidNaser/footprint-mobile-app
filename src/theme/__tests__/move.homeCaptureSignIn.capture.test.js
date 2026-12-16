@@ -503,7 +503,7 @@ import * as dualCamera from '../../components/capture/DualShutterCamera';
 import CaptureScreen from '../../screens/capture/CaptureScreen';
 
 const { LookProvider } = require('../LookProvider');
-const { scan, unreadable, whiteLeft, norm } = require('../testing/lookKit');
+const { scan, unreadable, whiteLeft, norm, faintPlaceholders } = require('../testing/lookKit');
 const { palettes } = require('../palettes');
 
 const seeded = () => {
@@ -554,6 +554,7 @@ describe.each(Object.keys(CASES))('CaptureScreen, %s', (name) => {
     expect(found.texts.length).toBeGreaterThan(0);
     // The voice recorder is a stand-in here whose "Voice" label has no colour of its own.
     expect(unreadable(found).filter((m) => !m.includes('"Voice"'))).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     expect(whiteLeft(found)).toEqual([]);
   });
 

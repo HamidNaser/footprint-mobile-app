@@ -11,6 +11,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
 import { searchPlaces, placeDisplay, MIN_QUERY_LENGTH, MAX_QUERY_LENGTH } from '../../services/PlaceSearchService';
+import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
 
 export const SEARCH_DEBOUNCE_MS = 300;
@@ -18,6 +19,7 @@ export const PLACES_UNAVAILABLE_TEXT = "The list of places isn't available right
 
 export default function PlaceSearchField({ label, placeholder, value, onChange, accessToken, testID }) {
   const styles = useStyles();
+  const { palette } = useLook();
   const [text, setText] = useState(value?.text ?? '');
   const [places, setPlaces] = useState([]);
   const [unavailable, setUnavailable] = useState(false);
@@ -65,6 +67,7 @@ export default function PlaceSearchField({ label, placeholder, value, onChange, 
         value={text}
         onChangeText={handleChange}
         placeholder={placeholder}
+        placeholderTextColor={palette.placeholderSystem}
         autoCorrect={false}
         maxLength={200}
         accessibilityLabel={label}

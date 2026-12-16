@@ -611,6 +611,12 @@ const TABLE = {
   fillPlateOnPanel: ['#e0e0e0', '#2a4163'],
   // White rgba(255,255,255,0.85) — the strip of actions at the foot of a failed or missing media tile (a control, so it follows the look); `mediaGlassSoft` stays white over photos
   plateGlass: ['rgba(255,255,255,0.85)', 'rgba(22,38,63,0.85)'],
+  // White rgba(60,60,67,0.3) — the placeholder of a TextInput that set no placeholderTextColor: iOS draws
+  // UIColor.placeholderTextColor, which in the app's forced light interface is this value (T022, recorded as an
+  // `implicit` baseline colour per file). On Dark that translucent grey vanished (1.09:1 on a sheet); Dark is the
+  // app's placeholder grey. Used in ForgotPasswordModal, PeopleList, PlaceSearchField, AddSomeoneSheet,
+  // ChangeWordSheet, InviteLinkSheet, RequestCard, SendRequestSheet, FacePersonScreen, MyPrivacyScreen, LivesInScreen
+  placeholderSystem: ['rgba(60,60,67,0.3)', '#7a8ea8'],
 };
 
 function column(index) {

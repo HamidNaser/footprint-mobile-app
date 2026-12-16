@@ -106,7 +106,7 @@ jest.mock('../../hooks/useAskablePeople', () => ({ useAskablePeople: jest.fn(() 
 
 import React from 'react';
 import { act } from 'react-test-renderer';
-import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
 import StoryBacklogScreen from '../../screens/StoryBacklogScreen';
 import ImportScreen from '../../screens/ImportScreen';
@@ -141,6 +141,7 @@ describe.each(Object.keys(CASES))('%s', (name) => {
     const found = scan(await draw(name, 'dark'), 'dark');
     expect(found.texts.length + found.icons.length + found.inputs.length).toBeGreaterThan(0);
     expect(unreadable(found)).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     expect(whiteLeft(found, ['#000000', 'rgba(0,0,0,0.5)'])).toEqual([]);
   });
 

@@ -307,6 +307,8 @@ const useStyles = makeStyles((p) => ({
   kind: {
     fontSize: 13,
     fontWeight: '700',
+    // 059 T022: a piece of no known kind ('Piece') had no colour, so it drew the platform's black (textStrong on White).
+    color: p.textStrong,
   },
   time: {
     fontSize: 13,

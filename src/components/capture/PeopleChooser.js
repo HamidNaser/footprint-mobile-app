@@ -23,11 +23,12 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  StyleSheet,
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 /** Draft wording (058): only "nobody to pick yet" is the spec's. */
 export const PEOPLE_LINES = {
@@ -48,6 +49,8 @@ export const PEOPLE_LINES = {
  * @param {() => void} props.onBack  Back to the sheet's choices; nothing is saved.
  */
 export default function PeopleChooser({ status, people = [], onSave, onBack }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [query, setQuery] = useState('');
   const [ticked, setTicked] = useState(() => new Set());
 
@@ -79,7 +82,7 @@ export default function PeopleChooser({ status, people = [], onSave, onBack }) {
     if (status === 'loading') {
       return (
         <View testID="people-loading" style={styles.noteRow}>
-          <ActivityIndicator size="small" color="#8E8E93" />
+          <ActivityIndicator size="small" color={palette.textMuted} />
           <Text style={styles.note}>{PEOPLE_LINES.loading}</Text>
         </View>
       );
@@ -101,12 +104,12 @@ export default function PeopleChooser({ status, people = [], onSave, onBack }) {
     return (
       <>
         <View style={styles.searchBar}>
-          <Ionicons name="search" size={18} color="#8E8E93" />
+          <Ionicons name="search" size={18} color={palette.textMuted} />
           <TextInput
             testID="people-search"
             style={styles.searchInput}
             placeholder="Search"
-            placeholderTextColor="#8E8E93"
+            placeholderTextColor={palette.textMuted}
             value={query}
             onChangeText={setQuery}
             autoCorrect={false}
@@ -134,7 +137,7 @@ export default function PeopleChooser({ status, people = [], onSave, onBack }) {
                   onPress={() => toggle(userId)}
                 >
                   <Text style={styles.rowLabel}>{name}</Text>
-                  {on && <Ionicons name="checkmark" size={20} color="#2B7DE9" />}
+                  {on && <Ionicons name="checkmark" size={20} color={palette.brand} />}
                 </TouchableOpacity>
               );
             })
@@ -153,7 +156,7 @@ export default function PeopleChooser({ status, people = [], onSave, onBack }) {
         style={styles.back}
         onPress={() => onBack?.()}
       >
-        <Ionicons name="chevron-back" size={18} color="#8E8E93" />
+        <Ionicons name="chevron-back" size={18} color={palette.textMuted} />
         <Text style={styles.backLabel}>Back</Text>
       </TouchableOpacity>
 
@@ -177,7 +180,8 @@ export default function PeopleChooser({ status, people = [], onSave, onBack }) {
 }
 
 // The sheet's own look (SaveAudienceSheet): rows, ticks, colours and type sizes.
-const styles = StyleSheet.create({
+// 059 T022: the colours are SaveAudienceSheet's roles (this sits on its `surface` panel).
+const useStyles = makeStyles((p) => ({
   container: {
     flexShrink: 1,
   },
@@ -190,12 +194,12 @@ const styles = StyleSheet.create({
   backLabel: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   title: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
     marginTop: 4,
     marginBottom: 12,
   },
@@ -208,13 +212,13 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E5EA',
-    backgroundColor: '#F2F2F7',
+    borderColor: p.line,
+    backgroundColor: p.fillGroupedOnPanel,
   },
   searchInput: {
     flex: 1,
     fontSize: 16,
-    color: '#1C1C1E',
+    color: p.textLabel,
     padding: 0,
   },
   scroll: {
@@ -230,18 +234,18 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E5EA',
-    backgroundColor: '#FFFFFF',
+    borderColor: p.line,
+    backgroundColor: p.card,
   },
   rowTicked: {
-    borderColor: '#2B7DE9',
-    backgroundColor: '#F2F7FF',
+    borderColor: p.brand,
+    backgroundColor: p.selectedTint,
   },
   rowLabel: {
     flex: 1,
     fontSize: 16,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   noteRow: {
     flexDirection: 'row',
@@ -250,12 +254,12 @@ const styles = StyleSheet.create({
   },
   note: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginBottom: 8,
   },
   error: {
     fontSize: 13,
-    color: '#FF3B30',
+    color: p.danger,
     marginBottom: 8,
   },
   save: {
@@ -263,7 +267,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     marginTop: 8,
     borderRadius: 12,
-    backgroundColor: '#2B7DE9',
+    backgroundColor: p.brandFill,
   },
   saveDisabled: {
     opacity: 0.4,
@@ -271,8 +275,8 @@ const styles = StyleSheet.create({
   saveLabel: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: p.onPrimary,
   },
-});
+}));
 
 export { PeopleChooser };

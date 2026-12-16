@@ -212,6 +212,7 @@ export default function RequestCard({
           value={own}
           onChangeText={setOwn}
           placeholder={OWN_WORD_LABEL}
+          placeholderTextColor={palette.placeholderSystem}
           accessibilityLabel={OWN_WORD_LABEL}
           maxLength={50}
           testID={`request-own-${id}`}

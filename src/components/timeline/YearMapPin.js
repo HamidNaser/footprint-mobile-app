@@ -14,19 +14,17 @@
  */
 
 import React, { memo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 
-/** The app's primary blue, as `MemoryRouteMap`'s own route colour and `PlaceMapPreview`'s pin
- * both use it -- the current photo's place is drawn in the same colour this app already uses
- * to mean "this one, specifically". */
-
-
-/** The grey this app already uses for a secondary/unselected element (`YearMedia`'s position
- * line, `MemoryRouteMap`'s subtitle). */
-
-
+/**
+ * The current photo's place is drawn in the app's primary blue (`palette.primary`), as
+ * `MemoryRouteMap`'s own route colour and `PlaceMapPreview`'s pin both use it -- the colour this
+ * app already uses to mean "this one, specifically". The others are the grey it uses for a
+ * secondary/unselected element (`palette.pinUnknown`; `YearMedia`'s position line,
+ * `MemoryRouteMap`'s subtitle).
+ */
 function YearMapPin({ name, current = false }) {
   const styles = useStyles();
   const { palette } = useLook();

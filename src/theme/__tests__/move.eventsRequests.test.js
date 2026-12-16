@@ -88,7 +88,7 @@ jest.mock('../../map/LocationPicker', () => () => null, { virtual: true });
 
 import React from 'react';
 import { act } from 'react-test-renderer';
-import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
 import { useEvents } from '../../hooks/useEvents';
 import { getWaiting, getSent, getDeclined, getSummary } from '../../services/RequestsService';
@@ -301,6 +301,7 @@ describe.each(Object.keys(CASES))('%s', (name) => {
     const found = scan(await draw(name, 'dark'), 'dark');
     // A template's accent chip with its white icon (e.g. the gold one) is a person-chosen colour and reads the same on White (FR-011).
     expect(unreadable(found).filter((m) => !(TEMPLATE_ACCENT_RGB.some((rgb) => m.includes(` on ${rgb} `)) && /^icon /.test(m)))).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     expect(whiteLeft(found, ['#000000', 'rgba(0,0,0,0.4)', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.3)', ...allowed])).toEqual([]);
   });
 

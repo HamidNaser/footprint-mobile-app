@@ -113,7 +113,7 @@ jest.mock('expo-camera', () => {
 import React from 'react';
 import { Text, View } from 'react-native';
 import { act } from 'react-test-renderer';
-import { renderLook, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
+import { renderLook, scan, unreadable, whiteLeft, norm, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
 
 import HomeChips from '../../components/home/HomeChips';
@@ -185,6 +185,7 @@ describe.each(Object.keys(CASES))('%s', (name) => {
     const found = scan(tree, 'dark');
     expect(found.texts.length + found.icons.length + found.inputs.length).toBeGreaterThan(0);
     expect(unreadable(found)).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     // The camera's shutter ring and controls are media surfaces (FR-011): plain white there is deliberate.
     const allowed = name.startsWith('DualShutterCamera') ? ['#000000', 'rgba(0,0,0,0.35)', '#ffffff'] : ['#000000', 'rgba(0,0,0,0.35)'];
     expect(whiteLeft(found, allowed)).toEqual([]);

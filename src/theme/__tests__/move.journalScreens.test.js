@@ -234,7 +234,7 @@ jest.mock('../../components/media/DerivativeImage', () => {
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { act } from 'react-test-renderer';
-import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
 import { useJournal } from '../../hooks/useJournal';
 import JournalScreen from '../../screens/JournalScreen';
@@ -284,6 +284,7 @@ describe.each(Object.keys(CASES))('%s', (name) => {
     const found = scan(tree, 'dark');
     expect(found.texts.length + found.icons.length).toBeGreaterThan(0);
     expect(unreadable(found)).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     // '#8E8E93' is SyncStatusBadge's own dot, a file of the shared-components group, not this one.
     expect(whiteLeft(found, [...ALLOWED, '#8e8e93'])).toEqual([]);
   });

@@ -505,6 +505,7 @@ export default function MyPrivacyScreen({ navigation }) {
                       value={placeQuery}
                       onChangeText={setPlaceQuery}
                       placeholder="Search"
+                      placeholderTextColor={palette.placeholderSystem}
                       accessibilityLabel="Search"
                       autoCorrect={false}
                     />
@@ -646,6 +647,8 @@ const useStyles = makeStyles((p) => ({
   },
   search: {
     borderWidth: 1,
+    // 059 T022: the field set no text colour, so it typed in the platform's black (textStrong on White).
+    color: p.textStrong,
     borderColor: p.lineMid,
     borderRadius: 8,
     padding: 10,

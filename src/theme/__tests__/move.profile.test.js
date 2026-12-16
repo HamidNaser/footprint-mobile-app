@@ -158,7 +158,7 @@ jest.mock('../../context', () => ({
 import React from 'react';
 import { Text, TextInput, TouchableOpacity } from 'react-native';
 import { act } from 'react-test-renderer';
-import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
 
 import ProfileScreen from '../../screens/ProfileScreen';
@@ -238,6 +238,7 @@ describe.each(Object.keys(CASES))('%s', (name) => {
   it('on Dark: everything is readable and no White-only surface is left', async () => {
     const found = scan(await draw(name, 'dark'), 'dark');
     expect(unreadable(found)).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     expect(whiteLeft(found, ['#000000', 'rgba(0,0,0,0.4)', ...allowed])).toEqual([]);
   });
 

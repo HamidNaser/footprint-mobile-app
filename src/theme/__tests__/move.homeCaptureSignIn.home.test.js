@@ -286,7 +286,7 @@ jest.mock('../../components/journal/JournalDateBar', () => ({ __esModule: true, 
 jest.mock('../../components/events/EventCard', () => ({ __esModule: true, default: () => null }));
 
 const { LookProvider } = require('../LookProvider');
-const { scan, unreadable, whiteLeft, norm, IconStub } = require('../testing/lookKit');
+const { scan, unreadable, whiteLeft, norm, IconStub, faintPlaceholders } = require('../testing/lookKit');
 const { palettes } = require('../palettes');
 
 let drawn = [];
@@ -328,6 +328,7 @@ describe.each([
     const found = scan(await mountLook('dark'), 'dark');
     expect(found.texts.length).toBeGreaterThan(0);
     expect(unreadable(found)).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     expect(whiteLeft(found)).toEqual([]);
   });
 

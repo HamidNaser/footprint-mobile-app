@@ -2,12 +2,14 @@
 import React, { useEffect, useState } from 'react';
 import { Text, TextInput, TouchableOpacity, View, StyleSheet } from 'react-native';
 import PrivacyQuestionFrame, { useChoiceStyles } from './PrivacyQuestionFrame';
+import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
 import { LIVES_IN, CONTINUE, LOAD_FAILED } from './wording';
 import { getPlaces } from '../../services/PrivacyChoicesService';
 
 export default function LivesInScreen({ accessToken, onSave, saving, error, onSignOut }) {
   const styles = useStyles();
+  const { palette } = useLook();
   const choiceStyles = useChoiceStyles();
   const [places, setPlaces] = useState([]);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -32,6 +34,7 @@ export default function LivesInScreen({ accessToken, onSave, saving, error, onSi
         value={query}
         onChangeText={setQuery}
         placeholder="Search"
+        placeholderTextColor={palette.placeholderSystem}
         accessibilityLabel="Search"
         autoCorrect={false}
       />

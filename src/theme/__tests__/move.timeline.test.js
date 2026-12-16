@@ -47,7 +47,7 @@ jest.mock('../../components/media/VideoThumbnail', () => {
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { act } from 'react-test-renderer';
-import { renderLook, unmountAll, scan, unreadable, whiteLeft, faintFills, norm } from '../testing/lookKit';
+import { renderLook, unmountAll, scan, unreadable, whiteLeft, faintFills, norm, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
 import { getLifeline, getLifelineYear } from '../../api/LifelineApi';
 import TimelineScreen from '../../screens/TimelineScreen';
@@ -123,6 +123,7 @@ describe('the Timeline screen', () => {
     const found = scan(tree, look);
     expect(found.texts.length).toBeGreaterThan(3);
     expect(unreadable(found, 3).filter((m) => !/chevron/.test(m))).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     expect(whiteLeft(found)).toEqual([]);
     expect(faintFills(found)).toEqual([]);
     expect(norm(rootStyle(tree).backgroundColor)).toBe('#0a1424');
@@ -134,6 +135,7 @@ describe('the Timeline screen', () => {
     expect(found.texts.some((t) => /Grandma/.test(t.text))).toBe(true);
     // The disabled year arrow (no later year) is deliberately dim: today's #4a5a72 on both looks.
     expect(unreadable(found, 3).filter((m) => !/chevron/.test(m))).toEqual([]);
+    expect(faintPlaceholders(found)).toEqual([]);
     expect(whiteLeft(found)).toEqual([]);
     expect(faintFills(found)).toEqual([]);
   });

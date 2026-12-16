@@ -25,12 +25,14 @@ import {
   changeWordTitle,
   proposalWaitingLine,
 } from './requestsWording';
+import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
 
 const ELSE = 'else';
 
 export default function ChangeWordSheet({ target, accessToken, pending, onProposed, onClose }) {
   const styles = useStyles();
+  const { palette } = useLook();
   const [choice, setChoice] = useState(null);
   const [own, setOwn] = useState('');
   const [waiting, setWaiting] = useState(null); // the word of a proposal that waits
@@ -134,6 +136,7 @@ export default function ChangeWordSheet({ target, accessToken, pending, onPropos
                     value={own}
                     onChangeText={setOwn}
                     placeholder={OWN_WORD_LABEL}
+                    placeholderTextColor={palette.placeholderSystem}
                     accessibilityLabel={OWN_WORD_LABEL}
                     maxLength={50}
                     testID="change-word-own"

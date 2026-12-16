@@ -56,6 +56,16 @@
       "rgba(255,255,255,0.65)",
       "rgba(255,255,255,0.92)"
     ],
+    "src/components/capture/PeopleChooser.js": [
+      "#1c1c1e",
+      "#2b7de9",
+      "#8e8e93",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#f2f7ff",
+      "#ff3b30",
+      "#ffffff"
+    ],
     "src/components/capture/PieceList.js": [
       "#1c1c1e",
       "#1f9d55",
@@ -1609,10 +1619,11 @@
       ]
     },
     "src/screens/PrivacyQuestions/LivesInScreen.js": {
-      "from": "TextInput default text colour (the Search field sets no colour of its own)",
+      "from": "TextInput default text colour (the Search field sets no colour of its own); and its default placeholder colour (059 T022)",
       "source": "platform default",
       "colours": [
-        "#000000"
+        "#000000",
+        "rgba(60,60,67,0.3)"
       ]
     },
     "src/components/auth/AccountDeletionDone.js": {
@@ -1623,28 +1634,81 @@
       ]
     },
     "src/components/profile/PlaceSearchField.js": {
-      "from": "TextInput default text colour (the search field sets no colour of its own)",
+      "from": "TextInput default text colour (the search field sets no colour of its own); and its default placeholder colour (059 T022)",
       "source": "platform default",
       "colours": [
-        "#000000"
+        "#000000",
+        "rgba(60,60,67,0.3)"
       ]
     },
     "src/components/requests/ChangeWordSheet.js": {
-      "from": "TextInput default text colour (the own-word field sets no colour of its own)",
+      "from": "TextInput default text colour (the own-word field sets no colour of its own); and its default placeholder colour (059 T022)",
       "source": "platform default",
       "colours": [
-        "#000000"
+        "#000000",
+        "rgba(60,60,67,0.3)"
       ]
     },
     "src/components/requests/RequestCard.js": {
-      "from": "TextInput default text colour (the own-word field sets no colour of its own)",
+      "from": "TextInput default text colour (the own-word field sets no colour of its own); and its default placeholder colour (059 T022)",
       "source": "platform default",
       "colours": [
-        "#000000"
+        "#000000",
+        "rgba(60,60,67,0.3)"
       ]
     },
     "src/components/auth/ForgotPasswordModal.js": {
-      "from": "TextInput default text colour (the email and code fields set no colour of their own)",
+      "from": "TextInput default text colour (the email and code fields set no colour of their own); and its default placeholder colour (059 T022)",
+      "source": "platform default",
+      "colours": [
+        "#000000",
+        "rgba(60,60,67,0.3)"
+      ]
+    },
+    "src/components/people/PeopleList.js": {
+      "from": "TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the add-a-name field set no placeholderTextColor)",
+      "source": "platform default",
+      "colours": [
+        "rgba(60,60,67,0.3)"
+      ]
+    },
+    "src/components/requests/AddSomeoneSheet.js": {
+      "from": "TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the identifier and own-word fields set no placeholderTextColor)",
+      "source": "platform default",
+      "colours": [
+        "rgba(60,60,67,0.3)"
+      ]
+    },
+    "src/components/requests/InviteLinkSheet.js": {
+      "from": "TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the own-word field set no placeholderTextColor)",
+      "source": "platform default",
+      "colours": [
+        "rgba(60,60,67,0.3)"
+      ]
+    },
+    "src/components/suggestions/SendRequestSheet.js": {
+      "from": "TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the own-word field set no placeholderTextColor)",
+      "source": "platform default",
+      "colours": [
+        "rgba(60,60,67,0.3)"
+      ]
+    },
+    "src/screens/FacePersonScreen.js": {
+      "from": "TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the add-a-name field set no placeholderTextColor)",
+      "source": "platform default",
+      "colours": [
+        "rgba(60,60,67,0.3)"
+      ]
+    },
+    "src/screens/MyPrivacyScreen.js": {
+      "from": "TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the place Search field set no placeholderTextColor)",
+      "source": "platform default",
+      "colours": [
+        "rgba(60,60,67,0.3)"
+      ]
+    },
+    "src/components/capture/PieceList.js": {
+      "from": "Text default colour (the kind label of an unknown kind sets no colour of its own)",
       "source": "platform default",
       "colours": [
         "#000000"

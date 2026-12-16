@@ -59,7 +59,7 @@ jest.mock('expo-audio', () => ({
 import React from 'react';
 import { Text, View, StyleSheet } from 'react-native';
 import { act } from 'react-test-renderer';
-import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, parseColour, contrast } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, parseColour, contrast, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
 
 import AddedLaterMark from '../../components/journal/AddedLaterMark';
@@ -162,6 +162,7 @@ describe.each(Object.keys(CASES))('%s', (name) => {
     const found = scan(tree, 'dark');
     if (!COUNT_ONLY.includes(name)) expect(found.texts.length + found.icons.length + found.inputs.length + found.backgrounds.length).toBeGreaterThan(0);
     const bad = unreadable(found);
+    expect(faintPlaceholders(found)).toEqual([]);
     if (SAME_AS_WHITE.includes(name)) {
       // A saturated fill under a white icon or label reads no worse than today's White (the same fill, the same white).
       const whiteBad = unreadable(scan(await draw(name, 'white'), 'white')).map((b) => b.split(':')[0]);

@@ -43,7 +43,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { JournalApi } from '../../api/JournalApi';
 import { adaptEntry } from '../../services/SocialService';
 import { isOwnMemory } from '../journal/JournalEntryCard';
@@ -59,8 +59,6 @@ import {
 } from './timelineWording';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
-
-
 
 /** Named after the prototype's own state names (see this file's header and the task brief),
  * so a test or a reviewer can go straight from a screenshot to the branch that renders it. */
@@ -244,8 +242,6 @@ export default function MemoryPanel({ entryId, currentUserId = null, onOpenInJou
     </View>
   );
 }
-
-
 
 const useStyles = makeStyles((p) => ({
   panel: {

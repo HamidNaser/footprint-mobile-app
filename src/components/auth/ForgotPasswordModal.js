@@ -114,6 +114,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                   keyboardType="email-address"
                   textContentType="emailAddress"
                   placeholder="you@example.com"
+                  placeholderTextColor={palette.placeholderSystem}
                 />
 
                 {!!error && <Text style={styles.error}>{error}</Text>}
@@ -149,6 +150,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                   keyboardType="number-pad"
                   maxLength={6}
                   placeholder="000000"
+                  placeholderTextColor={palette.placeholderSystem}
                 />
 
                 <Text style={styles.label}>New password</Text>

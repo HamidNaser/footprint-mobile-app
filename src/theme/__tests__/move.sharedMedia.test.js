@@ -69,7 +69,7 @@ jest.mock('../../hooks/useFreshMediaUrl', () => ({ useFreshMediaUrl: () => null,
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { act } from 'react-test-renderer';
-import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, faintPlaceholders } from '../testing/lookKit';
 import { palettes } from '../palettes';
 import { ConnectionState } from '../../services/SignalRService';
 
@@ -160,6 +160,7 @@ describe.each(Object.keys(CASES))('%s', (name) => {
     // The star is a bare glyph, which the scan does not read: checked by hand below.
     if (name !== 'StarButton') expect(found.texts.length + found.icons.length + found.inputs.length + found.backgrounds.length).toBeGreaterThan(0);
     const bad = unreadable(found);
+    expect(faintPlaceholders(found)).toEqual([]);
     if (MEDIA_SURFACE.includes(name)) {
       // Drawn over a photo, video or the camera: no worse than on White.
       const whiteBad = unreadable(scan(await draw(name, 'white'), 'white')).map((b) => b.split(':')[0]);

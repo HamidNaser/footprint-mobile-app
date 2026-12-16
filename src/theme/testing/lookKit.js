@@ -108,7 +108,7 @@ export function scan(tree, look = 'dark') {
     } else if (node.type === 'TextInput') {
       const fg = parseColour(style.color === undefined ? '#000000' : style.color);
       out.inputs.push({ id: node.props.testID || node.props.placeholder || 'input', colour: style.color ?? null, fg, bg: here,
-        placeholder: node.props.placeholderTextColor ?? null });
+        placeholder: node.props.placeholderTextColor ?? null, hint: typeof node.props.placeholder === 'string' && node.props.placeholder !== '' });
     } else if (node.type === 'Icon' || node.type === 'ActivityIndicator') {
       const fg = parseColour(node.props.color === undefined ? '#000000' : node.props.color);
       out.icons.push({ id: node.props.name || node.type, colour: node.props.color ?? null, fg, bg: here });
@@ -131,6 +131,20 @@ export function unreadable(found, min = 3) {
   check('icon', found.icons, (i) => i.id);
   check('input', found.inputs, (i) => i.id);
   return bad;
+}
+
+/**
+ * 059 T022: placeholders that cannot be read. A TextInput with a placeholder and no
+ * `placeholderTextColor` draws the system's light-mode placeholder grey (translucent dark grey,
+ * rgba(60,60,67,0.3) on iOS), which vanishes on a dark panel; one with a colour must reach `min`:1.
+ */
+export const SYSTEM_PLACEHOLDER = 'rgba(60,60,67,0.3)';
+export function faintPlaceholders(found, min = 3) {
+  return found.inputs
+    .filter((i) => i.hint)
+    .map((i) => ({ i, ratio: contrast(parseColour(i.placeholder ?? SYSTEM_PLACEHOLDER), i.bg) }))
+    .filter(({ ratio }) => ratio < min)
+    .map(({ i, ratio }) => `placeholder ${JSON.stringify(i.id)}: ${i.placeholder ?? 'system grey'} on ${i.bg.slice(0, 3).join(',')} = ${ratio.toFixed(2)}`);
 }
 
 /**
