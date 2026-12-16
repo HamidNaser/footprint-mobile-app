@@ -252,6 +252,11 @@ const IMPLICIT = {
     from: 'Text default colour (the title sets no colour of its own)',
     colours: ['#000000'],
   },
+  // 059 T018: the place search field's TextInput sets no text colour, so it types in the platform default, black.
+  'src/components/profile/PlaceSearchField.js': {
+    from: 'TextInput default text colour (the search field sets no colour of its own)',
+    colours: ['#000000'],
+  },
   'src/components/auth/ForgotPasswordModal.js': {
     from: 'TextInput default text colour (the email and code fields set no colour of their own)',
     colours: ['#000000'],

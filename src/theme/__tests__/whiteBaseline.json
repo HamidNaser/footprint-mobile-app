@@ -1622,6 +1622,13 @@
         "#000000"
       ]
     },
+    "src/components/profile/PlaceSearchField.js": {
+      "from": "TextInput default text colour (the search field sets no colour of its own)",
+      "source": "platform default",
+      "colours": [
+        "#000000"
+      ]
+    },
     "src/components/auth/ForgotPasswordModal.js": {
       "from": "TextInput default text colour (the email and code fields set no colour of their own)",
       "source": "platform default",

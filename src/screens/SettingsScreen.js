@@ -32,8 +32,7 @@ import { privacyPolicyUrl, termsUrl } from '../config/web.config';
 import { useSync } from '../context';
 import { useLook } from '../theme/LookProvider';
 import { syncBadgeStatus, SyncBadgeStatus } from '../utils/syncStatus';
-
-const PRIMARY_COLOR = '#4361ee';
+import { makeStyles } from '../theme/makeStyles';
 
 /** Human label for a precision radius (meters). `null` => Private. */
 const precisionLabel = (meters) => {
@@ -73,12 +72,16 @@ const LOOK_OPTIONS = [
 /**
  * Section header component
  */
-const SectionHeader = memo(({ title, icon }) => (
+const SectionHeader = memo(({ title, icon }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.sectionHeader}>
-    {icon && <Ionicons name={icon} size={18} color="#8E8E93" style={styles.sectionIcon} />}
+    {icon && <Ionicons name={icon} size={18} color={palette.textMuted} style={styles.sectionIcon} />}
     <Text style={styles.sectionTitle}>{title}</Text>
   </View>
-));
+);
+});
 
 SectionHeader.displayName = 'SectionHeader';
 
@@ -87,7 +90,7 @@ SectionHeader.displayName = 'SectionHeader';
  */
 const SettingsRow = memo(({
   icon,
-  iconColor = '#8E8E93',
+  iconColor: iconColorProp,
   title,
   subtitle,
   value,
@@ -95,7 +98,11 @@ const SettingsRow = memo(({
   showChevron = true,
   rightComponent,
   danger = false,
-}) => (
+}) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const iconColor = iconColorProp === undefined ? palette.textMuted : iconColorProp;
+  return (
   <TouchableOpacity
     style={styles.settingsRow}
     onPress={onPress}
@@ -114,17 +121,21 @@ const SettingsRow = memo(({
     {value && <Text style={styles.settingsValue}>{value}</Text>}
     {rightComponent}
     {showChevron && onPress && (
-      <Ionicons name="chevron-forward" size={20} color="#C7C7CC" />
+      <Ionicons name="chevron-forward" size={20} color={palette.iconFaint} />
     )}
   </TouchableOpacity>
-));
+);
+});
 
 SettingsRow.displayName = 'SettingsRow';
 
 /**
  * Toggle row component
  */
-const ToggleRow = memo(({ icon, iconColor, title, subtitle, value, onValueChange }) => (
+const ToggleRow = memo(({ icon, iconColor, title, subtitle, value, onValueChange }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.settingsRow}>
     {icon && (
       <View style={[styles.settingsIcon, { backgroundColor: iconColor + '20' }]}>
@@ -138,23 +149,27 @@ const ToggleRow = memo(({ icon, iconColor, title, subtitle, value, onValueChange
     <Switch
       value={value}
       onValueChange={onValueChange}
-      trackColor={{ false: '#E5E5EA', true: PRIMARY_COLOR + '80' }}
-      thumbColor={value ? PRIMARY_COLOR : '#FFF'}
+      trackColor={{ false: palette.line, true: palette.primary + '80' }}
+      thumbColor={value ? palette.primary : palette.switchThumb}
     />
   </View>
-));
+);
+});
 
 ToggleRow.displayName = 'ToggleRow';
 
 /**
  * Storage mode selector modal content
  */
-const StorageModeSelector = memo(({ currentMode, onSelect, onClose }) => (
+const StorageModeSelector = memo(({ currentMode, onSelect, onClose }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.modalContent}>
     <View style={styles.modalHeader}>
       <Text style={styles.modalTitle}>Storage Mode</Text>
       <TouchableOpacity onPress={onClose}>
-        <Ionicons name="close" size={24} color="#333" />
+        <Ionicons name="close" size={24} color={palette.text} />
       </TouchableOpacity>
     </View>
     <Text style={styles.modalSubtitle}>
@@ -172,19 +187,19 @@ const StorageModeSelector = memo(({ currentMode, onSelect, onClose }) => (
       >
         <View style={[
           styles.modeIcon,
-          { backgroundColor: currentMode === mode ? PRIMARY_COLOR : '#F2F2F7' },
+          { backgroundColor: currentMode === mode ? palette.primary : palette.background },
         ]}>
           <Ionicons
             name={config.icon}
             size={24}
-            color={currentMode === mode ? '#FFF' : '#8E8E93'}
+            color={currentMode === mode ? palette.onPrimary : palette.textMuted}
           />
         </View>
         <View style={styles.modeContent}>
           <View style={styles.modeHeader}>
             <Text style={styles.modeTitle}>{config.title}</Text>
             {currentMode === mode && (
-              <Ionicons name="checkmark-circle" size={20} color={PRIMARY_COLOR} />
+              <Ionicons name="checkmark-circle" size={20} color={palette.primaryText} />
             )}
           </View>
           <Text style={styles.modeSubtitle}>{config.subtitle}</Text>
@@ -196,7 +211,8 @@ const StorageModeSelector = memo(({ currentMode, onSelect, onClose }) => (
       </TouchableOpacity>
     ))}
   </View>
-));
+);
+});
 
 StorageModeSelector.displayName = 'StorageModeSelector';
 
@@ -204,12 +220,15 @@ StorageModeSelector.displayName = 'StorageModeSelector';
  * Location-precision selector modal content. Lets the user pick how precisely a
  * given audience (family or friends) sees the location attached to their entries.
  */
-const PrecisionSelector = memo(({ title, currentMeters, onSelect, onClose }) => (
+const PrecisionSelector = memo(({ title, currentMeters, onSelect, onClose }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.modalContent}>
     <View style={styles.modalHeader}>
       <Text style={styles.modalTitle}>{title}</Text>
       <TouchableOpacity onPress={onClose}>
-        <Ionicons name="close" size={24} color="#333" />
+        <Ionicons name="close" size={24} color={palette.text} />
       </TouchableOpacity>
     </View>
     <Text style={styles.modalSubtitle}>
@@ -226,19 +245,19 @@ const PrecisionSelector = memo(({ title, currentMeters, onSelect, onClose }) => 
         >
           <View style={[
             styles.modeIcon,
-            { backgroundColor: selected ? PRIMARY_COLOR : '#F2F2F7' },
+            { backgroundColor: selected ? palette.primary : palette.background },
           ]}>
             <Ionicons
               name={opt.meters === null ? 'lock-closed' : 'location'}
               size={22}
-              color={selected ? '#FFF' : '#8E8E93'}
+              color={selected ? palette.onPrimary : palette.textMuted}
             />
           </View>
           <View style={styles.modeContent}>
             <View style={styles.modeHeader}>
               <Text style={styles.modeTitle}>{opt.label}</Text>
               {selected && (
-                <Ionicons name="checkmark-circle" size={20} color={PRIMARY_COLOR} />
+                <Ionicons name="checkmark-circle" size={20} color={palette.primaryText} />
               )}
             </View>
             <Text style={styles.modeSubtitle}>{opt.hint}</Text>
@@ -247,7 +266,8 @@ const PrecisionSelector = memo(({ title, currentMeters, onSelect, onClose }) => 
       );
     })}
   </View>
-));
+);
+});
 
 PrecisionSelector.displayName = 'PrecisionSelector';
 
@@ -255,25 +275,27 @@ PrecisionSelector.displayName = 'PrecisionSelector';
  * Sync status indicator
  */
 const SyncStatusIndicator = memo(({ pendingCount, failedCount = 0, lastSyncStatus, isOnline }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const status = syncBadgeStatus({ pendingCount, failedCount, isOnline });
   let icon, color, text;
 
   if (status === SyncBadgeStatus.OFFLINE) {
     icon = 'cloud-offline';
-    color = '#8E8E93';
+    color = palette.textMuted;
     text = 'Offline';
   } else if (status === SyncBadgeStatus.FAILED) {
     // Ahead of the pending count: these will not clear on their own.
     icon = 'alert-circle';
-    color = '#FF3B30';
+    color = palette.danger;
     text = failedCount === 1 ? '1 not sent' : `${failedCount} not sent`;
   } else if (status === SyncBadgeStatus.PENDING) {
     icon = 'cloud-upload';
-    color = '#FF9500';
+    color = palette.warning;
     text = `${pendingCount} pending`;
   } else {
     icon = 'cloud-done';
-    color = '#34C759';
+    color = palette.success;
     text = lastSyncStatus || 'Synced';
   }
 
@@ -291,6 +313,8 @@ SyncStatusIndicator.displayName = 'SyncStatusIndicator';
  * Main SettingsScreen component
  */
 export default function SettingsScreen({ navigation }) {
+  const { look, setLook, palette } = useLook();
+  const styles = useStyles();
   const { user, logout } = useAuth();
 
   // Queue depth is owned by the sync context, which reads it from the queue and keeps
@@ -313,7 +337,6 @@ export default function SettingsScreen({ navigation }) {
 
   // State
   const [storageMode, setStorageMode] = useState(StorageMode.CLOUD_SYNC);
-  const { look, setLook } = useLook();
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [autoBackup, setAutoBackup] = useState(true);
   const [lastSyncStatus, setLastSyncStatus] = useState('');
@@ -540,7 +563,7 @@ export default function SettingsScreen({ navigation }) {
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={24} color="#333" />
+          <Ionicons name="arrow-back" size={24} color={palette.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Settings</Text>
         <View style={{ width: 24 }} />
@@ -574,7 +597,7 @@ export default function SettingsScreen({ navigation }) {
         <View style={styles.section}>
           <SettingsRow
             icon="images"
-            iconColor={PRIMARY_COLOR}
+            iconColor={palette.primaryText}
             title="Import photos"
             subtitle="Group your camera roll into entries"
             onPress={() => navigation.navigate('Import')}
@@ -582,7 +605,7 @@ export default function SettingsScreen({ navigation }) {
           {/* 052 (T014): the way to the people found in the photographs. */}
           <SettingsRow
             icon="people-outline"
-            iconColor={PRIMARY_COLOR}
+            iconColor={palette.primaryText}
             title="Faces in your photos"
             subtitle="Find, name and look through the people in your photos"
             onPress={() => navigation.navigate('People')}
@@ -593,7 +616,7 @@ export default function SettingsScreen({ navigation }) {
             */}
           <SettingsRow
             icon="calendar-outline"
-            iconColor={PRIMARY_COLOR}
+            iconColor={palette.primaryText}
             title="Waiting for a date"
             subtitle="Photographs the import could not date"
             onPress={() => navigation.navigate('UndatedPhotos')}
@@ -601,7 +624,7 @@ export default function SettingsScreen({ navigation }) {
           {/* 046 (FR-005): the way back to the list when the Home card is gone for good. */}
           <SettingsRow
             icon="create-outline"
-            iconColor={PRIMARY_COLOR}
+            iconColor={palette.primaryText}
             title="Memories still to write"
             subtitle="Imported memories waiting for your words"
             onPress={() => navigation.navigate('StoryBacklog')}
@@ -613,14 +636,14 @@ export default function SettingsScreen({ navigation }) {
         <View style={styles.section}>
           <SettingsRow
             icon={storageModeConfig.icon}
-            iconColor={PRIMARY_COLOR}
+            iconColor={palette.primaryText}
             title="Storage Mode"
             subtitle={storageModeConfig.subtitle}
             onPress={() => setShowStorageModal(true)}
           />
           <SettingsRow
             icon="ban-outline"
-            iconColor="#FF3B30"
+            iconColor={palette.danger}
             title={BLOCKED_PEOPLE_TITLE}
             subtitle={BLOCKED_PEOPLE_ROW_SUBTITLE}
             onPress={() => navigation.navigate('BlockedPeople')}
@@ -632,7 +655,7 @@ export default function SettingsScreen({ navigation }) {
         <View style={styles.section}>
           <SettingsRow
             icon="people"
-            iconColor="#34C759"
+            iconColor={palette.success}
             title="Family sees"
             subtitle="How precisely family sees your locations"
             value={precisionLabel(familyMeters)}
@@ -640,7 +663,7 @@ export default function SettingsScreen({ navigation }) {
           />
           <SettingsRow
             icon="person-add"
-            iconColor="#5AC8FA"
+            iconColor={palette.teal}
             title="Friends see"
             subtitle="How precisely friends see your locations"
             value={precisionLabel(friendsMeters)}
@@ -653,7 +676,7 @@ export default function SettingsScreen({ navigation }) {
         <View style={styles.section}>
           <ToggleRow
             icon="bulb-outline"
-            iconColor="#FF9500"
+            iconColor={palette.warning}
             title="Show suggested memories"
             subtitle="Days that might have mattered, on your timeline"
             value={showSuggestions}
@@ -666,7 +689,7 @@ export default function SettingsScreen({ navigation }) {
           />
           <ToggleRow
             icon="notifications-outline"
-            iconColor="#FF9500"
+            iconColor={palette.warning}
             title="Notify me about them"
             subtitle="Off by default. We will not interrupt you unless you ask us to"
             value={notifyAboutSuggestions}
@@ -691,14 +714,14 @@ export default function SettingsScreen({ navigation }) {
               accessibilityState={{ selected: look === option.look }}
               activeOpacity={0.7}
             >
-              <View style={[styles.settingsIcon, { backgroundColor: '#FF9500' + '20' }]}>
-                <Ionicons name={option.icon} size={20} color="#FF9500" />
+              <View style={[styles.settingsIcon, { backgroundColor: palette.warning + '20' }]}>
+                <Ionicons name={option.icon} size={20} color={palette.warning} />
               </View>
               <View style={styles.settingsContent}>
                 <Text style={styles.settingsTitle}>{option.title}</Text>
               </View>
               {look === option.look && (
-                <Ionicons name="checkmark-circle" size={20} color={PRIMARY_COLOR} />
+                <Ionicons name="checkmark-circle" size={20} color={palette.primaryText} />
               )}
             </TouchableOpacity>
           ))}
@@ -709,7 +732,7 @@ export default function SettingsScreen({ navigation }) {
         <View style={styles.section}>
           <ToggleRow
             icon="notifications-outline"
-            iconColor="#5856D6"
+            iconColor={palette.indigoIcon}
             title="Push Notifications"
             subtitle="Get notified about family updates"
             value={notificationsEnabled}
@@ -718,7 +741,7 @@ export default function SettingsScreen({ navigation }) {
           {storageMode !== StorageMode.LOCAL_ONLY && (
             <ToggleRow
               icon="cloud-upload-outline"
-              iconColor="#007AFF"
+              iconColor={palette.accentText}
               title="Auto Backup"
               subtitle="Automatically backup new entries"
               value={autoBackup}
@@ -734,27 +757,27 @@ export default function SettingsScreen({ navigation }) {
             <View style={styles.section}>
               <SettingsRow
                 icon="person-outline"
-                iconColor="#8E8E93"
+                iconColor={palette.textMuted}
                 title={user.displayName || user.email}
                 subtitle={user.email}
                 showChevron={false}
               />
               <SettingsRow
                 icon="key-outline"
-                iconColor="#8E8E93"
+                iconColor={palette.textMuted}
                 title="Change password"
                 onPress={() => navigation.navigate('ChangePassword')}
               />
               <SettingsRow
                 icon="log-out-outline"
-                iconColor="#FF3B30"
+                iconColor={palette.danger}
                 title="Log Out"
                 onPress={handleLogout}
                 danger
               />
               <SettingsRow
                 icon="trash-outline"
-                iconColor="#FF3B30"
+                iconColor={palette.danger}
                 title="Delete my account"
                 subtitle="Sign out and erase your account"
                 onPress={() => navigation.navigate('DeleteAccount')}
@@ -769,26 +792,26 @@ export default function SettingsScreen({ navigation }) {
         <View style={styles.section}>
           <SettingsRow
             icon="document-text-outline"
-            iconColor="#8E8E93"
+            iconColor={palette.textMuted}
             title="Privacy Policy"
             onPress={handlePrivacyPolicy}
           />
           <SettingsRow
             icon="reader-outline"
-            iconColor="#8E8E93"
+            iconColor={palette.textMuted}
             title="Terms of Service"
             onPress={handleTermsOfService}
           />
           {/* 055 (T011, FR-009): same seven questions and answers as the web Help page. */}
           <SettingsRow
             icon="help-circle-outline"
-            iconColor="#8E8E93"
+            iconColor={palette.textMuted}
             title="Help"
             onPress={() => navigation.navigate('Help')}
           />
           <SettingsRow
             icon="information-circle-outline"
-            iconColor="#8E8E93"
+            iconColor={palette.textMuted}
             title="Version"
             value="1.0.0"
             showChevron={false}
@@ -839,10 +862,10 @@ export default function SettingsScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
 
   // Header
@@ -852,14 +875,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
 
   // Content
@@ -874,7 +897,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     margin: 16,
     padding: 16,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderRadius: 12,
   },
   syncStatus: {
@@ -889,13 +912,13 @@ const styles = StyleSheet.create({
   syncButton: {
     paddingHorizontal: 16,
     paddingVertical: 8,
-    backgroundColor: PRIMARY_COLOR + '15',
+    backgroundColor: p.primary + '15',
     borderRadius: 8,
   },
   syncButtonText: {
     fontSize: 14,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
 
   // Section
@@ -912,11 +935,11 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#8E8E93',
+    color: p.textMuted,
     letterSpacing: 0.5,
   },
   section: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     marginHorizontal: 16,
     borderRadius: 12,
     overflow: 'hidden',
@@ -928,7 +951,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   settingsIcon: {
     width: 32,
@@ -943,20 +966,20 @@ const styles = StyleSheet.create({
   },
   settingsTitle: {
     fontSize: 16,
-    color: '#000',
+    color: p.textStrong,
   },
   settingsSubtitle: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 2,
   },
   settingsValue: {
     fontSize: 16,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginRight: 8,
   },
   dangerText: {
-    color: '#FF3B30',
+    color: p.danger,
   },
 
   // Modal
@@ -966,10 +989,10 @@ const styles = StyleSheet.create({
   },
   modalBackdrop: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    backgroundColor: p.overlayLight,
   },
   modalContent: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 20,
@@ -984,11 +1007,11 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#000',
+    color: p.textStrong,
   },
   modalSubtitle: {
     fontSize: 15,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginBottom: 20,
   },
 
@@ -998,12 +1021,12 @@ const styles = StyleSheet.create({
     padding: 16,
     borderRadius: 12,
     marginBottom: 12,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   modeOptionSelected: {
-    backgroundColor: PRIMARY_COLOR + '10',
+    backgroundColor: p.primary + '10',
     borderWidth: 1,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   modeIcon: {
     width: 48,
@@ -1024,22 +1047,22 @@ const styles = StyleSheet.create({
   modeTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   modeSubtitle: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 2,
   },
   modeDescription: {
     fontSize: 13,
-    color: '#666',
+    color: p.textSecondary,
     marginTop: 8,
     lineHeight: 18,
   },
   modeWarning: {
     fontSize: 12,
-    color: '#FF9500',
+    color: p.warning,
     marginTop: 6,
     fontWeight: '500',
   },
@@ -1053,11 +1076,11 @@ const styles = StyleSheet.create({
   footerText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   footerSubtext: {
     fontSize: 13,
-    color: '#AEAEB2',
+    color: p.iconMuted,
     marginTop: 4,
   },
-});
+}));

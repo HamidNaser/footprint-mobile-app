@@ -10,10 +10,10 @@ import React from 'react';
 import { Text, StyleSheet } from 'react-native';
 import SuggestionCard from './SuggestionCard';
 import { MAYBE_LATER_EMPTY_TEXT, MAYBE_LATER_INTRO_TEXT } from './suggestionsWording';
-
-const TEXT_MUTED = '#64748b';
+import { makeStyles } from '../../theme/makeStyles';
 
 export default function MaybeLaterList({ suggestions, onYes, onNo }) {
+  const styles = useStyles();
   return (
     <>
       <Text style={styles.intro}>{MAYBE_LATER_INTRO_TEXT}</Text>
@@ -28,7 +28,7 @@ export default function MaybeLaterList({ suggestions, onYes, onNo }) {
   );
 }
 
-const styles = StyleSheet.create({
-  intro: { fontSize: 14, color: TEXT_MUTED, marginBottom: 12 },
-  empty: { fontSize: 15, color: TEXT_MUTED, textAlign: 'center', paddingVertical: 24 },
-});
+const useStyles = makeStyles((p) => ({
+  intro: { fontSize: 14, color: p.textSlateMuted, marginBottom: 12 },
+  empty: { fontSize: 15, color: p.textSlateMuted, textAlign: 'center', paddingVertical: 24 },
+}));

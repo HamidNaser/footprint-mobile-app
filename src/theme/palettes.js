@@ -234,7 +234,7 @@ const TABLE = {
   // White rgba(255,255,255,0.65) — borderColor:2 in capture/DualShutterCamera
   cameraRing: ['rgba(255,255,255,0.65)', 'rgba(255,255,255,0.65)'],
   // White #f2f7ff — backgroundColor:2 in capture/SaveAudienceSheet, suggestions/SendRequestSheet
-  selectedTint: ['#f2f7ff', '#1a2c55'],
+  selectedTint: ['#f2f7ff', '#22386e'],
   // White #d97706 — color:2 in events/RsvpBar, src/data/eventsData
   warningDeep: ['#d97706', '#fbbf24'],
   // White #fde8e6 — backgroundColor:2 in home/StoryCard, StoryBacklogScreen
@@ -567,6 +567,10 @@ const TABLE = {
   pageSoft: ['#f5f5f7', '#0a1424'],
   // White #f97316 (same as orange) — the orange round button FILL under a white icon (FamilyScreen, FriendsScreen "Places" button); Dark is deeper so the white icon reads (5.2:1), where `orange` is light
   orangeFill: ['#f97316', '#c2410c'],
+  // White #f1f5f9 (same as fillSlate) — the hairline between rows of the place search results (borderBottomColor in profile/PlaceSearchField); Dark is a subtle line, where fillSlate is a panel fill
+  // White #5856d6 (same as indigo) — an indigo ICON on its own 12% wash (iconColor in SettingsScreen); Dark is lighter so the icon reads on the wash (3.6:1), where `indigo` is a fill
+  indigoIcon: ['#5856d6', '#8f8dff'],
+  lineSlateFaint: ['#f1f5f9', '#2a3b57'],
   // White #8e8e93 — a map pin of unknown kind, drawn on the map tile (NumberedPin); same on both looks
   pinUnknown: ['#8e8e93', '#8e8e93'],
   // White #f1f5f9 — the track of a segmented toggle drawn ON a panel (PlaceDetailsExplorer); Dark is lifted so the active segment (a surface) shows against it

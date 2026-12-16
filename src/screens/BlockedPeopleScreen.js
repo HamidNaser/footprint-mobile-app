@@ -23,11 +23,12 @@ import {
   UNBLOCK_FAILED_TEXT,
   blockedLine,
 } from '../components/requests/requestsWording';
-
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 export default function BlockedPeopleScreen({ navigation }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { accessToken } = useAuth();
   const [people, setPeople] = useState(null); // null = loading or unreadable
   const [failed, setFailed] = useState(false);
@@ -100,7 +101,7 @@ export default function BlockedPeopleScreen({ navigation }) {
     <SafeAreaView style={styles.container} testID="blocked-people-screen">
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel={BACK_LABEL} testID="blocked-back">
-          <Ionicons name="chevron-back" size={26} color={PRIMARY_COLOR} />
+          <Ionicons name="chevron-back" size={26} color={palette.primaryText} />
         </TouchableOpacity>
         <Text style={styles.title}>{BLOCKED_PEOPLE_TITLE}</Text>
       </View>
@@ -112,19 +113,19 @@ export default function BlockedPeopleScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.pageSoft },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8 },
-  title: { fontSize: 26, fontWeight: '700', color: '#1a1a2e', marginLeft: 4 },
+  title: { fontSize: 26, fontWeight: '700', color: p.textInk, marginLeft: 4 },
   body: { padding: 16 },
-  muted: { fontSize: 13, color: TEXT_MUTED, marginBottom: 12 },
-  empty: { fontSize: 15, color: TEXT_MUTED, textAlign: 'center', marginVertical: 24 },
+  muted: { fontSize: 13, color: p.textSlateMuted, marginBottom: 12 },
+  empty: { fontSize: 15, color: p.textSlateMuted, textAlign: 'center', marginVertical: 24 },
   center: { alignItems: 'center', marginVertical: 24 },
-  row: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+  row: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: p.surface },
   rowText: { flex: 1, marginLeft: 12 },
-  name: { fontSize: 16, fontWeight: '600', color: '#1a1a2e' },
-  line: { fontSize: 14, color: TEXT_MUTED, marginTop: 2 },
-  failed: { fontSize: 13, color: '#dc2626', marginTop: 4 },
-  link: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR, paddingVertical: 8 },
+  name: { fontSize: 16, fontWeight: '600', color: p.textInk },
+  line: { fontSize: 14, color: p.textSlateMuted, marginTop: 2 },
+  failed: { fontSize: 13, color: p.dangerStrong, marginTop: 4 },
+  link: { fontSize: 15, fontWeight: '600', color: p.primaryText, paddingVertical: 8 },
   disabled: { opacity: 0.5 },
-});
+}));
