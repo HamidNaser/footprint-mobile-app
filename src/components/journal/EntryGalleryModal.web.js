@@ -27,6 +27,8 @@ import { VideoThumbnail } from '../media/VideoThumbnail';
 import DerivativeImage from '../media/DerivativeImage';
 import { FailedSlot } from '../media/FailedTile';
 import { parseDateKey } from '../../utils/journalDate';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const MAP_HEIGHT = 200;
@@ -36,10 +38,12 @@ const MEDIA_ITEM_SIZE = 120;
  * Map placeholder for web (shows coordinates)
  */
 const MapSection = memo(({ location }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   if (!location) {
     return (
       <View style={styles.mapPlaceholder}>
-        <Ionicons name="location-outline" size={32} color="#8E8E93" />
+        <Ionicons name="location-outline" size={32} color={palette.textMuted} />
         <Text style={styles.mapPlaceholderText}>No location data</Text>
       </View>
     );
@@ -47,7 +51,7 @@ const MapSection = memo(({ location }) => {
 
   return (
     <View style={styles.mapPlaceholder}>
-      <Ionicons name="map-outline" size={40} color="#007AFF" />
+      <Ionicons name="map-outline" size={40} color={palette.accentText} />
       <Text style={styles.mapLocationName}>{location.name || 'Location'}</Text>
       <Text style={styles.mapCoordinates}>
         {location.lat?.toFixed(4)}, {location.lng?.toFixed(4)}
@@ -66,6 +70,7 @@ const MediaRow = memo(({
   onItemPress, 
   primaryColor 
 }) => {
+  const styles = useStyles();
   if (!items || items.length === 0) return null;
 
   return (
@@ -123,8 +128,11 @@ export const EntryGalleryModal = memo(({
   onClose,
   onPhotoPress,
   onVideoPress,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
   // Extract photos and videos from content blocks
   const { photos, videos, location } = useMemo(() => {
     const photos = [];
@@ -173,7 +181,7 @@ export const EntryGalleryModal = memo(({
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Ionicons name="close" size={28} color="#333" />
+            <Ionicons name="close" size={28} color={palette.text} />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
             <Text style={styles.headerTitle}>Gallery</Text>
@@ -210,7 +218,7 @@ export const EntryGalleryModal = memo(({
           {/* Empty state if no media */}
           {photos.length === 0 && videos.length === 0 && (
             <View style={styles.emptyState}>
-              <Ionicons name="images-outline" size={48} color="#C7C7CC" />
+              <Ionicons name="images-outline" size={48} color={palette.iconFaint} />
               <Text style={styles.emptyText}>No media in this entry</Text>
             </View>
           )}
@@ -220,10 +228,10 @@ export const EntryGalleryModal = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#F8F9FA',
+    backgroundColor: p.fillLight,
   },
 
   // Header
@@ -234,8 +242,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5E5',
-    backgroundColor: '#FFF',
+    borderBottomColor: p.lineLight,
+    backgroundColor: p.surface,
   },
   closeButton: {
     width: 44,
@@ -250,11 +258,11 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   headerDate: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 2,
   },
   headerRight: {
@@ -269,24 +277,24 @@ const styles = StyleSheet.create({
   // Map section placeholder
   mapPlaceholder: {
     height: MAP_HEIGHT,
-    backgroundColor: '#E8ECEF',
+    backgroundColor: p.fillGallery,
     justifyContent: 'center',
     alignItems: 'center',
   },
   mapPlaceholderText: {
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 8,
   },
   mapLocationName: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
     marginTop: 8,
   },
   mapCoordinates: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 4,
   },
 
@@ -297,7 +305,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
     paddingHorizontal: 16,
     marginBottom: 12,
   },
@@ -310,7 +318,7 @@ const styles = StyleSheet.create({
     height: MEDIA_ITEM_SIZE,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#E5E5E5',
+    backgroundColor: p.lineLight,
   },
   mediaImage: {
     width: '100%',
@@ -323,7 +331,7 @@ const styles = StyleSheet.create({
   },
   playOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    backgroundColor: p.overlayFaint,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -337,9 +345,9 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 15,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 12,
   },
-});
+}));
 
 export default EntryGalleryModal;

@@ -10,11 +10,13 @@ import {
   View,
   Text,
   TouchableOpacity,
-  StyleSheet,
   Modal,
   Animated,
   Platform,
 } from 'react-native';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 /**
  * Available reactions with their meanings
@@ -38,6 +40,7 @@ export const getReactionByKey = (key) => {
  * ReactionButton - Individual reaction emoji button
  */
 const ReactionButton = memo(({ reaction, isSelected, onPress, size = 28 }) => {
+  const styles = useStyles();
   return (
     <TouchableOpacity
       style={[
@@ -64,6 +67,7 @@ export const ReactionPicker = memo(({
   currentReaction,
   position = { top: 0, left: 0 },
 }) => {
+  const styles = useStyles();
   const handleSelect = useCallback((reaction) => {
     onSelect(reaction);
     onClose();
@@ -108,6 +112,7 @@ export const ReactionDisplay = memo(({
   onPress,
   size = 'normal',
 }) => {
+  const styles = useStyles();
   if (!reactions || Object.keys(reactions).length === 0) {
     return null;
   }
@@ -160,8 +165,12 @@ export const QuickReactButton = memo(({
   onLongPress,
   onPress,
   userReaction,
-  primaryColor = '#4361ee',
+  primaryColor: primaryColorProp,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.primary : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   const reaction = userReaction ? getReactionByKey(userReaction) : null;
 
   return (
@@ -175,7 +184,7 @@ export const QuickReactButton = memo(({
       {reaction ? (
         <Text style={styles.quickReactEmoji}>{reaction.emoji}</Text>
       ) : (
-        <Text style={[styles.quickReactPlaceholder, { color: primaryColor }]}>
+        <Text style={[styles.quickReactPlaceholder, { color: primaryInk }]}>
           ❤️
         </Text>
       )}
@@ -183,11 +192,11 @@ export const QuickReactButton = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   // Overlay
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.2)',
+    backgroundColor: p.shadowMid,
   },
 
   // Picker container
@@ -197,13 +206,13 @@ const styles = StyleSheet.create({
 
   picker: {
     flexDirection: 'row',
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderRadius: 24,
     paddingHorizontal: 8,
     paddingVertical: 6,
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.25,
         shadowRadius: 8,
@@ -223,7 +232,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   reactionButtonSelected: {
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillSubtle,
   },
   reactionEmoji: {
     fontSize: 28,
@@ -244,7 +253,7 @@ const styles = StyleSheet.create({
   },
   reactionCountText: {
     fontSize: 14,
-    color: '#666',
+    color: p.textSecondary,
     marginLeft: 3,
   },
 
@@ -259,6 +268,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     opacity: 0.4,
   },
-});
+}));
 
 export default ReactionPicker;

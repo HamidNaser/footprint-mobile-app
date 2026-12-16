@@ -26,6 +26,8 @@ import {
   Dimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -38,7 +40,10 @@ const INDICATOR_WIDTH = 130;
 /**
  * Swipe indicator that shows during gesture
  */
-const SwipeIndicator = memo(({ direction, opacity, translateX }) => (
+const SwipeIndicator = memo(({ direction, opacity, translateX }) => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
   <Animated.View
     style={[
       styles.indicator,
@@ -52,13 +57,14 @@ const SwipeIndicator = memo(({ direction, opacity, translateX }) => (
     <Ionicons
       name={direction === 'left' ? 'chevron-back' : 'chevron-forward'}
       size={24}
-      color="#4361ee"
+      color={palette.primaryText}
     />
     <Text style={styles.indicatorText}>
       {direction === 'left' ? 'Previous' : 'Next'}
     </Text>
   </Animated.View>
-));
+);
+  });
 
 /**
  * DateSwipeContainer Component
@@ -72,6 +78,7 @@ const DateSwipeContainer = ({
   enabled = true,
   style,
 }) => {
+  const styles = useStyles();
   // Animation values
   const translateX = useRef(new Animated.Value(0)).current;
   const indicatorOpacity = useRef(new Animated.Value(0)).current;
@@ -232,7 +239,7 @@ const DateSwipeContainer = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
     overflow: 'hidden',
@@ -256,24 +263,24 @@ const styles = StyleSheet.create({
 
   indicatorLeft: {
     left: 0,
-    backgroundColor: 'rgba(240, 244, 255, 0.95)',
+    backgroundColor: p.dateBarGlass,
     borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: '#E5E5E5',
+    borderRightColor: p.lineLight,
   },
 
   indicatorRight: {
     right: 0,
-    backgroundColor: 'rgba(240, 244, 255, 0.95)',
+    backgroundColor: p.dateBarGlass,
     borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: '#E5E5E5',
+    borderLeftColor: p.lineLight,
   },
 
   indicatorText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#4361ee',
+    color: p.primaryText,
   },
-});
+}));
 
 export { DateSwipeContainer };
 export default DateSwipeContainer;

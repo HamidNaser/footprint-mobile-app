@@ -23,6 +23,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { VisibilityOptions, VISIBILITY_CONFIG } from './JournalComposeModal';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 /**
  * QuickCaptureBar Component (WhatsApp-style)
@@ -32,10 +35,14 @@ const QuickCaptureBar = memo(({
   onCameraPress,
   onMicPress,
   placeholder = 'Message...',
-  primaryColor = '#4361ee',
+  primaryColor: primaryColorProp,
   defaultVisibility = VisibilityOptions.PRIVATE,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.primary : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   const [text, setText] = useState('');
   // 049 T015 (FR-007): held while it holds typed, unsaved words, so the 20-hour link refresh never remounts the screens over it.
   useBusyWhile(text.trim().length > 0, 'typing');
@@ -102,7 +109,7 @@ const QuickCaptureBar = memo(({
         onPress={() => setShowVisibilityMenu(true)}
         activeOpacity={0.7}
       >
-        <Ionicons name={visibilityConfig.icon} size={20} color={primaryColor} />
+        <Ionicons name={visibilityConfig.icon} size={20} color={primaryInk} />
       </TouchableOpacity>
 
       {/* Text input container */}
@@ -113,7 +120,7 @@ const QuickCaptureBar = memo(({
           value={text}
           onChangeText={setText}
           placeholder={placeholder}
-          placeholderTextColor="#999"
+          placeholderTextColor={palette.textFaint}
           multiline
           onContentSizeChange={handleContentSizeChange}
           textAlignVertical="center"
@@ -126,7 +133,7 @@ const QuickCaptureBar = memo(({
         onPress={handleCamera}
         activeOpacity={0.7}
       >
-        <Ionicons name="camera-outline" size={24} color="#666" />
+        <Ionicons name="camera-outline" size={24} color={palette.textSecondary} />
       </TouchableOpacity>
 
       {/* Mic or Send button */}
@@ -136,7 +143,7 @@ const QuickCaptureBar = memo(({
           onPress={handleSend}
           activeOpacity={0.8}
         >
-          <Ionicons name="send" size={20} color="#FFF" />
+          <Ionicons name="send" size={20} color={palette.onPrimary} />
         </TouchableOpacity>
       ) : (
         <TouchableOpacity
@@ -144,7 +151,7 @@ const QuickCaptureBar = memo(({
           onPress={handleMic}
           activeOpacity={0.7}
         >
-          <Ionicons name="mic-outline" size={24} color="#666" />
+          <Ionicons name="mic-outline" size={24} color={palette.textSecondary} />
         </TouchableOpacity>
       )}
 
@@ -169,16 +176,16 @@ const QuickCaptureBar = memo(({
                 <Ionicons 
                   name={cfg.icon} 
                   size={22} 
-                  color={visibility === key ? primaryColor : '#8E8E93'} 
+                  color={visibility === key ? primaryInk : palette.textMuted} 
                 />
                 <Text style={[
                   styles.visibilityOptionText,
-                  visibility === key && { color: primaryColor, fontWeight: '600' },
+                  visibility === key && { color: primaryInk, fontWeight: '600' },
                 ]}>
                   {cfg.label}
                 </Text>
                 {visibility === key && (
-                  <Ionicons name="checkmark" size={22} color={primaryColor} />
+                  <Ionicons name="checkmark" size={22} color={primaryInk} />
                 )}
               </TouchableOpacity>
             ))}
@@ -189,18 +196,18 @@ const QuickCaptureBar = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     paddingHorizontal: 8,
     paddingVertical: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E0E0E0',
+    borderTopColor: p.lineGrey,
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: -1 },
         shadowOpacity: 0.05,
         shadowRadius: 2,
@@ -228,7 +235,7 @@ const styles = StyleSheet.create({
 
   inputContainer: {
     flex: 1,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillSubtle,
     borderRadius: 20,
     marginHorizontal: 4,
     paddingHorizontal: 12,
@@ -238,7 +245,7 @@ const styles = StyleSheet.create({
 
   textInput: {
     fontSize: 16,
-    color: '#000',
+    color: p.textStrong,
     paddingVertical: Platform.OS === 'ios' ? 10 : 8,
     maxHeight: 120,
   },
@@ -254,11 +261,11 @@ const styles = StyleSheet.create({
   // Visibility menu styles
   visibilityOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: p.overlayLight,
     justifyContent: 'flex-end',
   },
   visibilityMenu: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingTop: 20,
@@ -267,7 +274,7 @@ const styles = StyleSheet.create({
   visibilityMenuTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
     textAlign: 'center',
     marginBottom: 16,
   },
@@ -280,10 +287,10 @@ const styles = StyleSheet.create({
   visibilityOptionText: {
     flex: 1,
     fontSize: 16,
-    color: '#000',
+    color: p.textStrong,
     marginLeft: 14,
   },
-});
+}));
 
 export { QuickCaptureBar };
 export default QuickCaptureBar;

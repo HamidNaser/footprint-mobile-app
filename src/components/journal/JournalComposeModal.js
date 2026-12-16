@@ -37,6 +37,9 @@ import LocationService from '../../services/LocationService';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { withLocation } from '../../services/CaptureLocation';
 import { CHOSEN_PEOPLE_LABEL } from '../requests/requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -96,6 +99,8 @@ export const LOCATION_SHARING_CONFIG = {
  * Attached media preview
  */
 const AttachedMediaPreview = ({ media, onRemove }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const isVideo = media.type === 'video';
 
   return (
@@ -119,7 +124,7 @@ const AttachedMediaPreview = ({ media, onRemove }) => {
         style={styles.removeMediaButton}
         onPress={() => onRemove(media)}
       >
-        <Ionicons name="close-circle" size={22} color="#FF3B30" />
+        <Ionicons name="close-circle" size={22} color={palette.danger} />
       </TouchableOpacity>
     </View>
   );
@@ -129,6 +134,9 @@ const AttachedMediaPreview = ({ media, onRemove }) => {
  * Audio recording preview
  */
 const AudioAttachment = ({ recording, onRemove, onPlay, primaryColor }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryInk = inkFor(palette, primaryColor);
   const formatDuration = (ms) => {
     if (!ms) return '0:00';
     const seconds = Math.floor(ms / 1000);
@@ -140,17 +148,17 @@ const AudioAttachment = ({ recording, onRemove, onPlay, primaryColor }) => {
   return (
     <View style={[styles.audioAttachment, { borderColor: primaryColor + '40' }]}>
       <View style={[styles.audioIcon, { backgroundColor: primaryColor + '20' }]}>
-        <Ionicons name="mic" size={20} color={primaryColor} />
+        <Ionicons name="mic" size={20} color={primaryInk} />
       </View>
       <View style={styles.audioInfo}>
         <Text style={styles.audioLabel}>Voice recording</Text>
         <Text style={styles.audioDuration}>{formatDuration(recording.duration)}</Text>
       </View>
       <TouchableOpacity onPress={onPlay}>
-        <Ionicons name="play-circle" size={28} color={primaryColor} />
+        <Ionicons name="play-circle" size={28} color={primaryInk} />
       </TouchableOpacity>
       <TouchableOpacity style={styles.audioRemove} onPress={onRemove}>
-        <Ionicons name="close-circle" size={22} color="#FF3B30" />
+        <Ionicons name="close-circle" size={22} color={palette.danger} />
       </TouchableOpacity>
     </View>
   );
@@ -160,6 +168,9 @@ const AudioAttachment = ({ recording, onRemove, onPlay, primaryColor }) => {
  * Visibility selector
  */
 const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryInk = inkFor(palette, primaryColor);
   const [isOpen, setIsOpen] = useState(false);
   const offered = VISIBILITY_CONFIG[value];
   const config = offered
@@ -178,7 +189,7 @@ const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => 
         accessibilityLabel={config.label}
         onPress={() => setIsOpen(true)}
       >
-        <Ionicons name={config.icon} size={22} color={primaryColor} />
+        <Ionicons name={config.icon} size={22} color={primaryInk} />
       </TouchableOpacity>
 
       <Modal visible={isOpen} transparent animationType="fade">
@@ -228,16 +239,16 @@ const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => 
                 <Ionicons 
                   name={cfg.icon} 
                   size={20} 
-                  color={value === key ? primaryColor : '#8E8E93'} 
+                  color={value === key ? primaryInk : palette.textMuted} 
                 />
                 <Text style={[
                   styles.visibilityOptionText,
-                  value === key && { color: primaryColor, fontWeight: '600' },
+                  value === key && { color: primaryInk, fontWeight: '600' },
                 ]}>
                   {cfg.label}
                 </Text>
                 {value === key && (
-                  <Ionicons name="checkmark" size={20} color={primaryColor} />
+                  <Ionicons name="checkmark" size={20} color={primaryInk} />
                 )}
               </TouchableOpacity>
             ))}
@@ -256,8 +267,12 @@ export const JournalComposeModal = ({
   onClose,
   onSave,
   entry = null, // For editing existing entry
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   // State
   const [text, setText] = useState('');
   const [attachedMedia, setAttachedMedia] = useState([]);
@@ -541,7 +556,7 @@ export const JournalComposeModal = ({
         <SafeAreaView style={styles.audioRecorderContainer}>
           <View style={styles.audioRecorderHeader}>
             <TouchableOpacity onPress={() => setShowAudioRecorder(false)}>
-              <Ionicons name="close" size={28} color="#000" />
+              <Ionicons name="close" size={28} color={palette.textStrong} />
             </TouchableOpacity>
             <Text style={styles.audioRecorderTitle}>Voice Recording</Text>
             <View style={{ width: 28 }} />
@@ -574,7 +589,7 @@ export const JournalComposeModal = ({
             <TouchableOpacity
               style={[
                 styles.saveButton,
-                { backgroundColor: hasContent ? primaryColor : '#E5E5EA' },
+                { backgroundColor: hasContent ? primaryColor : palette.line },
               ]}
               onPress={handleSave}
               disabled={!hasContent || isSaving}
@@ -599,7 +614,7 @@ export const JournalComposeModal = ({
               ref={textInputRef}
               style={styles.textInput}
               placeholder="What's on your mind?"
-              placeholderTextColor="#8E8E93"
+              placeholderTextColor={palette.textMuted}
               value={text}
               onChangeText={setText}
               multiline
@@ -638,14 +653,14 @@ export const JournalComposeModal = ({
             {/* Typed notes captured in sequence with the other captures */}
             {textNotes.map((note, index) => (
               <View key={`note-${index}`} style={styles.textNote}>
-                <Ionicons name="document-text-outline" size={18} color={primaryColor} />
+                <Ionicons name="document-text-outline" size={18} color={primaryInk} />
                 <Text style={styles.textNoteContent} numberOfLines={3}>
                   {note.content}
                 </Text>
                 <TouchableOpacity
                   onPress={() => setTextNotes(prev => prev.filter((_, i) => i !== index))}
                 >
-                  <Ionicons name="close-circle" size={22} color="#FF3B30" />
+                  <Ionicons name="close-circle" size={22} color={palette.danger} />
                 </TouchableOpacity>
               </View>
             ))}
@@ -678,9 +693,9 @@ export const JournalComposeModal = ({
                           <Ionicons
                             name={cfg.icon}
                             size={14}
-                            color={active ? primaryColor : '#8E8E93'}
+                            color={active ? primaryInk : palette.textMuted}
                           />
-                          <Text style={[styles.sharingChipText, active && { color: primaryColor }]}>
+                          <Text style={[styles.sharingChipText, active && { color: primaryInk }]}>
                             {cfg.label}
                           </Text>
                         </TouchableOpacity>
@@ -699,21 +714,21 @@ export const JournalComposeModal = ({
                 style={styles.toolbarButton}
                 onPress={() => setShowCamera(true)}
               >
-                <Ionicons name="camera-outline" size={24} color={primaryColor} />
+                <Ionicons name="camera-outline" size={24} color={primaryInk} />
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={styles.toolbarButton}
                 onPress={handlePickMedia}
               >
-                <Ionicons name="images-outline" size={24} color={primaryColor} />
+                <Ionicons name="images-outline" size={24} color={primaryInk} />
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={styles.toolbarButton}
                 onPress={() => setShowAudioRecorder(true)}
               >
-                <Ionicons name="mic-outline" size={24} color={primaryColor} />
+                <Ionicons name="mic-outline" size={24} color={primaryInk} />
               </TouchableOpacity>
 
               {/* Text note. The toolbar had photo, gallery, audio and location
@@ -723,7 +738,7 @@ export const JournalComposeModal = ({
                 style={styles.toolbarButton}
                 onPress={() => setShowTextNoteInput(true)}
               >
-                <Ionicons name="text-outline" size={24} color={primaryColor} />
+                <Ionicons name="text-outline" size={24} color={primaryInk} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -733,7 +748,7 @@ export const JournalComposeModal = ({
                 <Ionicons 
                   name={selectedLocation ? "location" : "location-outline"} 
                   size={24} 
-                  color={selectedLocation ? primaryColor : primaryColor} 
+                  color={selectedLocation ? primaryInk : primaryColor} 
                 />
               </TouchableOpacity>
             </View>
@@ -769,7 +784,7 @@ export const JournalComposeModal = ({
               value={pendingNote}
               onChangeText={setPendingNote}
               placeholder="What's happening?"
-              placeholderTextColor="#9E9E9E"
+              placeholderTextColor={palette.placeholderCompose}
               multiline
               autoFocus
             />
@@ -803,10 +818,10 @@ export const JournalComposeModal = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
   },
 
   // Typed note preview in the attachment list
@@ -818,25 +833,25 @@ const styles = StyleSheet.create({
     marginTop: 10,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: '#F5F5F7',
+    backgroundColor: p.fillWeb,
   },
 
   textNoteContent: {
     flex: 1,
     fontSize: 14,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
 
   // Text note input sheet
   noteOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: p.overlayLight,
     justifyContent: 'center',
     padding: 24,
   },
 
   noteSheet: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderRadius: 16,
     padding: 20,
     gap: 14,
@@ -845,14 +860,14 @@ const styles = StyleSheet.create({
   noteTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
 
   noteInput: {
     minHeight: 96,
     maxHeight: 200,
     fontSize: 16,
-    color: '#1C1C1E',
+    color: p.textLabel,
     textAlignVertical: 'top',
   },
 
@@ -870,7 +885,7 @@ const styles = StyleSheet.create({
   noteCancelText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#8E8E93',
+    color: p.textMuted,
   },
 
   noteAdd: {
@@ -886,7 +901,7 @@ const styles = StyleSheet.create({
   noteAddText: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#FFF',
+    color: p.onPrimary,
   },
 
   // Header
@@ -897,7 +912,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   headerButton: {
     padding: 4,
@@ -905,11 +920,11 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   cancelText: {
     fontSize: 16,
-    color: '#007AFF',
+    color: p.accentText,
   },
   saveButton: {
     paddingHorizontal: 16,
@@ -919,10 +934,10 @@ const styles = StyleSheet.create({
   saveText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onPrimary,
   },
   saveTextDisabled: {
-    color: '#8E8E93',
+    color: p.textMuted,
   },
 
   // Content
@@ -935,7 +950,7 @@ const styles = StyleSheet.create({
   textInput: {
     fontSize: 17,
     lineHeight: 24,
-    color: '#000',
+    color: p.textStrong,
     minHeight: 150,
     marginBottom: 16,
   },
@@ -959,7 +974,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -6,
     right: -6,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderRadius: 11,
   },
 
@@ -968,7 +983,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
     borderRadius: 12,
     borderWidth: 1,
     marginBottom: 16,
@@ -987,11 +1002,11 @@ const styles = StyleSheet.create({
   audioLabel: {
     fontSize: 15,
     fontWeight: '500',
-    color: '#000',
+    color: p.textStrong,
   },
   audioDuration: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 2,
   },
   audioRemove: {
@@ -1009,7 +1024,7 @@ const styles = StyleSheet.create({
   },
   sharingLabel: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginBottom: 6,
   },
   sharingOptions: {
@@ -1023,13 +1038,13 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E5E5EA',
+    borderColor: p.line,
     marginRight: 8,
     marginBottom: 6,
   },
   sharingChipText: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginLeft: 4,
   },
 
@@ -1041,7 +1056,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E5E5EA',
+    borderTopColor: p.line,
   },
   toolbarActions: {
     flexDirection: 'row',
@@ -1057,7 +1072,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
     borderRadius: 16,
   },
   visibilityText: {
@@ -1067,11 +1082,11 @@ const styles = StyleSheet.create({
   },
   visibilityOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: p.overlayLight,
     justifyContent: 'flex-end',
   },
   visibilityMenu: {
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingTop: 20,
@@ -1080,13 +1095,13 @@ const styles = StyleSheet.create({
   visibilityMenuTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
     textAlign: 'center',
     marginBottom: 16,
   },
   visibilityLockedNote: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     marginTop: -10,
     marginBottom: 12,
@@ -1100,14 +1115,14 @@ const styles = StyleSheet.create({
   visibilityOptionText: {
     flex: 1,
     fontSize: 16,
-    color: '#000',
+    color: p.textStrong,
     marginLeft: 12,
   },
 
   // Audio recorder container
   audioRecorderContainer: {
     flex: 1,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
   },
   audioRecorderHeader: {
     flexDirection: 'row',
@@ -1116,13 +1131,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   audioRecorderTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
-});
+}));
 
 export default JournalComposeModal;

@@ -60,10 +60,12 @@
  */
 
 import React, { useCallback, useEffect, useMemo } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
 import WaveformStrip, { BARS_COMPACT } from '../media/WaveformStrip';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /**
  * The audio mode playing a clip asks for: audible with the ringer switch off, no microphone,
@@ -151,9 +153,12 @@ export default function VoicePlayer({
   // 049 T016: a fresh address is still being asked for; the control is inert and says so.
   loading = false,
   testID = 'voice-player',
-  color = '#007AFF',
+  color: colorProp,
   style,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const color = colorProp === undefined ? palette.accent : colorProp;
   // `null` is what `useAudioPlayer` takes for "no source": no file is loaded and no native
   // player is created for a clip that has none.
   const source = useMemo(() => (uri ? { uri } : null), [uri]);
@@ -291,9 +296,9 @@ export default function VoicePlayer({
         accessibilityState={{ disabled: !!unavailable }}
         disabled={!!unavailable}
         onPress={toggle}
-        style={[styles.button, { backgroundColor: unavailable ? '#C7C7CC' : color }]}
+        style={[styles.button, { backgroundColor: unavailable ? palette.iconFaint : color }]}
       >
-        <Ionicons name={isPlaying ? 'pause' : 'play'} size={16} color="#FFF" />
+        <Ionicons name={isPlaying ? 'pause' : 'play'} size={16} color={palette.onPrimary} />
       </TouchableOpacity>
 
       {/* The strip the pill has always had: the clip's shape, how far through it is, and a tap
@@ -330,13 +335,13 @@ export default function VoicePlayer({
  * nothing here is a fresh choice and none of it should be tidied without reading that rule.
  * `VoicePlayer.test.js` asserts the lot.
  */
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   // `containerCompact`: the grey box the pill's contents have always sat in.
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 8,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: p.fillGrey,
     borderRadius: 8,
   },
   // `playButtonCompact`. The spacing is this button's own `marginRight`, not a `gap` on the
@@ -361,9 +366,9 @@ const styles = StyleSheet.create({
   // `durationCompact`.
   time: {
     fontSize: 11,
-    color: '#999',
+    color: p.textFaint,
     fontVariant: ['tabular-nums'],
     minWidth: 70,
     textAlign: 'right',
   },
-});
+}));

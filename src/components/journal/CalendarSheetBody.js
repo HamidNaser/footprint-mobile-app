@@ -173,6 +173,9 @@ import { toDateKey } from '../../utils/journalDate';
 // heading says them, the date bar says them, and a tile's spoken label is the third thing that
 // must not drift from the other two.
 import { memoriesLabel } from './CalendarListHeading';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { palettes } from '../../theme/palettes';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -197,24 +200,27 @@ const AGE_SEARCH_LIMIT = 150;
  * points re-export it, so a caller gets the same object whichever it imports. Blue is reserved
  * for the current choice and gold for today; nothing else in the sheet may use either.
  */
-export const CALENDAR_SHEET_COLOURS = {
-  paper: '#f7ecd3',
-  paperShade: '#ecdcb5',
-  tile: 'rgba(255, 250, 235, 0.75)',
-  tileEmpty: 'rgba(255, 250, 235, 0.35)',
-  rule: '#d9c9a4',
-  ink: '#3a2f26',
-  inkSoft: 'rgba(58, 47, 38, 0.62)',
-  faded: 'rgba(58, 47, 38, 0.34)',
-  picked: '#1f4ea6',
-  pickedSoft: '#d4e2fa',
-  pickedInk: '#ffffff',
-  today: '#b48a3c',
-  backdrop: 'rgba(0, 0, 0, 0.35)',
-  grab: '#cdbb92',
-};
+export function calendarSheetColours(palette) {
+  return {
+    paper: palette.calendarPaper,
+    paperShade: palette.calendarPaperShade,
+    tile: palette.calendarTile,
+    tileEmpty: palette.calendarTileEmpty,
+    rule: palette.calendarRule,
+    ink: palette.calendarInk,
+    inkSoft: palette.calendarInkSoft,
+    faded: palette.calendarFaded,
+    picked: palette.calendarPicked,
+    pickedSoft: palette.calendarPickedSoft,
+    pickedInk: palette.onPrimary,
+    today: palette.calendarToday,
+    backdrop: palette.overlaySoft,
+    grab: palette.calendarGrab,
+  };
+}
 
-const C = CALENDAR_SHEET_COLOURS;
+/** The White values, as the tests and the platform entry points have always read them. */
+export const CALENDAR_SHEET_COLOURS = calendarSheetColours(palettes.white);
 
 /** The three views, in the order the switch draws them. */
 const VIEWS = [
@@ -560,6 +566,9 @@ export const CalendarSheetBody = ({
   useNativeDriver = true,
   sheetStyle = null,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const C = calendarSheetColours(palette);
   // `today` is the device's civil day unless the caller says otherwise, through the one helper
   // that answers "which day is this instant on" for this app. A `Date` is an instant and reading
   // its local parts is the right thing to do with one; a date *string* is not, which is why the
@@ -1228,7 +1237,9 @@ export const CalendarSheetBody = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => {
+  const C = calendarSheetColours(p);
+  return {
   root: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -1384,7 +1395,7 @@ const styles = StyleSheet.create({
     // A transparent border on every tile, so that today's gold ring and the blue mark do not
     // shift the grid by a pixel and a half when they appear.
     borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderColor: p.transparent,
   },
   dayTileToday: {
     borderColor: C.today,
@@ -1484,6 +1495,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: C.picked,
   },
+};
 });
 
 export default CalendarSheetBody;

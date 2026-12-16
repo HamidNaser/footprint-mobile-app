@@ -22,6 +22,9 @@ import DerivativeImage from '../media/DerivativeImage';
 import { FailedSlot } from '../media/FailedTile';
 import { ViewportFlatList } from '../media/ViewportLists';
 import { parseDateKey } from '../../utils/journalDate';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_COLUMNS = 3;
@@ -42,6 +45,8 @@ export const MediaFilter = {
  * Filter bar component
  */
 const FilterBar = memo(({ activeFilter, onFilterChange, counts, primaryColor }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const filters = [
     { key: MediaFilter.ALL, label: 'All', icon: 'grid-outline' },
     { key: MediaFilter.PHOTOS, label: 'Photos', icon: 'image-outline' },
@@ -67,7 +72,7 @@ const FilterBar = memo(({ activeFilter, onFilterChange, counts, primaryColor }) 
             <Ionicons 
               name={filter.icon} 
               size={16} 
-              color={isActive ? '#FFF' : '#8E8E93'} 
+              color={isActive ? palette.onPrimary : palette.textMuted} 
             />
             <Text style={[
               styles.filterLabel,
@@ -98,7 +103,10 @@ const FilterBar = memo(({ activeFilter, onFilterChange, counts, primaryColor }) 
 /**
  * Photo grid item
  */
-const PhotoGridItem = memo(({ item, onPress }) => (
+const PhotoGridItem = memo(({ item, onPress }) => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
   <FailedSlot style={styles.gridItem}>
     {(onFailedOwner) => (
   <TouchableOpacity
@@ -114,18 +122,21 @@ const PhotoGridItem = memo(({ item, onPress }) => (
     />
     {item.location && (
       <View style={styles.locationIndicator}>
-        <Ionicons name="location" size={10} color="#FFF" />
+        <Ionicons name="location" size={10} color={palette.onPrimary} />
       </View>
     )}
   </TouchableOpacity>
     )}
   </FailedSlot>
-));
+);
+  });
 
 /**
  * Video grid item
  */
-const VideoGridItem = memo(({ item, onPress }) => (
+const VideoGridItem = memo(({ item, onPress }) => {
+    const styles = useStyles();
+    return (
   // A failed video's Try again sits beside the touchable, not inside it (final review I1).
   <FailedSlot style={styles.gridItem}>
     {(onFailedOwner) => (
@@ -146,12 +157,16 @@ const VideoGridItem = memo(({ item, onPress }) => (
       </TouchableOpacity>
     )}
   </FailedSlot>
-));
+);
+  });
 
 /**
  * Audio list item
  */
 const AudioListItem = memo(({ item, onPress, primaryColor }) => {
+  const { palette } = useLook();
+  const primaryInk = inkFor(palette, primaryColor);
+  const styles = useStyles();
   const formatDuration = (ms) => {
     if (!ms) return '0:00';
     const seconds = Math.floor(ms / 1000);
@@ -180,7 +195,7 @@ const AudioListItem = memo(({ item, onPress, primaryColor }) => {
       activeOpacity={0.8}
     >
       <View style={[styles.audioIcon, { backgroundColor: primaryColor + '20' }]}>
-        <Ionicons name="mic" size={24} color={primaryColor} />
+        <Ionicons name="mic" size={24} color={primaryInk} />
       </View>
       <View style={styles.audioInfo}>
         <Text style={styles.audioTitle} numberOfLines={1}>
@@ -190,7 +205,7 @@ const AudioListItem = memo(({ item, onPress, primaryColor }) => {
           {formatDuration(item.duration)} • {formatDate(item.date || item.createdAt)}
         </Text>
       </View>
-      <Ionicons name="play-circle" size={32} color={primaryColor} />
+      <Ionicons name="play-circle" size={32} color={primaryInk} />
     </TouchableOpacity>
   );
 });
@@ -198,7 +213,9 @@ const AudioListItem = memo(({ item, onPress, primaryColor }) => {
 /**
  * Month header for grouped view
  */
-const MonthHeader = memo(({ month, year, count }) => (
+const MonthHeader = memo(({ month, year, count }) => {
+    const styles = useStyles();
+    return (
   <View style={styles.monthHeader}>
     <Text style={styles.monthTitle}>
       {new Date(year, month).toLocaleDateString(undefined, { 
@@ -208,12 +225,16 @@ const MonthHeader = memo(({ month, year, count }) => (
     </Text>
     <Text style={styles.monthCount}>{count} items</Text>
   </View>
-));
+);
+  });
 
 /**
  * Empty state component
  */
 const EmptyState = ({ filter, primaryColor }) => {
+  const { palette } = useLook();
+  const primaryInk = inkFor(palette, primaryColor);
+  const styles = useStyles();
   const getEmptyConfig = () => {
     switch (filter) {
       case MediaFilter.PHOTOS:
@@ -248,7 +269,7 @@ const EmptyState = ({ filter, primaryColor }) => {
   return (
     <View style={styles.emptyState}>
       <View style={[styles.emptyIcon, { backgroundColor: primaryColor + '15' }]}>
-        <Ionicons name={config.icon} size={48} color={primaryColor} />
+        <Ionicons name={config.icon} size={48} color={primaryInk} />
       </View>
       <Text style={styles.emptyTitle}>{config.title}</Text>
       <Text style={styles.emptySubtitle}>{config.subtitle}</Text>
@@ -266,9 +287,13 @@ export const MediaGalleryTab = ({
   onAudioPress,
   onRefresh,
   isRefreshing = false,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   const [activeFilter, setActiveFilter] = useState(MediaFilter.ALL);
 
   /**
@@ -404,7 +429,7 @@ export const MediaGalleryTab = ({
             <RefreshControl
               refreshing={isRefreshing}
               onRefresh={onRefresh}
-              tintColor={primaryColor}
+              tintColor={primaryInk}
             />
           }
         />
@@ -424,7 +449,7 @@ export const MediaGalleryTab = ({
             <RefreshControl
               refreshing={isRefreshing}
               onRefresh={onRefresh}
-              tintColor={primaryColor}
+              tintColor={primaryInk}
             />
           }
         />
@@ -433,10 +458,10 @@ export const MediaGalleryTab = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
   },
 
   // Filter bar
@@ -444,9 +469,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   filterButton: {
     flexDirection: 'row',
@@ -455,34 +480,34 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 20,
     marginRight: 8,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   filterLabel: {
     fontSize: 13,
     fontWeight: '500',
-    color: '#8E8E93',
+    color: p.textMuted,
     marginLeft: 4,
   },
   filterLabelActive: {
-    color: '#FFF',
+    color: p.onPrimary,
   },
   filterCount: {
-    backgroundColor: '#E5E5EA',
+    backgroundColor: p.line,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 10,
     marginLeft: 4,
   },
   filterCountActive: {
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    backgroundColor: p.onMediaControl,
   },
   filterCountText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   filterCountTextActive: {
-    color: '#FFF',
+    color: p.onPrimary,
   },
 
   // Grid
@@ -507,7 +532,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 4,
     right: 4,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
     borderRadius: 10,
     padding: 4,
   },
@@ -519,7 +544,7 @@ const styles = StyleSheet.create({
   audioItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
     borderRadius: 12,
     padding: 12,
     marginBottom: 8,
@@ -538,11 +563,11 @@ const styles = StyleSheet.create({
   audioTitle: {
     fontSize: 15,
     fontWeight: '500',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   audioMeta: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 2,
   },
 
@@ -553,16 +578,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   monthTitle: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   monthCount: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
 
   // Empty state
@@ -583,15 +608,15 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
     marginBottom: 8,
   },
   emptySubtitle: {
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     lineHeight: 20,
   },
-});
+}));
 
 export default MediaGalleryTab;

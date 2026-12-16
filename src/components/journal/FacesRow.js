@@ -38,10 +38,12 @@
  */
 
 import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import Avatar from '../Avatar';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 // The app's own established accent (`PRIMARY_COLOR` in FriendsScreen.js, FamilyScreen.js,
 // JournalScreen.js and others) -- reused here, not copied from the prototype's palette.
@@ -50,7 +52,6 @@ import Avatar from '../Avatar';
 // carried `#b9aa8c`, which is the prototype's own `--paper-faded` and appears nowhere else in
 // this app. It is now the app's `opacity: 0.35` instead (review fix round 1). Nothing visual is
 // copied from the prototype; the prototype decides content, position and behaviour only.
-const PRIMARY_COLOR = '#4361ee';
 
 /** "Huda", "Huda and Sami", "Huda, Sami and Lina" -- the reader's own name joined with "and". */
 function joinNames(names) {
@@ -73,6 +74,8 @@ export const FacesRow = ({
   expanded = false,
   onToggleExpanded,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const chosenSet = useMemo(() => new Set(chosenIds), [chosenIds]);
 
   /**
@@ -169,7 +172,7 @@ export const FacesRow = ({
           <Avatar src={person.avatarUrl} name={person.name} size={46} />
           {isChosen ? (
             <View style={styles.tick}>
-              <Ionicons name="checkmark" size={11} color="#fff" />
+              <Ionicons name="checkmark" size={11} color={palette.onPrimary} />
             </View>
           ) : null}
         </View>
@@ -240,12 +243,12 @@ export const FacesRow = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     paddingTop: 10,
     paddingBottom: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#ece7e0',
+    borderBottomColor: p.linePaper,
   },
   labelRow: {
     flexDirection: 'row',
@@ -256,12 +259,12 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 12,
-    color: '#8a8179',
+    color: p.textPaperMuted,
     flexShrink: 1,
   },
   showEveryone: {
     fontSize: 12,
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     fontWeight: '600',
     marginLeft: 8,
   },
@@ -281,20 +284,20 @@ const styles = StyleSheet.create({
   },
   count: {
     fontSize: 11,
-    color: '#8a8179',
+    color: p.textPaperMuted,
   },
   moreCircle: {
     width: 50,
     height: 50,
     borderRadius: 25,
     borderWidth: 1,
-    borderColor: '#ece7e0',
+    borderColor: p.linePaper,
     alignItems: 'center',
     justifyContent: 'center',
   },
   moreText: {
     fontSize: 13,
-    color: '#6b635a',
+    color: p.textPaperSecondary,
     fontWeight: '600',
   },
   less: {
@@ -304,17 +307,17 @@ const styles = StyleSheet.create({
   },
   lessText: {
     fontSize: 12,
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     fontWeight: '600',
   },
   avatarWrap: {
     borderRadius: 25,
     borderWidth: 2,
-    borderColor: 'transparent',
+    borderColor: p.transparent,
     padding: 1,
   },
   avatarWrapChosen: {
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   // Dimmed, not removed, and still tappable -- the whole point is that the person stays in scope.
   avatarWrapDimmed: {
@@ -327,19 +330,19 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     borderWidth: 2,
-    borderColor: '#fff',
+    borderColor: p.surfaceEdge,
     alignItems: 'center',
     justifyContent: 'center',
   },
   name: {
     marginTop: 4,
     fontSize: 11,
-    color: '#6b635a',
+    color: p.textPaperSecondary,
   },
   nameChosen: {
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     fontWeight: '700',
   },
   // The same 0.35 the avatar above it is dimmed by, so the two halves of one face fade
@@ -352,6 +355,6 @@ const styles = StyleSheet.create({
   nameDimmed: {
     opacity: 0.35,
   },
-});
+}));
 
 export default FacesRow;
