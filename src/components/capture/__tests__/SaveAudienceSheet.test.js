@@ -48,6 +48,25 @@ jest.mock('../../../context/AuthContext', () => ({
   useAuth: jest.fn(() => ({ accessToken: 'token-1' })),
 }));
 
+// 058 T012: a controllable connection. Listeners are called on every change.
+jest.mock('../../../sync/NetworkMonitor', () => {
+  const listeners = new Set();
+  const monitor = {
+    online: true,
+    isOnline: jest.fn(() => monitor.online),
+    addListener: jest.fn((cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    }),
+    setOnline(value) {
+      monitor.online = value;
+      listeners.forEach((cb) => cb({}, null));
+    },
+  };
+  return { NetworkMonitor: monitor };
+});
+const { NetworkMonitor } = require('../../../sync/NetworkMonitor');
+
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 /** Today's visibility values (research R13), in the order the sheet must show them. */
@@ -118,6 +137,7 @@ beforeEach(() => {
   onChoose = jest.fn();
   onDismiss = jest.fn();
   useAuth.mockImplementation(() => ({ accessToken: 'token-1' }));
+  NetworkMonitor.online = true;
   listGroups.mockReset();
   groupPeople.mockReset();
   connections.mockReset();
@@ -581,12 +601,6 @@ describe('SaveAudienceSheet: leaving while a group is being read saves nothing (
   const dismissRoutes = {
     Cancel: async (tree) => tap(tree, 'audience-sheet-cancel-button'),
     'the backdrop': async (tree) => tap(tree, 'audience-sheet-backdrop'),
-    'the back button': async (tree) => {
-      const modal = nodeAt(tree, 'audience-sheet-modal');
-      await act(async () => {
-        modal.props.onRequestClose();
-      });
-    },
   };
 
   Object.entries(dismissRoutes).forEach(([route, dismiss]) => {
@@ -833,12 +847,6 @@ describe('SaveAudienceSheet: leaving the people saves nothing (058 FR-004, US2 a
 
   const closeRoutes = {
     'the backdrop': async (tree) => tap(tree, 'audience-sheet-backdrop'),
-    'the back button': async (tree) => {
-      const modal = nodeAt(tree, 'audience-sheet-modal');
-      await act(async () => {
-        modal.props.onRequestClose();
-      });
-    },
   };
 
   Object.entries(closeRoutes).forEach(([route, close]) => {
@@ -898,6 +906,82 @@ describe('SaveAudienceSheet: leaving the people saves nothing (058 FR-004, US2 a
 
     expect(has(tree, 'people-chooser')).toBe(false);
     expect(has(tree, 'audience-option-family')).toBe(true);
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+});
+
+describe('SaveAudienceSheet: offline (058 FR-008, US3 acceptance 1)', () => {
+  it('disables Specific people with one line, reads no groups, and the four still work', async () => {
+    NetworkMonitor.online = false;
+    const tree = await render();
+
+    expect(listGroups).not.toHaveBeenCalled();
+    expect(has(tree, 'audience-groups-failed')).toBe(false);
+    expect(has(tree, 'audience-groups-loading')).toBe(false);
+    expect(nodeAt(tree, 'audience-offline-note').props.children).toBe(
+      'Groups and specific people need a connection.',
+    );
+    const people = nodeAt(tree, 'audience-specific-people');
+    expect(people.props.disabled).toBe(true);
+    expect(people.props.accessibilityState.disabled).toBe(true);
+
+    await tap(tree, 'audience-option-friends');
+    expect(onChoose).toHaveBeenCalledWith('friends');
+  });
+
+  it('groups already read are disabled when the connection drops, and tapping one does nothing', async () => {
+    listGroups.mockResolvedValue([{ id: 'g1', name: 'Cousins', memberCount: 3 }]);
+    const tree = await render();
+    expect(nodeAt(tree, 'audience-group-g1').props.disabled).toBe(false);
+
+    await act(async () => {
+      NetworkMonitor.setOnline(false);
+    });
+    const row = nodeAt(tree, 'audience-group-g1');
+    expect(row.props.disabled).toBe(true);
+    expect(row.props.accessibilityState.disabled).toBe(true);
+    expect(has(tree, 'audience-offline-note')).toBe(true);
+    await act(async () => {
+      row.props.onPress();
+    });
+    expect(groupPeople).not.toHaveBeenCalled();
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it('when the connection returns the groups are read and the rows become available', async () => {
+    NetworkMonitor.online = false;
+    const tree = await render();
+    listGroups.mockResolvedValue([{ id: 'g1', name: 'Cousins', memberCount: 3 }]);
+
+    await act(async () => {
+      NetworkMonitor.setOnline(true);
+    });
+    expect(listGroups).toHaveBeenCalledTimes(1);
+    expect(nodeAt(tree, 'audience-group-g1').props.disabled).toBe(false);
+    expect(nodeAt(tree, 'audience-specific-people').props.disabled).toBe(false);
+    expect(has(tree, 'audience-offline-note')).toBe(false);
+  });
+});
+
+describe('SaveAudienceSheet: Android back from the chooser (058 controller ruling)', () => {
+  it('returns to the list and saves nothing; on the list it still dismisses', async () => {
+    connections.mockResolvedValue([{ userId: 'u-lina', name: 'Lina' }]);
+    const tree = await render();
+    await tap(tree, 'audience-specific-people');
+    expect(has(tree, 'people-chooser')).toBe(true);
+
+    await act(async () => {
+      nodeAt(tree, 'audience-sheet-modal').props.onRequestClose();
+    });
+    expect(has(tree, 'people-chooser')).toBe(false);
+    expect(has(tree, 'audience-option-family')).toBe(true);
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(onChoose).not.toHaveBeenCalled();
+
+    await act(async () => {
+      nodeAt(tree, 'audience-sheet-modal').props.onRequestClose();
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(onChoose).not.toHaveBeenCalled();
   });
 });

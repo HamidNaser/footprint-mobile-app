@@ -69,6 +69,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { listGroups, groupPeople, connections } from '../../services/AudienceService';
 import PeopleChooser from './PeopleChooser';
+import { NetworkMonitor } from '../../sync/NetworkMonitor';
 
 /** FR-010, in the order the sheet shows them. Values: research R13. */
 export const AUDIENCE_OPTIONS = [
@@ -115,6 +116,7 @@ export const GROUP_LINES = {
   loading: 'Getting your groups…',
   none: 'No groups yet. You can make groups on the website.',
   failed: 'Your groups could not be loaded. The choices above still work.',
+  offline: 'Groups and specific people need a connection.',
   nobody: (name) => `Nobody is in ${name} right now. Nothing was saved.`,
   failedPeople: (name) => `The people in ${name} could not be loaded. Nothing was saved.`,
 };
@@ -131,17 +133,34 @@ function useSignedInToken() {
   }
 }
 
+/** Whether there is a connection, live. Unknown (monitor not started yet) counts as online. */
+function useOnline() {
+  const [online, setOnline] = useState(() => NetworkMonitor.isOnline());
+  useEffect(() => {
+    const sync = () => setOnline(NetworkMonitor.isOnline());
+    const unsubscribe = NetworkMonitor.addListener(sync);
+    sync();
+    return unsubscribe;
+  }, []);
+  return online;
+}
+
 /**
- * The groups, read once per opening. `status` is `loading`, `ready` or `failed`.
- * (058 T012 adds the offline state here: no connection means no read and its own line.)
+ * The groups, read once per opening. `status` is `loading`, `ready`, `failed` or `offline`
+ * (058 T012: no connection means no read and its own line; groups already read stay, disabled;
+ * the connection coming back reads afresh).
  */
-function useGroups(visible, accessToken) {
+function useGroups(visible, accessToken, online) {
   const [state, setState] = useState({ status: 'loading', groups: [] });
 
   useEffect(() => {
     if (!visible) {
       // Forget this opening's groups, so the next one never shows them while its own read waits.
       setState({ status: 'loading', groups: [] });
+      return undefined;
+    }
+    if (!online) {
+      setState((prev) => (prev.status === 'ready' ? prev : { status: 'offline', groups: [] }));
       return undefined;
     }
     let current = true;
@@ -162,7 +181,7 @@ function useGroups(visible, accessToken) {
     return () => {
       current = false;
     };
-  }, [visible, accessToken]);
+  }, [visible, accessToken, online]);
 
   return state;
 }
@@ -174,7 +193,8 @@ export default function SaveAudienceSheet({
   preSelected = PRE_SELECTED_AUDIENCE,
 }) {
   const accessToken = useSignedInToken();
-  const groupsState = useGroups(visible, accessToken);
+  const online = useOnline();
+  const groupsState = useGroups(visible, accessToken, online);
 
   // The group whose people are being read, and what went wrong with the last one.
   const [pendingGroupId, setPendingGroupId] = useState(null);
@@ -223,7 +243,7 @@ export default function SaveAudienceSheet({
 
   const chooseGroup = useCallback(
     async (group) => {
-      if (pendingRef.current || group.memberCount === 0) return;
+      if (!online || pendingRef.current || group.memberCount === 0) return;
       const generation = generationRef.current;
       pendingRef.current = group.id;
       setPendingGroupId(group.id);
@@ -253,10 +273,11 @@ export default function SaveAudienceSheet({
         setGroupError(message);
       }
     },
-    [accessToken, onChoose],
+    [accessToken, onChoose, online],
   );
 
   const openPeople = useCallback(async () => {
+    if (!online) return;
     // Opening the people is a different choice: a group still being read no longer counts.
     abandonPending();
     setPendingGroupId(null);
@@ -277,12 +298,15 @@ export default function SaveAudienceSheet({
     }
     if (generation !== generationRef.current) return; // went back, or left, meanwhile
     setPeopleView(next);
-  }, [abandonPending, accessToken]);
+  }, [abandonPending, accessToken, online]);
 
   const backFromPeople = useCallback(() => {
     abandonPending();
     setPeopleView(null);
   }, [abandonPending]);
+
+  // Android's back button: from the chooser it goes back to the list (as Back does), else it dismisses.
+  const requestClose = peopleView ? backFromPeople : dismiss;
 
   const savePeople = useCallback(
     (userIds) => {
@@ -306,6 +330,7 @@ export default function SaveAudienceSheet({
         </View>
       );
     }
+    if (groupsState.status === 'offline') return null; // the one offline line sits under Specific people
     if (groupsState.status === 'failed') {
       return (
         <Text testID="audience-groups-failed" style={styles.note}>
@@ -321,7 +346,7 @@ export default function SaveAudienceSheet({
       );
     }
     return groupsState.groups.map((group) => {
-      const empty = group.memberCount === 0;
+      const empty = group.memberCount === 0 || !online;
       const waiting = pendingGroupId === group.id;
       const count = peopleCount(group.memberCount);
       return (
@@ -354,7 +379,7 @@ export default function SaveAudienceSheet({
       animationType="slide"
       // Android's back button. The one way out with no control on screen, and it must save
       // no more than the other two (FR-011).
-      onRequestClose={dismiss}
+      onRequestClose={requestClose}
     >
       <View style={styles.overlay}>
         <TouchableOpacity
@@ -426,12 +451,21 @@ export default function SaveAudienceSheet({
                     accessibilityRole="button"
                     accessibilityLabel="Specific people"
                     accessibilityHint="Opens a list of your people to choose from"
-                    style={styles.option}
+                    accessibilityState={{ disabled: !online }}
+                    disabled={!online}
+                    style={[styles.option, !online && styles.optionDisabled]}
                     onPress={openPeople}
                   >
-                    <Text style={styles.optionLabel}>Specific people</Text>
+                    <Text style={[styles.optionLabel, !online && styles.labelDisabled]}>
+                      Specific people
+                    </Text>
                     <Ionicons name="chevron-forward" size={18} color="#8E8E93" />
                   </TouchableOpacity>
+                  {!online && (
+                    <Text testID="audience-offline-note" style={styles.note}>
+                      {GROUP_LINES.offline}
+                    </Text>
+                  )}
                 </ScrollView>
 
                 <TouchableOpacity
