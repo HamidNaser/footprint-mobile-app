@@ -32,6 +32,8 @@ import { VideoView, useVideoPlayer } from 'expo-video';
 import { FreshAudioPlayer } from '../components/media/FreshAudioPlayer';
 import { useFreshMediaUrl } from '../hooks/useFreshMediaUrl';
 import { VideoThumbnail } from '../components/media/VideoThumbnail';
+import { canPlay, useMediaPlayback } from '../components/media/videoPlayback';
+import VideoPlaybackNotice from '../components/media/VideoPlaybackNotice';
 import { formatPeriodDate } from '../utils/periodDate';
 // The card's own words for a memory the server would not share, so this screen says the same
 // thing the card that opened it said (SC-010).
@@ -171,8 +173,12 @@ const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
   });
   // Called unconditionally with a conditional source: the modal renders whether or not a
   // video is selected, and a hook cannot be skipped on the empty pass.
+  // 062: where the playable copy stands. Absent plays the original as before; ready plays the
+  // copy; unknown / preparing / failed start no player (a play that fails, SC-004).
+  const playback = useMediaPlayback(video);
+  const sourceUri = playback.state === 'ready' ? playback.url : playback.state === 'absent' ? uri : null;
   const player = useVideoPlayer(
-    video && uri ? { uri } : null
+    video && sourceUri ? { uri: sourceUri } : null
   );
 
   // Play when opened, pause when dismissed -- otherwise a closed modal keeps playing.
@@ -180,14 +186,14 @@ const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
     // Only touch the player when there is something loaded in it. This modal stays mounted
     // with `video` null for the life of the screen, and calling pause() on a player with no
     // source throws NotFoundException rather than doing nothing.
-    if (!video || !uri) return;
+    if (!video || !sourceUri) return;
 
     if (visible) {
       player.play();
     } else {
       player.pause();
     }
-  }, [visible, video, uri, player]);
+  }, [visible, video, sourceUri, player]);
 
   return (
     <Modal visible={visible} transparent animationType="fade">
@@ -202,7 +208,7 @@ const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
           <View style={styles.viewerCloseButton} />
         </View>
 
-        {video && (
+        {video && canPlay(playback) && (
           <VideoView
             player={player}
             style={styles.fullVideo}
@@ -210,6 +216,7 @@ const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
             nativeControls
           />
         )}
+        {video && !canPlay(playback) && <VideoPlaybackNotice playback={playback} media={video} />}
       </View>
     </Modal>
   );

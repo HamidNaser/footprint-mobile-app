@@ -7,6 +7,10 @@ jest.mock('expo-video', () => {
 });
 jest.mock('expo', () => ({ useEvent: () => ({ isPlaying: false }) }));
 jest.mock('../../../api/MediaApi', () => ({ MediaApi: { getMedia: jest.fn() } }));
+// 062: the playable copy is absent here, so the original (fresh or stored) plays as before.
+jest.mock('../../../hooks/useVideoPlayback', () => ({
+  useVideoPlayback: () => ({ state: 'absent', url: null, failureReason: null, isOwner: false, tryAgain: () => {}, retrying: false, retryError: false }),
+}));
 jest.mock('../../media/DerivativeImage', () => {
   const R = require('react');
   return { __esModule: true, default: (props) => R.createElement('DerivativeImage', props) };

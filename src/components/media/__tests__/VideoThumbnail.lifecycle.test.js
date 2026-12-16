@@ -15,6 +15,13 @@ jest.mock('../../../services/mediaStatusPoller', () => {
   return { mediaStatusPoller: poller, default: poller };
 });
 jest.mock('../../../api/MediaApi', () => ({ MediaApi: { retry: jest.fn() } }));
+// 062: this file is about the poster frame. The playable copy (tested in VideoThumbnail.playback)
+// is absent here, so the original plays as before and the poster is the only thing watched.
+jest.mock('../../../hooks/useVideoPlayback', () => ({
+  useVideoPlayback: () => ({
+    state: 'absent', url: null, failureReason: null, isOwner: false, tryAgain: () => {}, retrying: false, retryError: false,
+  }),
+}));
 
 import { mediaStatusPoller } from '../../../services/mediaStatusPoller';
 import { MediaApi } from '../../../api/MediaApi';

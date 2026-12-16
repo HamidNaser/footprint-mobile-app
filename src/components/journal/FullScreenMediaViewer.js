@@ -26,6 +26,8 @@ import { useEvent } from 'expo';
 import DerivativeImage from '../media/DerivativeImage';
 import { useBusyWhile } from '../../services/busyRegistry';
 import { useFreshMediaUrl } from '../../hooks/useFreshMediaUrl';
+import { canPlay, useMediaPlayback } from '../media/videoPlayback';
+import VideoPlaybackNotice from '../media/VideoPlaybackNotice';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 
@@ -63,10 +65,15 @@ const VideoItem = memo(({ video, width, isActive, isOwn }) => {
     isOwn,
   });
 
+  // 062: where the playable copy stands. Absent plays the original as before; ready plays the
+  // copy; unknown / preparing / failed start no player at all (a play that fails, SC-004).
+  const playback = useMediaPlayback(video);
+  const sourceUri = playback.state === 'ready' ? playback.url : playback.state === 'absent' ? uri : null;
+
   // expo-video replaces expo-av's ref-and-status pattern with a player object that
   // owns its own state. Position and duration are seconds here, not milliseconds.
   const player = useVideoPlayer(
-    uri ? { uri } : null,
+    sourceUri ? { uri: sourceUri } : null,
     (p) => { p.loop = true; }
   );
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: false });
@@ -74,13 +81,13 @@ const VideoItem = memo(({ video, width, isActive, isOwn }) => {
   useBusyWhile(isPlaying, 'playing');
 
   const togglePlayPause = useCallback(() => {
-    if (!uri) return;
+    if (!sourceUri) return;
     if (isPlaying) {
       player.pause();
     } else {
       player.play();
     }
-  }, [isPlaying, player, uri]);
+  }, [isPlaying, player, sourceUri]);
 
   // Pause when not active
   React.useEffect(() => {
@@ -88,6 +95,14 @@ const VideoItem = memo(({ video, width, isActive, isOwn }) => {
       player.pause();
     }
   }, [isActive, isPlaying, player]);
+
+  if (!canPlay(playback)) {
+    return (
+      <View style={[styles.mediaContainer, { width }]}>
+        <VideoPlaybackNotice playback={playback} media={video} />
+      </View>
+    );
+  }
 
   return (
     <TouchableOpacity 
