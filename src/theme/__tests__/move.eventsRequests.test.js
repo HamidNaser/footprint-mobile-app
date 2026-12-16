@@ -149,7 +149,6 @@ const TEMPLATE_TINTS = [
   ...EVENT_TEMPLATES.map((t) => String(t.accent).toLowerCase()),
   ...['going', 'maybe', 'declined', 'invited'].map((s) => String(getStatusMeta(s).soft).toLowerCase()),
 ];
-
 const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(',');
 const TEMPLATE_ACCENT_RGB = EVENT_TEMPLATES.map((t) => hexRgb(String(t.accent).toLowerCase()));
 
@@ -376,5 +375,34 @@ describe('what the tests above cannot see', () => {
     const party = EVENT_TEMPLATES.find((t) => t.id === 'party');
     expect(json).toContain(party.accent);
     expect(json).toContain('https://cdn/cover.jpg');
+  });
+});
+
+describe('selected and active states', () => {
+  const bgOf = (tree, id) => {
+    const { StyleSheet } = require('react-native');
+    return StyleSheet.flatten(tree.root.findByProps({ testID: id }).props.style).backgroundColor;
+  };
+
+  it.each([['white', '#eef1fe'], ['dark', palettes.dark.inviteTint]])('InviteLinkSheet: the picked word is filled with inviteTint on %s', async (look, expected) => {
+    const tree = await draw('InviteLinkSheet', look);
+    const id = 'invite-link-word-else';
+    const before = bgOf(tree, id);
+    await press(tree, id);
+    const after = bgOf(tree, id);
+    expect(norm(after)).toBe(norm(expected));
+    expect(norm(after)).not.toBe(norm(before));
+    expect(norm(palettes[look].inviteTint)).toBe(norm(expected));
+  });
+
+  it.each(['white', 'dark'])('RsvpBar: the chosen answer is tinted with its own colour on %s', async (look) => {
+    const { StyleSheet } = require('react-native');
+    const tree = await draw('RsvpBar', look);
+    const going = tree.root.findAll((n) => n.props.activeOpacity === 0.8 && typeof n.props.onPress === 'function')
+      .map((n) => StyleSheet.flatten(n.props.style)).filter((st) => norm(st.borderColor) === norm(palettes[look].successDeep));
+    expect(going.length).toBeGreaterThan(0);
+    going.forEach((g) => expect(norm(g.backgroundColor)).toBe(norm(palettes[look].successDeep + '18')));
+    expect(norm(going[0].borderColor)).toBe(norm(palettes[look].successDeep));
+    expect(norm(going[0].backgroundColor)).toBe(norm(palettes[look].successDeep + '18'));
   });
 });

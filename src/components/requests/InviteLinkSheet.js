@@ -91,17 +91,17 @@ export default function InviteLinkSheet({ visible, kind = 'family', accessToken,
               <View style={styles.list}>
                 {family
                   ? FAMILY_WORD_CHOICES.map((c) => (
-                    <TouchableOpacity key={c.relationship} testID={`invite-link-word-${c.relationship}`} accessibilityRole="button" accessibilityState={{ selected: choice === c.relationship }} style={[styles.option, choice === c.relationship && styles.inviteTint]} onPress={() => setChoice(c.relationship)}>
+                    <TouchableOpacity key={c.relationship} testID={`invite-link-word-${c.relationship}`} accessibilityRole="button" accessibilityState={{ selected: choice === c.relationship }} style={[styles.option, choice === c.relationship && styles.optionOn]} onPress={() => setChoice(c.relationship)}>
                       <Text style={styles.optionLabel}>{c.label}</Text>
                     </TouchableOpacity>
                   ))
                   : FRIEND_CATEGORY_CHOICES.map((c) => (
-                    <TouchableOpacity key={c.category} testID={`invite-link-category-${c.category}`} accessibilityRole="button" accessibilityState={{ selected: choice === c.category }} style={[styles.option, choice === c.category && styles.inviteTint]} onPress={() => setChoice(c.category)}>
+                    <TouchableOpacity key={c.category} testID={`invite-link-category-${c.category}`} accessibilityRole="button" accessibilityState={{ selected: choice === c.category }} style={[styles.option, choice === c.category && styles.optionOn]} onPress={() => setChoice(c.category)}>
                       <Text style={styles.optionLabel}>{c.label}</Text>
                     </TouchableOpacity>
                   ))}
                 {family && (
-                  <TouchableOpacity testID="invite-link-word-else" accessibilityRole="button" accessibilityState={{ selected: choice === ELSE }} style={[styles.option, choice === ELSE && styles.inviteTint]} onPress={() => setChoice(ELSE)}>
+                  <TouchableOpacity testID="invite-link-word-else" accessibilityRole="button" accessibilityState={{ selected: choice === ELSE }} style={[styles.option, choice === ELSE && styles.optionOn]} onPress={() => setChoice(ELSE)}>
                     <Text style={styles.optionLabel}>{SOMETHING_ELSE_TEXT}</Text>
                   </TouchableOpacity>
                 )}
