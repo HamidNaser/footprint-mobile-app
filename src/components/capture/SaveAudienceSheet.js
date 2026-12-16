@@ -183,6 +183,9 @@ function useGroups(visible, accessToken, online) {
     };
   }, [visible, accessToken, online]);
 
+  // Derived, not waited for: with no connection and nothing read, the very first render already
+  // says offline (the effect above only keeps the state in step), so there is no loading flash.
+  if (!online && state.status !== 'ready') return { status: 'offline', groups: [] };
   return state;
 }
 

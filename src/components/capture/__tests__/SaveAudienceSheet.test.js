@@ -48,6 +48,18 @@ jest.mock('../../../context/AuthContext', () => ({
   useAuth: jest.fn(() => ({ accessToken: 'token-1' })),
 }));
 
+// 058 T012: count ActivityIndicator renders, to prove a loading state never flashes offline.
+const mockActivityIndicatorRenders = jest.fn();
+jest.mock('react-native/Libraries/Components/ActivityIndicator/ActivityIndicator', () => {
+  const R = require('react');
+  const Stub = (props) => {
+    mockActivityIndicatorRenders();
+    return R.createElement('ActivityIndicator', props);
+  };
+  return { __esModule: true, default: Stub };
+});
+const activityIndicatorRenders = mockActivityIndicatorRenders;
+
 // 058 T012: a controllable connection. Listeners are called on every change.
 jest.mock('../../../sync/NetworkMonitor', () => {
   const listeners = new Set();
@@ -601,6 +613,11 @@ describe('SaveAudienceSheet: leaving while a group is being read saves nothing (
   const dismissRoutes = {
     Cancel: async (tree) => tap(tree, 'audience-sheet-cancel-button'),
     'the backdrop': async (tree) => tap(tree, 'audience-sheet-backdrop'),
+    'the back button': async (tree) => {
+      await act(async () => {
+        nodeAt(tree, 'audience-sheet-modal').props.onRequestClose();
+      });
+    },
   };
 
   Object.entries(dismissRoutes).forEach(([route, dismiss]) => {
@@ -911,6 +928,15 @@ describe('SaveAudienceSheet: leaving the people saves nothing (058 FR-004, US2 a
 });
 
 describe('SaveAudienceSheet: offline (058 FR-008, US3 acceptance 1)', () => {
+  it('the very first render is already offline: the loading state is never rendered, not even once', async () => {
+    NetworkMonitor.online = false;
+    activityIndicatorRenders.mockClear();
+    // The loading row is the only place the sheet draws an ActivityIndicator while offline.
+    const tree = await render();
+    expect(has(tree, 'audience-offline-note')).toBe(true);
+    expect(activityIndicatorRenders).not.toHaveBeenCalled();
+  });
+
   it('disables Specific people with one line, reads no groups, and the four still work', async () => {
     NetworkMonitor.online = false;
     const tree = await render();
@@ -964,6 +990,26 @@ describe('SaveAudienceSheet: offline (058 FR-008, US3 acceptance 1)', () => {
 });
 
 describe('SaveAudienceSheet: Android back from the chooser (058 controller ruling)', () => {
+  it('with people ticked, back returns to the list and calls neither onChoose nor onDismiss', async () => {
+    connections.mockResolvedValue([
+      { userId: 'u-lina', name: 'Lina' },
+      { userId: 'u-sami', name: 'Sami' },
+    ]);
+    const tree = await render();
+    await tap(tree, 'audience-specific-people');
+    await tap(tree, 'people-row-u-lina');
+    await tap(tree, 'people-row-u-sami');
+
+    await act(async () => {
+      nodeAt(tree, 'audience-sheet-modal').props.onRequestClose();
+    });
+
+    expect(has(tree, 'people-chooser')).toBe(false);
+    expect(has(tree, 'audience-option-family')).toBe(true);
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
   it('returns to the list and saves nothing; on the list it still dismisses', async () => {
     connections.mockResolvedValue([{ userId: 'u-lina', name: 'Lina' }]);
     const tree = await render();
