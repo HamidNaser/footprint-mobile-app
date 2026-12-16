@@ -42,6 +42,16 @@
  * by any route, or tapping one of the four instead, makes the late answer count for nothing
  * (FR-004): every request carries a generation number and only the current one may report.
  * Nothing is cached: each opening reads afresh.
+ *
+ * **058 T011 -- Specific people.** A last row, after the groups, swaps the sheet's list (and
+ * Cancel) for the `PeopleChooser`, as the prototype does. Each time it opens it reads the
+ * person's connections afresh (`AudienceService.connections`) and mounts a fresh chooser, so no
+ * tick survives a Back. Save hands up `{ visibility: 'custom', sharedWith }` with the ticked ids
+ * (the chooser never offers an empty Save). Back returns to the list and saves nothing; leaving
+ * the sheet while the chooser is open is a dismissal like any other and saves nothing; a read
+ * that answers after Back or after the sheet closed is dropped by the same generation number.
+ * Closing the sheet also forgets the groups and the chooser, so a reopening never shows the
+ * last opening's rows while its own read is waiting.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -57,7 +67,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
-import { listGroups, groupPeople } from '../../services/AudienceService';
+import { listGroups, groupPeople, connections } from '../../services/AudienceService';
+import PeopleChooser from './PeopleChooser';
 
 /** FR-010, in the order the sheet shows them. Values: research R13. */
 export const AUDIENCE_OPTIONS = [
@@ -78,7 +89,7 @@ export const PRE_SELECTED_AUDIENCE = 'family';
  * @param {boolean} props.visible
  * @param {(choice: 'private'|'family'|'friends'|'family_friends'|{visibility: 'custom', sharedWith: string[]}) => void} props.onChoose
  *   The explicit choice FR-011 requires. Called with one of the four words, or (058) with
- *   `{ visibility: 'custom', sharedWith }` for a group -- `sharedWith` is never empty.
+ *   `{ visibility: 'custom', sharedWith }` for a group or specific people -- `sharedWith` is never empty.
  * @param {() => void} props.onDismiss Left without choosing. Nothing is saved (FR-011).
  * @param {'private'|'family'|'friends'|'family_friends'} [props.preSelected]
  *   Which option opens ticked. Defaults to Family (FR-010).
@@ -128,7 +139,11 @@ function useGroups(visible, accessToken) {
   const [state, setState] = useState({ status: 'loading', groups: [] });
 
   useEffect(() => {
-    if (!visible) return undefined;
+    if (!visible) {
+      // Forget this opening's groups, so the next one never shows them while its own read waits.
+      setState({ status: 'loading', groups: [] });
+      return undefined;
+    }
     let current = true;
     setState({ status: 'loading', groups: [] });
     if (!accessToken) {
@@ -164,6 +179,9 @@ export default function SaveAudienceSheet({
   // The group whose people are being read, and what went wrong with the last one.
   const [pendingGroupId, setPendingGroupId] = useState(null);
   const [groupError, setGroupError] = useState(null);
+  // 058 T011: Specific people. `null` while the sheet shows its list; otherwise the chooser's
+  // read, with `opening` as the chooser's key so every opening mounts a fresh one (no old ticks).
+  const [peopleView, setPeopleView] = useState(null);
   // Synchronous twins of the above: a second tap can land before React re-renders.
   const pendingRef = useRef(null);
   // Bumped by every way out and every other choice; a group answer from an older generation
@@ -182,6 +200,7 @@ export default function SaveAudienceSheet({
       abandonPending();
       setPendingGroupId(null);
       setGroupError(null);
+      setPeopleView(null);
     }
   }, [visible, abandonPending]);
   useEffect(() => abandonPending, [abandonPending]);
@@ -235,6 +254,43 @@ export default function SaveAudienceSheet({
       }
     },
     [accessToken, onChoose],
+  );
+
+  const openPeople = useCallback(async () => {
+    // Opening the people is a different choice: a group still being read no longer counts.
+    abandonPending();
+    setPendingGroupId(null);
+    setGroupError(null);
+    const generation = generationRef.current;
+    const opening = generation;
+    if (!accessToken) {
+      setPeopleView({ opening, status: 'failed', people: [] });
+      return;
+    }
+    setPeopleView({ opening, status: 'loading', people: [] });
+    let next;
+    try {
+      const people = await connections(accessToken);
+      next = { opening, status: 'ready', people: Array.isArray(people) ? people : [] };
+    } catch {
+      next = { opening, status: 'failed', people: [] };
+    }
+    if (generation !== generationRef.current) return; // went back, or left, meanwhile
+    setPeopleView(next);
+  }, [abandonPending, accessToken]);
+
+  const backFromPeople = useCallback(() => {
+    abandonPending();
+    setPeopleView(null);
+  }, [abandonPending]);
+
+  const savePeople = useCallback(
+    (userIds) => {
+      if (!Array.isArray(userIds) || userIds.length === 0) return; // never an empty audience
+      abandonPending();
+      onChoose?.({ visibility: 'custom', sharedWith: userIds });
+    },
+    [abandonPending, onChoose],
   );
 
   // Closed means nothing of it exists -- not a hidden `Modal` still holding its subtree, and
@@ -315,56 +371,80 @@ export default function SaveAudienceSheet({
               <View style={styles.handle} />
             </View>
 
-            <Text style={styles.title}>Who can see it?</Text>
-            <Text style={styles.subtitle}>One tap saves. You can change it later.</Text>
+            {peopleView ? (
+              <PeopleChooser
+                key={peopleView.opening}
+                status={peopleView.status}
+                people={peopleView.people}
+                onSave={savePeople}
+                onBack={backFromPeople}
+              />
+            ) : (
+              <>
+                <Text style={styles.title}>Who can see it?</Text>
+                <Text style={styles.subtitle}>One tap saves. You can change it later.</Text>
 
-            {/* Many groups scroll; Cancel sits outside the list so it is always reachable. */}
-            <ScrollView testID="audience-sheet-scroll" style={styles.scroll} bounces={false}>
-              {AUDIENCE_OPTIONS.map(({ value, label, icon }) => {
-                const isPreSelected = value === preSelected;
-                return (
+                {/* Many groups scroll; Cancel sits outside the list so it is always reachable. */}
+                <ScrollView testID="audience-sheet-scroll" style={styles.scroll} bounces={false}>
+                  {AUDIENCE_OPTIONS.map(({ value, label, icon }) => {
+                    const isPreSelected = value === preSelected;
+                    return (
+                      <TouchableOpacity
+                        key={value}
+                        testID={`audience-option-${value}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={label}
+                        accessibilityState={{ selected: isPreSelected }}
+                        style={[styles.option, isPreSelected && styles.optionSelected]}
+                        onPress={() => chooseWord(value)}
+                      >
+                        <Ionicons name={icon} size={20} color="#1C1C1E" />
+                        <Text style={styles.optionLabel}>{label}</Text>
+                        {isPreSelected && (
+                          <Ionicons
+                            testID={`audience-option-${value}-selected`}
+                            name="checkmark"
+                            size={20}
+                            color="#2B7DE9"
+                          />
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+
+                  <View style={styles.divider} />
+                  {renderGroups()}
+                  {groupError && (
+                    <Text testID="audience-group-error" style={styles.error} accessibilityLiveRegion="polite">
+                      {groupError}
+                    </Text>
+                  )}
+
+                  <View style={styles.divider} />
                   <TouchableOpacity
-                    key={value}
-                    testID={`audience-option-${value}`}
+                    testID="audience-specific-people"
                     accessibilityRole="button"
-                    accessibilityLabel={label}
-                    accessibilityState={{ selected: isPreSelected }}
-                    style={[styles.option, isPreSelected && styles.optionSelected]}
-                    onPress={() => chooseWord(value)}
+                    accessibilityLabel="Specific people"
+                    accessibilityHint="Opens a list of your people to choose from"
+                    style={styles.option}
+                    onPress={openPeople}
                   >
-                    <Ionicons name={icon} size={20} color="#1C1C1E" />
-                    <Text style={styles.optionLabel}>{label}</Text>
-                    {isPreSelected && (
-                      <Ionicons
-                        testID={`audience-option-${value}-selected`}
-                        name="checkmark"
-                        size={20}
-                        color="#2B7DE9"
-                      />
-                    )}
+                    <Text style={styles.optionLabel}>Specific people</Text>
+                    <Ionicons name="chevron-forward" size={18} color="#8E8E93" />
                   </TouchableOpacity>
-                );
-              })}
+                </ScrollView>
 
-              <View style={styles.divider} />
-              {renderGroups()}
-              {groupError && (
-                <Text testID="audience-group-error" style={styles.error} accessibilityLiveRegion="polite">
-                  {groupError}
-                </Text>
-              )}
-              {/* 058 T011: the "Specific people" row goes here, after its own divider. */}
-            </ScrollView>
-
-            <TouchableOpacity
-              testID="audience-sheet-cancel-button"
-              accessibilityRole="button"
-              accessibilityLabel="Cancel without saving"
-              style={styles.cancel}
-              onPress={dismiss}
-            >
-              <Text style={styles.cancelLabel}>Cancel</Text>
-            </TouchableOpacity>
+                <TouchableOpacity
+                  testID="audience-sheet-cancel-button"
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel without saving"
+                  style={styles.cancel}
+                  onPress={dismiss}
+                >
+                  <Text style={styles.cancelLabel}>Cancel</Text>
+                </TouchableOpacity>
+              </>
+            )}
           </SafeAreaView>
         </View>
       </View>

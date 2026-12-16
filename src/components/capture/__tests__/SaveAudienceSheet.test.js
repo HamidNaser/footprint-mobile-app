@@ -33,13 +33,14 @@ import renderer, { act } from 'react-test-renderer';
 import { TextInput } from 'react-native';
 
 import SaveAudienceSheet from '../SaveAudienceSheet';
-import { listGroups, groupPeople } from '../../../services/AudienceService';
+import { listGroups, groupPeople, connections } from '../../../services/AudienceService';
 import { useAuth } from '../../../context/AuthContext';
 
 // 058 T007: the sheet reads the person's groups when it opens, with the signed-in token.
 jest.mock('../../../services/AudienceService', () => ({
   listGroups: jest.fn(),
   groupPeople: jest.fn(),
+  connections: jest.fn(),
 }));
 // Every render here is signed in.
 jest.mock('../../../context/AuthContext', () => ({
@@ -119,6 +120,7 @@ beforeEach(() => {
   useAuth.mockImplementation(() => ({ accessToken: 'token-1' }));
   listGroups.mockReset();
   groupPeople.mockReset();
+  connections.mockReset();
   // The 013 tests below are about the four choices; a person with no groups leaves them as
   // they were.
   listGroups.mockResolvedValue([]);
@@ -324,6 +326,8 @@ describe('SaveAudienceSheet: dismissing never saves (FR-011, sharing fails close
       'audience-option-private',
       'audience-sheet-backdrop',
       'audience-sheet-cancel-button',
+      // 058 T011: opens the list of people; it saves nothing by itself.
+      'audience-specific-people',
     ]);
     // Nothing pressable hides from the list above, so no untested route can save or dismiss.
     expect(
@@ -633,5 +637,267 @@ describe('SaveAudienceSheet: leaving while a group is being read saves nothing (
     });
 
     expect(onChoose.mock.calls).toEqual([['private']]);
+  });
+});
+
+describe('SaveAudienceSheet: closing resets the groups (058 T007 review, Minor)', () => {
+  it('reopening never shows the previous opening\'s groups while the new read is waiting', async () => {
+    listGroups.mockResolvedValue(GROUPS);
+    const tree = await render();
+    expect(has(tree, 'audience-group-g-cousins')).toBe(true);
+
+    await act(async () => {
+      tree.update(<SaveAudienceSheet visible={false} onChoose={onChoose} onDismiss={onDismiss} />);
+    });
+
+    // What the reopened sheet first commits, seen from inside the read it starts.
+    let groupsOnScreenAtRead = null;
+    const read = deferred();
+    listGroups.mockImplementation(() => {
+      groupsOnScreenAtRead = has(tree, 'audience-group-g-cousins');
+      return read.promise;
+    });
+    await act(async () => {
+      tree.update(<SaveAudienceSheet visible onChoose={onChoose} onDismiss={onDismiss} />);
+    });
+
+    expect(groupsOnScreenAtRead).toBe(false);
+    expect(has(tree, 'audience-groups-loading')).toBe(true);
+    expect(has(tree, 'audience-group-g-cousins')).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------ *
+ * 058 T011 -- "Specific people" opens the PeopleChooser inside the sheet (FR-001, FR-003,
+ * FR-004; US2 acceptance 2 and 3).
+ * ------------------------------------------------------------------------------------------ */
+
+const PEOPLE = [
+  { userId: 'u-lina', name: 'Lina' },
+  { userId: 'u-omar', name: 'Omar' },
+  { userId: 'u-sami', name: 'Sami' },
+];
+
+/** Every pressable in the sheet's scrolling list, in render order. */
+const scrollRowIds = (tree) =>
+  nodeAt(tree, 'audience-sheet-scroll')
+    .findAll((n) => typeof n.props?.testID === 'string' && typeof n.props?.onPress === 'function')
+    .map((n) => n.props.testID)
+    .filter((id, index, all) => all.indexOf(id) === index);
+
+const openPeople = async (tree) => tap(tree, 'audience-specific-people');
+
+describe('SaveAudienceSheet: the Specific people row (058 FR-001)', () => {
+  it('comes after the groups, inside the scrolling list, with Cancel still outside it', async () => {
+    listGroups.mockResolvedValue(GROUPS);
+    const tree = await render();
+
+    expect(scrollRowIds(tree)).toEqual([
+      ...EXPECTED_OPTIONS.map((o) => o.testID),
+      'audience-group-g-cousins',
+      'audience-group-g-neighbours',
+      'audience-specific-people',
+    ]);
+    expect(textIn(nodeAt(tree, 'audience-specific-people'))).toContain('Specific people');
+    expect(has(tree, 'audience-sheet-cancel-button')).toBe(true);
+  });
+
+  it('is there when the person has no groups, and when the groups could not be read', async () => {
+    listGroups.mockResolvedValue([]);
+    const none = await render();
+    expect(has(none, 'audience-specific-people')).toBe(true);
+
+    listGroups.mockRejectedValue(new Error('down'));
+    const failed = await render();
+    expect(has(failed, 'audience-specific-people')).toBe(true);
+  });
+
+  it('does not read the people until it is tapped', async () => {
+    await render();
+
+    expect(connections).not.toHaveBeenCalled();
+  });
+});
+
+describe('SaveAudienceSheet: choosing specific people (058 FR-003, US2)', () => {
+  it('shows the chooser in place of the list and reads the people with the signed-in token', async () => {
+    const read = deferred();
+    connections.mockReturnValue(read.promise);
+    const tree = await render();
+
+    await openPeople(tree);
+
+    expect(connections).toHaveBeenCalledTimes(1);
+    expect(connections).toHaveBeenCalledWith('token-1');
+    expect(has(tree, 'people-chooser')).toBe(true);
+    expect(has(tree, 'people-loading')).toBe(true);
+    // The list and Cancel are swapped out, as the prototype does.
+    expect(has(tree, 'audience-option-family')).toBe(false);
+    expect(has(tree, 'audience-sheet-cancel-button')).toBe(false);
+
+    await act(async () => {
+      read.resolve(PEOPLE);
+    });
+    expect(has(tree, 'people-row-u-lina')).toBe(true);
+    expect(has(tree, 'people-row-u-sami')).toBe(true);
+  });
+
+  it('saves for exactly the two people ticked, once (US2 acceptance 2)', async () => {
+    connections.mockResolvedValue(PEOPLE);
+    const tree = await render();
+
+    await openPeople(tree);
+    await tap(tree, 'people-row-u-sami');
+    await tap(tree, 'people-row-u-lina');
+    await tap(tree, 'people-save');
+
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    expect(onChoose).toHaveBeenCalledWith({ visibility: 'custom', sharedWith: ['u-lina', 'u-sami'] });
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it('saves nothing with nobody ticked', async () => {
+    connections.mockResolvedValue(PEOPLE);
+    const tree = await render();
+
+    await openPeople(tree);
+    await act(async () => {
+      pressable(tree, 'people-save').props.onPress();
+    });
+
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it('says the people could not be read, and saves nothing, when the read fails', async () => {
+    connections.mockRejectedValue(Object.assign(new Error('down'), { status: 503 }));
+    const tree = await render();
+
+    await openPeople(tree);
+
+    expect(has(tree, 'people-failed')).toBe(true);
+    expect(has(tree, 'people-none')).toBe(false);
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it('says there is nobody to pick when the person has no connections', async () => {
+    connections.mockResolvedValue([]);
+    const tree = await render();
+
+    await openPeople(tree);
+
+    expect(has(tree, 'people-none')).toBe(true);
+  });
+
+  it('outside a signed-in session it asks nobody and says the people could not be read', async () => {
+    useAuth.mockImplementation(() => {
+      throw new Error('useAuth must be used within an AuthProvider');
+    });
+    const tree = await render();
+
+    await openPeople(tree);
+
+    expect(connections).not.toHaveBeenCalled();
+    expect(has(tree, 'people-failed')).toBe(true);
+  });
+
+  it('reads the people afresh at every opening, and starts with nobody ticked', async () => {
+    connections.mockResolvedValue(PEOPLE);
+    const tree = await render();
+
+    await openPeople(tree);
+    await tap(tree, 'people-row-u-sami');
+    await tap(tree, 'people-back');
+    await openPeople(tree);
+
+    expect(connections).toHaveBeenCalledTimes(2);
+    expect(pressable(tree, 'people-row-u-sami').props.accessibilityState).toEqual({ checked: false });
+    expect(pressable(tree, 'people-save').props.disabled).toBe(true);
+  });
+});
+
+describe('SaveAudienceSheet: leaving the people saves nothing (058 FR-004, US2 acceptance 3)', () => {
+  it('Back returns to the sheet\'s list and saves nothing', async () => {
+    connections.mockResolvedValue(PEOPLE);
+    const tree = await render();
+
+    await openPeople(tree);
+    await tap(tree, 'people-row-u-sami');
+    await tap(tree, 'people-back');
+
+    expect(has(tree, 'people-chooser')).toBe(false);
+    expect(has(tree, 'audience-option-family')).toBe(true);
+    expect(has(tree, 'audience-sheet-cancel-button')).toBe(true);
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  const closeRoutes = {
+    'the backdrop': async (tree) => tap(tree, 'audience-sheet-backdrop'),
+    'the back button': async (tree) => {
+      const modal = nodeAt(tree, 'audience-sheet-modal');
+      await act(async () => {
+        modal.props.onRequestClose();
+      });
+    },
+  };
+
+  Object.entries(closeRoutes).forEach(([route, close]) => {
+    it(`closing by ${route} with people ticked saves nothing`, async () => {
+      connections.mockResolvedValue(PEOPLE);
+      const tree = await render();
+
+      await openPeople(tree);
+      await tap(tree, 'people-row-u-sami');
+      await tap(tree, 'people-row-u-lina');
+      await close(tree);
+
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+      expect(onChoose).not.toHaveBeenCalled();
+    });
+  });
+
+  it('a late read after Back is ignored, and never fills a later opening', async () => {
+    const first = deferred();
+    const second = deferred();
+    connections.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const tree = await render();
+
+    await openPeople(tree);
+    await tap(tree, 'people-back');
+    await act(async () => {
+      first.resolve([{ userId: 'u-stale', name: 'Stale' }]);
+    });
+    expect(has(tree, 'people-chooser')).toBe(false);
+
+    await openPeople(tree);
+    expect(has(tree, 'people-loading')).toBe(true);
+    expect(has(tree, 'people-row-u-stale')).toBe(false);
+
+    await act(async () => {
+      second.resolve(PEOPLE);
+    });
+    expect(has(tree, 'people-row-u-stale')).toBe(false);
+    expect(has(tree, 'people-row-u-lina')).toBe(true);
+  });
+
+  it('a late read after the caller closes the sheet is ignored, and the sheet reopens on its list', async () => {
+    const read = deferred();
+    connections.mockReturnValue(read.promise);
+    const tree = await render();
+
+    await openPeople(tree);
+    await act(async () => {
+      tree.update(<SaveAudienceSheet visible={false} onChoose={onChoose} onDismiss={onDismiss} />);
+    });
+    await act(async () => {
+      read.resolve(PEOPLE);
+    });
+    await act(async () => {
+      tree.update(<SaveAudienceSheet visible onChoose={onChoose} onDismiss={onDismiss} />);
+    });
+
+    expect(has(tree, 'people-chooser')).toBe(false);
+    expect(has(tree, 'audience-option-family')).toBe(true);
+    expect(onChoose).not.toHaveBeenCalled();
   });
 });
