@@ -78,6 +78,7 @@ import DerivativeImage from '../components/media/DerivativeImage';
 import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
 import { FullScreenMediaViewer } from '../components/journal/FullScreenMediaViewer';
 import { useLook } from '../theme/LookProvider';
+import { placeholderColour } from '../theme/placeholderColour';
 import { makeStyles } from '../theme/makeStyles';
 
 const FACE_SIZE = 72;
@@ -174,7 +175,7 @@ async function runWithConcurrency(items, limit, worker) {
  * @param {{ params: { personId: string } }} props.route
  */
 export default function FacePersonScreen({ navigation, route }) {
-  const { palette } = useLook();
+  const { look, palette } = useLook();
   const styles = useStyles();
   const personId = route?.params?.personId;
 
@@ -672,7 +673,7 @@ export default function FacePersonScreen({ navigation, route }) {
             style={styles.input}
             value={editing.draft}
             placeholder={ADD_NAME_TEXT}
-            placeholderTextColor={palette.placeholderSystem}
+            placeholderTextColor={placeholderColour({ look, palette })}
             autoFocus
             maxLength={100}
             returnKeyType="done"

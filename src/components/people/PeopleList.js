@@ -32,6 +32,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator 
 import FaceTile from './FaceTile';
 import { ViewportTile } from '../media/ViewportLists';
 import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
 import { makeStyles } from '../../theme/makeStyles';
 
 const FACE_SIZE = 64;
@@ -78,7 +79,7 @@ export default function PeopleList({
   onSetIgnored,
   onWritingChange,
 }) {
-  const { palette } = useLook();
+  const { look, palette } = useLook();
   const styles = useStyles();
   // The one name being typed: { id, original, draft, error }. Never stored anywhere else.
   const [editing, setEditing] = useState(null);
@@ -135,7 +136,7 @@ export default function PeopleList({
         style={styles.input}
         value={editing.draft}
         placeholder={ADD_NAME_TEXT}
-        placeholderTextColor={palette.placeholderSystem}
+        placeholderTextColor={placeholderColour({ look, palette })}
         autoFocus
         maxLength={100}
         returnKeyType="done"

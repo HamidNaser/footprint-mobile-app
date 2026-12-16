@@ -38,6 +38,7 @@ import {
   sendErrorText,
 } from './requestsWording';
 import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
 import { makeStyles } from '../../theme/makeStyles';
 
 const ELSE = 'else';
@@ -62,7 +63,7 @@ const isEmail = (identifier) => identifier.includes('@');
 
 export default function AddSomeoneSheet({ visible, kind = 'family', accessToken, senderName, onClose, onSendInvitation }) {
   const styles = useStyles();
-  const { palette } = useLook();
+  const { look, palette } = useLook();
   const family = kind !== 'friend';
   const [identifier, setIdentifier] = useState('');
   const [word, setWord] = useState(null); // a relationship name, ELSE, or null
@@ -158,7 +159,7 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
                     value={identifier}
                     onChangeText={setIdentifier}
                     placeholder={IDENTIFIER_LABEL}
-                    placeholderTextColor={palette.placeholderSystem}
+                    placeholderTextColor={placeholderColour({ look, palette })}
                     accessibilityLabel={IDENTIFIER_LABEL}
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -195,7 +196,7 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
                           value={ownWord}
                           onChangeText={setOwnWord}
                           placeholder={OWN_WORD_LABEL}
-                          placeholderTextColor={palette.placeholderSystem}
+                          placeholderTextColor={placeholderColour({ look, palette })}
                           accessibilityLabel={OWN_WORD_LABEL}
                           maxLength={50}
                         />

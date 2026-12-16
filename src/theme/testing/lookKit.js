@@ -20,6 +20,13 @@ import { palettes } from '../palettes';
 export const IconStub = (props) => React.createElement('Icon', props);
 
 const rendered = [];
+const whitePlaceholderDrawn = [];
+if (typeof afterEach === 'function') {
+  afterEach(() => {
+    const bad = whitePlaceholderDrawn.splice(0);
+    if (bad.length) throw new Error(`on White these inputs pass the placeholderSystem colour instead of leaving it to the platform: ${bad.join(', ')}`);
+  });
+}
 
 /** Unmount every tree `renderLook` made: call in `afterEach` so no timer or effect outlives its test. */
 export async function unmountAll() {
@@ -109,6 +116,12 @@ export function scan(tree, look = 'dark') {
       const fg = parseColour(style.color === undefined ? '#000000' : style.color);
       out.inputs.push({ id: node.props.testID || node.props.placeholder || 'input', colour: style.color ?? null, fg, bg: here,
         placeholder: node.props.placeholderTextColor ?? null, hint: typeof node.props.placeholder === 'string' && node.props.placeholder !== '' });
+      // 059 T022 fix: on White a field leaves its placeholder colour to the platform (undefined); drawing the role would
+      // lighten the Android hint. Recorded here and failed in the afterEach below, so every White render in every move test checks it.
+      if (look === 'white' && node.props.placeholderTextColor !== undefined
+        && norm(node.props.placeholderTextColor) === norm(palettes.white.placeholderSystem)) {
+        whitePlaceholderDrawn.push(node.props.testID || node.props.placeholder || 'input');
+      }
     } else if (node.type === 'Icon' || node.type === 'ActivityIndicator') {
       const fg = parseColour(node.props.color === undefined ? '#000000' : node.props.color);
       out.icons.push({ id: node.props.name || node.type, colour: node.props.color ?? null, fg, bg: here });

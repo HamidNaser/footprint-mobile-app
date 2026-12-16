@@ -68,7 +68,12 @@ describe('White covers today\'s colours (T003 inventory)', () => {
   // expected cases.
   it('holds no White value that today\'s code does not use', () => {
     const used = new Set(todays());
-    const extra = Object.values(palettes.white).map(normaliseColour).filter((c) => !used.has(c));
+    // `placeholderSystem`'s White value is iOS's own default hint colour, kept only so the role has a value. It is
+    // never drawn on White (`placeholderColour` returns undefined there, each platform keeps its own default), so
+    // no file's baseline holds it; lookKit's afterEach fails any White render that draws it.
+    const neverDrawnOnWhite = ['placeholderSystem'];
+    const extra = Object.entries(palettes.white).filter(([role]) => !neverDrawnOnWhite.includes(role))
+      .map(([, v]) => normaliseColour(v)).filter((c) => !used.has(c));
     expect(extra).toEqual([]);
   });
 });

@@ -245,8 +245,8 @@ const IMPLICIT = {
   // unreadable, so the move gives the field `textStrong`, whose White value is that same black.
   // The file has no #000000 literal, so the black it drew is recorded here (`colours`, no package).
   'src/screens/PrivacyQuestions/LivesInScreen.js': {
-    from: 'TextInput default text colour (the Search field sets no colour of its own); and its default placeholder colour (059 T022)',
-    colours: ['#000000', 'rgba(60,60,67,0.3)'],
+    from: 'TextInput default text colour (the Search field sets no colour of its own)',
+    colours: ['#000000'],
   },
   'src/components/auth/AccountDeletionDone.js': {
     from: 'Text default colour (the title sets no colour of its own)',
@@ -254,49 +254,21 @@ const IMPLICIT = {
   },
   // 059 T018: the place search field's TextInput sets no text colour, so it types in the platform default, black.
   'src/components/profile/PlaceSearchField.js': {
-    from: 'TextInput default text colour (the search field sets no colour of its own); and its default placeholder colour (059 T022)',
-    colours: ['#000000', 'rgba(60,60,67,0.3)'],
+    from: 'TextInput default text colour (the search field sets no colour of its own)',
+    colours: ['#000000'],
   },
   // 059 T017: the "my own word" TextInput of a word-change card and sheet sets no text colour, so it types in the platform default, black.
   'src/components/requests/ChangeWordSheet.js': {
-    from: 'TextInput default text colour (the own-word field sets no colour of its own); and its default placeholder colour (059 T022)',
-    colours: ['#000000', 'rgba(60,60,67,0.3)'],
+    from: 'TextInput default text colour (the own-word field sets no colour of its own)',
+    colours: ['#000000'],
   },
   'src/components/requests/RequestCard.js': {
-    from: 'TextInput default text colour (the own-word field sets no colour of its own); and its default placeholder colour (059 T022)',
-    colours: ['#000000', 'rgba(60,60,67,0.3)'],
+    from: 'TextInput default text colour (the own-word field sets no colour of its own)',
+    colours: ['#000000'],
   },
   'src/components/auth/ForgotPasswordModal.js': {
-    from: 'TextInput default text colour (the email and code fields set no colour of their own); and its default placeholder colour (059 T022)',
-    colours: ['#000000', 'rgba(60,60,67,0.3)'],
-  },
-  // 059 T022: a TextInput with a placeholder and no placeholderTextColor draws iOS's
-  // UIColor.placeholderTextColor, which in the app's forced light interface is rgba(60,60,67,0.3). On Dark
-  // that translucent grey vanished, so the field now reads `placeholderSystem`, whose White value is
-  // that same colour. Recorded here per file, as T012 did for the default black text.
-  'src/components/people/PeopleList.js': {
-    from: 'TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the add-a-name field set no placeholderTextColor)',
-    colours: ['rgba(60,60,67,0.3)'],
-  },
-  'src/components/requests/AddSomeoneSheet.js': {
-    from: 'TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the identifier and own-word fields set no placeholderTextColor)',
-    colours: ['rgba(60,60,67,0.3)'],
-  },
-  'src/components/requests/InviteLinkSheet.js': {
-    from: 'TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the own-word field set no placeholderTextColor)',
-    colours: ['rgba(60,60,67,0.3)'],
-  },
-  'src/components/suggestions/SendRequestSheet.js': {
-    from: 'TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the own-word field set no placeholderTextColor)',
-    colours: ['rgba(60,60,67,0.3)'],
-  },
-  'src/screens/FacePersonScreen.js': {
-    from: 'TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the add-a-name field set no placeholderTextColor)',
-    colours: ['rgba(60,60,67,0.3)'],
-  },
-  'src/screens/MyPrivacyScreen.js': {
-    from: 'TextInput default placeholder colour (iOS UIColor.placeholderTextColor in the app light interface; the place Search field set no placeholderTextColor)',
-    colours: ['rgba(60,60,67,0.3)'],
+    from: 'TextInput default text colour (the email and code fields set no colour of their own)',
+    colours: ['#000000'],
   },
   // 059 T022: PieceList's kind label for a piece of no known kind ('Piece') set no colour: platform black.
   'src/components/capture/PieceList.js': {

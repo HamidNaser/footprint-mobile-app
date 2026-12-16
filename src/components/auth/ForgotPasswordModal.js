@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
 
 /**
  * Setting a new password from a code sent by email.
@@ -28,7 +29,7 @@ import { useLook } from '../../theme/LookProvider';
 export default function ForgotPasswordModal({ visible, initialEmail = '', onClose, onDone }) {
   const { requestPasswordReset, resetPasswordWithCode } = useAuth();
   const styles = useStyles();
-  const { palette } = useLook();
+  const { look, palette } = useLook();
 
   const [step, setStep] = useState('request');
   const [email, setEmail] = useState(initialEmail);
@@ -114,7 +115,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                   keyboardType="email-address"
                   textContentType="emailAddress"
                   placeholder="you@example.com"
-                  placeholderTextColor={palette.placeholderSystem}
+                  placeholderTextColor={placeholderColour({ look, palette })}
                 />
 
                 {!!error && <Text style={styles.error}>{error}</Text>}
@@ -150,7 +151,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                   keyboardType="number-pad"
                   maxLength={6}
                   placeholder="000000"
-                  placeholderTextColor={palette.placeholderSystem}
+                  placeholderTextColor={placeholderColour({ look, palette })}
                 />
 
                 <Text style={styles.label}>New password</Text>

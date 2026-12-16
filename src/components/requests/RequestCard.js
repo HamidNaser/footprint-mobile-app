@@ -41,6 +41,7 @@ import {
 } from './requestsWording';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
 
 const ELSE = 'else';
 
@@ -77,7 +78,7 @@ export default function RequestCard({
   onWithdraw, wordRequired = false, onBlock, blockBusy = false, blockFailed = false, checkInvitation,
 }) {
   const styles = useStyles();
-  const { palette } = useLook();
+  const { look, palette } = useLook();
   const [blockOpen, setBlockOpen] = useState(false);
   const id = item?.id;
   const from = item?.from ?? {};
@@ -212,7 +213,7 @@ export default function RequestCard({
           value={own}
           onChangeText={setOwn}
           placeholder={OWN_WORD_LABEL}
-          placeholderTextColor={palette.placeholderSystem}
+          placeholderTextColor={placeholderColour({ look, palette })}
           accessibilityLabel={OWN_WORD_LABEL}
           maxLength={50}
           testID={`request-own-${id}`}

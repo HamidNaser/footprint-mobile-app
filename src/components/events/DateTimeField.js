@@ -1,9 +1,8 @@
 /**
  * DateTimeField — a two-part date & time picker used by the event form.
  *
- * Reuses the app's existing `CalendarPickerModal` (react-native-calendars) for
- * the date, and a lightweight stepper modal for the time — this avoids adding a
- * native `@react-native-community/datetimepicker` dependency.
+ * Reuses the app's existing `CalendarPickerModal` for the date, and a lightweight
+ * stepper modal for the time.
  *
  * Props:
  *   value: Date            — current value

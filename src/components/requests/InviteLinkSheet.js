@@ -31,13 +31,14 @@ import {
   sendErrorText,
 } from './requestsWording';
 import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
 import { makeStyles } from '../../theme/makeStyles';
 
 const ELSE = 'else';
 
 export default function InviteLinkSheet({ visible, kind = 'family', accessToken, senderName, onClose }) {
   const styles = useStyles();
-  const { palette } = useLook();
+  const { look, palette } = useLook();
   const family = kind !== 'friend';
   const [choice, setChoice] = useState(null); // a relationship, a category, ELSE, or null
   const [ownWord, setOwnWord] = useState('');
@@ -109,7 +110,7 @@ export default function InviteLinkSheet({ visible, kind = 'family', accessToken,
                 )}
               </View>
               {family && choice === ELSE && (
-                <TextInput testID="invite-link-own-word" style={styles.input} value={ownWord} onChangeText={setOwnWord} placeholderTextColor={palette.placeholderSystem} placeholder={OWN_WORD_LABEL} accessibilityLabel={OWN_WORD_LABEL} maxLength={50} />
+                <TextInput testID="invite-link-own-word" style={styles.input} value={ownWord} onChangeText={setOwnWord} placeholderTextColor={placeholderColour({ look, palette })} placeholder={OWN_WORD_LABEL} accessibilityLabel={OWN_WORD_LABEL} maxLength={50} />
               )}
             </ScrollView>
 

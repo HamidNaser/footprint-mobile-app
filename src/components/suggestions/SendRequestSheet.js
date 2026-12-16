@@ -36,6 +36,7 @@ import {
   sendRequestTitle,
 } from './suggestionsWording';
 import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
 import { makeStyles } from '../../theme/makeStyles';
 
 const ELSE = 'else';
@@ -80,7 +81,7 @@ const Option = ({ id, label, isSelected, onPress }) => {
 
 export default function SendRequestSheet({ visible, suggestion, sending = false, failed = false, failedText = null, onSend, onDismiss }) {
   const styles = useStyles();
-  const { palette } = useLook();
+  const { look, palette } = useLook();
   const [selected, setSelected] = useState(null);
   const [ownWord, setOwnWord] = useState('');
   // 049 T015 (FR-007): held while it holds a typed word not yet sent, so the 20-hour link refresh never remounts the screens over it.
@@ -185,7 +186,7 @@ export default function SendRequestSheet({ visible, suggestion, sending = false,
                     value={ownWord}
                     onChangeText={setOwnWord}
                     placeholder={SEND_REQUEST_OWN_WORD_LABEL}
-                    placeholderTextColor={palette.placeholderSystem}
+                    placeholderTextColor={placeholderColour({ look, palette })}
                     accessibilityLabel={SEND_REQUEST_OWN_WORD_LABEL}
                     maxLength={50}
                     autoFocus

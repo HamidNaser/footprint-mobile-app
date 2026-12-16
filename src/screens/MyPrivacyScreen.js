@@ -79,6 +79,7 @@ import {
 } from '../services/PrivacyChoicesService';
 import { MY_PRIVACY } from './PrivacyQuestions/wording';
 import { useLook } from '../theme/LookProvider';
+import { placeholderColour } from '../theme/placeholderColour';
 import { makeStyles } from '../theme/makeStyles';
 
 const YES_NO_CHOICES = [
@@ -194,7 +195,7 @@ const NotLoaded = ({ onRetry, retryTestID }) => {
 };
 
 export default function MyPrivacyScreen({ navigation }) {
-  const { palette } = useLook();
+  const { look, palette } = useLook();
   const styles = useStyles();
   const { user, accessToken, fetchProfile } = useAuth();
 
@@ -505,7 +506,7 @@ export default function MyPrivacyScreen({ navigation }) {
                       value={placeQuery}
                       onChangeText={setPlaceQuery}
                       placeholder="Search"
-                      placeholderTextColor={palette.placeholderSystem}
+                      placeholderTextColor={placeholderColour({ look, palette })}
                       accessibilityLabel="Search"
                       autoCorrect={false}
                     />
