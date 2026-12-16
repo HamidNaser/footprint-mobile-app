@@ -15,6 +15,12 @@ import {
   buildUrlWithQuery,
 } from '../config/api.config';
 
+// The same words as JournalRepository's CUSTOM_VISIBILITY / EntryVisibility.PRIVATE, spelled
+// here rather than imported: the API layer importing the repository would pull SQLite and the
+// sync queue into every caller of this module.
+const CUSTOM_VISIBILITY = 'custom';
+const PRIVATE_VISIBILITY = 'private';
+
 /**
  * `{ reported: {...} }` carrying the device's own city / region / country / countryCode for
  * a position, or `{}` when it gave none. Only the present ones, values exactly as stored --
@@ -156,7 +162,10 @@ class JournalApiClass {
     const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.CREATE_ENTRY);
     
     // Format entry for API
-    const payload = this._formatEntryForApi(entry);
+    const payload = {
+      ...this._formatEntryForApi(entry),
+      ...this._createAudienceOf(entry),
+    };
     
     const response = await ApiClient.post(url, payload);
     return {
@@ -178,7 +187,7 @@ class JournalApiClass {
     const payload = {
       ...this._formatEntryForApi(entry),
       ...this._baseUpdatedAtOf(entry),
-      ...this._audienceChangedOf(entry),
+      ...this._updateAudienceOf(entry),
     };
     
     // Add version info for conflict detection
@@ -266,11 +275,14 @@ class JournalApiClass {
     const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.BATCH_SYNC);
 
     const payload = {
-      creates: (syncPayload.creates || []).map(e => this._formatEntryForApi(e)),
+      creates: (syncPayload.creates || []).map(e => ({
+        ...this._formatEntryForApi(e),
+        ...this._createAudienceOf(e),
+      })),
       updates: (syncPayload.updates || []).map(e => ({
         ...this._formatEntryForApi(e.entry),
         ...this._baseUpdatedAtOf(e.entry),
-        ...this._audienceChangedOf(e.entry),
+        ...this._updateAudienceOf(e.entry),
         serverId: e.serverId,
         lastModifiedAt: e.lastModifiedAt,
       })),
@@ -365,7 +377,9 @@ class JournalApiClass {
           )
         )
       ),
-      visibility: entry.visibility,
+      // `visibility` (and a hand-picked list) are NOT set here: who may see the memory is
+      // decided by `_createAudienceOf` / `_updateAudienceOf` (058 contracts/phone.md *Sending*),
+      // because a create and an update send it differently.
       mood: entry.mood,
       weather: entry.weather,
       location,
@@ -373,13 +387,57 @@ class JournalApiClass {
       tags: this._parseTags(entry.tags),
       createdAt: entry.created_at || entry.createdAt,
       updatedAt: entry.updated_at || entry.updatedAt,
-      // 053 T015 (contracts/api.md): a hand-picked audience (paired with `visibility: 'custom'`)
-      // and the memory request this entry answers. Both are new, optional and added last, exactly
-      // like `_audienceChangedOf`/`_baseUpdatedAtOf` below -- every existing caller sends neither,
-      // so this changes nothing for a create or update that does not set them.
-      ...(Array.isArray(entry.sharedWith) ? { sharedWith: entry.sharedWith } : {}),
+      // 053 T015 (contracts/api.md): the memory request this entry answers. Optional and added
+      // last -- every existing caller sends none. (053's hand-picked list is now sent as
+      // `audience` by `_createAudienceOf`, 058.)
       ...(entry.answersRequestId ? { answersRequestId: entry.answersRequestId } : {}),
     };
+  }
+
+  /**
+   * The hand-picked list of a `custom` memory as the Hub's `audience` object, or null when the
+   * memory is not `custom` or carries no list. An empty array is a list (the person chose
+   * nobody) -- the Hub accepts `userIds: []` and stores exactly that.
+   */
+  _peopleAudienceOf(entry) {
+    if (entry?.visibility !== CUSTOM_VISIBILITY || !Array.isArray(entry.sharedWith)) return null;
+    return { kind: 'people', userIds: [...entry.sharedWith] };
+  }
+
+  /**
+   * Who may see a memory, on a create (058 contracts/phone.md *Sending*):
+   * - `custom` with a list: `audience: {kind:'people', userIds}` and no `visibility`. The Hub's
+   *   `audience` governs whatever word arrives (TranslateForStorageAsync, FR-002a), and its
+   *   request defaults the word to `private`, so no word is needed.
+   * - `custom` with no list: `visibility: 'private'`. The people were lost, so the memory is
+   *   shared with nobody rather than with a list the person never chose (FR-005, fails closed).
+   * - any other word: the word, unchanged, and never an `audience`.
+   */
+  _createAudienceOf(entry) {
+    if (entry?.visibility === CUSTOM_VISIBILITY) {
+      const audience = this._peopleAudienceOf(entry);
+      return audience ? { audience } : { visibility: PRIVATE_VISIBILITY };
+    }
+    return { visibility: entry?.visibility };
+  }
+
+  /**
+   * Who may see a memory, on an update (058 contracts/phone.md *Sending*):
+   * - `custom`, newly chosen (`audienceChanged`) with a list: `audience` and
+   *   `audienceChanged: true`, no `visibility`.
+   * - `custom` otherwise -- a text edit, a media re-queue, or a `custom` that lost its list --
+   *   sends NEITHER `visibility` nor `audience` (nor the flag): the Hub leaves the stored
+   *   audience exactly as it is (FR-011). Sending `custom` alone would make the Hub re-resolve
+   *   the stored list; sending a list the phone does not hold could share with the wrong people.
+   * - any other word: the word, unchanged, with `audienceChanged` as 048 R4 always sent it.
+   */
+  _updateAudienceOf(entry) {
+    if (entry?.visibility === CUSTOM_VISIBILITY) {
+      const audience = this._peopleAudienceOf(entry);
+      const changed = this._audienceChangedOf(entry);
+      return audience && changed.audienceChanged ? { audience, ...changed } : {};
+    }
+    return { visibility: entry?.visibility, ...this._audienceChangedOf(entry) };
   }
 
   /**
@@ -434,6 +492,12 @@ class JournalApiClass {
       content_blocks: JSON.stringify(serverEntry.contentBlocks || []),
       date_precision: serverEntry.datePrecision || 'day',
       visibility: serverEntry.visibility,
+      // 058: the server's list (user ids; the Hub sends it to the author only), kept only with
+      // `custom` -- the same rule as the repository's `audienceListFor`.
+      shared_with:
+        serverEntry.visibility === CUSTOM_VISIBILITY && Array.isArray(serverEntry.sharedWith)
+          ? JSON.stringify(serverEntry.sharedWith)
+          : null,
       mood: serverEntry.mood,
       weather: serverEntry.weather,
       latitude: serverEntry.latitude,

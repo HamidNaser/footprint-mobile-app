@@ -88,6 +88,7 @@ const { ConflictResolver, ConflictType, ConflictStrategy } = require('../Conflic
 const { SyncQueue, SyncOperationType } = require('../SyncQueue');
 const { DatabaseService } = require('../../services/DatabaseService');
 const { JournalRepository } = require('../../repositories');
+const { ApiClient } = require('../../api/ApiClient');
 
 const WORDS = [{ type: 'text', content: 'The lake, late on', order: 0 }];
 const EDITED = [{ type: 'text', content: 'The lake, late on, still', order: 0 }];
@@ -238,5 +239,117 @@ describe('a push that succeeded', () => {
     const operation = await lastQueuedUpdate();
     expect(operation.data.visibility).toBe('custom');
     expect(operation.data.sharedWith).toEqual(AUNTS);
+  });
+});
+
+/**
+ * 058 T004: batch sync sends the QUEUED copy of a memory, not the row, so every enqueue must
+ * carry `sharedWith` -- and what reaches the wire must follow contracts/phone.md *Sending*.
+ * Through the real repository, queue, engine and JournalApi; only ApiClient is substituted.
+ */
+describe('what the push sends (T004)', () => {
+  const pushBatch = async () => {
+    ApiClient.post.mockImplementation(async (url, body) => ({
+      created: body.creates.map((c) => ({ clientId: c.clientId, serverId: 'srv-new' })),
+      updated: body.updates.map((u) => ({ clientId: u.clientId, serverId: u.serverId })),
+      deleted: [],
+      conflicts: [],
+      unresolvedAudience: [],
+    }));
+    await SyncEngine._pushLocalChanges();
+    const [, body] = ApiClient.post.mock.calls.pop();
+    return body;
+  };
+
+  it('a memory saved offline with a list is sent with exactly those people (US3 #2, FR-007)', async () => {
+    const chosen = [...AUNTS];
+    const created = await JournalRepository.createEntry({
+      journalId: 'journal-1',
+      userId: 'user-1',
+      date: '2026-11-08',
+      contentBlocks: WORDS,
+      visibility: 'custom',
+      sharedWith: chosen,
+    });
+    // The group changes after saving; the memory keeps the people chosen at the time.
+    chosen.push('user-z');
+
+    const queued = (await SyncQueue.getPendingOperations())
+      .find((o) => o.type === SyncOperationType.CREATE_ENTRY);
+    expect(queued.data.sharedWith).toEqual(AUNTS);
+
+    const body = await pushBatch();
+    const item = body.creates.find((c) => c.clientId === created.localId);
+    expect(item.audience).toEqual({ kind: 'people', userIds: AUNTS });
+    expect(item).not.toHaveProperty('visibility');
+  });
+
+  it('a text edit of a custom memory sends neither visibility nor audience (FR-011)', async () => {
+    const held = await JournalRepository.createFromServer(serverCopy({ visibility: 'custom', sharedWith: AUNTS }));
+    await JournalRepository.update(held.localId, { contentBlocks: EDITED });
+
+    const item = (await pushBatch()).updates[0];
+    expect(item).not.toHaveProperty('visibility');
+    expect(item).not.toHaveProperty('audience');
+    expect(item).not.toHaveProperty('audienceChanged');
+  });
+
+  it('a newly chosen list sends audience and audienceChanged: true', async () => {
+    const held = await JournalRepository.createFromServer(serverCopy({ visibility: 'family' }));
+    await JournalRepository.update(held.localId, { visibility: 'custom', sharedWith: COUSINS });
+
+    const item = (await pushBatch()).updates[0];
+    expect(item.audience).toEqual({ kind: 'people', userIds: COUSINS });
+    expect(item.audienceChanged).toBe(true);
+    expect(item).not.toHaveProperty('visibility');
+  });
+
+  it('the media-upload re-queue carries the list, and its push leaves the audience alone', async () => {
+    const photo = [{
+      type: 'photos',
+      order: 0,
+      media: [{ id: 'local-m', localPath: 'file:///a.jpg', uri: 'file:///a.jpg' }],
+    }];
+    const held = await JournalRepository.createFromServer(serverCopy({
+      visibility: 'custom', sharedWith: AUNTS, contentBlocks: photo,
+    }));
+
+    await SyncEngine._applyUploadedMediaToEntry(
+      { id: 'q1', entry_id: held.localId, local_uri: 'file:///a.jpg' },
+      { mediaId: 'srv-m', url: 'https://cdn/o' },
+    );
+
+    const queued = await lastQueuedUpdate();
+    expect(queued.data.visibility).toBe('custom');
+    expect(queued.data.sharedWith).toEqual(AUNTS);
+
+    const item = (await pushBatch()).updates[0];
+    expect(item).not.toHaveProperty('visibility');
+    expect(item).not.toHaveProperty('audience');
+  });
+
+  it('the media-upload re-queue of a newly chosen list still sends that list', async () => {
+    const photo = [{
+      type: 'photos',
+      order: 0,
+      media: [{ id: 'local-m', localPath: 'file:///a.jpg', uri: 'file:///a.jpg' }],
+    }];
+    const held = await JournalRepository.createFromServer(serverCopy({ visibility: 'family', contentBlocks: photo }));
+    await JournalRepository.update(held.localId, { visibility: 'custom', sharedWith: COUSINS });
+
+    await SyncEngine._applyUploadedMediaToEntry(
+      { id: 'q1', entry_id: held.localId, local_uri: 'file:///a.jpg' },
+      { mediaId: 'srv-m', url: 'https://cdn/o' },
+    );
+
+    const queued = await lastQueuedUpdate();
+    expect(queued.data.sharedWith).toEqual(COUSINS);
+    expect(queued.data.audienceChanged).toBe(true);
+
+    const items = (await pushBatch()).updates;
+    for (const item of items) {
+      expect(item.audience).toEqual({ kind: 'people', userIds: COUSINS });
+      expect(item).not.toHaveProperty('visibility');
+    }
   });
 });

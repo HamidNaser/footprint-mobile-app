@@ -23,11 +23,6 @@ export const EntryVisibility = {
 };
 
 /**
- * Who may see a memory's EXACT coordinates. Separate from visibility, which decides who sees
- * the memory at all: anybody below this level is shown a coarsened (~1km) position instead.
- * Mirrors the backend's LocationSharingLevels and the compose screen's own picker.
- */
-/**
  * 058: the fifth audience -- a fixed list of people (`sharedWith`). The four words above (and
  * 'family_friends') never carry a list; only this one does.
  */
@@ -50,6 +45,11 @@ export function sameAudienceList(a, b) {
   return left.length === right.length && left.every((id, i) => id === right[i]);
 }
 
+/**
+ * Who may see a memory's EXACT coordinates. Separate from visibility, which decides who sees
+ * the memory at all: anybody below this level is shown a coarsened (~1km) position instead.
+ * Mirrors the backend's LocationSharingLevels and the compose screen's own picker.
+ */
 export const LocationSharing = {
   PRIVATE: 'private',     // Only the owner sees the exact spot
   FAMILY: 'family',       // Family see the exact spot
