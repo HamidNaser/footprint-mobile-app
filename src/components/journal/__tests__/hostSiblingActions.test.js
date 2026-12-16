@@ -13,6 +13,11 @@ jest.mock('../../media/AudioPlayer', () => ({ AudioPlayer: () => null }));
 jest.mock('react-native-maps', () => ({ __esModule: true, default: () => null, Marker: () => null }));
 jest.mock('expo-video', () => ({ VideoView: () => null, useVideoPlayer: () => ({}) }));
 jest.mock('expo-video-thumbnails', () => ({ getThumbnailAsync: jest.fn(async () => ({ uri: 'file:///generated.jpg' })) }));
+// 062: these tests are about the poster / the fresh address. The playable copy is absent here, so
+// the original plays as before and only the poster is watched (see the *.playback tests).
+jest.mock('../../../hooks/useVideoPlayback', () => ({
+  useVideoPlayback: () => ({ state: 'absent', url: null, failureReason: null, isOwner: false, tryAgain: () => {}, retrying: false, retryError: false }),
+}));
 jest.mock('../EngagementSection', () => ({ EngagementSection: () => null }));
 
 import React from 'react';
