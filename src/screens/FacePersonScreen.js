@@ -77,10 +77,9 @@ import {
 import DerivativeImage from '../components/media/DerivativeImage';
 import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
 import { FullScreenMediaViewer } from '../components/journal/FullScreenMediaViewer';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
-const DANGER = '#dc2626';
 const FACE_SIZE = 72;
 const COLUMNS = 3;
 const PHOTO_SIZE = Math.floor((Dimensions.get('window').width - 32 - 32 - (COLUMNS - 1) * 6) / COLUMNS);
@@ -175,6 +174,8 @@ async function runWithConcurrency(items, limit, worker) {
  * @param {{ params: { personId: string } }} props.route
  */
 export default function FacePersonScreen({ navigation, route }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const personId = route?.params?.personId;
 
   const [person, setPerson] = useState(null);
@@ -756,7 +757,7 @@ export default function FacePersonScreen({ navigation, route }) {
         </View>
       );
     }
-    if (section.loading) return <ActivityIndicator style={styles.spinner} color={PRIMARY_COLOR} />;
+    if (section.loading) return <ActivityIndicator style={styles.spinner} color={palette.primary} />;
     if (section.cursor) {
       return (
         <TouchableOpacity testID={`person-${key}-more`} accessibilityRole="button" onPress={onMore}>
@@ -813,7 +814,7 @@ export default function FacePersonScreen({ navigation, route }) {
                 />
                 {isTicked ? (
                   <View style={styles.tick} pointerEvents="none">
-                    <Ionicons name="checkmark-circle" size={22} color={PRIMARY_COLOR} />
+                    <Ionicons name="checkmark-circle" size={22} color={palette.primaryText} />
                   </View>
                 ) : null}
               </TouchableOpacity>
@@ -882,7 +883,7 @@ export default function FacePersonScreen({ navigation, route }) {
         </View>
       );
     }
-    if (!person) return <ActivityIndicator style={styles.center} color={PRIMARY_COLOR} />;
+    if (!person) return <ActivityIndicator style={styles.center} color={palette.primary} />;
     return (
       <>
         {renderName()}
@@ -904,7 +905,7 @@ export default function FacePersonScreen({ navigation, route }) {
           disabled={busy}
           testID="person-back"
         >
-          <Ionicons name="chevron-back" size={26} color={busy ? TEXT_MUTED : PRIMARY_COLOR} />
+          <Ionicons name="chevron-back" size={26} color={busy ? palette.textSlateMuted : palette.primaryText} />
         </TouchableOpacity>
       </View>
       <ViewportScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -949,37 +950,37 @@ export default function FacePersonScreen({ navigation, route }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.pageSoft },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8 },
   body: { padding: 16 },
-  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: p.surface },
   nameLine: { flexDirection: 'row', alignItems: 'center' },
-  name: { fontSize: 24, fontWeight: '700', color: '#1a1a2e', flexShrink: 1 },
-  noName: { fontSize: 24, fontStyle: 'italic', color: TEXT_MUTED, flexShrink: 1 },
-  you: { fontSize: 12, color: TEXT_MUTED, marginLeft: 8, paddingHorizontal: 6, borderRadius: 8, backgroundColor: '#eef2ff' },
+  name: { fontSize: 24, fontWeight: '700', color: p.textInk, flexShrink: 1 },
+  noName: { fontSize: 24, fontStyle: 'italic', color: p.textSlateMuted, flexShrink: 1 },
+  you: { fontSize: 12, color: p.textSlateMuted, marginLeft: 8, paddingHorizontal: 6, borderRadius: 8, backgroundColor: p.primaryTintSoft },
   editor: { marginTop: 8 },
   input: {
-    fontSize: 16, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8,
-    color: '#1a1a2e',
+    fontSize: 16, borderWidth: 1, borderColor: p.lineSlateStrong, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8,
+    color: p.textInk,
   },
   controls: { flexDirection: 'row', gap: 20, marginTop: 4 },
   personActions: { marginTop: 4 },
-  danger: { color: DANGER },
-  heading: { fontSize: 16, fontWeight: '600', color: '#1a1a2e', marginBottom: 8 },
+  danger: { color: p.dangerStrong },
+  heading: { fontSize: 16, fontWeight: '600', color: p.textInk, marginBottom: 8 },
   headingLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   faceCell: { width: FACE_SIZE, height: FACE_SIZE },
   face: { borderRadius: 12 },
-  faceTicked: { borderWidth: 3, borderColor: PRIMARY_COLOR },
-  tick: { position: 'absolute', top: 2, right: 2, borderRadius: 11, backgroundColor: '#fff' },
+  faceTicked: { borderWidth: 3, borderColor: p.primary },
+  tick: { position: 'absolute', top: 2, right: 2, borderRadius: 11, backgroundColor: p.surface },
   photoCell: { width: PHOTO_SIZE, height: PHOTO_SIZE },
   photo: { width: PHOTO_SIZE, height: PHOTO_SIZE, borderRadius: 8 },
-  saved: { fontSize: 14, color: '#15803d', marginBottom: 12 },
-  error: { fontSize: 14, color: DANGER, marginVertical: 4, textAlign: 'center' },
-  muted: { fontSize: 13, color: TEXT_MUTED, marginVertical: 8, textAlign: 'center' },
+  saved: { fontSize: 14, color: p.successText, marginBottom: 12 },
+  error: { fontSize: 14, color: p.dangerStrong, marginVertical: 4, textAlign: 'center' },
+  muted: { fontSize: 13, color: p.textSlateMuted, marginVertical: 8, textAlign: 'center' },
   center: { alignItems: 'center', marginVertical: 12 },
   spinner: { marginVertical: 12 },
-  link: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR, paddingVertical: 8 },
+  link: { fontSize: 15, fontWeight: '600', color: p.primaryText, paddingVertical: 8 },
   disabled: { opacity: 0.5 },
-});
+}));

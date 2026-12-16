@@ -219,8 +219,8 @@ const TABLE = {
   linePaper: ['#ece7e0', '#2a3b57'],
   // White #cccccc — borderColor:2 backgroundColor:1 in media/AudioRecorder, MyPrivacyScreen, PrivacyQuestions/LivesInScreen
   lineMid: ['#cccccc', '#3a4a62'],
-  // White #eef2ff — backgroundColor:3 in people/PeopleList, FacePersonScreen, PlacesScreen
-  primaryTintSoft: ['#eef2ff', '#1a2c55'],
+  // White #eef2ff — backgroundColor:3 in people/PeopleList, FacePersonScreen, PlacesScreen; Dark lifted from #1a2c55 (1.11:1 on a panel, T016) to #22386e
+  primaryTintSoft: ['#eef2ff', '#22386e'],
   // White rgba(67,97,238,0.18) — backgroundColor:3 in timeline/LifeEventRow, timeline/MomentRow, timeline/TripRow
   timelinePrimaryWash: ['rgba(67,97,238,0.18)', 'rgba(67,97,238,0.18)'],
   // White #9fb4e8 — color:3 in timeline/LifeEventRow, timeline/MomentRow, timeline/TripRow
@@ -563,6 +563,10 @@ const TABLE = {
   successGreenFill: ['#10b981', '#0b8a5f'],
   // White #64748b — a slate FILL under white content (IWasHereIndicator count badge, ShareMemorySheet share option); `textSlateMuted` is for text
   slateFill: ['#64748b', '#51647f'],
+  // White #f5f5f7 (same as fillWeb) — the page behind the people screens (backgroundColor in PeopleScreen, FacePersonScreen); Dark is the page value, where fillWeb is a panel
+  pageSoft: ['#f5f5f7', '#0a1424'],
+  // White #f97316 (same as orange) — the orange round button FILL under a white icon (FamilyScreen, FriendsScreen "Places" button); Dark is deeper so the white icon reads (5.2:1), where `orange` is light
+  orangeFill: ['#f97316', '#c2410c'],
   // White #8e8e93 — a map pin of unknown kind, drawn on the map tile (NumberedPin); same on both looks
   pinUnknown: ['#8e8e93', '#8e8e93'],
   // White #f1f5f9 — the track of a segmented toggle drawn ON a panel (PlaceDetailsExplorer); Dark is lifted so the active segment (a surface) shows against it

@@ -24,9 +24,8 @@ import { View, Text, StyleSheet, TouchableOpacity, Modal } from 'react-native';
 import { updateFace } from '../../api/PeopleApi';
 import { CANCEL_TEXT } from './PeopleList';
 import useFinishedClosing from './useFinishedClosing';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
-const DANGER = '#dc2626';
 /** How many faces are changed at once (the website's FACE_ACTION_CONCURRENCY). */
 const FACE_CHANGE_CONCURRENCY = 4;
 /** A face is this person's when it carries their id with one of these (a rejected face carries the
@@ -132,6 +131,7 @@ export async function runFaceChanges(faceIds, action, personId, targetId) {
 // ---- One face: the sheet ------------------------------------------------------------------------
 
 function SheetButton({ testID, label, action, busy, danger }) {
+  const styles = useStyles();
   return (
     <TouchableOpacity
       testID={testID}
@@ -156,6 +156,7 @@ function SheetButton({ testID, label, action, busy, danger }) {
  *   picker is never presented while this sheet is still sliding away.
  */
 export function FaceActionsSheet({ visible, displayName, busy, onConfirm, onReject, onMove, onClose, onClosed }) {
+  const styles = useStyles();
   const { lingering, onDismiss } = useFinishedClosing(visible, onClosed);
   if (!visible && !lingering) return null;
   const close = () => { if (!busy) onClose?.(); };
@@ -195,6 +196,7 @@ export function FaceActionsSheet({ visible, displayName, busy, onConfirm, onReje
  * @param {{ count: number, busy?: boolean, onSplit, onReject }} props
  */
 export function TickedFacesBar({ count, busy, onSplit, onReject }) {
+  const styles = useStyles();
   const off = !!busy || count === 0;
   const fire = (fn) => () => { if (!off) fn?.(); };
   return (
@@ -221,17 +223,17 @@ export function TickedFacesBar({ count, busy, onSplit, onReject }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.35)' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: p.overlaySoft },
   sheet: {
-    backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 32,
+    backgroundColor: p.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 32,
   },
-  title: { fontSize: 17, fontWeight: '700', color: '#1a1a2e', marginBottom: 8 },
-  sheetButton: { paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e2e8f0' },
-  sheetLabel: { fontSize: 16, fontWeight: '600', color: PRIMARY_COLOR },
+  title: { fontSize: 17, fontWeight: '700', color: p.textInk, marginBottom: 8 },
+  sheetButton: { paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.lineSlate },
+  sheetLabel: { fontSize: 16, fontWeight: '600', color: p.primaryText },
   bar: { marginTop: 8, alignItems: 'center' },
-  link: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR, paddingVertical: 8 },
-  danger: { color: DANGER },
+  link: { fontSize: 15, fontWeight: '600', color: p.primaryText, paddingVertical: 8 },
+  danger: { color: p.dangerStrong },
   disabled: { opacity: 0.5 },
-});
+}));

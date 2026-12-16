@@ -31,10 +31,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import FaceTile from './FaceTile';
 import { ViewportTile } from '../media/ViewportLists';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
-const DANGER = '#dc2626';
 const FACE_SIZE = 64;
 
 // ---- Words --------------------------------------------------------------------------------------
@@ -79,6 +78,8 @@ export default function PeopleList({
   onSetIgnored,
   onWritingChange,
 }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   // The one name being typed: { id, original, draft, error }. Never stored anywhere else.
   const [editing, setEditing] = useState(null);
   const saving = useRef(false);
@@ -229,7 +230,7 @@ export default function PeopleList({
 
   const renderIgnored = () => {
     if (!showIgnored) return null;
-    if (ignoredPeople === undefined) return <ActivityIndicator style={styles.spinner} color={PRIMARY_COLOR} />;
+    if (ignoredPeople === undefined) return <ActivityIndicator style={styles.spinner} color={palette.primary} />;
     if (ignoredPeople === null) {
       // A failed read is never "nobody is ignored".
       return (
@@ -274,29 +275,29 @@ export default function PeopleList({
   );
 }
 
-const styles = StyleSheet.create({
-  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
-  row: { paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#e2e8f0' },
+const useStyles = makeStyles((p) => ({
+  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: p.surface },
+  row: { paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.lineSlate },
   ignoredRow: { opacity: 0.6 },
   open: { flexDirection: 'row', alignItems: 'center' },
   face: { borderRadius: 12 },
   texts: { flex: 1, marginLeft: 12 },
   nameLine: { flexDirection: 'row', alignItems: 'center' },
-  name: { fontSize: 16, fontWeight: '600', color: '#1a1a2e', flexShrink: 1 },
-  noName: { fontSize: 16, fontStyle: 'italic', color: TEXT_MUTED, flexShrink: 1 },
-  you: { fontSize: 12, color: TEXT_MUTED, marginLeft: 8, paddingHorizontal: 6, borderRadius: 8, backgroundColor: '#eef2ff' },
-  count: { fontSize: 13, color: TEXT_MUTED, marginTop: 2 },
+  name: { fontSize: 16, fontWeight: '600', color: p.textInk, flexShrink: 1 },
+  noName: { fontSize: 16, fontStyle: 'italic', color: p.textSlateMuted, flexShrink: 1 },
+  you: { fontSize: 12, color: p.textSlateMuted, marginLeft: 8, paddingHorizontal: 6, borderRadius: 8, backgroundColor: p.primaryTintSoft },
+  count: { fontSize: 13, color: p.textSlateMuted, marginTop: 2 },
   controls: { flexDirection: 'row', gap: 20, marginTop: 4 },
   editor: { marginTop: 8 },
   input: {
-    fontSize: 16, borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8,
-    color: '#1a1a2e',
+    fontSize: 16, borderWidth: 1, borderColor: p.lineSlateStrong, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8,
+    color: p.textInk,
   },
-  link: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR, paddingVertical: 8 },
+  link: { fontSize: 15, fontWeight: '600', color: p.primaryText, paddingVertical: 8 },
   disabled: { opacity: 0.5 },
-  error: { fontSize: 14, color: DANGER, marginTop: 4 },
-  heading: { fontSize: 15, fontWeight: '600', color: '#1a1a2e', marginTop: 12 },
-  muted: { fontSize: 13, color: TEXT_MUTED, marginVertical: 8 },
+  error: { fontSize: 14, color: p.dangerStrong, marginTop: 4 },
+  heading: { fontSize: 15, fontWeight: '600', color: p.textInk, marginTop: 12 },
+  muted: { fontSize: 13, color: p.textSlateMuted, marginVertical: 8 },
   center: { alignItems: 'center', marginVertical: 12 },
   spinner: { marginVertical: 12 },
-});
+}));

@@ -57,6 +57,8 @@ import ViewingBar from '../components/family/ViewingBar';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
 import { getFamilyAccess, getFamilyOf } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules` use. */
 function firstNameOf(name) {
@@ -77,16 +79,12 @@ function familyNoticeText({ name, status, gender }) {
 }
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const BORDER_COLOR = '#e0e0e0';
-const TEXT_COLOR = '#333';
-const TEXT_MUTED = '#888';
-const SURFACE_COLOR = '#fff';
 
 /**
  * Tab Toggle Component
  */
 const ViewToggle = memo(({ activeView, onViewChange }) => {
+  const styles = useStyles();
   return (
     <View style={styles.toggleContainer}>
       <TouchableOpacity
@@ -123,6 +121,8 @@ const ViewToggle = memo(({ activeView, onViewChange }) => {
  * shape -- `menuFor` (called from the screen, once a person is chosen) decides what it offers.
  */
 const PersonMenuButton = memo(({ person, onPress, style }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   if (!person || person.isMe) return null;
   return (
     <TouchableOpacity
@@ -132,7 +132,7 @@ const PersonMenuButton = memo(({ person, onPress, style }) => {
       style={[styles.menuButton, style]}
       onPress={() => onPress?.(person)}
     >
-      <Ionicons name="ellipsis-vertical" size={16} color={TEXT_MUTED} />
+      <Ionicons name="ellipsis-vertical" size={16} color={palette.textGrey} />
     </TouchableOpacity>
   );
 });
@@ -143,6 +143,7 @@ const PersonMenuButton = memo(({ person, onPress, style }) => {
  * `readOnly` (038 T013, FR-013): somebody else's family carries no add button.
  */
 const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, readOnly }) => {
+  const styles = useStyles();
   const { first, rest } = shortName(member.name);
   return (
     <TouchableOpacity
@@ -166,6 +167,7 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, 
  * Tapping this opens the WHOLE FAMILY's journal (group mode)
  */
 const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress, readOnly }) => {
+  const styles = useStyles();
   const { first: firstName, rest: lastName } = shortName(head.name);
 
   return (
@@ -198,6 +200,7 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress, rea
  * Family Branch Members - Right side showing spouse and children
  */
 const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar, onMenuPress, readOnly }) => {
+  const styles = useStyles();
   return (
     <View testID="branch-box" style={styles.branchMembersContainer}>
       {/* Horizontal connector line */}
@@ -243,6 +246,7 @@ const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar,
  * - Tap spouse/children = view individual journal
  */
 const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
+  const styles = useStyles();
   return (
     <View style={styles.headGroup}>
       <FamilyHeadCard
@@ -273,11 +277,13 @@ const BranchView = memo(({
   data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner, onMenuPress,
   readOnly,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   // 027 FR-017..FR-020 (research R3): the tab is never blank.
   if (!data && isLoading) {
     return (
       <View style={styles.membersEmpty}>
-        <Ionicons name="hourglass-outline" size={34} color="#9aa3ad" />
+        <Ionicons name="hourglass-outline" size={34} color={palette.textCoolMuted} />
         <Text style={styles.membersEmptyTitle}>Loading your family…</Text>
       </View>
     );
@@ -285,7 +291,7 @@ const BranchView = memo(({
   if (!data && error) {
     return (
       <View style={styles.membersEmpty}>
-        <Ionicons name="cloud-offline-outline" size={34} color="#9aa3ad" />
+        <Ionicons name="cloud-offline-outline" size={34} color={palette.textCoolMuted} />
         <Text style={styles.membersEmptyTitle}>Couldn't load your family</Text>
         <TouchableOpacity
           style={styles.retryButton}
@@ -333,6 +339,8 @@ const BranchView = memo(({
  * - Tap spouse/children = view individual journal
  */
 const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const [expanded, setExpanded] = useState(family.isMe || false);
   const hasChildren = family.children && family.children.length > 0;
 
@@ -373,7 +381,7 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
               <Ionicons
                 name={expanded ? 'chevron-up' : 'chevron-down'}
                 size={18}
-                color={TEXT_MUTED}
+                color={palette.textGrey}
               />
             </TouchableOpacity>
           )}
@@ -419,6 +427,8 @@ const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar,
  * Ordered oldest first, so a family reads down the generations.
  */
 const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPress, readOnly }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   const people = data?.people || [];
 
   if (people.length === 0) {
@@ -427,7 +437,7 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
         <Ionicons
           name={isLoading ? 'hourglass-outline' : 'people-outline'}
           size={34}
-          color="#9aa3ad"
+          color={palette.textCoolMuted}
         />
         <Text style={styles.membersEmptyTitle}>
           {isLoading ? 'Loading your family…' : 'No family recorded yet'}
@@ -468,7 +478,7 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
             </View>
             {renderStar?.(person)}
             <PersonMenuButton person={person} onPress={onMenuPress} />
-            <Ionicons name="chevron-forward" size={18} color="#9aa3ad" />
+            <Ionicons name="chevron-forward" size={18} color={palette.textCoolMuted} />
           </TouchableOpacity>
         ))}
       </View>
@@ -477,6 +487,7 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
 });
 
 const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
+  const styles = useStyles();
   const families = data?.families || [];
 
   return (
@@ -502,9 +513,11 @@ const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuP
  * Location FAB
  */
 const LocationFAB = memo(({ onPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   return (
     <TouchableOpacity style={styles.fab} onPress={onPress}>
-      <Ionicons name="location" size={24} color="#fff" />
+      <Ionicons name="location" size={24} color={palette.onPrimary} />
     </TouchableOpacity>
   );
 });
@@ -513,6 +526,8 @@ const LocationFAB = memo(({ onPress }) => {
  * Main FamilyScreen Component
  */
 export default function FamilyScreen({ navigation, route }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading, error, refresh, clearTree } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
@@ -921,7 +936,7 @@ export default function FamilyScreen({ navigation, route }) {
         <Text style={styles.headerTitle}>Family</Text>
         <View style={styles.headerRight}>
           <TouchableOpacity style={styles.headerIcon}>
-            <Ionicons name="notifications-outline" size={24} color="#333" />
+            <Ionicons name="notifications-outline" size={24} color={palette.text} />
           </TouchableOpacity>
           <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
             <Image
@@ -973,7 +988,7 @@ export default function FamilyScreen({ navigation, route }) {
           before pushing; a cold mount is what makes it visible. */}
       {isFamilyOf && !familyOfTree && familyOfLoading && (
         <View style={styles.membersEmpty}>
-          <Ionicons name="hourglass-outline" size={34} color="#9aa3ad" />
+          <Ionicons name="hourglass-outline" size={34} color={palette.textCoolMuted} />
           <Text style={styles.membersEmptyTitle}>{`Loading ${familyOfFirstName}'s family…`}</Text>
         </View>
       )}
@@ -1068,10 +1083,10 @@ export default function FamilyScreen({ navigation, route }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: p.fillLightPage,
   },
 
   // Header
@@ -1086,7 +1101,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 20,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   headerRight: {
     flexDirection: 'row',
@@ -1101,22 +1116,22 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 2,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
 
   // "Show X's family" couldn't be done (038 T012, prototype cannot-check)
   notice: {
     marginHorizontal: 16,
     marginBottom: 10,
-    backgroundColor: '#fdecec',
+    backgroundColor: p.dangerTint,
     borderWidth: 1,
-    borderColor: '#eab0b0',
+    borderColor: p.dangerEdgeSoft,
     borderRadius: 12,
     padding: 10,
   },
   noticeText: {
     fontSize: 13,
-    color: TEXT_COLOR,
+    color: p.text,
   },
 
   // View Toggle
@@ -1124,7 +1139,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginHorizontal: 16,
     marginBottom: 16,
-    backgroundColor: '#f0f0f0',
+    backgroundColor: p.fillOnPanel,
     borderRadius: 25,
     padding: 4,
   },
@@ -1135,8 +1150,8 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   toggleButtonActive: {
-    backgroundColor: SURFACE_COLOR,
-    shadowColor: '#000',
+    backgroundColor: p.surface,
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
     shadowRadius: 2,
@@ -1145,10 +1160,10 @@ const styles = StyleSheet.create({
   toggleText: {
     fontSize: 14,
     fontWeight: '500',
-    color: TEXT_MUTED,
+    color: p.textGrey,
   },
   toggleTextActive: {
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
 
   // Branch View
@@ -1174,17 +1189,17 @@ const styles = StyleSheet.create({
 
   // Head Card
   headCard: {
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
     padding: 12,
     alignItems: 'center',
     width: 100,
     position: 'relative',
   },
   headCardMe: {
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   headBadge: {
     position: 'absolute',
@@ -1193,7 +1208,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1,
@@ -1216,19 +1231,19 @@ const styles = StyleSheet.create({
   headFirstName: {
     fontSize: 13,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
     textAlign: 'center',
   },
   headLastName: {
     fontSize: 12,
     fontWeight: '500',
-    color: TEXT_COLOR,
+    color: p.text,
     textAlign: 'center',
     marginBottom: 4,
   },
   headBirthYear: {
     fontSize: 11,
-    color: TEXT_MUTED,
+    color: p.textGrey,
   },
 
   // Vertical Connector (dashed line between heads)
@@ -1236,7 +1251,7 @@ const styles = StyleSheet.create({
     width: 0,
     height: 80,
     borderLeftWidth: 2,
-    borderLeftColor: BORDER_COLOR,
+    borderLeftColor: p.lineGrey,
     borderStyle: 'dashed',
     marginTop: 4,
   },
@@ -1252,16 +1267,16 @@ const styles = StyleSheet.create({
     width: 16,
     height: 0,
     borderTopWidth: 2,
-    borderTopColor: BORDER_COLOR,
+    borderTopColor: p.lineGrey,
     borderStyle: 'dashed',
     marginTop: 25,
   },
   branchMembersList: {
     flex: 1,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
     padding: 8,
   },
 
@@ -1278,7 +1293,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     marginRight: 10,
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
   memberNameColumn: {
     flex: 1,
@@ -1286,18 +1301,18 @@ const styles = StyleSheet.create({
   memberName: {
     fontSize: 13,
     fontWeight: '500',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   roleLabel: {
     fontWeight: '400',
-    color: TEXT_MUTED,
+    color: p.textGrey,
     fontSize: 12,
   },
   memberActionButton: {
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1321,7 +1336,7 @@ const styles = StyleSheet.create({
   // Children Label
   childrenLabel: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textGrey,
     marginTop: 8,
     marginBottom: 4,
     marginLeft: 4,
@@ -1347,10 +1362,10 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#ece7e0',
+    borderColor: p.linePaper,
   },
   memberListIdentity: {
     flex: 1,
@@ -1358,12 +1373,12 @@ const styles = StyleSheet.create({
   memberListName: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#3a352f',
+    color: p.textPaperDeep,
   },
   memberListMeta: {
     marginTop: 2,
     fontSize: 12,
-    color: '#8a8179',
+    color: p.textPaperMuted,
   },
   membersEmpty: {
     flex: 1,
@@ -1375,12 +1390,12 @@ const styles = StyleSheet.create({
     marginTop: 10,
     fontSize: 16,
     fontWeight: '600',
-    color: '#4a545e',
+    color: p.textMutedDeep,
   },
   membersEmptyHint: {
     marginTop: 6,
     fontSize: 13,
-    color: '#8a8179',
+    color: p.textPaperMuted,
     textAlign: 'center',
   },
   // Try again, as PersonJournalScreen's CouldNotLoad draws it
@@ -1390,23 +1405,23 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   retryText: {
     fontSize: 15,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
   listCard: {
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
     padding: 10,
     marginBottom: 12,
   },
   listCardMe: {
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   listMemberRow: {
     flexDirection: 'row',
@@ -1423,13 +1438,13 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     marginRight: 10,
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
   listMemberName: {
     flex: 1,
     fontSize: 14,
     fontWeight: '500',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   chevronButton: {
     padding: 4,
@@ -1441,7 +1456,7 @@ const styles = StyleSheet.create({
   },
   listChildrenLabel: {
     fontSize: 12,
-    color: TEXT_MUTED,
+    color: p.textGrey,
     marginBottom: 4,
     marginLeft: 4,
   },
@@ -1457,14 +1472,14 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#f97316',
+    backgroundColor: p.orangeFill,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 8,
   },
-});
+}));
 
