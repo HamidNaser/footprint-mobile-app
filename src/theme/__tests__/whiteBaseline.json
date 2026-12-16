@@ -1607,6 +1607,27 @@
         "rgb(255,59,48)",
         "rgb(28,28,30)"
       ]
+    },
+    "src/screens/PrivacyQuestions/LivesInScreen.js": {
+      "from": "TextInput default text colour (the Search field sets no colour of its own)",
+      "source": "platform default",
+      "colours": [
+        "#000000"
+      ]
+    },
+    "src/components/auth/AccountDeletionDone.js": {
+      "from": "Text default colour (the title sets no colour of its own)",
+      "source": "platform default",
+      "colours": [
+        "#000000"
+      ]
+    },
+    "src/components/auth/ForgotPasswordModal.js": {
+      "from": "TextInput default text colour (the email and code fields set no colour of their own)",
+      "source": "platform default",
+      "colours": [
+        "#000000"
+      ]
     }
   }
 }

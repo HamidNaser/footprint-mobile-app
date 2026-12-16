@@ -241,11 +241,30 @@ const IMPLICIT = {
     pkg: '@react-navigation/native',
     file: 'lib/module/theming/DefaultTheme.js',
   },
+  // 059 T012: a TextInput given no text colour draws the platform default, black. On Dark that is
+  // unreadable, so the move gives the field `textStrong`, whose White value is that same black.
+  // The file has no #000000 literal, so the black it drew is recorded here (`colours`, no package).
+  'src/screens/PrivacyQuestions/LivesInScreen.js': {
+    from: 'TextInput default text colour (the Search field sets no colour of its own)',
+    colours: ['#000000'],
+  },
+  'src/components/auth/AccountDeletionDone.js': {
+    from: 'Text default colour (the title sets no colour of its own)',
+    colours: ['#000000'],
+  },
+  'src/components/auth/ForgotPasswordModal.js': {
+    from: 'TextInput default text colour (the email and code fields set no colour of their own)',
+    colours: ['#000000'],
+  },
 };
 
 function implicitColours(root = path.resolve(__dirname, '..')) {
   const out = {};
-  for (const [target, { from, pkg, file }] of Object.entries(IMPLICIT)) {
+  for (const [target, { from, pkg, file, colours }] of Object.entries(IMPLICIT)) {
+    if (colours) {
+      out[target] = { from, source: 'platform default', colours: colours.map(normaliseColour) };
+      continue;
+    }
     const dir = path.join(root, 'node_modules', ...pkg.split('/'));
     const { version } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
     const source = fs.readFileSync(path.join(dir, file), 'utf8');

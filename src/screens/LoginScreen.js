@@ -4,7 +4,6 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  StyleSheet,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -20,6 +19,8 @@ import Constants from 'expo-constants';
 import * as WebBrowser from 'expo-web-browser';
 import NetInfo from '@react-native-community/netinfo';
 import { useAuth } from '../context/AuthContext';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 import { googleAuthConfig, isGoogleOAuthConfigured, GOOGLE_SCOPES } from '../config/oauth.config';
 import {
   GOOGLE_NOT_AVAILABLE,
@@ -72,6 +73,8 @@ const facebookFailureMessage = (err) => {
 const GOOGLE_EXCHANGE_TIMEOUT_MS = 30000;
 
 export default function LoginScreen() {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [isSignUp, setIsSignUp] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -378,7 +381,7 @@ export default function LoginScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="Name"
-                placeholderTextColor="#999"
+                placeholderTextColor={palette.textFaint}
                 value={name}
                 onChangeText={setName}
                 autoCapitalize="words"
@@ -391,7 +394,7 @@ export default function LoginScreen() {
             <TextInput
               style={styles.input}
               placeholder="Email"
-              placeholderTextColor="#999"
+              placeholderTextColor={palette.textFaint}
               value={email}
               onChangeText={setEmail}
               keyboardType="email-address"
@@ -405,7 +408,7 @@ export default function LoginScreen() {
             <TextInput
               style={styles.input}
               placeholder="Password"
-              placeholderTextColor="#999"
+              placeholderTextColor={palette.textFaint}
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
@@ -418,7 +421,7 @@ export default function LoginScreen() {
               <Ionicons 
                 name={showPassword ? 'eye' : 'eye-off'} 
                 size={22} 
-                color="#999" 
+                color={palette.textFaint}
               />
             </TouchableOpacity>
           </View>
@@ -438,7 +441,7 @@ export default function LoginScreen() {
             disabled={isLoading}
           >
             {isLoading ? (
-              <ActivityIndicator color="#fff" />
+              <ActivityIndicator color={palette.onPrimary} />
             ) : (
               <Text style={styles.submitButtonText}>
                 {isSignUp ? 'Create Account' : 'Log In'}
@@ -506,7 +509,7 @@ export default function LoginScreen() {
             style={styles.socialButton}
             onPress={handleAppleLogin}
           >
-            <Ionicons name="logo-apple" size={22} color="#000" style={styles.socialIcon} />
+            <Ionicons name="logo-apple" size={22} color={palette.textStrong} style={styles.socialIcon} />
             <Text style={styles.socialButtonText}>Continue with Apple</Text>
           </TouchableOpacity>
 
@@ -516,7 +519,7 @@ export default function LoginScreen() {
             disabled={isLoading || isGoogleLoading}
           >
             {isGoogleLoading ? (
-              <ActivityIndicator color="#4285F4" style={styles.socialIcon} />
+              <ActivityIndicator color={palette.googleBlue} style={styles.socialIcon} />
             ) : (
               <View style={styles.googleIconContainer}>
                 <Text style={styles.googleIcon}>G</Text>
@@ -533,9 +536,9 @@ export default function LoginScreen() {
             disabled={isLoading || isFacebookLoading}
           >
             {isFacebookLoading ? (
-              <ActivityIndicator color="#1877F2" style={styles.socialIcon} />
+              <ActivityIndicator color={palette.facebookBlue} style={styles.socialIcon} />
             ) : (
-              <Ionicons name="logo-facebook" size={22} color="#1877F2" style={styles.socialIcon} />
+              <Ionicons name="logo-facebook" size={22} color={palette.facebookBlue} style={styles.socialIcon} />
             )}
             <Text style={styles.socialButtonText}>
               {isFacebookLoading ? 'Signing in...' : 'Continue with Facebook'}
@@ -561,10 +564,10 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
   },
   keyboardView: {
     flex: 1,
@@ -588,12 +591,12 @@ const styles = StyleSheet.create({
   logoText: {
     fontSize: 24,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
   },
   title: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#000',
+    color: p.textStrong,
     textAlign: 'center',
     marginBottom: 32,
   },
@@ -604,12 +607,12 @@ const styles = StyleSheet.create({
   input: {
     height: 56,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: p.lineGrey,
     borderRadius: 12,
     paddingHorizontal: 16,
     fontSize: 16,
-    color: '#333',
-    backgroundColor: '#fff',
+    color: p.text,
+    backgroundColor: p.surface,
   },
   passwordToggle: {
     position: 'absolute',
@@ -617,20 +620,20 @@ const styles = StyleSheet.create({
     top: 17,
   },
   errorText: {
-    color: '#E53935',
+    color: p.dangerLogin,
     fontSize: 14,
     marginBottom: 16,
     textAlign: 'center',
   },
   noticeText: {
-    color: '#666',
+    color: p.textSecondary,
     fontSize: 14,
     marginBottom: 16,
     textAlign: 'center',
   },
   submitButton: {
     height: 56,
-    backgroundColor: '#2B7DE9',
+    backgroundColor: p.brand,
     borderRadius: 28,
     justifyContent: 'center',
     alignItems: 'center',
@@ -640,24 +643,24 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   submitButtonText: {
-    color: '#fff',
+    color: p.onPrimary,
     fontSize: 18,
     fontWeight: '600',
   },
   forgotContainer: { alignItems: 'center', marginTop: 14 },
-  termsText: { color: '#666', fontSize: 13, textAlign: 'center', marginTop: 14, lineHeight: 18 },
-  termsLink: { color: '#4361EE', fontWeight: '600' },
-  forgotText: { color: '#4361EE', fontSize: 14 },
+  termsText: { color: p.textSecondary, fontSize: 13, textAlign: 'center', marginTop: 14, lineHeight: 18 },
+  termsLink: { color: p.primaryText, fontWeight: '600' },
+  forgotText: { color: p.primaryText, fontSize: 14 },
   toggleContainer: {
     marginTop: 20,
     alignItems: 'center',
   },
   toggleText: {
     fontSize: 15,
-    color: '#666',
+    color: p.textSecondary,
   },
   toggleLink: {
-    color: '#2B7DE9',
+    color: p.brand,
     fontWeight: '600',
   },
   divider: {
@@ -668,23 +671,23 @@ const styles = StyleSheet.create({
   dividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: '#E0E0E0',
+    backgroundColor: p.lineGrey,
   },
   dividerText: {
     marginHorizontal: 16,
     fontSize: 14,
-    color: '#999',
+    color: p.textFaint,
   },
   socialButton: {
     height: 56,
     borderWidth: 1,
-    borderColor: '#E0E0E0',
+    borderColor: p.lineGrey,
     borderRadius: 12,
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 12,
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
   },
   socialButtonDisabled: {
     opacity: 0.7,
@@ -702,11 +705,11 @@ const styles = StyleSheet.create({
   googleIcon: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: '#4285F4',
+    color: p.googleBlue,
   },
   socialButtonText: {
     fontSize: 16,
     fontWeight: '500',
-    color: '#333',
+    color: p.text,
   },
-});
+}));

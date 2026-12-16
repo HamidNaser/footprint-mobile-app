@@ -75,6 +75,8 @@ import {
 } from 'react-native';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** FR-008: a video is limited to 60 seconds. In seconds, as expo-camera wants it. */
 export const MAX_VIDEO_SECONDS = 60;
@@ -82,9 +84,7 @@ export const MAX_VIDEO_SECONDS = 60;
 /** How often the on-screen recording time is refreshed. */
 const TICK_INTERVAL_MS = 500;
 
-/** The white Photo shutter and the red Video shutter (contracts/ui-contract.md). */
-export const PHOTO_SHUTTER_COLOR = '#FFFFFF';
-export const VIDEO_SHUTTER_COLOR = '#E5484D';
+/** The white Photo shutter and the red Video shutter (contracts/ui-contract.md) are the `onMedia` and `cameraRecord` roles, which are the same on both looks. */
 
 /** Backstop for a `recordAsync` that still says the camera is not ready (013-capture-fixes). */
 const RECORD_MAX_ATTEMPTS = 5;
@@ -154,6 +154,8 @@ export default function DualShutterCamera({
   voiceRecording = false,
   style,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [permission, requestPermission] = useCameraPermissions();
   // A video records sound, which is a separate grant from the camera itself. Without it
   // recordAsync rejects on iOS rather than quietly producing a silent clip.
@@ -578,7 +580,7 @@ export default function DualShutterCamera({
   if (!permission.granted) {
     return (
       <View testID="camera-permission-denied" style={[styles.container, styles.centred, style]}>
-        <Ionicons name="camera-outline" size={56} color="#8E8E93" />
+        <Ionicons name="camera-outline" size={56} color={palette.textMuted} />
         <Text testID="camera-permission-message" style={styles.deniedText}>
           Footprint can’t use the camera. Turn it on in Settings to take photos and videos.
         </Text>
@@ -638,7 +640,7 @@ export default function DualShutterCamera({
             style={styles.topButton}
             onPress={onClose}
           >
-            <Ionicons name="close" size={26} color="#FFFFFF" />
+            <Ionicons name="close" size={26} color={palette.onMedia} />
           </TouchableOpacity>
 
           {isRecording && (
@@ -668,7 +670,7 @@ export default function DualShutterCamera({
             {/* A refused microphone costs the video, never the photos (UI contract). */}
             {micRefused && (
               <View testID="camera-microphone-denied" style={styles.notice}>
-                <Ionicons name="alert-circle-outline" size={20} color="#FFFFFF" />
+                <Ionicons name="alert-circle-outline" size={20} color={palette.onMedia} />
                 <Text testID="camera-microphone-message" style={styles.noticeText}>
                   Footprint can’t use the microphone, so it can’t record a video. Turn it on
                   in Settings. Photos still work.
@@ -697,7 +699,7 @@ export default function DualShutterCamera({
                 it names is the one that works: Done, then Stop, then back in for the video. */}
             {voiceRecording && (
               <View testID="camera-video-blocked" style={styles.notice}>
-                <Ionicons name="mic-outline" size={20} color="#FFFFFF" />
+                <Ionicons name="mic-outline" size={20} color={palette.onMedia} />
                 <Text testID="camera-video-blocked-message" style={styles.noticeText}>
                   You’re recording a voice note, so a video would cut it short. Photos still
                   work; to record a video, close the camera, stop the voice note, and come back.
@@ -712,7 +714,7 @@ export default function DualShutterCamera({
                 still has everything else in it. */}
             {lostCapture && (
               <View testID="camera-capture-failed" style={styles.notice}>
-                <Ionicons name="alert-circle-outline" size={20} color="#FFFFFF" />
+                <Ionicons name="alert-circle-outline" size={20} color={palette.onMedia} />
                 <Text testID="camera-capture-failed-message" style={styles.noticeText}>
                   {lostCapture === 'photo'
                     ? 'That photo wasn’t saved, so it hasn’t been added. Try taking it again.'
@@ -741,7 +743,7 @@ export default function DualShutterCamera({
                     />
                   ) : (
                     <View style={[styles.thumbImage, styles.thumbVideo]}>
-                      <Ionicons name="videocam" size={16} color="#FFFFFF" />
+                      <Ionicons name="videocam" size={16} color={palette.onMedia} />
                       <Text testID={`camera-thumb-duration-${index}`} style={styles.thumbDuration}>
                         {formatSeconds(shot.duration ?? 0)}
                       </Text>
@@ -801,19 +803,19 @@ export default function DualShutterCamera({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: p.mediaBackdrop,
   },
   centred: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
   },
-  checkingText: { color: '#FFFFFF', fontSize: 16 },
+  checkingText: { color: p.onMedia, fontSize: 16 },
   deniedText: {
-    color: '#FFFFFF',
+    color: p.onMedia,
     fontSize: 16,
     lineHeight: 22,
     textAlign: 'center',
@@ -821,15 +823,15 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   primaryButton: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.onMedia,
     borderRadius: 22,
     paddingVertical: 12,
     paddingHorizontal: 24,
     marginBottom: 12,
   },
-  primaryButtonText: { color: '#000000', fontSize: 16, fontWeight: '600' },
+  primaryButtonText: { color: p.mediaBackdrop, fontSize: 16, fontWeight: '600' },
   secondaryButton: { paddingVertical: 10, paddingHorizontal: 24 },
-  secondaryButtonText: { color: '#FFFFFF', fontSize: 16 },
+  secondaryButtonText: { color: p.onMedia, fontSize: 16 },
   preview: {
     ...StyleSheet.absoluteFill,
   },
@@ -850,7 +852,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    backgroundColor: p.overlaySoft,
   },
   recordingPill: {
     flexDirection: 'row',
@@ -859,16 +861,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
   },
   recordingDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: VIDEO_SHUTTER_COLOR,
+    backgroundColor: p.cameraRecord,
   },
   recordingTime: {
-    color: '#FFFFFF',
+    color: p.onMedia,
     fontSize: 14,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
@@ -879,12 +881,12 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: p.mediaGlass,
   },
   doneText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#000000',
+    color: p.mediaBackdrop,
   },
   notice: {
     flexDirection: 'row',
@@ -893,23 +895,23 @@ const styles = StyleSheet.create({
     marginHorizontal: 20,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: p.cameraScrim,
   },
   noticeText: {
     flex: 1,
-    color: '#FFFFFF',
+    color: p.onMedia,
     fontSize: 13,
   },
   noticeButton: {
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 999,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.onMedia,
   },
   noticeButtonText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#000000',
+    color: p.mediaBackdrop,
   },
   bottom: {
     paddingBottom: Platform.OS === 'ios' ? 40 : 24,
@@ -925,7 +927,7 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 8,
     overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: p.cameraWash,
   },
   thumbImage: {
     width: '100%',
@@ -934,13 +936,13 @@ const styles = StyleSheet.create({
   thumbVideo: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: p.scrim,
   },
   thumbDuration: {
     marginTop: 2,
     fontSize: 10,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: p.onMedia,
     fontVariant: ['tabular-nums'],
   },
   shutterRow: {
@@ -958,15 +960,15 @@ const styles = StyleSheet.create({
     borderRadius: 35,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: PHOTO_SHUTTER_COLOR,
+    backgroundColor: p.onMedia,
     borderWidth: 4,
-    borderColor: 'rgba(255,255,255,0.65)',
+    borderColor: p.cameraRing,
   },
   photoShutterInner: {
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: PHOTO_SHUTTER_COLOR,
+    backgroundColor: p.onMedia,
   },
   shutterDisabled: {
     opacity: 0.35,
@@ -977,28 +979,28 @@ const styles = StyleSheet.create({
     borderRadius: 35,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: VIDEO_SHUTTER_COLOR,
+    backgroundColor: p.cameraRecord,
     borderWidth: 4,
-    borderColor: 'rgba(255,255,255,0.65)',
+    borderColor: p.cameraRing,
   },
   videoShutterInner: {
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.onMedia,
   },
   videoShutterStop: {
     width: 24,
     height: 24,
     borderRadius: 5,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.onMedia,
   },
   shutterLabel: {
     marginTop: 8,
     fontSize: 13,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: p.onMedia,
   },
-});
+}));
 
 export { DualShutterCamera };

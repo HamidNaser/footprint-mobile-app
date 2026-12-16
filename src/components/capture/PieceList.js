@@ -54,6 +54,8 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Dimensions } from 
 import FreshVoicePlayer from '../journal/FreshVoicePlayer';
 import DerivativeImage from '../media/DerivativeImage';
 import { VideoThumbnail } from '../media/VideoThumbnail';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** A photo or video row's picture: the list's width less its 16 px of padding at each end. */
 const MEDIA_HEIGHT = 180;
@@ -61,10 +63,10 @@ const MEDIA_WIDTH = Dimensions.get('window').width - 32;
 
 /** What each kind is called on a row. The label is the contract; the colour is cosmetic. */
 const KINDS = {
-  text: { label: 'Note', colour: '#2B7DE9', icon: '✎' },
-  audio: { label: 'Voice clip', colour: '#E5484D', icon: '◉' },
-  photo: { label: 'Photo', colour: '#1F9D55', icon: '▣' },
-  video: { label: 'Video', colour: '#9333EA', icon: '▶' },
+  text: { label: 'Note', colour: (palette) => palette.brand, icon: '✎' },
+  audio: { label: 'Voice clip', colour: (palette) => palette.record, icon: '◉' },
+  photo: { label: 'Photo', colour: (palette) => palette.pieceSaved, icon: '▣' },
+  video: { label: 'Video', colour: (palette) => palette.pieceVideo, icon: '▶' },
 };
 
 /** A kind with no entry above is still a piece, and still says so. */
@@ -112,6 +114,8 @@ function PieceRow({
   isRecording,
   readOnly,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -125,7 +129,7 @@ function PieceRow({
       <View testID={`piece-meta-${index}`} style={styles.meta}>
         <Text
           testID={`piece-kind-${index}`}
-          style={[styles.kind, kind?.colour ? { color: kind.colour } : null]}
+          style={[styles.kind, kind?.colour ? { color: kind.colour(palette) } : null]}
         >
           {kindLabel(piece.kind)}
         </Text>
@@ -171,7 +175,7 @@ function PieceRow({
           onChangeText={(content) => onChangeText?.(piece, content)}
           onBlur={() => onBlurText?.(piece)}
           placeholder="What's happening?"
-          placeholderTextColor="#8E8E93"
+          placeholderTextColor={palette.textMuted}
           multiline
         />
       ) : piece.kind === 'audio' ? (
@@ -264,6 +268,7 @@ export default function PieceList({
   // offers no Remove at all, because the memory it would empty cannot be saved. Nothing is
   // removable on a read-only list (046: a memory just saved from the writing page).
   const canRemove = !readOnly && pieces.length > 1;
+  const styles = useStyles();
 
   return (
     <View testID="capture-piece-list" style={styles.list}>
@@ -285,14 +290,14 @@ export default function PieceList({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   list: {
     paddingHorizontal: 16,
   },
   row: {
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#EFEFF4',
+    borderBottomColor: p.lineHairline,
   },
   meta: {
     flexDirection: 'row',
@@ -305,13 +310,13 @@ const styles = StyleSheet.create({
   },
   time: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     fontVariant: ['tabular-nums'],
   },
   place: {
     flex: 1,
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   remove: {
     // Six at each end, which with the 13pt label and the control's `hitSlop` is the 44pt
@@ -323,29 +328,29 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     // The app's own destructive red -- the one on the composer's remove-attachment control and
-    // the place picker's trash. Deliberately **not** `KINDS.audio`'s `#E5484D`: that is the
+    // the place picker's trash. Deliberately **not** `KINDS.audio`'s record red: that is the
     // colour of the words "Voice clip" at the other end of this very line, and two identical
     // reds on one meta line read as one thing said twice.
-    color: '#FF3B30',
+    color: p.danger,
   },
   note: {
     marginTop: 6,
     fontSize: 16,
-    color: '#1C1C1E',
+    color: p.textLabel,
     minHeight: 40,
     textAlignVertical: 'top',
   },
   detail: {
     marginTop: 6,
     fontSize: 15,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   media: {
     width: '100%',
     height: MEDIA_HEIGHT,
     borderRadius: 10,
     marginTop: 8,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   videoThumb: {
     marginTop: 8,
@@ -354,4 +359,4 @@ const styles = StyleSheet.create({
   player: {
     marginTop: 6,
   },
-});
+}));

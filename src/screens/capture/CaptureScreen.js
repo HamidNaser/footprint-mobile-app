@@ -137,6 +137,8 @@ import CaptureLocation from '../../services/CaptureLocation';
 import { JournalService } from '../../services/JournalService';
 import { SettingsService } from '../../services/SettingsService';
 import { useAuth } from '../../context/AuthContext';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 import { useJournal } from '../../hooks/useJournal';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { isWrittenLater, writtenOnAt } from '../../utils/writtenOn';
@@ -645,6 +647,8 @@ function restoreUnderCaptures(setPieces, stored) {
 const draftsLeftAfterSave = new Map();
 
 export default function CaptureScreen({ route, navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const insets = useSafeAreaInsets();
   const isEditMode = route?.params?.mode === 'edit';
   const entryLocalId = route?.params?.entryLocalId ?? null;
@@ -2199,7 +2203,7 @@ export default function CaptureScreen({ route, navigation }) {
             style={styles.headerButton}
             onPress={handleClose}
           >
-            <Ionicons name="close" size={26} color="#1C1C1E" />
+            <Ionicons name="close" size={26} color={palette.textLabel} />
           </TouchableOpacity>
 
           <Text testID="capture-title" style={styles.title}>
@@ -2214,7 +2218,7 @@ export default function CaptureScreen({ route, navigation }) {
               style={styles.headerButton}
               onPress={() => setIsMenuOpen((open) => !open)}
             >
-              <Ionicons name="ellipsis-horizontal" size={22} color="#1C1C1E" />
+              <Ionicons name="ellipsis-horizontal" size={22} color={palette.textLabel} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -2240,7 +2244,7 @@ export default function CaptureScreen({ route, navigation }) {
               style={styles.menuItem}
               onPress={handleDiscardPress}
             >
-              <Ionicons name="trash-outline" size={18} color="#E5484D" />
+              <Ionicons name="trash-outline" size={18} color={palette.record} />
               <Text style={styles.menuItemLabel}>
                 {isEditMode ? 'Discard changes' : 'Discard'}
               </Text>
@@ -2261,7 +2265,7 @@ export default function CaptureScreen({ route, navigation }) {
 
         {savedNotice && (
           <View testID="capture-saved-notice-banner" style={[styles.notice, styles.noticeGood]}>
-            <Ionicons name="checkmark-circle-outline" size={18} color="#1F7A45" />
+            <Ionicons name="checkmark-circle-outline" size={18} color={palette.captureSuccessText} />
             <Text testID="capture-saved-notice" style={styles.noticeText}>
               {savedNotice}
             </Text>
@@ -2270,7 +2274,7 @@ export default function CaptureScreen({ route, navigation }) {
 
         {saveError && (
           <View testID="capture-save-error-banner" style={[styles.notice, styles.noticeBad]}>
-            <Ionicons name="alert-circle-outline" size={18} color="#8A2A2D" />
+            <Ionicons name="alert-circle-outline" size={18} color={palette.dangerTextDeep} />
             <Text testID="capture-save-error" style={styles.noticeText}>
               {saveError}
             </Text>
@@ -2288,7 +2292,7 @@ export default function CaptureScreen({ route, navigation }) {
 
         {captureError && (
           <View testID="capture-capture-error-banner" style={[styles.notice, styles.noticeBad]}>
-            <Ionicons name="alert-circle-outline" size={18} color="#8A2A2D" />
+            <Ionicons name="alert-circle-outline" size={18} color={palette.dangerTextDeep} />
             <Text testID="capture-capture-error" style={styles.noticeText}>
               {captureError}
             </Text>
@@ -2297,7 +2301,7 @@ export default function CaptureScreen({ route, navigation }) {
 
         {permissionNotice && (
           <View testID="capture-permission-notice-banner" style={styles.notice}>
-            <Ionicons name="mic-off-outline" size={18} color="#8A6D00" />
+            <Ionicons name="mic-off-outline" size={18} color={palette.captureWarningText} />
             <Text testID="capture-permission-notice" style={styles.noticeText}>
               {permissionNotice}
             </Text>
@@ -2339,7 +2343,7 @@ export default function CaptureScreen({ route, navigation }) {
 
             {writeNotice && (
               <View testID="write-notice-banner" style={[styles.notice, styles.writeNotice]}>
-                <Ionicons name="information-circle-outline" size={18} color="#1C1C1E" />
+                <Ionicons name="information-circle-outline" size={18} color={palette.textLabel} />
                 <Text testID="write-notice" style={styles.noticeText}>
                   {writeNotice}
                 </Text>
@@ -2467,10 +2471,10 @@ export default function CaptureScreen({ route, navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   screen: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
   },
   safeArea: {
     flex: 1,
@@ -2482,7 +2486,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   headerButton: {
     padding: 8,
@@ -2497,24 +2501,24 @@ const styles = StyleSheet.create({
     marginHorizontal: 8,
     fontSize: 17,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   saveButton: {
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: '#2B7DE9',
+    backgroundColor: p.brand,
   },
   saveButtonDisabled: {
-    backgroundColor: '#E5E5EA',
+    backgroundColor: p.line,
   },
   saveLabel: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: p.onPrimary,
   },
   saveLabelDisabled: {
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   menu: {
     alignSelf: 'flex-end',
@@ -2522,10 +2526,10 @@ const styles = StyleSheet.create({
     marginTop: 4,
     paddingVertical: 4,
     borderRadius: 12,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E5E5EA',
-    shadowColor: '#000',
+    borderColor: p.line,
+    shadowColor: p.shadow,
     shadowOpacity: 0.12,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
@@ -2541,13 +2545,13 @@ const styles = StyleSheet.create({
   menuItemLabel: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#E5484D',
+    color: p.record,
   },
   status: {
     paddingHorizontal: 16,
     paddingTop: 8,
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   notice: {
     flexDirection: 'row',
@@ -2557,29 +2561,29 @@ const styles = StyleSheet.create({
     marginTop: 8,
     padding: 10,
     borderRadius: 10,
-    backgroundColor: '#FFF7E0',
+    backgroundColor: p.captureWarningTint,
   },
   noticeBad: {
-    backgroundColor: '#FDECEC',
+    backgroundColor: p.dangerTint,
   },
   noticeGood: {
-    backgroundColor: '#E8F6EE',
+    backgroundColor: p.captureSuccessTint,
   },
   noticeText: {
     flex: 1,
     fontSize: 13,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   noticeButton: {
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 999,
-    backgroundColor: '#1C1C1E',
+    backgroundColor: p.fillInk,
   },
   noticeButtonText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: p.onInk,
   },
   body: {
     flex: 1,
@@ -2588,7 +2592,7 @@ const styles = StyleSheet.create({
     padding: 24,
     fontSize: 15,
     lineHeight: 22,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   recordingBar: {
     marginBottom: 8,
@@ -2598,17 +2602,17 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   writeLine: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   writeQuestion: {
     marginTop: 6,
     fontSize: 17,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   writeTypeHere: {
     marginTop: 10,
@@ -2616,11 +2620,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E5E5EA',
+    borderColor: p.line,
   },
   writeTypeHereLabel: {
     fontSize: 15,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   writeNotice: {
     marginHorizontal: 0,
@@ -2637,12 +2641,12 @@ const styles = StyleSheet.create({
   writeLinkLabel: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#2B7DE9',
+    color: p.brand,
   },
   cameraOverlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 10,
     elevation: 10,
-    backgroundColor: '#000000',
+    backgroundColor: p.mediaBackdrop,
   },
-});
+}));

@@ -157,8 +157,8 @@ const TABLE = {
   scrim: ['rgba(0,0,0,0.6)', 'rgba(0,0,0,0.6)'],
   // White #3a3a3c — color:4 in common/SyncStatusBadge, people/FindPeopleSheet
   textCharcoal: ['#3a3a3c', '#c7d3e3'],
-  // White #5ba0f2 — PRIMARY_COLOR:4 in home/StoryCard, ImportScreen, StoryBacklogScreen, UndatedPhotosScreen
-  storyPrimary: ['#5ba0f2', '#5ba0f2'],
+  // White #5ba0f2 — (Dark #3f7fd6: white text on it reads at 4:1, T012) PRIMARY_COLOR:4 in home/StoryCard, ImportScreen, StoryBacklogScreen, UndatedPhotosScreen
+  storyPrimary: ['#5ba0f2', '#3f7fd6'],
   // White #8a8179 — color:4 in journal/FacesRow, FamilyScreen
   textPaperMuted: ['#8a8179', '#8aa0bc'],
   // White rgba(255,255,255,0.3) — backgroundColor:4 in journal/FullScreenMediaViewer, journal/MediaGalleryTab, media/CameraCapture, media/MediaPreview
@@ -527,6 +527,18 @@ const TABLE = {
   captureWarningTint: ['#fff7e0', '#3a2f14'],
   // White #e8f6ee — backgroundColor:1 in capture/CaptureScreen
   captureSuccessTint: ['#e8f6ee', '#123323'],
+  // White #c7c7cc — input and field borders (borderColor); iconFaint is the icon role
+  lineInputIos: ['#c7c7cc', '#3a4a62'],
+  // White #cbd5e1 — faint chevron icon on a slate row (Ionicon color); readable on Dark
+  iconSlateFaint: ['#cbd5e1', '#6b7f9c'],
+  // White #e5484d — record button and shutter over the camera (FR-011: kept, Dark equals White)
+  cameraRecord: ['#e5484d', '#e5484d'],
+  // White #1c1c1e — a dark filled pill (backgroundColor); its text is onInk. Dark is the light text colour so the pill stays high-contrast
+  fillInk: ['#1c1c1e', '#e8eef7'],
+  // White #ffffff — text on a fillInk pill (color); Dark is dark so it reads on the light pill
+  onInk: ['#ffffff', '#0a1424'],
+  // White #9333ea — the Video label on a piece row in capture (color); relationGrandparent is for family relations
+  pieceVideo: ['#9333ea', '#b77cf5'],
 };
 
 function column(index) {

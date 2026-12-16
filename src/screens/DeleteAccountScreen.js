@@ -25,6 +25,8 @@ import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 
 import { useAuth } from '../context/AuthContext';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 import { useSync } from '../context';
 import { getDatabase } from '../database';
 import { requestAccountDeletion, getDeletionProofOptions, AccountDeletionResult } from '../api/AccountApi';
@@ -33,11 +35,6 @@ import { googleAuthConfig, GOOGLE_SCOPES, isGoogleOAuthConfigured } from '../con
 import AccountDeletionDone from '../components/auth/AccountDeletionDone';
 
 WebBrowser.maybeCompleteAuthSession();
-
-const PRIMARY_COLOR = '#4361ee';
-const DANGER_COLOR = '#FF3B30';
-const WARNING_COLOR = '#FF9500'; // the app's warning colour (Settings, sync badges)
-const PLACEHOLDER_COLOR = '#999'; // the app's usual placeholder colour
 
 async function count(db, sql) {
   const row = await db.getFirstAsync(sql);
@@ -75,6 +72,8 @@ const PROOF_ERRORS = [
 ];
 
 export default function DeleteAccountScreen({ navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const { accessToken, logout, noteDeletionScheduled, dismissDeletionScheduled } = useAuth();
   const { triggerSync } = useSync();
 
@@ -289,7 +288,7 @@ export default function DeleteAccountScreen({ navigation }) {
                   onPress={handleSyncNow}
                   disabled={syncing}
                 >
-                  {syncing ? <ActivityIndicator size="small" color={PRIMARY_COLOR} />
+                  {syncing ? <ActivityIndicator size="small" color={palette.primaryText} />
                     : <Text style={styles.syncButtonText}>Sync now</Text>}
                 </TouchableOpacity>
               )}
@@ -326,7 +325,7 @@ export default function DeleteAccountScreen({ navigation }) {
               style={styles.googleButton}
               onPress={() => promptAsync && request && promptAsync()}
             >
-              <Ionicons name="logo-google" size={18} color="#4285F4" />
+              <Ionicons name="logo-google" size={18} color={palette.googleBlue} />
               <Text style={styles.googleText}>
                 {googleToken ? 'Signed in with Google' : 'Sign in with Google again'}
               </Text>
@@ -344,7 +343,7 @@ export default function DeleteAccountScreen({ navigation }) {
               testID="password"
               style={styles.input}
               placeholder="Your password"
-              placeholderTextColor={PLACEHOLDER_COLOR}
+              placeholderTextColor={palette.textFaint}
               accessibilityLabel="Your password"
               secureTextEntry
               autoCapitalize="none"
@@ -370,7 +369,7 @@ export default function DeleteAccountScreen({ navigation }) {
           testID="typed"
           style={styles.input}
           placeholder="DELETE"
-          placeholderTextColor={PLACEHOLDER_COLOR}
+          placeholderTextColor={palette.textFaint}
           accessibilityLabel="Type DELETE to confirm"
           autoCapitalize="characters"
           autoCorrect={false}
@@ -389,7 +388,7 @@ export default function DeleteAccountScreen({ navigation }) {
           accessibilityRole="button"
           accessibilityState={{ disabled: !canConfirm }}
         >
-          {submitting ? <ActivityIndicator color="#fff" />
+          {submitting ? <ActivityIndicator color={palette.onPrimary} />
             : <Text style={styles.primaryButtonText}>Delete my account</Text>}
         </TouchableOpacity>
         <TouchableOpacity style={styles.keep} onPress={() => navigation.goBack()}>
@@ -400,53 +399,54 @@ export default function DeleteAccountScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F2F2F7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.background },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#fff',
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E5E5EA',
+    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: p.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line,
   },
-  headerTitle: { fontSize: 17, fontWeight: '600', color: '#000' },
+  headerTitle: { fontSize: 17, fontWeight: '600', color: p.textStrong },
   headerSpacer: { width: 70 },
   content: { padding: 16, paddingBottom: 40 },
-  title: { fontSize: 26, fontWeight: '700', color: '#000', marginBottom: 4 },
-  body: { fontSize: 15, color: '#3C3C43', marginVertical: 6, lineHeight: 21 },
-  card: { backgroundColor: '#fff', borderRadius: 12, padding: 16, marginTop: 12 },
-  point: { fontSize: 15, color: '#000', lineHeight: 21, marginBottom: 10 },
+  title: { fontSize: 26, fontWeight: '700', color: p.textStrong, marginBottom: 4 },
+  body: { fontSize: 15, color: p.textLabelSecondary, marginVertical: 6, lineHeight: 21 },
+  card: { backgroundColor: p.card, borderRadius: 12, padding: 16, marginTop: 12 },
+  point: { fontSize: 15, color: p.textStrong, lineHeight: 21, marginBottom: 10 },
   bold: { fontWeight: '700' },
   // The app's warning colour, and its tint as used for warning badges (ProfileScreen).
   warning: {
-    backgroundColor: `${WARNING_COLOR}20`, borderRadius: 12, padding: 16, marginTop: 14,
-    borderWidth: 1, borderColor: WARNING_COLOR,
+    backgroundColor: `${p.warning}20`, borderRadius: 12, padding: 16, marginTop: 14,
+    borderWidth: 1, borderColor: p.warning,
   },
-  warningTitle: { fontSize: 16, fontWeight: '700', color: WARNING_COLOR, marginBottom: 6 },
-  warningText: { fontSize: 15, color: '#3C3C43', lineHeight: 21 },
+  warningTitle: { fontSize: 16, fontWeight: '700', color: p.warning, marginBottom: 6 },
+  warningText: { fontSize: 15, color: p.textLabelSecondary, lineHeight: 21 },
   syncButton: {
     alignSelf: 'flex-start', marginTop: 10, paddingHorizontal: 16, paddingVertical: 8,
-    borderRadius: 8, backgroundColor: '#ECECF0',
+    borderRadius: 8, backgroundColor: p.fillDelete,
   },
-  syncButtonText: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR },
+  syncButtonText: { fontSize: 15, fontWeight: '600', color: p.primaryText },
   dangerButton: {
-    backgroundColor: DANGER_COLOR, borderRadius: 14, paddingVertical: 16,
+    backgroundColor: p.danger, borderRadius: 14, paddingVertical: 16,
     alignItems: 'center', marginTop: 20,
   },
-  primaryButtonText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  primaryButtonText: { color: p.onPrimary, fontSize: 17, fontWeight: '700' },
   disabled: { opacity: 0.4 },
   keep: { alignItems: 'center', marginTop: 16 },
-  link: { fontSize: 16, color: PRIMARY_COLOR, fontWeight: '500', marginTop: 8 },
-  sectionLabel: { fontSize: 13, fontWeight: '600', color: '#8E8E93', marginBottom: 8 },
+  link: { fontSize: 16, color: p.primaryText, fontWeight: '500', marginTop: 8 },
+  sectionLabel: { fontSize: 13, fontWeight: '600', color: p.textMuted, marginBottom: 8 },
   gap: { marginTop: 24 },
   input: {
-    backgroundColor: '#fff', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#C7C7CC', padding: 14, fontSize: 17,
+    backgroundColor: p.card, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: p.lineInputIos, padding: 14, fontSize: 17,
+    color: p.textStrong, // 059: the field set no text colour (platform black = textStrong on White)
   },
-  hint: { fontSize: 13, color: '#8E8E93', marginTop: 8 },
-  error: { fontSize: 14, color: DANGER_COLOR, marginTop: 14 },
+  hint: { fontSize: 13, color: p.textMuted, marginTop: 8 },
+  error: { fontSize: 14, color: p.danger, marginTop: 14 },
   googleButton: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: '#fff', borderRadius: 12, borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#C7C7CC', paddingVertical: 14, marginTop: 8,
+    backgroundColor: p.card, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth,
+    borderColor: p.lineInputIos, paddingVertical: 14, marginTop: 8,
   },
-  googleText: { fontSize: 16, color: '#000' },
-});
+  googleText: { fontSize: 16, color: p.textStrong },
+}));
