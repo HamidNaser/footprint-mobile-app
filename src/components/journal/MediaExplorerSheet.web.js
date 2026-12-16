@@ -490,7 +490,7 @@ const useStyles = makeStyles((p) => ({
     justifyContent: 'center',
     alignItems: 'center',
     marginHorizontal: 16,
-    backgroundColor: p.fillLight,
+    backgroundColor: p.fillLightOnPanel,
     borderRadius: 8,
   },
 
@@ -504,7 +504,7 @@ const useStyles = makeStyles((p) => ({
     height: THUMBNAIL_SIZE,
     borderRadius: 8,
     overflow: 'hidden',
-    backgroundColor: p.fillSubtle,
+    backgroundColor: p.fillOnPanel,
   },
 
   thumbnailSelected: {

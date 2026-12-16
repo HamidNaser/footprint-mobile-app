@@ -234,7 +234,7 @@ jest.mock('../../components/media/DerivativeImage', () => {
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { act } from 'react-test-renderer';
-import { renderLook, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
 import { palettes } from '../palettes';
 import { useJournal } from '../../hooks/useJournal';
 import JournalScreen from '../../screens/JournalScreen';
@@ -272,7 +272,13 @@ async function draw(name, look) {
 const ALLOWED = ['#000000', 'rgba(0,0,0,0.5)', 'rgba(0,0,0,0.3)', 'rgba(0,0,0,0.4)', 'rgba(0,0,0,0.35)'];
 const flat = (node) => StyleSheet.flatten(node && node.props && node.props.style) || {};
 
+afterEach(unmountAll);
+
 describe.each(Object.keys(CASES))('%s', (name) => {
+  it('on Dark: no fill is lost against the panel it sits on (under 1.15:1)', async () => {
+    expect(faintFills(scan(await draw(name, 'dark'), 'dark'))).toEqual([]);
+  });
+
   it('on Dark: everything is readable and no White-only surface is left', async () => {
     const tree = await draw(name, 'dark');
     const found = scan(tree, 'dark');

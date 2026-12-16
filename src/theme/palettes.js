@@ -135,6 +135,12 @@ const TABLE = {
   fillGrey: ['#f5f5f5', '#142a40'],
   // White #f8f9fa — backgroundColor:7 in journal/EntryGalleryModal, journal/EntryGalleryModal.web, journal/MediaExplorerSheet, journal/MediaExplorerSheet.web, FamilyScreen, FriendsScreen +1
   fillLight: ['#f8f9fa', '#1b2638'],
+  // White #f0f0f0 (same as fillSubtle) — a fill drawn ON a panel or card (input pill, selected reaction, avatar/photo placeholder); Dark #2a4163 is visibly lighter than surface #16263f (1.47:1), card #1b2638 and the page (1.79:1), where fillSubtle is ~1.03:1
+  fillOnPanel: ['#f0f0f0', '#2a4163'],
+  // White #f8f9fa (same as fillLight) — the same, for the light grey fill drawn on a panel; Dark as fillOnPanel
+  // White #f8f9fa (same as fillLight) — the body of a full-screen sheet whose header is a `surface` panel; Dark is the page value so the header reads as a panel on it
+  fillLightPage: ['#f8f9fa', '#0a1424'],
+  fillLightOnPanel: ['#f8f9fa', '#2a4163'],
   // White #e8eeff — backgroundColor:7 in journal/JournalEntryCard, map/MemoryRouteMap, map/MemoryRouteMap.web, map/PlaceMapPreview, map/PlaceMapPreview.web, timeline/YearMap +1
   primaryTint: ['#e8eeff', '#1a2c55'],
   // White #9aa3ad — color:7 in FamilyScreen, FriendsScreen
@@ -304,7 +310,7 @@ const TABLE = {
   // White #f7faff — backgroundColor:2 in PlacesScreen
   backgroundPlaces: ['#f7faff', '#0a1424'],
   // White #e9edf3 — backgroundColor:2 in StoryBacklogScreen, UndatedPhotosScreen
-  fillStory: ['#e9edf3', '#142a40'],
+  fillStory: ['#e9edf3', '#2a4163'],
   // White #8a2a2d — color:2 in capture/CaptureScreen
   dangerTextDeep: ['#8a2a2d', '#f2a0a3'],
   // White #ffb800 — color:1 in StarButton
@@ -516,7 +522,7 @@ const TABLE = {
   // White #5ac8fa — iconColor:1 in SettingsScreen
   teal: ['#5ac8fa', '#64d2ff'],
   // White #f2f6ff — backgroundColor:1 in StoryBacklogScreen
-  storyTint: ['#f2f6ff', '#1a2c55'],
+  storyTint: ['#f2f6ff', '#0a1424'],
   // White #a0a0a5 — placeholderTextColor:1 in UndatedPhotosScreen
   placeholderUndated: ['#a0a0a5', '#7a8ea8'],
   // White #2d6a4f — color:1 in UndatedPhotosScreen

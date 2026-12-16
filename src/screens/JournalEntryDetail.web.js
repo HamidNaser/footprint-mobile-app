@@ -477,7 +477,7 @@ const useStyles = makeStyles((p) => ({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: p.fillSubtle,
+    backgroundColor: p.fillOnPanel,
   },
   userDetails: {
     marginLeft: 12,

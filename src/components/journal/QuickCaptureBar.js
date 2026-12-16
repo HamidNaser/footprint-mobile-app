@@ -235,7 +235,7 @@ const useStyles = makeStyles((p) => ({
 
   inputContainer: {
     flex: 1,
-    backgroundColor: p.fillSubtle,
+    backgroundColor: p.fillOnPanel,
     borderRadius: 20,
     marginHorizontal: 4,
     paddingHorizontal: 12,

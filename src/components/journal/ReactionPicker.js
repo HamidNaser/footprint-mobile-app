@@ -232,7 +232,7 @@ const useStyles = makeStyles((p) => ({
     borderRadius: 20,
   },
   reactionButtonSelected: {
-    backgroundColor: p.fillSubtle,
+    backgroundColor: p.fillOnPanel,
   },
   reactionEmoji: {
     fontSize: 28,

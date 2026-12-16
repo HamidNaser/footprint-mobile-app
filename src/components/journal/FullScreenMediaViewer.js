@@ -178,12 +178,14 @@ export const FullScreenMediaViewer = memo(({
       // below that calls `onIndexChange`, rather than reported as a move.
       lastReportedIndexRef.current = initialIndex;
       // Scroll to initial index after a small delay
-      setTimeout(() => {
+      const scrollTimer = setTimeout(() => {
         flatListRef.current?.scrollToIndex({
           index: initialIndex,
           animated: false
         });
       }, 100);
+      // 059: cleared on unmount / re-run so it cannot fire after the viewer is gone.
+      return () => clearTimeout(scrollTimer);
     }
   }, [visible, initialIndex]);
 

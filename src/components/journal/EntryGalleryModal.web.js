@@ -231,7 +231,7 @@ export const EntryGalleryModal = memo(({
 const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: p.fillLight,
+    backgroundColor: p.fillLightPage,
   },
 
   // Header

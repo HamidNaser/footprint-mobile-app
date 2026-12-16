@@ -19,11 +19,20 @@ import { palettes } from '../palettes';
 /** The Ionicons stand-in: a host `Icon` carrying its props, so `scan` can read `color`. */
 export const IconStub = (props) => React.createElement('Icon', props);
 
+const rendered = [];
+
+/** Unmount every tree `renderLook` made: call in `afterEach` so no timer or effect outlives its test. */
+export async function unmountAll() {
+  const trees = rendered.splice(0);
+  await act(async () => { trees.forEach((tr) => { try { tr.unmount(); } catch (e) { /* already gone */ } }); });
+}
+
 export async function renderLook(element, look) {
   let tree;
   await act(async () => {
     tree = renderer.create(React.createElement(LookProvider, { initialLook: look }, element));
   });
+  rendered.push(tree);
   return tree;
 }
 
@@ -75,7 +84,7 @@ const pageFor = (look) => parseColour(palettes[look].background);
  * default), which is how an unmoved colour shows up on Dark.
  */
 export function scan(tree, look = 'dark') {
-  const out = { texts: [], icons: [], inputs: [], backgrounds: [] };
+  const out = { texts: [], icons: [], inputs: [], backgrounds: [], fills: [] };
   const walk = (node, bg, textColour) => {
     if (node == null || typeof node === 'string') return;
     if (Array.isArray(node)) { node.forEach((n) => walk(n, bg, textColour)); return; }
@@ -85,6 +94,7 @@ export function scan(tree, look = 'dark') {
       const c = parseColour(style.backgroundColor);
       if (c) here = c[3] === 0 ? bg : over(c, bg);
       out.backgrounds.push(style.backgroundColor);
+      if (c && c[3] >= 0.99) out.fills.push({ colour: style.backgroundColor, rgb: c, parent: bg });
     }
     let colourHere = textColour;
     if (node.type === 'Text') {
@@ -147,3 +157,17 @@ export function whiteLeft(found, allowed = []) {
 
 /** The colour, spelled the way the palette spells it, for comparing with today's values. */
 export const norm = (c) => (c == null ? c : String(c).toLowerCase().replace(/\s+/g, ''));
+
+/**
+ * A fill drawn on a different-coloured parent that the eye cannot tell apart from it: under
+ * `min`:1 (default 1.15) but not the identical colour (an identical one is inert, not a slip).
+ * A deliberate media surface (black) is listed in `allowed`. Catches an input pill, a selected state or a photo placeholder that vanishes into its panel on Dark.
+ */
+export function faintFills(found, min = 1.15, allowed = []) {
+  return found.fills
+    .filter((f) => {
+      const same = f.rgb.slice(0, 3).every((v, i) => v === f.parent[i]);
+      return !same && contrast(f.rgb, f.parent) < min && !allowed.includes(String(f.colour).toLowerCase());
+    })
+    .map((f) => `${f.colour} on ${f.parent.slice(0, 3).join(',')} = ${contrast(f.rgb, f.parent).toFixed(2)}`);
+}

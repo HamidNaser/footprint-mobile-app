@@ -1121,7 +1121,7 @@ const useStyles = makeStyles((p) => ({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: p.fillSubtle,
+    backgroundColor: p.fillOnPanel,
   },
   headerInfo: {
     flex: 1,
@@ -1284,7 +1284,7 @@ const useStyles = makeStyles((p) => ({
   photo: {
     width: '100%',
     borderRadius: 12,
-    backgroundColor: p.fillSubtle,
+    backgroundColor: p.fillOnPanel,
   },
   photoRow: {
     flexDirection: 'row',
@@ -1302,7 +1302,7 @@ const useStyles = makeStyles((p) => ({
     width: '100%',
     height: '100%',
     borderRadius: 12,
-    backgroundColor: p.fillSubtle,
+    backgroundColor: p.fillOnPanel,
   },
   moreOverlay: {
     ...StyleSheet.absoluteFill,

@@ -59,7 +59,7 @@ jest.mock('expo-audio', () => ({
 import React from 'react';
 import { Text, View, StyleSheet } from 'react-native';
 import { act } from 'react-test-renderer';
-import { renderLook, scan, unreadable, whiteLeft, norm, parseColour, contrast } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm, parseColour, contrast } from '../testing/lookKit';
 import { palettes } from '../palettes';
 
 import AddedLaterMark from '../../components/journal/AddedLaterMark';
@@ -150,7 +150,13 @@ const SAME_AS_WHITE = ['FloatingActionButton', 'MediaGalleryTab'];
 const flat = (node) => StyleSheet.flatten(node && node.props && node.props.style) || {};
 const byTestId = (tree, id) => tree.root.findAll((n) => n.props && n.props.testID === id)[0];
 
+afterEach(unmountAll);
+
 describe.each(Object.keys(CASES))('%s', (name) => {
+  it('on Dark: no fill is lost against the panel it sits on (under 1.15:1)', async () => {
+    expect(faintFills(scan(await draw(name, 'dark'), 'dark'), 1.15, ['#000000'])).toEqual([]);
+  });
+
   it('on Dark: everything is readable and no White-only surface is left', async () => {
     const tree = await draw(name, 'dark');
     const found = scan(tree, 'dark');

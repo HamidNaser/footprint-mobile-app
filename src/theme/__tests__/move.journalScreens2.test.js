@@ -106,7 +106,7 @@ jest.mock('../../hooks/useAskablePeople', () => ({ useAskablePeople: jest.fn(() 
 
 import React from 'react';
 import { act } from 'react-test-renderer';
-import { renderLook, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
+import { renderLook, unmountAll, faintFills, scan, unreadable, whiteLeft, norm } from '../testing/lookKit';
 import { palettes } from '../palettes';
 import StoryBacklogScreen from '../../screens/StoryBacklogScreen';
 import ImportScreen from '../../screens/ImportScreen';
@@ -130,7 +130,13 @@ async function draw(name, look) {
   return tree;
 }
 
+afterEach(unmountAll);
+
 describe.each(Object.keys(CASES))('%s', (name) => {
+  it('on Dark: no fill is lost against the panel it sits on (under 1.15:1)', async () => {
+    expect(faintFills(scan(await draw(name, 'dark'), 'dark'))).toEqual([]);
+  });
+
   it('on Dark: everything is readable and no White-only surface is left', async () => {
     const found = scan(await draw(name, 'dark'), 'dark');
     expect(found.texts.length + found.icons.length + found.inputs.length).toBeGreaterThan(0);
