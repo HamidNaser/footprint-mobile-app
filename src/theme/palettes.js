@@ -139,9 +139,9 @@ const TABLE = {
   fillLight: ['#f8f9fa', '#1b2638'],
   // White #f0f0f0 (same as fillSubtle) — a fill drawn ON a panel or card (input pill, selected reaction, avatar/photo placeholder); Dark #2a4163 is visibly lighter than surface #16263f (1.47:1), card #1b2638 and the page (1.79:1), where fillSubtle is ~1.03:1
   fillOnPanel: ['#f0f0f0', '#2a4163'],
-  // White #f8f9fa (same as fillLight) — the same, for the light grey fill drawn on a panel; Dark as fillOnPanel
   // White #f8f9fa (same as fillLight) — the body of a full-screen sheet whose header is a `surface` panel; Dark is the page value so the header reads as a panel on it
   fillLightPage: ['#f8f9fa', '#0a1424'],
+  // White #f8f9fa (same as fillLight) — the same, for the light grey fill drawn on a panel; Dark as fillOnPanel
   fillLightOnPanel: ['#f8f9fa', '#2a4163'],
   // White #e8eeff — backgroundColor:7 in journal/JournalEntryCard, map/MemoryRouteMap, map/MemoryRouteMap.web, map/PlaceMapPreview, map/PlaceMapPreview.web, timeline/YearMap +1
   primaryTint: ['#e8eeff', '#1a2c55'],

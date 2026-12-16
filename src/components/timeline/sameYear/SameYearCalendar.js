@@ -300,7 +300,7 @@ export default function SameYearCalendar({
         <Text style={styles.wholeYearText}>{text}</Text>
       </TouchableOpacity>
     );
-  }, [isOpen, pickYear]);
+  }, [isOpen, pickYear, styles]);
 
   /**
    * The sheet's one upward report of a choice. A month goes straight to `openYear(year, {month})`,
