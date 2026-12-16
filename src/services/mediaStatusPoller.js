@@ -71,18 +71,57 @@ export function createMediaStatusPoller({ status = fetchStatus, appState = AppSt
     timer = setTimeout(tick, delay);
   }
 
+  function call(cb, payload) {
+    try {
+      cb(payload);
+    } catch {
+      // One tile's handler must not stop the others being told.
+    }
+  }
+
   function notify(id, payload) {
     const entry = watchers.get(id);
     watchers.delete(id);
     lastSeen.delete(id);
     if (!entry) return;
-    for (const cb of entry.callbacks) {
-      try {
-        cb(payload);
-      } catch {
-        // One tile's handler must not stop the others being told.
+    for (const cb of entry.callbacks) call(cb, payload);
+  }
+
+  /**
+   * 062: a video item carries `playback`. Playback watchers get every change and stay until
+   * the playable copy stops being `preparing`; picture watchers are told once, as before.
+   * Returns true when something new was delivered.
+   */
+  function deliverVideoItem(id, item) {
+    const entry = watchers.get(id);
+    const terminal = item.status === 'ready' || item.status === 'failed';
+    const waiting = item.playback?.status === 'preparing';
+    const key = `${item.status}|${item.updatedAt}|${item.playback?.status ?? ''}|${item.playback?.url ?? ''}`;
+    const prev = lastSeen.get(id);
+    let changed = false;
+    if (prev !== key) {
+      for (const cb of entry.playback) call(cb, item);
+      changed = prev !== undefined || !waiting;
+    }
+    if (terminal) {
+      for (const cb of [...entry.callbacks]) {
+        if (entry.playback.has(cb)) continue;
+        call(cb, item);
+        entry.callbacks.delete(cb);
+        changed = true;
       }
     }
+    if (!waiting) {
+      for (const cb of entry.playback) entry.callbacks.delete(cb);
+      entry.playback.clear();
+    }
+    if (entry.callbacks.size === 0) {
+      watchers.delete(id);
+      lastSeen.delete(id);
+      return true;
+    }
+    lastSeen.set(id, key);
+    return changed;
   }
 
   async function tick() {
@@ -124,6 +163,8 @@ export function createMediaStatusPoller({ status = fetchStatus, appState = AppSt
             notify(id, { id, status: 'unavailable' });
             changed = true;
           }
+        } else if (watchers.get(id).playback.size > 0) {
+          if (deliverVideoItem(id, item)) changed = true;
         } else if (item.status === 'ready' || item.status === 'failed') {
           notify(id, item);
           changed = true;
@@ -180,14 +221,16 @@ export function createMediaStatusPoller({ status = fetchStatus, appState = AppSt
     if (appState.currentState === 'background') onAppStateChange('background');
   }
 
-  function watch(id, callback) {
+  /** `{ playback: true }` (062): a video's playback watcher, kept while the playable copy is preparing. */
+  function watch(id, callback, { playback = false } = {}) {
     listenForAppState();
     let entry = watchers.get(id);
     if (!entry) {
-      entry = { gen: nextGen++, callbacks: new Set() };
+      entry = { gen: nextGen++, callbacks: new Set(), playback: new Set() };
       watchers.set(id, entry);
     }
     entry.callbacks.add(callback);
+    if (playback) entry.playback.add(callback);
     const wasHalted = halted;
     halted = false; // a new watch re-arms everything a 401 halted
     // A new tile wants an answer soon: drop back to the fast interval, unless we are in
@@ -206,8 +249,13 @@ export function createMediaStatusPoller({ status = fetchStatus, appState = AppSt
   function unwatch(id, callback) {
     const entry = watchers.get(id);
     if (!entry) return;
-    if (callback) entry.callbacks.delete(callback);
-    else entry.callbacks.clear();
+    if (callback) {
+      entry.callbacks.delete(callback);
+      entry.playback.delete(callback);
+    } else {
+      entry.callbacks.clear();
+      entry.playback.clear();
+    }
     if (entry.callbacks.size === 0) {
       watchers.delete(id);
       lastSeen.delete(id);
