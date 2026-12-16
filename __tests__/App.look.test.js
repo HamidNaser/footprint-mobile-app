@@ -163,3 +163,27 @@ it('opens on White and releases the splash when reading the look never settles',
     jest.useRealTimers();
   }
 });
+
+// 059 T011 (extends the T008 tests above; the stored-Dark-from-the-first-render case is already
+// covered there): while the stored look is still being read nothing is rendered at all, so no
+// White frame can appear; the first frame drawn afterwards is already Dark.
+it('renders nothing while a stored Dark is still being read, then only ever renders Dark', async () => {
+  let resolveRead;
+  AsyncStorage.getItem.mockImplementationOnce(
+    () => new Promise((resolve) => { resolveRead = resolve; }),
+  );
+  let tree;
+  await act(async () => {
+    tree = create(<App />);
+  });
+  expect(mockLooks).toEqual([]);
+  expect(tree.toJSON()).toBeNull();
+  expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
+  await act(async () => {
+    resolveRead('dark');
+  });
+  expect(mockLooks.length).toBeGreaterThan(0);
+  expect(new Set(mockLooks)).toEqual(new Set(['dark']));
+  expect(tree.root.findByType(StatusBar).props.style).toBe('light');
+  await act(async () => tree.unmount());
+});
