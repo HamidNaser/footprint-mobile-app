@@ -751,6 +751,8 @@ class JournalRepositoryClass extends BaseRepository {
       // below (search, date range, entries-with-media) has to be mapped here too, or those
       // reads silently lose it the way every unmapped column in this file always has.
       narratorName: row.narrator_name ?? null,
+      // 058 T002: as DatabaseService._mapEntryRow.
+      sharedWith: row.shared_with ? JSON.parse(row.shared_with) : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,

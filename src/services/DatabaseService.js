@@ -162,8 +162,8 @@ class DatabaseServiceClass {
         location_lat, location_lng, location_name, location_city, location_region,
         location_country, location_country_code, visibility, location_sharing,
         reactions_likes, reactions_liked_by, comments_count,
-        sync_status, share_state, server_updated_at, narrator_name, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        sync_status, share_state, server_updated_at, narrator_name, shared_with, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         entry.localId,
         entry.serverId || null,
@@ -203,6 +203,11 @@ class DatabaseServiceClass {
         // 053 T024: the narrator's name, as the server's storyOf last sent it. Null for every
         // entry with no narrator, which is every entry written before this column existed.
         entry.narratorName || null,
+        // 058 T002: the people a 'custom' memory is shared with, as a JSON array of user ids.
+        // Null when there is no list, so a memory written before this column existed, or one
+        // with any other audience, reads back as null rather than as an empty list (which
+        // would mean "shared with nobody").
+        Array.isArray(entry.sharedWith) ? JSON.stringify(entry.sharedWith) : null,
         entry.createdAt || now,
         now,
       ]
@@ -291,6 +296,11 @@ class DatabaseServiceClass {
     if (updates.narratorName !== undefined) {
       fields.push('narrator_name = ?');
       values.push(updates.narratorName);
+    }
+    // 058 T002: `!== undefined`, so null clears the list; absent leaves it untouched.
+    if (updates.sharedWith !== undefined) {
+      fields.push('shared_with = ?');
+      values.push(Array.isArray(updates.sharedWith) ? JSON.stringify(updates.sharedWith) : null);
     }
     if (updates.syncedAt !== undefined) {
       fields.push('synced_at = ?');
@@ -758,6 +768,9 @@ class DatabaseServiceClass {
       // method is -- a column that is written and never mapped never reaches a screen, which
       // is this file's most repeated failure. Null means no narrator, never undefined.
       narratorName: row.narrator_name ?? null,
+      // 058 T002: read back for the same reason as every column here -- the push path reads the
+      // row, so an unmapped list never reaches the server. Null when there is none.
+      sharedWith: row.shared_with ? JSON.parse(row.shared_with) : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,
