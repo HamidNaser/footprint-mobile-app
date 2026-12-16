@@ -25,7 +25,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
-import SettingsService, { StorageMode, Theme } from '../services/SettingsService';
+import SettingsService, { StorageMode } from '../services/SettingsService';
 import { SettingsApi, LOCATION_PRECISION_OPTIONS } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { privacyPolicyUrl, termsUrl } from '../config/web.config';
@@ -63,11 +63,11 @@ const STORAGE_MODE_CONFIG = {
   },
 };
 
-// Theme configuration
+// Theme configuration. 059 T007 narrowed the setting to White and Dark (anything else reads as
+// White); T010 replaces this cycling row with the White / Dark control.
 const THEME_CONFIG = {
-  [Theme.LIGHT]: { icon: 'sunny', title: 'Light' },
-  [Theme.DARK]: { icon: 'moon', title: 'Dark' },
-  [Theme.SYSTEM]: { icon: 'settings', title: 'System' },
+  white: { icon: 'sunny', title: 'White' },
+  dark: { icon: 'moon', title: 'Dark' },
 };
 
 /**
@@ -313,7 +313,7 @@ export default function SettingsScreen({ navigation }) {
 
   // State
   const [storageMode, setStorageMode] = useState(StorageMode.CLOUD_SYNC);
-  const [theme, setTheme] = useState(Theme.SYSTEM);
+  const [theme, setTheme] = useState('white');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [autoBackup, setAutoBackup] = useState(true);
   const [lastSyncStatus, setLastSyncStatus] = useState('');
@@ -468,10 +468,8 @@ export default function SettingsScreen({ navigation }) {
    * Handle theme change
    */
   const handleThemeChange = useCallback(async () => {
-    const themeOrder = [Theme.SYSTEM, Theme.LIGHT, Theme.DARK];
-    const currentIndex = themeOrder.indexOf(theme);
-    const nextTheme = themeOrder[(currentIndex + 1) % themeOrder.length];
-    
+    const nextTheme = theme === 'dark' ? 'white' : 'dark';
+
     await SettingsService.setTheme(nextTheme);
     setTheme(nextTheme);
   }, [theme]);
@@ -548,7 +546,7 @@ export default function SettingsScreen({ navigation }) {
   }, []);
 
   const storageModeConfig = STORAGE_MODE_CONFIG[storageMode];
-  const themeConfig = THEME_CONFIG[theme];
+  const themeConfig = THEME_CONFIG[theme] || THEME_CONFIG.white;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
