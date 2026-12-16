@@ -601,7 +601,7 @@ export const JournalEntryCard = memo(({
   onReact,           // Callback when user reacts: (entryId, reactionKey) => void
   onAddResponse,     // Callback when user adds response: (entryId, text) => void
   onViewResponses,   // Callback to view all responses
-  onReshare,         // The audience chosen again for a refused share: (entry, visibility) => void
+  onReshare,         // The audience chosen again for a refused share: (entry, choice) => void -- a word or { visibility: 'custom', sharedWith }
   // Whether an edit of *this* memory has been made and never saved (FR-013). There is at most
   // one unsaved edit and the `edit` draft slot names the memory it belongs to, so the screen
   // rendering the list reads that slot once and tells each card; a card that asked the store
@@ -665,12 +665,19 @@ export const JournalEntryCard = memo(({
   // so nothing of it can be reached while it is off screen.
   const [showAudienceSheet, setShowAudienceSheet] = useState(false);
 
-  const handleReshareChoice = useCallback((visibility) => {
+  // 058 FR-010: the choice is a word or `{ visibility: 'custom', sharedWith }`, and either goes
+  // up exactly as the sheet gave it -- a list is never narrowed to a word on the way.
+  const handleReshareChoice = useCallback((choice) => {
     setShowAudienceSheet(false);
     // The card shares nothing itself: it reports the explicit choice upward and the screen
     // re-shares the memory (FR-011).
-    onReshare?.(entry, visibility);
+    onReshare?.(entry, choice);
   }, [entry, onReshare]);
+
+  // What the sheet opens ticked on a retry: the word the memory was going to. A memory meant
+  // for chosen people (or with no word at all) ticks nothing, so nobody is suggested that the
+  // person did not just pick again (058 FR-010, FR-005).
+  const reshareSelected = VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
 
   // ---------------------------------------------------------------------------------------
   // The numbers on the pieces, and the map under them (FR-022 to FR-025)
@@ -991,6 +998,7 @@ export const JournalEntryCard = memo(({
         <SaveAudienceSheet
           visible
           onChoose={handleReshareChoice}
+          preSelected={reshareSelected}
           // Left without choosing: nothing is shared, and the card goes on saying so.
           onDismiss={() => setShowAudienceSheet(false)}
         />

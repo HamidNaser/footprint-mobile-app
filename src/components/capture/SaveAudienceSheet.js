@@ -92,8 +92,9 @@ export const PRE_SELECTED_AUDIENCE = 'family';
  *   The explicit choice FR-011 requires. Called with one of the four words, or (058) with
  *   `{ visibility: 'custom', sharedWith }` for a group or specific people -- `sharedWith` is never empty.
  * @param {() => void} props.onDismiss Left without choosing. Nothing is saved (FR-011).
- * @param {'private'|'family'|'friends'|'family_friends'} [props.preSelected]
- *   Which option opens ticked. Defaults to Family (FR-010).
+ * @param {'private'|'family'|'friends'|'family_friends'|null} [props.preSelected]
+ *   Which option opens ticked. Defaults to Family (FR-010). `null` ticks nothing (058: the card's
+ *   retry of a memory meant for chosen people).
  *
  *   **It exists so that a choice the person has already made somewhere else is not silently
  *   replaced by a wider one** (fix round 1 after the whole-branch review, Important 2). The

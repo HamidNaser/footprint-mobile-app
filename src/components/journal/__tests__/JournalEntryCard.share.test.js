@@ -37,6 +37,70 @@ jest.mock('../../../services/mediaStatusPoller', () => {
 jest.mock('../EngagementSection', () => ({ EngagementSection: () => null }));
 jest.mock('../../media/AudioPlayer', () => ({ AudioPlayer: () => null }));
 
+// 058 T013: the retry is followed past the card into the real service, queue and sync engine on
+// real SQLite, as JournalService.choice.test.js does. Only the network, settings and files are
+// substituted; nothing the card renders reads any of them.
+jest.mock('../../../database', () => {
+  const { DatabaseSync: Sqlite } = require('node:sqlite');
+  const { CREATE_TABLES, CREATE_INDEXES } = require('../../../database/schema');
+  let raw = null;
+  const bind = (params = []) => params.map((p) => (p === undefined ? null : p));
+  const connection = {
+    execAsync: async (sql) => raw.exec(sql),
+    runAsync: async (sql, params) => raw.prepare(sql).run(...bind(params)),
+    getFirstAsync: async (sql, params) => raw.prepare(sql).get(...bind(params)) ?? null,
+    getAllAsync: async (sql, params) => raw.prepare(sql).all(...bind(params)),
+    closeAsync: async () => {},
+    withTransactionAsync: async (fn) => {
+      raw.exec('BEGIN');
+      try { await fn(); raw.exec('COMMIT'); } catch (e) { raw.exec('ROLLBACK'); throw e; }
+    },
+  };
+  return {
+    __freshDatabase: () => {
+      if (raw) raw.close();
+      raw = new Sqlite(':memory:');
+      for (const create of Object.values(CREATE_TABLES)) raw.exec(create);
+      for (const index of CREATE_INDEXES) raw.exec(index);
+      return raw;
+    },
+    getDatabase: async () => connection,
+    initializeDatabase: async () => connection,
+    clearDatabase: async () => {},
+    closeDatabase: async () => {},
+    getDatabaseStats: async () => ({}),
+  };
+});
+jest.mock('../../../api/ApiClient', () => ({
+  ApiClient: { post: jest.fn(), patch: jest.fn(), get: jest.fn(), delete: jest.fn() },
+  ApiError: class ApiError extends Error {},
+}));
+jest.mock('../../../sync/NetworkMonitor', () => ({
+  NetworkMonitor: {
+    shouldSync: jest.fn(async () => true),
+    isOffline: jest.fn(() => false),
+    isOnline: jest.fn(() => true),
+    addListener: jest.fn(() => () => {}),
+    initialize: jest.fn(async () => {}),
+    addConnectionListener: jest.fn(),
+    destroy: jest.fn(),
+    getNetworkStatus: jest.fn(async () => ({ canSync: true })),
+  },
+  NetworkState: {},
+}));
+jest.mock('../../../services/SettingsService', () => ({
+  SettingsService: {
+    getStorageMode: jest.fn(async () => 'cloud_sync'),
+    getDefaultJournalId: jest.fn(async () => 'journal-1'),
+    isSyncEnabled: jest.fn(async () => true),
+  },
+  StorageMode: { LOCAL_ONLY: 'local_only', CLOUD_SYNC: 'cloud_sync' },
+}));
+jest.mock('../../../services/FileService', () => ({
+  FileService: { persist: jest.fn(async (p) => p), getFileInfo: jest.fn(async () => null) },
+  MediaType: { IMAGE: 'image', VIDEO: 'video', AUDIO: 'audio' },
+}));
+
 import React from 'react';
 import { Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -510,5 +574,146 @@ describe('a memory with an unsaved edit says so, and offers it back (FR-013)', (
     expect(shows(tree, NOT_SHARED_YET)).toBe(true);
     expect(shows(tree, AUDIENCE_LABELS.family)).toBe(false);
     expect(shows(tree, UNFINISHED_LINE)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 058 T013 — the retry takes the same choice, and custom pre-selects nothing (FR-010, FR-005)
+// ---------------------------------------------------------------------------
+
+describe('a refused share retried with the same sheet (058 FR-010)', () => {
+  const COUSINS = ['user-c', 'user-d'];
+  const selectedOptions = (tree) =>
+    ['private', 'family', 'friends', 'family_friends'].filter(
+      (value) => sheetOption(tree, value)?.props.accessibilityState?.selected,
+    );
+
+  it('pre-selects nothing for a memory that was going to chosen people', async () => {
+    const tree = await render(
+      entryWith({ visibility: 'custom', sharedWith: COUSINS, shareState: ShareState.REFUSED }),
+    );
+
+    await tap(lineControl(tree, REFUSED_LINE));
+
+    expect(sheets(tree)[0].props.preSelected).toBeNull();
+    expect(selectedOptions(tree)).toEqual([]);
+  });
+
+  it('pre-selects the word the memory was going to', async () => {
+    const tree = await render(entryWith({ visibility: 'friends', shareState: ShareState.REFUSED }));
+
+    await tap(lineControl(tree, REFUSED_LINE));
+
+    expect(selectedOptions(tree)).toEqual(['friends']);
+  });
+
+  it('reports a list chosen in the sheet up unchanged, not degraded to a word', async () => {
+    const onReshare = jest.fn();
+    const entry = entryWith({ visibility: 'custom', sharedWith: COUSINS, shareState: ShareState.REFUSED });
+    const tree = await render(entry, { onReshare });
+
+    await tap(lineControl(tree, REFUSED_LINE));
+    await act(async () => {
+      sheets(tree)[0].props.onChoose({ visibility: 'custom', sharedWith: COUSINS });
+    });
+
+    expect(onReshare).toHaveBeenCalledTimes(1);
+    expect(onReshare).toHaveBeenCalledWith(entry, { visibility: 'custom', sharedWith: COUSINS });
+  });
+
+  describe('end to end through the service, the queue and the push', () => {
+    const { __freshDatabase } = require('../../../database');
+    const { JournalService } = require('../../../services/JournalService');
+    const { SyncEngine } = require('../../../sync/SyncEngine');
+    const { SyncQueue, SyncOperationType } = require('../../../sync/SyncQueue');
+    const { DatabaseService } = require('../../../services/DatabaseService');
+    const { JournalRepository } = require('../../../repositories');
+    const { ApiClient } = require('../../../api/ApiClient');
+
+    const refusedOnServer = async (extra) => {
+      const held = await JournalRepository.createFromServer({
+        id: 'srv-1',
+        journalId: 'journal-1',
+        userId: 'u1',
+        date: '2026-11-08',
+        contentBlocks: [{ type: 'text', content: 'the lake, late on', order: 0 }],
+        updatedAt: '2026-11-08T17:42:09.123Z',
+        ...extra,
+      });
+      await JournalRepository.setShareState(held.localId, ShareState.REFUSED);
+      return JournalRepository.getByLocalId(held.localId);
+    };
+
+    const pushBatch = async () => {
+      ApiClient.post.mockImplementation(async (url, body) => ({
+        created: body.creates.map((c) => ({ clientId: c.clientId, serverId: 'srv-new' })),
+        updated: body.updates.map((u) => ({ clientId: u.clientId, serverId: u.serverId })),
+        deleted: [],
+        conflicts: [],
+        unresolvedAudience: [],
+      }));
+      await SyncEngine._pushLocalChanges();
+      const [, body] = ApiClient.post.mock.calls.pop();
+      return body;
+    };
+
+    /** The card as the Journal wires it: the choice goes to `reshareEntry` untouched. */
+    const onReshare = jest.fn((entry, choice) => JournalService.reshareEntry(entry.localId, choice));
+
+    beforeEach(async () => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      __freshDatabase();
+      await DatabaseService.initialize();
+      jest.spyOn(SyncEngine, 'sync').mockImplementation(async () => {});
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it('a list retried on a memory with a server id is sent with audienceChanged', async () => {
+      const held = await refusedOnServer({ visibility: 'custom', sharedWith: COUSINS });
+      expect(held.shareState).toBe(ShareState.REFUSED);
+      const tree = await render(held, { onReshare });
+
+      await tap(lineControl(tree, REFUSED_LINE));
+      expect(selectedOptions(tree)).toEqual([]);
+      await act(async () => {
+        await sheets(tree)[0].props.onChoose({ visibility: 'custom', sharedWith: COUSINS });
+      });
+      await act(async () => {
+        await onReshare.mock.results[0].value;
+      });
+
+      const ops = await SyncQueue.getPendingOperations();
+      expect(ops).toHaveLength(1);
+      expect(ops[0].type).toBe(SyncOperationType.UPDATE_ENTRY);
+      expect(ops[0].data.sharedWith).toEqual(COUSINS);
+      expect(ops[0].data.audienceChanged).toBe(true);
+
+      const items = (await pushBatch()).updates;
+      expect(items).toHaveLength(1);
+      expect(items[0].audience).toEqual({ kind: 'people', userIds: COUSINS });
+      expect(items[0].audienceChanged).toBe(true);
+      expect(items[0]).not.toHaveProperty('visibility');
+    });
+
+    it('a word retried still goes, with no list', async () => {
+      const held = await refusedOnServer({ visibility: 'custom', sharedWith: COUSINS });
+      const tree = await render(held, { onReshare });
+
+      await tap(lineControl(tree, REFUSED_LINE));
+      await tap(sheetOption(tree, 'friends'));
+      await act(async () => {
+        await onReshare.mock.results[0].value;
+      });
+
+      const ops = await SyncQueue.getPendingOperations();
+      expect(ops).toHaveLength(1);
+      expect(ops[0].data.visibility).toBe('friends');
+      expect(ops[0].data.sharedWith).toBeNull();
+      expect(ops[0].data.audienceChanged).toBe(true);
+    });
   });
 });
