@@ -1,0 +1,1597 @@
+{
+  "_about": [
+    "059 T002: the colours each file used on release/1.0, before any file was moved onto the palettes.",
+    "Written by scripts/colourBaseline.js; compare with its normaliseColour() so both sides are spelled alike.",
+    "Normalised: hex lower case with 3/4-digit forms expanded; rgb/rgba lower case without spaces, numbers as JS prints them;",
+    "named colours to hex (white #ffffff, black #000000, gray #808080), transparent kept as transparent.",
+    "Only string values in code count (comments and JSX text are never read); a named colour only when it is the whole string.",
+    "\"dynamic\" lists colours built at run time, which are not literals and so are not in \"files\"."
+  ],
+  "source": {
+    "ref": "origin/release/1.0",
+    "commit": "4aafd49cc0f1c87819788b63209b89ee5df59f62"
+  },
+  "files": {
+    "src/components/StarButton.js": [
+      "#8e8e93",
+      "#ffb800"
+    ],
+    "src/components/auth/AccountDeletionDone.js": [
+      "#34c759",
+      "#3c3c43",
+      "#4361ee",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/components/auth/ForgotPasswordModal.js": [
+      "#222222",
+      "#4361ee",
+      "#444444",
+      "#666666",
+      "#777777",
+      "#888888",
+      "#b3261e",
+      "#b9c2e8",
+      "#dddddd",
+      "#fdecea",
+      "#ffffff",
+      "rgba(20,20,20,0.55)"
+    ],
+    "src/components/capture/CaptureDock.js": [
+      "#2b7de9",
+      "#e5e5ea",
+      "#ffffff"
+    ],
+    "src/components/capture/DualShutterCamera.js": [
+      "#000000",
+      "#8e8e93",
+      "#e5484d",
+      "#ffffff",
+      "rgba(0,0,0,0.35)",
+      "rgba(0,0,0,0.5)",
+      "rgba(0,0,0,0.6)",
+      "rgba(0,0,0,0.65)",
+      "rgba(255,255,255,0.15)",
+      "rgba(255,255,255,0.65)",
+      "rgba(255,255,255,0.92)"
+    ],
+    "src/components/capture/PieceList.js": [
+      "#1c1c1e",
+      "#1f9d55",
+      "#2b7de9",
+      "#8e8e93",
+      "#9333ea",
+      "#e5484d",
+      "#efeff4",
+      "#f2f2f7",
+      "#ff3b30"
+    ],
+    "src/components/capture/SaveAudienceSheet.js": [
+      "#1c1c1e",
+      "#2b7de9",
+      "#8e8e93",
+      "#d1d1d6",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#f2f7ff",
+      "#ff3b30",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/capture/VoiceRecorderBar.js": [
+      "#1c1c1e",
+      "#2b7de9",
+      "#8e8e93",
+      "#e5484d",
+      "#fdecec",
+      "#ffffff"
+    ],
+    "src/components/common/ConnectionStatusIndicator.js": [
+      "#34c759",
+      "#8e8e93",
+      "#ff3b30",
+      "#ff9500",
+      "#ffffff"
+    ],
+    "src/components/common/NotificationBadge.js": [
+      "#ff3b30",
+      "#ffffff"
+    ],
+    "src/components/common/SyncStatusBadge.js": [
+      "#007aff",
+      "#1c1c1e",
+      "#34c759",
+      "#3a3a3c",
+      "#8e8e93",
+      "#f5f5f5",
+      "#ff3b30",
+      "#ff9500",
+      "#ffffff"
+    ],
+    "src/components/events/DateTimeField.js": [
+      "#1e293b",
+      "#4361ee",
+      "#475569",
+      "#8a94a6",
+      "#e2e8f0",
+      "#f1f5f9",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/events/EventCard.js": [
+      "#000000",
+      "#16a34a",
+      "#1e293b",
+      "#4361ee",
+      "#64748b",
+      "#cbd5e1",
+      "#e0e7ff",
+      "#f1f5f9",
+      "#ffffff"
+    ],
+    "src/components/events/EventsList.js": [
+      "#000000",
+      "#1e293b",
+      "#4361ee",
+      "#64748b",
+      "#94a3b8",
+      "#c7d2fe",
+      "#cbd5e1",
+      "#fca5a5",
+      "#ffffff"
+    ],
+    "src/components/events/GuestAvatarRow.js": [
+      "#475569",
+      "#8a94a6",
+      "#cbd5e1",
+      "#eef2f7",
+      "#ffffff"
+    ],
+    "src/components/events/RsvpBar.js": [
+      "#16a34a",
+      "#475569",
+      "#8a94a6",
+      "#d97706",
+      "#dc2626",
+      "#e2e8f0",
+      "#ffffff"
+    ],
+    "src/components/events/TemplateCard.js": [
+      "#1e293b",
+      "#64748b",
+      "#ffffff",
+      "transparent"
+    ],
+    "src/components/family/PersonSheet.js": [
+      "#1c1c1e",
+      "#4361ee",
+      "#8e8e93",
+      "#aeaeb2",
+      "#d1d1d6",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/family/ViewingBar.js": [
+      "#007aff",
+      "#3c3c43",
+      "#f2f2f7"
+    ],
+    "src/components/home/HomeChips.js": [
+      "#007aff",
+      "#3c3c43",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/components/home/HomeEventLine.js": [
+      "#1e293b",
+      "#64748b",
+      "#cbd5e1"
+    ],
+    "src/components/home/HomeFilterBar.js": [
+      "#000000",
+      "#007aff",
+      "#8e8e93"
+    ],
+    "src/components/home/StoryCard.js": [
+      "#1c1c1e",
+      "#5ba0f2",
+      "#636366",
+      "#b3261e",
+      "#fde8e6",
+      "#ffffff"
+    ],
+    "src/components/journal/AddedLaterMark.js": [
+      "#8e8e93"
+    ],
+    "src/components/journal/CalendarCoils.js": [
+      "#8b9097",
+      "#d0d0d0",
+      "#e0e0e0",
+      "#e8e8e8",
+      "#fafafa",
+      "rgba(0,0,0,0.08)",
+      "rgba(0,0,0,0.15)"
+    ],
+    "src/components/journal/CalendarListHeading.js": [
+      "#333333",
+      "#8e8e93",
+      "#dce4f7",
+      "#f0f4ff"
+    ],
+    "src/components/journal/CalendarPickerModal.js": [
+      "#333333",
+      "#4361ee",
+      "#e5e5e5",
+      "#ffffff"
+    ],
+    "src/components/journal/CalendarPickerModal.web.js": [
+      "#000000",
+      "#333333",
+      "#4361ee",
+      "#666666",
+      "#e5e5e5",
+      "#ffffff",
+      "rgba(0,0,0,0.15)",
+      "rgba(0,0,0,0.5)"
+    ],
+    "src/components/journal/CalendarSheetBody.js": [
+      "#1f4ea6",
+      "#3a2f26",
+      "#b48a3c",
+      "#cdbb92",
+      "#d4e2fa",
+      "#d9c9a4",
+      "#ecdcb5",
+      "#f7ecd3",
+      "#ffffff",
+      "rgba(0,0,0,0.35)",
+      "rgba(255,250,235,0.35)",
+      "rgba(255,250,235,0.75)",
+      "rgba(58,47,38,0.34)",
+      "rgba(58,47,38,0.62)",
+      "transparent"
+    ],
+    "src/components/journal/DateSwipeContainer.js": [
+      "#4361ee",
+      "#e5e5e5",
+      "rgba(240,244,255,0.95)"
+    ],
+    "src/components/journal/EngagementSection.js": [
+      "#000000",
+      "#1c1c1e",
+      "#333333",
+      "#4361ee",
+      "#666666",
+      "#8e8e93",
+      "#999999",
+      "#e0e0e0",
+      "#e8e8e8",
+      "#f0f2f5",
+      "#ffffff"
+    ],
+    "src/components/journal/EntryGalleryModal.js": [
+      "#000000",
+      "#007aff",
+      "#333333",
+      "#8e8e93",
+      "#c7c7cc",
+      "#e5e5e5",
+      "#e8ecef",
+      "#f8f9fa",
+      "#ffffff",
+      "rgba(0,0,0,0.3)",
+      "rgba(0,0,0,0.5)"
+    ],
+    "src/components/journal/EntryGalleryModal.web.js": [
+      "#000000",
+      "#007aff",
+      "#333333",
+      "#8e8e93",
+      "#c7c7cc",
+      "#e5e5e5",
+      "#e8ecef",
+      "#f8f9fa",
+      "#ffffff",
+      "rgba(0,0,0,0.3)"
+    ],
+    "src/components/journal/FacesRow.js": [
+      "#4361ee",
+      "#6b635a",
+      "#8a8179",
+      "#ece7e0",
+      "#ffffff",
+      "transparent"
+    ],
+    "src/components/journal/FloatingActionButton.js": [
+      "#000000",
+      "#007aff",
+      "#1c1c1e",
+      "#34c759",
+      "#5856d6",
+      "#ff2d55",
+      "#ff9500",
+      "#ffffff"
+    ],
+    "src/components/journal/FullScreenMediaViewer.js": [
+      "#000000",
+      "#007aff",
+      "#ffffff",
+      "rgba(0,0,0,0.3)",
+      "rgba(0,0,0,0.5)",
+      "rgba(255,255,255,0.3)",
+      "rgba(255,255,255,0.5)",
+      "transparent"
+    ],
+    "src/components/journal/JournalComposeModal.js": [
+      "#000000",
+      "#007aff",
+      "#1c1c1e",
+      "#8e8e93",
+      "#9e9e9e",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#f5f5f7",
+      "#ff3b30",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/journal/JournalDateBar.js": [
+      "#333333",
+      "#666666",
+      "#8e8e93"
+    ],
+    "src/components/journal/JournalEntryCard.js": [
+      "#000000",
+      "#007aff",
+      "#1c1c1e",
+      "#34c759",
+      "#4361ee",
+      "#555555",
+      "#8e8e93",
+      "#c7682a",
+      "#e0e0e0",
+      "#e8eeff",
+      "#f0f0f0",
+      "#f0f4ff",
+      "#f2f2f7",
+      "#ff3b30",
+      "#ff9500",
+      "#ffffff",
+      "rgba(0,0,0,0.2)",
+      "rgba(0,0,0,0.5)",
+      "rgba(67,97,238,0.1)"
+    ],
+    "src/components/journal/MediaExplorerSheet.js": [
+      "#000000",
+      "#333333",
+      "#4361ee",
+      "#8e8e93",
+      "#dadada",
+      "#e5e5e5",
+      "#f0f0f0",
+      "#f0f4ff",
+      "#f8f9fa",
+      "#ff2d55",
+      "#ffd700",
+      "#ffffff",
+      "rgba(0,0,0,0.3)",
+      "rgba(0,0,0,0.5)",
+      "rgba(67,97,238,0.2)"
+    ],
+    "src/components/journal/MediaExplorerSheet.web.js": [
+      "#000000",
+      "#333333",
+      "#4361ee",
+      "#8e8e93",
+      "#dadada",
+      "#e5e5e5",
+      "#f0f0f0",
+      "#f0f4ff",
+      "#f8f9fa",
+      "#ffffff",
+      "rgba(0,0,0,0.3)",
+      "rgba(0,0,0,0.5)",
+      "rgba(67,97,238,0.2)"
+    ],
+    "src/components/journal/MediaGalleryTab.js": [
+      "#007aff",
+      "#1c1c1e",
+      "#8e8e93",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#ffffff",
+      "rgba(0,0,0,0.5)",
+      "rgba(255,255,255,0.3)"
+    ],
+    "src/components/journal/QuickCaptureBar.js": [
+      "#000000",
+      "#4361ee",
+      "#666666",
+      "#8e8e93",
+      "#999999",
+      "#e0e0e0",
+      "#f0f0f0",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/journal/ReactionPicker.js": [
+      "#000000",
+      "#4361ee",
+      "#666666",
+      "#f0f0f0",
+      "#ffffff",
+      "rgba(0,0,0,0.2)",
+      "rgba(0,0,0,0.25)"
+    ],
+    "src/components/journal/VoicePlayer.js": [
+      "#007aff",
+      "#999999",
+      "#c7c7cc",
+      "#f5f5f5",
+      "#ffffff"
+    ],
+    "src/components/map/EntryMarker.js": [
+      "#000000",
+      "#1c1c1e",
+      "#4361ee",
+      "#8e8e93",
+      "#aeaeb2",
+      "#ffffff",
+      "rgba(67,97,238,0.2)"
+    ],
+    "src/components/map/EntryMarker.web.js": [
+      "#4361ee"
+    ],
+    "src/components/map/JournalMapView.js": [
+      "#000000",
+      "#1c1c1e",
+      "#333333",
+      "#4361ee",
+      "#8e8e93",
+      "#f0f4ff",
+      "#ffffff",
+      "rgba(255,255,255,0.95)"
+    ],
+    "src/components/map/JournalMapView.web.js": [
+      "#1c1c1e",
+      "#4361ee",
+      "#8e8e93",
+      "#c7c7cc",
+      "#e5e5ea",
+      "#f5f5f7"
+    ],
+    "src/components/map/LocationPicker.js": [
+      "#000000",
+      "#1c1c1e",
+      "#333333",
+      "#4361ee",
+      "#8e8e93",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/components/map/LocationPicker.web.js": [
+      "#000000",
+      "#1c1c1e",
+      "#333333",
+      "#4361ee",
+      "#666666",
+      "#8e8e93",
+      "#996600",
+      "#999999",
+      "#e5e5ea",
+      "#f5f5f7",
+      "#f9f9f9",
+      "#ff3b30",
+      "#ff9500",
+      "#fff9e6",
+      "#ffffff"
+    ],
+    "src/components/map/MemoryRouteMap.js": [
+      "#1c1c1e",
+      "#4361ee",
+      "#8e8e93",
+      "#e8eeff",
+      "rgba(255,255,255,0.92)"
+    ],
+    "src/components/map/MemoryRouteMap.web.js": [
+      "#1c1c1e",
+      "#8e8e93",
+      "#c7c7cc",
+      "#e8eeff"
+    ],
+    "src/components/map/NumberedPin.js": [
+      "#000000",
+      "#2f9e6e",
+      "#4361ee",
+      "#8e44ad",
+      "#8e8e93",
+      "#c27c0e",
+      "#ffffff"
+    ],
+    "src/components/map/NumberedPin.web.js": [
+      "#2f9e6e",
+      "#4361ee",
+      "#8e44ad",
+      "#8e8e93",
+      "#c27c0e"
+    ],
+    "src/components/map/PlaceMapPreview.js": [
+      "#4361ee",
+      "#e8eeff"
+    ],
+    "src/components/map/PlaceMapPreview.web.js": [
+      "#4361ee",
+      "#666666",
+      "#e8eeff"
+    ],
+    "src/components/media/AudioPlayer.js": [
+      "#000000",
+      "#007aff",
+      "#666666",
+      "#999999",
+      "#e0e0e0",
+      "#f5f5f5",
+      "#ff3b30",
+      "#ffffff"
+    ],
+    "src/components/media/AudioPlayer.web.js": [
+      "#007aff",
+      "#1c1c1e",
+      "#8e8e93",
+      "#f5f5f7"
+    ],
+    "src/components/media/AudioRecorder.js": [
+      "#000000",
+      "#007aff",
+      "#34c759",
+      "#8e8e93",
+      "#999999",
+      "#cccccc",
+      "#f2f2f7",
+      "#ff3b30",
+      "#ffffff"
+    ],
+    "src/components/media/AudioRecorder.web.js": [
+      "#007aff",
+      "#1c1c1e",
+      "#8e8e93",
+      "#c7c7cc",
+      "#e5e5ea",
+      "#f5f5f7",
+      "#ff3b30"
+    ],
+    "src/components/media/CameraCapture.js": [
+      "#000000",
+      "#007aff",
+      "#999999",
+      "#ff3b30",
+      "#ffffff",
+      "rgba(0,0,0,0.3)",
+      "rgba(0,0,0,0.5)",
+      "rgba(255,255,255,0.3)",
+      "rgba(255,255,255,0.92)",
+      "rgba(255,59,48,0.3)"
+    ],
+    "src/components/media/CameraCapture.web.js": [
+      "#000000",
+      "#007aff",
+      "#1c1c1e",
+      "#8e8e93",
+      "#c7c7cc",
+      "#ffffff"
+    ],
+    "src/components/media/DerivativeImage.js": [
+      "#666666",
+      "#e0e0e0"
+    ],
+    "src/components/media/FailedTile.js": [
+      "#0a66c2",
+      "#444444",
+      "#666666",
+      "#b00020",
+      "#e0e0e0",
+      "rgba(255,255,255,0.85)"
+    ],
+    "src/components/media/FreshAudioPlayer.js": [
+      "#999999",
+      "#f2f2f7"
+    ],
+    "src/components/media/MediaPicker.js": [
+      "#000000",
+      "#007aff",
+      "#ff3b30",
+      "#ffffff"
+    ],
+    "src/components/media/MediaPicker.web.js": [
+      "#007aff",
+      "#1c1c1e",
+      "#8e8e93",
+      "#c7c7cc",
+      "#f5f5f7",
+      "#ffffff"
+    ],
+    "src/components/media/MediaPreview.js": [
+      "#000000",
+      "#007aff",
+      "#ff3b30",
+      "#ffffff",
+      "rgba(0,0,0,0.3)",
+      "rgba(0,0,0,0.5)",
+      "rgba(255,255,255,0.1)",
+      "rgba(255,255,255,0.3)",
+      "rgba(255,255,255,0.7)"
+    ],
+    "src/components/media/MediaPreview.web.js": [
+      "#000000",
+      "#1c1c1e",
+      "#666666",
+      "#8e8e93",
+      "#f5f5f7",
+      "#ffffff",
+      "rgba(0,0,0,0.5)",
+      "rgba(255,255,255,0.2)"
+    ],
+    "src/components/media/VideoPosterTile.js": [
+      "#666666",
+      "#e0e0e0",
+      "#f0f0f0",
+      "#ffffff",
+      "rgba(0,0,0,0.5)",
+      "rgba(0,0,0,0.7)",
+      "rgba(255,255,255,0.85)"
+    ],
+    "src/components/media/VideoThumbnail.js": [
+      "#007aff",
+      "#999999",
+      "#f0f0f0",
+      "#f5f5f5",
+      "#ffffff",
+      "rgba(0,0,0,0.5)",
+      "rgba(0,0,0,0.6)",
+      "rgba(0,0,0,0.7)",
+      "rgba(255,255,255,0.7)"
+    ],
+    "src/components/media/VideoThumbnail.web.js": [
+      "#007aff",
+      "#2c2c2e",
+      "#8e8e93",
+      "#ffffff",
+      "rgba(0,0,0,0.5)",
+      "rgba(0,0,0,0.7)"
+    ],
+    "src/components/media/WaveformStrip.js": [
+      "#007aff",
+      "#dddddd"
+    ],
+    "src/components/people/FaceTile.js": [
+      "#e0e0e0"
+    ],
+    "src/components/people/FindPeopleSheet.js": [
+      "#1c1c1e",
+      "#2b7de9",
+      "#3a3a3c",
+      "#d1d1d6",
+      "#d93025",
+      "#e5e5ea",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/people/PeopleList.js": [
+      "#1a1a2e",
+      "#4361ee",
+      "#64748b",
+      "#cbd5e1",
+      "#dc2626",
+      "#e2e8f0",
+      "#eef2ff",
+      "#ffffff"
+    ],
+    "src/components/people/PeoplePicker.js": [
+      "#1a1a2e",
+      "#4361ee",
+      "#64748b",
+      "#dc2626",
+      "#e2e8f0",
+      "#ffffff",
+      "rgba(0,0,0,0.35)"
+    ],
+    "src/components/people/PersonCorrections.js": [
+      "#1a1a2e",
+      "#4361ee",
+      "#dc2626",
+      "#e2e8f0",
+      "#ffffff",
+      "rgba(0,0,0,0.35)"
+    ],
+    "src/components/places/IWasHereIndicator.js": [
+      "#10b981",
+      "#4361ee",
+      "#64748b",
+      "#ffffff"
+    ],
+    "src/components/places/MemoryCard.js": [
+      "#059669",
+      "#0891b2",
+      "#333333",
+      "#4361ee",
+      "#64748b",
+      "#666666",
+      "#9333ea",
+      "#d0dcff",
+      "#e0e0e0",
+      "#e0eaff",
+      "#ea580c",
+      "#f0f0f0",
+      "#f0f4ff",
+      "#ffffff",
+      "rgba(0,0,0,0.6)",
+      "rgba(0,0,0,0.7)"
+    ],
+    "src/components/places/MemoryDetailModal.js": [
+      "#000000",
+      "#059669",
+      "#0891b2",
+      "#333333",
+      "#3a527a",
+      "#4361ee",
+      "#64748b",
+      "#666666",
+      "#9333ea",
+      "#e0e0e0",
+      "#ea580c",
+      "#f0f4ff",
+      "#f1f5f9",
+      "#ff3b30",
+      "#ffffff",
+      "rgba(255,59,48,0.08)",
+      "rgba(255,59,48,0.3)",
+      "rgba(67,97,238,0.06)",
+      "rgba(67,97,238,0.2)"
+    ],
+    "src/components/places/MemoryRequestCard.js": [
+      "#10b981",
+      "#333333",
+      "#3a527a",
+      "#4361ee",
+      "#666666",
+      "#a0aec0",
+      "#dc2626",
+      "#e0e0e0",
+      "#e8edff",
+      "#f0f4ff",
+      "#ff3b30",
+      "#ffffff"
+    ],
+    "src/components/places/PlaceDetailsExplorer.js": [
+      "#333333",
+      "#4361ee",
+      "#666666",
+      "#cbd5e1",
+      "#e0e0e0",
+      "#f1f5f9",
+      "#ffffff",
+      "transparent"
+    ],
+    "src/components/places/ShareMemorySheet.js": [
+      "#10b981",
+      "#1da1f2",
+      "#333333",
+      "#4361ee",
+      "#64748b",
+      "#666666",
+      "#d1d5db",
+      "#e0e0e0",
+      "#f0f0f0",
+      "#ffffff",
+      "rgba(0,0,0,0.5)"
+    ],
+    "src/components/places/ThenNowComparison.js": [
+      "#000000",
+      "#333333",
+      "#4361ee",
+      "#666666",
+      "#e0e0e0",
+      "#f0f0f0",
+      "#ffffff",
+      "rgba(0,0,0,0.7)"
+    ],
+    "src/components/places/YearMemoriesModal.js": [
+      "#333333",
+      "#4361ee",
+      "#666666",
+      "#e0e0e0",
+      "#f0f0f0",
+      "#f0f4ff",
+      "#f5f5f5",
+      "#fed7aa",
+      "#fff7ed",
+      "#ffffff"
+    ],
+    "src/components/places/placesTheme.js": [
+      "#333333",
+      "#4361ee",
+      "#666666",
+      "#e0e0e0",
+      "#e8f0fe",
+      "#f0f4ff",
+      "#ffffff"
+    ],
+    "src/components/profile/PlaceSearchField.js": [
+      "#1a1a2e",
+      "#4361ee",
+      "#64748b",
+      "#e2e8f0",
+      "#f1f5f9",
+      "#ffffff"
+    ],
+    "src/components/requests/AddSomeoneSheet.js": [
+      "#1c1c1e",
+      "#3c3c43",
+      "#4361ee",
+      "#8e8e93",
+      "#d1d1d6",
+      "#dc2626",
+      "#e5e5ea",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/requests/BlockSheet.js": [
+      "#1c1c1e",
+      "#333333",
+      "#8e8e93",
+      "#94a3b8",
+      "#d1d1d6",
+      "#dc2626",
+      "#e2e8f0",
+      "#e5e5ea",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/requests/ChangeWordSheet.js": [
+      "#1a1a2e",
+      "#1c1c1e",
+      "#333333",
+      "#4361ee",
+      "#8e8e93",
+      "#94a3b8",
+      "#cbd5e1",
+      "#d1d1d6",
+      "#dbe4ff",
+      "#dc2626",
+      "#e2e8f0",
+      "#f2f2f7",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/requests/ConfirmedNote.js": [
+      "#14532d",
+      "#4361ee",
+      "#ecfdf5"
+    ],
+    "src/components/requests/InviteLinkSheet.js": [
+      "#1c1c1e",
+      "#4361ee",
+      "#8e8e93",
+      "#d1d1d6",
+      "#dc2626",
+      "#e5e5ea",
+      "#eef1fe",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/requests/MemoryAnsweredNote.js": [
+      "#1a1a2e",
+      "#4361ee",
+      "#64748b",
+      "#ffffff"
+    ],
+    "src/components/requests/MemoryQuestionCard.js": [
+      "#1a1a2e",
+      "#333333",
+      "#4361ee",
+      "#64748b",
+      "#94a3b8",
+      "#dc2626",
+      "#e2e8f0",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/components/requests/RemoveSheet.js": [
+      "#1c1c1e",
+      "#333333",
+      "#6b7280",
+      "#8e8e93",
+      "#94a3b8",
+      "#d1d1d6",
+      "#dc2626",
+      "#e2e8f0",
+      "#e5e5ea",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/requests/RequestCard.js": [
+      "#1a1a2e",
+      "#333333",
+      "#4361ee",
+      "#64748b",
+      "#94a3b8",
+      "#cbd5e1",
+      "#dbe4ff",
+      "#dc2626",
+      "#e2e8f0",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/components/requests/RequestsBanner.js": [
+      "#007aff",
+      "#ffffff"
+    ],
+    "src/components/requests/WaitingForYou.js": [
+      "#1a1a2e",
+      "#4361ee",
+      "#64748b"
+    ],
+    "src/components/suggestions/MaybeLaterList.js": [
+      "#64748b"
+    ],
+    "src/components/suggestions/SendRequestSheet.js": [
+      "#007aff",
+      "#1c1c1e",
+      "#2b7de9",
+      "#3c3c43",
+      "#4361ee",
+      "#8e8e93",
+      "#d1d1d6",
+      "#dc2626",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#f2f7ff",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/components/suggestions/SuggestionCard.js": [
+      "#1a1a2e",
+      "#333333",
+      "#4361ee",
+      "#64748b",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/components/suggestions/SuggestionsView.js": [
+      "#007aff",
+      "#333333",
+      "#3c3c43",
+      "#4361ee",
+      "#64748b",
+      "#dc2626",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/components/timeline/DismissedPlaceholder.js": [
+      "#4361ee",
+      "#8aa0bc",
+      "#e05656"
+    ],
+    "src/components/timeline/Gateway.js": [
+      "#0f1d33",
+      "#2a3b57",
+      "#8aa0bc",
+      "#e8eef7"
+    ],
+    "src/components/timeline/HighlightList.js": [
+      "#4361ee",
+      "#8aa0bc"
+    ],
+    "src/components/timeline/JumpToYear.js": [
+      "#0f1c30",
+      "#16263f",
+      "#3a4a62",
+      "#4361ee",
+      "#8aa0bc",
+      "#e8eef7",
+      "#ffffff",
+      "rgba(0,0,0,0.5)"
+    ],
+    "src/components/timeline/LifeEventRow.js": [
+      "#8aa0bc",
+      "#9fb4e8",
+      "#e8eef7",
+      "rgba(67,97,238,0.18)"
+    ],
+    "src/components/timeline/MemoryPanel.js": [
+      "#111a29",
+      "#4361ee",
+      "#8aa0bc",
+      "#e8eef7",
+      "#ffffff"
+    ],
+    "src/components/timeline/MomentRow.js": [
+      "#1b2638",
+      "#4361ee",
+      "#8aa0bc",
+      "#9fb4e8",
+      "#e05656",
+      "#e8eef7",
+      "#f5c542",
+      "rgba(67,97,238,0.14)",
+      "rgba(67,97,238,0.18)"
+    ],
+    "src/components/timeline/PeopleRail.js": [
+      "#16263f",
+      "#2a3b57",
+      "#4361ee",
+      "#4a5a72",
+      "#8aa0bc",
+      "#e8eef7",
+      "#ffffff",
+      "transparent"
+    ],
+    "src/components/timeline/ShowAllList.js": [
+      "#4361ee",
+      "#8aa0bc",
+      "#e05656",
+      "#e8eef7",
+      "rgba(138,160,188,0.18)"
+    ],
+    "src/components/timeline/TripRow.js": [
+      "#1b2638",
+      "#4361ee",
+      "#8aa0bc",
+      "#9fb4e8",
+      "#e05656",
+      "#e8eef7",
+      "rgba(67,97,238,0.14)",
+      "rgba(67,97,238,0.18)"
+    ],
+    "src/components/timeline/YearCaption.js": [
+      "#2a3a52",
+      "#4361ee",
+      "#8aa0bc",
+      "#c7d3e3",
+      "#e05656",
+      "#e8eef7"
+    ],
+    "src/components/timeline/YearCard.js": [
+      "#1b2638",
+      "#2a3b57",
+      "#8aa0bc",
+      "#e8eef7",
+      "#ffffff",
+      "rgba(0,0,0,0.55)"
+    ],
+    "src/components/timeline/YearHeader.js": [
+      "#4a5a72",
+      "#8aa0bc",
+      "#e8eef7"
+    ],
+    "src/components/timeline/YearList.js": [
+      "#4361ee",
+      "#8aa0bc",
+      "#ffffff"
+    ],
+    "src/components/timeline/YearMap.js": [
+      "#e8eeff"
+    ],
+    "src/components/timeline/YearMap.web.js": [
+      "#1c1c1e",
+      "#8e8e93",
+      "#c7c7cc",
+      "#e8eeff"
+    ],
+    "src/components/timeline/YearMapPin.js": [
+      "#4361ee",
+      "#8e8e93",
+      "#ffffff"
+    ],
+    "src/components/timeline/YearMedia.js": [
+      "#11151c",
+      "#1b2430",
+      "#4361ee",
+      "#8aa0bc",
+      "#ffffff",
+      "transparent"
+    ],
+    "src/components/timeline/sameAge/SameAge.js": [
+      "#4361ee"
+    ],
+    "src/components/timeline/sameAge/SameAgeAges.js": [
+      "#4361ee",
+      "#8aa0bc",
+      "#ffffff"
+    ],
+    "src/components/timeline/sameAge/SameAgeNotices.js": [
+      "#4361ee",
+      "#8aa0bc"
+    ],
+    "src/components/timeline/sameYear/SameYear.js": [
+      "#4361ee"
+    ],
+    "src/components/timeline/sameYear/SameYearHeader.js": [
+      "#4361ee",
+      "#4a5a72",
+      "#8aa0bc",
+      "#e8eef7"
+    ],
+    "src/components/timeline/sameYear/SameYearList.js": [
+      "#4361ee",
+      "#8aa0bc",
+      "#d8a657",
+      "#e8eef7"
+    ],
+    "src/components/timeline/sameYear/SameYearMap.js": [
+      "#142a40",
+      "#4361ee",
+      "#5b8fd0",
+      "#ffffff",
+      "rgba(0,0,0,0.6)"
+    ],
+    "src/components/timeline/sameYear/SameYearMap.web.js": [
+      "#142a40",
+      "#5b8fd0",
+      "#8e8e93",
+      "#c7c7cc",
+      "#e8eef7"
+    ],
+    "src/components/timeline/sameYear/SameYearPhotos.js": [
+      "#11151c",
+      "#1b2638",
+      "#2a3b57",
+      "#4361ee",
+      "#8aa0bc",
+      "#e8eef7",
+      "#ffffff",
+      "rgba(0,0,0,0.5)",
+      "rgba(0,0,0,0.55)",
+      "transparent"
+    ],
+    "src/components/timeline/sameYear/SameYearYears.js": [
+      "#4361ee",
+      "#8aa0bc",
+      "#ffffff"
+    ],
+    "src/components/timeline/timelineStyles.js": [
+      "#8aa0bc"
+    ],
+    "src/data/eventsData.js": [
+      "#16a34a",
+      "#5b6cff",
+      "#64748b",
+      "#b08968",
+      "#d97706",
+      "#dc2626",
+      "#dcfce7",
+      "#e0a500",
+      "#e2e8f0",
+      "#e8ecff",
+      "#f3ece1",
+      "#fee2e2",
+      "#fef3c7",
+      "#fff3d6"
+    ],
+    "src/navigation/AppNavigator.js": [
+      "#2b7de9",
+      "#808080",
+      "#ffffff"
+    ],
+    "src/screens/BlockedPeopleScreen.js": [
+      "#1a1a2e",
+      "#4361ee",
+      "#64748b",
+      "#dc2626",
+      "#f5f5f7",
+      "#ffffff"
+    ],
+    "src/screens/ChangePasswordScreen.js": [
+      "#000000",
+      "#34c759",
+      "#3c3c43",
+      "#4361ee",
+      "#8e8e93",
+      "#999999",
+      "#c7c7cc",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#ff3b30",
+      "#ffffff"
+    ],
+    "src/screens/DeleteAccountScreen.js": [
+      "#000000",
+      "#3c3c43",
+      "#4285f4",
+      "#4361ee",
+      "#8e8e93",
+      "#999999",
+      "#c7c7cc",
+      "#e5e5ea",
+      "#ececf0",
+      "#f2f2f7",
+      "#ff3b30",
+      "#ff9500",
+      "#ffffff"
+    ],
+    "src/screens/EventDetailScreen.js": [
+      "#1e293b",
+      "#4361ee",
+      "#475569",
+      "#64748b",
+      "#8a94a6",
+      "#cbd5e1",
+      "#dc2626",
+      "#e2e8f0",
+      "#f0f4ff",
+      "#f1f5f9",
+      "#fecaca",
+      "#fef2f2",
+      "#ffffff",
+      "rgba(0,0,0,0.3)",
+      "rgba(0,0,0,0.35)",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/screens/EventFormScreen.js": [
+      "#1e293b",
+      "#334155",
+      "#475569",
+      "#64748b",
+      "#9aa5b6",
+      "#cbd5e1",
+      "#e2e8f0",
+      "#f0f4ff",
+      "#ffffff"
+    ],
+    "src/screens/EventsScreen.js": [
+      "#000000",
+      "#1e293b",
+      "#4361ee",
+      "#64748b",
+      "#e2e8f0",
+      "#f0f4ff",
+      "#ffffff"
+    ],
+    "src/screens/FacePersonScreen.js": [
+      "#15803d",
+      "#1a1a2e",
+      "#4361ee",
+      "#64748b",
+      "#cbd5e1",
+      "#dc2626",
+      "#eef2ff",
+      "#f5f5f7",
+      "#ffffff"
+    ],
+    "src/screens/FamilyScreen.js": [
+      "#000000",
+      "#333333",
+      "#3a352f",
+      "#4361ee",
+      "#4a545e",
+      "#888888",
+      "#8a8179",
+      "#9aa3ad",
+      "#e0e0e0",
+      "#eab0b0",
+      "#ece7e0",
+      "#f0f0f0",
+      "#f8f9fa",
+      "#f97316",
+      "#fdecec",
+      "#ffffff"
+    ],
+    "src/screens/FamilySummaryScreen.js": [
+      "#4a453f",
+      "#948e86",
+      "#e6e1d8",
+      "#faf8f4"
+    ],
+    "src/screens/FriendsScreen.js": [
+      "#000000",
+      "#2563eb",
+      "#333333",
+      "#4361ee",
+      "#4a545e",
+      "#888888",
+      "#8a939d",
+      "#9aa3ad",
+      "#e0e0e0",
+      "#f0f0f0",
+      "#f8f9fa",
+      "#f97316",
+      "#ffffff"
+    ],
+    "src/screens/HelpScreen.js": [
+      "#000000",
+      "#3c3c43",
+      "#4361ee",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/screens/HomeScreen.js": [
+      "#1a1a2e",
+      "#333333",
+      "#4361ee",
+      "#64748b",
+      "#f0f4ff",
+      "#ffffff"
+    ],
+    "src/screens/ImportScreen.js": [
+      "#1c1c1e",
+      "#3c3c43",
+      "#5ba0f2",
+      "#636366",
+      "#8e8e93",
+      "#c0392b",
+      "#c7d6ea",
+      "#d1d1d6",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/screens/InterviewModeScreen.js": [
+      "#10b981",
+      "#333333",
+      "#4361ee",
+      "#666666",
+      "#e0e0e0",
+      "#ef4444",
+      "#f0f0f0",
+      "#f0f4ff",
+      "#f2f2f7",
+      "#ffffff"
+    ],
+    "src/screens/JournalEntryDetail.js": [
+      "#000000",
+      "#007aff",
+      "#1c1c1e",
+      "#34c759",
+      "#8e8e93",
+      "#e5e5ea",
+      "#f0f0f0",
+      "#f2f2f7",
+      "#ff3b30",
+      "#ff9500",
+      "#ffffff",
+      "rgba(0,0,0,0.5)"
+    ],
+    "src/screens/JournalEntryDetail.web.js": [
+      "#000000",
+      "#007aff",
+      "#1c1c1e",
+      "#34c759",
+      "#8e8e93",
+      "#e5e5ea",
+      "#f0f0f0",
+      "#f2f2f7",
+      "#ff3b30",
+      "#ff9500",
+      "#ffffff"
+    ],
+    "src/screens/JournalScreen.js": [
+      "#1c1c1e",
+      "#333333",
+      "#34c759",
+      "#4361ee",
+      "#666666",
+      "#8e8e93",
+      "#f0f4ff",
+      "#ff3b30",
+      "#ff9500",
+      "#ffffff"
+    ],
+    "src/screens/LoginScreen.js": [
+      "#000000",
+      "#1877f2",
+      "#2b7de9",
+      "#333333",
+      "#4285f4",
+      "#4361ee",
+      "#666666",
+      "#999999",
+      "#e0e0e0",
+      "#e53935",
+      "#ffffff"
+    ],
+    "src/screens/MyPrivacyScreen.js": [
+      "#000000",
+      "#007aff",
+      "#222222",
+      "#333333",
+      "#666666",
+      "#cccccc",
+      "#d0d0d5",
+      "#dddddd",
+      "#f2f2f7",
+      "#f8f8f8",
+      "#ff3b30",
+      "#ffffff"
+    ],
+    "src/screens/PeopleScreen.js": [
+      "#15803d",
+      "#1a1a2e",
+      "#334155",
+      "#4361ee",
+      "#64748b",
+      "#dc2626",
+      "#e5e5ea",
+      "#f5f5f7",
+      "#ffffff"
+    ],
+    "src/screens/PersonJournalScreen.js": [
+      "#333333",
+      "#4361ee",
+      "#888888",
+      "#eeeeee",
+      "#f8f9fa",
+      "#ffffff"
+    ],
+    "src/screens/PersonProfileScreen.js": [
+      "#000000",
+      "#007aff",
+      "#34c759",
+      "#666666",
+      "#888888",
+      "#e5e5e5",
+      "#f2f2f7",
+      "#f8f8f8",
+      "#ffffff"
+    ],
+    "src/screens/PlaceMemoryScreen.js": [
+      "#333333",
+      "#4361ee",
+      "#666666",
+      "#dc2626",
+      "#e0e0e0",
+      "#e5e5ea",
+      "#f0f4ff",
+      "#f2f2f7",
+      "#ff3b30",
+      "#ffffff"
+    ],
+    "src/screens/PlacesScreen.js": [
+      "#333333",
+      "#8a7f6d",
+      "#bcd8ff",
+      "#e0e0e0",
+      "#e8f0fe",
+      "#ece7df",
+      "#eef2ff",
+      "#f0f0f0",
+      "#f5f5f5",
+      "#f7faff",
+      "#f97316",
+      "#ff3b30",
+      "#ffffff"
+    ],
+    "src/screens/PrivacyQuestions/LivesInScreen.js": [
+      "#222222",
+      "#c0392b",
+      "#cccccc",
+      "#dddddd",
+      "#e6f0fd"
+    ],
+    "src/screens/PrivacyQuestions/PrivacyQuestionFrame.js": [
+      "#222222",
+      "#2b7de9",
+      "#444444",
+      "#c0392b",
+      "#ffffff"
+    ],
+    "src/screens/PrivacyQuestions/PrivacyQuestionsGate.js": [
+      "#ffffff"
+    ],
+    "src/screens/ProfileScreen.js": [
+      "#000000",
+      "#007aff",
+      "#333333",
+      "#34c759",
+      "#666666",
+      "#888888",
+      "#999999",
+      "#dddddd",
+      "#e5e5e5",
+      "#e8f2ff",
+      "#f2f2f7",
+      "#f8f8f8",
+      "#ff3b30",
+      "#ff9500",
+      "#ff950020",
+      "#ffe5e5",
+      "#ffffff"
+    ],
+    "src/screens/RequestsScreen.js": [
+      "#1a1a2e",
+      "#4361ee",
+      "#64748b",
+      "#dc2626",
+      "#e2e8f0",
+      "#e5e7eb",
+      "#f2f2f7",
+      "#f5f5f7",
+      "#ffffff"
+    ],
+    "src/screens/SettingsScreen.js": [
+      "#000000",
+      "#007aff",
+      "#333333",
+      "#34c759",
+      "#4361ee",
+      "#5856d6",
+      "#5ac8fa",
+      "#666666",
+      "#8e8e93",
+      "#aeaeb2",
+      "#c7c7cc",
+      "#e5e5ea",
+      "#f2f2f7",
+      "#ff3b30",
+      "#ff9500",
+      "#ffffff",
+      "rgba(0,0,0,0.4)"
+    ],
+    "src/screens/StoryBacklogScreen.js": [
+      "#1c1c1e",
+      "#5ba0f2",
+      "#636366",
+      "#b3261e",
+      "#e9edf3",
+      "#f2f6ff",
+      "#fde8e6",
+      "#ffffff"
+    ],
+    "src/screens/TimelineScreen.js": [
+      "#0a1424",
+      "#16263f",
+      "#4361ee",
+      "#8aa0bc",
+      "#e8eef7",
+      "#ffffff"
+    ],
+    "src/screens/UndatedPhotosScreen.js": [
+      "#1c1c1e",
+      "#2d6a4f",
+      "#3c3c43",
+      "#5ba0f2",
+      "#636366",
+      "#a0a0a5",
+      "#c0392b",
+      "#c7d6ea",
+      "#d1d1d6",
+      "#d5dbe5",
+      "#e3e9f2",
+      "#e9edf3",
+      "#f2f2f7",
+      "#ffffff",
+      "transparent"
+    ],
+    "src/screens/capture/CaptureScreen.js": [
+      "#000000",
+      "#1c1c1e",
+      "#1f7a45",
+      "#2b7de9",
+      "#8a2a2d",
+      "#8a6d00",
+      "#8e8e93",
+      "#e5484d",
+      "#e5e5ea",
+      "#e8f6ee",
+      "#fdecec",
+      "#fff7e0",
+      "#ffffff"
+    ]
+  },
+  "dynamic": {
+    "src/components/journal/CalendarCoils.js": [
+      "#${…}"
+    ],
+    "src/components/timeline/YearCard.js": [
+      "hsl(${…}, ${…}, ${…})"
+    ],
+    "src/screens/DeleteAccountScreen.js": [
+      "${…}20"
+    ],
+    "src/screens/PersonJournalScreen.js": [
+      "${…}15"
+    ]
+  }
+}

@@ -1,0 +1,173 @@
+/**
+ * 059 T002: reads the colours a source file uses, so the White look can be proved unchanged.
+ *
+ * `src/theme/__tests__/whiteBaseline.json` was written by this script from `release/1.0`, before
+ * any screen was moved onto the palettes. `whiteUnchanged.test.js` (T006) uses the same
+ * `normaliseColour` so the baseline and the palette's White values are compared like for like.
+ *
+ * What counts as a colour: only string values in the code (string literals, the fixed parts of
+ * template literals, and JSX attribute strings), parsed with Babel, so comments and on-screen
+ * prose (JSX text) are never read.
+ *   - hex `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` anywhere inside a string value;
+ *   - `rgb(...)` / `rgba(...)` with literal numbers anywhere inside a string value;
+ *   - a named CSS colour only when it is the WHOLE string (`'white'`, `"transparent"`), so a word
+ *     in a sentence is never taken for a colour.
+ * Colours built at run time (`hsl(${hue}, ...)`, `${colour}33`) are not literals and are listed
+ * under `dynamic` instead.
+ *
+ * Normalisation (`normaliseColour`):
+ *   - hex: lower case; 3- and 4-digit forms expanded (`#FFF` -> `#ffffff`, `#0008` -> `#00000088`);
+ *   - rgb/rgba: lower case, spaces removed, each number written as JavaScript prints it
+ *     (`rgba(0, 0, 0, .50)` -> `rgba(0,0,0,0.5)`);
+ *   - named: `white` -> `#ffffff`, `black` -> `#000000`, `gray`/`grey` -> `#808080`, and the
+ *     other CSS names to their hex; `transparent` stays `transparent`.
+ * Two spellings that draw the same pixel therefore compare equal; two different shades never do.
+ *
+ * Usage: node scripts/colourBaseline.js <git-ref> <list> > out.json
+ *   <list> is a file with one path per line, or an earlier baseline JSON whose `files` keys are
+ *   reused (to regenerate: node scripts/colourBaseline.js origin/release/1.0
+ *   src/theme/__tests__/whiteBaseline.json).
+ */
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const { parse } = require('@babel/parser');
+
+const NAMED = {
+  white: '#ffffff',
+  black: '#000000',
+  gray: '#808080',
+  grey: '#808080',
+  silver: '#c0c0c0',
+  lightgray: '#d3d3d3',
+  lightgrey: '#d3d3d3',
+  darkgray: '#a9a9a9',
+  darkgrey: '#a9a9a9',
+  red: '#ff0000',
+  green: '#008000',
+  blue: '#0000ff',
+  yellow: '#ffff00',
+  orange: '#ffa500',
+  purple: '#800080',
+  pink: '#ffc0cb',
+  gold: '#ffd700',
+  navy: '#000080',
+  teal: '#008080',
+  cyan: '#00ffff',
+  magenta: '#ff00ff',
+  brown: '#a52a2a',
+  whitesmoke: '#f5f5f5',
+  transparent: 'transparent',
+};
+
+const HEX = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9a-zA-Z_])/g;
+const RGB = /rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*(?:,\s*[\d.]+\s*)?\)/gi;
+
+function normaliseColour(value) {
+  if (typeof value !== 'string') return null;
+  const v = value.trim();
+  const lower = v.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(NAMED, lower)) return NAMED[lower];
+  if (/^#[0-9a-f]+$/.test(lower)) {
+    const h = lower.slice(1);
+    if (h.length === 3 || h.length === 4) return '#' + [...h].map((c) => c + c).join('');
+    if (h.length === 6 || h.length === 8) return lower;
+    return null;
+  }
+  const m = /^(rgba?)\((.*)\)$/.exec(lower.replace(/\s+/g, ''));
+  if (m) {
+    const parts = m[2].split(',').map((n) => String(Number(n)));
+    if (parts.some((p) => p === 'NaN')) return null;
+    return `${m[1]}(${parts.join(',')})`;
+  }
+  return null;
+}
+
+/** Every string value in the source, with whether it is a whole literal. */
+function stringValues(ast) {
+  const out = [];
+  const dynamic = [];
+  const seen = new Set();
+  (function walk(node) {
+    if (!node || typeof node.type !== 'string' || seen.has(node)) return;
+    seen.add(node);
+    if (node.type === 'StringLiteral') out.push(node.value);
+    else if (node.type === 'TemplateLiteral') {
+      if (node.expressions.length === 0) out.push(node.quasis[0].value.cooked);
+      else {
+        node.quasis.forEach((q) => out.push(q.value.cooked, /* partial */ null));
+        const raw = node.quasis.map((q) => q.value.raw).join('${…}');
+        if (/^\s*(?:hsla?|rgba?)\(|^#|^\$\{…\}[0-9a-fA-F]{2}$/.test(raw)) dynamic.push(raw);
+      }
+    } else if (node.type === 'JSXText') return;
+    for (const key of Object.keys(node)) {
+      if (key === 'loc' || key === 'start' || key === 'end' || key === 'leadingComments' || key === 'trailingComments' || key === 'innerComments') continue;
+      const child = node[key];
+      if (Array.isArray(child)) child.forEach(walk);
+      else if (child && typeof child === 'object') walk(child);
+    }
+  })(ast.program);
+  return { values: out, dynamic };
+}
+
+function extractColours(source) {
+  const ast = parse(source, {
+    sourceType: 'module',
+    plugins: ['jsx', 'classProperties', 'optionalChaining', 'nullishCoalescingOperator', 'dynamicImport'],
+    errorRecovery: true,
+  });
+  const { values, dynamic } = stringValues(ast);
+  const colours = new Set();
+  for (let i = 0; i < values.length; i += 1) {
+    const s = values[i];
+    if (s == null) continue;
+    const whole = values[i + 1] !== null; // a quasi followed by null is only part of a template
+    if (whole && Object.prototype.hasOwnProperty.call(NAMED, s.trim().toLowerCase()) && s.trim() === s) {
+      colours.add(normaliseColour(s));
+      continue;
+    }
+    for (const m of s.match(HEX) || []) colours.add(normaliseColour(m));
+    for (const m of s.match(RGB) || []) colours.add(normaliseColour(m));
+  }
+  colours.delete(null);
+  return { colours: [...colours].sort(), dynamic: [...new Set(dynamic)].sort() };
+}
+
+function main() {
+  const [ref, listFile] = process.argv.slice(2);
+  if (!ref || !listFile) {
+    process.stderr.write('usage: node scripts/colourBaseline.js <git-ref> <list-file>\n');
+    process.exit(2);
+  }
+  const text = fs.readFileSync(listFile, 'utf8');
+  const paths = (listFile.endsWith('.json') ? Object.keys(JSON.parse(text).files) : text.split(/\r?\n/))
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .sort();
+  const commit = execFileSync('git', ['rev-parse', ref], { encoding: 'utf8' }).trim();
+  const files = {};
+  const dynamic = {};
+  for (const p of paths) {
+    const src = execFileSync('git', ['show', `${ref}:${p}`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    const r = extractColours(src);
+    files[p] = r.colours;
+    if (r.dynamic.length) dynamic[p] = r.dynamic;
+  }
+  const out = {
+    _about: [
+      '059 T002: the colours each file used on release/1.0, before any file was moved onto the palettes.',
+      'Written by scripts/colourBaseline.js; compare with its normaliseColour() so both sides are spelled alike.',
+      'Normalised: hex lower case with 3/4-digit forms expanded; rgb/rgba lower case without spaces, numbers as JS prints them;',
+      'named colours to hex (white #ffffff, black #000000, gray #808080), transparent kept as transparent.',
+      'Only string values in code count (comments and JSX text are never read); a named colour only when it is the whole string.',
+      '"dynamic" lists colours built at run time, which are not literals and so are not in "files".',
+    ],
+    source: { ref, commit },
+    files,
+    dynamic,
+  };
+  process.stdout.write(JSON.stringify(out, null, 2) + '\n');
+}
+
+module.exports = { normaliseColour, extractColours, NAMED };
+
+if (require.main === module) main();
