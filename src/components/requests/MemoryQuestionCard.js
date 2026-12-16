@@ -13,14 +13,14 @@
  * failed text `RequestCard` already uses (never a silent failure).
  */
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import Avatar from '../Avatar';
 import { ANSWER_BUTTON, MEMORY_NOT_NOW_FAILED_TEXT, NOT_NOW_BUTTON, memoryQuestionLine } from './requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
 
 export default function MemoryQuestionCard({ item, onAnswer, onNotNow, busy = false, failed = false, variant = 'waiting' }) {
+  const styles = useStyles();
   const id = item?.id;
   const from = item?.requestedBy ?? {};
   const isNotNow = variant === 'notNow';
@@ -69,19 +69,19 @@ export default function MemoryQuestionCard({ item, onAnswer, onNotNow, busy = fa
   );
 }
 
-const styles = StyleSheet.create({
-  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: '#fff' },
+const useStyles = makeStyles((p) => ({
+  card: { marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: p.card },
   person: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
   who: { marginLeft: 12, flex: 1 },
-  line: { fontSize: 14, color: '#333', marginTop: 2 },
-  message: { fontSize: 14, color: '#1a1a2e', marginTop: 4 },
-  failed: { fontSize: 13, color: '#dc2626', marginTop: 8 },
+  line: { fontSize: 14, color: p.text, marginTop: 2 },
+  message: { fontSize: 14, color: p.textInk, marginTop: 4 },
+  failed: { fontSize: 13, color: p.dangerStrong, marginTop: 8 },
   answers: { flexDirection: 'row', gap: 8, marginTop: 12, alignItems: 'center' },
-  answer: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: '#F2F2F7' },
-  answerPrimary: { backgroundColor: PRIMARY_COLOR },
-  answerDisabled: { backgroundColor: '#e2e8f0' },
-  answerText: { fontSize: 15, fontWeight: '600', color: TEXT_MUTED },
-  answerTextPrimary: { color: '#fff' },
-  answerTextDisabled: { color: '#94a3b8' },
-  notNowLabel: { flex: 1, textAlign: 'center', fontSize: 14, fontWeight: '600', color: TEXT_MUTED },
-});
+  answer: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 12, backgroundColor: p.fillGroupedOnPanel },
+  answerPrimary: { backgroundColor: p.primary },
+  answerDisabled: { backgroundColor: p.fillDisabledSlate },
+  answerText: { fontSize: 15, fontWeight: '600', color: p.textSlateMuted },
+  answerTextPrimary: { color: p.onPrimary },
+  answerTextDisabled: { color: p.textSlateFaint },
+  notNowLabel: { flex: 1, textAlign: 'center', fontSize: 14, fontWeight: '600', color: p.textSlateMuted },
+}));

@@ -37,12 +37,13 @@ import {
   inviteTitle,
   sendErrorText,
 } from './requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
 const ELSE = 'else';
 
 /** The solid primary entry-point button on Family, Friends and Suggestions (FR-026c). */
 export function InviteButton({ kind, onPress, style }) {
+  const styles = useStyles();
   const family = kind !== 'friend';
   return (
     <TouchableOpacity
@@ -59,6 +60,7 @@ export function InviteButton({ kind, onPress, style }) {
 const isEmail = (identifier) => identifier.includes('@');
 
 export default function AddSomeoneSheet({ visible, kind = 'family', accessToken, senderName, onClose, onSendInvitation }) {
+  const styles = useStyles();
   const family = kind !== 'friend';
   const [identifier, setIdentifier] = useState('');
   const [word, setWord] = useState(null); // a relationship name, ELSE, or null
@@ -225,32 +227,32 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 8, maxHeight: '90%' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: p.overlayLight },
+  sheet: { backgroundColor: p.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 8, maxHeight: '90%' },
   handleRow: { alignItems: 'center', paddingVertical: 10 },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
-  title: { fontSize: 18, fontWeight: '700', color: '#1C1C1E', marginBottom: 12 },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: p.sheetHandle },
+  title: { fontSize: 18, fontWeight: '700', color: p.textLabel, marginBottom: 12 },
   // The safe-area wrapper and the form may shrink, so the sheet's maxHeight bounds them and the form scrolls.
   bounded: { flexShrink: 1 },
   body: { flexGrow: 0, flexShrink: 1 },
   actions: { paddingTop: 8 },
-  heading: { marginTop: 16, marginBottom: 8, fontSize: 14, fontWeight: '600', color: '#3C3C43' },
-  label: { fontSize: 13, color: '#8E8E93', marginBottom: 6 },
-  input: { paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA', fontSize: 16, color: '#1C1C1E' },
-  select: { paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA' },
-  selectLabel: { fontSize: 16, color: '#1C1C1E' },
-  list: { marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA' },
+  heading: { marginTop: 16, marginBottom: 8, fontSize: 14, fontWeight: '600', color: p.textLabelSecondary },
+  label: { fontSize: 13, color: p.textMuted, marginBottom: 6 },
+  input: { paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: p.line, fontSize: 16, color: p.textLabel },
+  select: { paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: p.line },
+  selectLabel: { fontSize: 16, color: p.textLabel },
+  list: { marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: p.line },
   option: { paddingVertical: 12, paddingHorizontal: 14 },
-  optionLabel: { fontSize: 16, color: '#1C1C1E' },
-  failed: { fontSize: 13, color: '#dc2626', marginBottom: 8 },
-  sentText: { fontSize: 15, color: '#1C1C1E', marginBottom: 16 },
-  primary: { alignItems: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: PRIMARY_COLOR },
-  primaryLabel: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  optionLabel: { fontSize: 16, color: p.textLabel },
+  failed: { fontSize: 13, color: p.dangerStrong, marginBottom: 8 },
+  sentText: { fontSize: 15, color: p.textLabel, marginBottom: 16 },
+  primary: { alignItems: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: p.primary },
+  primaryLabel: { fontSize: 16, fontWeight: '600', color: p.onPrimary },
   disabled: { opacity: 0.4 },
   secondary: { alignItems: 'center', paddingVertical: 14 },
-  secondaryLabel: { fontSize: 15, fontWeight: '600', color: '#8E8E93' },
-  inviteButton: { alignItems: 'center', paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12, backgroundColor: PRIMARY_COLOR },
-  inviteButtonLabel: { fontSize: 15, fontWeight: '600', color: '#fff' },
-});
+  secondaryLabel: { fontSize: 15, fontWeight: '600', color: p.textMuted },
+  inviteButton: { alignItems: 'center', paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12, backgroundColor: p.primary },
+  inviteButtonLabel: { fontSize: 15, fontWeight: '600', color: p.onPrimary },
+}));

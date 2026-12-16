@@ -15,36 +15,42 @@ import React, { memo, useState, useCallback } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CalendarPickerModal } from '../journal';
 import { formatEventDate, formatEventTime } from '../../data/eventsData';
-
-const PRIMARY = '#4361ee';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const parseDate = (value) => {
   const d = value instanceof Date ? value : new Date(value);
   return Number.isNaN(d.getTime()) ? new Date() : d;
 };
 
-const Stepper = memo(({ label, onUp, onDown, children }) => (
+const Stepper = memo(({ label, onUp, onDown, children }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  return (
   <View style={styles.stepper}>
     <TouchableOpacity style={styles.stepBtn} onPress={onUp}>
-      <Ionicons name="chevron-up" size={22} color="#475569" />
+      <Ionicons name="chevron-up" size={22} color={palette.textSlateSecondary} />
     </TouchableOpacity>
     <Text style={styles.stepValue}>{children}</Text>
     <TouchableOpacity style={styles.stepBtn} onPress={onDown}>
-      <Ionicons name="chevron-down" size={22} color="#475569" />
+      <Ionicons name="chevron-down" size={22} color={palette.textSlateSecondary} />
     </TouchableOpacity>
     <Text style={styles.stepLabel}>{label}</Text>
   </View>
-));
+  );
+});
 Stepper.displayName = 'TimeStepper';
 
-const DateTimeField = memo(({ value, onChange, accent = PRIMARY }) => {
+const DateTimeField = memo(({ value, onChange, accent: accentProp }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const accent = accentProp ?? palette.primary;
   const date = parseDate(value);
   const [showCalendar, setShowCalendar] = useState(false);
   const [showTime, setShowTime] = useState(false);
@@ -155,7 +161,7 @@ const DateTimeField = memo(({ value, onChange, accent = PRIMARY }) => {
 
 DateTimeField.displayName = 'DateTimeField';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   row: {
     flexDirection: 'row',
     gap: 10,
@@ -165,21 +171,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: p.lineSlate,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 12,
   },
   fieldText: {
     fontSize: 14,
-    color: '#1e293b',
+    color: p.textSlate,
     fontWeight: '500',
   },
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: p.overlayLight,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -187,14 +193,14 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 360,
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
     borderRadius: 20,
     padding: 20,
   },
   sheetTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#1e293b',
+    color: p.textSlate,
     textAlign: 'center',
     marginBottom: 16,
   },
@@ -214,18 +220,18 @@ const styles = StyleSheet.create({
   stepValue: {
     fontSize: 30,
     fontWeight: '700',
-    color: '#1e293b',
+    color: p.textSlate,
     fontVariant: ['tabular-nums'],
   },
   stepLabel: {
     fontSize: 11,
-    color: '#8a94a6',
+    color: p.textEventMuted,
     marginTop: 2,
   },
   colon: {
     fontSize: 30,
     fontWeight: '700',
-    color: '#1e293b',
+    color: p.textSlate,
     marginBottom: 18,
   },
   ampm: {
@@ -235,7 +241,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
-    backgroundColor: '#f1f5f9',
+    backgroundColor: p.fillSlateOnPanel,
   },
   ampmText: {
     fontSize: 16,
@@ -247,10 +253,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   confirmText: {
-    color: '#fff',
+    color: p.onPrimary,
     fontSize: 15,
     fontWeight: '700',
   },
-});
+}));
 
 export default DateTimeField;

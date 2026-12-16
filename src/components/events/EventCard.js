@@ -5,7 +5,7 @@
  */
 
 import React, { memo } from 'react';
-import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, Image, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   getTemplate,
@@ -14,8 +14,12 @@ import {
 } from '../../data/eventsData';
 import GuestAvatarRow from './GuestAvatarRow';
 import RsvpPill from './RsvpPill';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const EventCard = memo(({ event, onPress }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const template = getTemplate(event.templateId);
   const counts = getGuestCounts(event);
   const isHost = event.tab === 'my' || event.tab === 'drafts';
@@ -42,13 +46,13 @@ const EventCard = memo(({ event, onPress }) => {
         )}
 
         <View style={styles.metaRow}>
-          <Ionicons name="calendar-outline" size={13} color="#64748b" />
+          <Ionicons name="calendar-outline" size={13} color={palette.textSlateMuted} />
           <Text style={styles.metaText} numberOfLines={1}>
             {formatEventShort(event.date)}
           </Text>
           {!!event.location?.name && (
             <>
-              <Ionicons name="location-outline" size={13} color="#64748b" style={styles.metaIcon} />
+              <Ionicons name="location-outline" size={13} color={palette.textSlateMuted} style={styles.metaIcon} />
               <Text style={styles.metaText} numberOfLines={1}>
                 {event.location.name}
               </Text>
@@ -84,7 +88,7 @@ const EventCard = memo(({ event, onPress }) => {
         ) : (
           <RsvpPill status={event.rsvp || 'invited'} size="sm" />
         )}
-        <Ionicons name="chevron-forward" size={18} color="#cbd5e1" />
+        <Ionicons name="chevron-forward" size={18} color={palette.iconSlateFaint} />
       </View>
     </TouchableOpacity>
   );
@@ -92,15 +96,15 @@ const EventCard = memo(({ event, onPress }) => {
 
 EventCard.displayName = 'EventCard';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   card: {
     flexDirection: 'row',
-    backgroundColor: '#fff',
+    backgroundColor: p.card,
     borderRadius: 16,
     padding: 12,
     marginHorizontal: 16,
     marginBottom: 12,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
     shadowRadius: 6,
@@ -126,11 +130,11 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#1e293b',
+    color: p.textSlate,
   },
   subtitle: {
     fontSize: 13,
-    color: '#64748b',
+    color: p.textSlateMuted,
     marginTop: 1,
   },
   metaRow: {
@@ -144,7 +148,7 @@ const styles = StyleSheet.create({
   },
   metaText: {
     fontSize: 12,
-    color: '#64748b',
+    color: p.textSlateMuted,
     flexShrink: 1,
   },
   footer: {
@@ -155,7 +159,7 @@ const styles = StyleSheet.create({
   },
   goingText: {
     fontSize: 12,
-    color: '#16a34a',
+    color: p.successDeep,
     fontWeight: '600',
   },
   statusCol: {
@@ -169,21 +173,21 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   publishedTag: {
-    backgroundColor: '#e0e7ff',
+    backgroundColor: p.eventTint,
   },
   draftTag: {
-    backgroundColor: '#f1f5f9',
+    backgroundColor: p.fillSlateOnPanel,
   },
   statusTagText: {
     fontSize: 11,
     fontWeight: '700',
   },
   publishedTagText: {
-    color: '#4361ee',
+    color: p.primaryText,
   },
   draftTagText: {
-    color: '#64748b',
+    color: p.textSlateMuted,
   },
-});
+}));
 
 export default EventCard;

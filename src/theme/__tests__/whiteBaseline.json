@@ -1629,6 +1629,20 @@
         "#000000"
       ]
     },
+    "src/components/requests/ChangeWordSheet.js": {
+      "from": "TextInput default text colour (the own-word field sets no colour of its own)",
+      "source": "platform default",
+      "colours": [
+        "#000000"
+      ]
+    },
+    "src/components/requests/RequestCard.js": {
+      "from": "TextInput default text colour (the own-word field sets no colour of its own)",
+      "source": "platform default",
+      "colours": [
+        "#000000"
+      ]
+    },
     "src/components/auth/ForgotPasswordModal.js": {
       "from": "TextInput default text colour (the email and code fields set no colour of their own)",
       "source": "platform default",

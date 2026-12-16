@@ -257,6 +257,15 @@ const IMPLICIT = {
     from: 'TextInput default text colour (the search field sets no colour of its own)',
     colours: ['#000000'],
   },
+  // 059 T017: the "my own word" TextInput of a word-change card and sheet sets no text colour, so it types in the platform default, black.
+  'src/components/requests/ChangeWordSheet.js': {
+    from: 'TextInput default text colour (the own-word field sets no colour of its own)',
+    colours: ['#000000'],
+  },
+  'src/components/requests/RequestCard.js': {
+    from: 'TextInput default text colour (the own-word field sets no colour of its own)',
+    colours: ['#000000'],
+  },
   'src/components/auth/ForgotPasswordModal.js': {
     from: 'TextInput default text colour (the email and code fields set no colour of their own)',
     colours: ['#000000'],

@@ -284,7 +284,7 @@ const TABLE = {
   // White #e8f0fe — backgroundColor:2 in places/placesTheme, PlacesScreen
   placesTint: ['#e8f0fe', '#22386e'],
   // White #dbe4ff — backgroundColor:2 in requests/ChangeWordSheet, requests/RequestCard
-  requestTint: ['#dbe4ff', '#213a6b'],
+  requestTint: ['#dbe4ff', '#36548f'],
   // White rgba(67,97,238,0.14) — backgroundColor:2 in timeline/MomentRow, timeline/TripRow
   timelinePrimaryWashSoft: ['rgba(67,97,238,0.14)', 'rgba(67,97,238,0.14)'],
   // White #11151c — backgroundColor:2 in timeline/YearMedia, timeline/sameYear/SameYearPhotos
@@ -332,13 +332,13 @@ const TABLE = {
   // White #efeff4 — borderBottomColor:1 in capture/PieceList
   lineHairline: ['#efeff4', '#2a3b57'],
   // White #e0e7ff — backgroundColor:1 in events/EventCard
-  eventTint: ['#e0e7ff', '#1a2c55'],
+  eventTint: ['#e0e7ff', '#22386e'],
   // White #c7d2fe — color:1 in events/EventsList
   eventFaintText: ['#c7d2fe', '#8aa0bc'],
   // White #fca5a5 — color:1 in events/EventsList
   eventDangerFaint: ['#fca5a5', '#fca5a5'],
   // White #eef2f7 — backgroundColor:1 in events/GuestAvatarRow
-  avatarFill: ['#eef2f7', '#142a40'],
+  avatarFill: ['#eef2f7', '#2a4163'],
   // White #d0d0d0 — borderColor:1 in journal/CalendarCoils
   calendarCoilLine: ['#d0d0d0', '#3a4a62'],
   // White #fafafa — backgroundColor:1 in journal/CalendarCoils
@@ -424,7 +424,7 @@ const TABLE = {
   // White #14532d — color:1 in requests/ConfirmedNote
   successTextDeep: ['#14532d', '#86efac'],
   // White #eef1fe — backgroundColor:1 in requests/InviteLinkSheet
-  inviteTint: ['#eef1fe', '#1a2c55'],
+  inviteTint: ['#eef1fe', '#22386e'],
   // White #6b7280 — color:1 in requests/RemoveSheet
   textGreyCool: ['#6b7280', '#8aa0bc'],
   // White #0f1d33 — backgroundColor:1 in timeline/Gateway
@@ -482,7 +482,7 @@ const TABLE = {
   // White #ececf0 — backgroundColor:1 in DeleteAccountScreen
   fillDelete: ['#ececf0', '#142a40'],
   // White #fef2f2 — backgroundColor:1 in EventDetailScreen
-  dangerTintEvent: ['#fef2f2', '#3a1d24'],
+  dangerTintEvent: ['#fef2f2', '#5a2229'],
   // White #fecaca — borderColor:1 in EventDetailScreen
   dangerEdge: ['#fecaca', '#7a2e33'],
   // White #eab0b0 — borderColor:1 in FamilyScreen
@@ -577,6 +577,18 @@ const TABLE = {
   fillSlateOnPanel: ['#f1f5f9', '#2a4163'],
   // White #f9f9f9 — a text field's fill drawn ON a panel (LocationPicker.web); Dark is lifted so the field shows against the panel
   fillInputOnPanel: ['#f9f9f9', '#2a4163'],
+  // White #e2e8f0 — the track of the Events screen's My / Invites / Drafts toggle (backgroundColor in EventsScreen); Dark is a panel so the active segment (segmentActive) shows against it
+  trackSlate: ['#e2e8f0', '#16263f'],
+  // White #ffffff — the active segment of a segmented toggle on a track (EventsScreen, RequestsScreen); Dark is lifted so it shows against the track
+  segmentActive: ['#ffffff', '#2a4163'],
+  // White #e2e8f0 — a disabled button FILL on a card or sheet (backgroundColor in the request sheets and cards); its label is textSlateFaint. `fillDisabled` is #a0aec0
+  fillDisabledSlate: ['#e2e8f0', '#2a3b57'],
+  // White #dc2626 — the red confirm button FILL under white text (backgroundColor in requests/BlockSheet, RemoveSheet); `dangerStrong` is for text and icons and is too light under white text on Dark
+  dangerStrongFill: ['#dc2626', '#c52a2a'],
+  // White #f2f2f7 (same as background) — a grey button or list FILL drawn ON a card or sheet (backgroundColor in requests/RequestCard, MemoryQuestionCard, ChangeWordSheet, RequestsScreen); Dark is lifted so it shows against the panel
+  fillGroupedOnPanel: ['#f2f2f7', '#2a4163'],
+  // White #f1f5f9 — the soft white subtitle drawn over an event's cover photo (color in EventDetailScreen); kept on both looks (FR-011)
+  onMediaSoft: ['#f1f5f9', '#f1f5f9'],
 };
 
 function column(index) {

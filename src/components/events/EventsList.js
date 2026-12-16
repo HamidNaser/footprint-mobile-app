@@ -31,7 +31,6 @@ import React, { memo, useCallback } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   FlatList,
   ActivityIndicator,
@@ -39,8 +38,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import EventCard from './EventCard';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
-const PRIMARY = '#4361ee';
 
 const TAB_EMPTY = {
   my: { icon: 'calendar-outline', title: 'No events yet', hint: 'Tap + to create your first event.' },
@@ -61,9 +61,11 @@ const EVENTS_PANE_EMPTY = {
 };
 
 const EmptyState = memo(({ cfg }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   return (
     <View style={styles.empty}>
-      <Ionicons name={cfg.icon} size={54} color="#c7d2fe" />
+      <Ionicons name={cfg.icon} size={54} color={palette.eventFaintText} />
       <Text style={styles.emptyTitle}>{cfg.title}</Text>
       <Text style={styles.emptyHint}>{cfg.hint}</Text>
     </View>
@@ -78,16 +80,18 @@ EmptyState.displayName = 'EventsEmptyState';
  * `onRetry` is optional: see the module doc on why a caller might have none to give.
  */
 const ErrorState = memo(({ error, onRetry }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const detail = [error?.status, error?.code].filter(Boolean).join(' · ');
   return (
     <View style={styles.empty}>
-      <Ionicons name="cloud-offline-outline" size={54} color="#fca5a5" />
+      <Ionicons name="cloud-offline-outline" size={54} color={palette.eventDangerFaint} />
       <Text style={styles.emptyTitle}>Couldn't load events</Text>
       <Text style={styles.emptyHint}>{error?.message || 'Something went wrong.'}</Text>
       {!!detail && <Text style={styles.errorDetail}>{detail}</Text>}
       {!!onRetry && (
         <TouchableOpacity style={styles.retryBtn} onPress={onRetry}>
-          <Ionicons name="refresh" size={18} color="#fff" />
+          <Ionicons name="refresh" size={18} color={palette.onPrimary} />
           <Text style={styles.retryText}>Try again</Text>
         </TouchableOpacity>
       )}
@@ -96,24 +100,35 @@ const ErrorState = memo(({ error, onRetry }) => {
 });
 ErrorState.displayName = 'EventsErrorState';
 
-const DraftsRow = memo(({ count, onPress }) => (
+const DraftsRow = memo(({ count, onPress }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  return (
   <TouchableOpacity style={styles.extraRow} onPress={onPress} activeOpacity={0.8}>
-    <Ionicons name="document-outline" size={18} color="#64748b" />
+    <Ionicons name="document-outline" size={18} color={palette.textSlateMuted} />
     <Text style={styles.extraRowText}>{`Drafts (${count})`}</Text>
-    <Ionicons name="chevron-forward" size={18} color="#cbd5e1" />
+    <Ionicons name="chevron-forward" size={18} color={palette.iconSlateFaint} />
   </TouchableOpacity>
-));
+  );
+});
 DraftsRow.displayName = 'EventsDraftsRow';
 
-const CreateRow = memo(({ onPress }) => (
+const CreateRow = memo(({ onPress }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  return (
   <TouchableOpacity style={styles.extraRow} onPress={onPress} activeOpacity={0.8}>
-    <Ionicons name="add-circle-outline" size={18} color={PRIMARY} />
+    <Ionicons name="add-circle-outline" size={18} color={palette.primaryText} />
     <Text style={[styles.extraRowText, styles.createRowText]}>+ New event</Text>
   </TouchableOpacity>
-));
+  );
+});
 CreateRow.displayName = 'EventsCreateRow';
 
-const SectionHeader = memo(({ title }) => <Text style={styles.sectionHeader}>{title}</Text>);
+const SectionHeader = memo(({ title }) => {
+  const styles = useStyles();
+  return <Text style={styles.sectionHeader}>{title}</Text>;
+});
 SectionHeader.displayName = 'EventsSectionHeader';
 
 /**
@@ -153,6 +168,8 @@ export default function EventsList({
   onDrafts,
   onCreate,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const sectioned = upcoming !== undefined || past !== undefined;
   const data = buildData(events, upcoming, past);
   const emptyCfg = sectioned ? EVENTS_PANE_EMPTY : TAB_EMPTY[tab] || TAB_EMPTY.my;
@@ -182,7 +199,7 @@ export default function EventsList({
   if (isLoading && !refreshing) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator size="large" color={PRIMARY} />
+        <ActivityIndicator size="large" color={palette.primaryText} />
       </View>
     );
   }
@@ -207,7 +224,7 @@ export default function EventsList({
       }
       refreshControl={
         onRefresh ? (
-          <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={PRIMARY} />
+          <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={palette.primaryText} />
         ) : undefined
       }
       showsVerticalScrollIndicator={false}
@@ -215,7 +232,7 @@ export default function EventsList({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   loading: {
     flex: 1,
     alignItems: 'center',
@@ -229,7 +246,7 @@ const styles = StyleSheet.create({
   sectionHeader: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#64748b',
+    color: p.textSlateMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.4,
     marginHorizontal: 16,
@@ -240,12 +257,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#fff',
+    backgroundColor: p.card,
     borderRadius: 14,
     padding: 12,
     marginHorizontal: 16,
     marginBottom: 10,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
     shadowRadius: 3,
@@ -255,10 +272,10 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     fontWeight: '600',
-    color: '#1e293b',
+    color: p.textSlate,
   },
   createRowText: {
-    color: PRIMARY,
+    color: p.primaryText,
   },
   empty: {
     alignItems: 'center',
@@ -269,19 +286,19 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#1e293b',
+    color: p.textSlate,
     marginTop: 16,
   },
   emptyHint: {
     fontSize: 14,
-    color: '#64748b',
+    color: p.textSlateMuted,
     textAlign: 'center',
     marginTop: 6,
   },
   errorDetail: {
     marginTop: 6,
     fontSize: 12,
-    color: '#94a3b8',
+    color: p.textSlateFaint,
   },
   retryBtn: {
     flexDirection: 'row',
@@ -291,11 +308,11 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 20,
     borderRadius: 20,
-    backgroundColor: '#4361ee',
+    backgroundColor: p.primary,
   },
   retryText: {
-    color: '#fff',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
-});
+}));

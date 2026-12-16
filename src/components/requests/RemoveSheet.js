@@ -31,8 +31,10 @@ import {
   removeWrongPersonDetail,
   removedStillConnected,
 } from './requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 export default function RemoveSheet({ visible, name, avatar, onRemove, onClose }) {
+  const styles = useStyles();
   const [step, setStep] = useState('why'); // why | sure | done
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -129,23 +131,23 @@ export default function RemoveSheet({ visible, name, avatar, onRemove, onClose }
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 8 },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: p.overlayLight },
+  sheet: { backgroundColor: p.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 8 },
   handleRow: { alignItems: 'center', paddingVertical: 10 },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: p.sheetHandle },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
-  name: { flex: 1, fontSize: 17, fontWeight: '700', color: '#1C1C1E' },
-  row: { paddingVertical: 14, paddingHorizontal: 14, marginBottom: 8, borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA', backgroundColor: '#FFFFFF' },
-  rowLabel: { fontSize: 16, fontWeight: '600', color: '#1C1C1E' },
-  rowDetail: { fontSize: 13, color: '#6B7280', marginTop: 4 },
-  text: { fontSize: 15, color: '#333', marginBottom: 10 },
-  failed: { fontSize: 13, color: '#dc2626', marginBottom: 8 },
-  confirm: { alignItems: 'center', paddingVertical: 12, borderRadius: 12, backgroundColor: '#dc2626' },
-  confirmDisabled: { backgroundColor: '#e2e8f0' },
-  confirmLabel: { fontSize: 15, fontWeight: '600', color: '#fff' },
-  confirmLabelDisabled: { color: '#94a3b8' },
+  name: { flex: 1, fontSize: 17, fontWeight: '700', color: p.textLabel },
+  row: { paddingVertical: 14, paddingHorizontal: 14, marginBottom: 8, borderRadius: 12, borderWidth: 1, borderColor: p.line, backgroundColor: p.surface },
+  rowLabel: { fontSize: 16, fontWeight: '600', color: p.textLabel },
+  rowDetail: { fontSize: 13, color: p.textGreyCool, marginTop: 4 },
+  text: { fontSize: 15, color: p.text, marginBottom: 10 },
+  failed: { fontSize: 13, color: p.dangerStrong, marginBottom: 8 },
+  confirm: { alignItems: 'center', paddingVertical: 12, borderRadius: 12, backgroundColor: p.dangerStrongFill },
+  confirmDisabled: { backgroundColor: p.fillDisabledSlate },
+  confirmLabel: { fontSize: 15, fontWeight: '600', color: p.onPrimary },
+  confirmLabelDisabled: { color: p.textSlateFaint },
   cancel: { alignItems: 'center', paddingVertical: 14, marginTop: 8 },
-  cancelLabel: { fontSize: 15, fontWeight: '600', color: '#8E8E93' },
-});
+  cancelLabel: { fontSize: 15, fontWeight: '600', color: p.textMuted },
+}));

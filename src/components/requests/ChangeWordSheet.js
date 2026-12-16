@@ -25,11 +25,12 @@ import {
   changeWordTitle,
   proposalWaitingLine,
 } from './requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
 const ELSE = 'else';
 
 export default function ChangeWordSheet({ target, accessToken, pending, onProposed, onClose }) {
+  const styles = useStyles();
   const [choice, setChoice] = useState(null);
   const [own, setOwn] = useState('');
   const [waiting, setWaiting] = useState(null); // the word of a proposal that waits
@@ -161,25 +162,25 @@ export default function ChangeWordSheet({ target, accessToken, pending, onPropos
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 8 },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: p.overlayLight },
+  sheet: { backgroundColor: p.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 8 },
   handleRow: { alignItems: 'center', paddingVertical: 10 },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: p.sheetHandle },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  title: { fontSize: 17, fontWeight: '700', color: '#1C1C1E', flex: 1 },
-  text: { fontSize: 15, color: '#333', marginBottom: 12 },
-  list: { maxHeight: 320, borderRadius: 12, backgroundColor: '#F2F2F7', padding: 4 },
+  title: { fontSize: 17, fontWeight: '700', color: p.textLabel, flex: 1 },
+  text: { fontSize: 15, color: p.text, marginBottom: 12 },
+  list: { maxHeight: 320, borderRadius: 12, backgroundColor: p.fillGroupedOnPanel, padding: 4 },
   option: { paddingVertical: 10, paddingHorizontal: 10, borderRadius: 8 },
-  optionSelected: { backgroundColor: '#dbe4ff' },
-  optionLabel: { fontSize: 15, color: '#1a1a2e' },
-  ownInput: { marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: '#cbd5e1', fontSize: 15 },
-  failed: { fontSize: 13, color: '#dc2626', marginTop: 8 },
-  ask: { alignItems: 'center', paddingVertical: 12, marginTop: 12, borderRadius: 12, backgroundColor: PRIMARY_COLOR },
-  askDisabled: { backgroundColor: '#e2e8f0' },
-  askLabel: { fontSize: 15, fontWeight: '600', color: '#fff' },
-  askLabelDisabled: { color: '#94a3b8' },
+  optionSelected: { backgroundColor: p.requestTint },
+  optionLabel: { fontSize: 15, color: p.textInk },
+  ownInput: { marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: p.lineSlateStrong, fontSize: 15, color: p.textStrong },
+  failed: { fontSize: 13, color: p.dangerStrong, marginTop: 8 },
+  ask: { alignItems: 'center', paddingVertical: 12, marginTop: 12, borderRadius: 12, backgroundColor: p.primary },
+  askDisabled: { backgroundColor: p.fillDisabledSlate },
+  askLabel: { fontSize: 15, fontWeight: '600', color: p.onPrimary },
+  askLabelDisabled: { color: p.textSlateFaint },
   cancel: { alignItems: 'center', paddingVertical: 14, marginTop: 8 },
-  cancelLabel: { fontSize: 15, fontWeight: '600', color: '#8E8E93' },
-});
+  cancelLabel: { fontSize: 15, fontWeight: '600', color: p.textMuted },
+}));
