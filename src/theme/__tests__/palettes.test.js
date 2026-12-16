@@ -43,3 +43,22 @@ describe('palettes', () => {
     expect(Object.isFrozen(palettes.dark)).toBe(true);
   });
 });
+
+describe('White covers today\'s colours (T003 inventory)', () => {
+  // eslint-disable-next-line global-require
+  const { normaliseColour } = require('../../../scripts/colourBaseline');
+  // eslint-disable-next-line global-require
+  const baseline = require('./whiteBaseline.json');
+
+  it('has a role for every distinct colour in the release/1.0 baseline', () => {
+    const whites = new Set(Object.values(palettes.white).map(normaliseColour));
+    const missing = [...new Set(Object.values(baseline.files).flat())].filter((c) => !whites.has(c));
+    expect(missing).toEqual([]);
+  });
+
+  it('holds no White value that today\'s code does not use', () => {
+    const used = new Set(Object.values(baseline.files).flat());
+    const extra = Object.values(palettes.white).map(normaliseColour).filter((c) => !used.has(c));
+    expect(extra).toEqual([]);
+  });
+});
