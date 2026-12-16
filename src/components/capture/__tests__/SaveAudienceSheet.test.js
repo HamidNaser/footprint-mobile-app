@@ -243,6 +243,21 @@ describe('SaveAudienceSheet: the four audiences, Family pre-selected (FR-010)', 
     expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
   });
 
+  it('lifts the sheet above the keyboard on iOS only (058 review)', async () => {
+    const { Platform } = require('react-native');
+    const original = Platform.OS;
+    try {
+      Platform.OS = 'ios';
+      let tree = await render();
+      expect(tree.root.findByProps({ testID: 'audience-sheet-keyboard' }).props.behavior).toBe('padding');
+      Platform.OS = 'android';
+      tree = await render();
+      expect(tree.root.findByProps({ testID: 'audience-sheet-keyboard' }).props.behavior).toBeUndefined();
+    } finally {
+      Platform.OS = original;
+    }
+  });
+
   it('renders nothing while it is not visible', async () => {
     const tree = await render({ visible: false });
 

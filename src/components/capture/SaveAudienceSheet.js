@@ -63,6 +63,8 @@ import {
   Modal,
   ScrollView,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -385,7 +387,12 @@ export default function SaveAudienceSheet({
       // no more than the other two (FR-011).
       onRequestClose={requestClose}
     >
-      <View style={styles.overlay}>
+      {/* 058 review: on iOS the keyboard must not cover the search box or Save (as JournalComposeModal). */}
+      <KeyboardAvoidingView
+        testID="audience-sheet-keyboard"
+        style={styles.overlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <TouchableOpacity
           testID="audience-sheet-backdrop"
           accessibilityRole="button"
@@ -485,7 +492,7 @@ export default function SaveAudienceSheet({
             )}
           </SafeAreaView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

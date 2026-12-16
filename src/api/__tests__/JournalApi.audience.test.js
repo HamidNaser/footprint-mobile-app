@@ -91,6 +91,15 @@ describe.each([
     expect(body).not.toHaveProperty('sharedWith');
   });
 
+  it('answering a memory request sends answersRequestId with the people audience, no visibility', async () => {
+    const body = await send(memory({ visibility: 'custom', sharedWith: AUNTS, answersRequestId: 'req-1' }));
+
+    expect(body.answersRequestId).toBe('req-1');
+    expect(body.audience).toEqual({ kind: 'people', userIds: AUNTS });
+    expect(body).not.toHaveProperty('visibility');
+    expect(body).not.toHaveProperty('sharedWith');
+  });
+
   it('custom with no list is sent as private, with no audience (fails closed)', async () => {
     for (const sharedWith of [undefined, null]) {
       post.mockClear();

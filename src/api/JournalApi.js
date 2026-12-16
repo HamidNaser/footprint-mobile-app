@@ -331,6 +331,8 @@ class JournalApiClass {
   /**
    * Format local entry for API
    * @param {object} entry - Local entry object
+   *
+   * No longer sends the audience: every caller must spread `_createAudienceOf` / `_updateAudienceOf`.
    */
   _formatEntryForApi(entry) {
     // Build the nested location the Hub expects ({ lat, lng, name }), from either
