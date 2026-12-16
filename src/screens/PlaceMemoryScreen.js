@@ -24,7 +24,8 @@
  * ⚠ The two are not freely combinable on the wire: there is no client-side way to resolve "every
  * family connection" into user ids without the web's audience-preview service (feature 011),
  * which this app does not have. So picking even one individual person switches the saved
- * audience to the existing `custom`/`sharedWith` mechanism -- the exact hand-picked list, which
+ * audience to a people audience (`audience: {kind:'people', userIds}`, 058 -- JournalApi sends it
+ * for a `custom`/`sharedWith` memory) -- the exact hand-picked list, which
  * always includes the locked person when there is one. This never silently drops anyone
  * (sharing fails closed): a locked person is never left off an audience resolved from a built-in
  * choice that might not actually include them.

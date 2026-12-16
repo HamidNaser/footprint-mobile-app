@@ -23,6 +23,29 @@ export const EntryVisibility = {
 };
 
 /**
+ * 058: the fifth audience -- a fixed list of people (`sharedWith`). The four words above (and
+ * 'family_friends') never carry a list; only this one does.
+ */
+export const CUSTOM_VISIBILITY = 'custom';
+
+/**
+ * The list a memory keeps for an audience: a copy of `sharedWith` when the audience is
+ * `custom`, null for every other word. One rule for every write path, so a list can never sit
+ * under a word (058 data model). Copied, so a group edited later cannot reach it (FR-006).
+ */
+export function audienceListFor(visibility, sharedWith) {
+  return visibility === CUSTOM_VISIBILITY && Array.isArray(sharedWith) ? [...sharedWith] : null;
+}
+
+/** The same people, whatever the order. Null and an absent list are the same thing. */
+export function sameAudienceList(a, b) {
+  const left = Array.isArray(a) ? [...a].sort() : null;
+  const right = Array.isArray(b) ? [...b].sort() : null;
+  if (left === null || right === null) return left === right;
+  return left.length === right.length && left.every((id, i) => id === right[i]);
+}
+
+/**
  * Who may see a memory's EXACT coordinates. Separate from visibility, which decides who sees
  * the memory at all: anybody below this level is shown a coarsened (~1km) position instead.
  * Mirrors the backend's LocationSharingLevels and the compose screen's own picker.
@@ -76,6 +99,8 @@ class JournalRepositoryClass extends BaseRepository {
       contentBlocks: entryData.contentBlocks || [],
       location: entryData.location || null,
       visibility: entryData.visibility || EntryVisibility.PRIVATE,
+      // 058: the chosen people, fixed as they are at this save (FR-006). Only with `custom`.
+      sharedWith: audienceListFor(entryData.visibility, entryData.sharedWith),
       // Who may see the exact coordinates, as picked per memory in the compose screen. The
       // same default the picker shows, and the narrowest, so a caller that says nothing
       // cannot accidentally share a position more widely than the person expected.
@@ -141,6 +166,8 @@ class JournalRepositoryClass extends BaseRepository {
       contentBlocks: serverEntry.contentBlocks || [],
       location: serverEntry.location || null,
       visibility: serverEntry.visibility || EntryVisibility.PRIVATE,
+      // 058: the server's own list, kept only with its `custom` (data model `sharedWith`).
+      sharedWith: audienceListFor(serverEntry.visibility, serverEntry.sharedWith),
       // Kept rather than re-derived, so a level set on another device is not lost on the way
       // in and then pushed back narrower on the next edit. A server that sends nothing falls
       // to 'private' in insertEntry, which under-shares rather than over-shares.
@@ -343,13 +370,30 @@ class JournalRepositoryClass extends BaseRepository {
     if (updates.location !== undefined) {
       updateData.location = updates.location;
     }
-    if (updates.visibility !== undefined) {
-      updateData.visibility = updates.visibility;
+    // 058: a list handed over with no word is a pick of those people, so it is `custom` -- the
+    // list never sits under one of the four words.
+    const pickedList = Array.isArray(updates.sharedWith);
+    const visibility = updates.visibility !== undefined
+      ? updates.visibility
+      : (pickedList ? CUSTOM_VISIBILITY : undefined);
+    if (visibility !== undefined) {
+      updateData.visibility = visibility;
       // 048 R4: the word is re-sent on every edit, so the server cannot tell a deliberate pick
       // from a text edit. Say so only when the person really picked a different one, and only for
       // a memory the server already holds -- a create sends no flag and has nobody to remove.
       // Never set back to false here: an earlier pick not yet pushed still has to be said.
-      if (entry.serverId && updates.visibility !== entry.visibility) {
+      let changed = visibility !== entry.visibility;
+      if (visibility !== CUSTOM_VISIBILITY) {
+        // Any of the four words: no list.
+        updateData.sharedWith = null;
+      } else if (pickedList) {
+        // A new list, fixed as it is now (FR-006). The same people again is not a change.
+        updateData.sharedWith = audienceListFor(visibility, updates.sharedWith);
+        if (!sameAudienceList(updateData.sharedWith, entry.sharedWith)) changed = true;
+      }
+      // `custom` re-sent with no list (an editor re-sending the word it showed) keeps the
+      // stored list: editing must not change who can see it (FR-011).
+      if (entry.serverId && changed) {
         updateData.audienceChanged = true;
       }
     }
@@ -486,7 +530,7 @@ class JournalRepositoryClass extends BaseRepository {
    * fields directly and marks the entry SYNCED WITHOUT re-enqueuing a push,
    * so reconciliation never triggers a sync feedback loop.
    * @param {string} localId - Local ID
-   * @param {object} updates - Server fields { contentBlocks, location, visibility, updatedAt }
+   * @param {object} updates - Server fields { contentBlocks, location, visibility, sharedWith, updatedAt }
    */
   async applyServerUpdate(localId, updates = {}) {
     if (!localId) {
@@ -498,6 +542,9 @@ class JournalRepositoryClass extends BaseRepository {
     if (updates.location !== undefined) updateData.location = updates.location;
     if (updates.visibility !== undefined) {
       updateData.visibility = updates.visibility;
+      // 058: the server's list lands with the server's word, never a local one under it -- a
+      // copy whose `custom` carries no list stores none rather than keeping this phone's.
+      updateData.sharedWith = audienceListFor(updates.visibility, updates.sharedWith);
       // The server's word is now the stored one, so there is no unsent pick left to say (048 R4).
       updateData.audienceChanged = false;
     }
@@ -524,10 +571,13 @@ class JournalRepositoryClass extends BaseRepository {
    * flag must survive.
    * @param {string} localId - Local ID
    * @param {string} sentVisibility - The visibility the successful push carried
+   * @param {string[]|null} [sentSharedWith] - 058: the list it carried. A different list
+   *   picked in the meantime is a different audience too. Omitted, only the word is compared.
    */
-  async clearAudienceChanged(localId, sentVisibility) {
+  async clearAudienceChanged(localId, sentVisibility, sentSharedWith) {
     const row = await this.dbService.getEntryByLocalId(localId);
     if (!row || !row.audienceChanged || row.visibility !== sentVisibility) return;
+    if (sentSharedWith !== undefined && !sameAudienceList(row.sharedWith, sentSharedWith)) return;
     await this.dbService.updateEntry(localId, { audienceChanged: false }, { touchUpdatedAt: false });
     this.log('clearAudienceChanged', { localId });
   }
@@ -751,6 +801,8 @@ class JournalRepositoryClass extends BaseRepository {
       // below (search, date range, entries-with-media) has to be mapped here too, or those
       // reads silently lose it the way every unmapped column in this file always has.
       narratorName: row.narrator_name ?? null,
+      // 058 T002: as DatabaseService._mapEntryRow.
+      sharedWith: row.shared_with ? JSON.parse(row.shared_with) : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,

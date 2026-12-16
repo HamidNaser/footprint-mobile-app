@@ -1,0 +1,126 @@
+import { listGroups, groupPeople, connections } from '../AudienceService';
+
+const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+const fail = (status, body = {}) => ({ ok: false, status, json: async () => body });
+
+beforeEach(() => { global.fetch = jest.fn(); });
+
+describe('listGroups', () => {
+  it('GETs the Users groups with the bearer token and returns id, name, memberCount', async () => {
+    fetch.mockResolvedValue(ok({ groups: [{ id: 'g1', name: 'Close', members: [{}], memberCount: 3 }] }));
+    const out = await listGroups('tok');
+    expect(fetch.mock.calls[0][0]).toMatch(/\/api\/v1\/users\/me\/groups$/);
+    expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer tok');
+    expect(out).toEqual([{ id: 'g1', name: 'Close', memberCount: 3 }]);
+  });
+  it('returns an empty list when the person has no groups', async () => {
+    fetch.mockResolvedValue(ok({ groups: [] }));
+    expect(await listGroups('t')).toEqual([]);
+  });
+  it('throws on a failed request', async () => {
+    fetch.mockResolvedValue(fail(503));
+    await expect(listGroups('t')).rejects.toMatchObject({ status: 503 });
+  });
+  it('throws on a malformed answer', async () => {
+    fetch.mockResolvedValue(ok({ nope: 1 }));
+    await expect(listGroups('t')).rejects.toMatchObject({ code: 'malformed_response' });
+  });
+  it('throws when the request itself fails', async () => {
+    fetch.mockRejectedValue(new Error('offline'));
+    await expect(listGroups('t')).rejects.toThrow('offline');
+  });
+});
+
+describe('groupPeople', () => {
+  it('POSTs the group selection to the Hub preview and returns the user ids', async () => {
+    fetch.mockResolvedValue(ok({ people: [{ userId: 'a', displayName: 'A' }, { userId: 'b' }] }));
+    const out = await groupPeople('g1', 'tok');
+    const [url, opts] = fetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/journals\/audience\/preview$/);
+    expect(opts.method).toBe('POST');
+    expect(JSON.parse(opts.body)).toEqual({ selections: [{ kind: 'group', groupId: 'g1' }] });
+    expect(opts.headers.Authorization).toBe('Bearer tok');
+    expect(out).toEqual(['a', 'b']);
+  });
+  it('throws nobody_in_group when the group means nobody', async () => {
+    fetch.mockResolvedValue(ok({ people: [] }));
+    await expect(groupPeople('g1', 't')).rejects.toMatchObject({ code: 'nobody_in_group' });
+  });
+  it('throws on a failed request, never returning an empty list', async () => {
+    fetch.mockResolvedValue(fail(503, { code: 'audience_unavailable' }));
+    await expect(groupPeople('g1', 't')).rejects.toMatchObject({ status: 503, code: 'audience_unavailable' });
+  });
+  it.each([{}, { people: null }, { people: [{}] }, { people: [{ userId: '' }] }])('throws on malformed %j', async (b) => {
+    fetch.mockResolvedValue(ok(b));
+    await expect(groupPeople('g1', 't')).rejects.toMatchObject({ code: 'malformed_response' });
+  });
+  it('refuses a missing group id without calling the network', async () => {
+    await expect(groupPeople('', 't')).rejects.toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('connections (058 T010)', () => {
+  const friend = (id, firstName, lastName, extra = {}) => ({ id: `fl-${id}`, friend: { id, firstName, lastName, ...extra } });
+  const family = (id, firstName, lastName, extra = {}) => ({ id: `ml-${id}`, relatedUser: { id, firstName, lastName, ...extra } });
+  /** Answers by URL so the order of the two reads does not matter. */
+  const answer = (friendsRes, familyRes) => {
+    fetch.mockImplementation(async (url) => (url.includes('/users/me/friends') ? friendsRes : familyRes));
+  };
+
+  it('reads accepted friends and family with the bearer token', async () => {
+    answer(ok({ links: [] }), ok({ links: [] }));
+    await connections('tok');
+    const urls = fetch.mock.calls.map((c) => c[0]).sort();
+    expect(urls[0]).toMatch(/\/api\/v1\/users\/me\/family\?status=Accepted$/);
+    expect(urls[1]).toMatch(/\/api\/v1\/users\/me\/friends\?status=Accepted$/);
+    fetch.mock.calls.forEach((c) => expect(c[1].headers.Authorization).toBe('Bearer tok'));
+  });
+
+  it('returns each person once with a built name, sorted by name', async () => {
+    answer(
+      ok({ links: [friend('u1', 'Sami', 'Haddad'), friend('u2', 'Lina', null)] }),
+      ok({ links: [family('u3', 'Omar', 'Naser'), family('u1', 'Sami', 'Haddad')] }),
+    );
+    expect(await connections('t')).toEqual([
+      { userId: 'u2', name: 'Lina' },
+      { userId: 'u3', name: 'Omar Naser' },
+      { userId: 'u1', name: 'Sami Haddad' },
+    ]);
+  });
+
+  it('falls back to the visible id when a person has no name', async () => {
+    answer(ok({ links: [friend('u1', '', null, { visibleId: 'sami7' })] }), ok({ links: [] }));
+    expect(await connections('t')).toEqual([{ userId: 'u1', name: 'sami7' }]);
+  });
+
+  it('returns an empty list when the person has nobody yet', async () => {
+    answer(ok({ links: [] }), ok({ links: [] }));
+    expect(await connections('t')).toEqual([]);
+  });
+
+  it('throws when the friends read fails, never returning family alone', async () => {
+    answer(fail(503), ok({ links: [family('u3', 'Omar')] }));
+    await expect(connections('t')).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('throws when the family read fails, never returning friends alone', async () => {
+    answer(ok({ links: [friend('u1', 'Sami')] }), fail(500));
+    await expect(connections('t')).rejects.toMatchObject({ status: 500 });
+  });
+
+  it('throws when a read cannot reach the server', async () => {
+    fetch.mockRejectedValue(new Error('offline'));
+    await expect(connections('t')).rejects.toThrow('offline');
+  });
+
+  it.each([
+    [{}, { links: [] }],
+    [{ links: [] }, { links: null }],
+    [{ links: [{ id: 'x' }] }, { links: [] }],
+    [{ links: [] }, { links: [{ relatedUser: { id: '' } }] }],
+  ])('throws malformed_response on %j / %j', async (f, m) => {
+    answer(ok(f), ok(m));
+    await expect(connections('t')).rejects.toMatchObject({ code: 'malformed_response' });
+  });
+});

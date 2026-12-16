@@ -35,7 +35,7 @@ import { VideoThumbnail } from '../components/media/VideoThumbnail';
 import { formatPeriodDate } from '../utils/periodDate';
 // The card's own words for a memory the server would not share, so this screen says the same
 // thing the card that opened it said (SC-010).
-import { NOT_SHARED_YET } from '../components/journal/shareLabels';
+import { NOT_SHARED_YET, peopleCountLabel } from '../components/journal/shareLabels';
 import AddedLaterMark from '../components/journal/AddedLaterMark';
 import { pieceIsAddedLater } from '../utils/addedLater';
 
@@ -469,7 +469,7 @@ export const JournalEntryDetail = ({
               <Text style={styles.metadataText}>{NOT_SHARED_YET}</Text>
             </View>
           ) : (
-            entry.visibility && (
+            entry.visibility && (entry.visibility !== 'custom' || peopleCountLabel(entry)) && (
               <View style={styles.metadataRow}>
                 <Ionicons
                   name={entry.visibility === 'private' ? 'lock-closed-outline' : 'people-outline'}
@@ -477,7 +477,8 @@ export const JournalEntryDetail = ({
                   color="#8E8E93"
                 />
                 <Text style={styles.metadataText}>
-                  {entry.visibility.charAt(0).toUpperCase() + entry.visibility.slice(1)}
+                  {peopleCountLabel(entry) ??
+                    entry.visibility.charAt(0).toUpperCase() + entry.visibility.slice(1)}
                 </Text>
               </View>
             )

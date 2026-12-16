@@ -526,12 +526,20 @@ jest.mock('../../../components/capture/SaveAudienceSheet', () => {
             onPress={() => onChoose?.(value)}
           />
         ))}
+        {/* 058 T007: a group tap hands over the group's people as they are at this moment.
+            The list is the module's own, so a test can change the group afterwards (FR-006). */}
+        <TouchableOpacity
+          testID="audience-option-group-cousins"
+          onPress={() => onChoose?.({ visibility: 'custom', sharedWith: Mock.cousins })}
+        />
         <TouchableOpacity testID="audience-sheet-cancel-button" onPress={onDismiss} />
       </View>
     );
   };
 
   Mock.displayName = 'SaveAudienceSheetMock';
+  /** The Cousins group's people, as the sheet would read them; mutable on purpose. */
+  Mock.cousins = ['user-ana', 'user-ben', 'user-cy'];
 
   return { __esModule: true, default: Mock, SaveAudienceSheet: Mock, AUDIENCE_OPTIONS };
 });
@@ -1556,6 +1564,42 @@ describe('CaptureScreen: Save asks only who can see it (FR-010)', () => {
     }
   });
 
+  // 058 T008 (FR-002, US1 acceptance 2): one tap on a group saves the memory for exactly that
+  // group's people and nobody else.
+  it('saves for exactly the people of the chosen group when a group is tapped', async () => {
+    const tree = await render();
+    await tap(tree, 'capture-type-button');
+    await tap(tree, 'capture-save-button');
+    await tap(tree, 'audience-option-group-cousins');
+
+    expect(createEntry).toHaveBeenCalledTimes(1);
+    const entryData = createEntry.mock.calls[0][0];
+    expect(entryData.visibility).toBe('custom');
+    expect(entryData.sharedWith).toEqual(['user-ana', 'user-ben', 'user-cy']);
+  });
+
+  // 058 T008 (FR-006, US1 acceptance 3): the people are fixed when the memory is saved. A list
+  // the sheet hands over is copied, so a later change to the group cannot reach it.
+  it('fixes the chosen people at the moment of saving', async () => {
+    const SaveAudienceSheet = jest.requireMock(
+      '../../../components/capture/SaveAudienceSheet',
+    ).default;
+    const original = SaveAudienceSheet.cousins;
+    try {
+      SaveAudienceSheet.cousins = ['user-ana', 'user-ben', 'user-cy'];
+      const tree = await render();
+      await tap(tree, 'capture-type-button');
+      await tap(tree, 'capture-save-button');
+      await tap(tree, 'audience-option-group-cousins');
+
+      SaveAudienceSheet.cousins.push('user-dee');
+
+      expect(createEntry.mock.calls[0][0].sharedWith).toEqual(['user-ana', 'user-ben', 'user-cy']);
+    } finally {
+      SaveAudienceSheet.cousins = original;
+    }
+  });
+
   it('will not start a save while a recording is still running', async () => {
     const tree = await render();
 
@@ -2379,6 +2423,31 @@ describe('CaptureScreen: a save that failed can be tried again (FR-017, M5)', ()
     expect(has(tree, 'capture-save-error')).toBe(false);
   });
 
+  // 058 T008: a retry reuses the very choice the first attempt used -- a group's people stay
+  // that group's people, never narrowed or widened to a word.
+  it('retries a group choice with the same people, without asking again', async () => {
+    const save = deferred();
+    createEntry.mockImplementation(() => save.promise);
+
+    const tree = await render();
+    await tap(tree, 'capture-type-button');
+    await type(tree, 'piece-note-input-0', 'Rain on the bus window');
+    await tap(tree, 'capture-save-button');
+    await tap(tree, 'audience-option-group-cousins');
+    await act(async () => {
+      save.fail(new Error('disk full'));
+    });
+
+    createEntry.mockImplementation(async () => ({ localId: 'entry-1', date: '2026-11-08' }));
+    await tap(tree, 'capture-save-retry-button');
+
+    expect(has(tree, 'audience-sheet')).toBe(false);
+    expect(createEntry).toHaveBeenCalledTimes(2);
+    expect(createEntry.mock.calls[1][0].visibility).toBe('custom');
+    expect(createEntry.mock.calls[1][0].sharedWith).toEqual(['user-ana', 'user-ben', 'user-cy']);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
   it('can be tried again more than once, and the banner comes back each time', async () => {
     const tree = await failTheSave();
 
@@ -3117,7 +3186,10 @@ describe('CaptureScreen: editing a saved memory (FR-018)', () => {
     expect(has(tree, 'audience-sheet')).toBe(false);
     expect(updateEntry).toHaveBeenCalledTimes(1);
     expect(updateEntry.mock.calls[0][0]).toBe(ENTRY_LOCAL_ID);
-    expect(updateEntry.mock.calls[0][1].visibility).toBe('family_friends');
+    // 058 FR-011: an edit sends no audience at all, so the one the memory has stays -- a word
+    // read when the editor opened could otherwise turn chosen people back into a word.
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('visibility');
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('sharedWith');
     // FR-018, SC-005: the same memory, updated. Never a second one.
     expect(createEntry).not.toHaveBeenCalled();
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
@@ -3192,6 +3264,20 @@ describe('CaptureScreen: editing a saved memory (FR-018)', () => {
     expect(sent).toContainEqual(SAVED_BLOCKS[3]);
   });
 
+  // 058 FR-011: a memory saved for chosen people stays for exactly those people when edited.
+  // Sending its word back ('custom' with no list) would be refused, or worse, rewrite it.
+  it('edits a memory saved for chosen people without touching who can see it', async () => {
+    const tree = await openEdit({ visibility: 'custom', sharedWith: ['user-ana', 'user-ben'] });
+    await type(tree, 'piece-note-input-1', 'Reworded, still for the same two');
+    await tap(tree, 'capture-save-button');
+
+    expect(has(tree, 'audience-sheet')).toBe(false);
+    expect(updateEntry).toHaveBeenCalledTimes(1);
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('visibility');
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('sharedWith');
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
   it('stores an edit of a memory whose share was refused, without re-sharing it', async () => {
     const tree = await openEdit({ serverId: null, shareState: 'refused', syncStatus: 'pending' });
 
@@ -3202,11 +3288,7 @@ describe('CaptureScreen: editing a saved memory (FR-018)', () => {
     // `shareState`, so the card still says "Not shared"; no server id; no re-share. Choosing
     // an audience again is the card's own action, and it is what enqueues the CREATE.
     expect(updateEntry).toHaveBeenCalledTimes(1);
-    expect(Object.keys(updateEntry.mock.calls[0][1]).sort()).toEqual([
-      'contentBlocks',
-      'visibility',
-    ]);
-    expect(updateEntry.mock.calls[0][1].visibility).toBe('family_friends');
+    expect(Object.keys(updateEntry.mock.calls[0][1]).sort()).toEqual(['contentBlocks']);
     expect(has(tree, 'audience-sheet')).toBe(false);
     expect(createEntry).not.toHaveBeenCalled();
     // Nothing on this screen queues anything for the server, in either mode (FR-014).
@@ -3287,7 +3369,7 @@ describe('CaptureScreen: editing a saved memory (FR-018)', () => {
     expect(has(tree, 'audience-sheet')).toBe(false);
     expect(updateEntry).toHaveBeenCalledTimes(2);
     expect(updateEntry.mock.calls[1][0]).toBe(ENTRY_LOCAL_ID);
-    expect(updateEntry.mock.calls[1][1].visibility).toBe('family_friends');
+    expect(updateEntry.mock.calls[1][1]).not.toHaveProperty('visibility');
     // A retry, not a different save: the same memory, the same pieces.
     expect(blocksSent(1)).toEqual(blocksSent(0));
     expect(createEntry).not.toHaveBeenCalled();
@@ -4458,7 +4540,7 @@ describe('CaptureScreen: Remove takes a piece back out (FR-036)', () => {
       expect(has(tree, 'audience-sheet')).toBe(false);
       expect(updateEntry).toHaveBeenCalledTimes(1);
       expect(updateEntry.mock.calls[0][0]).toBe(ENTRY_LOCAL_ID);
-      expect(updateEntry.mock.calls[0][1].visibility).toBe('family_friends');
+      expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('visibility');
       // One memory, not two (FR-018).
       expect(createEntry).not.toHaveBeenCalled();
 

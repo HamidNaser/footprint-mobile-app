@@ -2263,13 +2263,15 @@ export default function JournalScreen({ navigation, route }) {
    * "please try again" would be advice that cannot work. The person is told what would have to
    * change instead.
    */
-  const handleReshare = useCallback(async (entry, visibility) => {
+  // 058 FR-010: `choice` is a word or `{ visibility: 'custom', sharedWith }`, handed to
+  // `reshareEntry` exactly as the sheet gave it -- never narrowed to a word here.
+  const handleReshare = useCallback(async (entry, choice) => {
     const localId = entry?.localId;
     // Unreachable from the Journal list -- `SaveAudienceSheet` reports an audience or nothing
     // at all -- but it was a bare `return`, which is a silent no-op immediately after the
     // person made an explicit choice. FR-011: a refusal is never silent, and that cuts both
     // ways. Nothing is shared either way, and the card goes on saying so.
-    if (!localId || !visibility) {
+    if (!localId || !choice) {
       Alert.alert(
         'Could not share that memory',
         'No audience came through with that choice, so nothing has changed: it is still on ' +
@@ -2279,7 +2281,7 @@ export default function JournalScreen({ navigation, route }) {
     }
 
     try {
-      await JournalService.reshareEntry(localId, visibility);
+      await JournalService.reshareEntry(localId, choice);
       // The feed, and then the open day and the index: a re-share is a card action like the two
       // above, and the card it was tapped on is in the day's own list, which is a separate read.
       // Without this the card goes on saying "Not shared" about a memory just shared.
