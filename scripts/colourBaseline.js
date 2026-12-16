@@ -23,6 +23,10 @@
  *     other CSS names to their hex; `transparent` stays `transparent`.
  * Two spellings that draw the same pixel therefore compare equal; two different shades never do.
  *
+ * Known limits: the NAMED table covers only the names listed in it, so any other CSS colour name is
+ * not recognised; and named colours inside compound strings (`'1px solid white'`) are not detected,
+ * because a name counts only when it is the whole string.
+ *
  * Usage: node scripts/colourBaseline.js <git-ref> <list> > out.json
  *   <list> is a file with one path per line, or an earlier baseline JSON whose `files` keys are
  *   reused (to regenerate: node scripts/colourBaseline.js origin/release/1.0

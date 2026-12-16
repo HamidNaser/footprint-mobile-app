@@ -56,6 +56,9 @@ describe('White covers today\'s colours (T003 inventory)', () => {
     expect(missing).toEqual([]);
   });
 
+  // A new White value must come from regenerating the baseline (scripts/colourBaseline.js), never
+  // from relaxing this assertion. React Native default surfaces and the `dynamic` colours are the
+  // expected cases.
   it('holds no White value that today\'s code does not use', () => {
     const used = new Set(Object.values(baseline.files).flat());
     const extra = Object.values(palettes.white).map(normaliseColour).filter((c) => !used.has(c));
