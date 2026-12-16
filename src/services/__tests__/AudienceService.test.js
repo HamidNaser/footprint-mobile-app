@@ -1,4 +1,4 @@
-import { listGroups, groupPeople } from '../AudienceService';
+import { listGroups, groupPeople, connections } from '../AudienceService';
 
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 const fail = (status, body = {}) => ({ ok: false, status, json: async () => body });
@@ -57,5 +57,70 @@ describe('groupPeople', () => {
   it('refuses a missing group id without calling the network', async () => {
     await expect(groupPeople('', 't')).rejects.toBeTruthy();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('connections (058 T010)', () => {
+  const friend = (id, firstName, lastName, extra = {}) => ({ id: `fl-${id}`, friend: { id, firstName, lastName, ...extra } });
+  const family = (id, firstName, lastName, extra = {}) => ({ id: `ml-${id}`, relatedUser: { id, firstName, lastName, ...extra } });
+  /** Answers by URL so the order of the two reads does not matter. */
+  const answer = (friendsRes, familyRes) => {
+    fetch.mockImplementation(async (url) => (url.includes('/users/me/friends') ? friendsRes : familyRes));
+  };
+
+  it('reads accepted friends and family with the bearer token', async () => {
+    answer(ok({ links: [] }), ok({ links: [] }));
+    await connections('tok');
+    const urls = fetch.mock.calls.map((c) => c[0]).sort();
+    expect(urls[0]).toMatch(/\/api\/v1\/users\/me\/family\?status=Accepted$/);
+    expect(urls[1]).toMatch(/\/api\/v1\/users\/me\/friends\?status=Accepted$/);
+    fetch.mock.calls.forEach((c) => expect(c[1].headers.Authorization).toBe('Bearer tok'));
+  });
+
+  it('returns each person once with a built name, sorted by name', async () => {
+    answer(
+      ok({ links: [friend('u1', 'Sami', 'Haddad'), friend('u2', 'Lina', null)] }),
+      ok({ links: [family('u3', 'Omar', 'Naser'), family('u1', 'Sami', 'Haddad')] }),
+    );
+    expect(await connections('t')).toEqual([
+      { userId: 'u2', name: 'Lina' },
+      { userId: 'u3', name: 'Omar Naser' },
+      { userId: 'u1', name: 'Sami Haddad' },
+    ]);
+  });
+
+  it('falls back to the visible id when a person has no name', async () => {
+    answer(ok({ links: [friend('u1', '', null, { visibleId: 'sami7' })] }), ok({ links: [] }));
+    expect(await connections('t')).toEqual([{ userId: 'u1', name: 'sami7' }]);
+  });
+
+  it('returns an empty list when the person has nobody yet', async () => {
+    answer(ok({ links: [] }), ok({ links: [] }));
+    expect(await connections('t')).toEqual([]);
+  });
+
+  it('throws when the friends read fails, never returning family alone', async () => {
+    answer(fail(503), ok({ links: [family('u3', 'Omar')] }));
+    await expect(connections('t')).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('throws when the family read fails, never returning friends alone', async () => {
+    answer(ok({ links: [friend('u1', 'Sami')] }), fail(500));
+    await expect(connections('t')).rejects.toMatchObject({ status: 500 });
+  });
+
+  it('throws when a read cannot reach the server', async () => {
+    fetch.mockRejectedValue(new Error('offline'));
+    await expect(connections('t')).rejects.toThrow('offline');
+  });
+
+  it.each([
+    [{}, { links: [] }],
+    [{ links: [] }, { links: null }],
+    [{ links: [{ id: 'x' }] }, { links: [] }],
+    [{ links: [] }, { links: [{ relatedUser: { id: '' } }] }],
+  ])('throws malformed_response on %j / %j', async (f, m) => {
+    answer(ok(f), ok(m));
+    await expect(connections('t')).rejects.toMatchObject({ code: 'malformed_response' });
   });
 });
