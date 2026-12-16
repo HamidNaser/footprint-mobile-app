@@ -2507,7 +2507,7 @@ const useStyles = makeStyles((p) => ({
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: p.brand,
+    backgroundColor: p.brandFill,
   },
   saveButtonDisabled: {
     backgroundColor: p.line,

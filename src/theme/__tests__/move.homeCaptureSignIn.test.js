@@ -185,10 +185,12 @@ describe.each(Object.keys(CASES))('%s', (name) => {
     const found = scan(tree, 'dark');
     expect(found.texts.length + found.icons.length + found.inputs.length).toBeGreaterThan(0);
     expect(unreadable(found)).toEqual([]);
-    expect(whiteLeft(found, ['#000000', 'rgba(0,0,0,0.35)'])).toEqual([]);
+    // The camera's shutter ring and controls are media surfaces (FR-011): plain white there is deliberate.
+    const allowed = name.startsWith('DualShutterCamera') ? ['#000000', 'rgba(0,0,0,0.35)', '#ffffff'] : ['#000000', 'rgba(0,0,0,0.35)'];
+    expect(whiteLeft(found, allowed)).toEqual([]);
   });
 
-  it('on White: draws the same colours as today and differs from Dark', async () => {
+  it('on White: uses only White palette values (whiteUnchanged is the real guard) and draws as much as Dark', async () => {
     const white = scan(await draw(name, 'white'), 'white');
     const dark = scan(await draw(name, 'dark'), 'dark');
     expect(white.texts.length).toBe(dark.texts.length);
@@ -201,11 +203,11 @@ describe.each(Object.keys(CASES))('%s', (name) => {
 });
 
 describe('Dark takes the page from the palette', () => {
-  it('Home chips and filter: selected chip is the Dark accent, unselected sits on the Dark page tone', async () => {
+  it('Home chips and filter: selected chip is the Dark accent, unselected is a panel, distinguishable from the Dark page', async () => {
     const dark = await renderLook(<HomeChips value="family" onChange={noop} />, 'dark');
     expect(norm(flat(byTestId(dark, 'home-chip-family')).backgroundColor)).toBe(norm(palettes.dark.accent));
-    expect(norm(flat(byTestId(dark, 'home-chip-all')).backgroundColor)).toBe(norm(palettes.dark.background));
-    expect(norm(flat(byTestId(dark, 'home-chip-all')).backgroundColor)).not.toBe('#f2f2f7');
+    expect(norm(flat(byTestId(dark, 'home-chip-all')).backgroundColor)).not.toBe(norm(palettes.dark.background));
+    expect(norm(flat(byTestId(dark, 'home-chip-all')).backgroundColor)).toBe('#16263f');
   });
   it('White chips are exactly today', async () => {
     const white = await renderLook(<HomeChips value="family" onChange={noop} />, 'white');

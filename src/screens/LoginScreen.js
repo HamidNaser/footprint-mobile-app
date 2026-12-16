@@ -633,7 +633,7 @@ const useStyles = makeStyles((p) => ({
   },
   submitButton: {
     height: 56,
-    backgroundColor: p.brand,
+    backgroundColor: p.brandFill,
     borderRadius: 28,
     justifyContent: 'center',
     alignItems: 'center',

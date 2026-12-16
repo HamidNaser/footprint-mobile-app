@@ -633,7 +633,7 @@ const useStyles = makeStyles((p) => ({
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: 999,
-    backgroundColor: p.record,
+    backgroundColor: p.recordFill,
   },
   stopLabel: {
     fontSize: 14,

@@ -123,15 +123,26 @@ export function unreadable(found, min = 3) {
   return bad;
 }
 
-/** Backgrounds still on a White-only surface colour: a white box left on Dark. */
+/**
+ * Backgrounds still on a White-only surface colour, or plain/near-white (opaque, luminance over
+ * 0.8), on Dark: a white box left behind. A deliberate media surface (a camera control, say) is
+ * listed in `allowed`, lower case, as spelled in the style.
+ */
 export function whiteLeft(found, allowed = []) {
   const white = new Set();
   for (const [role, value] of Object.entries(palettes.white)) {
     if (palettes.dark[role] !== value) white.add(String(value).toLowerCase());
   }
-  // A White value that some Dark role also uses is not a leftover.
+  // A non-white White value that some Dark role also uses (an accent kept on both) is not a leftover.
   Object.values(palettes.dark).forEach((v) => white.delete(String(v).toLowerCase()));
-  return found.backgrounds.filter((b) => white.has(String(b).toLowerCase()) && !allowed.includes(String(b).toLowerCase()));
+  const nearWhite = (b) => {
+    const c = parseColour(b);
+    return !!c && c[3] >= 0.99 && lum(c) > 0.8;
+  };
+  return found.backgrounds.filter((b) => {
+    const k = String(b).toLowerCase();
+    return (white.has(k) || nearWhite(b)) && !allowed.includes(k);
+  });
 }
 
 /** The colour, spelled the way the palette spells it, for comparing with today's values. */

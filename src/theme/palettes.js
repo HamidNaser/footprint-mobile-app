@@ -91,6 +91,10 @@ const TABLE = {
   fillSubtle: ['#f0f0f0', '#142a40'],
   // White #2b7de9 — tab bar active tint and capture accents; color:13 borderColor:3 backgroundColor:3 in capture/CaptureDock, capture/PieceList, capture/SaveAudienceSheet, capture/VoiceRecorderBar, people/FindPeopleSheet, suggestions/SendRequestSheet +4
   brand: ['#2b7de9', '#4a93f0'],
+  // White #2b7de9 — the same blue as a button FILL under white text (backgroundColor in capture/CaptureScreen save button, LoginScreen submit); Dark is deeper so white text reads (4.88:1) where `brand` (text/icon on the dark page) is light
+  brandFill: ['#2b7de9', '#2f6fd0'],
+  // White #f2f2f7 — unselected chip fill (home/HomeChips); Dark is a panel so the chip has a visible shape on the Dark page
+  chipFill: ['#f2f2f7', '#16263f'],
   // White #e8eef7 — color:13 TEXT:7 in timeline/Gateway, timeline/JumpToYear, timeline/LifeEventRow, timeline/MemoryPanel, timeline/MomentRow, timeline/PeopleRail +10
   timelineText: ['#e8eef7', '#e8eef7'],
   // White #1e293b — color:19 in events/DateTimeField, events/EventCard, events/EventsList, events/TemplateCard, home/HomeEventLine, EventDetailScreen +2
@@ -137,6 +141,8 @@ const TABLE = {
   textCoolMuted: ['#9aa3ad', '#8aa0bc'],
   // White #e5484d — backgroundColor:2 color:2 VIDEO_SHUTTER_COLOR:1 in capture/DualShutterCamera, capture/PieceList, capture/VoiceRecorderBar, capture/CaptureScreen
   record: ['#e5484d', '#ff5a5f'],
+  // White #e5484d — the same red as a button FILL under white text (backgroundColor in capture/VoiceRecorderBar stop button); Dark is deeper so white text reads (4.67:1)
+  recordFill: ['#e5484d', '#d6383e'],
   // White #8a94a6 — color:6 in events/DateTimeField, events/GuestAvatarRow, events/RsvpBar, EventDetailScreen
   textEventMuted: ['#8a94a6', '#8aa0bc'],
   // White #94a3b8 — color:6 in events/EventsList, requests/BlockSheet, requests/ChangeWordSheet, requests/MemoryQuestionCard, requests/RemoveSheet, requests/RequestCard

@@ -39,7 +39,7 @@ HomeChips.displayName = 'HomeChips';
 
 const useStyles = makeStyles((p) => ({
   row: { flexDirection: 'row', paddingHorizontal: 16, paddingVertical: 8, gap: 8 },
-  chip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, backgroundColor: p.background },
+  chip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, backgroundColor: p.chipFill },
   chipSelected: { backgroundColor: p.accent },
   label: { fontSize: 14, fontWeight: '600', color: p.textLabelSecondary },
   labelSelected: { color: p.onPrimary },
