@@ -17,6 +17,43 @@ import { SyncQueue, SyncOperationType } from '../sync/SyncQueue';
 import { ContentBlockType, UploadStatus, SyncStatus } from '../database/schema';
 import { v4 as uuidv4 } from 'uuid';
 
+// The same word as `JournalRepository.CUSTOM_VISIBILITY`, written here rather than imported so a
+// test that mocks the repository cannot turn it into `undefined` -- which would match a missing
+// word as `custom` and refuse it for want of a list.
+const CUSTOM_VISIBILITY = 'custom';
+
+/**
+ * 058: who the person chose on the sheet, as the word and the list stored together.
+ *
+ * `choice` is what `SaveAudienceSheet.onChoose` gives: one of the four words, or
+ * `{ visibility: 'custom', sharedWith: [ids] }`. The spread form -- the word `custom` with
+ * `sharedWith` handed beside it -- is taken too. A word never carries a list, so choosing Family
+ * after a list leaves no list behind.
+ *
+ * `custom` with an empty or missing list is refused (FR-005, *sharing fails closed*): the sheet
+ * never asks for that, and storing it would leave a memory "for chosen people" with nobody
+ * chosen. The refusal is coded so a screen can tell it from a save that failed.
+ *
+ * @param {string|{visibility: string, sharedWith?: string[]}} choice
+ * @param {string[]} [sharedWith] - the list, when the word was handed on its own
+ * @returns {{visibility: string|undefined, sharedWith: string[]|null}} a copy of the list
+ */
+export function audienceOfChoice(choice, sharedWith) {
+  const isObject = choice !== null && typeof choice === 'object';
+  const visibility = isObject ? choice.visibility : choice;
+  const list = isObject ? choice.sharedWith : sharedWith;
+
+  if (visibility !== CUSTOM_VISIBILITY) return { visibility, sharedWith: null };
+
+  if (!Array.isArray(list) || list.length === 0) {
+    throw Object.assign(
+      new Error('A memory for chosen people needs at least one person: nothing was saved'),
+      { code: 'no_people_chosen' },
+    );
+  }
+  return { visibility, sharedWith: [...list] };
+}
+
 /**
  * Content block creation helpers
  */
@@ -145,6 +182,12 @@ class JournalServiceClass {
 
   /**
    * Create a new journal entry
+   *
+   * `visibility` is the sheet's choice (058): one of the four words, or
+   * `{ visibility: 'custom', sharedWith: [ids] }` (or the word `custom` with `sharedWith` beside
+   * it). `custom` with an empty or missing list is refused before anything is written -- see
+   * `audienceOfChoice`.
+   *
    * @param {object} params - Entry parameters
    * @returns {Promise<object>} Created entry
    */
@@ -159,12 +202,21 @@ class JournalServiceClass {
     // signature destructures: a field that is not listed here is silently dropped, which is
     // how the compose screen's answer went missing between the screen and the database.
     locationSharing = LocationSharing.PRIVATE,
+    // 058: the chosen people, when the choice was handed spread out (`visibility: 'custom'`).
+    sharedWith,
   }) {
-    console.log('[JournalService] createEntry:', { journalId, userId, visibility, contentBlockCount: contentBlocks.length });
-    
-    // Validate inputs
+    // Validate inputs -- the audience first, so a refused one writes nothing at all.
     if (!journalId) throw new Error('journalId is required');
     if (!userId) throw new Error('userId is required');
+    // A missing word still falls to Private in the repository, as before.
+    const audience = audienceOfChoice(visibility, sharedWith);
+
+    console.log('[JournalService] createEntry:', {
+      journalId,
+      userId,
+      visibility: audience.visibility,
+      contentBlockCount: contentBlocks.length,
+    });
 
     // Copy captured media out of the OS cache before the entry references it.
     const durableBlocks = await this._persistMediaBlocks(contentBlocks);
@@ -176,7 +228,8 @@ class JournalServiceClass {
       date,
       contentBlocks: durableBlocks,
       location,
-      visibility,
+      visibility: audience.visibility,
+      sharedWith: audience.sharedWith,
       locationSharing,
     });
 
@@ -728,12 +781,20 @@ class JournalServiceClass {
    * No audience is ever guessed or substituted: without an explicit choice this refuses and
    * changes nothing (FR-011, *sharing fails closed*).
    *
+   * **058: the choice may be chosen people** (FR-010). `choice` is one of the four words, or
+   * `{ visibility: 'custom', sharedWith: [ids] }`. Because this writes past the repository, it
+   * sets `sharedWith` itself on every pick -- the list for `custom`, null for a word -- so a word
+   * chosen after a list never leaves the old list behind. `custom` with an empty or missing list
+   * is refused before anything is read or written (`audienceOfChoice`, FR-005).
+   *
    * @param {string} localId - Entry local ID
-   * @param {string} visibility - The audience the person chose, from `SaveAudienceSheet`
+   * @param {string|{visibility: string, sharedWith: string[]}} choice - The audience the person
+   *   chose, from `SaveAudienceSheet`
    * @returns {Promise<object>} The entry as stored, with no share state left on it
    */
-  async reshareEntry(localId, visibility) {
+  async reshareEntry(localId, choice) {
     if (!localId) throw new Error('reshareEntry requires a localId');
+    const { visibility, sharedWith } = audienceOfChoice(choice);
     if (!visibility) {
       throw new Error('reshareEntry requires an audience: a memory is never shared without an explicit choice');
     }
@@ -757,9 +818,11 @@ class JournalServiceClass {
     // is what makes the push collect it. Only from `synced`: a row sitting in `conflict` or
     // `failed` has something else to settle first, and `JournalRepository.update` is careful
     // about the same thing (`:346-349`).
-    const updates = { visibility };
-    // 048 R4: an explicit pick of an audience for a memory the server holds. A create sends no
-    // flag, so one that is not on the server yet carries none.
+    // The word and the list always land together (058): the list for `custom`, null otherwise.
+    const updates = { visibility, sharedWith };
+    // 048 R4: an explicit pick of an audience for a memory the server holds -- a word or a list,
+    // and even the same one again, since a retry of a refused share must reach the Hub as a
+    // change. A create sends no flag, so one that is not on the server yet carries none.
     if (entry.serverId) updates.audienceChanged = true;
     if (entry.syncStatus === SyncStatus.SYNCED) {
       updates.syncStatus = SyncStatus.PENDING;

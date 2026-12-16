@@ -347,6 +347,7 @@ describe('what the push sends (T004)', () => {
     expect(queued.data.audienceChanged).toBe(true);
 
     const items = (await pushBatch()).updates;
+    expect(items.length).toBeGreaterThan(0);
     for (const item of items) {
       expect(item.audience).toEqual({ kind: 'people', userIds: COUSINS });
       expect(item).not.toHaveProperty('visibility');

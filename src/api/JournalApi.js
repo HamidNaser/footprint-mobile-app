@@ -430,6 +430,11 @@ class JournalApiClass {
    *   audience exactly as it is (FR-011). Sending `custom` alone would make the Hub re-resolve
    *   the stored list; sending a list the phone does not hold could share with the wrong people.
    * - any other word: the word, unchanged, with `audienceChanged` as 048 R4 always sent it.
+   *
+   * The flag is not decided here: it is set on the stored row by `JournalRepository.update`
+   * (when the word or list really changed) and by `JournalService.reshareEntry` (on every pick
+   * for a memory with a server id). Any other route that changes the list must set it too, or
+   * the new list is sent as "no change".
    */
   _updateAudienceOf(entry) {
     if (entry?.visibility === CUSTOM_VISIBILITY) {
