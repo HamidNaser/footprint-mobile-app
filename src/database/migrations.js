@@ -330,6 +330,18 @@ export const migrations = [
       // Additive column, harmless to an older build; not dropped, as with v5 through v11.
     ],
   },
+  {
+    version: 13,
+    description: 'journal_entries.shared_with (058: the chosen list a custom memory is shared with)',
+    up: [
+      // Nullable JSON array of user ids, no DEFAULT: every memory already on the phone keeps
+      // NULL, so none gains a list and none changes its audience.
+      'ALTER TABLE journal_entries ADD COLUMN shared_with TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v12.
+    ],
+  },
 ];
 
 /**

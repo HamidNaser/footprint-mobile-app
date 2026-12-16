@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /**
  * SQL statements to create all tables
@@ -75,6 +75,9 @@ export const CREATE_TABLES = {
       -- an entry with no narrator, or one pulled before this column existed, has nothing to
       -- backfill -- NULL means "no narrator", not "unknown".
       narrator_name TEXT,
+      -- 058: JSON array of user ids a 'custom' memory is shared with. NULL for every memory saved
+      -- before this column existed, and for any memory with no chosen list.
+      shared_with TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       synced_at INTEGER,
