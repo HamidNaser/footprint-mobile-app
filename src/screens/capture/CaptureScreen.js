@@ -290,11 +290,6 @@ const SKIP_FAILED_MESSAGE =
 const STORY_BACKLOG_ROUTE = 'StoryBacklog';
 
 /**
- * The write-mode modules, loaded on first use. They reach `ApiClient` and the sync engine, which
- * an ordinary capture never needs; a static import would load both (and AsyncStorage) for every
- * memory made on this screen.
- */
-/**
  * The save sheet's choice, as the fields `createEntry` takes (058 FR-002, FR-006).
  *
  * A word (`'family'`, ...) is `{visibility}`; a group's people arrive as
@@ -310,6 +305,11 @@ const audienceOfSheetChoice = (choice) =>
       }
     : { visibility: choice };
 
+/**
+ * The write-mode modules, loaded on first use. They reach `ApiClient` and the sync engine, which
+ * an ordinary capture never needs; a static import would load both (and AsyncStorage) for every
+ * memory made on this screen.
+ */
 const storyWriting = () => ({
   ...require('../../services/storyBacklogSession'),
   ...require('../../services/openMemoryToWrite'),

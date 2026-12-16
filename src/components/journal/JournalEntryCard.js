@@ -29,7 +29,7 @@ import SaveAudienceSheet from '../capture/SaveAudienceSheet';
 import { ShareState } from '../../database/schema';
 // One copy of the words, shared with `JournalEntryDetail` -- the screen a tap on this card
 // opens, which must not say "Family" over a memory this card has just called not shared.
-import { SHARE_LINES, NOT_SHARED_YET } from './shareLabels';
+import { SHARE_LINES, NOT_SHARED_YET, peopleCountLabel } from './shareLabels';
 import MemoryRouteMap, {
   MEMORY_ROUTE_MAP_GAP,
   memoryRouteMapSlotHeight,
@@ -869,6 +869,13 @@ export const JournalEntryCard = memo(({
     }
   };
 
+  // The audience line: a word's label, or "N people" for a memory saved for chosen people
+  // (058 FR-009); null -- nothing shown -- when the list is unknown.
+  const peopleLabel = peopleCountLabel(entry);
+  const audience = peopleLabel
+    ? { icon: 'people-outline', label: peopleLabel }
+    : VISIBILITY_DISPLAY[entry.visibility];
+
   return (
     <View style={[styles.card, style]}>
       {/* Header */}
@@ -896,17 +903,11 @@ export const JournalEntryCard = memo(({
               </View>
             ) : (
               // Visibility indicator - only show on own entries
-              isOwnEntry && entry.visibility && VISIBILITY_DISPLAY[entry.visibility] && (
+              isOwnEntry && audience && (
                 <View style={styles.headerVisibility}>
                   <Text style={styles.headerVisibilityDot}>·</Text>
-                  <Ionicons
-                    name={VISIBILITY_DISPLAY[entry.visibility].icon}
-                    size={12}
-                    color="#8E8E93"
-                  />
-                  <Text style={styles.headerVisibilityText}>
-                    {VISIBILITY_DISPLAY[entry.visibility].label}
-                  </Text>
+                  <Ionicons name={audience.icon} size={12} color="#8E8E93" />
+                  <Text style={styles.headerVisibilityText}>{audience.label}</Text>
                 </View>
               )
             )}
