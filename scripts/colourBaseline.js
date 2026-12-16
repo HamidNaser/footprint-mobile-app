@@ -136,6 +136,96 @@ function extractColours(source) {
   return { colours: [...colours].sort(), dynamic: [...new Set(dynamic)].sort() };
 }
 
+const PARSE_OPTIONS = {
+  sourceType: 'module',
+  plugins: ['jsx', 'classProperties', 'optionalChaining', 'nullishCoalescingOperator', 'dynamicImport'],
+  errorRecovery: true,
+};
+
+/**
+ * 059 T006: the palette roles a source file reads, found by scope (Babel bindings), not by
+ * spelling. A palette is:
+ *   1. the first parameter of the function given to `makeStyles(...)`;
+ *   2. any binding named `palette` (variable, parameter, destructured prop);
+ *   3. a binding renamed from a destructured `palette` key (`const { palette: c } = useLook()`);
+ *   4. any `<expr>.palette` member (`useLook().palette.text`).
+ * On a palette: `x.role`, `x['role']` and `const { role, b: alias } = x` are reads. A computed
+ * name, a rest destructure, or a name that is not a role is a problem (the guard cannot see it).
+ * Returns `{ roles: sorted unique names, problems: ['line N: ...'] }`.
+ */
+function roleReferences(source, roleNames) {
+  // Loaded only when needed, so producing the baseline does not depend on it.
+  // eslint-disable-next-line global-require
+  const traverse = require('@babel/traverse').default;
+  const ast = parse(source, PARSE_OPTIONS);
+  const found = new Set();
+  const problems = [];
+  const bindings = new Set();
+
+  const at = (node) => `line ${node.loc ? node.loc.start.line : '?'}`;
+
+  function readKey(node, keyNode, computed) {
+    let name = null;
+    if (!computed && keyNode.type === 'Identifier') name = keyNode.name;
+    else if (keyNode.type === 'StringLiteral') name = keyNode.value;
+    if (name === null) {
+      problems.push(`${at(node)}: palette read by a computed name`);
+      return;
+    }
+    if (roleNames.has(name)) found.add(name);
+    else problems.push(`${at(node)}: "${name}" is not a palette role`);
+  }
+
+  /** `palettePath` is an expression that is a palette: record what its parent reads from it. */
+  function readUse(palettePath) {
+    const parent = palettePath.parentPath;
+    if (!parent) return;
+    const { node } = parent;
+    if ((node.type === 'MemberExpression' || node.type === 'OptionalMemberExpression') && node.object === palettePath.node) {
+      readKey(node, node.property, node.computed);
+    } else if (node.type === 'VariableDeclarator' && node.init === palettePath.node && node.id.type === 'ObjectPattern') {
+      for (const prop of node.id.properties) {
+        if (prop.type === 'RestElement') problems.push(`${at(prop)}: rest destructure of a palette`);
+        else readKey(prop, prop.key, prop.computed);
+      }
+    }
+  }
+
+  function addBinding(scope, name) {
+    const binding = scope.getBinding(name);
+    if (binding) bindings.add(binding);
+  }
+
+  traverse(ast, {
+    CallExpression(p) {
+      const { callee } = p.node;
+      if (callee.type !== 'Identifier' || callee.name !== 'makeStyles') return;
+      const fn = p.get('arguments.0');
+      if (!fn || !fn.node || !/FunctionExpression$/.test(fn.node.type)) return;
+      const param = fn.node.params[0];
+      if (param && param.type === 'Identifier') addBinding(fn.scope, param.name);
+      else if (param) problems.push(`${at(param)}: makeStyles parameter must be a plain name`);
+    },
+    Identifier(p) {
+      if (p.node.name === 'palette' && p.isBindingIdentifier()) addBinding(p.scope, 'palette');
+    },
+    ObjectProperty(p) {
+      const { key, value, computed } = p.node;
+      if (computed || !p.parentPath.isObjectPattern()) return;
+      const keyName = key.type === 'Identifier' ? key.name : key.type === 'StringLiteral' ? key.value : null;
+      if (keyName === 'palette' && value.type === 'Identifier') addBinding(p.scope, value.name);
+    },
+    MemberExpression(p) {
+      const { property, computed } = p.node;
+      if (!computed && property.type === 'Identifier' && property.name === 'palette') readUse(p);
+    },
+  });
+
+  for (const binding of bindings) binding.referencePaths.forEach(readUse);
+
+  return { roles: [...found].sort(), problems };
+}
+
 function main() {
   const [ref, listFile] = process.argv.slice(2);
   if (!ref || !listFile) {
@@ -172,6 +262,6 @@ function main() {
   process.stdout.write(JSON.stringify(out, null, 2) + '\n');
 }
 
-module.exports = { normaliseColour, extractColours, NAMED };
+module.exports = { normaliseColour, extractColours, roleReferences, NAMED };
 
 if (require.main === module) main();
