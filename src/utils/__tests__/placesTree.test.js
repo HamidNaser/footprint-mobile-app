@@ -341,3 +341,48 @@ describe('pruneOpenKeys', () => {
     expect([...pruned]).toEqual(['c:IT']);
   });
 });
+
+describe('country headings keep countryCode (064)', () => {
+  const geoPlace = (id, geography, extra = {}) => ({ id, name: id, years: [], geography, ...extra });
+  const walkGroups = (nodes) =>
+    nodes.flatMap((n) => (n.kind === 'group' ? [n, ...walkGroups(n.children)] : []));
+
+  it('gives every country heading its countryCode', () => {
+    const tr = tree(fx.prototypePlaces);
+    const countries = tr.children.filter((g) => !g.isTail);
+    expect(countries.length).toBeGreaterThan(0);
+    for (const c of countries) {
+      expect(c.countryCode).toBe(c.key.slice(2));
+    }
+    expect(find(tr.children, 'Italy').countryCode).toBe('IT');
+  });
+  it('keeps the code of a country keyed by code, across several places', () => {
+    const tr = tree([
+      geoPlace('a', { country: 'Atlantis', countryCode: 'AT' }),
+      geoPlace('b', { country: 'Atlantis', countryCode: 'AT' }),
+    ]);
+    expect(tr.children).toHaveLength(1);
+    expect(tr.children[0].key).toBe('c:AT');
+    expect(tr.children[0].countryCode).toBe('AT');
+  });
+  it('has no code when none of its places carry one', () => {
+    const tr = tree([geoPlace('a', { country: 'Atlantis' })]);
+    expect(tr.children[0].countryCode).toBeFalsy();
+  });
+  it('gives state, city and tail headings no countryCode', () => {
+    const tr = tree([
+      ...fx.prototypePlaces,
+      geoPlace('pend', null, { status: 'pending' }),
+      geoPlace('nolo', null, { status: 'none' }),
+    ]);
+    const tails = tr.children.filter((g) => g.isTail);
+    expect(tails.map((g) => g.key)).toEqual(['pending', 'none']);
+    const nested = tr.children.flatMap((g) => (g.isTail ? [g] : walkGroups(g.children)));
+    expect(nested.length).toBeGreaterThan(2);
+    for (const g of nested) expect(g.countryCode).toBeFalsy();
+  });
+  it('leaves keys, order and counts as before', () => {
+    const tr = tree(fx.prototypePlaces);
+    expect(tr.children.map((g) => g.key)).toEqual(['c:US', 'c:IT', 'c:JO', 'none']);
+  });
+});
