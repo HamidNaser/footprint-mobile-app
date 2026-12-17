@@ -68,20 +68,12 @@ jest.mock('@react-navigation/native', () => {
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { ActivityIndicator, Image, Modal, RefreshControl, Text, TextInput } from 'react-native';
-import { __refocus } from '@react-navigation/native';
+import { Text } from 'react-native';
 
 import PlacesScreen from '../PlacesScreen';
-import Avatar from '../../components/Avatar';
 import { getPlaces, getPlace } from '../../api/PlacesApi';
-import { YearMemoriesModal } from '../../components/places';
 
-// `Avatar` is a plain `memo(...)` component: React gives a simple memo component's fiber the
-// inner render function as its type, so `findAllByType` needs the inner function, not this
-// wrapper object (055 T013).
-const AvatarType = Avatar.type ?? Avatar;
-
-const { prototypePlaces, expectedCountryTotals, edgePlaces, expectedEdge } = require('../../utils/__tests__/fixtures/placesRegionsFixture');
+const { prototypePlaces } = require('../../utils/__tests__/fixtures/placesRegionsFixture');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -104,34 +96,9 @@ const render = async () => {
   return tree;
 };
 
-/** Every pressable carrying a testID with this prefix, once each, in screen order. */
-const pressables = (tree, prefix) => {
-  const seen = [];
-  tree.root
-    .findAll((n) => typeof n.type !== 'string' && typeof n.props.testID === 'string'
-      && n.props.testID.startsWith(prefix) && typeof n.props.onPress === 'function')
-    .forEach((n) => { if (!seen.includes(n.props.testID)) seen.push(n.props.testID); });
-  return seen;
-};
-
-// Headings listen only when no search is active, so match them by role rather than by onPress.
-const groupKeys = (tree) => {
-  const seen = [];
-  tree.root
-    .findAll((n) => typeof n.type !== 'string' && typeof n.props.testID === 'string'
-      && n.props.testID.startsWith('places-group-') && n.props.accessibilityRole)
-    .forEach((n) => { if (!seen.includes(n.props.testID)) seen.push(n.props.testID); });
-  return seen.map((id) => id.slice('places-group-'.length));
-};
-const cardIds = (tree) => pressables(tree, 'place-card-').map((id) => id.slice('place-card-'.length));
-
 /** The innermost pressable with this testID: the touchable itself, not the component wrapping it. */
 const byTestID = (tree, id) =>
   tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id && typeof n.props.onPress === 'function').pop();
-
-// A heading by testID whether or not it listens: while a search is active it carries no onPress.
-const headingNode = (tree, id) =>
-  tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id && n.props.accessibilityRole).pop();
 
 const tap = async (tree, id) => {
   await act(async () => {
