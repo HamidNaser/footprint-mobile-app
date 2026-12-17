@@ -810,6 +810,7 @@ export default function PlacesScreen() {
                 key={row.key}
                 testID={`places-group-${row.key}`}
                 name={row.node.name}
+                countryCode={row.node.countryCode}
                 count={row.node.count}
                 level={row.node.level}
                 expanded={searching || openKeys.has(row.key)}
