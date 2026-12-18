@@ -242,4 +242,40 @@ describe('Naming a tapped spot via places/name (contracts/api.md)', () => {
     await confirm(tree);
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ lat: 0, lng: 0, name: 'Null Island' }));
   });
+
+  /**
+   * `handleMapPress` fires the device's own `reverseGeocode` and the Hub's `lookupName`
+   * concurrently, and both write the same `name` state. A `null`/`unavailable` answer from the
+   * Hub must never blank an address the device geocoder already found -- it only fills the
+   * field when nothing is there yet.
+   */
+  it('keeps the device geocoder\'s address when the Hub finds nothing (name: null)', async () => {
+    LocationService.reverseGeocode.mockResolvedValue({ formattedAddress: 'Device Found Address' });
+    nameSpot.mockResolvedValue({ unavailable: false, name: null, city: null, region: null, country: null });
+    const tree = await mount({ onSelect: jest.fn(), onClose: jest.fn() });
+
+    await mapPress(tree, 51.5, -0.07);
+
+    expect(nameInput(tree).props.value).toBe('Device Found Address');
+  });
+
+  it('keeps the device geocoder\'s address when the Hub is unavailable (503)', async () => {
+    LocationService.reverseGeocode.mockResolvedValue({ formattedAddress: 'Device Found Address' });
+    nameSpot.mockResolvedValue({ unavailable: true, name: null, city: null, region: null, country: null });
+    const tree = await mount({ onSelect: jest.fn(), onClose: jest.fn() });
+
+    await mapPress(tree, 51.5, -0.07);
+
+    expect(nameInput(tree).props.value).toBe('Device Found Address');
+  });
+
+  it('still fills a name from the Hub when the device geocoder found nothing', async () => {
+    LocationService.reverseGeocode.mockResolvedValue(null);
+    nameSpot.mockResolvedValue({ unavailable: false, name: 'Tower Bridge', city: null, region: null, country: null });
+    const tree = await mount({ onSelect: jest.fn(), onClose: jest.fn() });
+
+    await mapPress(tree, 51.5, -0.07);
+
+    expect(nameInput(tree).props.value).toBe('Tower Bridge');
+  });
 });

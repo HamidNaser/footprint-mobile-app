@@ -274,11 +274,17 @@ export const LocationPicker = ({
   /**
    * Name a tapped spot through the Hub's `places/name` (contracts/api.md). Never throws --
    * `unavailable` or a found-nothing `name: null` both fall back to a typeable-but-empty field.
+   *
+   * Runs concurrently with the device's own `reverseGeocode`, which writes the same `name`
+   * state, so whichever resolves second would otherwise win outright. A found name always
+   * wins -- it is the more specific of the two -- but a `null`/`unavailable` answer never
+   * blanks a name the device geocoder already found: it only fills the field when nothing
+   * is there yet, never clears an address that is.
    */
   const lookupName = useCallback(async (latitude, longitude) => {
     setNaming(true);
     const result = await nameSpot(latitude, longitude, accessToken);
-    setName(result?.name ?? '');
+    setName((previous) => result?.name ?? previous);
     setNaming(false);
   }, [accessToken]);
 

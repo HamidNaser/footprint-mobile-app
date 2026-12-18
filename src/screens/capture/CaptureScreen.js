@@ -711,7 +711,7 @@ export default function CaptureScreen({ route, navigation }) {
    */
   const carriedAudience = route?.params?.audience;
 
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
   const [journalId, setJournalId] = useState(null);
   const { createEntry, updateEntry, deleteEntry } = useJournal(journalId, { autoFetch: false });
 
@@ -2765,6 +2765,7 @@ export default function CaptureScreen({ route, navigation }) {
           initialLocation={editLocation}
           onSelect={handlePlaceSelected}
           onClose={closePlaceSheet}
+          accessToken={accessToken}
         />
       )}
 

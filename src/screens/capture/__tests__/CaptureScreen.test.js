@@ -329,7 +329,14 @@ jest.mock('../../../services/JournalService', () => {
 
 jest.mock('../../../context/AuthContext', () => ({
   __esModule: true,
-  useAuth: jest.fn(() => ({ user: { id: 'user-1' }, isAuthenticated: true })),
+  // 067: a real-shaped access token, not a placeholder -- `places/name` 401s without one
+  // (see `LocationPicker.placeEditing.test.js` for the regression this test file guards from
+  // the host side: the picker must actually be given it).
+  useAuth: jest.fn(() => ({
+    user: { id: 'user-1' },
+    accessToken: 'test-access-token-1',
+    isAuthenticated: true,
+  })),
 }));
 
 jest.mock('../../../hooks/useJournal', () => {
@@ -4139,6 +4146,9 @@ describe('CaptureScreen: Date & time, Place and Delete memory (FR-002, FR-005, F
     expect(props.initialLocation).toEqual(
       expect.objectContaining({ lat: ARCADE.lat, lng: ARCADE.lng, name: ARCADE.name }),
     );
+    // 067: the real access token, from `useAuth()` -- `places/name` 401s without one, which
+    // is what used to blank the name field on every tap instead of filling it in.
+    expect(props.accessToken).toBe('test-access-token-1');
 
     await tap(tree, 'location-picker-select');
 
