@@ -11,6 +11,7 @@
 
 import { API_CONFIG } from '../config/api.config';
 import { getFamilyLinks } from './ProfileService';
+import { familyRelationshipName } from '../components/requests/requestsWording';
 
 const BASE = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}`;
 
@@ -150,7 +151,8 @@ export async function previewFamily(accessToken) {
   const notSet = [];
   for (const link of linksData.links) {
     const person = link?.relatedUser;
-    if (link?.relationship !== 'Other' || link?.customLabel) continue;
+    // The Users API sends relationship as a number (Other is 16); read it as the enum name.
+    if (familyRelationshipName(link?.relationship) !== 'Other' || link?.customLabel) continue;
     if (!person || typeof person.id !== 'string' || !person.id || seen.has(person.id)) continue;
     seen.add(person.id);
     // The Hub matches a link from either side: someone Close family reaches is never "left out".

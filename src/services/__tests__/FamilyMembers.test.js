@@ -207,6 +207,42 @@ describe('mergeEveryone', () => {
     expect(rows.find((r) => r.key === 'b8').note).toBe('in your tree, no account');
   });
 
+  describe('the real Users wire shape: relationship is a number', () => {
+    const { wireFamilyLink, REL } = require('./fixtures/usersFamilyLinkFixture');
+    const { wordText } = require('../../components/requests/requestsWording');
+
+    it('Parent (0) is close family and keeps its word -- 0 is not "no word"', () => {
+      const [row] = mergeEveryone([], [wireFamilyLink('l1', 'u1', REL.Parent)]);
+      expect(row).toMatchObject({ group: 'close', relationship: 'Parent', notSet: false, canSetRelationship: false });
+      expect(wordText(row.relationship)).toBe('parent');
+    });
+    it('HalfSibling (15) is close family', () => {
+      const [row] = mergeEveryone([], [wireFamilyLink('l2', 'u2', REL.HalfSibling)]);
+      expect(row).toMatchObject({ group: 'close', relationship: 'HalfSibling' });
+      expect(wordText(row.relationship)).toBe('half-sibling');
+    });
+    it('Cousin (10) is other family with its word', () => {
+      const [row] = mergeEveryone([], [wireFamilyLink('l3', 'u3', REL.Cousin)]);
+      expect(row).toMatchObject({ group: 'other', relationship: 'Cousin', notSet: false });
+    });
+    it('Other (16) with no label is not set and offers Set relationship', () => {
+      const [row] = mergeEveryone([], [wireFamilyLink('l4', 'u4', REL.Other)]);
+      expect(row).toMatchObject({ group: 'other', relationship: null, notSet: true, canSetRelationship: true });
+    });
+    it('Other (16) with a custom label is other family under that word', () => {
+      const [row] = mergeEveryone([], [wireFamilyLink('l5', 'u5', REL.Other, { customLabel: 'Godmother' })]);
+      expect(row).toMatchObject({ group: 'other', relationship: 'Godmother', notSet: false, canSetRelationship: false });
+    });
+    it('reads the waiting proposal, which the wire sends as a name', () => {
+      const [row] = mergeEveryone([], [wireFamilyLink('l6', 'u6', REL.Other, { proposedRelationship: 'Sibling' })]);
+      expect(row).toMatchObject({ notSet: true, proposedWord: 'sibling' });
+    });
+    it('matches a numeric link to its box and keeps the box name', () => {
+      const [row] = mergeEveryone([box('b7', 'Mum', 'u7')], [wireFamilyLink('l7', 'u7', REL.Parent)]);
+      expect(row).toMatchObject({ key: 'u7', name: 'Mum', group: 'close', relationship: 'Parent', linkId: 'l7' });
+    });
+  });
+
   it('returns an empty list for nothing, tolerating missing input', () => {
     expect(mergeEveryone([], [])).toEqual([]);
     expect(mergeEveryone(undefined, undefined)).toEqual([]);

@@ -80,6 +80,23 @@ export function relationshipNameOf(word) {
   return Object.prototype.hasOwnProperty.call(RELATIONSHIP_KEY_BY_NAME, w) ? w : null;
 }
 
+const RELATIONSHIP_NAME_BY_KEY = Object.fromEntries(Object.entries(RELATIONSHIP_KEY_BY_NAME).map(([name, key]) => [key, name]));
+
+/**
+ * 065: a family link's `relationship` as the enum name ("Parent"), whichever way it arrives. The Users API
+ * sends a link's `relationship` as the enum's NUMBER (Parent is 0, Other is 16; `RELATIONSHIP_BY_NUMBER`);
+ * only `proposedRelationship` comes as a name. An exact enum name is kept; anything else is null.
+ * @param {string|number|null|undefined} value
+ * @returns {string|null}
+ */
+export function familyRelationshipName(value) {
+  if (typeof value === 'number') {
+    const key = Number.isInteger(value) ? RELATIONSHIP_BY_NUMBER[value] : undefined;
+    return (key && RELATIONSHIP_NAME_BY_KEY[key]) || null;
+  }
+  return relationshipNameOf(value);
+}
+
 /**
  * An incoming family word (theirWord, preFilledWord, yourWord, proposedWord, confirmedNotes[].relationship, a Sent
  * item's word) as people say it: an enum name becomes its word ("StepChild" -> "step-child", "Other" -> "relative");

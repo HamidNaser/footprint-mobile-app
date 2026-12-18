@@ -178,6 +178,20 @@ describe('previewFamily (065)', () => {
     }));
     expect((await previewFamily('t')).notSet).toEqual([{ userId: 'n2', name: 'Nadia X' }]);
   });
+  it('reads the real Users wire shape, where relationship is a number (Other is 16, Parent is 0)', async () => {
+    const { wireFamilyLink, REL } = require('./fixtures/usersFamilyLinkFixture');
+    fetch.mockImplementation(route({
+      close: [{ userId: 'a', displayName: 'A' }],
+      all: [{ userId: 'a', displayName: 'A' }, { userId: 'n1' }, { userId: 'n2' }],
+      links: [
+        wireFamilyLink('l1', 'n1', REL.Other),
+        wireFamilyLink('l2', 'n2', REL.Other, { customLabel: 'Godmother' }),
+        wireFamilyLink('l3', 'a', REL.Parent),
+        wireFamilyLink('l4', 'c', REL.Cousin),
+      ],
+    }));
+    expect((await previewFamily('t')).notSet).toEqual([{ userId: 'n1', name: 'First n1' }]);
+  });
   it('keeps the two good previews when only the links read fails, with the left-out list unknown (null)', async () => {
     fetch.mockImplementation(route({ close: [{ userId: 'a' }], all: [{ userId: 'a' }], links: new Error('x') }));
     expect(await previewFamily('t')).toEqual({

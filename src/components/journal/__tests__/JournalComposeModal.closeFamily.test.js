@@ -38,6 +38,7 @@ import { act, create } from 'react-test-renderer';
 import { Text, TextInput, TouchableOpacity } from 'react-native';
 import { JournalComposeModal } from '../JournalComposeModal';
 import { previewFamily } from '../../../services/AudienceService';
+import { FAMILY_LINES } from '../../capture/SaveAudienceSheet';
 const { NetworkMonitor } = require('../../../sync/NetworkMonitor');
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -122,6 +123,18 @@ describe('JournalComposeModal offers Close family (065)', () => {
     await press(optionNamed(tree, 'Close family'));
     await press(saveButton(tree));
     expect(onSave.mock.calls[0][0].audienceKind).toBe('immediate_family');
+  });
+
+  it('online, while the preview is still loading, picking Close family or All family does nothing and says it is checking', async () => {
+    previewFamily.mockReturnValue(new Promise(() => {}));
+    const { tree, onSave } = await open();
+    await press(byLabel(tree, 'Only Me'));
+    expect(texts(tree).filter((t) => t === FAMILY_LINES.checking)).toHaveLength(2);
+    await press(optionNamed(tree, 'Close family'));
+    await press(optionNamed(tree, 'All family'));
+    await press(saveButton(tree));
+    expect(onSave.mock.calls[0][0].audienceKind).toBeUndefined();
+    expect(onSave.mock.calls[0][0].visibility).toBe('private');
   });
 
   it('does not offer Close family when editing an existing entry', async () => {

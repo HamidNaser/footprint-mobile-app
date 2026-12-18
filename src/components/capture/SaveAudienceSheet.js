@@ -101,6 +101,7 @@ export const FAMILY_CHOICES = ['immediate_family', 'family'];
 export const FAMILY_LINES = {
   empty: 'Nobody would receive this. Please choose again.',
   leftOut: (names) => `Left out, no relationship set: ${names}`,
+  checking: 'Checking who’s included…',
 };
 
 /**
@@ -143,6 +144,14 @@ export function describeFamilyChoice(value, preview) {
   };
 }
 
+/**
+ * 065 FR-012: whether a family choice must wait -- online, the preview is still loading, so nobody
+ * knows yet whether it reaches anyone. A tap then saves nothing; offline or a failed preview never waits.
+ */
+export function familyChoiceChecking(value, preview) {
+  return preview.status === 'loading' && FAMILY_CHOICES.includes(value);
+}
+
 /** "3 people", "1 person"; a group with nobody says so rather than "0 people". */
 export const peopleCount = (n) => (n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`);
 
@@ -183,11 +192,14 @@ export function useOnline() {
 /**
  * 065: who Close family and All family would reach, read once per opening, online only.
  * Shared with the compose modal's picker.
- * `status` is `ready` only with a full answer; offline, signed out, still loading and failed all
- * read as `unknown`, which shows no names and no counts (nothing invented) and never blocks.
+ * `status` is `ready` only with a full answer, and `loading` while that answer is being read (online,
+ * signed in): a family choice then waits (FR-012, `familyChoiceChecking`). Offline and signed out read
+ * as `unknown` and a failed read as `failed`; both show no names and no counts (nothing invented) and
+ * never block -- the save goes unchecked.
  */
 export function useFamilyPreview(visible, accessToken, online) {
   const [state, setState] = useState({ status: 'unknown', close: [], all: [], notSet: [] });
+  const wanted = !!(visible && online && accessToken);
 
   useEffect(() => {
     const unknown = { status: 'unknown', close: [], all: [], notSet: [] };
@@ -202,7 +214,7 @@ export function useFamilyPreview(visible, accessToken, online) {
         if (current) setState({ status: 'ready', close: answer.close, all: answer.all, notSet: answer.notSet });
       },
       () => {
-        if (current) setState(unknown);
+        if (current) setState({ ...unknown, status: 'failed' });
       },
     );
     return () => {
@@ -210,7 +222,8 @@ export function useFamilyPreview(visible, accessToken, online) {
     };
   }, [visible, accessToken, online]);
 
-  return state;
+  // Derived, so the very first render of an opening already waits: asked for and not yet answered.
+  return wanted && state.status === 'unknown' ? { ...state, status: 'loading' } : state;
 }
 
 /**
@@ -313,6 +326,8 @@ export default function SaveAudienceSheet({
       // 065 FR-012: a family choice the preview shows reaches nobody is never saved, and tapping
       // it changes nothing else (a group save in flight carries on).
       if (previewOf(value)?.length === 0) return;
+      // Online, nobody knows yet whether it reaches anyone: wait for the preview (FR-012).
+      if (familyChoiceChecking(value, familyPreview)) return;
       // A word tapped while a group was waiting is the person's latest choice; the group's
       // late answer must not save a second time.
       abandonPending();
@@ -502,6 +517,7 @@ export default function SaveAudienceSheet({
                     const isPreSelected = value === preSelected;
                     const people = previewOf(value);
                     const blocked = people?.length === 0;
+                    const checking = familyChoiceChecking(value, familyPreview);
                     const names = (people ?? []).map((p) => p.displayName).filter(Boolean);
                     const leftOut =
                       value === 'immediate_family' && familyPreview.status === 'ready'
@@ -536,6 +552,11 @@ export default function SaveAudienceSheet({
                           {blocked && (
                             <Text testID={`audience-option-${value}-empty`} style={styles.error}>
                               {FAMILY_LINES.empty}
+                            </Text>
+                          )}
+                          {checking && (
+                            <Text testID={`audience-option-${value}-checking`} style={styles.optionPeople}>
+                              {FAMILY_LINES.checking}
                             </Text>
                           )}
                           {leftOut.length > 0 && (

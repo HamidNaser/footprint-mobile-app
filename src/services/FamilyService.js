@@ -11,7 +11,7 @@
 
 import { API_CONFIG } from '../config/api.config';
 import { getFamilyLinks } from './ProfileService';
-import { proposedWordOf } from '../components/requests/requestsWording';
+import { proposedWordOf, familyRelationshipName } from '../components/requests/requestsWording';
 
 const FAMILY_ENDPOINT = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/family`;
 
@@ -405,8 +405,10 @@ export function mergeEveryone(members, links) {
 
   const build = ({ key, box, link }) => {
     const hasLink = !!link;
-    const notSet = hasLink && link.relationship === 'Other' && !link.customLabel;
-    const relationship = !hasLink || notSet ? null : (link.customLabel || link.relationship);
+    // The Users API sends the link's relationship as a number (Parent is 0); read it as the enum name.
+    const linkName = hasLink ? familyRelationshipName(link.relationship) : null;
+    const notSet = hasLink && linkName === 'Other' && !link.customLabel;
+    const relationship = !hasLink || notSet ? null : (link.customLabel || linkName);
     const userId = box?.linkedUserId ?? link?.relatedUser?.id ?? null;
     let note = null;
     if (!box) note = 'not in the tree yet';
@@ -417,7 +419,7 @@ export function mergeEveryone(members, links) {
       avatar: box ? (box.avatar ?? null) : (link.relatedUser.avatarUrl ?? null),
       relationship,
       notSet,
-      group: hasLink && CLOSE_RELATIONSHIPS.has(link.relationship) ? 'close' : 'other',
+      group: hasLink && CLOSE_RELATIONSHIPS.has(linkName) ? 'close' : 'other',
       note,
       count: null,
       canSetRelationship: notSet,

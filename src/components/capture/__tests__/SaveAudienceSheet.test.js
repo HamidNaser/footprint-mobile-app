@@ -32,7 +32,7 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { TextInput } from 'react-native';
 
-import SaveAudienceSheet from '../SaveAudienceSheet';
+import SaveAudienceSheet, { FAMILY_LINES } from '../SaveAudienceSheet';
 import { listGroups, groupPeople, connections, previewFamily } from '../../../services/AudienceService';
 import { useAuth } from '../../../context/AuthContext';
 
@@ -1169,12 +1169,46 @@ describe('SaveAudienceSheet: Close family and All family show who is included (0
     expect(onChoose).toHaveBeenCalledWith({ audienceKind: 'immediate_family' });
   });
 
-  it('while the preview is still loading, saving works and nothing is shown', async () => {
+  it('online, while the preview is still loading, a family tap saves nothing and says it is checking (FR-012)', async () => {
     previewFamily.mockReturnValue(new Promise(() => {}));
     const tree = await render();
     expect(textIn(nodeAt(tree, 'audience-option-immediate_family'))).not.toMatch(/people|person/);
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family-checking'))).toContain(FAMILY_LINES.checking);
+    expect(textIn(nodeAt(tree, 'audience-option-family-checking'))).toContain(FAMILY_LINES.checking);
+    await tap(tree, 'audience-option-immediate_family');
+    await tap(tree, 'audience-option-family');
+    expect(onChoose).not.toHaveBeenCalled();
+    // A choice that is not a family one never waits for the preview.
+    await tap(tree, 'audience-option-private');
+    expect(onChoose).toHaveBeenCalledWith('private');
+  });
+
+  it('once a loading preview arrives with people, the family tap saves', async () => {
+    let resolve;
+    previewFamily.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const tree = await render();
+    await tap(tree, 'audience-option-immediate_family');
+    expect(onChoose).not.toHaveBeenCalled();
+    await act(async () => { resolve(preview()); });
+    expect(has(tree, 'audience-option-immediate_family-checking')).toBe(false);
     await tap(tree, 'audience-option-immediate_family');
     expect(onChoose).toHaveBeenCalledWith({ audienceKind: 'immediate_family' });
+  });
+
+  it('a loading preview that arrives empty blocks the family choice with the usual message', async () => {
+    let resolve;
+    previewFamily.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const tree = await render();
+    await act(async () => { resolve(preview({ close: [] })); });
+    await tap(tree, 'audience-option-immediate_family');
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(has(tree, 'audience-option-immediate_family-empty')).toBe(true);
+  });
+
+  it('a failed preview is not "checking": it shows no checking line', async () => {
+    previewFamily.mockRejectedValue(new Error('boom'));
+    const tree = await render();
+    expect(has(tree, 'audience-option-immediate_family-checking')).toBe(false);
   });
 
   it('an answer that arrives after the sheet closed is dropped, and a reopening reads afresh', async () => {

@@ -41,6 +41,7 @@ import {
   useOnline,
   useFamilyPreview,
   describeFamilyChoice,
+  familyChoiceChecking,
   peopleCount,
   FAMILY_LINES,
 } from '../capture/SaveAudienceSheet';
@@ -244,6 +245,7 @@ const VisibilitySelector = ({ value, onChange, primaryColor, narratorName, offer
             )}
             {options.map(([key, cfg]) => {
               const family = offerCloseFamily ? describeFamilyChoice(key, familyPreview) : null;
+              const checking = offerCloseFamily && familyChoiceChecking(key, familyPreview);
               return (
               <TouchableOpacity
                 key={key}
@@ -254,6 +256,8 @@ const VisibilitySelector = ({ value, onChange, primaryColor, narratorName, offer
                 onPress={() => {
                   // 065 FR-012: a family choice that reaches nobody is not picked.
                   if (family?.blocked) return;
+                  // Online and still checking who it reaches: not picked yet (FR-012).
+                  if (checking) return;
                   onChange(key);
                   setIsOpen(false);
                 }}
@@ -278,6 +282,11 @@ const VisibilitySelector = ({ value, onChange, primaryColor, narratorName, offer
                 {family?.blocked && (
                   <Text style={styles.visibilityLockedNote} testID={`compose-family-${key}-empty`}>
                     {FAMILY_LINES.empty}
+                  </Text>
+                )}
+                {checking && (
+                  <Text style={styles.visibilityLockedNote} testID={`compose-family-${key}-checking`}>
+                    {FAMILY_LINES.checking}
                   </Text>
                 )}
                 {family && family.leftOut.length > 0 && (
