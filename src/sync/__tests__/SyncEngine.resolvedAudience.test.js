@@ -435,3 +435,69 @@ describe('one combined message per push', () => {
     expect(told()[0].message).toContain('Shared with Aunt Ada and Brother Ben');
   });
 });
+
+describe('a waiting sharing message never reaches the next account', () => {
+  it('a session change (sign-out wipe) clears what was waiting to be shown', async () => {
+    await SyncEngine._noteShareOutcome('whoever', PEOPLE);
+
+    SyncEngine.cancelRunningSync();
+    await SyncEngine._flushShareNotices();
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('a sync that started for another person discards instead of showing', async () => {
+    const entry = await create({ audienceKind: KIND });
+    await SyncEngine._noteShareOutcome(entry.localId, PEOPLE);
+    SyncEngine._syncSubject = 'previous-person';
+    SyncEngine._syncGeneration = SyncEngine._generation ?? 0;
+
+    try {
+      await SyncEngine._flushShareNotices();
+    } finally {
+      SyncEngine._syncSubject = undefined;
+    }
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(SyncEngine._shareOutcomes).toEqual([]);
+  });
+
+  it('a pull that fails after recording an outcome leaks nothing into the next push', async () => {
+    const held = await JournalRepository.createFromServer(serverCopy({ visibility: 'private' }));
+    await JournalService.reshareEntry(held.localId, { audienceKind: KIND });
+    pullAnswers([serverCopy({ visibility: 'friends', updatedAt: '2099-01-01T00:00:00.000Z' })]);
+    SyncEngine._syncSubject = null; // the person this sync started for
+    SyncEngine._syncGeneration = SyncEngine._generation ?? 0;
+    jest.spyOn(DatabaseService, 'setSyncMetadata').mockImplementation(async () => {
+      SyncEngine.cancelRunningSync(); // signed out mid-pull
+      throw new Error('store wiped');
+    });
+
+    try {
+      await expect(SyncEngine._pullRemoteChanges()).rejects.toThrow();
+    } finally {
+      SyncEngine._syncSubject = undefined;
+    }
+
+    expect(SyncEngine._shareOutcomes).toEqual([]);
+    expect(told()).toEqual([]);
+    // The next person's push shows only their own message.
+    DatabaseService.setSyncMetadata.mockRestore();
+    await create({ audienceKind: KIND });
+    batchAnswers(PEOPLE);
+    await push();
+    expect(told().map((t) => t.message)).toEqual(['Shared with Aunt Ada and Brother Ben']);
+  });
+
+  it('a pull that fails for any other reason still says what already happened, once', async () => {
+    const held = await JournalRepository.createFromServer(serverCopy({ visibility: 'private' }));
+    await JournalService.reshareEntry(held.localId, { audienceKind: KIND });
+    pullAnswers([serverCopy({ visibility: 'friends', updatedAt: '2099-01-01T00:00:00.000Z' })]);
+    jest.spyOn(DatabaseService, 'setSyncMetadata').mockRejectedValue(new Error('disk full'));
+
+    await expect(SyncEngine._pullRemoteChanges()).rejects.toThrow('disk full');
+
+    expect(told().map((t) => t.message)).toEqual([NOT_SHARED]);
+    expect(SyncEngine._shareOutcomes).toEqual([]);
+  });
+});

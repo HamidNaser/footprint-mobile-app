@@ -432,6 +432,8 @@ class SyncEngineClass {
    */
   cancelRunningSync() {
     this._generation = (this._generation ?? 0) + 1;
+    // 065: a sharing message still waiting belongs to the person who is leaving.
+    this._shareOutcomes = [];
   }
 
   /** While held, sync() starts nothing (a wipe is under way). Cancels what is running. */
@@ -1345,6 +1347,13 @@ class SyncEngineClass {
     const outcomes = this._shareOutcomes;
     this._shareOutcomes = [];
     if (outcomes.length === 0) return;
+    // Never show one person's message (it names their memories) under another's session.
+    try {
+      this._assertSameSession();
+    } catch (error) {
+      if (error instanceof SessionChangedError) return;
+      throw error;
+    }
     const message = outcomes.length === 1
       ? sharedWithMessage(outcomes[0].people)
       : outcomes.map((o) => `${o.label ? `${o.label}: ` : ''}${sharedWithMessage(o.people)}`).join('\n');
@@ -1467,12 +1476,13 @@ class SyncEngineClass {
         await DatabaseService.setSyncMetadata('last_pull_timestamp', changes.serverTimestamp);
       }
 
-      await this._flushShareNotices();
-
       console.log('[SyncEngine] Pulled', result.count, 'changes');
     } catch (error) {
       console.error('[SyncEngine] Pull failed:', error);
       throw error;
+    } finally {
+      // Shown, or dropped when the session changed (checked inside) -- never carried to the next sync.
+      await this._flushShareNotices();
     }
 
     return result;

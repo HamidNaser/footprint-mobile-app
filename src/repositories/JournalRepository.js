@@ -614,7 +614,8 @@ class JournalRepositoryClass extends BaseRepository {
     if (!row || row.pendingAudienceKind !== sentKind) return false;
     const ids = people.map((p) => p?.userId).filter(Boolean);
     // Fails closed: a person the reply names without an id cannot be stored, and storing a
-    // shorter list than the server resolved would be a partial audience. Stay pending.
+    // shorter list than the server resolved would be a partial audience. Returns false; the sync engine then drops the pending kind
+    // (clearPendingAudienceKind) so the memory stays private rather than half-shared.
     if (ids.length !== people.length) return false;
     await this.dbService.updateEntry(
       localId,
