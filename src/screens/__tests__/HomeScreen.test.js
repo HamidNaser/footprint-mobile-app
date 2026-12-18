@@ -97,13 +97,25 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
-/** The card as a probe: draws nothing, carries the props it was given. */
+/**
+ * The card as a probe: draws nothing, carries the props it was given.
+ *
+ * `isOwnMemory` was a stub returning `false` unconditionally -- harmless while nothing in this
+ * file imported it for real, but `useOpenMemoryEdit` does (067 round 2's own defence-in-depth
+ * ownership check), and a module mock replaces the whole module, stub included, for every
+ * import of it anywhere in this file's dependency tree. Given the real rule instead: nothing
+ * above ever asserted on the stub's `false` (checked -- the only reference to `isOwnMemory` in
+ * this file is this line), so there was nothing relying on the old behaviour to preserve.
+ */
 jest.mock('../../components/journal/JournalEntryCard', () => {
   const ReactLib = require('react');
   const { View } = require('react-native');
   const Card = (props) => ReactLib.createElement(View, { testID: `card-${props.entry.localId}` });
   Card.displayName = 'JournalEntryCardProbe';
-  return { __esModule: true, JournalEntryCard: Card, default: Card, isOwnMemory: () => false };
+  const isOwnMemory = (entry, currentUserId) => (
+    !!currentUserId && (entry?.userId === currentUserId || entry?.authorId === currentUserId)
+  );
+  return { __esModule: true, JournalEntryCard: Card, default: Card, isOwnMemory };
 });
 
 // ---------------------------------------------------------------------------
@@ -166,6 +178,25 @@ jest.mock('../../hooks/usePeopleCalendar', () => ({
 }));
 
 /**
+ * 067 whole-branch review, round 2: `useOpenMemoryEdit` (the pencil's handler, wired into this
+ * screen via `onEdit`) reads these two services -- never touched by `HomeScreen` itself, so
+ * mocking them here is inert for every other test in this file. `getDatabase`/`CaptureDraftStore`
+ * going unmocked would otherwise try to open a real database and the real filesystem the moment
+ * the hook is exercised.
+ */
+jest.mock('../../services/DatabaseService', () => ({
+  DatabaseService: {
+    getEntryByLocalId: jest.fn(async () => null),
+    getEntryByServerId: jest.fn(async () => null),
+  },
+}));
+jest.mock('../../services/CaptureDraftStore', () => ({
+  __esModule: true,
+  default: { load: jest.fn(async () => null), discard: jest.fn(async () => {}) },
+  DraftSlot: { EDIT: 'edit', NEW: 'new' },
+}));
+
+/**
  * `useFocusEffect` runs its effect on mount (React Navigation treats the first mount as a focus)
  * and `__refocus()` runs it again for every mounted screen -- the person coming back to Home from
  * another tab. As `HomeScreen.comingUp.test.js` and `JournalScreen.capture.test.js` mock it.
@@ -195,8 +226,9 @@ jest.mock('@react-navigation/native', () => {
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { ActivityIndicator, FlatList, Text, TouchableOpacity } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Text, TouchableOpacity } from 'react-native';
 import { __refocus } from '@react-navigation/native';
+import { DatabaseService } from '../../services/DatabaseService';
 
 import HomeScreen from '../HomeScreen';
 import { JournalDateBar } from '../../components/journal/JournalDateBar';
@@ -2067,5 +2099,104 @@ describe('T014: the imported-memories card', () => {
     await act(async () => { __refocus(); });
     await settle();
     expect(shows(tree, '5 memories have no story yet')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 067 whole-branch review, round 2 -- the pencil's `onEdit` actually opens the right memory
+// ---------------------------------------------------------------------------
+
+/**
+ * `useOpenMemoryEdit` (the hook `onEdit` is wired to below `renderMemory` in `HomeScreen.js`) is
+ * unit-tested on its own in `useOpenMemoryEdit.test.js`; this is the one seam that file cannot
+ * reach -- that this screen actually hands the hook a real `(entry) => ...` and that tapping the
+ * card's own pencil (simulated here by invoking the probe's `onEdit` prop directly, exactly as
+ * `JournalEntryCard`'s real pencil does with `onPress={() => onEdit?.(entry)}`) drives it all
+ * the way to `navigation.navigate`.
+ *
+ * The entry below is deliberately **not** built with the `memory()` helper above, whose
+ * `serverId: 's-${localId}'` never collides with its own `localId` -- that shape could never
+ * reproduce the bug this round of fixes closes. Every entry Home actually renders comes through
+ * `JournalCalendarService.getDay`/`getPeriod` -> `SocialService.adaptEntry`, which sets
+ * `localId: entry.id, serverId: entry.id`: the *same* server id in both fields, never a real
+ * local-DB id. `ownMemoryFromServer` below is that shape, named for what it is.
+ */
+/**
+ * The probe (`CardProbe`, registered above) only stamps its rendered `View` with
+ * `testID={card-${localId}}` -- it does not forward that `testID` to the composite itself, so
+ * `findByProps({ testID })` matches the inner host `View` (whose own props are just that one
+ * `testID`), not the composite carrying the rest of what `HomeScreen` passed in. `cardIds`
+ * above sidesteps this by going through `findAllByType(CardProbe)`; this does the same, then
+ * narrows by the entry it was handed.
+ */
+const cardFor = (tree, localId) => tree.root
+  .findAllByType(CardProbe)
+  .find((c) => c.props.entry.localId === localId);
+
+describe("067 round 2: the pencil's onEdit resolves the real local row before opening Capture", () => {
+  const ownMemoryFromServer = (overrides = {}) => ({
+    localId: 'server-77',
+    serverId: 'server-77',
+    userId: 'me',
+    date: TODAY,
+    datePrecision: 'day',
+    createdAt: 100,
+    contentBlocks: [],
+    author: { id: 'me', name: 'me', avatarUrl: null },
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    DatabaseService.getEntryByLocalId.mockReset().mockResolvedValue(null);
+    DatabaseService.getEntryByServerId.mockReset().mockResolvedValue(null);
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    Alert.alert.mockRestore();
+  });
+
+  it('opens Capture with the real local id, not the server id Home’s own entries carry', async () => {
+    // The phone has synced this memory down already, under a device-generated local id that has
+    // nothing to do with the server's.
+    DatabaseService.getEntryByServerId.mockImplementation(async (serverId) => (
+      serverId === 'server-77'
+        ? { localId: 'real-local-99', serverId: 'server-77', userId: 'me' }
+        : null
+    ));
+
+    const entry = ownMemoryFromServer();
+    setCalendar({ entries: [entry] });
+    const navigate = jest.fn();
+    const tree = await mount({ navigate });
+    const card = cardFor(tree, 'server-77');
+
+    await act(async () => {
+      await card.props.onEdit(entry);
+    });
+
+    expect(DatabaseService.getEntryByLocalId).toHaveBeenCalledWith('server-77');
+    expect(DatabaseService.getEntryByServerId).toHaveBeenCalledWith('server-77');
+    expect(navigate).toHaveBeenCalledWith('Capture', { mode: 'edit', entryLocalId: 'real-local-99' });
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('withholds editing, rather than opening Capture to a dead end, when the phone has no local copy of this memory', async () => {
+    // Neither lookup finds a row -- this device has never synced this memory down at all.
+    const entry = ownMemoryFromServer();
+    setCalendar({ entries: [entry] });
+    const navigate = jest.fn();
+    const tree = await mount({ navigate });
+    const card = cardFor(tree, 'server-77');
+
+    await act(async () => {
+      await card.props.onEdit(entry);
+    });
+
+    expect(navigate).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'Could not open that edit',
+      expect.stringMatching(/hasn.t finished syncing/),
+    );
   });
 });
