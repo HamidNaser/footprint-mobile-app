@@ -11,6 +11,7 @@
 
 import { API_CONFIG } from '../config/api.config';
 import { getFamilyLinks } from './ProfileService';
+import { proposedWordOf } from '../components/requests/requestsWording';
 
 const FAMILY_ENDPOINT = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/family`;
 
@@ -423,6 +424,8 @@ export function mergeEveryone(members, links) {
       userId,
       boxId: box ? box.id : null,
       linkId: hasLink ? link.id : null,
+      // The viewer's own proposal still waiting for the other person: it is what keeps "sent" showing after a reload.
+      proposedWord: hasLink ? proposedWordOf(link) : null,
     };
   };
 

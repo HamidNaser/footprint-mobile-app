@@ -165,6 +165,24 @@ describe('mergeEveryone', () => {
     expect(row).toMatchObject({ relationship: 'Godmother', notSet: false, canSetRelationship: false });
   });
 
+  it('carries the waiting proposal of the viewer on the row, so sent survives a reload (065 US4)', () => {
+    const [row] = mergeEveryone([], [link('l9', 'u9', 'Other', { proposedRelationship: 'Sibling', proposedCustomLabel: null })]);
+    const [custom] = mergeEveryone([], [link('l10', 'u10', 'Other', { proposedRelationship: 'Other', proposedCustomLabel: 'godfather' })]);
+    const [none] = mergeEveryone([], [link('l11', 'u11', 'Other')]);
+
+    expect(row).toMatchObject({ notSet: true, relationship: null, proposedWord: 'sibling' });
+    expect(custom.proposedWord).toBe('godfather');
+    expect(none.proposedWord).toBeNull();
+  });
+
+  it('moves a person to close family once the other person has confirmed the word (US4 acceptance 2)', () => {
+    const before = mergeEveryone([], [link('l12', 'u12', 'Other', { proposedRelationship: 'Sibling' })])[0];
+    const after = mergeEveryone([], [link('l12', 'u12', 'Sibling')])[0];
+
+    expect(before).toMatchObject({ group: 'other', notSet: true });
+    expect(after).toMatchObject({ group: 'close', relationship: 'Sibling', notSet: false, canSetRelationship: false });
+  });
+
   it('does not let a typed relationship be set', () => {
     expect(mergeEveryone([], [link('l', 'u', 'Parent')])[0]).toMatchObject({ notSet: false, canSetRelationship: false });
   });

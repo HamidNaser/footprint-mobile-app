@@ -120,6 +120,8 @@ import CalendarListHeading from '../components/journal/CalendarListHeading';
 
 // Context
 import { useAuth } from '../context/AuthContext';
+import ChangeWordSheet from '../components/requests/ChangeWordSheet';
+import { proposalWaitingLine } from '../components/requests/requestsWording';
 
 // Live data
 import { usePeopleCalendar } from '../hooks/usePeopleCalendar';
@@ -263,12 +265,30 @@ export default function PersonJournalScreen({ route, navigation }) {
     groupName,   // Group name if viewing a group
     bookKind,    // 'household' for a household opened from the family tree's head card (R2)
     // 065, from Everyone: the viewer's own word for the link, whether it is unset, and whether the
-    // person has no box in the viewer's tree. (`linkId` / `canSetRelationship` ride along for the
-    // later "Set relationship"; nothing here uses them yet.)
+    // person has no box in the viewer's tree. `linkId` / `canSetRelationship` decide whether
+    // "Set relationship" is offered, and `proposedWord` is the word the viewer already proposed
+    // that still waits for the other person.
     relationship,
     relationshipNotSet,
     notInTree,
+    linkId,
+    canSetRelationship,
+    proposedWord,
   } = params;
+
+  // 065 US4 (FR-013): "Set relationship" -- only on the viewer's own link whose word is not set, never
+  // on a tree box with no link or on someone else's family. Sending uses the app's own propose flow;
+  // nothing changes until the other person confirms, so the screen then says it was sent.
+  const [wordSheetOpen, setWordSheetOpen] = useState(false);
+  const [sentWord, setSentWord] = useState(null);
+  const waitingWord = sentWord ?? proposedWord ?? null;
+  const canOfferSetRelationship = !isGroup && canSetRelationship === true && !!linkId && !waitingWord;
+  const handleWordProposed = useCallback((_target, word) => {
+    setSentWord(word);
+    setWordSheetOpen(false);
+    // Keep the screen's own route in step, so coming back to this person still says "sent".
+    navigation?.setParams?.({ proposedWord: word });
+  }, [navigation]);
 
   /**
    * A household opened from the family tree's **head card**, as against a friend group.
@@ -852,6 +872,32 @@ export default function PersonJournalScreen({ route, navigation }) {
         </Text>
       )}
 
+      {!isGroup && canSetRelationship === true && !!linkId && (
+        waitingWord ? (
+          <Text testID="relationship-sent" style={styles.notInTreeNote}>
+            {proposalWaitingLine(displayName, waitingWord)}
+          </Text>
+        ) : (
+          <TouchableOpacity
+            testID="set-relationship-button"
+            accessibilityRole="button"
+            style={styles.setRelationshipButton}
+            onPress={() => setWordSheetOpen(true)}
+          >
+            <Text style={styles.setRelationshipLabel}>Set relationship</Text>
+          </TouchableOpacity>
+        )
+      )}
+      {canOfferSetRelationship && wordSheetOpen && (
+        <ChangeWordSheet
+          target={{ linkId, name: displayName, avatar: displayAvatar }}
+          accessToken={accessToken}
+          pending={null}
+          onProposed={handleWordProposed}
+          onClose={() => setWordSheetOpen(false)}
+        />
+      )}
+
       {/* Calendar Coils */}
       <CalendarCoils coilCount={7} color={palette.primaryText} />
 
@@ -1017,6 +1063,20 @@ const useStyles = makeStyles((p) => ({
     color: p.textGrey,
     paddingHorizontal: 16,
     paddingVertical: 8,
+  },
+  setRelationshipButton: {
+    alignSelf: 'flex-start',
+    marginHorizontal: 16,
+    marginVertical: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: p.primary,
+  },
+  setRelationshipLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: p.onPrimary,
   },
   headerSubtitle: {
     fontSize: 13,

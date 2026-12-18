@@ -536,7 +536,7 @@ const EveryoneRow = memo(({ item, count, onOpen, renderStar, onMenuPress }) => {
   );
 });
 
-const EveryoneView = memo(({ accessToken, treeVersion, onOpen, renderStar, onMenuPress, onAddFamily }) => {
+const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, onOpen, renderStar, onMenuPress, onAddFamily }) => {
   const { palette } = useLook();
   const styles = useStyles();
   const [state, setState] = useState({ status: 'loading', rows: [] });
@@ -549,7 +549,7 @@ const EveryoneView = memo(({ accessToken, treeVersion, onOpen, renderStar, onMen
       .then((rows) => { if (alive) setState({ status: 'ok', rows }); })
       .catch(() => { if (alive) setState({ status: 'error', rows: [] }); });
     return () => { alive = false; };
-  }, [accessToken, treeVersion, attempt]);
+  }, [accessToken, treeVersion, attempt, reloadKey]);
 
   // Counts: ONE request for everyone with an account. A failure leaves `counts` empty, so no
   // number is shown rather than a wrong one; the list itself is unaffected.
@@ -1066,6 +1066,18 @@ export default function FamilyScreen({ navigation, route }) {
   // 065: tapping a row of Everyone. A person with no account is a tree box and opens as before; a
   // person with an account opens from the account id alone -- with or without a tree box -- and
   // carries what the screen and the later "Set relationship" need.
+  // Coming back to this screen reloads Everyone (quietly, the list stays on screen): a word proposed on a
+  // person's screen is then already on the row when that person is opened again.
+  const [everyoneReload, setEveryoneReload] = useState(0);
+  useEffect(() => {
+    let left = false;
+    const offBlur = navigation?.addListener?.('blur', () => { left = true; });
+    const offFocus = navigation?.addListener?.('focus', () => {
+      if (left) { left = false; setEveryoneReload((n) => n + 1); }
+    });
+    return () => { offBlur?.(); offFocus?.(); };
+  }, [navigation]);
+
   const handleEveryonePress = useCallback((item) => {
     if (!item.userId) {
       if (item.boxId) {
@@ -1080,6 +1092,7 @@ export default function FamilyScreen({ navigation, route }) {
       notInTree: !item.boxId,
       linkId: item.linkId ?? null,
       canSetRelationship: item.canSetRelationship === true,
+      proposedWord: item.proposedWord ?? null,
       ...treeOwnerIdParam,
     });
   }, [navigation, handleMemberPress, treeOwnerIdParam]);
@@ -1195,6 +1208,7 @@ export default function FamilyScreen({ navigation, route }) {
         <EveryoneView
           accessToken={accessToken}
           treeVersion={peopleData}
+          reloadKey={everyoneReload}
           onOpen={handleEveryonePress}
           renderStar={renderStar}
           onMenuPress={handleMenuPress}
