@@ -738,6 +738,19 @@ const textAt = (tree, testID) => {
   return Array.isArray(children) ? children.join('') : String(children);
 };
 
+/**
+ * The blocks one `updateEntry` call was given, and one block of a given type out of them.
+ *
+ * Module-scoped rather than local to one describe: both the "editing a saved memory (FR-018)"
+ * block and 067 T032's "Date & time, Place and Delete memory" block are edit-mode suites that
+ * read what reached `updateEntry`, and sibling `describe` callbacks do not share each other's
+ * local closures -- a declaration inside one is a `ReferenceError` waiting in the other the
+ * moment a case gets far enough to call it (found by code review, round 2).
+ */
+const blocksSent = (call = 0) => updateEntry.mock.calls[call][1].contentBlocks;
+
+const blockOfType = (blocks, type) => blocks.find((block) => block.type === type);
+
 /** One tap, counted. */
 const tap = async (tree, testID) => {
   const target = pressable(tree, testID);
@@ -3010,10 +3023,8 @@ describe('CaptureScreen: editing a saved memory (FR-018)', () => {
   const mediaIn = (blocks) =>
     blocks.flatMap((block) => (Array.isArray(block.media) ? block.media : []));
 
-  /** The blocks one `updateEntry` call was given. */
-  const blocksSent = (call = 0) => updateEntry.mock.calls[call][1].contentBlocks;
-
-  const blockOfType = (blocks, type) => blocks.find((block) => block.type === type);
+  // `blocksSent`/`blockOfType` are module-scoped now (see their own comment, near `textAt`) --
+  // this block's own cases below use the same two every other edit-mode describe does.
 
   // --------------------------------------------------------
   // It opens the memory, pieces and all (FR-018)
