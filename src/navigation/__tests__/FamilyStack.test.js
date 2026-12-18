@@ -64,6 +64,7 @@ jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => u
 jest.mock('../../services/FamilyService', () => ({
   getFamilyAccess: jest.fn(),
   getFamilyOf: jest.fn(),
+  getEveryone: jest.fn(),
 }));
 
 import React from 'react';
@@ -75,7 +76,7 @@ import FamilyStack from '../FamilyStack';
 import FamilyScreen from '../../screens/FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
-import { getFamilyOf, getFamilyAccess } from '../../services/FamilyService';
+import { getFamilyOf, getFamilyAccess, getEveryone } from '../../services/FamilyService';
 import { putFamilyOfData } from '../../screens/familyOfHandoff';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -95,6 +96,11 @@ const owner = {
 const father = {
   id: 'father', name: 'Karim Haddad', birthYear: 1968, avatar: null, linkedUserId: 'u-father',
   spouse: null, children: [], linksDown: false,
+};
+
+const EVERYONE_DANA = {
+  key: 'p-dana', name: 'Dana Haddad', avatar: null, relationship: null, notSet: false, group: 'other',
+  note: 'in your tree, no account', count: null, canSetRelationship: false, userId: null, boxId: 'p-dana', linkId: null,
 };
 
 const hookValue = () => ({
@@ -154,6 +160,8 @@ beforeEach(() => {
   // A push with nothing handed over (the navigation-only tests below) must not reach the
   // network; it fails closed, which those tests do not look at.
   getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });
+  // 065: your own family's Everyone tab is the merged list; here, just Dana from the tree.
+  getEveryone.mockResolvedValue([EVERYONE_DANA]);
   // The ⋮ sheet tests below (038 T016) open the sheet for an account holder, which asks this --
   // resolved the same way FamilyScreen.menu.test.js's "menu-mother" prototype does.
   getFamilyAccess.mockResolvedValue({
@@ -308,7 +316,7 @@ describe('FamilyHome is today\'s Family screen, unchanged (FR-027)', () => {
     const texts = textsIn(home);
     expect(texts).toContain('List');
     expect(texts).toContain('Me');
-    expect(texts).toContain('Members');
+    expect(texts).toContain('Everyone');
     // Default `me`, as today (R2).
     expect(viewShown(home)).toBe('me');
     expect(texts).toContain('Karim');
@@ -411,10 +419,11 @@ describe('the chosen tab is shared across the stack (FR-012)', () => {
     await act(async () => {
       navOf(tree, 'FamilyHome').push('FamilyOf', OF_PARAMS);
     });
-    chooseTab(screenAt(tree, 'FamilyOf'), 'Members');
+    chooseTab(screenAt(tree, 'FamilyOf'), 'Everyone');
 
     expect(viewShown(screenAt(tree, 'FamilyOf'), NASSER_MARKS)).toBe('members');
-    // The screen underneath is still mounted, and already shows the same tab.
+    // The screen underneath is still mounted, and already shows the same tab (its list loads first, 065).
+    await act(async () => {});
     expect(viewShown(screenAt(tree, 'FamilyHome'))).toBe('members');
 
     await act(async () => { navOf(tree, 'FamilyOf').popToTop(); });
@@ -435,7 +444,7 @@ describe('the bar\'s Back label names the previous family, two or more hops deep
 
   it('names Salma two hops deep, retraces each goBack exactly, and keeps the chosen tab throughout', async () => {
     const tree = await mountStack();
-    chooseTab(screenAt(tree, 'FamilyHome'), 'Members');
+    chooseTab(screenAt(tree, 'FamilyHome'), 'Everyone');
 
     putFamilyOfData(OF_PARAMS.userId, ofTree());
     await act(async () => {
@@ -547,7 +556,8 @@ describe('FamilyScreen on its own, outside the stack', () => {
     expect(viewShown(bare.root)).toBe('me');
     chooseTab(bare.root, 'List');
     expect(viewShown(bare.root)).toBe('list');
-    chooseTab(bare.root, 'Members');
+    chooseTab(bare.root, 'Everyone');
+    await act(async () => {}); // 065: Everyone loads its list
     expect(viewShown(bare.root)).toBe('members');
   });
 });
@@ -738,6 +748,7 @@ describe('sign-out resets the Family stack; leaving and returning to the Family 
     require('../../hooks/useFamilyTree').useFamilyTree.mockReturnValue(hookValue());
     require('../../hooks/useConnectionStars'); // registered already; nothing to configure.
     require('../../services/FamilyService').getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });
+    require('../../services/FamilyService').getEveryone.mockResolvedValue([EVERYONE_DANA]);
     require('../../services/FamilyService').getFamilyAccess.mockResolvedValue({
       status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null,
     });

@@ -57,7 +57,7 @@ describe('the recorder editing an entry that carries a narrator', () => {
   it('shows the locked note once the audience picker is opened', async () => {
     const { tree } = await open({ ...ENTRY, narratorName: 'Omar' });
 
-    await press(byLabel(tree, 'Family'));
+    await press(byLabel(tree, 'All family'));
 
     expect(texts(tree)).toContain('Omar can always see it.');
     expect(tree.root.findAllByProps({ testID: 'compose-locked-narrator-note' }).length).toBeGreaterThan(0);
@@ -66,7 +66,7 @@ describe('the recorder editing an entry that carries a narrator', () => {
   it('shows nothing when the entry carries no narrator', async () => {
     const { tree } = await open({ ...ENTRY, narratorName: null });
 
-    await press(byLabel(tree, 'Family'));
+    await press(byLabel(tree, 'All family'));
 
     expect(texts(tree).some((t) => t.includes('can always see it'))).toBe(false);
   });
@@ -83,7 +83,7 @@ describe('the recorder editing an entry that carries a narrator', () => {
     const { TouchableOpacity } = require('react-native');
     const { tree, onSave } = await open({ ...ENTRY, narratorName: 'Omar' });
 
-    await press(byLabel(tree, 'Family'));
+    await press(byLabel(tree, 'All family'));
     // Whichever touchable's subtree carries the "Save" text -- same lookup as
     // `JournalComposeModal.chosenPeople.test.js`'s own `saveButton` helper.
     const save = tree.root.findAllByType(TouchableOpacity).reverse().find((t) => {

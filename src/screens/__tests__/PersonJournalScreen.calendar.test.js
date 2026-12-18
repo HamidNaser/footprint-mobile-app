@@ -2598,3 +2598,54 @@ describe('049: the picture address comes from what was just fetched, not from th
     expect(headerUris(tree)).toContain(OLD);
   });
 });
+
+// ===========================================================================
+// 065 T018: a relative opened from Everyone, with or without a tree box
+// ===========================================================================
+
+describe('065: a person opened from Everyone', () => {
+  const DANA = [
+    memory('dana-1', '2026-08-30', 100, { userId: 'u-dana' }),
+    memory('dana-2', '2026-08-02', 90, { userId: 'u-dana' }),
+  ];
+  const EVERYONE_ROUTE = {
+    person: { id: 'u-dana', name: 'Dana', avatar: null },
+    isGroup: false,
+    userId: 'u-dana',
+    relationship: 'Cousin',
+    relationshipNotSet: false,
+    notInTree: true,
+    linkId: 'l2',
+  };
+
+  it('is headed by name and relationship, and says they are not placed in the tree yet', async () => {
+    serve(DANA);
+    const tree = await mount(EVERYONE_ROUTE);
+
+    expect(getCalendar).toHaveBeenCalledWith('token-1', ['u-dana']);
+    expect(saysSomething(tree, "Dana's Journal")).toBe(true);
+    expect(saysSomething(tree, 'Cousin')).toBe(true);
+    expect(saysSomething(tree, 'not placed in your tree yet')).toBe(true);
+    expect(cardIds(tree)).toEqual(['dana-1']);
+  });
+
+  it('says "Relationship not set" when the link has no word', async () => {
+    serve(DANA);
+    const tree = await mount({ ...EVERYONE_ROUTE, relationship: null, relationshipNotSet: true });
+    expect(saysSomething(tree, 'Relationship not set')).toBe(true);
+  });
+
+  it('gives no tree note for a person who is in the tree, and no subtitle when there is no word', async () => {
+    serve(DANA);
+    const tree = await mount({ ...EVERYONE_ROUTE, notInTree: false, relationship: null });
+    expect(saysSomething(tree, 'not placed in your tree yet')).toBe(false);
+    expect(saysSomething(tree, 'Relationship not set')).toBe(false);
+  });
+
+  it('says they shared nothing when nothing is visible, still with the note', async () => {
+    serve([]);
+    const tree = await mount(EVERYONE_ROUTE);
+    expect(saysSomething(tree, "Dana hasn't shared any memories with you yet")).toBe(true);
+    expect(saysSomething(tree, 'not placed in your tree yet')).toBe(true);
+  });
+});

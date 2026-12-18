@@ -4,11 +4,14 @@
  * Reads the person's groups (Users service) and asks the Hub who a group means right now,
  * and (T010) reads their accepted friends and family for Specific people,
  * so the save sheet can save a memory for exactly those people (FR-002, FR-005).
+ * (065) `previewFamily` asks who Close family and All family would reach right now.
  * Both services sit behind the same base URL. A failure or a malformed answer throws --
  * never an empty list. A group that means nobody throws `code: 'nobody_in_group'`.
  */
 
 import { API_CONFIG } from '../config/api.config';
+import { getFamilyLinks } from './ProfileService';
+import { familyRelationshipName } from '../components/requests/requestsWording';
 
 const BASE = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}`;
 
@@ -99,4 +102,62 @@ export async function connections(accessToken) {
     people.set(p.userId, p); // family second, so its name wins, as on the website
   }
   return [...people.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One `{ userId, displayName? }` per person of a preview answer; a bad shape throws. A missing name stays missing. */
+function previewPeople(data) {
+  if (!data || !Array.isArray(data.people)) throw malformed();
+  return data.people.map((p) => {
+    if (!p || typeof p.userId !== 'string' || !p.userId) throw malformed();
+    return typeof p.displayName === 'string' && p.displayName.trim()
+      ? { userId: p.userId, displayName: p.displayName }
+      : { userId: p.userId };
+  });
+}
+
+/** The preview of one audience kind: `POST /journals/audience/preview`. */
+async function previewKind(kind, accessToken) {
+  const data = await request(`${BASE}/journals/audience/preview`, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ selections: [{ kind }] }),
+  });
+  return previewPeople(data);
+}
+
+/**
+ * (065) Who the two family choices would reach for this person right now, so the save sheet can
+ * show them before anything is saved (FR-007) and refuse a choice that reaches nobody (FR-012).
+ *
+ * Returns `{ close, all, notSet }`: `close` is Close family's people, `all` is All family's, each
+ * `{ userId, displayName? }` (a name the Hub did not give stays absent, never invented), and
+ * `notSet` is the confirmed family links with relationship Other and no custom label, as
+ * `{ userId, name }` -- the people Close family leaves out because no relationship is set (FR-011),
+ * never anyone the Close family preview includes; `null` when the links could not be read.
+ * An empty `close` or `all` is a real answer (nobody). All three reads must succeed: any failure
+ * throws, never a partial answer (sharing fails closed). Never cached.
+ */
+export async function previewFamily(accessToken) {
+  // The links only name who is left out; if they cannot be read the two previews still stand and
+  // the left-out list is unknown (`null`), never guessed.
+  const linksRead = getFamilyLinks(accessToken, 'Accepted').catch(() => null);
+  const [close, all, linksData] = await Promise.all([
+    previewKind('immediate_family', accessToken),
+    previewKind('family', accessToken),
+    linksRead,
+  ]);
+  if (!linksData || !Array.isArray(linksData.links)) return { close, all, notSet: null };
+  const inClose = new Set(close.map((p) => p.userId));
+  const seen = new Set();
+  const notSet = [];
+  for (const link of linksData.links) {
+    const person = link?.relatedUser;
+    // The Users API sends relationship as a number (Other is 16); read it as the enum name.
+    if (familyRelationshipName(link?.relationship) !== 'Other' || link?.customLabel) continue;
+    if (!person || typeof person.id !== 'string' || !person.id || seen.has(person.id)) continue;
+    seen.add(person.id);
+    // The Hub matches a link from either side: someone Close family reaches is never "left out".
+    if (inClose.has(person.id)) continue;
+    notSet.push({ userId: person.id, name: personName(person) });
+  }
+  return { close, all, notSet };
 }

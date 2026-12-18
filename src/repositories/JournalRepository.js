@@ -101,6 +101,9 @@ class JournalRepositoryClass extends BaseRepository {
       visibility: entryData.visibility || EntryVisibility.PRIVATE,
       // 058: the chosen people, fixed as they are at this save (FR-006). Only with `custom`.
       sharedWith: audienceListFor(entryData.visibility, entryData.sharedWith),
+      // 065: a named audience (Close family) the server resolves when the memory is sent. Held with
+      // the narrowest word until then, so the memory never reads as shared before it is.
+      pendingAudienceKind: entryData.pendingAudienceKind || null,
       // Who may see the exact coordinates, as picked per memory in the compose screen. The
       // same default the picker shows, and the narrowest, so a caller that says nothing
       // cannot accidentally share a position more widely than the person expected.
@@ -396,6 +399,10 @@ class JournalRepositoryClass extends BaseRepository {
       if (entry.serverId && changed) {
         updateData.audienceChanged = true;
       }
+      // 065: a newer pick -- a word or a list -- replaces a named audience still waiting for
+      // the server, so it can never be resolved over the person's later choice. An edit that
+      // names no audience leaves the pending kind alone.
+      updateData.pendingAudienceKind = null;
     }
     if (updates.locationSharing !== undefined) {
       updateData.locationSharing = updates.locationSharing;
@@ -552,6 +559,10 @@ class JournalRepositoryClass extends BaseRepository {
     // records (FR-029, research R2). Set only when the copy carried one, so a caller that
     // applies a partial update cannot erase a threshold that is still valid -- and in
     // particular cannot replace it with this phone's clock.
+    // 065: only a conflict that genuinely accepts the server's copy drops a Close family pick still
+    // waiting to be resolved (ConflictResolver passes this). An ordinary pull never does: it would
+    // silently lose a pick made after the push and before the echo was handled.
+    if (updates.dropPendingAudienceKind === true) updateData.pendingAudienceKind = null;
     if (updates.updatedAt !== undefined) updateData.serverUpdatedAt = updates.updatedAt;
     // 053 T024: as above -- the narrator's name, kept in step with whatever the server's
     // storyOf last said on a later copy of an entry this phone already holds.
@@ -580,6 +591,68 @@ class JournalRepositoryClass extends BaseRepository {
     if (sentSharedWith !== undefined && !sameAudienceList(row.sharedWith, sentSharedWith)) return;
     await this.dbService.updateEntry(localId, { audienceChanged: false }, { touchUpdatedAt: false });
     this.log('clearAudienceChanged', { localId });
+  }
+
+  /**
+   * 065: the server has turned a named audience (Close family) into people. The memory becomes
+   * `custom` with exactly those people and the pending kind is cleared -- but only while the
+   * stored kind is still the one that was sent: a pick made while the push was in flight is a
+   * different audience, and the server's answer does not belong to it. A memory with no pending
+   * kind is never touched (FR-014: people already saved are kept).
+   *
+   * Written directly, with nothing queued: this is the server's own answer being recorded, not a
+   * change to push.
+   *
+   * @param {string} localId - Local ID
+   * @param {string} sentKind - The pending kind the successful push carried
+   * @param {Array<{userId: string}>} people - The server's `resolvedAudience`
+   * @returns {Promise<boolean>} whether the memory was updated
+   */
+  async applyResolvedAudience(localId, sentKind, people) {
+    if (!localId || !sentKind || !Array.isArray(people)) return false;
+    const row = await this.dbService.getEntryByLocalId(localId);
+    if (!row || row.pendingAudienceKind !== sentKind) return false;
+    const ids = people.map((p) => p?.userId).filter(Boolean);
+    // Fails closed: a person the reply names without an id cannot be stored, and storing a
+    // shorter list than the server resolved would be a partial audience. Returns false; the sync engine then drops the pending kind
+    // (clearPendingAudienceKind) so the memory stays private rather than half-shared.
+    if (ids.length !== people.length) return false;
+    await this.dbService.updateEntry(
+      localId,
+      {
+        visibility: CUSTOM_VISIBILITY,
+        sharedWith: ids,
+        pendingAudienceKind: null,
+        audienceChanged: false,
+      },
+      { touchUpdatedAt: false },
+    );
+    this.log('applyResolvedAudience', { localId, count: ids.length });
+    return true;
+  }
+
+  /**
+   * 065: the server accepted a memory sent with a named audience (Close family) but gave no
+   * people back (an older server, an unreadable list). The kind is dropped and the memory stays
+   * exactly as it is stored -- private, no list -- so it fails closed instead of sitting on a
+   * synced row to be re-applied by a later edit. Only while the stored kind is still the one
+   * that was sent; a newer pick is left alone.
+   *
+   * @param {string} localId - Local ID
+   * @param {string} sentKind - The kind the successful push carried
+   * @returns {Promise<boolean>} whether the kind was cleared
+   */
+  async clearPendingAudienceKind(localId, sentKind) {
+    if (!localId || !sentKind) return false;
+    const row = await this.dbService.getEntryByLocalId(localId);
+    if (!row || row.pendingAudienceKind !== sentKind) return false;
+    await this.dbService.updateEntry(
+      localId,
+      { pendingAudienceKind: null },
+      { touchUpdatedAt: false },
+    );
+    this.log('clearPendingAudienceKind', { localId });
+    return true;
   }
 
   /**
@@ -803,6 +876,8 @@ class JournalRepositoryClass extends BaseRepository {
       narratorName: row.narrator_name ?? null,
       // 058 T002: as DatabaseService._mapEntryRow.
       sharedWith: row.shared_with ? JSON.parse(row.shared_with) : null,
+      // 065: as DatabaseService._mapEntryRow.
+      pendingAudienceKind: row.pending_audience_kind ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,

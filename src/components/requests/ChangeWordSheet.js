@@ -63,8 +63,9 @@ export default function ChangeWordSheet({ target, accessToken, pending, onPropos
     try {
       await proposeWord(target.linkId, body, accessToken);
       if (!mounted.current) return;
-      setWaiting(choice === ELSE ? ownTrimmed : chosen.word);
-      onProposed?.(target);
+      const word = choice === ELSE ? ownTrimmed : chosen.word;
+      setWaiting(word);
+      onProposed?.(target, word);
     } catch {
       if (mounted.current) setFailed(true);
     } finally {
