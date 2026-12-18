@@ -56,3 +56,26 @@ export function formatTimeOfDay(hour, minute) {
   const suffix = isPmHour(hour) ? 'PM' : 'AM';
   return `${hour12Of(hour)}:${String(minute).padStart(2, '0')} ${suffix}`;
 }
+
+/**
+ * 067: `{hour, minute}` as "HH:mm", zero-padded and 24-hour -- the exact wire and local-storage
+ * format the backend validates (`TimeOfDayFormat.IsValid`, `UpdateJournalEntryRequest.TimeOfDay`).
+ * Falsy for anything that is not a real time (`null`, `undefined`), never a guessed "00:00" --
+ * a memory with no time picked must send and store none, not midnight.
+ */
+export function timeOfDayToWire(time) {
+  if (!time || time.hour == null || time.minute == null) return null;
+  return `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
+}
+
+/**
+ * The reverse of `timeOfDayToWire` -- "HH:mm" back to `{hour, minute}`. Anything that is not
+ * exactly that shape (absent, malformed, already an object) reads back as `null`, "not set",
+ * rather than throwing: both the wire and the local column are allowed to carry nothing.
+ */
+export function timeOfDayFromWire(value) {
+  if (typeof value !== 'string') return null;
+  const match = /^([0-9]{2}):([0-9]{2})$/.exec(value);
+  if (!match) return null;
+  return { hour: Number(match[1]), minute: Number(match[2]) };
+}

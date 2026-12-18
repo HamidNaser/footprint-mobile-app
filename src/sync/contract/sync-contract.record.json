@@ -22,10 +22,10 @@
     "sourceRepository": "footprint-backend",
     "sourcePath": "Footprint.Hub/src/Footprint.Hub.Contracts/Api/Journals/sync-contract.record.json",
     "generatedBy": "Footprint.Hub.UnitTests/SyncContract/SyncContractRecordTests.cs",
-    "takenFromBackendBranch": "053-places-ask-for-a-memory",
-    "takenOn": "2026-12-14",
+    "takenFromBackendBranch": "067-finish-editing-memories",
+    "takenOn": "2026-12-18",
     "isCopy": true,
-    "takenFromBackendCommit": "b47840c9ca6d1c2e74e76e1d3ed5c05e38e361a2"
+    "takenFromBackendCommit": "9a54dd2adfe16bb95666ed61860f15fc8f813cc8"
   },
   "serializerOptions": {
     "propertyNamingPolicy": "camelCase",
@@ -281,6 +281,12 @@
       "clrType": "Footprint.Hub.Contracts.Api.Journals.CreateJournalEntryRequest",
       "properties": [
         {
+          "name": "answersRequestId",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "audience",
           "shape": "object:AudienceRequest",
           "required": false,
@@ -325,6 +331,12 @@
         {
           "name": "sharedWith",
           "shape": "array<string>",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "timeOfDay",
+          "shape": "string",
           "required": false,
           "omittedWhenNull": true
         },
@@ -394,6 +406,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "timeOfDay",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "visibility",
           "shape": "string",
           "required": false,
@@ -405,8 +423,20 @@
       "clrType": "Footprint.Hub.Contracts.Api.Journals.JournalEntryResponse",
       "properties": [
         {
+          "name": "answeredRequest",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "author",
           "shape": "object:AuthorResponse",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "capturedAt",
+          "shape": "date-time",
           "required": false,
           "omittedWhenNull": true
         },
@@ -501,6 +531,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "timeOfDay",
+          "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "updatedAt",
           "shape": "date-time",
           "required": false,
@@ -515,6 +551,12 @@
         {
           "name": "visibility",
           "shape": "string",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "writtenAt",
+          "shape": "date-time",
           "required": false,
           "omittedWhenNull": true
         }
@@ -931,8 +973,20 @@
           "omittedWhenNull": true
         },
         {
+          "name": "clearLocation",
+          "shape": "boolean",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "contentBlocks",
           "shape": "array<object:ContentBlockRequest>",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "date",
+          "shape": "custom(NullableCivilDateJsonConverter)",
           "required": false,
           "omittedWhenNull": true
         },
@@ -957,6 +1011,12 @@
         {
           "name": "sharedWith",
           "shape": "array<string>",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "timeOfDay",
+          "shape": "string",
           "required": false,
           "omittedWhenNull": true
         },
@@ -1002,6 +1062,12 @@
           "omittedWhenNull": true
         },
         {
+          "name": "date",
+          "shape": "custom(NullableCivilDateJsonConverter)",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
           "name": "datePrecision",
           "shape": "string",
           "required": false,
@@ -1034,6 +1100,12 @@
         {
           "name": "sharedWith",
           "shape": "array<string>",
+          "required": false,
+          "omittedWhenNull": true
+        },
+        {
+          "name": "timeOfDay",
+          "shape": "string",
           "required": false,
           "omittedWhenNull": true
         },

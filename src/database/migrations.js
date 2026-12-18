@@ -342,6 +342,20 @@ export const migrations = [
       // Additive column, harmless to an older build; not dropped, as with v5 through v12.
     ],
   },
+  {
+    version: 14,
+    description: "journal_entries.time_of_day (067 FR-008, FR-009): the memory's own time of day",
+    up: [
+      // Nullable with no DEFAULT, for the same reason v5's date_precision backfill does NOT
+      // apply here: every row written before this column existed has no time anybody picked,
+      // and 'midnight' would be a guess wearing the shape of a fact. No backfill, because there
+      // is nothing honest to backfill it with.
+      'ALTER TABLE journal_entries ADD COLUMN time_of_day TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v13.
+    ],
+  },
 ];
 
 /**

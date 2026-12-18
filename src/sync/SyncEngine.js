@@ -22,6 +22,7 @@ import { DatabaseService } from '../services/DatabaseService';
 import { SyncStatus, ShareState } from '../database/schema';
 import { API_CONFIG } from '../config/api.config';
 import { storeBelongsToSignedInPerson, subjectOf } from './storeOwner';
+import { timeOfDayFromWire } from '../utils/timeOfDay';
 
 /**
  * The signed-in person changed while a sync was running (042-Q1 item 4). Thrown between network
@@ -1170,6 +1171,13 @@ class SyncEngineClass {
         baseUpdatedAt: operation.type === SyncOperationType.UPDATE_ENTRY
           ? operation.data?.baseUpdatedAt
           : undefined,
+        // 067 (research R1): `clearLocation` is not derivable from the fresh row above -- a
+        // place that was just cleared and one that was never set read back identically -- so it
+        // is carried off the queued operation's own data, the same deliberate exception
+        // `baseUpdatedAt` already is. Only for an update: a create has no clearing to carry.
+        ...(operation.type === SyncOperationType.UPDATE_ENTRY && operation.data?.clearLocation
+          ? { clearLocation: true }
+          : {}),
       }
       : operation.data;
 
@@ -1204,7 +1212,7 @@ class SyncEngineClass {
         if (response.type === 'conflict') {
           await this._handleConflict(operation, response);
         } else {
-          await this._handleUpdateSuccess(operation, payload);
+          await this._handleUpdateSuccess(operation, payload, response);
           await SyncQueue.markCompleted(operation.id);
         }
         break;
@@ -1238,8 +1246,16 @@ class SyncEngineClass {
 
   /**
    * Handle successful entry update
+   *
+   * @param {object} operation - The queued UPDATE_ENTRY operation
+   * @param {object|null} [sent] - What this push actually sent (for the audience-changed check)
+   * @param {object|null} [response] - The server's own reply, when there is one to apply back
+   *   onto the row (`JournalApi.updateEntry`'s `{ type, data }`). Only the single-operation path
+   *   ever has one: `BatchSyncResponse.Updated` carries only `{clientId, serverId,
+   *   serverTimestamp}`, no entry fields at all, so the batch path calls this with two
+   *   arguments and nothing below runs.
    */
-  async _handleUpdateSuccess(operation, sent = null) {
+  async _handleUpdateSuccess(operation, sent = null, response = null) {
     await JournalRepository.markSynced(operation.entityId);
 
     // 048 R4: the push carried "the person picked a different audience", and the server has now
@@ -1251,6 +1267,31 @@ class SyncEngineClass {
         sent.visibility,
         sent.sharedWith === undefined ? undefined : (sent.sharedWith ?? null),
       );
+    }
+
+    // 067 (data-model.md, research R2): "the server's answer replaces the local row" -- a piece
+    // place equal to the old memory place moves SERVER-SIDE in this same update, which the phone
+    // could not have computed itself, so only the server's own reply can be trusted for it.
+    // `response.data` is the full entry as the server now holds it (contracts/api.md: "the
+    // updated memory, as today"), never a partial -- so every field below is applied
+    // unconditionally rather than guarded on "did this edit touch it", the same "rebuild
+    // unconditionally" rule CLAUDE.md gives for every other derived copy.
+    if (response?.data) {
+      const server = response.data;
+      await JournalRepository.applyServerUpdate(operation.entityId, {
+        contentBlocks: server.contentBlocks,
+        location: server.location,
+        visibility: server.visibility,
+        sharedWith: server.sharedWith,
+        updatedAt: server.updatedAt,
+        narratorName: server.storyOf?.name ?? null,
+        date: server.date,
+        datePrecision: server.datePrecision,
+        // Absent on the wire means "no time" here, exactly as it does on `createFromServer` and
+        // the pull path -- this is the full post-update entry, not a PATCH request, where absence
+        // instead means "unchanged" (`UpdateSyncEntry.TimeOfDay`'s own distinction).
+        time: timeOfDayFromWire(server.timeOfDay ?? null),
+      });
     }
 
     this._emit(SyncEvent.ENTRY_SYNCED, {
@@ -1443,6 +1484,12 @@ class SyncEngineClass {
         // 053 T024: kept in step with whatever storyOf this later copy carries, same as
         // createFromServer. Null when this copy carries no narrator.
         narratorName: mapped.storyOf?.name ?? null,
+        // 067 (Task 36's erasure-risk concern): the server's own time of day, round-tripped on
+        // every incremental pull the same way date_precision already is on createFromServer.
+        // Without this, an unrelated LOCAL edit of this same memory later resends whatever is
+        // sitting in the row -- and a row this pull never reached would resend a stale NULL and
+        // erase a time set on the web (UpdateSyncEntry.TimeOfDay's own warning).
+        time: timeOfDayFromWire(mapped.timeOfDay ?? null),
       });
     }
   }

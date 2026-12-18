@@ -8,6 +8,7 @@
 import { JournalRepository } from '../repositories';
 import { getDatabase } from '../database';
 import { SyncStatus } from '../database/schema';
+import { timeOfDayFromWire } from '../utils/timeOfDay';
 
 /**
  * Conflict resolution strategies
@@ -224,6 +225,11 @@ class ConflictResolverClass {
       // `applyServerUpdate` writes it only when the copy carried one, so a partial copy cannot
       // erase a threshold that is still valid.
       updatedAt: serverEntry.updatedAt,
+      // 067 (Task 36's erasure-risk concern): the accepted copy's own time of day, round-tripped
+      // the same way createFromServer and the ordinary pull already are -- otherwise accepting
+      // the server version here leaves the row's own time stale, and a later LOCAL edit would
+      // resend that stale value rather than what was just accepted.
+      time: timeOfDayFromWire(serverEntry.timeOfDay ?? null),
     });
 
     return {

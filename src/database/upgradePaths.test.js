@@ -173,7 +173,11 @@ describe('migration numbering', () => {
 
   it("058 lands journal_entries.shared_with as v13, on top of 053's v12", () => {
     expect(versionAdding('shared_with')).toBe(13);
-    expect(SCHEMA_VERSION).toBe(13);
+  });
+
+  it("067 lands journal_entries.time_of_day as v14, on top of 058's v13", () => {
+    expect(versionAdding('time_of_day')).toBe(14);
+    expect(SCHEMA_VERSION).toBe(14);
   });
 });
 
