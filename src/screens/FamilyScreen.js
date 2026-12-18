@@ -548,7 +548,67 @@ const EveryoneRow = memo(({ item, count, offer, onChoose, onOpen, renderStar, on
   );
 });
 
-const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, onChooseOffer, onOpen, renderStar, onMenuPress, onAddFamily }) => {
+/**
+ * 066: who lacks older memories the viewer saved to Family. A failed read gives no offers (no card,
+ * no count -- never a guess). `reload` reads them again.
+ */
+function useFamilyOffers(accessToken, reloadKey) {
+  const [offers, setOffers] = useState([]);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    getFamilyOffers(accessToken)
+      .then((found) => { if (alive) setOffers(Array.isArray(found) ? found : []); })
+      .catch(() => { if (alive) setOffers([]); });
+    return () => { alive = false; };
+  }, [accessToken, reloadKey, again]);
+  return [offers, useCallback(() => setAgain((n) => n + 1), [])];
+}
+
+/**
+ * 066 FR-001: the offer cards, on the Family screen above whichever tab is showing. A card stays
+ * until Done, Close or No thanks so the result of sharing can be read; then the offers are read
+ * again and the card starts afresh (a new `generation` is a new card).
+ */
+const FamilyOfferCards = memo(({ accessToken, offers, generation, onChoose, onDone }) => {
+  const styles = useStyles();
+  const [names, setNames] = useState({});
+  const wanted = offers.filter((o) => o.count > 0 && !o.dismissed);
+  const hasWanted = wanted.length > 0;
+  useEffect(() => {
+    if (!hasWanted) return undefined;
+    let alive = true;
+    getEveryone(accessToken)
+      .then((rows) => {
+        if (!alive) return;
+        setNames(Object.fromEntries(rows.filter((r) => r.userId).map((r) => [r.userId, r])));
+      })
+      .catch(() => { if (alive) setNames({}); });
+    return () => { alive = false; };
+  }, [accessToken, hasWanted, generation]);
+  const cards = wanted.filter((o) => names[o.personId]);
+  if (cards.length === 0) return null;
+  return (
+    <View style={styles.offerCards}>
+      {cards.map((o) => {
+        const person = names[o.personId];
+        return (
+          <FamilyOfferCard
+            key={`offer-${o.personId}-${generation}`}
+            offer={o}
+            name={firstNameOf(person.name?.trim() || 'Unknown')}
+            accessToken={accessToken}
+            onChoose={(offer) => onChoose?.(offer, person)}
+            onShared={refreshLocalMemories}
+            onDone={onDone}
+          />
+        );
+      })}
+    </View>
+  );
+});
+
+const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, offers, onChooseOffer, onOpen, renderStar, onMenuPress, onAddFamily }) => {
   const { palette } = useLook();
   const styles = useStyles();
   const [state, setState] = useState({ status: 'loading', rows: [] });
@@ -578,18 +638,7 @@ const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, onChooseOffer,
     return () => { alive = false; };
   }, [accessToken, state]);
 
-  // 066: who lacks older memories the viewer saved to Family. A failed read shows no card and no
-  // count (never a guess); the list itself is unaffected. A card stays until Done or No thanks, so
-  // the result of sharing can be read -- only then is the list read again.
-  const [offers, setOffers] = useState([]);
-  const [offersReload, setOffersReload] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    getFamilyOffers(accessToken)
-      .then((found) => { if (alive) setOffers(Array.isArray(found) ? found : []); })
-      .catch(() => { if (alive) setOffers([]); });
-    return () => { alive = false; };
-  }, [accessToken, reloadKey, offersReload]);
+  // 066: the "N to share" on a row comes from the offers the screen read (none when that read failed).
   const offerFor = useCallback((userId) => offers.find(
     (o) => o.personId === userId && (o.count > 0 || o.otherCount > 0),
   ), [offers]);
@@ -631,19 +680,6 @@ const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, onChooseOffer,
   return (
     <ScrollView style={styles.listScrollView} showsVerticalScrollIndicator={false}>
       <View style={styles.membersContainer}>
-        {state.rows
-          .filter((r) => r.userId && offerFor(r.userId)?.count > 0 && !offerFor(r.userId).dismissed)
-          .map((r) => (
-            <FamilyOfferCard
-              key={`offer-${r.userId}`}
-              offer={offerFor(r.userId)}
-              name={(r.name?.trim() || 'Unknown').split(' ')[0]}
-              accessToken={accessToken}
-              onChoose={(o) => onChooseOffer?.(o, r)}
-              onShared={refreshLocalMemories}
-              onDone={() => setOffersReload((n) => n + 1)}
-            />
-          ))}
         <Text style={styles.memberListMeta}>{total === 1 ? '1 person' : `${total} people`}</Text>
         {groups.map(([heading, rows]) => (
           <View key={heading} style={styles.everyoneGroup}>
@@ -713,6 +749,7 @@ export default function FamilyScreen({ navigation, route }) {
   const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading, error, refresh, clearTree } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
+  const [offersGeneration, setOffersGeneration] = useState(0); // 066
   const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
   const [linkOpen, setLinkOpen] = useState(false); // 039 T053: Send invitation's link mode
 
@@ -1141,8 +1178,13 @@ export default function FamilyScreen({ navigation, route }) {
   }, [navigation, handleMemberPress, treeOwnerIdParam]);
 
   // 066: Choose, from the offer card or a person's row -- the Choose screen (T020) takes it from here.
+  const [offers, reloadOffers] = useFamilyOffers(accessToken, everyoneReload);
+  const handleOfferDone = useCallback(() => {
+    setOffersGeneration((n) => n + 1);
+    reloadOffers();
+  }, [reloadOffers]);
   const handleChooseOffer = useCallback((offer, item) => {
-    navigation.navigate('FamilyOffer', { personId: offer.personId, name: (item?.name?.trim() || 'Unknown').split(' ')[0] });
+    navigation.navigate('FamilyOffer', { personId: offer.personId, name: firstNameOf(item?.name?.trim() || 'Unknown') });
   }, [navigation]);
 
   const handleLocationPress = useCallback(() => {
@@ -1183,6 +1225,17 @@ export default function FamilyScreen({ navigation, route }) {
 
       {/* View Toggle */}
       <ViewToggle activeView={activeView} onViewChange={setActiveView} />
+
+      {/* 066 FR-001: the offer cards, whichever tab is showing; never on somebody else's family. */}
+      {!isFamilyOf && (
+        <FamilyOfferCards
+          accessToken={accessToken}
+          offers={offers}
+          generation={offersGeneration}
+          onChoose={handleChooseOffer}
+          onDone={handleOfferDone}
+        />
+      )}
 
       {/* "Show X's family" couldn't be done (038 T012, FR-025, prototype cannot-check): the
           family below is unchanged -- this is the only thing that appears or disappears. */}
@@ -1257,6 +1310,7 @@ export default function FamilyScreen({ navigation, route }) {
           accessToken={accessToken}
           treeVersion={peopleData}
           reloadKey={everyoneReload}
+          offers={offers}
           onChooseOffer={handleChooseOffer}
           onOpen={handleEveryonePress}
           renderStar={renderStar}
@@ -1609,6 +1663,10 @@ const useStyles = makeStyles((p) => ({
     fontSize: 15,
     fontWeight: '600',
     color: p.textPaperDeep,
+  },
+  offerCards: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
   },
   offerRowLink: {
     fontSize: 13,

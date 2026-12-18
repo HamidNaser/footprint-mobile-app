@@ -1,7 +1,7 @@
 /**
- * 0 -- the Everyone tab (was "Members"): the viewer's own family is the merged list of the
- * tree and the confirmed links, grouped Close / Other, with a total; somebody else's family stays a
- * plain list of that tree's people. Rows come from `getEveryone` (T012/T013), stood in here.
+ * 066 T017 -- the Family screen shows an offer card per undismissed person who lacks older
+ * memories (above whichever tab is showing), and "N to share" with Choose on that person's row
+ * (kept after No thanks).
  */
 jest.setTimeout(30000);
 
@@ -60,11 +60,11 @@ const says = (root, what) => allTexts(root).some((t) => t.includes(what));
 const byId = (root, id) => root.root.findAllByType(TouchableOpacity).find((n) => n.props.testID === id);
 let navigation;
 
-async function mount() {
+async function mount(initialView = 'members') {
   let root;
   await act(async () => {
     root = renderer.create(
-      <FamilyViewProvider initialView="members"><FamilyScreen navigation={navigation} /></FamilyViewProvider>,
+      <FamilyViewProvider initialView={initialView}><FamilyScreen navigation={navigation} /></FamilyViewProvider>,
     );
   });
   await flush();
@@ -126,6 +126,8 @@ describe('the offers on the Family screen', () => {
       .mockResolvedValue([{ personId: 'u-omar', count: 12, otherCount: 0, dismissed: true }]);
     const root = await mount();
     await act(async () => { await byId(root, 'family-offer-dismiss').props.onPress(); });
+    expect(says(root, "Card removed for good. You can still share from Omar's row.")).toBe(true);
+    await act(async () => { await byId(root, 'family-offer-ok').props.onPress(); });
     await flush();
     expect(says(root, "Omar doesn't have")).toBe(false);
     expect(byId(root, 'family-offer-row-u-omar')).toBeTruthy();
@@ -151,5 +153,23 @@ describe('the offers on the Family screen', () => {
     const root = await mount();
     expect(says(root, "Omar doesn't have")).toBe(false);
     expect(says(root, '12 to share')).toBe(true);
+  });
+
+  it('shows the card on the tab the screen opens on, not only on Everyone', async () => {
+    const root = await mount('me');
+    expect(says(root, "Omar doesn't have 12 memories you shared with Family.")).toBe(true);
+  });
+
+  it('after a problem, Close reads the offers again and the card starts afresh for what is left', async () => {
+    shareAll.mockResolvedValue({ shared: 9, failedIds: ['a', 'b', 'c'] });
+    getFamilyOffers.mockResolvedValueOnce([{ personId: 'u-omar', count: 12, otherCount: 0, dismissed: false }])
+      .mockResolvedValue([{ personId: 'u-omar', count: 3, otherCount: 0, dismissed: false }]);
+    const root = await mount('me');
+    await act(async () => { await byId(root, 'family-offer-share-all').props.onPress(); });
+    expect(says(root, 'Shared 9 of 12 with Omar. 3 could not be shared.')).toBe(true);
+    await act(async () => { byId(root, 'family-offer-close').props.onPress(); });
+    await flush();
+    expect(says(root, "Omar doesn't have 3 memories you shared with Family.")).toBe(true);
+    expect(says(root, 'could not be shared')).toBe(false);
   });
 });

@@ -15,7 +15,7 @@ const memories = (n) => (n === 1 ? '1 memory' : `${n} memories`);
 const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, onDone }) => {
   const styles = useStyles();
   const total = offer.count;
-  // phase: offer | busy | shared | problem
+  // phase: offer | busy | shared | problem | dismissed
   const [phase, setPhase] = useState('offer');
   const [shared, setShared] = useState(0);
   const [failedIds, setFailedIds] = useState(null); // null: continue with no ids
@@ -53,7 +53,8 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, on
   const dismiss = useCallback(async () => {
     try {
       await dismissOffer(offer.personId, accessToken);
-      onDone?.();
+      setNotice(null);
+      setPhase('dismissed');
     } catch {
       setNotice('Could not save that. Check your connection and try again.');
     }
@@ -72,8 +73,21 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, on
     );
   }
 
+  if (phase === 'dismissed') {
+    return (
+      <View style={styles.wrap}>
+        <View style={[styles.box, styles.offer]}>
+          <Text style={styles.text}>{`Card removed for good. You can still share from ${name}'s row.`}</Text>
+        </View>
+        <View style={styles.actions}>
+          <Button testID="family-offer-ok" label="OK" onPress={onDone} />
+        </View>
+      </View>
+    );
+  }
+
   if (phase === 'problem') {
-    const notShared = Math.max(total - shared, 0);
+    const notShared = failedIds ? failedIds.length : Math.max(total - shared, 0);
     return (
       <View style={styles.wrap}>
         <View style={[styles.box, styles.warn]}>

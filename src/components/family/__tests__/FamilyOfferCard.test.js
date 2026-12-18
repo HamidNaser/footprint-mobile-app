@@ -104,6 +104,13 @@ describe('Share all', () => {
     expect(says(tree, 'Shared 10 of 12 with Omar. 2 could not be shared.')).toBe(true);
   });
 
+  it('counts what could not be shared from the failed ones, not from the totals', async () => {
+    shareAll.mockResolvedValue({ shared: 9, failedIds: ['a'] });
+    const tree = await render();
+    await press(tree, 'family-offer-share-all');
+    expect(says(tree, 'Shared 9 of 12 with Omar. 1 could not be shared.')).toBe(true);
+  });
+
   it('Close on the problem closes the card', async () => {
     shareAll.mockResolvedValue({ shared: 9, failedIds: ['a', 'b', 'c'] });
     const tree = await render();
@@ -139,11 +146,14 @@ describe('Choose and No thanks', () => {
     expect(shareAll).not.toHaveBeenCalled();
   });
 
-  it('No thanks dismisses for good, with the token, and the card goes', async () => {
+  it('No thanks dismisses for good, with the token, confirms, and OK lets the card go', async () => {
     dismissOffer.mockResolvedValue(undefined);
     const tree = await render();
     await press(tree, 'family-offer-dismiss');
     expect(dismissOffer).toHaveBeenCalledWith('u-omar', 'tok');
+    expect(says(tree, "Card removed for good. You can still share from Omar's row.")).toBe(true);
+    expect(props.onDone).not.toHaveBeenCalled();
+    await press(tree, 'family-offer-ok');
     expect(props.onDone).toHaveBeenCalledTimes(1);
   });
 
