@@ -343,7 +343,7 @@ const textsAnywhere = (node) =>
 
 const iconsIn = (node) => node.findAllByType(Ionicons).map((icon) => icon.props.name);
 
-/** The detail view's own header button carrying this icon (its back arrow, or its "..." menu). */
+/** The detail view's own header button carrying this icon (its back arrow). */
 function controlWithIcon(tree, icon) {
   const matches = tree.root
     .findAllByType(TouchableOpacity)
@@ -354,36 +354,23 @@ function controlWithIcon(tree, icon) {
   return matches[0];
 }
 
+/** The detail view's pencil or trash, by testID -- `undefined` when the screen drew neither
+ * (067 T035, replacing the old "..." -> "Entry Options" menu). */
+function controlWithTestID(tree, testID) {
+  const matches = tree.root.findAll(
+    (node) =>
+      node.type === TouchableOpacity &&
+      node.props?.testID === testID &&
+      typeof node.props?.onPress === 'function',
+  );
+  return matches[matches.length - 1];
+}
+
 const tap = async (control) => {
   await act(async () => {
     control.props.onPress();
   });
 };
-
-/** The buttons array of the most recent `Alert.alert(...)` call. */
-function lastAlertButtons() {
-  const calls = alertSpy.mock.calls;
-  if (calls.length === 0) {
-    throw new Error('Alert.alert was never called');
-  }
-  return calls[calls.length - 1][2];
-}
-
-/** Press a button by its label in the most recent alert -- a menu option, or a confirm dialog's. */
-async function pressAlertButton(label) {
-  const buttons = lastAlertButtons();
-  const button = buttons?.find((candidate) => candidate.text === label);
-  if (!button) {
-    throw new Error(
-      `No "${label}" button in the last Alert.alert call (had: ${JSON.stringify(
-        buttons?.map((b) => b.text),
-      )})`,
-    );
-  }
-  await act(async () => {
-    await button.onPress?.();
-  });
-}
 
 // ---------------------------------------------------------------------------
 // FR-021 / contracts/journal-open.md
@@ -398,10 +385,10 @@ describe('opening a memory the Timeline asked for (FR-021, contracts/journal-ope
     expect(textsAnywhere(tree.root)).toContain('the local copy of this memory');
     expect(JournalApi.getEntry).not.toHaveBeenCalled();
 
-    // Editable: the menu's Edit really reaches the capture screen on this memory, exactly as
-    // it does for any other memory on this screen (FR-018's own path, `openEdit`).
-    await tap(controlWithIcon(tree, 'ellipsis-horizontal'));
-    await pressAlertButton('Edit');
+    // Editable: the pencil really reaches the capture screen on this memory, exactly as it
+    // does for any other memory on this screen (FR-018's own path, `openEdit`) -- 067 T035
+    // replaced the old "..." -> "Entry Options" -> Edit menu with a direct tap.
+    await tap(controlWithTestID(tree, 'entry-detail-edit'));
 
     expect(navigation.navigate).toHaveBeenCalledWith('Capture', {
       mode: 'edit',
@@ -417,21 +404,15 @@ describe('opening a memory the Timeline asked for (FR-021, contracts/journal-ope
 
     expect(textsAnywhere(tree.root)).toContain('the server copy of this memory');
 
-    // No Edit: `onEdit` is left undefined, so the menu's own "Edit" calls a no-op rather than
-    // reaching the capture screen.
-    await tap(controlWithIcon(tree, 'ellipsis-horizontal'));
-    await pressAlertButton('Edit');
+    // No Edit, no Delete: `onEdit`/`onDelete` are left undefined for this read-only server
+    // copy, so the detail view draws neither control at all (067 T035) -- not a control that
+    // no-ops when pressed.
+    expect(controlWithTestID(tree, 'entry-detail-edit')).toBeUndefined();
+    expect(controlWithTestID(tree, 'entry-detail-delete')).toBeUndefined();
     expect(navigation.navigate).not.toHaveBeenCalledWith('Capture', expect.anything());
-
-    // No Delete: the menu's "Delete" opens the confirm dialog as it always does, but its own
-    // destructive button calls `onDelete?.(entry)`, which is the same no-op.
-    await tap(controlWithIcon(tree, 'ellipsis-horizontal'));
-    await pressAlertButton('Delete');
-    await pressAlertButton('Delete');
     expect(deleteEntryMock).not.toHaveBeenCalled();
 
-    // And the detail view is still the one on screen -- a no-op Delete must not have torn it
-    // down the way a real one would.
+    // And the detail view is still the one on screen.
     expect(tree.root.findAllByType(JournalEntryDetail)).toHaveLength(1);
   });
 

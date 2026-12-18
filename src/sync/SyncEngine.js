@@ -22,6 +22,7 @@ import { DatabaseService } from '../services/DatabaseService';
 import { SyncStatus, ShareState } from '../database/schema';
 import { API_CONFIG } from '../config/api.config';
 import { storeBelongsToSignedInPerson, subjectOf } from './storeOwner';
+import { timeOfDayFromWire } from '../utils/timeOfDay';
 
 /**
  * The signed-in person changed while a sync was running (042-Q1 item 4). Thrown between network
@@ -567,7 +568,11 @@ class SyncEngineClass {
       for (const updatedItem of batchResult.updated) {
         const op = updates.find(o => o.serverId === updatedItem.serverId);
         if (op) {
-          await this._handleUpdateSuccess(op, op.data, updatedItem.resolvedAudience);
+          // `BatchSyncResponse.Updated` carries no entry fields, just this signal -- shaped
+          // like `{ resolvedAudience }` rather than the single-item path's `{ data }` so
+          // `_handleUpdateSuccess` can read `resolvedAudience` the same way regardless of
+          // which route answered.
+          await this._handleUpdateSuccess(op, op.data, { resolvedAudience: updatedItem.resolvedAudience });
           await SyncQueue.markCompleted(op.id);
           completedOperationIds.add(op.id);
           result.succeeded++;
@@ -1223,6 +1228,13 @@ class SyncEngineClass {
         baseUpdatedAt: operation.type === SyncOperationType.UPDATE_ENTRY
           ? operation.data?.baseUpdatedAt
           : undefined,
+        // 067 (research R1): `clearLocation` is not derivable from the fresh row above -- a
+        // place that was just cleared and one that was never set read back identically -- so it
+        // is carried off the queued operation's own data, the same deliberate exception
+        // `baseUpdatedAt` already is. Only for an update: a create has no clearing to carry.
+        ...(operation.type === SyncOperationType.UPDATE_ENTRY && operation.data?.clearLocation
+          ? { clearLocation: true }
+          : {}),
       }
       : operation.data;
 
@@ -1257,7 +1269,7 @@ class SyncEngineClass {
         if (response.type === 'conflict') {
           await this._handleConflict(operation, response);
         } else {
-          await this._handleUpdateSuccess(operation, payload, response.data?.resolvedAudience);
+          await this._handleUpdateSuccess(operation, payload, response);
           await SyncQueue.markCompleted(operation.id);
         }
         break;
@@ -1367,8 +1379,16 @@ class SyncEngineClass {
 
   /**
    * Handle successful entry update
+   *
+   * @param {object} operation - The queued UPDATE_ENTRY operation
+   * @param {object|null} [sent] - What this push actually sent (for the audience-changed check)
+   * @param {object|null} [response] - The server's own reply, when there is one to apply back
+   *   onto the row (`JournalApi.updateEntry`'s `{ type, data }`). The single-operation path's
+   *   `data` is the full entry, with `resolvedAudience` (065) alongside it; `BatchSyncResponse.
+   *   Updated` carries no entry fields at all, so the batch path calls this with
+   *   `{ resolvedAudience }` only, and the full-entry apply below does not run.
    */
-  async _handleUpdateSuccess(operation, sent = null, resolvedAudience = undefined) {
+  async _handleUpdateSuccess(operation, sent = null, response = null) {
     await JournalRepository.markSynced(operation.entityId);
 
     // 048 R4: the push carried "the person picked a different audience", and the server has now
@@ -1382,6 +1402,46 @@ class SyncEngineClass {
       );
     }
 
+    // 067 (data-model.md, research R2): "the server's answer replaces the local row" -- a piece
+    // place equal to the old memory place moves SERVER-SIDE in this same update, which the phone
+    // could not have computed itself, so only the server's own reply can be trusted for it.
+    // `response.data` is the full entry as the server now holds it (contracts/api.md: "the
+    // updated memory, as today"), never a partial -- so every field below is applied
+    // unconditionally rather than guarded on "did this edit touch it", the same "rebuild
+    // unconditionally" rule CLAUDE.md gives for every other derived copy. Only the
+    // single-operation path's reply carries one; the batch path's `{ resolvedAudience }` has no
+    // `data`, so this is skipped there and the full entry is left to the next pull.
+    if (response?.data) {
+      const server = response.data;
+      await JournalRepository.applyServerUpdate(operation.entityId, {
+        contentBlocks: server.contentBlocks,
+        // `JournalEntryResponse.location` only ever carries `{lat, lng, name, reported}` --
+        // city/region/country/countryCode live nested under `reported`, never flat, and
+        // `applyServerUpdate` -> `DatabaseService.updateEntry` reads those four flat. Passing
+        // `server.location` straight through nulled every one of them on this path (found in
+        // review): `_locationFromServer` is the one place that unwraps `reported` (or, when the
+        // reply carries none, falls back to `sent.location` -- the local row's OWN pre-push
+        // value -- exactly when the coordinates did not move), the same fold `_processServerEntry`
+        // already applies on every ordinary pull. `sent` is the local row as it stood for this
+        // push (built in `_processSingleOperation` from the pre-push read), never re-fetched.
+        location: this._locationFromServer(server.location, sent?.location),
+        visibility: server.visibility,
+        sharedWith: server.sharedWith,
+        updatedAt: server.updatedAt,
+        narratorName: server.storyOf?.name ?? null,
+        date: server.date,
+        datePrecision: server.datePrecision,
+        // Absent on the wire means "no time" here, exactly as it does on `createFromServer` and
+        // the pull path -- this is the full post-update entry, not a PATCH request, where absence
+        // instead means "unchanged" (`UpdateSyncEntry.TimeOfDay`'s own distinction).
+        time: timeOfDayFromWire(server.timeOfDay ?? null),
+      });
+    }
+
+    // 065: the resolved audience lives on `response.data` for the single-operation path
+    // (alongside the full entry above) and on `response` itself for the batch path, which has
+    // no `data` at all -- so both are read, in that order.
+    const resolvedAudience = response?.data?.resolvedAudience ?? response?.resolvedAudience;
     const named = await this._settleNamedAudience(operation.entityId, sent, resolvedAudience);
 
     this._emit(SyncEvent.ENTRY_SYNCED, {
@@ -1591,6 +1651,12 @@ class SyncEngineClass {
         // 053 T024: kept in step with whatever storyOf this later copy carries, same as
         // createFromServer. Null when this copy carries no narrator.
         narratorName: mapped.storyOf?.name ?? null,
+        // 067 (Task 36's erasure-risk concern): the server's own time of day, round-tripped on
+        // every incremental pull the same way date_precision already is on createFromServer.
+        // Without this, an unrelated LOCAL edit of this same memory later resends whatever is
+        // sitting in the row -- and a row this pull never reached would resend a stale NULL and
+        // erase a time set on the web (UpdateSyncEntry.TimeOfDay's own warning).
+        time: timeOfDayFromWire(mapped.timeOfDay ?? null),
       });
     }
   }

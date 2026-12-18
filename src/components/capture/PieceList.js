@@ -33,6 +33,13 @@
  * clip's position and length. It is the same `VoicePlayer` the Journal card's voice pill uses,
  * which is also what makes "one clip plays at a time" hold across the two screens.
  *
+ * T033 (067) adds **`hideNoPlace`**: the phone's Edit memory screen must not show the per-piece
+ * "No place" line (FR-016) -- a memory now has its own Place row, and repeating "No place" on
+ * every piece beneath it is noise the spec asks to remove. It hides the *line*, not just the
+ * words: a piece whose place really is recorded keeps showing it (rule 2 above still applies in
+ * full), and nothing about `placeLabel` itself changes -- every other caller is unaffected by
+ * construction, since the prop defaults to `false`.
+ *
  * T073 adds **Remove**, at the end of each row's meta line (FR-036). Two things about it are
  * this file's and not the screen's:
  *
@@ -113,6 +120,7 @@ function PieceRow({
   focusNonce,
   isRecording,
   readOnly,
+  hideNoPlace,
 }) {
   const styles = useStyles();
   const { palette } = useLook();
@@ -123,6 +131,10 @@ function PieceRow({
   }, [focusNonce]);
 
   const kind = KINDS[piece.kind];
+  const place = placeLabel(piece.location);
+  // FR-016: hidden only when it would say "No place" -- a piece's own real place still shows,
+  // whatever the caller asks for (see this file's own header).
+  const showPlace = !(hideNoPlace && place === 'No place');
 
   return (
     <View testID={`piece-row-${index}`} style={styles.row}>
@@ -136,9 +148,11 @@ function PieceRow({
         <Text testID={`piece-time-${index}`} style={styles.time}>
           {localHhMm(piece.capturedAt)}
         </Text>
-        <Text testID={`piece-place-${index}`} style={styles.place} numberOfLines={1}>
-          {placeLabel(piece.location)}
-        </Text>
+        {showPlace && (
+          <Text testID={`piece-place-${index}`} style={styles.place} numberOfLines={1}>
+            {place}
+          </Text>
+        )}
 
         {canRemove && (
           // ⚠ Deliberately **not** deadened while a recording runs, unlike the player below.
@@ -254,6 +268,9 @@ function PieceRow({
  * @param {boolean} [props.readOnly] 046: notes cannot be typed in and nothing offers Remove.
  * @param {boolean} [props.isRecording] True while a voice recording is running on this screen,
  *   which stops a clip already on the list from being played over it (FR-007).
+ * @param {boolean} [props.hideNoPlace] 067 T033, FR-016: a row whose place would read "No place"
+ *   draws no place line at all. A piece with a real place is unaffected. Absent or false: every
+ *   row's place line exactly as before (rule 2 above).
  */
 export default function PieceList({
   pieces = [],
@@ -263,6 +280,7 @@ export default function PieceList({
   focusRequest,
   isRecording = false,
   readOnly = false,
+  hideNoPlace = false,
 }) {
   // How many pieces there are, and nothing about what kind the last one is: a one-piece memory
   // offers no Remove at all, because the memory it would empty cannot be saved. Nothing is
@@ -284,6 +302,7 @@ export default function PieceList({
           focusNonce={focusRequest?.localId === piece.localId ? focusRequest.nonce : 0}
           isRecording={isRecording}
           readOnly={readOnly}
+          hideNoPlace={hideNoPlace}
         />
       ))}
     </View>

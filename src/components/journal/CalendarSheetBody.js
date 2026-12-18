@@ -169,6 +169,10 @@ import {
 } from '../../utils/calendarModel';
 import { monthName } from '../../utils/periodDate';
 import { toDateKey } from '../../utils/journalDate';
+// 067 T025, FR-008: the time stepper beneath the calendar reuses the same hour/minute arithmetic
+// `DateTimeField.js`'s own time stepper uses -- see that module's header for why it is plain
+// `{hour, minute}` numbers and never a `Date`.
+import { hour12Of, isPmHour, stepHour, stepMinute, toggleAmPmHour } from '../../utils/timeOfDay';
 // T009, FR-014: `memoriesLabel` is the one home of the words a count is said in -- the month
 // heading says them, the date bar says them, and a tile's spoken label is the third thing that
 // must not drift from the other two.
@@ -562,6 +566,61 @@ export const CalendarSheetBody = ({
    * `ages` below is the one flag everything that follows reads off.
    */
   ageForm = null,
+  /**
+   * 067 T025, FR-008: Date view only. `true` replaces a day tile's emptiness test (`count === 0`)
+   * with "this day is after `today`" -- every day on or before today becomes pickable whatever
+   * its count, and every day after today stays unpickable even with a memory already on it. The
+   * caller editing a memory's date wants exactly this: any day up to and including today, never
+   * one that has not happened yet. It touches nothing outside `renderDayTile`: not Month view,
+   * not Year view, not `extraDays`, not the picked mark, not `onPick`'s own shape -- a pick is
+   * still `{kind: 'day', date}` and the caller is still the only thing that decides what a pick
+   * does next (see this file's header: "it reports upward exactly twice").
+   *
+   * Absent or false: the day grid is exactly as before, by construction -- `renderDayTile`'s own
+   * `empty` falls through to the same `count === 0 && !extraOnly` it already had.
+   */
+  anyPastDay = false,
+  /**
+   * 067 T025, FR-008: "time underneath" -- a plain `{hour, minute}` civil time of day (24-hour
+   * `hour` 0-23, `minute` 0-59), drawn as a stepper under Date view's own grid, directly below
+   * the day it opened on. **Never a `Date`** -- see `utils/timeOfDay.js`'s header for why a time
+   * of day has no timezone to begin with, and so nothing is gained and a drift is risked by
+   * wrapping it in an instant the way `extraDays`' caller or `picked`'s `'day'` kind never do for
+   * a date. The caller owns the value, exactly as it owns `picked`: this component only steps it
+   * and reports the result through `onTimeChange`, the same "reports upward and does not decide"
+   * shape as `onPick`/`onClose` (see this file's header).
+   *
+   * Drawn only in Date view, and only together with `onTimeChange`: either absent, or `hour`/
+   * `minute` not both whole numbers, or `onTimeChange` not a function, and nothing is drawn --
+   * exactly as before this prop existed, the same by-construction default every optional prop
+   * above it holds to.
+   */
+  time = null,
+  /** 067 T025: `({hour, minute}) => void`, called with the stepped time whenever a stepper
+   * button is pressed. See `time` above for the shape and for why this exists alongside `onPick`
+   * rather than folded into it: a time of day is not part of *which* day is picked, and a caller
+   * reads this independently of when, or whether, a day is ever tapped. */
+  onTimeChange = null,
+  /**
+   * 067 T033: one caller-supplied node, pinned below the scrolling body, Date view only --
+   * `CaptureScreen`'s own "Done" for its `anyPastDay` full screen (its header: "there is no
+   * Apply and no Done -- a tap takes effect at once", which is still true of this sheet's own
+   * controls; `dateFooter` is the *caller's* control, not a second one of this component's own).
+   *
+   * ⚠ **It has to be drawn here, inside this component's own `Modal`, and not by the caller as a
+   * sibling.** This sheet wraps itself in a real native `Modal` unconditionally (see this file's
+   * own `<Modal>` below), which on both platforms presents in its own native layer outside the
+   * normal view hierarchy -- a sibling `View` the caller renders next to this component, however
+   * it is styled (`zIndex`, `elevation`), is a no-op against that: those only order views within
+   * one native hierarchy, and a `Modal`'s is not it. A control the caller needs to be reachable
+   * while this sheet is open has nowhere else to go.
+   *
+   * Absent: nothing extra is drawn, exactly as before this prop existed -- the four callers that
+   * pass nothing are untouched by construction, the same discipline `monthFooter`/`note`/`ageForm`
+   * above hold to. Scoped to Date view only because that is the one view a caller of `anyPastDay`
+   * has any use for it in; a caller wanting it on Month or Year view as well is not this task's.
+   */
+  dateFooter = null,
   // The two platform facts, defaulting to a phone's answers -- see this file's header.
   useNativeDriver = true,
   sheetStyle = null,
@@ -781,7 +840,12 @@ export const CalendarSheetBody = ({
     const count = dayCount(cell.key);
     const isPicked = pickedIn.key === cell.key;
     const extraOnly = count === 0 && extraDaySet.has(cell.key);
-    const empty = count === 0 && !extraOnly;
+    // 067 T025, FR-008: under `anyPastDay` a day's own count never decides this -- only whether
+    // it is after `today`. The comparison is between two `'YYYY-MM-DD'` strings, never a `Date`:
+    // that format sorts lexicographically exactly as it sorts chronologically, so this reads
+    // "after today" the same way west of Greenwich as it does anywhere else, with no instant and
+    // no `new Date(string)` anywhere near it (this file's own civil-date rule, above).
+    const empty = anyPastDay ? cell.key > todayCivil.key : count === 0 && !extraOnly;
     // Always with its count, never dropped the way a drop-down list's tile drops it: a day is
     // never offered inside a list, so there is no "just browsing" reading to match.
     const label = tileAccessibilityLabel(
@@ -839,6 +903,97 @@ export const CalendarSheetBody = ({
       ))}
     </View>
   );
+
+  /**
+   * 067 T025, FR-008: whether `time`/`onTimeChange` are both usable -- the one test every branch
+   * below reads, so a malformed `time` (missing, not both whole numbers) or a missing
+   * `onTimeChange` draws nothing at all, by the same discipline as every other optional prop in
+   * this file (see `time`'s own note).
+   */
+  const timeReady = time != null
+    && Number.isInteger(time.hour) && time.hour >= 0 && time.hour <= 23
+    && Number.isInteger(time.minute) && time.minute >= 0 && time.minute <= 59
+    && typeof onTimeChange === 'function';
+
+  /**
+   * 067 T025: the stepper itself -- two steppers (Hour, Min) and an AM/PM toggle, styled in this
+   * sheet's own palette (never `DateTimeField.js`'s, which this reuses for its arithmetic only,
+   * not its visuals -- the approved prototype places this control differently from that one's own
+   * modal). Every control reports through `onTimeChange` alone and never calls `onPick`: a time of
+   * day is not a day, month or year, and stepping it must not read as one being chosen.
+   */
+  const renderTimeStepper = () => {
+    const { hour, minute } = time;
+    const changeHour = (delta) => onTimeChange({ hour: stepHour(hour, delta), minute });
+    const changeMinute = (delta) => onTimeChange(stepMinute(hour, minute, delta));
+    const flipAmPm = () => onTimeChange({ hour: toggleAmPmHour(hour), minute });
+    const pm = isPmHour(hour);
+
+    return (
+      <View testID="calendar-time-stepper" style={styles.timeStepper}>
+        <View style={styles.timeRule} />
+        <View style={styles.timeRow}>
+          <View style={styles.timeField}>
+            <TouchableOpacity
+              testID="calendar-time-hour-up"
+              style={styles.timeStepBtn}
+              onPress={() => changeHour(1)}
+              accessibilityRole="button"
+              accessibilityLabel="Next hour"
+            >
+              <Ionicons name="chevron-up" size={18} color={C.ink} />
+            </TouchableOpacity>
+            <Text style={styles.timeValue}>{String(hour12Of(hour)).padStart(2, '0')}</Text>
+            <TouchableOpacity
+              testID="calendar-time-hour-down"
+              style={styles.timeStepBtn}
+              onPress={() => changeHour(-1)}
+              accessibilityRole="button"
+              accessibilityLabel="Previous hour"
+            >
+              <Ionicons name="chevron-down" size={18} color={C.ink} />
+            </TouchableOpacity>
+            <Text style={styles.timeFieldLabel}>Hour</Text>
+          </View>
+
+          <Text style={styles.timeColon}>:</Text>
+
+          <View style={styles.timeField}>
+            <TouchableOpacity
+              testID="calendar-time-minute-up"
+              style={styles.timeStepBtn}
+              onPress={() => changeMinute(1)}
+              accessibilityRole="button"
+              accessibilityLabel="Five minutes later"
+            >
+              <Ionicons name="chevron-up" size={18} color={C.ink} />
+            </TouchableOpacity>
+            <Text style={styles.timeValue}>{String(minute).padStart(2, '0')}</Text>
+            <TouchableOpacity
+              testID="calendar-time-minute-down"
+              style={styles.timeStepBtn}
+              onPress={() => changeMinute(-1)}
+              accessibilityRole="button"
+              accessibilityLabel="Five minutes earlier"
+            >
+              <Ionicons name="chevron-down" size={18} color={C.ink} />
+            </TouchableOpacity>
+            <Text style={styles.timeFieldLabel}>Min</Text>
+          </View>
+
+          <TouchableOpacity
+            testID="calendar-time-ampm"
+            style={styles.timeAmPm}
+            onPress={flipAmPm}
+            accessibilityRole="button"
+            accessibilityLabel={pm ? 'Switch to morning' : 'Switch to afternoon'}
+          >
+            <Text style={styles.timeAmPmText}>{pm ? 'PM' : 'AM'}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
 
   const renderMonthTiles = (inList) => (
     <View style={styles.tileGrid}>
@@ -1002,7 +1157,20 @@ export const CalendarSheetBody = ({
   const renderBody = () => {
     if (state.list === 'month') return renderMonthTiles(true);
     if (state.list === 'year') return renderYearTiles(true);
-    if (state.view === 'date') return renderDayGrid();
+    if (state.view === 'date') {
+      // 067 T025: the stepper sits directly under the day grid, Date view only -- never inside a
+      // drop-down list (`state.list` above already returns first) and never on Month or Year,
+      // which have no single day for a time to belong to. With no usable `time` this is exactly
+      // `renderDayGrid()` alone, same as every caller that passes neither prop today.
+      const grid = renderDayGrid();
+      if (!timeReady) return grid;
+      return (
+        <View>
+          {grid}
+          {renderTimeStepper()}
+        </View>
+      );
+    }
     if (state.view === 'month') return renderMonthView();
     return renderYearTiles(false); // view === 'year'
   };
@@ -1157,28 +1325,37 @@ export const CalendarSheetBody = ({
           <View style={styles.grab} />
 
           <View style={styles.toolbar}>
-            <View style={styles.viewSwitch}>
-              {offered.map(([view, label]) => (
-                <TouchableOpacity
-                  key={view}
-                  testID={`calendar-view-${view}`}
-                  style={[styles.viewTab, state.view === view && styles.viewTabCurrent]}
-                  onPress={() => switchView(view)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${label} view`}
-                  accessibilityState={{ selected: state.view === view }}
-                >
-                  <Text
-                    style={[
-                      styles.viewTabText,
-                      state.view === view && styles.viewTabTextCurrent,
-                    ]}
+            {/* 067 T025, research.md R5: a switch with one tab on it is a control with nothing
+                to switch between -- a single always-current pill saying nothing a person did not
+                already know from the headers below it. So one offered view draws no tab strip at
+                all, here and for every caller this way (not only `anyPastDay`'s), while the
+                month/year headers it would have sat above are a separate row and stay exactly as
+                they are -- `renderHeader` below reads `offered`/`state.view`, neither of which
+                this changes. */}
+            {offered.length > 1 && (
+              <View style={styles.viewSwitch}>
+                {offered.map(([view, label]) => (
+                  <TouchableOpacity
+                    key={view}
+                    testID={`calendar-view-${view}`}
+                    style={[styles.viewTab, state.view === view && styles.viewTabCurrent]}
+                    onPress={() => switchView(view)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${label} view`}
+                    accessibilityState={{ selected: state.view === view }}
                   >
-                    {label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+                    <Text
+                      style={[
+                        styles.viewTabText,
+                        state.view === view && styles.viewTabTextCurrent,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
             {/* FR-003's first way out. */}
             <TouchableOpacity
               testID="calendar-sheet-close"
@@ -1231,6 +1408,13 @@ export const CalendarSheetBody = ({
           >
             {renderBody()}
           </ScrollView>
+
+          {/* 067 T033: pinned below the scroll, not inside it, so it stays reachable at any
+              scroll position -- see `dateFooter`'s own comment for why it has to be drawn here
+              at all. */}
+          {dateFooter && state.view === 'date' ? (
+            <View testID="calendar-sheet-date-footer">{dateFooter}</View>
+          ) : null}
         </Animated.View>
       </View>
     </Modal>
@@ -1493,6 +1677,66 @@ const useStyles = makeStyles((p) => {
   ageWholeText: {
     fontSize: 14,
     fontWeight: '600',
+    color: C.picked,
+  },
+
+  // 067 T025, FR-008: the time stepper under Date view's own grid. Every colour here is one this
+  // file already reads through `calendarSheetColours` for something else -- `C.rule` (already the
+  // view switch's and every tile's own border), `C.ink`/`C.inkSoft` (already the headers and the
+  // weekday row), `C.tile` (already the view switch's and every tile's own fill), `C.picked`/
+  // `C.pickedSoft` (already the current choice) -- so this control introduces no colour of its
+  // own, the same restraint `ageWhole` above already shows by reusing `C.picked`/`C.tile` rather
+  // than a new pair for its own pill.
+  timeStepper: {
+    marginTop: 14,
+  },
+  timeRule: {
+    height: 1,
+    backgroundColor: C.rule,
+    marginBottom: 14,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timeField: {
+    alignItems: 'center',
+    marginHorizontal: 10,
+  },
+  timeStepBtn: {
+    padding: 4,
+  },
+  timeValue: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: C.ink,
+    fontVariant: ['tabular-nums'],
+  },
+  timeFieldLabel: {
+    fontSize: 11,
+    color: C.inkSoft,
+    marginTop: 2,
+  },
+  timeColon: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: C.ink,
+    marginBottom: 14,
+  },
+  timeAmPm: {
+    marginLeft: 10,
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    backgroundColor: C.pickedSoft,
+    borderWidth: 1.5,
+    borderColor: C.picked,
+  },
+  timeAmPmText: {
+    fontSize: 14,
+    fontWeight: '700',
     color: C.picked,
   },
 };

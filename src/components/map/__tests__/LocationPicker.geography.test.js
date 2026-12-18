@@ -108,6 +108,36 @@ describe('LocationPicker geography (030 T026)', () => {
   });
 });
 
+describe('LocationPicker coordinate 0,0 (067 T026, FR-010)', () => {
+  // contracts/api.md: "200 with name: null for 0,0 (the app's unknown)" -- the backend treats
+  // 0,0 as a real, nameable spot, not as "no location". LocationPicker's own init effect
+  // currently reads `initialLocation?.lat && initialLocation?.lng`, and 0 is falsy, so a saved
+  // memory actually placed at Null Island is silently read as *no* saved place and the picker
+  // falls back to fetching the device's current position instead of showing it.
+  it('shows a saved (0,0) place as selected, rather than fetching the device location', async () => {
+    const onSelect = jest.fn();
+    const tree = await mount({
+      initialLocation: { lat: 0, lng: 0, name: 'Null Island' },
+      onSelect,
+      onClose: jest.fn(),
+    });
+    expect(LocationService.getCurrentLocation).not.toHaveBeenCalled();
+    expect(doneButton(tree).props.disabled).toBe(false);
+  });
+
+  it('confirms (0,0) exactly, rather than dropping it for the device location', async () => {
+    LocationService.reverseGeocode.mockResolvedValue(null);
+    const onSelect = jest.fn();
+    const tree = await mount({
+      initialLocation: { lat: 0, lng: 0, name: 'Null Island' },
+      onSelect,
+      onClose: jest.fn(),
+    });
+    await confirm(tree);
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ lat: 0, lng: 0 }));
+  });
+});
+
 describe('LocationPicker.web (030 T026)', () => {
   it('a typed location carries no invented geography', () => {
     const onSelect = jest.fn();
