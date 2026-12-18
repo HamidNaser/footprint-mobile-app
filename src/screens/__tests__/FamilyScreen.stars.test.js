@@ -25,6 +25,7 @@ jest.mock('../../hooks/useFamilyTree', () => ({
 jest.mock('../../services/FamilyService', () => ({
   ...jest.requireActual('../../services/FamilyService'),
   getEveryone: jest.fn(),
+  getMemoryCounts: jest.fn(async () => ({})),
 }));
 
 jest.mock('../../services/HomeService', () => ({
@@ -316,7 +317,8 @@ describe('FamilyScreen stars -- Members view', () => {
     act(() => { rowOf(root, 'Huda Karam').props.onPress(); });
     expect(navigation.navigate).toHaveBeenLastCalledWith(
       'PersonJournal',
-      personRouteParams(mockTree.peopleData.people[0]),
+      // (065: a row with an account also carries what the journal screen needs about the link.)
+      expect.objectContaining(personRouteParams(mockTree.peopleData.people[0])),
     );
   });
 

@@ -55,7 +55,7 @@ import { senderNameOf } from '../components/requests/invitationShare';
 import { useWaitingCount } from '../hooks/useWaitingCount';
 import ViewingBar from '../components/family/ViewingBar';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
-import { getFamilyAccess, getFamilyOf, getEveryone } from '../services/FamilyService';
+import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -491,11 +491,19 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
 /**
  * 065: the Everyone tab on the viewer's OWN family -- the tree and the confirmed links merged
  * (`getEveryone`), a total, then "Close family" and "Other family". Both lists load or neither is
- * shown: a failure is an error with a retry, never a half list. A tree person taps and opens a ⋮
- * exactly as the old Members rows did; a person who is only a link has no tree box, so no ⋮
- * (opening one, and the memory counts, come later and slot into `EveryoneRow`).
+ * shown: a failure is an error with a retry, never a half list. A tree person keeps the ⋮ the old
+ * Members rows had; a person who is only a link has no tree box, so no ⋮. Tapping any row opens
+ * that person's journal (a link with no box opens it from the account id alone), and a person with
+ * an account shows how many memories the viewer may see -- from one counts request, and never a
+ * number if that request fails.
  */
-const EveryoneRow = memo(({ item, onMemberPress, renderStar, onMenuPress }) => {
+
+/** The viewer's own word for a row's relationship, or "Relationship not set", or nothing. */
+const relationOf = (item) => (item.notSet
+  ? 'Relationship not set'
+  : item.relationship ? capitalise(wordText(item.relationship)) : null);
+
+const EveryoneRow = memo(({ item, count, onOpen, renderStar, onMenuPress }) => {
   const { palette } = useLook();
   const styles = useStyles();
   const name = item.name?.trim() || 'Unknown';
@@ -503,15 +511,13 @@ const EveryoneRow = memo(({ item, onMemberPress, renderStar, onMenuPress }) => {
   const person = item.boxId
     ? { id: item.boxId, name, avatar: item.avatar, linkedUserId: item.userId, isMe: false }
     : null;
-  const relation = item.notSet
-    ? 'Relationship not set'
-    : item.relationship ? capitalise(wordText(item.relationship)) : null;
+  const relation = relationOf(item);
   return (
     <TouchableOpacity
       testID={`everyone-row-${item.key}`}
       style={styles.memberListRow}
-      onPress={() => person && onMemberPress?.(person)}
-      disabled={!person}
+      onPress={() => onOpen?.(item)}
+      disabled={!person && !item.userId}
       activeOpacity={0.7}
     >
       <Avatar src={item.avatar} name={name} size={44} />
@@ -519,15 +525,18 @@ const EveryoneRow = memo(({ item, onMemberPress, renderStar, onMenuPress }) => {
         <Text style={styles.memberListName} numberOfLines={1}>{name}</Text>
         {relation ? <Text style={styles.memberListMeta} numberOfLines={1}>{relation}</Text> : null}
         {item.note ? <Text style={styles.memberListMeta} numberOfLines={1}>{item.note}</Text> : null}
+        {typeof count === 'number' ? (
+          <Text style={styles.memberListMeta} numberOfLines={1}>{`${count} shared with you`}</Text>
+        ) : null}
       </View>
       {person ? renderStar?.(person) : null}
       {person ? <PersonMenuButton person={person} onPress={onMenuPress} /> : null}
-      {person ? <Ionicons name="chevron-forward" size={18} color={palette.textCoolMuted} /> : null}
+      {person || item.userId ? <Ionicons name="chevron-forward" size={18} color={palette.textCoolMuted} /> : null}
     </TouchableOpacity>
   );
 });
 
-const EveryoneView = memo(({ accessToken, treeVersion, onMemberPress, renderStar, onMenuPress, onAddFamily }) => {
+const EveryoneView = memo(({ accessToken, treeVersion, onOpen, renderStar, onMenuPress, onAddFamily }) => {
   const { palette } = useLook();
   const styles = useStyles();
   const [state, setState] = useState({ status: 'loading', rows: [] });
@@ -541,6 +550,21 @@ const EveryoneView = memo(({ accessToken, treeVersion, onMemberPress, renderStar
       .catch(() => { if (alive) setState({ status: 'error', rows: [] }); });
     return () => { alive = false; };
   }, [accessToken, treeVersion, attempt]);
+
+  // Counts: ONE request for everyone with an account. A failure leaves `counts` empty, so no
+  // number is shown rather than a wrong one; the list itself is unaffected.
+  const [counts, setCounts] = useState({});
+  useEffect(() => {
+    if (state.status !== 'ok') return undefined;
+    const accountIds = state.rows.map((r) => r.userId).filter(Boolean);
+    setCounts({});
+    if (accountIds.length === 0) return undefined;
+    let alive = true;
+    getMemoryCounts(accessToken, accountIds)
+      .then((found) => { if (alive) setCounts(found || {}); })
+      .catch(() => { if (alive) setCounts({}); });
+    return () => { alive = false; };
+  }, [accessToken, state]);
 
   if (state.status !== 'ok') {
     const failed = state.status === 'error';
@@ -587,7 +611,8 @@ const EveryoneView = memo(({ accessToken, treeVersion, onMemberPress, renderStar
               <EveryoneRow
                 key={item.key}
                 item={item}
-                onMemberPress={onMemberPress}
+                count={item.userId ? counts[item.userId] : undefined}
+                onOpen={onOpen}
                 renderStar={renderStar}
                 onMenuPress={onMenuPress}
               />
@@ -1038,6 +1063,27 @@ export default function FamilyScreen({ navigation, route }) {
     navigation.navigate('PersonJournal', { ...personRouteParams(member), ...treeOwnerIdParam });
   }, [navigation, treeOwnerIdParam]);
 
+  // 065: tapping a row of Everyone. A person with no account is a tree box and opens as before; a
+  // person with an account opens from the account id alone -- with or without a tree box -- and
+  // carries what the screen and the later "Set relationship" need.
+  const handleEveryonePress = useCallback((item) => {
+    if (!item.userId) {
+      if (item.boxId) {
+        handleMemberPress({ id: item.boxId, name: item.name?.trim() || 'Unknown', avatar: item.avatar, linkedUserId: null, isMe: false });
+      }
+      return;
+    }
+    navigation.navigate('PersonJournal', {
+      ...personRouteParams({ id: item.boxId ?? item.userId, name: item.name?.trim() || 'Unknown', avatar: item.avatar, linkedUserId: item.userId }),
+      relationship: item.relationship ? capitalise(wordText(item.relationship)) : null,
+      relationshipNotSet: item.notSet === true,
+      notInTree: !item.boxId,
+      linkId: item.linkId ?? null,
+      canSetRelationship: item.canSetRelationship === true,
+      ...treeOwnerIdParam,
+    });
+  }, [navigation, handleMemberPress, treeOwnerIdParam]);
+
   const handleLocationPress = useCallback(() => {
     console.log('Location FAB pressed');
     // TODO: Show family members on map
@@ -1149,7 +1195,7 @@ export default function FamilyScreen({ navigation, route }) {
         <EveryoneView
           accessToken={accessToken}
           treeVersion={peopleData}
-          onMemberPress={handleMemberPress}
+          onOpen={handleEveryonePress}
           renderStar={renderStar}
           onMenuPress={handleMenuPress}
           onAddFamily={() => setInviteOpen(true)}

@@ -24,7 +24,7 @@ jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
 jest.mock('../../services/FamilyService', () => ({
-  getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(),
+  getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(),
 }));
 jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn() }));
 
@@ -36,7 +36,7 @@ import FamilyScreen from '../FamilyScreen';
 import AddSomeoneSheet from '../../components/requests/AddSomeoneSheet';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
-import { getFamilyAccess, getEveryone } from '../../services/FamilyService';
+import { getFamilyAccess, getEveryone, getMemoryCounts } from '../../services/FamilyService';
 import { getSent, findFamilyLink } from '../../services/RequestsService';
 import { putFamilyOfData } from '../familyOfHandoff';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
@@ -85,6 +85,7 @@ beforeEach(() => {
   getSent.mockResolvedValue([]);
   findFamilyLink.mockResolvedValue(null);
   getEveryone.mockResolvedValue([OMAR, DANA, RAMI, NOOR]);
+  getMemoryCounts.mockResolvedValue({ 'u-omar': 5, 'u-dana': 3, 'u-noor': 0 });
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
 afterEach(() => jest.restoreAllMocks());
@@ -170,6 +171,82 @@ describe('your own family: the merged list', () => {
   });
 });
 
+describe('memory counts', () => {
+  it('asks once, with the token and every account id (not boxes without an account)', async () => {
+    await mountEveryone();
+    expect(getMemoryCounts).toHaveBeenCalledTimes(1);
+    expect(getMemoryCounts).toHaveBeenCalledWith('tok', ['u-omar', 'u-dana', 'u-noor']);
+  });
+
+  it('shows each count on its row, and none on a person with no account', async () => {
+    const root = await mountEveryone();
+    const texts = (key) => byTestId(root, `everyone-row-${key}`)[0].findAllByType(Text).map(textOf);
+    expect(texts('u-dana')).toContain('3 shared with you');
+    expect(texts('u-omar')).toContain('5 shared with you');
+    expect(texts('u-noor')).toContain('0 shared with you');
+    expect(texts('b-rami').some((t) => /shared with you/.test(t))).toBe(false);
+  });
+
+  it('shows no count at all, and invents none, when the count request fails; the list still shows', async () => {
+    getMemoryCounts.mockRejectedValue(new Error('503'));
+    const root = await mountEveryone();
+    expect(says(root, 'Dana')).toBe(true);
+    expect(allTexts(root).some((t) => /shared with you/.test(t))).toBe(false);
+  });
+
+  it('shows no count for an id the answer left out', async () => {
+    getMemoryCounts.mockResolvedValue({ 'u-dana': 3 });
+    const root = await mountEveryone();
+    const omar = byTestId(root, 'everyone-row-u-omar')[0].findAllByType(Text).map(textOf);
+    expect(omar.some((t) => /shared with you/.test(t))).toBe(false);
+  });
+
+  it('is not asked for when there is nobody with an account', async () => {
+    getEveryone.mockResolvedValue([RAMI]);
+    await mountEveryone();
+    expect(getMemoryCounts).not.toHaveBeenCalled();
+  });
+});
+
+describe('opening a person', () => {
+  it('opens a linked person with no tree box on their journal, from the account id alone', async () => {
+    const root = await mountEveryone();
+    await act(async () => { byTestId(root, 'everyone-row-u-dana')[0].props.onPress(); });
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
+    expect(navigation.navigate).toHaveBeenCalledWith('PersonJournal', expect.objectContaining({
+      userId: 'u-dana',
+      person: expect.objectContaining({ id: 'u-dana', name: 'Dana' }),
+      isGroup: false,
+      relationship: 'Cousin',
+      relationshipNotSet: false,
+      notInTree: true,
+      linkId: 'l2',
+    }));
+  });
+
+  it('passes on that the relationship is not set, and the link, for a later "Set relationship"', async () => {
+    const root = await mountEveryone();
+    await act(async () => { byTestId(root, 'everyone-row-u-noor')[0].props.onPress(); });
+    expect(navigation.navigate).toHaveBeenCalledWith('PersonJournal', expect.objectContaining({
+      userId: 'u-noor', relationship: null, relationshipNotSet: true, notInTree: true, linkId: 'l3',
+      canSetRelationship: true,
+    }));
+  });
+
+  it('tells a tree person with an account apart: it is not "not in the tree"', async () => {
+    const root = await mountEveryone();
+    await act(async () => { byTestId(root, 'everyone-row-u-omar')[0].props.onPress(); });
+    const params = navigation.navigate.mock.calls[0][1];
+    expect(params).toEqual(expect.objectContaining({ userId: 'u-omar', relationship: 'Parent', notInTree: false, linkId: 'l1' }));
+  });
+
+  it('keeps a tree person with no account opening as before (userId null)', async () => {
+    const root = await mountEveryone();
+    await act(async () => { byTestId(root, 'everyone-row-b-rami')[0].props.onPress(); });
+    expect(navigation.navigate).toHaveBeenCalledWith('PersonJournal', expect.objectContaining({ userId: null }));
+  });
+});
+
 describe('no family yet', () => {
   beforeEach(() => getEveryone.mockResolvedValue([]));
 
@@ -221,5 +298,6 @@ describe("somebody else's family", () => {
     expect(says(root, 'Other family')).toBe(false);
     expect(allTexts(root).some((t) => /\d+ (people|person)/.test(t))).toBe(false);
     expect(getEveryone).not.toHaveBeenCalled();
+    expect(getMemoryCounts).not.toHaveBeenCalled();
   });
 });

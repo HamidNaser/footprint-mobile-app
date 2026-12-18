@@ -459,3 +459,40 @@ export async function getEveryone(accessToken) {
   }
   return mergeEveryone(tree.members, linksData.links);
 }
+
+/** The most people one counts request may name (the Hub refuses more than 200). */
+const COUNTS_CHUNK = 200;
+
+/**
+ * 065: how many memories of each person the viewer may see -- `POST /journals/counts-by-author`,
+ * one request per 200 people, never one per person.
+ *
+ * Fails closed: if ANY chunk fails the whole call throws, so the caller shows no count rather than
+ * a partial or invented one. An id the answer leaves out is simply absent from the result.
+ *
+ * @param {string} accessToken
+ * @param {string[]} userIds - account ids (own family only).
+ * @returns {Promise<Object<string, number>>} counts by account id.
+ */
+export async function getMemoryCounts(accessToken, userIds) {
+  const unique = [...new Set((userIds || []).filter(Boolean))];
+  const counts = {};
+  for (let start = 0; start < unique.length; start += COUNTS_CHUNK) {
+    const response = await fetch(`${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/journals/counts-by-author`, {
+      method: 'POST',
+      headers: authHeaders(accessToken),
+      body: JSON.stringify({ userIds: unique.slice(start, start + COUNTS_CHUNK) }),
+    });
+    if (!response.ok) {
+      const error = new Error(`Failed to load memory counts (${response.status})`);
+      error.status = response.status;
+      throw error;
+    }
+    const data = await response.json().catch(() => null);
+    if (!data || typeof data.counts !== 'object' || data.counts === null) {
+      throw new Error('Unexpected answer from the server');
+    }
+    Object.assign(counts, data.counts);
+  }
+  return counts;
+}

@@ -262,6 +262,12 @@ export default function PersonJournalScreen({ route, navigation }) {
     isGroup,     // Boolean: viewing a group?
     groupName,   // Group name if viewing a group
     bookKind,    // 'household' for a household opened from the family tree's head card (R2)
+    // 065, from Everyone: the viewer's own word for the link, whether it is unset, and whether the
+    // person has no box in the viewer's tree. (`linkId` / `canSetRelationship` ride along for the
+    // later "Set relationship"; nothing here uses them yet.)
+    relationship,
+    relationshipNotSet,
+    notInTree,
   } = params;
 
   /**
@@ -304,7 +310,9 @@ export default function PersonJournalScreen({ route, navigation }) {
   // Display info
   const displayName = isGroup ? groupName : person?.name || 'Journal';
   const displayAvatar = isGroup ? null : person?.avatar;
-  const displaySubtitle = isGroup ? `${persons?.length || 0} members` : null;
+  const displaySubtitle = isGroup
+    ? `${persons?.length || 0} members`
+    : relationshipNotSet ? 'Relationship not set' : relationship || null;
 
   /**
    * The people this book covers (data-model *Book*), in book order, de-duplicated, capped at the
@@ -837,6 +845,13 @@ export default function PersonJournalScreen({ route, navigation }) {
         onAvatarPress={() => {}}
       />
 
+      {/* 065: a linked relative the viewer has not placed in their tree is still opened and read. */}
+      {!isGroup && notInTree === true && (
+        <Text style={styles.notInTreeNote}>
+          {`${String(displayName).trim().split(/\s+/)[0]} is not placed in your tree yet. You still see what they share.`}
+        </Text>
+      )}
+
       {/* Calendar Coils */}
       <CalendarCoils coilCount={7} color={palette.primaryText} />
 
@@ -996,6 +1011,12 @@ const useStyles = makeStyles((p) => ({
     fontSize: 18,
     fontWeight: '600',
     color: p.text,
+  },
+  notInTreeNote: {
+    fontSize: 14,
+    color: p.textGrey,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   headerSubtitle: {
     fontSize: 13,
