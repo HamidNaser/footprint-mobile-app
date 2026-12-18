@@ -1862,3 +1862,120 @@ describe('CalendarSheet ageForm (041 T010)', () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// 067 T024 -- anyPastDay: the editing calendar's own mode (FR-008), and the single-view tab
+// strip research.md asks for alongside it.
+//
+// Editing a memory's date reuses this same calendar rather than a second one (plan.md:
+// "CalendarSheetBody.js -- date-only, past-only"), but wants it slightly differently from the
+// Journal's own Date view: Date view only (`views={['date']}`), **every day up to and including
+// today pickable whether or not it already holds a memory**, and **no day after today pickable
+// at all** -- today's component disables a day tile purely by its memory count
+// (`renderDayTile`'s `empty = count === 0 && !extraOnly`), which has no notion of "after today"
+// whatsoever. `anyPastDay` is the one new prop assumed below: absent or false, the day grid is
+// exactly as it is today; `true` replaces its emptiness test with "on or before `today`" and
+// touches nothing else -- not Month view, not Year view, not `extraDays`, not the picked mark.
+// There is no "any past month" asked for (FR-008 names a day), so Task 25 should read this prop
+// nowhere outside `renderDayTile`/`renderDayGrid`.
+//
+// research.md R5's second decision -- *"Picking a day opens that day's memories only because the
+// caller does so"* -- is not a new code path here at all: it is this file's own long-standing
+// contract (`onPick` reported, exactly once, and nothing else) continuing to hold for a day that,
+// under this mode, may hold no memory at all. The second test below is the one case today's
+// component can never even reach a tap on, which is why it is the test that pins it.
+//
+// research.md also decides the tab strip as a fact about **any** caller offering one view, not
+// only this one -- *"hide the one-tab strip when only one view is offered"* -- so it is exercised
+// on the plain sheet with `views={['date']}` alone, in its own describe block below, rather than
+// folded only into `anyPastDay`.
+// ---------------------------------------------------------------------------
+
+describe('CalendarSheet anyPastDay mode (067 T024, FR-008)', () => {
+  /** November 2026 again, plus one real memory sitting the day *after* `TODAY` (18 November) --
+   * the one fixture that can tell "disabled because it is empty" apart from "disabled because it
+   * is in the future": 19 November has a count and must still be unpickable under `anyPastDay`,
+   * which a count-only reading of "empty" would get wrong. */
+  const withFutureMemory = () => buildIndex([
+    ...NOVEMBER_ROWS,
+    { day: '2026-11-19', precision: 'day', count: 1 },
+  ]);
+
+  it('enables every day up to and including today, and disables every day after it even with a memory on it', async () => {
+    const onPick = jest.fn();
+    const tree = await mount(Sheet, {
+      anyPastDay: true,
+      views: ['date'],
+      index: withFutureMemory(),
+      picked: { kind: 'day', date: '2026-11-05' },
+      today: TODAY, // 2026-11-18
+      onPick,
+    });
+
+    // 6 November: no memory at all, squarely in the past -- faded and disabled under the plain
+    // sheet (see "days with no memories" above), pickable under this one.
+    const sixth = control(tree, dayId('2026-11-06'));
+    expect(sixth.props.disabled).toBe(false);
+    expect(StyleSheet.flatten(textStyleIn(sixth)).color).not.toBe(COLOURS.faded);
+
+    // Today itself: "up to today" includes it.
+    expect(control(tree, dayId(TODAY)).props.disabled).toBe(false);
+
+    // Tomorrow: a real memory sits here, and it must still not be pickable -- proving the count
+    // is no longer what decides this tile.
+    const nineteenth = control(tree, dayId('2026-11-19'));
+    expect(nineteenth.props.disabled).toBe(true);
+    expect(StyleSheet.flatten(textStyleIn(nineteenth)).color).toBe(COLOURS.faded);
+
+    tap(tree, dayId('2026-11-06'));
+    expect(onPick).toHaveBeenCalledWith({ kind: 'day', date: '2026-11-06' });
+
+    onPick.mockClear();
+    tapAnyway(tree, dayId('2026-11-19'));
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('runs the caller\'s own pick for a day with nothing on it, and tells it nothing else', async () => {
+    // 6 November holds no memory in the default fixture, so the plain sheet fades and disables
+    // it -- the one day today's component can never be tapped on at all. Reaching `onPick` here,
+    // with `onClose` left untouched, is FR-008's "without opening that day's memories": the sheet
+    // still does only the one thing it has ever done on a pick (its own header's contract,
+    // "it reports upward exactly twice"), for a day this mode is the only way to reach.
+    const onPick = jest.fn();
+    const onClose = jest.fn();
+    const tree = await mount(Sheet, {
+      anyPastDay: true,
+      views: ['date'],
+      picked: { kind: 'day', date: TODAY },
+      onPick,
+      onClose,
+    });
+
+    tap(tree, dayId('2026-11-06'));
+
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenCalledWith({ kind: 'day', date: '2026-11-06' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('CalendarSheet: a single offered view hides the tab strip (067 T024, research.md R5)', () => {
+  /** Every TouchableOpacity whose testID marks it as one of the view switch's own tabs. */
+  const tabIds = (tree) =>
+    tree.root
+      .findAllByType(TouchableOpacity)
+      .map((node) => node.props.testID)
+      .filter((id) => typeof id === 'string' && id.startsWith('calendar-view-'));
+
+  it('draws no tab at all with one view offered, and keeps the month and year names', async () => {
+    const tree = await mount(Sheet, { views: ['date'] });
+
+    expect(tabIds(tree)).toHaveLength(0);
+    expect(exists(tree, 'calendar-view-date')).toBe(false);
+
+    // The headers the switch sits above are a separate row and stay -- scenario 1's own month
+    // and year, read the same way the opening tests at the top of this file do.
+    expect(textOf(tree, 'calendar-month-header')).toContain('November');
+    expect(textOf(tree, 'calendar-year-header')).toContain('2026');
+  });
+});
