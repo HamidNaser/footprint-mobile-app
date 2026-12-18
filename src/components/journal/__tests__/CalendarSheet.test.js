@@ -1979,3 +1979,82 @@ describe('CalendarSheet: a single offered view hides the tab strip (067 T024, re
     expect(textOf(tree, 'calendar-year-header')).toContain('2026');
   });
 });
+
+// ---------------------------------------------------------------------------
+// 067 T025, FR-008 -- the time stepper beneath Date view's own grid. Unlike `anyPastDay` and the
+// tab-strip rule above (067 T024's own RED tests), nothing elsewhere pins this control's shape,
+// so these tests are this task's own: they exist to prove the stepper reports through
+// `onTimeChange` alone (never `onPick`), wraps the way `utils/timeOfDay.js`'s own unit tests
+// already prove its arithmetic does, is drawn Date view only, and is absent by construction for
+// every one of this file's other tests above, none of which passes `time` or `onTimeChange`.
+// ---------------------------------------------------------------------------
+
+describe('CalendarSheet time stepper (067 T025, FR-008)', () => {
+  // The stepper's own outer `View` carries the testID, not a `TouchableOpacity` -- `exists`
+  // above is `control`-based and only ever finds a touchable, so presence here is read the same
+  // way the file's own ageForm tests read a non-touchable node (`anyNode`/`hasNode`, further
+  // down this file).
+  const hasStepper = (tree) => anyNode(tree, 'calendar-time-stepper') !== undefined;
+
+  it('draws nothing when neither time nor onTimeChange is given -- every test above this one', async () => {
+    const tree = await mount(Sheet, {});
+    expect(hasStepper(tree)).toBe(false);
+  });
+
+  it('draws nothing with only one of the two -- a malformed pair is read as neither', async () => {
+    const onlyTime = await mount(Sheet, { time: { hour: 15, minute: 40 } });
+    expect(hasStepper(onlyTime)).toBe(false);
+
+    const onlyCallback = await mount(Sheet, { onTimeChange: jest.fn() });
+    expect(hasStepper(onlyCallback)).toBe(false);
+  });
+
+  it('is not drawn on Month or Year view, only Date -- a time of day belongs to a single day', async () => {
+    const onTimeChange = jest.fn();
+    const tree = await mount(Sheet, { time: { hour: 15, minute: 40 }, onTimeChange });
+
+    expect(hasStepper(tree)).toBe(true);
+    tap(tree, 'calendar-view-month');
+    expect(hasStepper(tree)).toBe(false);
+    tap(tree, 'calendar-view-year');
+    expect(hasStepper(tree)).toBe(false);
+  });
+
+  it('shows the given time in 12-hour form, and steps the hour, wrapping the day', async () => {
+    const onTimeChange = jest.fn();
+    const tree = await mount(Sheet, { time: { hour: 23, minute: 40 }, onTimeChange });
+
+    expect(textOf(tree, 'calendar-time-stepper')).toContain('11');
+    expect(textOf(tree, 'calendar-time-stepper')).toContain('40');
+    expect(textOf(tree, 'calendar-time-stepper')).toContain('PM');
+
+    tap(tree, 'calendar-time-hour-up');
+    expect(onTimeChange).toHaveBeenCalledWith({ hour: 0, minute: 40 });
+  });
+
+  it('steps the minute by five, carrying into the next hour', async () => {
+    const onTimeChange = jest.fn();
+    const tree = await mount(Sheet, { time: { hour: 10, minute: 58 }, onTimeChange });
+
+    tap(tree, 'calendar-time-minute-up');
+    expect(onTimeChange).toHaveBeenCalledWith({ hour: 11, minute: 3 });
+
+    onTimeChange.mockClear();
+    tap(tree, 'calendar-time-minute-down');
+    expect(onTimeChange).toHaveBeenCalledWith({ hour: 10, minute: 53 });
+  });
+
+  it('flips AM and PM without moving the minute, and never calls onPick or onClose', async () => {
+    const onTimeChange = jest.fn();
+    const onPick = jest.fn();
+    const onClose = jest.fn();
+    const tree = await mount(Sheet, {
+      time: { hour: 9, minute: 15 }, onTimeChange, onPick, onClose,
+    });
+
+    tap(tree, 'calendar-time-ampm');
+    expect(onTimeChange).toHaveBeenCalledWith({ hour: 21, minute: 15 });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
