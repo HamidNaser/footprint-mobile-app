@@ -54,6 +54,8 @@ import InviteLinkSheet from '../components/requests/InviteLinkSheet';
 import { senderNameOf } from '../components/requests/invitationShare';
 import { useWaitingCount } from '../hooks/useWaitingCount';
 import ViewingBar from '../components/family/ViewingBar';
+import FamilyOfferCard from '../components/family/FamilyOfferCard';
+import { getFamilyOffers, refreshLocalMemories } from '../services/FamilyOfferService';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
 import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
@@ -503,7 +505,7 @@ const relationOf = (item) => (item.notSet
   ? 'Relationship not set'
   : item.relationship ? capitalise(wordText(item.relationship)) : null);
 
-const EveryoneRow = memo(({ item, count, onOpen, renderStar, onMenuPress }) => {
+const EveryoneRow = memo(({ item, count, offer, onChoose, onOpen, renderStar, onMenuPress }) => {
   const { palette } = useLook();
   const styles = useStyles();
   const name = item.name?.trim() || 'Unknown';
@@ -529,6 +531,16 @@ const EveryoneRow = memo(({ item, count, onOpen, renderStar, onMenuPress }) => {
           <Text style={styles.memberListMeta} numberOfLines={1}>{`${count} shared with you`}</Text>
         ) : null}
       </View>
+      {offer ? (
+        <TouchableOpacity
+          testID={`family-offer-row-${item.userId}`}
+          onPress={() => onChoose?.(offer)}
+          accessibilityRole="button"
+          accessibilityLabel={offer.count > 0 ? `${offer.count} to share, choose` : 'Choose memories to share'}
+        >
+          <Text style={styles.offerRowLink}>{offer.count > 0 ? `${offer.count} to share ›` : 'Choose ›'}</Text>
+        </TouchableOpacity>
+      ) : null}
       {person ? renderStar?.(person) : null}
       {person ? <PersonMenuButton person={person} onPress={onMenuPress} /> : null}
       {person || item.userId ? <Ionicons name="chevron-forward" size={18} color={palette.textCoolMuted} /> : null}
@@ -536,7 +548,7 @@ const EveryoneRow = memo(({ item, count, onOpen, renderStar, onMenuPress }) => {
   );
 });
 
-const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, onOpen, renderStar, onMenuPress, onAddFamily }) => {
+const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, onChooseOffer, onOpen, renderStar, onMenuPress, onAddFamily }) => {
   const { palette } = useLook();
   const styles = useStyles();
   const [state, setState] = useState({ status: 'loading', rows: [] });
@@ -565,6 +577,22 @@ const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, onOpen, render
       .catch(() => { if (alive) setCounts({}); });
     return () => { alive = false; };
   }, [accessToken, state]);
+
+  // 066: who lacks older memories the viewer saved to Family. A failed read shows no card and no
+  // count (never a guess); the list itself is unaffected. A card stays until Done or No thanks, so
+  // the result of sharing can be read -- only then is the list read again.
+  const [offers, setOffers] = useState([]);
+  const [offersReload, setOffersReload] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    getFamilyOffers(accessToken)
+      .then((found) => { if (alive) setOffers(Array.isArray(found) ? found : []); })
+      .catch(() => { if (alive) setOffers([]); });
+    return () => { alive = false; };
+  }, [accessToken, reloadKey, offersReload]);
+  const offerFor = useCallback((userId) => offers.find(
+    (o) => o.personId === userId && (o.count > 0 || o.otherCount > 0),
+  ), [offers]);
 
   if (state.status !== 'ok') {
     const failed = state.status === 'error';
@@ -603,6 +631,19 @@ const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, onOpen, render
   return (
     <ScrollView style={styles.listScrollView} showsVerticalScrollIndicator={false}>
       <View style={styles.membersContainer}>
+        {state.rows
+          .filter((r) => r.userId && offerFor(r.userId)?.count > 0 && !offerFor(r.userId).dismissed)
+          .map((r) => (
+            <FamilyOfferCard
+              key={`offer-${r.userId}`}
+              offer={offerFor(r.userId)}
+              name={(r.name?.trim() || 'Unknown').split(' ')[0]}
+              accessToken={accessToken}
+              onChoose={(o) => onChooseOffer?.(o, r)}
+              onShared={refreshLocalMemories}
+              onDone={() => setOffersReload((n) => n + 1)}
+            />
+          ))}
         <Text style={styles.memberListMeta}>{total === 1 ? '1 person' : `${total} people`}</Text>
         {groups.map(([heading, rows]) => (
           <View key={heading} style={styles.everyoneGroup}>
@@ -612,6 +653,8 @@ const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, onOpen, render
                 key={item.key}
                 item={item}
                 count={item.userId ? counts[item.userId] : undefined}
+                offer={item.userId ? offerFor(item.userId) : undefined}
+                onChoose={(o) => onChooseOffer?.(o, item)}
                 onOpen={onOpen}
                 renderStar={renderStar}
                 onMenuPress={onMenuPress}
@@ -1097,6 +1140,11 @@ export default function FamilyScreen({ navigation, route }) {
     });
   }, [navigation, handleMemberPress, treeOwnerIdParam]);
 
+  // 066: Choose, from the offer card or a person's row -- the Choose screen (T020) takes it from here.
+  const handleChooseOffer = useCallback((offer, item) => {
+    navigation.navigate('FamilyOffer', { personId: offer.personId, name: (item?.name?.trim() || 'Unknown').split(' ')[0] });
+  }, [navigation]);
+
   const handleLocationPress = useCallback(() => {
     console.log('Location FAB pressed');
     // TODO: Show family members on map
@@ -1209,6 +1257,7 @@ export default function FamilyScreen({ navigation, route }) {
           accessToken={accessToken}
           treeVersion={peopleData}
           reloadKey={everyoneReload}
+          onChooseOffer={handleChooseOffer}
           onOpen={handleEveryonePress}
           renderStar={renderStar}
           onMenuPress={handleMenuPress}
@@ -1560,6 +1609,11 @@ const useStyles = makeStyles((p) => ({
     fontSize: 15,
     fontWeight: '600',
     color: p.textPaperDeep,
+  },
+  offerRowLink: {
+    fontSize: 13,
+    color: p.primary,
+    marginRight: 8,
   },
   memberListMeta: {
     marginTop: 2,
