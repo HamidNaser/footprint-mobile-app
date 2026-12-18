@@ -945,11 +945,23 @@ const openEdit = async (overrides) => {
   return render({ mode: 'edit', entryLocalId: ENTRY_LOCAL_ID });
 };
 
-/** The three rows of the saved memory, in its stored order. */
+/**
+ * The three rows of the saved memory, in its stored order.
+ *
+ * ⚠ **067 T033 fix (FR-016):** the clip's own place used to read `'Voice clip | 09:03 | No
+ * place'` here -- correct before this feature, when nothing hid it. FR-016 ("The phone's Edit
+ * memory screen MUST NOT show the per-piece 'No place' line") is specifically about this screen,
+ * every one of this constant's callers opens it in edit mode (`openEdit`), and the new case this
+ * same file pins a few describes down (`'hides the per-piece "No place" line...'`) asserts the
+ * opposite of the old text for the identical fixture and the identical row. Updated to the empty
+ * string the hidden line now joins as (`rows`' own `.join(' | ')`, which reads a missing node as
+ * nothing rather than the word `'undefined'`), rather than leaving a stale literal that FR-016's
+ * own implementation cannot make true.
+ */
 const SAVED_ROWS = [
   'Photo | 08:57 | Old arcade, Bridge St',
   'Note | 09:01 | Old arcade, Bridge St',
-  'Voice clip | 09:03 | No place',
+  'Voice clip | 09:03 | ',
 ];
 
 beforeEach(() => {
@@ -3243,9 +3255,12 @@ describe('CaptureScreen: editing a saved memory (FR-018)', () => {
     const tree = await openEdit();
 
     expect(CaptureDraftStore.getEditFor).toHaveBeenCalledWith(ENTRY_LOCAL_ID);
+    // 067 T033 fix (FR-016): the restored note's own place used to read "No place" here, like
+    // `SAVED_ROWS`'s own fix note explains -- this is Edit memory, and FR-016 hides the line
+    // rather than saying so.
     expect(rows(tree)).toEqual([
       'Photo | 08:57 | Old arcade, Bridge St',
-      'Note | 09:12 | No place',
+      'Note | 09:12 | ',
     ]);
     expect(valueAt(tree, 'piece-note-input-1')).toBe('Half a thought, left unfinished');
     // It was already an unsaved edit before this screen opened, so nothing is started again --
