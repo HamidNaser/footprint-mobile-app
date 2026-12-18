@@ -2088,31 +2088,6 @@ export default function JournalScreen({ navigation, route }) {
   }, [authUser?.id, navigation]);
 
   /**
-   * The ⋯ on a card, which was wired to nothing at all before this: Edit, on the author's own
-   * memory (FR-018, FR-021).
-   *
-   * **Nothing at all on anybody else's.** There is nothing in another person's memory for the
-   * reader to edit -- an edit saves through `updateEntry`, which is their memory's to accept --
-   * so a menu here would be a menu of one thing that cannot work. This is the suppression of
-   * the *offer* only: `openEdit` applies the same rule itself, by the same `isOwnMemory`, so
-   * the two cannot disagree and the handler holds even for a caller that offers no menu.
-   *
-   * The cost of that rule, named: a memory saved while nobody was signed in carries
-   * `local_user` as its author and is not matched, so Edit is not offered on it. It is the same
-   * cost the card's own share line carries, for the same reason -- there is no other definition
-   * of "the author's own memory" available here -- and offering an edit that `updateEntry`
-   * would refuse is worse than not offering one.
-   */
-  const handleMenuPress = useCallback((entry) => {
-    if (!isOwnMemory(entry, authUser?.id)) return;
-
-    Alert.alert('Memory options', null, [
-      { text: 'Edit', onPress: () => openEdit(entry) },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  }, [authUser?.id, openEdit]);
-
-  /**
    * Handle save entry from the compose modal, which **nothing on this screen now opens**: the
    * detail view's Edit was its last opener and T060 re-points that at the capture screen. A new
    * memory does not come through here either: it is captured and saved on `CaptureScreen`.
@@ -2463,7 +2438,12 @@ export default function JournalScreen({ navigation, route }) {
         onReact={handleReact}
         onAddResponse={handleAddResponse}
         onReshare={handleReshare}
-        onMenuPress={handleMenuPress}
+        // 067 T035: the pencil replaces the "⋯" → "Memory options" menu outright -- a direct
+        // tap now does what the menu's one entry (Edit) used to, with no Alert in between.
+        // `openEdit` is reused as-is: it already carries the same `isOwnMemory` refusal and the
+        // unsaved-edit-conflict check, so moving the trigger changes nothing about what is
+        // allowed.
+        onEdit={openEdit}
         // The one unsaved edit belongs to one memory, so one card says so (FR-013).
         hasUnfinishedEdit={unfinishedEditOf === item.localId}
         onContinueEdit={openEdit}
@@ -2472,7 +2452,7 @@ export default function JournalScreen({ navigation, route }) {
         primaryColor={palette.primary}
       />
     );
-  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleMenuPress, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette]);
+  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).

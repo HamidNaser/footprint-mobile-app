@@ -94,10 +94,10 @@ const PIECE_HIGHLIGHT_MS = 1500;
  * that renders it (013 T059/T060, round-1 Minor 3).
  *
  * It decides what a person is offered over a memory: the audience choice on a share the server
- * refused, below, and **Edit**, which `JournalScreen` both offers from the ⋯ and refuses inside
- * `openEdit`. Those two had the same comparison written out twice, which is one copy too many
- * for a rule whose two halves must agree: a menu that offers an Edit the handler then refuses,
- * or worse the reverse, is the shape of this going wrong.
+ * refused, below, and **Edit**, which this card both offers from the pencil and `openEdit`
+ * refuses again inside `JournalScreen`. Those two had the same comparison written out twice,
+ * which is one copy too many for a rule whose two halves must agree: a pencil that offers an
+ * Edit the handler then refuses, or worse the reverse, is the shape of this going wrong.
  *
  * `authorId` as well as `userId` because the two routes into a card spell it differently
  * (`DatabaseService._mapEntryRow` and `SocialService.adaptEntry`). Falsy `currentUserId` is
@@ -651,7 +651,10 @@ export const JournalEntryCard = memo(({
   onGalleryPress,
   onPhotoPress,
   onVideoPress,
-  onMenuPress,
+  // 067 T035: the pencil's one callback, replacing `onMenuPress` and the "Memory options"
+  // Alert it used to drive -- (entry) => void, called directly on a tap with no menu in
+  // between (FR-001, FR-018, research R10).
+  onEdit,
   onReact,           // Callback when user reacts: (entryId, reactionKey) => void
   onAddResponse,     // Callback when user adds response: (entryId, text) => void
   onViewResponses,   // Callback to view all responses
@@ -981,9 +984,20 @@ export const JournalEntryCard = memo(({
             )}
           </View>
         </View>
-        <TouchableOpacity style={styles.menuButton} onPress={() => onMenuPress?.(entry)}>
-          <Ionicons name="ellipsis-horizontal" size={20} color={palette.textMuted} />
-        </TouchableOpacity>
+        {/* The pencil, in place of the old "⋯" → "Memory options" menu (067 T035, FR-001,
+            FR-018, research R10: "read-only copies get neither"). The card decides whether to
+            draw anything here at all -- own and still writable, or nothing -- rather than
+            drawing a control that silently no-ops for anyone else, which is what the menu did
+            one layer up in `JournalScreen.handleMenuPress`. */}
+        {isOwnEntry && entry.readOnly !== true && (
+          <TouchableOpacity
+            testID={`memory-edit-${entry.localId || entry.id}`}
+            style={styles.menuButton}
+            onPress={() => onEdit?.(entry)}
+          >
+            <Ionicons name="create-outline" size={20} color={palette.textMuted} />
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* The share line, under the header: the refusal is never silent, and it is shown here
