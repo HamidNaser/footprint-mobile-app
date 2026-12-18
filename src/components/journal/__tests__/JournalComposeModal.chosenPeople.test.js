@@ -93,7 +93,7 @@ describe('the memory editor, for a memory shared with a hand-picked list', () =>
   it('does not offer Chosen people to a memory that is not shared that way', async () => {
     const { tree } = await open({ ...ENTRY, visibility: 'family' });
 
-    await press(byLabel(tree, 'Family'));
+    await press(byLabel(tree, 'All family'));
 
     expect(texts(tree)).not.toContain('Chosen people');
   });
@@ -121,7 +121,7 @@ describe('the memory editor, for a stored word the selector does not offer', () 
     expect(onSave.mock.calls[0][0].visibility).toBe('friends');
 
     const { tree: other } = await open({ ...ENTRY, visibility: 'family' });
-    await press(byLabel(other, 'Family'));
+    await press(byLabel(other, 'All family'));
     expect(texts(other)).not.toContain('Anyone on the internet');
   });
 

@@ -650,7 +650,7 @@ describe('the quick bar audience picker travels with the note (review fix, Impor
     // and Family & Friends as much as Only me: before the fix every one of them became Family.
     for (const [label, audience] of [
       ['Only Me', 'private'],
-      ['Family', 'family'],
+      ['All family', 'family'],
       ['Friends', 'friends'],
       ['Family & Friends', 'family_friends'],
     ]) {
@@ -1032,7 +1032,7 @@ describe('a refused memory is shared again from the Journal screen (US1-8)', () 
 
     expect(textsIn(card(tree))).toContain(REFUSED_LINE);
     expect(textsIn(card(tree))).toContain('Not shared yet');
-    expect(textsIn(card(tree))).not.toContain('Family');
+    expect(textsIn(card(tree))).not.toContain('All family');
   });
 
   it('re-shares the memory with the audience the person chose', async () => {

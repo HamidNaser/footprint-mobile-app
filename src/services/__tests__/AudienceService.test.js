@@ -1,4 +1,4 @@
-import { listGroups, groupPeople, connections } from '../AudienceService';
+import { listGroups, groupPeople, connections, previewFamily } from '../AudienceService';
 
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 const fail = (status, body = {}) => ({ ok: false, status, json: async () => body });
@@ -122,5 +122,49 @@ describe('connections (058 T010)', () => {
   ])('throws malformed_response on %j / %j', async (f, m) => {
     answer(ok(f), ok(m));
     await expect(connections('t')).rejects.toMatchObject({ code: 'malformed_response' });
+  });
+});
+
+describe('previewFamily (065)', () => {
+  const route = ({ close, all, links }) => (url, opts) => {
+    if (/audience\/preview$/.test(url)) {
+      const kind = JSON.parse(opts.body).selections[0].kind;
+      const people = kind === 'immediate_family' ? close : all;
+      return Promise.resolve(people instanceof Error ? fail(503) : ok({ people }));
+    }
+    return Promise.resolve(links instanceof Error ? fail(500) : ok({ links }));
+  };
+  const person = (id, firstName) => ({ id, firstName, lastName: 'X' });
+
+  it('previews both kinds and names the confirmed Other-with-no-label links', async () => {
+    fetch.mockImplementation(route({
+      close: [{ userId: 'a', displayName: 'A' }],
+      all: [{ userId: 'a', displayName: 'A' }, { userId: 'b' }],
+      links: [
+        { relationship: 'Other', customLabel: null, relatedUser: person('n1', 'Noor') },
+        { relationship: 'Other', customLabel: 'Godmother', relatedUser: person('n2', 'Gigi') },
+        { relationship: 'Parent', relatedUser: person('a', 'A') },
+      ],
+    }));
+    const out = await previewFamily('tok');
+    const bodies = fetch.mock.calls.filter(([u]) => /preview$/.test(u)).map(([, o]) => JSON.parse(o.body));
+    expect(bodies).toEqual(expect.arrayContaining([
+      { selections: [{ kind: 'immediate_family' }] },
+      { selections: [{ kind: 'family' }] },
+    ]));
+    expect(fetch.mock.calls.some(([u]) => /users\/me\/family\?status=Accepted$/.test(u))).toBe(true);
+    expect(out.close).toEqual([{ userId: 'a', displayName: 'A' }]);
+    expect(out.all).toEqual([{ userId: 'a', displayName: 'A' }, { userId: 'b' }]);
+    expect(out.notSet).toEqual([{ userId: 'n1', name: 'Noor X' }]);
+  });
+  it('an empty preview is a real answer, not an error', async () => {
+    fetch.mockImplementation(route({ close: [], all: [], links: [] }));
+    expect(await previewFamily('t')).toEqual({ close: [], all: [], notSet: [] });
+  });
+  it('fails whole if any of the three reads fails', async () => {
+    fetch.mockImplementation(route({ close: new Error('x'), all: [], links: [] }));
+    await expect(previewFamily('t')).rejects.toMatchObject({ status: 503 });
+    fetch.mockImplementation(route({ close: [], all: [], links: new Error('x') }));
+    await expect(previewFamily('t')).rejects.toBeDefined();
   });
 });

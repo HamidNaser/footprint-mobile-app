@@ -55,7 +55,7 @@ export const VisibilityOptions = {
 
 export const VISIBILITY_CONFIG = {
   [VisibilityOptions.PRIVATE]: { icon: 'lock-closed', label: 'Only Me', emoji: '🔒' },
-  [VisibilityOptions.FAMILY]: { icon: 'people', label: 'Family', emoji: '👨‍👩‍👧‍👦' },
+  [VisibilityOptions.FAMILY]: { icon: 'people', label: 'All family', emoji: '👨‍👩‍👧‍👦' },
   [VisibilityOptions.FRIENDS]: { icon: 'person-add', label: 'Friends', emoji: '👥' },
   [VisibilityOptions.FAMILY_FRIENDS]: { icon: 'globe-outline', label: 'Family & Friends', emoji: '🌐' },
 };
