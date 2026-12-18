@@ -1,0 +1,315 @@
+/**
+ * EngagementSection comments (067 T030, US4, FR-013/FR-014/FR-007).
+ *
+ * RED ahead of T031, which implements in `src/components/journal/EngagementSection.js` and
+ * `JournalEntryCard.js` (prototype 15 "final-phone", 16 "editing-your-own"). Today the phone
+ * never shows comments at all: `responses`/`commentsCount` are plumbed in as props but nothing
+ * populates `entry.responses`, and `ResponseItem` reads a `response.user` field that doesn't
+ * exist on the Hub's comment shape (`CommentsApi` -- `{id, author: {id, name, avatarUrl}, text,
+ * createdAt, updatedAt?}`, confirmed in `CommentsApi.test.js`). Confirmed by reading
+ * `JournalEntryCard.js` and `JournalScreen.js`: nothing calls `CommentsApi.getComments`, and
+ * `entry.responses` is never assigned anywhere outside this prop-drilling.
+ *
+ * The shapes this file assumes, for T031 to meet (new props on `EngagementSection`):
+ *
+ *   - `entryId` (string) -- when set and the section is expanded ("the memory is opened"),
+ *     fetches the authoritative list via `CommentsApi.getComments(entryId)` and renders that,
+ *     not the `responses` prop. Refetches each time the section goes from collapsed to expanded.
+ *     Without `entryId`, nothing is fetched and `responses` renders exactly as it does today --
+ *     keeps `EngagementSection.readOnly.test.js` green, which exercises the no-`entryId` path.
+ *   - Each comment is `{id, author: {id, name, avatarUrl}, text, createdAt, updatedAt?}` --
+ *     `ResponseItem` reads `response.author`, not `response.user`.
+ *   - `isOwnMemory` (bool, default false) -- combined with the existing `currentUserId` prop and
+ *     each comment's `author.id` to decide controls per FR-014:
+ *       - comment.author.id === currentUserId         -> pencil + trash, no "Reply"
+ *       - otherwise, isOwnMemory                        -> trash + "Reply", no pencil
+ *       - otherwise (someone else's, someone else's memory) -> neither icon, "Reply" only
+ *   - Each comment row carries `testID={`comment-row-${id}`}`; the pencil and trash controls
+ *     carry `testID={`comment-edit-${id}`}` / `testID={`comment-delete-${id}`}`, so a test can
+ *     find the right one without relying on render order.
+ *   - Pencil swaps the row's text for an editable `TextInput`
+ *     (`testID={`comment-edit-input-${id}`}`) pre-filled with the current text, plus "Save" and
+ *     "Cancel" (plain `Text`, as prototype 16 draws them). Save calls
+ *     `CommentsApi.editComment(entryId, id, text)` and, once it resolves, shows the result and
+ *     closes edit mode; Cancel closes it without calling the API and keeps the original text.
+ *   - Trash does not delete immediately -- it swaps the row to an in-place confirmation
+ *     ("Delete this comment?" plus "Yes"/"No", not a native `Alert`, per FR-007 "always ask
+ *     first" plus spec's "confirmation is asked in place"). "No" restores the row unchanged.
+ *     "Yes" calls `CommentsApi.deleteComment(entryId, id)` and, once it resolves, removes the
+ *     row.
+ *   - "Reply" only ever appears under a comment that is not the viewer's own (regardless of
+ *     `isOwnMemory`). Tapping it focuses the section's one, already-existing response box
+ *     (`testID="response-input"`, `autoFocus` becomes true) -- there is deliberately no second,
+ *     nested input under the tapped comment: what gets typed and sent goes through the same
+ *     `onAddResponse` callback as any other new comment, with no reference back to the comment
+ *     Reply was tapped under, so it never threads as a reply.
+ *   - `isOffline` (bool, default false) -- per the spec's edge cases ("showing or changing
+ *     comments say a connection is needed"), offline suppresses the fetch, hides the comment
+ *     list, the response box and every per-comment control, and shows a note instead.
+ */
+jest.mock('../ReactionPicker', () => ({ ReactionPicker: () => null, getReactionByKey: () => null, default: () => null }), { virtual: false });
+
+jest.mock('../../../api/CommentsApi', () => ({
+  __esModule: true,
+  CommentsApi: {
+    getComments: jest.fn(),
+    editComment: jest.fn(),
+    deleteComment: jest.fn(),
+  },
+}));
+
+import React from 'react';
+import { TextInput } from 'react-native';
+import { act, create } from 'react-test-renderer';
+import { EngagementSection } from '../EngagementSection';
+import { CommentsApi } from '../../../api/CommentsApi';
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const ME = 'u-me';
+const OWNER = 'u-me'; // in "own memory" tests, the viewer is also the memory's owner
+const OTHER = 'u-other';
+const STRANGER = 'u-stranger';
+
+const myComment = { id: 'c1', author: { id: ME, name: 'Mira Sample' }, text: 'So proud of him!', createdAt: Date.now() - 60000 };
+const otherComment = { id: 'c2', author: { id: OTHER, name: 'Sami Sample' }, text: 'Thank you both!', createdAt: Date.now() - 30000 };
+const strangerComment = { id: 'c3', author: { id: STRANGER, name: 'Random Person' }, text: 'Congrats!', createdAt: Date.now() - 10000 };
+
+const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+
+const mount = async (props) => {
+  let tree;
+  await act(async () => {
+    tree = create(<EngagementSection reactions={{}} isExpanded {...props} />);
+  });
+  await flush();
+  return tree;
+};
+
+const allText = (tree) => JSON.stringify(tree.toJSON());
+const icons = (tree, name) => tree.root.findAll((n) => n.props?.name === name && n.parent?.props?.name !== name);
+const row = (tree, id) => tree.root.findByProps({ testID: `comment-row-${id}` });
+const iconsIn = (node, name) => node.findAll((n) => n.props?.name === name && n.parent?.props?.name !== name);
+const findPressableByText = (tree, label) => tree.root.findAll(
+  (n) => typeof n.props.onPress === 'function' && n.findAllByType('Text').some((t) => t.props.children === label)
+)[0];
+const findPressableByTextIn = (node, label) => node.findAll(
+  (n) => typeof n.props.onPress === 'function' && n.findAllByType('Text').some((t) => t.props.children === label)
+)[0];
+/** Walk up from an icon/text node to the nearest ancestor that is itself pressable. */
+const pressableAncestor = (node) => {
+  let n = node;
+  while (n && typeof n.props?.onPress !== 'function') n = n.parent;
+  if (!n) throw new Error('No pressable ancestor found');
+  return n;
+};
+const tap = async (node) => { await act(async () => { pressableAncestor(node).props.onPress(); }); await flush(); };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
+describe('Comments render when fetched (FR-013)', () => {
+  it('fetches via CommentsApi.getComments when the memory is opened (expanded) and renders them', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment, otherComment]);
+
+    const tree = await mount({ entryId: 'e1', currentUserId: ME });
+
+    expect(CommentsApi.getComments).toHaveBeenCalledWith('e1');
+    expect(allText(tree)).toContain('So proud of him!');
+    expect(allText(tree)).toContain('Mira Sample');
+    expect(allText(tree)).toContain('Thank you both!');
+    expect(allText(tree)).toContain('Sami Sample');
+  });
+
+  it('does not fetch while collapsed -- only once the section opens', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment]);
+
+    const tree = await mount({ entryId: 'e1', currentUserId: ME, isExpanded: false });
+    expect(CommentsApi.getComments).not.toHaveBeenCalled();
+
+    await act(async () => { tree.update(<EngagementSection reactions={{}} entryId="e1" currentUserId={ME} isExpanded />); });
+    await flush();
+    expect(CommentsApi.getComments).toHaveBeenCalledWith('e1');
+  });
+});
+
+describe("Own comment: pencil and trash, edits in place with Save and Cancel (scenario 3)", () => {
+  it('shows pencil and trash on the viewer\'s own comment, and no "Reply" on it', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment, otherComment]);
+    const tree = await mount({ entryId: 'e1', currentUserId: ME });
+
+    const mine = row(tree, myComment.id);
+    expect(iconsIn(mine, 'create-outline')).toHaveLength(1);
+    expect(iconsIn(mine, 'trash-outline')).toHaveLength(1);
+    expect(findPressableByTextIn(mine, 'Reply')).toBeUndefined();
+  });
+
+  it('Save edits in place and calls CommentsApi.editComment', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment]);
+    CommentsApi.editComment.mockResolvedValue({ ...myComment, text: 'So very proud of him!!' });
+    const tree = await mount({ entryId: 'e1', currentUserId: ME });
+
+    const mine = row(tree, myComment.id);
+    await tap(iconsIn(mine, 'create-outline')[0]);
+
+    const input = tree.root.findByProps({ testID: `comment-edit-input-${myComment.id}` });
+    expect(input.props.value).toBe('So proud of him!');
+    await act(async () => { input.props.onChangeText('So very proud of him!!'); });
+
+    await tap(findPressableByText(tree, 'Save'));
+
+    expect(CommentsApi.editComment).toHaveBeenCalledWith('e1', myComment.id, 'So very proud of him!!');
+    expect(allText(tree)).toContain('So very proud of him!!');
+    expect(tree.root.findAllByProps({ testID: `comment-edit-input-${myComment.id}` })).toHaveLength(0);
+  });
+
+  it('Cancel discards the edit without calling the API', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment]);
+    const tree = await mount({ entryId: 'e1', currentUserId: ME });
+
+    const mine = row(tree, myComment.id);
+    await tap(iconsIn(mine, 'create-outline')[0]);
+
+    const input = tree.root.findByProps({ testID: `comment-edit-input-${myComment.id}` });
+    await act(async () => { input.props.onChangeText('something I regret'); });
+
+    await tap(findPressableByText(tree, 'Cancel'));
+
+    expect(CommentsApi.editComment).not.toHaveBeenCalled();
+    expect(allText(tree)).toContain('So proud of him!');
+    expect(allText(tree)).not.toContain('something I regret');
+  });
+});
+
+describe('The memory owner sees a trash icon only on others\' comments (FR-014, scenarios 4-5)', () => {
+  it("the owner viewing another's comment on their own memory: trash, no pencil, plus Reply", async () => {
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    const tree = await mount({ entryId: 'e1', currentUserId: OWNER, isOwnMemory: true });
+
+    const other = row(tree, otherComment.id);
+    expect(iconsIn(other, 'trash-outline')).toHaveLength(1);
+    expect(iconsIn(other, 'create-outline')).toHaveLength(0);
+    expect(findPressableByTextIn(other, 'Reply')).toBeDefined();
+  });
+
+  it("a stranger's comment on someone else's memory: neither icon, Reply only", async () => {
+    CommentsApi.getComments.mockResolvedValue([strangerComment]);
+    const tree = await mount({ entryId: 'e1', currentUserId: OTHER, isOwnMemory: false });
+
+    const stranger = row(tree, strangerComment.id);
+    expect(iconsIn(stranger, 'trash-outline')).toHaveLength(0);
+    expect(iconsIn(stranger, 'create-outline')).toHaveLength(0);
+    expect(findPressableByTextIn(stranger, 'Reply')).toBeDefined();
+  });
+
+  it('not the memory owner: no trash even on another\'s comment', async () => {
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    const tree = await mount({ entryId: 'e1', currentUserId: STRANGER, isOwnMemory: false });
+
+    const other = row(tree, otherComment.id);
+    expect(iconsIn(other, 'trash-outline')).toHaveLength(0);
+  });
+});
+
+describe('Trash asks for confirmation in place (FR-007, scenario 6)', () => {
+  it('tapping trash asks first, in place, rather than calling the API immediately', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment]);
+    const tree = await mount({ entryId: 'e1', currentUserId: ME });
+
+    const mine = row(tree, myComment.id);
+    await tap(iconsIn(mine, 'trash-outline')[0]);
+
+    expect(CommentsApi.deleteComment).not.toHaveBeenCalled();
+    expect(allText(tree)).toMatch(/delete this comment/i);
+    expect(findPressableByText(tree, 'Yes')).toBeDefined();
+    expect(findPressableByText(tree, 'No')).toBeDefined();
+  });
+
+  it('"No" leaves the comment in place and never calls the API', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment]);
+    const tree = await mount({ entryId: 'e1', currentUserId: ME });
+
+    const mine = row(tree, myComment.id);
+    await tap(iconsIn(mine, 'trash-outline')[0]);
+    await tap(findPressableByText(tree, 'No'));
+
+    expect(CommentsApi.deleteComment).not.toHaveBeenCalled();
+    expect(allText(tree)).toContain('So proud of him!');
+  });
+
+  it('"Yes" calls CommentsApi.deleteComment and removes the comment once it resolves', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment, otherComment]);
+    CommentsApi.deleteComment.mockResolvedValue(undefined);
+    const tree = await mount({ entryId: 'e1', currentUserId: ME, isOwnMemory: true });
+
+    const mine = row(tree, myComment.id);
+    await tap(iconsIn(mine, 'trash-outline')[0]);
+    await tap(findPressableByText(tree, 'Yes'));
+
+    expect(CommentsApi.deleteComment).toHaveBeenCalledWith('e1', myComment.id);
+    expect(allText(tree)).not.toContain('So proud of him!');
+    expect(allText(tree)).toContain('Thank you both!');
+  });
+});
+
+describe('"Reply" opens the comment box; the text posts as an ordinary comment, not nested (scenario 2)', () => {
+  it('shows "Reply" under someone else\'s comment, not under the viewer\'s own', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment, otherComment]);
+    const tree = await mount({ entryId: 'e1', currentUserId: ME });
+
+    expect(findPressableByTextIn(row(tree, otherComment.id), 'Reply')).toBeDefined();
+    expect(findPressableByTextIn(row(tree, myComment.id), 'Reply')).toBeUndefined();
+  });
+
+  it('tapping Reply focuses the one response box (no second, nested input appears)', async () => {
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    const tree = await mount({ entryId: 'e1', currentUserId: ME });
+
+    expect(tree.root.findAllByProps({ testID: 'response-input' })).toHaveLength(1);
+    const before = tree.root.findByProps({ testID: 'response-input' });
+    expect(before.props.autoFocus).toBeFalsy();
+
+    await tap(findPressableByTextIn(row(tree, otherComment.id), 'Reply'));
+
+    expect(tree.root.findAllByProps({ testID: 'response-input' })).toHaveLength(1);
+    const after = tree.root.findByProps({ testID: 'response-input' });
+    expect(after.props.autoFocus).toBe(true);
+  });
+
+  it('what is typed after Reply posts as a plain new comment, with no link back to the one tapped', async () => {
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    const onAddResponse = jest.fn();
+    const tree = await mount({ entryId: 'e1', currentUserId: ME, onAddResponse });
+
+    await tap(findPressableByTextIn(row(tree, otherComment.id), 'Reply'));
+
+    const input = tree.root.findByProps({ testID: 'response-input' });
+    await act(async () => { input.props.onChangeText('Congrats to Sami too!'); });
+
+    const sendIcon = tree.root.findByProps({ name: 'send' });
+    await tap(sendIcon);
+
+    expect(onAddResponse).toHaveBeenCalledTimes(1);
+    expect(onAddResponse).toHaveBeenCalledWith('Congrats to Sami too!');
+  });
+});
+
+describe('No connection: a note says so (Edge Cases: "showing or changing comments")', () => {
+  it('does not fetch, hides the comments and the response box, and shows a note', async () => {
+    const tree = await mount({ entryId: 'e1', currentUserId: ME, isOffline: true, responses: [otherComment] });
+
+    expect(CommentsApi.getComments).not.toHaveBeenCalled();
+    expect(allText(tree)).not.toContain('Thank you both!');
+    expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+    expect(allText(tree)).toMatch(/connection is needed/i);
+  });
+
+  it('hides every per-comment control while offline', async () => {
+    const tree = await mount({ entryId: 'e1', currentUserId: ME, isOwnMemory: true, isOffline: true, responses: [myComment, otherComment] });
+
+    expect(icons(tree, 'create-outline')).toHaveLength(0);
+    expect(icons(tree, 'trash-outline')).toHaveLength(0);
+    expect(findPressableByText(tree, 'Reply')).toBeUndefined();
+  });
+});
