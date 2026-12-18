@@ -21,6 +21,14 @@
  * (`memory-piece-<n>`, `memory-voice-player-<block>-<item>`) so a list of cards can find the one
  * it means (`JournalScreen.capture.test.js`, which drives this end to end through the real
  * screen).
+ *
+ * Whole-branch review fix (Important 2): the gate below was originally `isOwnEntry &&
+ * entry.readOnly !== true` alone, so a screen that rendered this card over the reader's own
+ * memories but never wired `onEdit` at all (`HomeScreen`, `PersonJournalScreen`,
+ * `FamilySummaryScreen` all did) drew a pencil that quietly did nothing on tap — a dead control.
+ * `typeof onEdit === 'function'` is now part of the gate itself, matching
+ * `JournalEntryDetail`'s own `canEdit = isOwn && typeof onEdit === 'function'`, so "no handler
+ * wired" reads the same as "no Edit here" rather than as a control nobody finished connecting.
  */
 jest.setTimeout(30000);
 jest.mock('../../../api/MediaApi', () => ({ MediaApi: { retry: jest.fn() } }));
@@ -113,14 +121,16 @@ const tap = async (control) => {
 describe('the pencil shows on a memory the reader can edit today, and nowhere else (FR-001)', () => {
   it('shows one pencil on the reader’s own, editable memory', async () => {
     const entry = entryWith();
-    const tree = await render(entry);
+    const tree = await render(entry, { onEdit: jest.fn() });
 
     expect(pencil(tree, entry)).toBeDefined();
   });
 
   it('shows no pencil on someone else’s memory', async () => {
+    // `onEdit` wired anyway, as the card must withhold the pencil itself rather than rely on a
+    // caller that never passes the handler for somebody else's memory.
     const entry = entryWith({ userId: 'someone-else', authorId: 'someone-else' });
-    const tree = await render(entry);
+    const tree = await render(entry, { onEdit: jest.fn() });
 
     expect(pencil(tree, entry)).toBeUndefined();
   });
@@ -130,7 +140,7 @@ describe('the pencil shows on a memory the reader can edit today, and nowhere el
     // research R10: "read-only copies get neither"). Still the reader's memory by `userId` —
     // ownership alone is not enough to earn the pencil.
     const entry = entryWith({ readOnly: true });
-    const tree = await render(entry);
+    const tree = await render(entry, { onEdit: jest.fn() });
 
     expect(pencil(tree, entry)).toBeUndefined();
   });
@@ -139,13 +149,25 @@ describe('the pencil shows on a memory the reader can edit today, and nowhere el
     // `isOwnMemory` is false for a falsy `currentUserId` by design — a card rendered without an
     // account cannot claim a memory belongs to it, so it must not offer to edit it either.
     const entry = entryWith();
-    const tree = await render(entry, { currentUserId: undefined });
+    const tree = await render(entry, { currentUserId: undefined, onEdit: jest.fn() });
 
     expect(pencil(tree, entry)).toBeUndefined();
   });
 
   it('shows no pencil on someone else’s read-only memory either — both reasons at once', async () => {
     const entry = entryWith({ userId: 'someone-else', authorId: 'someone-else', readOnly: true });
+    const tree = await render(entry, { onEdit: jest.fn() });
+
+    expect(pencil(tree, entry)).toBeUndefined();
+  });
+
+  it('shows no pencil when the memory is own and editable but no onEdit is wired at all', async () => {
+    // The exact shape of the whole-branch review's Important 2: `HomeScreen`,
+    // `PersonJournalScreen` and `FamilySummaryScreen` all rendered this card over the reader's
+    // own, writable memories without ever passing `onEdit` — the first two gate conditions held,
+    // so the pencil drew anyway and `onEdit?.(entry)` quietly did nothing on tap. "No handler" is
+    // now withheld the same way `JournalEntryDetail`'s `canEdit` withholds its own pencil.
+    const entry = entryWith();
     const tree = await render(entry);
 
     expect(pencil(tree, entry)).toBeUndefined();
@@ -158,19 +180,22 @@ describe('the pencil shows on a memory the reader can edit today, and nowhere el
 
 describe('the old "⋯" menu is gone (FR-001, research R10)', () => {
   it('draws no ellipsis-horizontal icon on the reader’s own memory', async () => {
-    const tree = await render(entryWith());
+    const tree = await render(entryWith(), { onEdit: jest.fn() });
 
     expect(icons(tree)).not.toContain('ellipsis-horizontal');
   });
 
   it('draws no ellipsis-horizontal icon on someone else’s memory', async () => {
-    const tree = await render(entryWith({ userId: 'someone-else', authorId: 'someone-else' }));
+    const tree = await render(
+      entryWith({ userId: 'someone-else', authorId: 'someone-else' }),
+      { onEdit: jest.fn() },
+    );
 
     expect(icons(tree)).not.toContain('ellipsis-horizontal');
   });
 
   it('draws no ellipsis-horizontal icon on a read-only copy', async () => {
-    const tree = await render(entryWith({ readOnly: true }));
+    const tree = await render(entryWith({ readOnly: true }), { onEdit: jest.fn() });
 
     expect(icons(tree)).not.toContain('ellipsis-horizontal');
   });
@@ -179,12 +204,14 @@ describe('the old "⋯" menu is gone (FR-001, research R10)', () => {
     // Defence against the menu coming back under its old name: a prop that nothing in the card
     // reads is dead, not a second way to reach the same "Memory options" Alert.
     const onMenuPress = jest.fn();
+    const onEdit = jest.fn();
     const entry = entryWith();
-    const tree = await render(entry, { onMenuPress });
+    const tree = await render(entry, { onMenuPress, onEdit });
 
     await tap(pencil(tree, entry));
 
     expect(onMenuPress).not.toHaveBeenCalled();
+    expect(onEdit).toHaveBeenCalledWith(entry);
   });
 });
 
@@ -204,12 +231,15 @@ describe('tapping the pencil reports onEdit(entry) directly — no menu in betwe
     expect(onEdit).toHaveBeenCalledWith(entry);
   });
 
-  it('survives a tap with no onEdit wired, rather than throwing in the list', async () => {
+  it('draws no pencil at all when onEdit is not wired, rather than a dead control', async () => {
+    // Superseded by the whole-branch review's Important 2: a tap with no `onEdit` used to be a
+    // silent no-op (`onEdit?.(entry)`) on a pencil that still rendered. The gate itself now
+    // withholds the pencil whenever `onEdit` is not a function, so there is nothing left to tap
+    // — see "shows no pencil when the memory is own and editable but no onEdit is wired at all"
+    // above for the same case asserted directly against the gate.
     const entry = entryWith();
     const tree = await render(entry);
 
-    await tap(pencil(tree, entry));
-
-    expect(pencil(tree, entry)).toBeDefined();
+    expect(pencil(tree, entry)).toBeUndefined();
   });
 });

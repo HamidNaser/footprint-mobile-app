@@ -126,6 +126,7 @@ import { getDay } from '../services/JournalCalendarService';
 import { buildRows, compareCreated } from '../utils/calendarModel';
 import { memoryAnswerParams } from '../utils/memoryAnswerParams';
 import { useWaitingCount } from '../hooks/useWaitingCount';
+import { useOpenMemoryEdit } from '../hooks/useOpenMemoryEdit';
 import { useAnsweredMemoryNote } from '../hooks/useAnsweredMemoryNote';
 import HomeFilterBar from '../components/home/HomeFilterBar';
 import HomeChips from '../components/home/HomeChips';
@@ -214,6 +215,11 @@ export default function HomeScreen({ navigation }) {
   const { palette } = useLook();
   const { user, accessToken } = useAuth();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
+
+  // 067: the pencil on a card's own memory (FR-001, FR-018) -- without this, `JournalEntryCard`
+  // rendered the pencil over the reader's own memories here (the gate is `isOwnEntry`, which
+  // Home's cards satisfy) with no handler at all, so a tap did nothing.
+  const openEdit = useOpenMemoryEdit(navigation, user?.id);
 
   // The Home note (053 T011 fix, US2 5): one answered-and-not-yet-seen sent Hub question,
   // "<name> answered your question." with Open and a close, drawn above the page on every view
@@ -497,9 +503,10 @@ export default function HomeScreen({ navigation }) {
       relationLabel={relationOf(entry?.userId)}
       isVisible={isViewable(entry.localId)}
       onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
+      onEdit={openEdit}
       primaryColor={palette.primary}
     />
-  ), [userForEntry, user?.id, relationOf, isViewable, scrollPieceIntoView, palette]);
+  ), [userForEntry, user?.id, relationOf, isViewable, scrollPieceIntoView, openEdit, palette]);
 
   const renderRow = useCallback(({ item, index: rowIndex }) => {
     if (item?.kind === 'dayHeading' || item?.kind === 'monthHeading') {

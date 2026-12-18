@@ -106,6 +106,7 @@ import { ViewportFlatList } from '../components/media/ViewportLists';
 import { useViewableKeys } from '../hooks/mediaVisibility';
 // 016 FR-017's measured scroll, shared with `FamilySummaryScreen` (T009 fix round 1).
 import { usePinnedHeadingScroll } from '../hooks/usePinnedHeadingScroll';
+import { useOpenMemoryEdit } from '../hooks/useOpenMemoryEdit';
 import {
   CalendarCoils,
   DateSwipeContainer,
@@ -255,6 +256,11 @@ export default function PersonJournalScreen({ route, navigation }) {
   const styles = useStyles();
   const { user: authUser, accessToken } = useAuth();
 
+  // 067: the pencil on a card's own memory (FR-001, FR-018) -- a face chosen here can still be
+  // the reader's own, since a household or a friend group's book includes them, and the card's
+  // `isOwnEntry` gate already limits who sees the pencil at all.
+  const openEdit = useOpenMemoryEdit(navigation, authUser?.id);
+
   const params = route?.params || NO_PARAMS;
   const {
     person,      // Single person: { id, name, avatar }
@@ -346,11 +352,13 @@ export default function PersonJournalScreen({ route, navigation }) {
    * ⚠ **Nothing here resets the choice when the *book* changes** (data-model *Chosen* > Reset),
    * and that is deliberate rather than missed (T013 review, finding C). This screen's book comes
    * from its route params, and there is no route to a second group book without a remount: the
-   * screen never navigates anywhere itself (it has no `navigation.navigate` or `.push` call at
-   * all), so a different book is a different mount, and the spec's own edge case says a group
-   * book follows its members on being reopened. If params for another book were ever swapped in
-   * place while this screen stayed mounted, a member the two books share would stay chosen --
-   * `usePeopleCalendar` drops only the ids that are not in the new book. Whoever adds that
+   * only `navigation.navigate` this screen makes (067, `useOpenMemoryEdit`'s pencil) opens
+   * Capture over the top and returns here by `goBack` to the very same mounted instance with the
+   * very same params, never to a second copy of this screen with different ones -- so a
+   * different book is still a different mount, and the spec's own edge case says a group book
+   * follows its members on being reopened. If params for another book were ever swapped in place
+   * while this screen stayed mounted, a member the two books share would stay chosen --
+   * `usePeopleCalendar` drops only the ids that are not in the new book. Whoever adds *that*
    * navigation adds the reset with it. `FamilySummaryScreen` has the matching rule already,
    * because its household really can change under it on a refresh.
    */
@@ -689,10 +697,11 @@ export default function PersonJournalScreen({ route, navigation }) {
         onVideoPress={handleGalleryVideoPress}
         isVisible={isViewable(item.localId)}
         onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
+        onEdit={openEdit}
         primaryColor={palette.primary}
       />
     );
-  }, [authUser?.id, isGroup, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, isViewable, scrollPieceIntoView, palette]);
+  }, [authUser?.id, isGroup, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, isViewable, scrollPieceIntoView, openEdit, palette]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).

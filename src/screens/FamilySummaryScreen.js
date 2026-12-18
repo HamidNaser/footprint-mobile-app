@@ -96,6 +96,7 @@ import { ViewportFlatList } from '../components/media/ViewportLists';
 import { useViewableKeys } from '../hooks/mediaVisibility';
 // 016 FR-017's measured scroll, shared with `PersonJournalScreen` (T009 fix round 1).
 import { usePinnedHeadingScroll } from '../hooks/usePinnedHeadingScroll';
+import { useOpenMemoryEdit } from '../hooks/useOpenMemoryEdit';
 import {
   CalendarCoils,
   DateSwipeContainer,
@@ -181,6 +182,12 @@ export default function FamilySummaryScreen({ navigation, route }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { user, accessToken } = useAuth();
+
+  // 067: the pencil on a card's own memory (FR-001, FR-018) -- the household can include the
+  // reader themselves, and the card's `isOwnEntry` gate already limits who sees the pencil at
+  // all, so this is wired for the same reason `PersonJournalScreen` needs it.
+  const openEdit = useOpenMemoryEdit(navigation, user?.id);
+
   // Which household. A tree-node id, absent when it is your own.
   const memberId = route?.params?.memberId;
   const title = route?.params?.title || 'Family Journal';
@@ -588,8 +595,9 @@ export default function FamilySummaryScreen({ navigation, route }) {
       // Off screen, the card holds its map's height open instead of mounting one.
       isVisible={isViewable(item.localId)}
       onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
+      onEdit={openEdit}
     />
-  ), [authorFor, user?.id, isViewable, scrollPieceIntoView]);
+  ), [authorFor, user?.id, isViewable, scrollPieceIntoView, openEdit]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).

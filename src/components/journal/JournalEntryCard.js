@@ -988,8 +988,15 @@ export const JournalEntryCard = memo(({
             FR-018, research R10: "read-only copies get neither"). The card decides whether to
             draw anything here at all -- own and still writable, or nothing -- rather than
             drawing a control that silently no-ops for anyone else, which is what the menu did
-            one layer up in `JournalScreen.handleMenuPress`. */}
-        {isOwnEntry && entry.readOnly !== true && (
+            one layer up in `JournalScreen.handleMenuPress`.
+
+            `typeof onEdit === 'function'` as well, matching `JournalEntryDetail`'s own
+            `canEdit` (`isOwn && typeof onEdit === 'function'`): without it the pencil rendered
+            whenever the first two held, even on a screen that never wired up `onEdit` at all --
+            `HomeScreen`, `PersonJournalScreen`, `FamilySummaryScreen` all render this card over
+            the reader's own memories but never passed a handler, so the pencil appeared and
+            `onEdit?.(entry)` quietly did nothing on tap. */}
+        {isOwnEntry && entry.readOnly !== true && typeof onEdit === 'function' && (
           <TouchableOpacity
             testID={`memory-edit-${entry.localId || entry.id}`}
             style={styles.menuButton}
@@ -1129,7 +1136,15 @@ export const JournalEntryCard = memo(({
             // 067 T031 (FR-013/FR-014/FR-007, US4): fetch the authoritative comment list for a
             // synced entry, know whether the viewer owns this memory (for the trash-on-others'-
             // comments rule), and know whether there is a connection at all.
-            entryId={entry.id}
+            //
+            // `entry.serverId`, not `entry.id`: no production entry shape carries a bare `.id`
+            // -- `DatabaseService._mapEntryRow`/`JournalRepository._mapEntryRow` produce
+            // `localId`/`serverId`, and `SocialService.adaptEntry` produces both from whatever
+            // the caller passed in, also never a plain `.id`. `entry.id` stayed as a fallback
+            // only for a test fixture built with one and no `serverId` at all; on every real
+            // screen `entry.id` is undefined, so without the fallback this never resolved to
+            // the id the server recognizes and the whole comment-fetch path above never ran.
+            entryId={entry.serverId || entry.id}
             isOwnMemory={isOwnEntry}
             isOffline={isOffline}
           />
