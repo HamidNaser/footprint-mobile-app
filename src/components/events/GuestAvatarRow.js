@@ -4,12 +4,16 @@
  */
 
 import React, { memo } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { getStatusMeta } from '../../data/eventsData';
+import { View, Text, TouchableOpacity } from 'react-native';
+import { statusMeta } from '../../data/eventsData';
 import SharedAvatar from '../Avatar';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const Avatar = memo(({ guest, index }) => {
-  const meta = getStatusMeta(guest.status);
+  const styles = useStyles();
+  const { palette } = useLook();
+  const meta = statusMeta(guest.status, palette);
   return (
     <View
       style={[
@@ -24,6 +28,7 @@ const Avatar = memo(({ guest, index }) => {
 Avatar.displayName = 'GuestAvatar';
 
 const GuestAvatarRow = memo(({ guests = [], max = 5, onPress }) => {
+  const styles = useStyles();
   const shown = guests.slice(0, max);
   const extra = guests.length - shown.length;
 
@@ -46,7 +51,7 @@ const GuestAvatarRow = memo(({ guests = [], max = 5, onPress }) => {
 
 GuestAvatarRow.displayName = 'GuestAvatarRow';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -56,7 +61,7 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 2,
-    backgroundColor: '#fff',
+    backgroundColor: p.card,
     overflow: 'hidden',
   },
   avatar: {
@@ -64,20 +69,20 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   moreWrap: {
-    borderColor: '#cbd5e1',
+    borderColor: p.lineSlateStrong,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#eef2f7',
+    backgroundColor: p.avatarFill,
   },
   moreText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#475569',
+    color: p.textSlateSecondary,
   },
   emptyText: {
     fontSize: 13,
-    color: '#8a94a6',
+    color: p.textEventMuted,
   },
-});
+}));
 
 export default GuestAvatarRow;

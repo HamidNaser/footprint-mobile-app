@@ -32,12 +32,17 @@ import { VideoView, useVideoPlayer } from 'expo-video';
 import { FreshAudioPlayer } from '../components/media/FreshAudioPlayer';
 import { useFreshMediaUrl } from '../hooks/useFreshMediaUrl';
 import { VideoThumbnail } from '../components/media/VideoThumbnail';
+import { canPlay, useMediaPlayback } from '../components/media/videoPlayback';
+import VideoPlaybackNotice from '../components/media/VideoPlaybackNotice';
 import { formatPeriodDate } from '../utils/periodDate';
 // The card's own words for a memory the server would not share, so this screen says the same
 // thing the card that opened it said (SC-010).
-import { NOT_SHARED_YET } from '../components/journal/shareLabels';
+import { NOT_SHARED_YET, peopleCountLabel } from '../components/journal/shareLabels';
 import AddedLaterMark from '../components/journal/AddedLaterMark';
 import { pieceIsAddedLater } from '../utils/addedLater';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
+import { inkFor } from '../theme/palettes';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -72,20 +77,20 @@ const formatTime = (timestamp) => {
 /**
  * Get sync status config
  */
-const getSyncStatusConfig = (status) => {
+const getSyncStatusConfig = (status, palette) => {
   switch (status) {
     case 'synced':
-      return { icon: 'cloud-done', color: '#34C759', label: 'Synced to cloud' };
+      return { icon: 'cloud-done', color: palette.success, label: 'Synced to cloud' };
     case 'syncing':
-      return { icon: 'cloud-upload', color: '#007AFF', label: 'Syncing...' };
+      return { icon: 'cloud-upload', color: palette.accentText, label: 'Syncing...' };
     case 'pending':
-      return { icon: 'cloud-offline', color: '#FF9500', label: 'Waiting to sync' };
+      return { icon: 'cloud-offline', color: palette.warning, label: 'Waiting to sync' };
     case 'conflict':
-      return { icon: 'warning', color: '#FF3B30', label: 'Sync conflict' };
+      return { icon: 'warning', color: palette.danger, label: 'Sync conflict' };
     case 'local_only':
-      return { icon: 'phone-portrait', color: '#8E8E93', label: 'Local only' };
+      return { icon: 'phone-portrait', color: palette.textMuted, label: 'Local only' };
     default:
-      return { icon: 'cloud', color: '#8E8E93', label: 'Unknown' };
+      return { icon: 'cloud', color: palette.textMuted, label: 'Unknown' };
   }
 };
 
@@ -93,6 +98,8 @@ const getSyncStatusConfig = (status) => {
  * Full-screen image viewer modal
  */
 const ImageViewerModal = ({ visible, images, initialIndex, onClose }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const flatListRef = useRef(null);
 
@@ -120,7 +127,7 @@ const ImageViewerModal = ({ visible, images, initialIndex, onClose }) => {
         {/* Header */}
         <View style={styles.viewerHeader}>
           <TouchableOpacity style={styles.viewerCloseButton} onPress={onClose}>
-            <Ionicons name="close" size={28} color="#FFF" />
+            <Ionicons name="close" size={28} color={palette.onMedia} />
           </TouchableOpacity>
           <Text style={styles.viewerCounter}>
             {currentIndex + 1} / {images.length}
@@ -154,6 +161,8 @@ const ImageViewerModal = ({ visible, images, initialIndex, onClose }) => {
  * Video player modal
  */
 const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   // 049 T016: the owner's own video with no file here asks for a fresh address first; null while it
   // does, so no player starts on a link the phone received days ago.
   const uri = useFreshMediaUrl({
@@ -164,8 +173,12 @@ const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
   });
   // Called unconditionally with a conditional source: the modal renders whether or not a
   // video is selected, and a hook cannot be skipped on the empty pass.
+  // 062: where the playable copy stands. Absent plays the original as before; ready plays the
+  // copy; unknown / preparing / failed start no player (a play that fails, SC-004).
+  const playback = useMediaPlayback(video);
+  const sourceUri = playback.state === 'ready' ? playback.url : playback.state === 'absent' ? uri : null;
   const player = useVideoPlayer(
-    video && uri ? { uri } : null
+    video && sourceUri ? { uri: sourceUri } : null
   );
 
   // Play when opened, pause when dismissed -- otherwise a closed modal keeps playing.
@@ -173,14 +186,14 @@ const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
     // Only touch the player when there is something loaded in it. This modal stays mounted
     // with `video` null for the life of the screen, and calling pause() on a player with no
     // source throws NotFoundException rather than doing nothing.
-    if (!video || !uri) return;
+    if (!video || !sourceUri) return;
 
     if (visible) {
       player.play();
     } else {
       player.pause();
     }
-  }, [visible, video, uri, player]);
+  }, [visible, video, sourceUri, player]);
 
   return (
     <Modal visible={visible} transparent animationType="fade">
@@ -189,13 +202,13 @@ const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
         
         <View style={styles.viewerHeader}>
           <TouchableOpacity style={styles.viewerCloseButton} onPress={onClose}>
-            <Ionicons name="close" size={28} color="#FFF" />
+            <Ionicons name="close" size={28} color={palette.onMedia} />
           </TouchableOpacity>
           <Text style={styles.viewerCounter}>Video</Text>
           <View style={styles.viewerCloseButton} />
         </View>
 
-        {video && (
+        {video && canPlay(playback) && (
           <VideoView
             player={player}
             style={styles.fullVideo}
@@ -203,6 +216,7 @@ const VideoPlayerModal = ({ visible, video, onClose, isOwn }) => {
             nativeControls
           />
         )}
+        {video && !canPlay(playback) && <VideoPlaybackNotice playback={playback} media={video} />}
       </View>
     </Modal>
   );
@@ -218,10 +232,14 @@ export const JournalEntryDetail = ({
   onDelete,
   onBack,
   onLocationPress,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   // 049 T016: whether this is the reader's own memory; only then is a fresh media address asked for.
   isOwn = false,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   const [imageViewerVisible, setImageViewerVisible] = useState(false);
   const [imageViewerIndex, setImageViewerIndex] = useState(0);
   const [videoPlayerVisible, setVideoPlayerVisible] = useState(false);
@@ -231,7 +249,7 @@ export const JournalEntryDetail = ({
     return (
       <View style={styles.container}>
         <View style={styles.errorContainer}>
-          <Ionicons name="alert-circle-outline" size={48} color="#FF3B30" />
+          <Ionicons name="alert-circle-outline" size={48} color={palette.danger} />
           <Text style={styles.errorText}>Entry not found</Text>
         </View>
       </View>
@@ -256,7 +274,7 @@ export const JournalEntryDetail = ({
     .flatMap(b => (b.media || []).map(m => ({ ...m, waveform: m.waveform ?? b.waveform, addedLater: pieceIsAddedLater(b, entry) }))) || [];
   const location = entry.location || entry.contentBlocks?.find(b => b.type === 'location')?.location;
 
-  const syncConfig = getSyncStatusConfig(entry.syncStatus);
+  const syncConfig = getSyncStatusConfig(entry.syncStatus, palette);
 
   /**
    * Open image viewer
@@ -314,7 +332,7 @@ export const JournalEntryDetail = ({
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity style={styles.headerButton} onPress={onBack}>
-          <Ionicons name="arrow-back" size={24} color="#000" />
+          <Ionicons name="arrow-back" size={24} color={palette.textStrong} />
         </TouchableOpacity>
         <View style={styles.headerTitle}>
           {/*
@@ -330,7 +348,7 @@ export const JournalEntryDetail = ({
           </Text>
         </View>
         <TouchableOpacity style={styles.headerButton} onPress={showMenu}>
-          <Ionicons name="ellipsis-horizontal" size={24} color="#000" />
+          <Ionicons name="ellipsis-horizontal" size={24} color={palette.textStrong} />
         </TouchableOpacity>
       </View>
 
@@ -440,11 +458,11 @@ export const JournalEntryDetail = ({
             style={styles.locationSection}
             onPress={() => onLocationPress?.(location)}
           >
-            <Ionicons name="location" size={20} color={primaryColor} />
-            <Text style={[styles.locationText, { color: primaryColor }]}>
+            <Ionicons name="location" size={20} color={primaryInk} />
+            <Text style={[styles.locationText, { color: primaryInk }]}>
               {location.name || `${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}`}
             </Text>
-            <Ionicons name="chevron-forward" size={20} color="#8E8E93" />
+            <Ionicons name="chevron-forward" size={20} color={palette.textMuted} />
           </TouchableOpacity>
         )}
 
@@ -465,19 +483,20 @@ export const JournalEntryDetail = ({
               and this screen's own entry points are T060's. */}
           {entry.shareState ? (
             <View style={styles.metadataRow}>
-              <Ionicons name="eye-off-outline" size={18} color="#8E8E93" />
+              <Ionicons name="eye-off-outline" size={18} color={palette.textMuted} />
               <Text style={styles.metadataText}>{NOT_SHARED_YET}</Text>
             </View>
           ) : (
-            entry.visibility && (
+            entry.visibility && (entry.visibility !== 'custom' || peopleCountLabel(entry)) && (
               <View style={styles.metadataRow}>
                 <Ionicons
                   name={entry.visibility === 'private' ? 'lock-closed-outline' : 'people-outline'}
                   size={18}
-                  color="#8E8E93"
+                  color={palette.textMuted}
                 />
                 <Text style={styles.metadataText}>
-                  {entry.visibility.charAt(0).toUpperCase() + entry.visibility.slice(1)}
+                  {peopleCountLabel(entry) ??
+                    entry.visibility.charAt(0).toUpperCase() + entry.visibility.slice(1)}
                 </Text>
               </View>
             )
@@ -494,7 +513,7 @@ export const JournalEntryDetail = ({
           {/* Last updated */}
           {entry.updatedAt != null && entry.updatedAt !== entry.createdAt && (
             <View style={styles.metadataRow}>
-              <Ionicons name="time-outline" size={18} color="#8E8E93" />
+              <Ionicons name="time-outline" size={18} color={palette.textMuted} />
               <Text style={styles.metadataText}>
                 Edited {formatDate(entry.updatedAt)}
               </Text>
@@ -525,10 +544,10 @@ export const JournalEntryDetail = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
   },
 
   // Header
@@ -539,7 +558,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingBottom: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   headerButton: {
     padding: 8,
@@ -551,7 +570,7 @@ const styles = StyleSheet.create({
   headerDate: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
 
   // Content
@@ -573,7 +592,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#F0F0F0',
+    backgroundColor: p.fillOnPanel,
   },
   userDetails: {
     marginLeft: 12,
@@ -581,11 +600,11 @@ const styles = StyleSheet.create({
   userName: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#000',
+    color: p.textStrong,
   },
   entryTime: {
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 2,
   },
 
@@ -596,7 +615,7 @@ const styles = StyleSheet.create({
   textContent: {
     fontSize: 17,
     lineHeight: 26,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
 
   // Media sections
@@ -606,7 +625,7 @@ const styles = StyleSheet.create({
   mediaSectionTitle: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#8E8E93',
+    color: p.textMuted,
     marginBottom: 12,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
@@ -647,7 +666,7 @@ const styles = StyleSheet.create({
   // Audio
   audioPlayer: {
     marginBottom: 8,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
     borderRadius: 12,
   },
 
@@ -655,7 +674,7 @@ const styles = StyleSheet.create({
   locationSection: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
     padding: 12,
     borderRadius: 12,
     marginBottom: 20,
@@ -669,7 +688,7 @@ const styles = StyleSheet.create({
   // Metadata
   metadataSection: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E5E5EA',
+    borderTopColor: p.line,
     paddingTop: 16,
   },
   metadataRow: {
@@ -679,7 +698,7 @@ const styles = StyleSheet.create({
   },
   metadataText: {
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginLeft: 8,
   },
 
@@ -692,14 +711,14 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontSize: 16,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 12,
   },
 
   // Image viewer
   viewerContainer: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
   },
   viewerHeader: {
     flexDirection: 'row',
@@ -713,7 +732,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 10,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
   },
   viewerCloseButton: {
     width: 44,
@@ -722,7 +741,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   viewerCounter: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 16,
     fontWeight: '600',
   },
@@ -740,6 +759,6 @@ const styles = StyleSheet.create({
     flex: 1,
     width: SCREEN_WIDTH,
   },
-});
+}));
 
 export default JournalEntryDetail;

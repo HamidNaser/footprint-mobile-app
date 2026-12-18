@@ -5,11 +5,13 @@
 import React, { memo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { getStatusMeta } from '../../data/eventsData';
+import { statusMeta } from '../../data/eventsData';
+import { useLook } from '../../theme/LookProvider';
 
 const RsvpPill = memo(({ status, size = 'md' }) => {
+  const { palette } = useLook();
   if (!status) return null;
-  const meta = getStatusMeta(status);
+  const meta = statusMeta(status, palette);
   const small = size === 'sm';
 
   return (

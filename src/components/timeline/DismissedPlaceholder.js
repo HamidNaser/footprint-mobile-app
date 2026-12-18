@@ -22,8 +22,10 @@ import {
   TIMELINE_UNDO_TEXT,
   TIMELINE_CAPTION_SAVE_ERROR_TEXT,
 } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 export default function DismissedPlaceholder({ dismissKey, onRestored, onAfterWrite }) {
+  const styles = useStyles();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -66,7 +68,7 @@ export default function DismissedPlaceholder({ dismissKey, onRestored, onAfterWr
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   dismissedRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -74,19 +76,19 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   dismissedText: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 13,
     fontStyle: 'italic',
   },
   undoText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '700',
   },
   dismissedError: {
-    color: '#e05656',
+    color: p.timelineDanger,
     fontSize: 12,
     marginTop: -2,
     marginBottom: 6,
   },
-});
+}));

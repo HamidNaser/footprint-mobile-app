@@ -17,6 +17,11 @@ jest.mock('../../services/mediaStatusPoller', () => {
   const poller = { watch: jest.fn(), unwatch: jest.fn() };
   return { mediaStatusPoller: poller, default: poller };
 });
+// 062: these tests are about the poster / the fresh address. The playable copy is absent here, so
+// the original plays as before and only the poster is watched (see the *.playback tests).
+jest.mock('../../hooks/useVideoPlayback', () => ({
+  useVideoPlayback: () => ({ state: 'absent', url: null, failureReason: null, isOwner: false, tryAgain: () => {}, retrying: false, retryError: false }),
+}));
 jest.mock('../../api/MediaApi', () => ({ MediaApi: { getMedia: jest.fn() } }));
 jest.mock('../../components/media/AudioPlayer', () => {
   const ReactLib = require('react');

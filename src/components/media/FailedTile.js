@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { makeStyles } from '../../theme/makeStyles';
 
 /**
  * The owner's failed tile (007 FR-019, FR-022): "This photo couldn't be prepared", the reason
@@ -48,6 +49,7 @@ export function openOriginal(url) {
 }
 
 export function FailedActions({ actions }) {
+  const styles = useStyles();
   if (!actions) return null;
   return (
     <View style={styles.actions} testID="media-failed-actions">
@@ -76,6 +78,7 @@ export function FailedActions({ actions }) {
  * it, so no button is nested in another. `style` is the slot's (give it the tile's width).
  */
 export function FailedSlot({ children, style }) {
+  const styles = useStyles();
   const [actions, onFailedOwner] = useState(null);
   return (
     <View style={style}>
@@ -90,6 +93,7 @@ export function FailedSlot({ children, style }) {
 }
 
 export function FailedTile({ style, media, failureReason, tryAgain, retrying, retryError, showActions = true }) {
+  const styles = useStyles();
   const flat = StyleSheet.flatten(style) || {};
   const small = [flat.width, flat.height].some((d) => typeof d === 'number' && d < SMALL_PX);
   const label = failedLabel(media);
@@ -108,17 +112,17 @@ export function FailedTile({ style, media, failureReason, tryAgain, retrying, re
   );
 }
 
-const styles = StyleSheet.create({
-  plate: { backgroundColor: '#E0E0E0', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', padding: 6 },
-  label: { color: '#444', fontSize: 12, fontWeight: '600', textAlign: 'center' },
-  reason: { color: '#666', fontSize: 11, textAlign: 'center', marginTop: 2 },
+const useStyles = makeStyles((p) => ({
+  plate: { backgroundColor: p.fillPlateOnPanel, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', padding: 6 },
+  label: { color: p.textDark, fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  reason: { color: p.textSecondary, fontSize: 11, textAlign: 'center', marginTop: 2 },
   // Over the foot of the slot (outside the host's touchable), so a fixed-size cell never grows.
-  slotActions: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.85)', paddingBottom: 2 },
+  slotActions: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: p.plateGlass, paddingBottom: 2 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', marginTop: 6 },
   button: { paddingHorizontal: 8, paddingVertical: 4, marginHorizontal: 2 },
   buttonDisabled: { opacity: 0.5 },
-  buttonText: { color: '#0A66C2', fontSize: 12, fontWeight: '600' },
-  error: { color: '#B00020', fontSize: 11, textAlign: 'center', width: '100%', marginTop: 2 },
-});
+  buttonText: { color: p.linkRetry, fontSize: 12, fontWeight: '600' },
+  error: { color: p.errorText, fontSize: 11, textAlign: 'center', width: '100%', marginTop: 2 },
+}));
 
 export default FailedTile;

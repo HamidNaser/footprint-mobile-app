@@ -111,13 +111,15 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { TIMELINE_SAME_YEAR_BACK_TO_YEARS_TEXT } from '../timelineWording';
 import { nextYearWithSomething, previousYearWithSomething } from './sameYearModel';
+import { makeStyles } from '../../../theme/makeStyles';
+import { useLook } from '../../../theme/LookProvider';
 
-const TEXT = '#E8EEF7';
-const MUTED = '#8AA0BC';
+
+
 /** An arrow with nowhere to go -- the same dimmed chevron `YearHeader.js` draws at either end. */
-const DISABLED = '#4A5A72';
+
 /** The tab's own link colour (`ShowAllList.js`, `HighlightList.js`). */
-const LINK = '#4361ee';
+
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
@@ -163,6 +165,8 @@ export default function SameYearHeader({
   onNextYear,
   onOpenCalendar,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const openYear = Number.isInteger(year) ? year : null;
   const previousYear = previousYearWithSomething(years, openYear);
   const nextYear = nextYearWithSomething(years, openYear);
@@ -199,7 +203,7 @@ export default function SameYearHeader({
             accessibilityLabel={`Back to ${backLabel}`}
             hitSlop={HIT_SLOP}
           >
-            <Ionicons name="arrow-back" size={16} color={LINK} />
+            <Ionicons name="arrow-back" size={16} color={palette.primaryText} />
             <Text style={styles.backText}>{backLabel}</Text>
           </TouchableOpacity>
         </View>
@@ -221,7 +225,7 @@ export default function SameYearHeader({
             <Ionicons
               name="chevron-back"
               size={20}
-              color={previousYear === null ? DISABLED : MUTED}
+              color={previousYear === null ? palette.timelineDisabled : palette.timelineMuted}
             />
           </TouchableOpacity>
 
@@ -229,7 +233,7 @@ export default function SameYearHeader({
             {/* 041 T003: the caller's own word (`headingText`), never this file's `String(year)`
                 any more -- see this file's header. */}
             {!!headingText && <Text style={styles.year}>{headingText}</Text>}
-            {opensCalendar && <Ionicons name="chevron-down" size={14} color={MUTED} />}
+            {opensCalendar && <Ionicons name="chevron-down" size={14} color={palette.timelineMuted} />}
           </YearControl>
 
           <TouchableOpacity
@@ -245,7 +249,7 @@ export default function SameYearHeader({
             <Ionicons
               name="chevron-forward"
               size={20}
-              color={nextYear === null ? DISABLED : MUTED}
+              color={nextYear === null ? palette.timelineDisabled : palette.timelineMuted}
             />
           </TouchableOpacity>
         </View>
@@ -263,7 +267,7 @@ export default function SameYearHeader({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -272,7 +276,7 @@ const styles = StyleSheet.create({
   },
   // 041 T003: centred under the heading, the same width the heading itself sits in.
   yearsLine: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 13,
     textAlign: 'center',
     paddingHorizontal: 16,
@@ -291,7 +295,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   backText: {
-    color: LINK,
+    color: p.primaryText,
     fontSize: 15,
   },
   yearRow: {
@@ -310,8 +314,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   year: {
-    color: TEXT,
+    color: p.timelineText,
     fontSize: 22,
     fontWeight: '700',
   },
-});
+}));

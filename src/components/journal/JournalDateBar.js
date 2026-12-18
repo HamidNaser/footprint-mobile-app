@@ -27,11 +27,13 @@
  */
 
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { parseDateKey } from '../../utils/journalDate';
 import { memoriesLabel } from './CalendarListHeading';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 export const JournalDateBar = ({
   date,
@@ -44,6 +46,8 @@ export const JournalDateBar = ({
   onNext,
   onDatePress,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const formattedDate = useMemo(() => {
     const d = parseDateKey(date);
     if (!d) return '';
@@ -79,7 +83,7 @@ export const JournalDateBar = ({
         accessibilityLabel={`Previous ${periodKind}`}
         accessibilityState={{ disabled: !hasPrevious }}
       >
-        <Ionicons name="chevron-back" size={20} color="#666" />
+        <Ionicons name="chevron-back" size={20} color={palette.textSecondary} />
       </TouchableOpacity>
       <TouchableOpacity
         testID="date-bar-period"
@@ -98,13 +102,13 @@ export const JournalDateBar = ({
         accessibilityLabel={`Next ${periodKind}`}
         accessibilityState={{ disabled: !hasNext }}
       >
-        <Ionicons name="chevron-forward" size={20} color="#666" />
+        <Ionicons name="chevron-forward" size={20} color={palette.textSecondary} />
       </TouchableOpacity>
     </View>
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   dateSelector: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -118,15 +122,15 @@ const styles = StyleSheet.create({
   dateText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
     textAlign: 'center',
   },
   // FR-007's count, under the period it is a count of, and quieter than it.
   dateCount: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
   },
-});
+}));
 
 export default JournalDateBar;

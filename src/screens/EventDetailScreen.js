@@ -28,13 +28,18 @@ import { GuestAvatarRow, RsvpBar, RsvpPill } from '../components/events';
 import { EventsApi } from '../api';
 import {
   getTemplate,
+  templateColours,
+  statusMeta,
   getGuestCounts,
-  getStatusMeta,
   formatEventDate,
   formatEventTime,
 } from '../data/eventsData';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
 const GuestListModal = memo(({ visible, event, onClose }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const counts = getGuestCounts(event);
   const guests = event?.guests || [];
   return (
@@ -44,12 +49,12 @@ const GuestListModal = memo(({ visible, event, onClose }) => {
           <View style={styles.guestSheetHeader}>
             <Text style={styles.guestSheetTitle}>Guests</Text>
             <TouchableOpacity onPress={onClose}>
-              <Ionicons name="close" size={24} color="#475569" />
+              <Ionicons name="close" size={24} color={palette.textSlateSecondary} />
             </TouchableOpacity>
           </View>
           <View style={styles.countsRow}>
             {['going', 'maybe', 'declined', 'invited'].map((s) => {
-              const meta = getStatusMeta(s);
+              const meta = statusMeta(s, palette);
               return (
                 <View key={s} style={styles.countChip}>
                   <Text style={[styles.countNum, { color: meta.color }]}>{counts[s]}</Text>
@@ -60,7 +65,6 @@ const GuestListModal = memo(({ visible, event, onClose }) => {
           </View>
           <ScrollView style={styles.guestScroll}>
             {guests.map((g) => {
-              const meta = getStatusMeta(g.status);
               return (
                 <View key={g.id} style={styles.guestRow}>
                   {/* Initials when a guest has no photo, never a stranger's face (055 User
@@ -81,6 +85,8 @@ const GuestListModal = memo(({ visible, event, onClose }) => {
 GuestListModal.displayName = 'GuestListModal';
 
 export default function EventDetailScreen() {
+  const styles = useStyles();
+  const { palette } = useLook();
   const navigation = useNavigation();
   const route = useRoute();
   const { eventId, event: initialEvent } = route.params || {};
@@ -181,12 +187,13 @@ export default function EventDetailScreen() {
   if (isLoading || !event) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#4361ee" />
+        <ActivityIndicator size="large" color={palette.primaryText} />
       </SafeAreaView>
     );
   }
 
   const template = getTemplate(event.templateId);
+  const colours = templateColours(template, palette);
   const cover = event.coverImage || template.cover;
   const counts = getGuestCounts(event);
 
@@ -198,21 +205,21 @@ export default function EventDetailScreen() {
           <View style={styles.heroOverlay} />
           <SafeAreaView edges={['top']} style={styles.heroTop}>
             <TouchableOpacity style={styles.heroBtn} onPress={() => navigation.goBack()}>
-              <Ionicons name="arrow-back" size={22} color="#fff" />
+              <Ionicons name="arrow-back" size={22} color={palette.onMedia} />
             </TouchableOpacity>
             <TouchableOpacity style={styles.heroBtn} onPress={handleShare}>
-              <Ionicons name="share-outline" size={22} color="#fff" />
+              <Ionicons name="share-outline" size={22} color={palette.onMedia} />
             </TouchableOpacity>
           </SafeAreaView>
           <View style={styles.heroContent}>
-            <View style={[styles.kicker, { backgroundColor: template.accent }]}>
-              <Ionicons name={template.icon} size={13} color="#fff" />
+            <View style={[styles.kicker, { backgroundColor: colours.accent }]}>
+              <Ionicons name={template.icon} size={13} color={palette.onMedia} />
               <Text style={styles.kickerText}>{template.name}</Text>
             </View>
             <Text style={styles.heroTitle}>{event.title}</Text>
             {!!event.subtitle && <Text style={styles.heroSubtitle}>{event.subtitle}</Text>}
             <View style={styles.heroMeta}>
-              <Ionicons name="calendar" size={14} color="#fff" />
+              <Ionicons name="calendar" size={14} color={palette.onMedia} />
               <Text style={styles.heroMetaText}>
                 {formatEventDate(event.date)} · {formatEventTime(event.date)}
               </Text>
@@ -224,8 +231,8 @@ export default function EventDetailScreen() {
           {/* Details */}
           <View style={styles.card}>
             <View style={styles.detailRow}>
-              <View style={[styles.detailIcon, { backgroundColor: template.accentSoft }]}>
-                <Ionicons name="time-outline" size={18} color={template.accent} />
+              <View style={[styles.detailIcon, { backgroundColor: colours.accentSoft }]}>
+                <Ionicons name="time-outline" size={18} color={colours.accentInk} />
               </View>
               <View style={styles.detailText}>
                 <Text style={styles.detailLabel}>When</Text>
@@ -237,8 +244,8 @@ export default function EventDetailScreen() {
 
             {!!event.location?.name && (
               <View style={styles.detailRow}>
-                <View style={[styles.detailIcon, { backgroundColor: template.accentSoft }]}>
-                  <Ionicons name="location-outline" size={18} color={template.accent} />
+                <View style={[styles.detailIcon, { backgroundColor: colours.accentSoft }]}>
+                  <Ionicons name="location-outline" size={18} color={colours.accentInk} />
                 </View>
                 <View style={styles.detailText}>
                   <Text style={styles.detailLabel}>Where</Text>
@@ -283,7 +290,7 @@ export default function EventDetailScreen() {
             </View>
             <View style={styles.guestRowWrap}>
               <GuestAvatarRow guests={event.guests} max={6} onPress={() => setShowGuests(true)} />
-              <Ionicons name="chevron-forward" size={18} color="#cbd5e1" />
+              <Ionicons name="chevron-forward" size={18} color={palette.iconSlateFaint} />
             </View>
           </TouchableOpacity>
         </View>
@@ -294,23 +301,23 @@ export default function EventDetailScreen() {
         {isHost ? (
           <View style={styles.actionBar}>
             <TouchableOpacity style={[styles.actionBtn, styles.dangerBtn]} onPress={handleDelete}>
-              <Ionicons name="trash-outline" size={18} color="#dc2626" />
-              <Text style={[styles.actionText, { color: '#dc2626' }]}>Delete</Text>
+              <Ionicons name="trash-outline" size={18} color={palette.dangerStrong} />
+              <Text style={[styles.actionText, { color: palette.dangerStrong }]}>Delete</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.actionBtn, styles.secondaryBtn]} onPress={handleShare}>
-              <Ionicons name="share-outline" size={18} color="#475569" />
-              <Text style={[styles.actionText, { color: '#475569' }]}>Share</Text>
+              <Ionicons name="share-outline" size={18} color={palette.textSlateSecondary} />
+              <Text style={[styles.actionText, { color: palette.textSlateSecondary }]}>Share</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.actionBtn, styles.primaryBtn]} onPress={handleEdit}>
-              <Ionicons name="create-outline" size={18} color="#fff" />
-              <Text style={[styles.actionText, { color: '#fff' }]}>Edit</Text>
+              <Ionicons name="create-outline" size={18} color={palette.onPrimary} />
+              <Text style={[styles.actionText, { color: palette.onPrimary }]}>Edit</Text>
             </TouchableOpacity>
           </View>
         ) : (
           <View style={styles.guestActionBar}>
             <RsvpBar value={event.rsvp} onChange={handleRsvp} pending={rsvpPending} />
             <TouchableOpacity style={styles.shareInvite} onPress={handleShare}>
-              <Ionicons name="share-outline" size={18} color="#4361ee" />
+              <Ionicons name="share-outline" size={18} color={palette.primaryText} />
               <Text style={styles.shareInviteText}>Share invite</Text>
             </TouchableOpacity>
           </View>
@@ -322,9 +329,9 @@ export default function EventDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F0F4FF' },
-  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0F4FF' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.backgroundBlue },
+  loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.backgroundBlue },
   scroll: { paddingBottom: 24 },
   hero: {
     height: 320,
@@ -332,7 +339,7 @@ const styles = StyleSheet.create({
   },
   heroOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    backgroundColor: p.overlaySoft,
   },
   heroTop: {
     flexDirection: 'row',
@@ -343,7 +350,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    backgroundColor: p.overlayFaint,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 8,
@@ -361,14 +368,14 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     marginBottom: 10,
   },
-  kickerText: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  heroTitle: { color: '#fff', fontSize: 28, fontWeight: '800' },
-  heroSubtitle: { color: '#f1f5f9', fontSize: 15, marginTop: 2 },
+  kickerText: { color: p.onMedia, fontSize: 12, fontWeight: '700' },
+  heroTitle: { color: p.onMedia, fontSize: 28, fontWeight: '800' },
+  heroSubtitle: { color: p.onMediaSoft, fontSize: 15, marginTop: 2 },
   heroMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
-  heroMetaText: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  heroMetaText: { color: p.onMedia, fontSize: 13, fontWeight: '600' },
   body: { padding: 16, gap: 12 },
   card: {
-    backgroundColor: '#fff',
+    backgroundColor: p.card,
     borderRadius: 16,
     padding: 16,
   },
@@ -383,13 +390,13 @@ const styles = StyleSheet.create({
   },
   hostAvatar: { width: 38, height: 38, borderRadius: 19, marginRight: 12 },
   detailText: { flex: 1 },
-  detailLabel: { fontSize: 12, color: '#8a94a6', fontWeight: '600' },
-  detailValue: { fontSize: 15, color: '#1e293b', fontWeight: '600', marginTop: 1 },
-  detailSub: { fontSize: 13, color: '#64748b', marginTop: 1 },
-  sectionTitle: { fontSize: 15, fontWeight: '700', color: '#1e293b', marginBottom: 8 },
-  description: { fontSize: 14, color: '#475569', lineHeight: 21 },
+  detailLabel: { fontSize: 12, color: p.textEventMuted, fontWeight: '600' },
+  detailValue: { fontSize: 15, color: p.textSlate, fontWeight: '600', marginTop: 1 },
+  detailSub: { fontSize: 13, color: p.textSlateMuted, marginTop: 1 },
+  sectionTitle: { fontSize: 15, fontWeight: '700', color: p.textSlate, marginBottom: 8 },
+  description: { fontSize: 14, color: p.textSlateSecondary, lineHeight: 21 },
   guestHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  guestCount: { fontSize: 12, color: '#64748b', fontWeight: '600' },
+  guestCount: { fontSize: 12, color: p.textSlateMuted, fontWeight: '600' },
   guestRowWrap: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -397,9 +404,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   actionBarWrap: {
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
     borderTopWidth: 1,
-    borderTopColor: '#e2e8f0',
+    borderTopColor: p.lineSlate,
   },
   actionBar: {
     flexDirection: 'row',
@@ -419,9 +426,9 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
   },
-  primaryBtn: { backgroundColor: '#4361ee' },
-  secondaryBtn: { backgroundColor: '#f1f5f9' },
-  dangerBtn: { backgroundColor: '#fef2f2', borderWidth: 1, borderColor: '#fecaca' },
+  primaryBtn: { backgroundColor: p.primary },
+  secondaryBtn: { backgroundColor: p.fillSlateOnPanel },
+  dangerBtn: { backgroundColor: p.dangerTintEvent, borderWidth: 1, borderColor: p.dangerEdge },
   actionText: { fontSize: 14, fontWeight: '700' },
   shareInvite: {
     flexDirection: 'row',
@@ -430,10 +437,10 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingVertical: 10,
   },
-  shareInviteText: { color: '#4361ee', fontSize: 14, fontWeight: '600' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  shareInviteText: { color: p.primaryText, fontSize: 14, fontWeight: '600' },
+  modalOverlay: { flex: 1, backgroundColor: p.overlayLight, justifyContent: 'flex-end' },
   guestSheet: {
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
@@ -442,11 +449,11 @@ const styles = StyleSheet.create({
     maxHeight: '75%',
   },
   guestSheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  guestSheetTitle: { fontSize: 18, fontWeight: '700', color: '#1e293b' },
+  guestSheetTitle: { fontSize: 18, fontWeight: '700', color: p.textSlate },
   countsRow: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: 16 },
   countChip: { alignItems: 'center', flex: 1 },
   countNum: { fontSize: 20, fontWeight: '800' },
-  countLabel: { fontSize: 11, color: '#64748b', marginTop: 2 },
+  countLabel: { fontSize: 11, color: p.textSlateMuted, marginTop: 2 },
   guestScroll: { maxHeight: 360 },
   guestRow: {
     flexDirection: 'row',
@@ -454,9 +461,9 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 8,
     borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
+    borderTopColor: p.lineSlateFaint,
   },
   guestAvatar: { width: 40, height: 40, borderRadius: 20 },
-  guestName: { flex: 1, fontSize: 15, color: '#1e293b', fontWeight: '500' },
-  noGuests: { fontSize: 14, color: '#8a94a6', textAlign: 'center', paddingVertical: 24 },
-});
+  guestName: { flex: 1, fontSize: 15, color: p.textSlate, fontWeight: '500' },
+  noGuests: { fontSize: 14, color: p.textEventMuted, textAlign: 'center', paddingVertical: 24 },
+}));

@@ -143,6 +143,7 @@ import {
   TIMELINE_NOT_FOR_ME_TEXT,
   TIMELINE_UNDO_TEXT,
 } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 const THUMB_SIZE = 48;
 
@@ -217,6 +218,7 @@ export default function MomentRow({
   onDismissed = null,
   onRestored = null,
 }) {
+  const styles = useStyles();
   const safeMoment = moment || {};
   const entryId = safeMoment.entryId;
   const thumb = galleryItemsFromMoments([safeMoment])[0] || null;
@@ -555,7 +557,7 @@ export default function MomentRow({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -569,17 +571,17 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   dismissedText: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 13,
     fontStyle: 'italic',
   },
   undoText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '700',
   },
   rowFocused: {
-    backgroundColor: 'rgba(67, 97, 238, 0.14)',
+    backgroundColor: p.timelinePrimaryWashSoft,
     borderRadius: 10,
   },
   thumbWrap: {
@@ -592,13 +594,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   thumbPlaceholder: {
-    backgroundColor: '#1b2638',
+    backgroundColor: p.timelineSurface,
   },
   body: {
     flex: 1,
   },
   text: {
-    color: '#E8EEF7',
+    color: p.timelineText,
     fontSize: 14,
     fontWeight: '500',
   },
@@ -612,21 +614,21 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    backgroundColor: 'rgba(67, 97, 238, 0.18)',
+    backgroundColor: p.timelinePrimaryWash,
   },
   chipText: {
-    color: '#9fb4e8',
+    color: p.timelineLink,
     fontSize: 11,
     fontWeight: '600',
   },
   when: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
   },
   // 036 T030: whose row this is, on a list that mixes several people's. Not `flex`, and truncated
   // rather than wrapping, so the date beside it keeps its room however long a name is.
   owner: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     fontWeight: '600',
     maxWidth: 120,
@@ -635,13 +637,13 @@ const styles = StyleSheet.create({
   // 036 T030 fix round 1: where it was, last on the line. Truncated rather than wrapping, and
   // shrinking before the date does, so the *when* survives a long place name.
   place: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     maxWidth: 140,
     flexShrink: 1,
   },
   hiddenBadge: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 11,
     fontWeight: '600',
     textTransform: 'uppercase',
@@ -665,7 +667,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   starText: {
-    color: '#f5c542',
+    color: p.timelineStar,
     fontSize: 16,
   },
   hideButton: {
@@ -673,12 +675,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   hideText: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     fontWeight: '600',
   },
   markError: {
-    color: '#e05656',
+    color: p.timelineDanger,
     fontSize: 12,
     marginTop: -2,
     marginBottom: 6,
@@ -688,8 +690,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   expandText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 12,
     fontWeight: '700',
   },
-});
+}));

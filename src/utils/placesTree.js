@@ -102,6 +102,8 @@ export const buildPlacesTree = (places, { button = 'everyone', search = '' } = {
     } else {
       let key = `c:${countryId}`;
       parent = groupAt(roots, key, geo.country || geo.countryCode, 0, false);
+      // The country heading keeps its code, for the flag; the first place that has one supplies it.
+      if (geo.countryCode && !parent.countryCode) parent.countryCode = geo.countryCode;
       let level = 1;
       if (geo.region) {
         key = `${key}/r:${geo.region}`;

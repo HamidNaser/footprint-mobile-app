@@ -6,10 +6,12 @@
  */
 
 import React, { memo, useState, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import EventCard from '../events/EventCard';
 import { formatPeriodDate } from '../../utils/periodDate';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /**
  * The event's civil day, read from the first ten characters as a string -- never through
@@ -19,6 +21,8 @@ const civilDayText = (date) =>
   typeof date === 'string' ? formatPeriodDate(date.slice(0, 10), 'day') : '';
 
 const HomeEventLine = memo(({ event }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [open, setOpen] = useState(false);
   const toggle = useCallback(() => setOpen((value) => !value), []);
 
@@ -32,12 +36,12 @@ const HomeEventLine = memo(({ event }) => {
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
       >
-        <Ionicons name="calendar-outline" size={18} color="#64748b" />
+        <Ionicons name="calendar-outline" size={18} color={palette.textSlateMuted} />
         <Text style={styles.title} numberOfLines={1}>
           {event?.title || 'Untitled event'}
         </Text>
         <Text style={styles.date}>{civilDayText(event?.date)}</Text>
-        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color="#cbd5e1" />
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={palette.iconSlateFaint} />
       </TouchableOpacity>
       {open && (
         <View testID="home-event-card">
@@ -50,7 +54,7 @@ const HomeEventLine = memo(({ event }) => {
 
 HomeEventLine.displayName = 'HomeEventLine';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   line: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -62,12 +66,12 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     fontWeight: '600',
-    color: '#1e293b',
+    color: p.textSlate,
   },
   date: {
     fontSize: 12,
-    color: '#64748b',
+    color: p.textSlateMuted,
   },
-});
+}));
 
 export default HomeEventLine;

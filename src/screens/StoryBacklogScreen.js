@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator,
+  View, Text, TouchableOpacity, ScrollView, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,8 +11,9 @@ import { getStoryBacklog, skipStory, unskipStory } from '../api/StoryBacklogApi'
 import { openMemoryToWrite } from '../services/openMemoryToWrite';
 import { storyBacklogSession, writeParams } from '../services/storyBacklogSession';
 import { formatPeriodDate } from '../utils/periodDate';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
-const PRIMARY_COLOR = '#5BA0F2';
 
 const UNKNOWN_PLACE = 'Unknown place';
 const LOAD_FAILED = 'Couldn’t load your list.';
@@ -55,6 +56,8 @@ const photosLabel = (count) => {
  * session, so Next on the writing page works from the list the person is looking at.
  */
 export default function StoryBacklogScreen({ navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [backlog, setBacklog] = useState(null);
   const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -172,7 +175,7 @@ export default function StoryBacklogScreen({ navigation }) {
           accessibilityLabel={`${skipped ? 'Put back' : 'Skip'} ${date}`}
         >
           {busy ? (
-            <ActivityIndicator size="small" color={PRIMARY_COLOR} />
+            <ActivityIndicator size="small" color={palette.storyPrimary} />
           ) : (
             <Text style={styles.actionText}>{skipped ? 'Put back' : 'Skip'}</Text>
           )}
@@ -190,7 +193,7 @@ export default function StoryBacklogScreen({ navigation }) {
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()} accessibilityLabel="Back">
-          <Ionicons name="chevron-back" size={26} color="#1C1C1E" />
+          <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Memories still to write</Text>
         <View style={{ width: 26 }} />
@@ -199,7 +202,7 @@ export default function StoryBacklogScreen({ navigation }) {
       <ScrollView contentContainerStyle={styles.body}>
         {notice && <Text style={styles.error}>{notice}</Text>}
 
-        {loading && !backlog && <ActivityIndicator color={PRIMARY_COLOR} style={styles.spinner} />}
+        {loading && !backlog && <ActivityIndicator color={palette.storyPrimary} style={styles.spinner} />}
 
         {loadError && (
           <View>
@@ -238,38 +241,38 @@ export default function StoryBacklogScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F2F6FF' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.storyTint },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: 16, paddingVertical: 12,
   },
-  headerTitle: { fontSize: 18, fontWeight: '600', color: '#1C1C1E' },
+  headerTitle: { fontSize: 18, fontWeight: '600', color: p.textLabel },
   body: { padding: 16, paddingBottom: 40 },
   spinner: { marginTop: 24 },
-  placeTitle: { fontSize: 17, fontWeight: '700', color: '#1C1C1E', marginTop: 12, marginBottom: 8 },
+  placeTitle: { fontSize: 17, fontWeight: '700', color: p.textLabel, marginTop: 12, marginBottom: 8 },
   row: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF',
+    flexDirection: 'row', alignItems: 'center', backgroundColor: p.surface,
     borderRadius: 12, padding: 10, marginBottom: 8,
   },
   rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-  thumb: { width: 56, height: 56, borderRadius: 8, backgroundColor: '#E9EDF3' },
+  thumb: { width: 56, height: 56, borderRadius: 8, backgroundColor: p.fillStory },
   rowText: { marginLeft: 12, flex: 1 },
-  date: { fontSize: 15, color: '#1C1C1E' },
-  photos: { fontSize: 13, color: '#636366', marginTop: 2 },
+  date: { fontSize: 15, color: p.textLabel },
+  photos: { fontSize: 13, color: p.textLabelTertiary, marginTop: 2 },
   action: {
-    borderWidth: 1, borderColor: PRIMARY_COLOR, borderRadius: 18,
+    borderWidth: 1, borderColor: p.storyPrimary, borderRadius: 18,
     paddingVertical: 8, paddingHorizontal: 18, minWidth: 64, alignItems: 'center',
   },
-  actionText: { color: PRIMARY_COLOR, fontSize: 14 },
-  empty: { fontSize: 15, color: '#1C1C1E', backgroundColor: '#FFF', borderRadius: 12, padding: 16 },
+  actionText: { color: p.storyPrimary, fontSize: 14 },
+  empty: { fontSize: 15, color: p.textLabel, backgroundColor: p.surface, borderRadius: 12, padding: 16 },
   error: {
-    fontSize: 14, color: '#B3261E', backgroundColor: '#FDE8E6',
+    fontSize: 14, color: p.dangerMaterial, backgroundColor: p.dangerTintSoft,
     borderRadius: 12, padding: 12, marginBottom: 12,
   },
   retry: {
-    alignSelf: 'flex-start', backgroundColor: PRIMARY_COLOR, borderRadius: 20,
+    alignSelf: 'flex-start', backgroundColor: p.storyPrimary, borderRadius: 20,
     paddingVertical: 10, paddingHorizontal: 20,
   },
-  retryText: { color: '#FFF', fontSize: 15, fontWeight: '600' },
-});
+  retryText: { color: p.onPrimary, fontSize: 15, fontWeight: '600' },
+}));

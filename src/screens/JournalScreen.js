@@ -15,7 +15,6 @@ import {
   Alert,
   View,
   Text,
-  StyleSheet,
   FlatList,
   TouchableOpacity,
   RefreshControl,
@@ -119,6 +118,8 @@ import { ReactionsApi, CommentsApi, JournalApi } from '../api';
 import { SyncEngine, SyncEvent } from '../sync/SyncEngine';
 import { entriesNeedingStory } from '../utils/entryNarrative';
 import { adaptEntry } from '../services/SocialService';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
 // Mock data (dev only)
 
@@ -126,7 +127,6 @@ import { adaptEntry } from '../services/SocialService';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // Primary color
-const PRIMARY_COLOR = '#4361ee';
 
 /**
  * What the screen says while a typed note is still being kept.
@@ -368,6 +368,8 @@ const DateSelector = ({
   onNext,
   onDatePress,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const formattedDate = useMemo(() => {
     const d = new Date(date);
     return d.toLocaleDateString(undefined, {
@@ -403,7 +405,7 @@ const DateSelector = ({
         accessibilityLabel={`Previous ${periodKind}`}
         accessibilityState={{ disabled: !hasPrevious }}
       >
-        <Ionicons name="chevron-back" size={20} color="#666" />
+        <Ionicons name="chevron-back" size={20} color={palette.textSecondary} />
       </TouchableOpacity>
       <TouchableOpacity
         testID="date-bar-period"
@@ -422,7 +424,7 @@ const DateSelector = ({
         accessibilityLabel={`Next ${periodKind}`}
         accessibilityState={{ disabled: !hasNext }}
       >
-        <Ionicons name="chevron-forward" size={20} color="#666" />
+        <Ionicons name="chevron-forward" size={20} color={palette.textSecondary} />
       </TouchableOpacity>
     </View>
   );
@@ -432,6 +434,8 @@ const DateSelector = ({
  * Sync status indicator
  */
 const SyncStatusIndicator = ({ pendingCount, failedCount = 0, isOnline }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const status = syncBadgeStatus({ pendingCount, failedCount, isOnline });
 
   // Failures are not a backlog: they will not retry themselves and must not be
@@ -439,8 +443,8 @@ const SyncStatusIndicator = ({ pendingCount, failedCount = 0, isOnline }) => {
   if (status === SyncBadgeStatus.FAILED) {
     return (
       <View style={styles.syncStatus}>
-        <Ionicons name="alert-circle" size={16} color="#FF3B30" />
-        <Text style={[styles.syncText, { color: '#FF3B30' }]}>
+        <Ionicons name="alert-circle" size={16} color={palette.danger} />
+        <Text style={[styles.syncText, { color: palette.danger }]}>
           {failedCount === 1 ? '1 not sent' : `${failedCount} not sent`}
         </Text>
       </View>
@@ -450,8 +454,8 @@ const SyncStatusIndicator = ({ pendingCount, failedCount = 0, isOnline }) => {
   if (status === SyncBadgeStatus.SYNCED) {
     return (
       <View style={styles.syncStatus}>
-        <Ionicons name="cloud-done" size={16} color="#34C759" />
-        <Text style={[styles.syncText, { color: '#34C759' }]}>Synced</Text>
+        <Ionicons name="cloud-done" size={16} color={palette.success} />
+        <Text style={[styles.syncText, { color: palette.success }]}>Synced</Text>
       </View>
     );
   }
@@ -459,8 +463,8 @@ const SyncStatusIndicator = ({ pendingCount, failedCount = 0, isOnline }) => {
   if (status === SyncBadgeStatus.PENDING) {
     return (
       <View style={styles.syncStatus}>
-        <Ionicons name="cloud-upload" size={16} color="#FF9500" />
-        <Text style={[styles.syncText, { color: '#FF9500' }]}>
+        <Ionicons name="cloud-upload" size={16} color={palette.warning} />
+        <Text style={[styles.syncText, { color: palette.warning }]}>
           {pendingCount} pending
         </Text>
       </View>
@@ -469,8 +473,8 @@ const SyncStatusIndicator = ({ pendingCount, failedCount = 0, isOnline }) => {
 
   return (
     <View style={styles.syncStatus}>
-      <Ionicons name="cloud-offline" size={16} color="#8E8E93" />
-      <Text style={[styles.syncText, { color: '#8E8E93' }]}>Offline</Text>
+      <Ionicons name="cloud-offline" size={16} color={palette.textMuted} />
+      <Text style={[styles.syncText, { color: palette.textMuted }]}>Offline</Text>
     </View>
   );
 };
@@ -478,10 +482,13 @@ const SyncStatusIndicator = ({ pendingCount, failedCount = 0, isOnline }) => {
 /**
  * Empty state component
  */
-const EmptyFeed = () => (
+const EmptyFeed = () => {
+    const styles = useStyles();
+    const { palette } = useLook();
+    return (
   <View style={styles.emptyState}>
     <View style={styles.emptyIcon}>
-      <Ionicons name="book-outline" size={48} color={PRIMARY_COLOR} />
+      <Ionicons name="book-outline" size={48} color={palette.primaryText} />
     </View>
     <Text style={styles.emptyTitle}>No entries yet</Text>
     <Text style={styles.emptySubtitle}>
@@ -489,11 +496,14 @@ const EmptyFeed = () => (
     </Text>
   </View>
 );
+  };
 
 /**
  * Main JournalScreen component
  */
 export default function JournalScreen({ navigation, route }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   // Auth context for user info
   const { user: authUser, isAuthenticated } = useAuth();
   
@@ -2263,13 +2273,15 @@ export default function JournalScreen({ navigation, route }) {
    * "please try again" would be advice that cannot work. The person is told what would have to
    * change instead.
    */
-  const handleReshare = useCallback(async (entry, visibility) => {
+  // 058 FR-010: `choice` is a word or `{ visibility: 'custom', sharedWith }`, handed to
+  // `reshareEntry` exactly as the sheet gave it -- never narrowed to a word here.
+  const handleReshare = useCallback(async (entry, choice) => {
     const localId = entry?.localId;
     // Unreachable from the Journal list -- `SaveAudienceSheet` reports an audience or nothing
     // at all -- but it was a bare `return`, which is a silent no-op immediately after the
     // person made an explicit choice. FR-011: a refusal is never silent, and that cuts both
     // ways. Nothing is shared either way, and the card goes on saying so.
-    if (!localId || !visibility) {
+    if (!localId || !choice) {
       Alert.alert(
         'Could not share that memory',
         'No audience came through with that choice, so nothing has changed: it is still on ' +
@@ -2279,7 +2291,7 @@ export default function JournalScreen({ navigation, route }) {
     }
 
     try {
-      await JournalService.reshareEntry(localId, visibility);
+      await JournalService.reshareEntry(localId, choice);
       // The feed, and then the open day and the index: a re-share is a card action like the two
       // above, and the card it was tapped on is in the day's own list, which is a separate read.
       // Without this the card goes on saying "Not shared" about a memory just shared.
@@ -2457,10 +2469,10 @@ export default function JournalScreen({ navigation, route }) {
         onContinueEdit={openEdit}
         isVisible={isViewable(item.localId)}
         onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
-        primaryColor={PRIMARY_COLOR}
+        primaryColor={palette.primary}
       />
     );
-  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleMenuPress, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView]);
+  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleMenuPress, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).
@@ -2534,7 +2546,7 @@ export default function JournalScreen({ navigation, route }) {
         onLocationPress={(location) => {
           console.log('Open map:', location);
         }}
-        primaryColor={PRIMARY_COLOR}
+        primaryColor={palette.primary}
       />
     );
   }
@@ -2566,7 +2578,7 @@ export default function JournalScreen({ navigation, route }) {
               <Ionicons
                 name="mic-outline"
                 size={13}
-                color={noStoryOnly ? '#FFF' : PRIMARY_COLOR}
+                color={noStoryOnly ? palette.onPrimary : palette.primaryText}
               />
               <Text style={[styles.noStoryChipText, noStoryOnly && styles.noStoryChipTextActive]}>
                 No story yet · {noStoryEntries.length}
@@ -2576,7 +2588,7 @@ export default function JournalScreen({ navigation, route }) {
         </View>
         <View style={styles.topHeaderRight}>
           <TouchableOpacity style={styles.headerIcon}>
-            <Ionicons name="notifications-outline" size={24} color="#333" />
+            <Ionicons name="notifications-outline" size={24} color={palette.text} />
             {unreadNotificationCount > 0 && (
               <NotificationBadge size="small" />
             )}
@@ -2608,7 +2620,7 @@ export default function JournalScreen({ navigation, route }) {
           style={styles.newEntriesBanner}
           onPress={handleRefresh}
         >
-          <Ionicons name="arrow-up" size={16} color="#FFF" />
+          <Ionicons name="arrow-up" size={16} color={palette.onPrimary} />
           <Text style={styles.newEntriesText}>
             {newEntryCount} new {newEntryCount === 1 ? 'entry' : 'entries'} - Tap to refresh
           </Text>
@@ -2644,7 +2656,7 @@ export default function JournalScreen({ navigation, route }) {
       >
         {isInitializing || loading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+            <ActivityIndicator size="large" color={palette.primaryText} />
             <Text style={styles.loadingText}>Loading journal...</Text>
           </View>
         ) : (
@@ -2676,7 +2688,7 @@ export default function JournalScreen({ navigation, route }) {
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={handleRefresh}
-                tintColor={PRIMARY_COLOR}
+                tintColor={palette.primaryText}
               />
             }
             onEndReached={loadMore}
@@ -2717,7 +2729,7 @@ export default function JournalScreen({ navigation, route }) {
             inside it, because the bar has already cleared itself (see `KEEPING_NOTE`). */}
         {keepingNote && (
           <View style={styles.keepingNoteRow}>
-            <ActivityIndicator size="small" color={PRIMARY_COLOR} />
+            <ActivityIndicator size="small" color={palette.primaryText} />
             <Text style={styles.keepingNoteText}>{KEEPING_NOTE}</Text>
           </View>
         )}
@@ -2726,7 +2738,7 @@ export default function JournalScreen({ navigation, route }) {
           onCameraPress={(visibility) => openCapture(visibility, 'camera')}
           onMicPress={openCapture}
           placeholder="Message..."
-          primaryColor={PRIMARY_COLOR}
+          primaryColor={palette.primary}
         />
       </KeyboardAvoidingView>
 
@@ -2740,7 +2752,7 @@ export default function JournalScreen({ navigation, route }) {
         }}
         onPhotoPress={handleGalleryPhotoPress}
         onVideoPress={(videos, index) => handleGalleryVideoPress(videos, index, galleryEntry)}
-        primaryColor={PRIMARY_COLOR}
+        primaryColor={palette.primary}
       />
 
       {/* Full Screen Media Viewer */}
@@ -2761,7 +2773,7 @@ export default function JournalScreen({ navigation, route }) {
         visible={showComposeModal}
         onClose={() => setShowComposeModal(false)}
         onSave={handleSaveEntry}
-        primaryColor={PRIMARY_COLOR}
+        primaryColor={palette.primary}
       />
 
       {/*
@@ -2791,7 +2803,7 @@ export default function JournalScreen({ navigation, route }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   noStoryChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2801,23 +2813,23 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: PRIMARY_COLOR,
-    backgroundColor: '#FFF',
+    borderColor: p.primary,
+    backgroundColor: p.surface,
   },
   noStoryChipActive: {
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
   },
   noStoryChipText: {
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     fontSize: 12,
     fontWeight: '600',
   },
   noStoryChipTextActive: {
-    color: '#FFF',
+    color: p.onPrimary,
   },
   container: {
     flex: 1,
-    backgroundColor: '#F0F4FF',
+    backgroundColor: p.backgroundBlue,
   },
 
   // The transient row above the quick bar while a typed note is being kept.
@@ -2827,11 +2839,11 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 6,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
   },
   keepingNoteText: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
 
   // New entries banner
@@ -2839,13 +2851,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     paddingVertical: 10,
     paddingHorizontal: 16,
     gap: 8,
   },
   newEntriesText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -2857,7 +2869,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 8,
-    backgroundColor: '#F0F4FF',
+    backgroundColor: p.backgroundBlue,
   },
   topHeaderLeft: {
     flexDirection: 'row',
@@ -2876,14 +2888,14 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 2,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
 
   // Sync status
   syncStatus: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
@@ -2909,13 +2921,13 @@ const styles = StyleSheet.create({
   dateText: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#333',
+    color: p.text,
     textAlign: 'center',
   },
   // FR-007's count, under the period it is a count of, and quieter than it.
   dateCount: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
   },
 
@@ -2937,7 +2949,7 @@ const styles = StyleSheet.create({
     width: 100,
     height: 100,
     borderRadius: 50,
-    backgroundColor: PRIMARY_COLOR + '15',
+    backgroundColor: p.primary + '15',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 20,
@@ -2945,12 +2957,12 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
     marginBottom: 8,
   },
   emptySubtitle: {
     fontSize: 15,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     lineHeight: 22,
   },
@@ -2964,7 +2976,7 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 16,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 12,
   },
-});
+}));

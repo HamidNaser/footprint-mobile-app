@@ -9,13 +9,15 @@
  */
 
 import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, BackHandler } from 'react-native';
+import { View, Text, TouchableOpacity, BackHandler } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-
-const PRIMARY_COLOR = '#4361ee';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 export default function AccountDeletionDone({ dueDate, wiped, onFinish, navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   useEffect(() => {
     navigation?.setOptions?.({ gestureEnabled: false });
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
@@ -25,7 +27,7 @@ export default function AccountDeletionDone({ dueDate, wiped, onFinish, navigati
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.doneWrap}>
-        <Ionicons name="checkmark-circle" size={72} color="#34C759" />
+        <Ionicons name="checkmark-circle" size={72} color={palette.success} />
         <Text style={styles.doneTitle}>
           {dueDate ? `Your account will be deleted on ${dueDate}` : 'Your account will be deleted'}
         </Text>
@@ -47,14 +49,15 @@ export default function AccountDeletionDone({ dueDate, wiped, onFinish, navigati
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F2F2F7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.background },
   doneWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  doneTitle: { fontSize: 24, fontWeight: '700', textAlign: 'center', marginVertical: 16 },
-  body: { fontSize: 15, color: '#3C3C43', marginVertical: 6, lineHeight: 21 },
+  // 059: the title set no colour (platform black = textStrong on White).
+  doneTitle: { fontSize: 24, fontWeight: '700', textAlign: 'center', marginVertical: 16, color: p.textStrong },
+  body: { fontSize: 15, color: p.textLabelSecondary, marginVertical: 6, lineHeight: 21 },
   primaryButton: {
-    backgroundColor: PRIMARY_COLOR, borderRadius: 14, paddingVertical: 16,
+    backgroundColor: p.primary, borderRadius: 14, paddingVertical: 16,
     alignItems: 'center', marginTop: 24, alignSelf: 'stretch',
   },
-  primaryButtonText: { color: '#fff', fontSize: 17, fontWeight: '700' },
-});
+  primaryButtonText: { color: p.onPrimary, fontSize: 17, fontWeight: '700' },
+}));

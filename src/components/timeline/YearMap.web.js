@@ -19,6 +19,8 @@ import React, { useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { mapPinsFromGallery } from './timelineModel';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** The same height the native map takes, so a caller (T022) reserves the same space either way
  * -- compared with the native file's own constant by a test. */
@@ -39,6 +41,8 @@ export const YEAR_MAP_HEIGHT_SMALL = 120;
  *   {@link YEAR_MAP_HEIGHT_SMALL}.
  */
 export default function YearMap({ gallery, currentIndex = 0, small = false }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const pins = useMemo(() => mapPinsFromGallery(gallery), [gallery]);
 
   // "No places, no map" holds on web too, as it does for `MemoryRouteMap`/`PlaceMapPreview`.
@@ -54,7 +58,7 @@ export default function YearMap({ gallery, currentIndex = 0, small = false }) {
   return (
     <View style={styles.container} testID="year-map">
       <View testID="year-map-frame" style={[styles.frame, small && styles.frameSmall]}>
-        <Ionicons name="map-outline" size={40} color="#C7C7CC" />
+        <Ionicons name="map-outline" size={40} color={palette.iconFaint} />
         <Text testID="year-map-unsupported" style={styles.unsupported}>
           The map is only available on iOS and Android.
         </Text>
@@ -68,7 +72,7 @@ export default function YearMap({ gallery, currentIndex = 0, small = false }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     width: '100%',
   },
@@ -76,7 +80,7 @@ const styles = StyleSheet.create({
     height: YEAR_MAP_HEIGHT,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#E8EEFF',
+    backgroundColor: p.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -86,14 +90,14 @@ const styles = StyleSheet.create({
   },
   unsupported: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     paddingHorizontal: 16,
   },
   currentLabel: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
     paddingHorizontal: 16,
   },
-});
+}));

@@ -38,8 +38,10 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { formatMomentDate } from './timelineModel';
 import { TIMELINE_REASON_CHIP_LABELS } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 export default function LifeEventRow({ event, ownerName = '' }) {
+  const styles = useStyles();
   const safeEvent = event || {};
   const when = formatMomentDate(safeEvent.date, safeEvent.precision);
 
@@ -61,12 +63,12 @@ export default function LifeEventRow({ event, ownerName = '' }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   row: {
     paddingVertical: 10,
   },
   text: {
-    color: '#E8EEF7',
+    color: p.timelineText,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -80,24 +82,24 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    backgroundColor: 'rgba(67, 97, 238, 0.18)',
+    backgroundColor: p.timelinePrimaryWash,
   },
   chipText: {
-    color: '#9fb4e8',
+    color: p.timelineLink,
     fontSize: 11,
     fontWeight: '600',
   },
   when: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
   },
   // 036 T030: whose row this is, on a list that mixes several people's. Not `flex`, and truncated
   // rather than wrapping, so the date beside it keeps its room however long a name is.
   owner: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     fontWeight: '600',
     maxWidth: 120,
     flexShrink: 1,
   },
-});
+}));

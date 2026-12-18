@@ -3,6 +3,7 @@
  * 
  * Manages application settings including:
  * - Storage mode (Cloud Sync / WiFi Only / Local Only)
+ * - The phone's look, White or Dark (059)
  * - User preferences
  * - App configuration
  * 
@@ -50,13 +51,14 @@ export const StorageMode = {
 };
 
 /**
- * Theme options
+ * The phone's look (059): White or Dark, nothing else. Kept on this phone only, on the key the
+ * dormant light/dark/system setting already used; the old `system` and `light` values read as
+ * White (FR-007). The website's look and themes never change it (FR-010, FR-012).
  */
-export const Theme = {
-  LIGHT: 'light',
+export const Theme = Object.freeze({
+  WHITE: 'white',
   DARK: 'dark',
-  SYSTEM: 'system',
-};
+});
 
 class SettingsServiceClass {
   constructor() {
@@ -224,19 +226,29 @@ class SettingsServiceClass {
   // ============================================================
 
   /**
-   * Get the current theme
-   * @returns {Promise<string>} Theme (light, dark, system)
+   * Get the phone's look.
+   * Only a stored 'dark' is Dark; nothing stored, the old 'system'/'light', anything unknown,
+   * or storage that cannot be read all read as White.
+   * @returns {Promise<string>} Theme.WHITE or Theme.DARK
    */
   async getTheme() {
-    const theme = await AsyncStorage.getItem(KEYS.THEME);
-    return theme || Theme.SYSTEM;
+    try {
+      const theme = await AsyncStorage.getItem(KEYS.THEME);
+      return theme === Theme.DARK ? Theme.DARK : Theme.WHITE;
+    } catch (error) {
+      console.warn('[SettingsService] Could not read the look, using White:', error);
+      return Theme.WHITE;
+    }
   }
 
   /**
-   * Set the theme
-   * @param {string} theme - Theme to set
+   * Save the phone's look and tell listeners (open screens repaint).
+   * @param {string} theme - Theme.WHITE or Theme.DARK
    */
   async setTheme(theme) {
+    if (!Object.values(Theme).includes(theme)) {
+      throw new Error(`Invalid theme: ${theme}`);
+    }
     await AsyncStorage.setItem(KEYS.THEME, theme);
     this._notifyListeners('theme', theme);
   }
@@ -350,8 +362,8 @@ class SettingsServiceClass {
         KEYS.JOURNAL_ID,
       ]);
     } else {
-      // Clear all settings
-      await AsyncStorage.multiRemove(Object.values(KEYS));
+      // Clear all settings, except the look: it belongs to this phone, not to the account (059).
+      await AsyncStorage.multiRemove(Object.values(KEYS).filter((key) => key !== KEYS.THEME));
     }
     
     // Clear cache

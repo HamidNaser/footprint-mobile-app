@@ -284,7 +284,7 @@ describe('MyPrivacyScreen.js: header, section titles, choice labels, failure wor
     // stays untouched) fails this check -- two independent toContain calls would not notice,
     // since each would still match the other icon.
     expect(MY_PRIVACY_SCREEN_SRC).toContain(
-      '<Ionicons name="settings-outline" size={18} color="#000" />\n'
+      '<Ionicons name="settings-outline" size={18} color={palette.textStrong} />\n'
       + '            <Text style={styles.title}>My privacy</Text>',
     );
   });
@@ -345,7 +345,7 @@ describe('ProfileScreen.js: "⚙ My privacy" button', () => {
     // same way the FAMILY_CHOICES/SECTION_CHOICES blocks above are matched as one unit), closes
     // that gap.
     expect(PROFILE_SCREEN_SRC).toContain(
-      '<Ionicons name="settings-outline" size={16} color="#007AFF" />\n'
+      '<Ionicons name="settings-outline" size={16} color={palette.accentText} />\n'
       + '            <Text style={styles.myPrivacyButtonText}>My privacy</Text>',
     );
   });

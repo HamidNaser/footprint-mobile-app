@@ -408,8 +408,8 @@ describe('final review fixes', () => {
     await toProof(r);
     expect(byId(r, 'password').props.accessibilityLabel).toBeTruthy();
     expect(byId(r, 'typed').props.accessibilityLabel).toBeTruthy();
-    expect(byId(r, 'password').props.placeholderTextColor).toBe('#999');
-    expect(byId(r, 'typed').props.placeholderTextColor).toBe('#999');
+    expect(byId(r, 'password').props.placeholderTextColor).toBe('#999999'); // 059: the same colour, spelled as the palette spells it
+    expect(byId(r, 'typed').props.placeholderTextColor).toBe('#999999'); // 059: the same colour, spelled as the palette spells it
     expect(byId(r, 'confirm').props.accessibilityState).toEqual({ disabled: true });
     await act(async () => { byId(r, 'password').props.onChangeText('pw'); });
     await act(async () => { byId(r, 'typed').props.onChangeText('DELETE'); });
@@ -420,7 +420,7 @@ describe('final review fixes', () => {
     const { StyleSheet, Text } = require('react-native');
     const r = await mount();
     const title = r.root.findAll((n) => n.type === Text && leaves(n.props.children).join('') === 'Not saved to FootPrint yet')[0];
-    expect(StyleSheet.flatten(title.props.style).color).toBe('#FF9500');
+    expect(StyleSheet.flatten(title.props.style).color).toBe('#ff9500'); // 059: same colour, palette spelling
     const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'DeleteAccountScreen.js'), 'utf8');
     ['#8A5A00', '#FFF8E6', '#FFE2A3', '#FFF8E1', '#FFE082', '#5D4037'].forEach((c) => expect(src).not.toContain(c));
   });

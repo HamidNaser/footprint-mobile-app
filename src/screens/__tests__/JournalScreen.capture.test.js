@@ -1044,6 +1044,19 @@ describe('a refused memory is shared again from the Journal screen (US1-8)', () 
     expect(JournalService.reshareEntry).toHaveBeenCalledWith('local-refused', 'friends');
   });
 
+  it('re-shares with chosen people exactly as the sheet gave them, not narrowed to a word (058 FR-010)', async () => {
+    const { tree } = await render();
+    const choice = { visibility: 'custom', sharedWith: ['user-c', 'user-d'] };
+
+    await tap(refusedLine(tree));
+    await act(async () => {
+      await tree.root.findByType(SaveAudienceSheet).props.onChoose(choice);
+    });
+
+    expect(JournalService.reshareEntry).toHaveBeenCalledTimes(1);
+    expect(JournalService.reshareEntry).toHaveBeenCalledWith('local-refused', choice);
+  });
+
   it('reloads the day so the card stops saying the memory is not shared', async () => {
     const { tree } = await render();
     refreshFeed.mockClear();

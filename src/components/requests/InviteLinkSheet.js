@@ -30,11 +30,15 @@ import {
   inviteTitle,
   sendErrorText,
 } from './requestsWording';
+import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
 const ELSE = 'else';
 
 export default function InviteLinkSheet({ visible, kind = 'family', accessToken, senderName, onClose }) {
+  const styles = useStyles();
+  const { look, palette } = useLook();
   const family = kind !== 'friend';
   const [choice, setChoice] = useState(null); // a relationship, a category, ELSE, or null
   const [ownWord, setOwnWord] = useState('');
@@ -106,7 +110,7 @@ export default function InviteLinkSheet({ visible, kind = 'family', accessToken,
                 )}
               </View>
               {family && choice === ELSE && (
-                <TextInput testID="invite-link-own-word" style={styles.input} value={ownWord} onChangeText={setOwnWord} placeholder={OWN_WORD_LABEL} accessibilityLabel={OWN_WORD_LABEL} maxLength={50} />
+                <TextInput testID="invite-link-own-word" style={styles.input} value={ownWord} onChangeText={setOwnWord} placeholderTextColor={placeholderColour({ look, palette })} placeholder={OWN_WORD_LABEL} accessibilityLabel={OWN_WORD_LABEL} maxLength={50} />
               )}
             </ScrollView>
 
@@ -137,28 +141,28 @@ export default function InviteLinkSheet({ visible, kind = 'family', accessToken,
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 8, maxHeight: '90%' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: p.overlayLight },
+  sheet: { backgroundColor: p.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 20, paddingBottom: 8, maxHeight: '90%' },
   handleRow: { alignItems: 'center', paddingVertical: 10 },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
-  title: { fontSize: 18, fontWeight: '700', color: '#1C1C1E', marginBottom: 4 },
-  rules: { fontSize: 13, color: '#8E8E93', marginBottom: 12 },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: p.sheetHandle },
+  title: { fontSize: 18, fontWeight: '700', color: p.textLabel, marginBottom: 4 },
+  rules: { fontSize: 13, color: p.textMuted, marginBottom: 12 },
   // The safe-area wrapper and the list may shrink, so the sheet's maxHeight bounds them and the list scrolls.
   bounded: { flexShrink: 1 },
   body: { flexGrow: 0, flexShrink: 1 },
   actions: { paddingTop: 8 },
-  label: { fontSize: 13, color: '#8E8E93', marginBottom: 6 },
-  list: { marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA' },
+  label: { fontSize: 13, color: p.textMuted, marginBottom: 6 },
+  list: { marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: p.line },
   option: { paddingVertical: 12, paddingHorizontal: 14 },
-  optionOn: { backgroundColor: '#EEF1FE' },
-  optionLabel: { fontSize: 16, color: '#1C1C1E' },
-  input: { paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E5EA', fontSize: 16, color: '#1C1C1E' },
-  failed: { fontSize: 13, color: '#dc2626', marginBottom: 8 },
-  primary: { alignItems: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: PRIMARY_COLOR },
-  primaryLabel: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  optionOn: { backgroundColor: p.inviteTint },
+  optionLabel: { fontSize: 16, color: p.textLabel },
+  input: { paddingVertical: 12, paddingHorizontal: 14, marginBottom: 12, borderRadius: 12, borderWidth: 1, borderColor: p.line, fontSize: 16, color: p.textLabel },
+  failed: { fontSize: 13, color: p.dangerStrong, marginBottom: 8 },
+  primary: { alignItems: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: p.primary },
+  primaryLabel: { fontSize: 16, fontWeight: '600', color: p.onPrimary },
   disabled: { opacity: 0.4 },
   secondary: { alignItems: 'center', paddingVertical: 14 },
-  secondaryLabel: { fontSize: 15, fontWeight: '600', color: '#8E8E93' },
-});
+  secondaryLabel: { fontSize: 15, fontWeight: '600', color: p.textMuted },
+}));

@@ -12,8 +12,9 @@ import HoldingAreaApi from '../api/HoldingAreaApi';
 import JournalApi from '../api/JournalApi';
 import { resolveImportJournal } from '../utils/resolveImportJournal';
 import { parsePeriodDate, formatPeriodDate } from '../utils/periodDate';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
-const PRIMARY_COLOR = '#5BA0F2';
 
 /**
  * The holding area — photographs waiting for a date (FR-013, User Story 4, T064).
@@ -44,6 +45,8 @@ const PRIMARY_COLOR = '#5BA0F2';
  * </p>
  */
 export default function UndatedPhotosScreen({ navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [held, setHeld] = useState(null);
   const [selected, setSelected] = useState([]);
   const [dateText, setDateText] = useState('');
@@ -152,7 +155,7 @@ export default function UndatedPhotosScreen({ navigation }) {
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={26} color="#1C1C1E" />
+          <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Waiting for a date</Text>
         <View style={{ width: 26 }} />
@@ -231,7 +234,7 @@ export default function UndatedPhotosScreen({ navigation }) {
                 <DerivativeImage media={photo} style={styles.thumb} onFailedOwner={onFailedOwner} />
                 {isSelected && (
                   <View style={styles.tick}>
-                    <Ionicons name="checkmark-circle" size={22} color={PRIMARY_COLOR} />
+                    <Ionicons name="checkmark-circle" size={22} color={palette.storyPrimary} />
                   </View>
                 )}
                 {/* Often the only clue there is — "Christmas1978.jpg" is the whole reason
@@ -261,7 +264,7 @@ export default function UndatedPhotosScreen({ navigation }) {
               value={dateText}
               onChangeText={setDateText}
               placeholder="1978, 1978-07, or 1978-07-04"
-              placeholderTextColor="#A0A0A5"
+              placeholderTextColor={palette.placeholderUndated}
               autoCapitalize="none"
               autoCorrect={false}
               editable={!busy}
@@ -284,7 +287,7 @@ export default function UndatedPhotosScreen({ navigation }) {
               disabled={busy || !period || selected.length === 0}
             >
               {busy
-                ? <ActivityIndicator color="#FFF" />
+                ? <ActivityIndicator color={palette.onPrimary} />
                 : (
                   <Text style={styles.createText}>
                     {`Create an entry from ${selected.length} ${selected.length === 1 ? 'photograph' : 'photographs'}`}
@@ -298,58 +301,58 @@ export default function UndatedPhotosScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F2F2F7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.background },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#FFF',
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#D1D1D6',
+    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: p.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.sheetHandle,
   },
-  headerTitle: { fontSize: 17, fontWeight: '600', color: '#1C1C1E' },
+  headerTitle: { fontSize: 17, fontWeight: '600', color: p.textLabel },
   body: { padding: 16, paddingBottom: 40 },
-  lede: { fontSize: 15, color: '#3C3C43', lineHeight: 21, marginBottom: 12 },
-  destination: { fontSize: 14, color: '#636366', marginBottom: 12 },
-  count: { fontSize: 15, fontWeight: '600', color: '#1C1C1E', marginBottom: 12 },
-  error: { color: '#C0392B', fontSize: 14, marginBottom: 12 },
-  done: { color: '#2D6A4F', fontSize: 14, marginBottom: 12 },
-  empty: { color: '#636366', fontSize: 15, marginVertical: 12 },
+  lede: { fontSize: 15, color: p.textLabelSecondary, lineHeight: 21, marginBottom: 12 },
+  destination: { fontSize: 14, color: p.textLabelTertiary, marginBottom: 12 },
+  count: { fontSize: 15, fontWeight: '600', color: p.textLabel, marginBottom: 12 },
+  error: { color: p.dangerDeep, fontSize: 14, marginBottom: 12 },
+  done: { color: p.successForest, fontSize: 14, marginBottom: 12 },
+  empty: { color: p.textLabelTertiary, fontSize: 15, marginVertical: 12 },
   hint: {
-    backgroundColor: '#FFF', borderRadius: 10, padding: 12, marginBottom: 10,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: '#E3E9F2',
+    backgroundColor: p.surface, borderRadius: 10, padding: 12, marginBottom: 10,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: p.lineUndated,
   },
-  hintText: { fontSize: 14, color: '#3C3C43', marginBottom: 8 },
+  hintText: { fontSize: 14, color: p.textLabelSecondary, marginBottom: 8 },
   hintButton: {
-    alignSelf: 'flex-start', borderWidth: 1, borderColor: PRIMARY_COLOR,
+    alignSelf: 'flex-start', borderWidth: 1, borderColor: p.storyPrimary,
     borderRadius: 6, paddingVertical: 6, paddingHorizontal: 12,
   },
-  hintButtonText: { color: PRIMARY_COLOR, fontSize: 13 },
+  hintButtonText: { color: p.storyPrimary, fontSize: 13 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 8 },
   // The three-up width lives on the ViewportTile wrapper (the grid's direct child); the tile fills it.
   tileCell: { width: '31%' },
   tile: {
-    width: '100%', borderRadius: 8, overflow: 'hidden', backgroundColor: '#FFF',
-    borderWidth: 2, borderColor: 'transparent',
+    width: '100%', borderRadius: 8, overflow: 'hidden', backgroundColor: p.surface,
+    borderWidth: 2, borderColor: p.transparent,
   },
-  tileSelected: { borderColor: PRIMARY_COLOR },
-  thumb: { width: '100%', aspectRatio: 1, backgroundColor: '#E9EDF3' },
+  tileSelected: { borderColor: p.storyPrimary },
+  thumb: { width: '100%', aspectRatio: 1, backgroundColor: p.fillStory },
   tick: { position: 'absolute', top: 4, left: 4 },
-  tileName: { fontSize: 11, color: '#636366', padding: 4 },
+  tileName: { fontSize: 11, color: p.textLabelTertiary, padding: 4 },
   more: {
-    alignSelf: 'flex-start', borderWidth: 1, borderColor: PRIMARY_COLOR,
+    alignSelf: 'flex-start', borderWidth: 1, borderColor: p.storyPrimary,
     borderRadius: 8, paddingVertical: 8, paddingHorizontal: 18, marginBottom: 12,
   },
-  moreText: { color: PRIMARY_COLOR, fontSize: 14 },
+  moreText: { color: p.storyPrimary, fontSize: 14 },
   actions: { marginTop: 8 },
-  label: { fontSize: 13, color: '#636366', marginBottom: 6 },
+  label: { fontSize: 13, color: p.textLabelTertiary, marginBottom: 6 },
   input: {
-    backgroundColor: '#FFF', borderWidth: 1, borderColor: '#D5DBE5', borderRadius: 8,
-    paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, color: '#1C1C1E',
+    backgroundColor: p.surface, borderWidth: 1, borderColor: p.lineUndatedStrong, borderRadius: 8,
+    paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, color: p.textLabel,
   },
-  reading: { fontSize: 13, color: '#636366', marginTop: 6 },
+  reading: { fontSize: 13, color: p.textLabelTertiary, marginTop: 6 },
   create: {
-    marginTop: 12, backgroundColor: PRIMARY_COLOR, borderRadius: 10,
+    marginTop: 12, backgroundColor: p.storyPrimary, borderRadius: 10,
     paddingVertical: 14, alignItems: 'center',
   },
-  createDisabled: { backgroundColor: '#C7D6EA' },
-  createText: { color: '#FFF', fontSize: 16, fontWeight: '600' },
-});
+  createDisabled: { backgroundColor: p.photoPlaceholder },
+  createText: { color: p.onPrimary, fontSize: 16, fontWeight: '600' },
+}));

@@ -32,8 +32,9 @@ import { contentHash } from '../utils/contentHash';
 import { buildPhotoMetadata } from '../utils/photoMetadata';
 import { resolveImportJournal } from '../utils/resolveImportJournal';
 import { runPhotoImport, LIBRARY_PAGE_SIZE } from '../utils/runPhotoImport';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
-const PRIMARY_COLOR = '#5BA0F2';
 
 /**
  * Bringing the phone's photograph library in (User Story 3, FR-001, FR-009).
@@ -58,6 +59,8 @@ const PRIMARY_COLOR = '#5BA0F2';
  * </p>
  */
 export default function ImportScreen({ navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [journalName, setJournalName] = useState(null);
   const [library, setLibrary] = useState(null);
   const [permission, setPermission] = useState(null);
@@ -267,7 +270,7 @@ export default function ImportScreen({ navigation }) {
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={26} color="#1C1C1E" />
+          <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Import photos</Text>
         <View style={{ width: 26 }} />
@@ -326,7 +329,7 @@ export default function ImportScreen({ navigation }) {
         {/* Twenty thousand photographs with no progress looks like a frozen app. */}
         {running && (
           <View style={styles.progress}>
-            <ActivityIndicator color={PRIMARY_COLOR} />
+            <ActivityIndicator color={palette.storyPrimary} />
             <Text style={styles.progressText}>
               {progress?.phase === 'reading' && `Reading and uploading ${progress.done}…`}
               {progress?.phase === 'grouping' && `Grouping — ${progress.entriesCreated} entries so far`}
@@ -375,32 +378,32 @@ export default function ImportScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F2F2F7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.background },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#FFF',
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#D1D1D6',
+    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: p.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.sheetHandle,
   },
-  headerTitle: { fontSize: 17, fontWeight: '600', color: '#1C1C1E' },
+  headerTitle: { fontSize: 17, fontWeight: '600', color: p.textLabel },
   body: { padding: 16 },
-  lede: { fontSize: 15, color: '#3C3C43', lineHeight: 21, marginBottom: 16 },
-  destination: { fontSize: 14, color: '#636366', marginBottom: 20 },
+  lede: { fontSize: 15, color: p.textLabelSecondary, lineHeight: 21, marginBottom: 16 },
+  destination: { fontSize: 14, color: p.textLabelTertiary, marginBottom: 20 },
   button: {
-    backgroundColor: PRIMARY_COLOR, borderRadius: 10, paddingVertical: 14,
+    backgroundColor: p.storyPrimary, borderRadius: 10, paddingVertical: 14,
     alignItems: 'center', marginBottom: 16,
   },
-  buttonDisabled: { backgroundColor: '#C7D6EA' },
-  buttonText: { color: '#FFF', fontSize: 16, fontWeight: '600' },
+  buttonDisabled: { backgroundColor: p.photoPlaceholder },
+  buttonText: { color: p.onPrimary, fontSize: 16, fontWeight: '600' },
   found: {
-    backgroundColor: '#FFF', borderRadius: 10, padding: 16, marginBottom: 16,
+    backgroundColor: p.surface, borderRadius: 10, padding: 16, marginBottom: 16,
   },
-  foundCount: { fontSize: 17, fontWeight: '600', color: '#1C1C1E' },
-  foundAside: { fontSize: 13, color: '#8E8E93', marginTop: 6 },
+  foundCount: { fontSize: 17, fontWeight: '600', color: p.textLabel },
+  foundAside: { fontSize: 13, color: p.textMuted, marginTop: 6 },
   progress: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
-  progressText: { fontSize: 14, color: '#3C3C43' },
-  error: { color: '#C0392B', fontSize: 14, marginBottom: 12 },
-  summary: { backgroundColor: '#FFF', borderRadius: 10, padding: 16 },
-  summaryTitle: { fontSize: 16, fontWeight: '700', marginBottom: 8, color: '#1C1C1E' },
-  summaryLine: { fontSize: 14, color: '#3C3C43', marginBottom: 4 },
-});
+  progressText: { fontSize: 14, color: p.textLabelSecondary },
+  error: { color: p.dangerDeep, fontSize: 14, marginBottom: 12 },
+  summary: { backgroundColor: p.surface, borderRadius: 10, padding: 16 },
+  summaryTitle: { fontSize: 16, fontWeight: '700', marginBottom: 8, color: p.textLabel },
+  summaryLine: { fontSize: 14, color: p.textLabelSecondary, marginBottom: 4 },
+}));

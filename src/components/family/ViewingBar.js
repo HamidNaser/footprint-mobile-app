@@ -20,8 +20,10 @@
 import React, { memo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { sharedAsLabel } from '../../screens/privacyRows';
+import { makeStyles } from '../../theme/makeStyles';
 
 const ViewingBar = memo(({ ownerFirstName, sharedAs, backLabel, onBack, onHome }) => {
+  const styles = useStyles();
   const sharedWords = sharedAsLabel(sharedAs);
   const viewingText =
     `Viewing ${ownerFirstName}'s family · as ${ownerFirstName} recorded it` +
@@ -63,15 +65,15 @@ const ViewingBar = memo(({ ownerFirstName, sharedAs, backLabel, onBack, onHome }
 
 ViewingBar.displayName = 'ViewingBar';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   bar: {
     paddingHorizontal: 16,
     paddingVertical: 8,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
   text: {
     fontSize: 13,
-    color: '#3C3C43',
+    color: p.textLabelSecondary,
   },
   actions: {
     flexDirection: 'row',
@@ -84,8 +86,8 @@ const styles = StyleSheet.create({
   buttonLabel: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#007AFF',
+    color: p.accentText,
   },
-});
+}));
 
 export default ViewingBar;

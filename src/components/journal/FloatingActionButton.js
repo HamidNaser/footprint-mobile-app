@@ -20,6 +20,8 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -37,36 +39,36 @@ export const FABAction = {
 /**
  * Default FAB actions
  */
-const DEFAULT_ACTIONS = [
+const defaultActions = (palette) => [
   { 
     key: FABAction.PHOTO, 
     icon: 'camera-outline', 
     label: 'Photo', 
-    color: '#007AFF',
+    color: palette.accent,
   },
   { 
     key: FABAction.VIDEO, 
     icon: 'videocam-outline', 
     label: 'Video', 
-    color: '#FF2D55',
+    color: palette.pink,
   },
   { 
     key: FABAction.AUDIO, 
     icon: 'mic-outline', 
     label: 'Audio', 
-    color: '#FF9500',
+    color: palette.warningFill,
   },
   { 
     key: FABAction.GALLERY, 
     icon: 'images-outline', 
     label: 'Gallery', 
-    color: '#34C759',
+    color: palette.successFill,
   },
   { 
     key: FABAction.TEXT, 
     icon: 'create-outline', 
     label: 'Write', 
-    color: '#5856D6',
+    color: palette.indigo,
   },
 ];
 
@@ -80,6 +82,8 @@ const SubActionButton = memo(({
   onPress,
   isOpen,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const translateY = animation.interpolate({
     inputRange: [0, 1],
     outputRange: [0, -60 * (index + 1)],
@@ -114,7 +118,7 @@ const SubActionButton = memo(({
         onPress={() => onPress(action.key)}
         activeOpacity={0.8}
       >
-        <Ionicons name={action.icon} size={22} color="#FFF" />
+        <Ionicons name={action.icon} size={22} color={palette.onPrimary} />
       </TouchableOpacity>
     </Animated.View>
   );
@@ -124,14 +128,18 @@ const SubActionButton = memo(({
  * Main FAB component
  */
 export const FloatingActionButton = ({
-  actions = DEFAULT_ACTIONS,
+  actions: actionsProp,
   onAction,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   position = 'right', // 'left' | 'center' | 'right'
   bottomOffset = 100,
   disabled = false,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const actions = actionsProp === undefined ? defaultActions(palette) : actionsProp;
   const [isOpen, setIsOpen] = useState(false);
   const animation = useRef(new Animated.Value(0)).current;
 
@@ -249,7 +257,7 @@ export const FloatingActionButton = ({
           activeOpacity={0.8}
         >
           <Animated.View style={{ transform: [{ rotate: rotation }] }}>
-            <Ionicons name="add" size={28} color="#FFF" />
+            <Ionicons name="add" size={28} color={palette.onPrimary} />
           </Animated.View>
         </TouchableOpacity>
       </View>
@@ -263,7 +271,7 @@ export const FloatingActionButton = ({
 export const SimpleFAB = ({
   icon = 'add',
   onPress,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   position = 'right',
   bottomOffset = 100,
   disabled = false,
@@ -271,6 +279,9 @@ export const SimpleFAB = ({
   style,
   testID,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
   const getPositionStyle = () => {
     switch (position) {
       case 'left':
@@ -308,7 +319,7 @@ export const SimpleFAB = ({
         activeOpacity={0.8}
         testID={testID}
       >
-        <Ionicons name={icon} size={28} color="#FFF" />
+        <Ionicons name={icon} size={28} color={palette.onPrimary} />
       </TouchableOpacity>
     </View>
   );
@@ -319,24 +330,24 @@ export const SimpleFAB = ({
  */
 export const CameraFAB = ({
   onPress,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
   bottomOffset = 100,
   disabled = false,
 }) => (
   <SimpleFAB
     icon="camera"
     onPress={onPress}
-    primaryColor={primaryColor}
+    primaryColor={primaryColorProp}
     position="center"
     bottomOffset={bottomOffset}
     disabled={disabled}
   />
 );
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
     zIndex: 998,
   },
 
@@ -354,7 +365,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.3,
         shadowRadius: 6,
@@ -383,7 +394,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.2,
         shadowRadius: 4,
@@ -397,13 +408,13 @@ const styles = StyleSheet.create({
   subActionLabelContainer: {
     position: 'absolute',
     right: 54,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 4,
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.15,
         shadowRadius: 2,
@@ -417,7 +428,7 @@ const styles = StyleSheet.create({
   subActionLabel: {
     fontSize: 13,
     fontWeight: '500',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
 
   // Simple FAB
@@ -430,13 +441,13 @@ const styles = StyleSheet.create({
 
   simpleFabLabel: {
     marginRight: 12,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 4,
     ...Platform.select({
       ios: {
-        shadowColor: '#000',
+        shadowColor: p.shadow,
         shadowOffset: { width: 0, height: 1 },
         shadowOpacity: 0.15,
         shadowRadius: 2,
@@ -450,8 +461,8 @@ const styles = StyleSheet.create({
   simpleFabLabelText: {
     fontSize: 13,
     fontWeight: '500',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
-});
+}));
 
 export default FloatingActionButton;

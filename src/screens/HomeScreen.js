@@ -99,7 +99,6 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   Image,
   ActivityIndicator,
@@ -107,6 +106,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
 import { useAuth } from '../context/AuthContext';
 import { JournalEntryCard } from '../components/journal/JournalEntryCard';
@@ -144,10 +146,6 @@ import {
   homeComingSoonLine,
   homeEmptyLineFor,
 } from '../components/home/homeScreenWording';
-
-const PRIMARY_COLOR = '#4361ee';
-const BACKGROUND_COLOR = '#F0F4FF';
-const TEXT_MUTED = '#64748b';
 
 /** Nobody chosen, as one array, so the calendar never sees a fresh one (R7: Home never chooses). */
 const NOBODY_CHOSEN = [];
@@ -190,24 +188,30 @@ function memoriesThenEvents(a, b) {
 }
 
 /** A failure with Try again: the connections, the favourites or the calendar. */
-const Failure = ({ message, onRetry, testID }) => (
-  <View style={styles.failure} testID={testID}>
-    <Text style={styles.failureText}>{message}</Text>
-    <TouchableOpacity
-      style={styles.retryButton}
-      onPress={onRetry}
-      accessibilityRole="button"
-    >
-      <Text style={styles.retryText}>{HOME_RETRY_BUTTON_TEXT}</Text>
-    </TouchableOpacity>
-  </View>
-);
+const Failure = ({ message, onRetry, testID }) => {
+  const styles = useStyles();
+  return (
+    <View style={styles.failure} testID={testID}>
+      <Text style={styles.failureText}>{message}</Text>
+      <TouchableOpacity
+        style={styles.retryButton}
+        onPress={onRetry}
+        accessibilityRole="button"
+      >
+        <Text style={styles.retryText}>{HOME_RETRY_BUTTON_TEXT}</Text>
+      </TouchableOpacity>
+    </View>
+  );
+};
 
-const Note = ({ text, testID }) => (
-  <Text style={styles.note} testID={testID}>{text}</Text>
-);
+const Note = ({ text, testID }) => {
+  const styles = useStyles();
+  return <Text style={styles.note} testID={testID}>{text}</Text>;
+};
 
 export default function HomeScreen({ navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const { user, accessToken } = useAuth();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
 
@@ -493,9 +497,9 @@ export default function HomeScreen({ navigation }) {
       relationLabel={relationOf(entry?.userId)}
       isVisible={isViewable(entry.localId)}
       onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
-      primaryColor={PRIMARY_COLOR}
+      primaryColor={palette.primary}
     />
-  ), [userForEntry, user?.id, relationOf, isViewable, scrollPieceIntoView]);
+  ), [userForEntry, user?.id, relationOf, isViewable, scrollPieceIntoView, palette]);
 
   const renderRow = useCallback(({ item, index: rowIndex }) => {
     if (item?.kind === 'dayHeading' || item?.kind === 'monthHeading') {
@@ -556,7 +560,7 @@ export default function HomeScreen({ navigation }) {
     if (loading || pageStatus === 'loading') {
       return (
         <View style={styles.centred}>
-          <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          <ActivityIndicator size="large" color={palette.primaryText} />
         </View>
       );
     }
@@ -606,7 +610,7 @@ export default function HomeScreen({ navigation }) {
     } else if (book.status === 'loading') {
       page = (
         <View style={styles.centred}>
-          <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          <ActivityIndicator size="large" color={palette.primaryText} />
         </View>
       );
     } else if (people.length === 0) {
@@ -709,11 +713,11 @@ export default function HomeScreen({ navigation }) {
             accessibilityRole="button"
             testID="home-events-button"
           >
-            <Ionicons name="calendar-outline" size={24} color="#333" />
+            <Ionicons name="calendar-outline" size={24} color={palette.text} />
           </TouchableOpacity>
           {/* The bell, exactly as it was: there is no Notifications route yet (R1). */}
           <TouchableOpacity style={styles.headerIcon}>
-            <Ionicons name="notifications-outline" size={24} color="#333" />
+            <Ionicons name="notifications-outline" size={24} color={palette.text} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => navigation.navigate('Profile')}
@@ -736,10 +740,10 @@ export default function HomeScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: p.backgroundBlue,
   },
   topHeader: {
     flexDirection: 'row',
@@ -747,12 +751,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: p.backgroundBlue,
   },
   headerTitle: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#1a1a2e',
+    color: p.textInk,
   },
   headerRight: {
     flexDirection: 'row',
@@ -767,11 +771,11 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 2,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   note: {
     fontSize: 14,
-    color: TEXT_MUTED,
+    color: p.textSlateMuted,
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
@@ -786,11 +790,11 @@ const styles = StyleSheet.create({
     marginTop: 16,
     padding: 16,
     borderRadius: 16,
-    backgroundColor: '#fff',
+    backgroundColor: p.card,
   },
   failureText: {
     fontSize: 15,
-    color: '#333',
+    color: p.text,
     marginBottom: 12,
   },
   retryButton: {
@@ -799,12 +803,12 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   retryText: {
     fontSize: 15,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
   eventsFailure: {
     flexDirection: 'row',
@@ -815,12 +819,12 @@ const styles = StyleSheet.create({
   },
   eventsFailureText: {
     fontSize: 13,
-    color: TEXT_MUTED,
+    color: p.textSlateMuted,
   },
   retryInline: {
     fontSize: 13,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
   pageContent: {
     paddingHorizontal: 16,
@@ -828,4 +832,4 @@ const styles = StyleSheet.create({
     paddingBottom: 20,
     flexGrow: 1,
   },
-});
+}));

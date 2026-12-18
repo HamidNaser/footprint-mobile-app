@@ -164,7 +164,7 @@ import {
 
 import PeopleRail from '../PeopleRail';
 import { announceTimelineChange } from '../timelineChanges';
-import { TIMELINE_TRAVEL_HEADING_STYLE } from '../timelineStyles';
+import { useTravelHeadingStyle } from '../timelineStyles';
 import { yearSwipePanConfig } from '../timelineSwipe';
 import {
   captionDateText,
@@ -199,6 +199,7 @@ import SameAgeAges from './SameAgeAges';
 import SameAgeNotices, {
   ReaderNotice, canChooseFace, chosenForRail, droppedFaceMask,
 } from './SameAgeNotices';
+import { makeStyles } from '../../../theme/makeStyles';
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
@@ -242,6 +243,8 @@ export default function SameAge({
   readerBirthDate = null, onViewChange, currentUserId = null, onOpenInJournal,
   readerProfileStatus, onAddBirthYear, visible = true,
 }) {
+  const styles = useStyles();
+  const travelHeadingStyle = useTravelHeadingStyle();
   // The window of the line Same age shows -- its own, never Generations' or Same year's
   // (`data-model.md`: "Generations and Same year each keep their own"; Same age is a third).
   const [windowStart, setWindowStart] = useState(0);
@@ -1087,7 +1090,7 @@ export default function SameAge({
       />
 
       {/* Shared with Generations' and Same year's own copy of this heading. */}
-      <Text style={TIMELINE_TRAVEL_HEADING_STYLE}>{TIMELINE_TRAVEL_TO_AN_AGE_TEXT}</Text>
+      <Text style={travelHeadingStyle}>{TIMELINE_TRAVEL_TO_AN_AGE_TEXT}</Text>
 
       <SameAgeAges
         ref={agesListRef}
@@ -1233,12 +1236,12 @@ export default function SameAge({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   root: { flex: 1 },
   // FR-006's own "way back to everyone chosen", carried over for Same age's own narrowing.
   showEveryone: { alignSelf: 'flex-start', paddingHorizontal: 18, paddingVertical: 8 },
-  showEveryoneText: { color: '#4361ee', fontSize: 14, fontWeight: '600' },
+  showEveryoneText: { color: p.primaryText, fontSize: 14, fontWeight: '600' },
   listRegion: { flex: 1 },
   yearScroll: { flex: 1 },
   yearFill: { flex: 1 },
-});
+}));

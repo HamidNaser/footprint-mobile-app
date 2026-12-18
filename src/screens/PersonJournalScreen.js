@@ -125,12 +125,10 @@ import { useAuth } from '../context/AuthContext';
 import { usePeopleCalendar } from '../hooks/usePeopleCalendar';
 import { getDay } from '../services/JournalCalendarService';
 import { todayKey } from '../utils/journalDate';
+import { useLook } from '../theme/LookProvider';
+import { makeStyles } from '../theme/makeStyles';
 
 // Theme colors
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333';
-const TEXT_MUTED = '#888';
-const SURFACE_COLOR = '#fff';
 
 /**
  * The look-ups take 1-50 people, so a group larger than that is covered to its first 50 (spec
@@ -175,14 +173,18 @@ const askable = (id) => typeof id === 'string' && id !== '';
  * about the period. Today's "No entries for this day" is gone from both, because it spoke of a
  * day that is not necessarily on screen.
  */
-const NothingToRead = ({ message }) => (
+const NothingToRead = ({ message }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.emptyState}>
     <View style={styles.emptyIcon}>
-      <Ionicons name="book-outline" size={48} color={PRIMARY_COLOR} />
+      <Ionicons name="book-outline" size={48} color={palette.primaryText} />
     </View>
     <Text style={styles.emptyTitle}>{message}</Text>
   </View>
 );
+};
 
 /**
  * This screen's own failure message, with a way to try again (FR-011).
@@ -191,10 +193,13 @@ const NothingToRead = ({ message }) => (
  * because from the reader's side they are the same thing: the journal did not arrive. What must
  * never appear in its place is the empty message.
  */
-const CouldNotLoad = ({ detail, onRetry }) => (
+const CouldNotLoad = ({ detail, onRetry }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.emptyState}>
     <View style={styles.emptyIcon}>
-      <Ionicons name="cloud-offline-outline" size={48} color={PRIMARY_COLOR} />
+      <Ionicons name="cloud-offline-outline" size={48} color={palette.primaryText} />
     </View>
     <Text style={styles.emptyTitle}>Couldn&apos;t load journal</Text>
     {detail ? <Text style={styles.emptySubtitle}>{detail}</Text> : null}
@@ -208,14 +213,18 @@ const CouldNotLoad = ({ detail, onRetry }) => (
     </TouchableOpacity>
   </View>
 );
+};
 
 /**
  * Header component with back button
  */
-const Header = ({ title, subtitle, avatar, onBack, onAvatarPress }) => (
+const Header = ({ title, subtitle, avatar, onBack, onAvatarPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.header}>
     <TouchableOpacity style={styles.backButton} onPress={onBack}>
-      <Ionicons name="arrow-back" size={24} color={TEXT_COLOR} />
+      <Ionicons name="arrow-back" size={24} color={palette.text} />
     </TouchableOpacity>
 
     <View style={styles.headerCenter}>
@@ -230,17 +239,20 @@ const Header = ({ title, subtitle, avatar, onBack, onAvatarPress }) => (
         <Image source={{ uri: avatar }} style={styles.headerAvatar} />
       ) : (
         <View style={styles.headerAvatarPlaceholder}>
-          <Ionicons name="people" size={20} color="#fff" />
+          <Ionicons name="people" size={20} color={palette.onPrimary} />
         </View>
       )}
     </TouchableOpacity>
   </View>
 );
+};
 
 /**
  * Main PersonJournalScreen Component
  */
 export default function PersonJournalScreen({ route, navigation }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { user: authUser, accessToken } = useAuth();
 
   const params = route?.params || NO_PARAMS;
@@ -677,10 +689,10 @@ export default function PersonJournalScreen({ route, navigation }) {
         onVideoPress={handleGalleryVideoPress}
         isVisible={isViewable(item.localId)}
         onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
-        primaryColor={PRIMARY_COLOR}
+        primaryColor={palette.primary}
       />
     );
-  }, [authUser?.id, isGroup, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, isViewable, scrollPieceIntoView]);
+  }, [authUser?.id, isGroup, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, isViewable, scrollPieceIntoView, palette]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).
@@ -782,7 +794,7 @@ export default function PersonJournalScreen({ route, navigation }) {
     if (loading) {
       return (
         <View style={styles.emptyState}>
-          <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          <ActivityIndicator size="large" color={palette.primary} />
         </View>
       );
     }
@@ -795,7 +807,7 @@ export default function PersonJournalScreen({ route, navigation }) {
     if (pageStatus === 'loading') {
       return (
         <View style={styles.emptyState}>
-          <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          <ActivityIndicator size="large" color={palette.primary} />
         </View>
       );
     }
@@ -826,7 +838,7 @@ export default function PersonJournalScreen({ route, navigation }) {
       />
 
       {/* Calendar Coils */}
-      <CalendarCoils coilCount={7} color={PRIMARY_COLOR} />
+      <CalendarCoils coilCount={7} color={palette.primaryText} />
 
       {/*
         The date bar is the page's **first row** (the approved prototype), and it is drawn only
@@ -907,7 +919,7 @@ export default function PersonJournalScreen({ route, navigation }) {
             <RefreshControl
               refreshing={refreshPhase !== 'idle'}
               onRefresh={handleRefresh}
-              tintColor={PRIMARY_COLOR}
+              tintColor={palette.primary}
             />
           }
           ListEmptyComponent={listEmpty()}
@@ -924,7 +936,7 @@ export default function PersonJournalScreen({ route, navigation }) {
         }}
         onPhotoPress={handleGalleryPhotoPress}
         onVideoPress={handleGalleryVideoPress}
-        primaryColor={PRIMARY_COLOR}
+        primaryColor={palette.primary}
       />
 
       {/* Full Screen Media Viewer */}
@@ -957,10 +969,10 @@ export default function PersonJournalScreen({ route, navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#f8f9fa',
+    backgroundColor: p.fillLightPage,
   },
 
   // Header
@@ -969,9 +981,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#eee',
+    borderBottomColor: p.lineFaint,
   },
   backButton: {
     padding: 8,
@@ -983,11 +995,11 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   headerSubtitle: {
     fontSize: 13,
-    color: TEXT_MUTED,
+    color: p.textGrey,
     marginTop: 2,
   },
   headerAvatar: {
@@ -995,13 +1007,13 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 2,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   headerAvatarPlaceholder: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1026,7 +1038,7 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: `${PRIMARY_COLOR}15`,
+    backgroundColor: `${p.primary}15`,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
@@ -1034,13 +1046,13 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
     marginBottom: 8,
     textAlign: 'center',
   },
   emptySubtitle: {
     fontSize: 14,
-    color: TEXT_MUTED,
+    color: p.textGrey,
     textAlign: 'center',
     lineHeight: 20,
   },
@@ -1050,11 +1062,11 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
   retryText: {
     fontSize: 15,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
   },
-});
+}));

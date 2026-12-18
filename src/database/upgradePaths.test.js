@@ -169,7 +169,11 @@ describe('migration numbering', () => {
 
   it("053 lands journal_entries.narrator_name as v12, on top of 048's v11", () => {
     expect(versionAdding('narrator_name')).toBe(12);
-    expect(SCHEMA_VERSION).toBe(12);
+  });
+
+  it("058 lands journal_entries.shared_with as v13, on top of 053's v12", () => {
+    expect(versionAdding('shared_with')).toBe(13);
+    expect(SCHEMA_VERSION).toBe(13);
   });
 });
 
@@ -291,6 +295,21 @@ describe('upgrade paths', () => {
     // server last heard it", so the first text edit after the upgrade removes nobody.
     expect(entry.audience_changed).toBe(0);
     expect(entry.visibility).toBe('family_friends');
+  });
+
+  it("058's v13: a v12 database's memories gain shared_with = null, visibility and the rest untouched", async () => {
+    const raw = installedAt(12, { dropColumns: { journal_entries: ['shared_with'] } });
+    expect(columns(raw, 'journal_entries')).not.toContain('shared_with');
+    seedEntry(raw, { visibility: 'family_friends' });
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const entries = raw.prepare('SELECT * FROM journal_entries ORDER BY local_id').all();
+    expect(entries).toHaveLength(1);
+    // No memory already on a phone gains a chosen list, so none changes its audience.
+    expect(entries[0].shared_with).toBeNull();
+    expect(entries[0].visibility).toBe('family_friends');
   });
 
   it('opening an up-to-date database again changes nothing', async () => {

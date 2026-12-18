@@ -4,15 +4,22 @@
  */
 
 import React, { memo } from 'react';
-import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, Image, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { templateColours } from '../../data/eventsData';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
-const TemplateCard = memo(({ template, selected, onPress }) => (
+const TemplateCard = memo(({ template, selected, onPress }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const colours = templateColours(template, palette);
+  return (
   <TouchableOpacity
     style={[
       styles.card,
-      { backgroundColor: template.accentSoft },
-      selected && { borderColor: template.accent },
+      { backgroundColor: colours.accentSoft },
+      selected && { borderColor: colours.accent },
     ]}
     onPress={() => onPress?.(template)}
     activeOpacity={0.85}
@@ -20,14 +27,14 @@ const TemplateCard = memo(({ template, selected, onPress }) => (
     <View style={styles.coverWrap}>
       <Image source={{ uri: template.cover }} style={styles.cover} />
       {selected && (
-        <View style={[styles.check, { backgroundColor: template.accent }]}>
-          <Ionicons name="checkmark" size={16} color="#fff" />
+        <View style={[styles.check, { backgroundColor: colours.accent }]}>
+          <Ionicons name="checkmark" size={16} color={palette.onPrimary} />
         </View>
       )}
     </View>
     <View style={styles.info}>
-      <View style={[styles.iconChip, { backgroundColor: template.accent }]}>
-        <Ionicons name={template.icon} size={14} color="#fff" />
+      <View style={[styles.iconChip, { backgroundColor: colours.accent }]}>
+        <Ionicons name={template.icon} size={14} color={palette.onPrimary} />
       </View>
       <View style={styles.textCol}>
         <Text style={styles.name} numberOfLines={1}>
@@ -39,16 +46,17 @@ const TemplateCard = memo(({ template, selected, onPress }) => (
       </View>
     </View>
   </TouchableOpacity>
-));
+  );
+});
 
 TemplateCard.displayName = 'TemplateCard';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   card: {
     width: 160,
     borderRadius: 16,
     borderWidth: 2,
-    borderColor: 'transparent',
+    borderColor: p.transparent,
     padding: 8,
     marginRight: 12,
   },
@@ -90,12 +98,12 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1e293b',
+    color: p.textSlate,
   },
   tagline: {
     fontSize: 11,
-    color: '#64748b',
+    color: p.textSlateMuted,
   },
-});
+}));
 
 export default TemplateCard;

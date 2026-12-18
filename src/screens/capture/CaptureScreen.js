@@ -137,6 +137,8 @@ import CaptureLocation from '../../services/CaptureLocation';
 import { JournalService } from '../../services/JournalService';
 import { SettingsService } from '../../services/SettingsService';
 import { useAuth } from '../../context/AuthContext';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 import { useJournal } from '../../hooks/useJournal';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { isWrittenLater, writtenOnAt } from '../../utils/writtenOn';
@@ -288,6 +290,22 @@ const SKIP_FAILED_MESSAGE =
  * registered, and back otherwise.
  */
 const STORY_BACKLOG_ROUTE = 'StoryBacklog';
+
+/**
+ * The save sheet's choice, as the fields `createEntry` takes (058 FR-002, FR-006).
+ *
+ * A word (`'family'`, ...) is `{visibility}`; a group's people arrive as
+ * `{visibility: 'custom', sharedWith: [ids]}` and the list is **copied here**, at the tap, so
+ * whatever later happens to the group -- or to the array the sheet handed over -- cannot change
+ * who this memory is for. The copy is what a retry reuses, so a retry sends the same people.
+ */
+const audienceOfSheetChoice = (choice) =>
+  choice !== null && typeof choice === 'object'
+    ? {
+        visibility: choice.visibility,
+        sharedWith: Array.isArray(choice.sharedWith) ? [...choice.sharedWith] : choice.sharedWith,
+      }
+    : { visibility: choice };
 
 /**
  * The write-mode modules, loaded on first use. They reach `ApiClient` and the sync engine, which
@@ -629,6 +647,8 @@ function restoreUnderCaptures(setPieces, stored) {
 const draftsLeftAfterSave = new Map();
 
 export default function CaptureScreen({ route, navigation }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const insets = useSafeAreaInsets();
   const isEditMode = route?.params?.mode === 'edit';
   const entryLocalId = route?.params?.entryLocalId ?? null;
@@ -658,8 +678,8 @@ export default function CaptureScreen({ route, navigation }) {
    * pre-selection is the sheet's rule, and stating it in two places is how the two drift apart.
    *
    * It is a pre-selection and nothing more. FR-011 still holds: nothing is saved without a tap,
-   * and this value is never sent anywhere by itself -- `performSave` is only ever reached from
-   * `handleAudienceChosen` (or, on an edit, from the memory's own audience).
+   * and this value is never sent anywhere by itself -- a new memory's audience only ever comes
+   * from `handleAudienceChosen`, and an edit sends none at all.
    */
   const carriedAudience = route?.params?.audience;
 
@@ -731,8 +751,6 @@ export default function CaptureScreen({ route, navigation }) {
    * memory, which has nothing to carry.
    */
   const carriedBlocksRef = useRef([]);
-  /** The audience the memory already has, which an edit keeps (FR-010). */
-  const entryVisibilityRef = useRef(undefined);
   /**
    * What an edit was read from, as a promise: `{baseUpdatedAt, date, datePrecision}` (046).
    *
@@ -1060,7 +1078,6 @@ export default function CaptureScreen({ route, navigation }) {
       }
       if (cancelled) return;
 
-      entryVisibilityRef.current = memory.entry.visibility;
       carriedBlocksRef.current = memory.carried;
 
       if (memory.existing?.pieces?.length) {
@@ -1703,7 +1720,8 @@ export default function CaptureScreen({ route, navigation }) {
    *     failure for exactly this reason.
    */
   const performSave = useCallback(
-    async (visibility) => {
+    /** @param audience `{visibility, sharedWith?}` from the sheet; ignored on an edit. */
+    async (audience) => {
       // Synchronous, before any render can carry `isSaving`: both callers are taps, and Try
       // again's second tap in a tick would otherwise be a second memory.
       if (saveInFlightRef.current) return;
@@ -1729,16 +1747,20 @@ export default function CaptureScreen({ route, navigation }) {
           // may have moved on. None when there is none, and the server then keeps every block
           // changed there since.
           const basis = await editBasisRef.current?.catch(() => null);
+          //
+          // ⚠ No `visibility` and no `sharedWith` (058 FR-011): the repository keeps the audience
+          // the row has when neither is sent. Sending the word read when the editor opened would
+          // be stale, and for a memory saved for chosen people it is `'custom'` with no list --
+          // which is refused, or would rewrite who can see it.
           await updateEntry(entryLocalId, {
             contentBlocks,
-            visibility,
             ...(basis?.baseUpdatedAt ? { baseUpdatedAt: basis.baseUpdatedAt } : {}),
           });
         } else {
           await createEntry({
             userId: user?.id || 'local_user',
             contentBlocks,
-            visibility,
+            ...audience,
             // No title, and no other field: FR-010 asks for the audience and nothing else. The
             // memory's date is left to default, as every memory saved on this phone does.
           });
@@ -1871,7 +1893,7 @@ export default function CaptureScreen({ route, navigation }) {
     setSaveError(null);
 
     if (isEditMode) {
-      void performSave(entryVisibilityRef.current);
+      void performSave(null);
       return;
     }
 
@@ -1880,11 +1902,14 @@ export default function CaptureScreen({ route, navigation }) {
 
   /** FR-011: a choice saves; a dismissal saves nothing and defaults to nothing. */
   const handleAudienceChosen = useCallback(
-    (visibility) => {
+    (choice) => {
       setIsAudienceSheetOpen(false);
-      // Kept so that Try again does not ask the same question about the same memory twice.
-      setChosenAudience(visibility);
-      void performSave(visibility);
+      // A word or a group's people (058), fixed now: the people are the group's at this tap.
+      const audience = audienceOfSheetChoice(choice);
+      // Kept so that Try again does not ask the same question about the same memory twice, and
+      // sends exactly what this attempt sent.
+      setChosenAudience(audience);
+      void performSave(audience);
     },
     [performSave],
   );
@@ -1900,9 +1925,8 @@ export default function CaptureScreen({ route, navigation }) {
    *
    * It does not ask for the audience again: the person has already answered that about this
    * memory, and asking twice would also let a dismissal strand a memory they had already said
-   * who could see. On an edit there was never a question -- the memory's own audience is what
-   * the first attempt used and what the retry uses, so the gate is the mode and not an answer
-   * that was never given.
+   * who could see. On an edit there was never a question -- neither attempt sends an audience,
+   * so the memory keeps its own, and the gate is the mode and not an answer never given.
    */
   const handleRetrySave = useCallback(() => {
     if (isSaving) return;
@@ -1915,7 +1939,7 @@ export default function CaptureScreen({ route, navigation }) {
     }
 
     setSaveError(null);
-    void performSave(isEditMode ? entryVisibilityRef.current : chosenAudience);
+    void performSave(isEditMode ? null : chosenAudience);
   }, [chosenAudience, isEditMode, isSaving, performSave, saveBlockedMessage]);
 
   const handleAudienceDismissed = useCallback(() => {
@@ -2179,7 +2203,7 @@ export default function CaptureScreen({ route, navigation }) {
             style={styles.headerButton}
             onPress={handleClose}
           >
-            <Ionicons name="close" size={26} color="#1C1C1E" />
+            <Ionicons name="close" size={26} color={palette.textLabel} />
           </TouchableOpacity>
 
           <Text testID="capture-title" style={styles.title}>
@@ -2194,7 +2218,7 @@ export default function CaptureScreen({ route, navigation }) {
               style={styles.headerButton}
               onPress={() => setIsMenuOpen((open) => !open)}
             >
-              <Ionicons name="ellipsis-horizontal" size={22} color="#1C1C1E" />
+              <Ionicons name="ellipsis-horizontal" size={22} color={palette.textLabel} />
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -2220,7 +2244,7 @@ export default function CaptureScreen({ route, navigation }) {
               style={styles.menuItem}
               onPress={handleDiscardPress}
             >
-              <Ionicons name="trash-outline" size={18} color="#E5484D" />
+              <Ionicons name="trash-outline" size={18} color={palette.record} />
               <Text style={styles.menuItemLabel}>
                 {isEditMode ? 'Discard changes' : 'Discard'}
               </Text>
@@ -2241,7 +2265,7 @@ export default function CaptureScreen({ route, navigation }) {
 
         {savedNotice && (
           <View testID="capture-saved-notice-banner" style={[styles.notice, styles.noticeGood]}>
-            <Ionicons name="checkmark-circle-outline" size={18} color="#1F7A45" />
+            <Ionicons name="checkmark-circle-outline" size={18} color={palette.captureSuccessText} />
             <Text testID="capture-saved-notice" style={styles.noticeText}>
               {savedNotice}
             </Text>
@@ -2250,7 +2274,7 @@ export default function CaptureScreen({ route, navigation }) {
 
         {saveError && (
           <View testID="capture-save-error-banner" style={[styles.notice, styles.noticeBad]}>
-            <Ionicons name="alert-circle-outline" size={18} color="#8A2A2D" />
+            <Ionicons name="alert-circle-outline" size={18} color={palette.dangerTextDeep} />
             <Text testID="capture-save-error" style={styles.noticeText}>
               {saveError}
             </Text>
@@ -2268,7 +2292,7 @@ export default function CaptureScreen({ route, navigation }) {
 
         {captureError && (
           <View testID="capture-capture-error-banner" style={[styles.notice, styles.noticeBad]}>
-            <Ionicons name="alert-circle-outline" size={18} color="#8A2A2D" />
+            <Ionicons name="alert-circle-outline" size={18} color={palette.dangerTextDeep} />
             <Text testID="capture-capture-error" style={styles.noticeText}>
               {captureError}
             </Text>
@@ -2277,7 +2301,7 @@ export default function CaptureScreen({ route, navigation }) {
 
         {permissionNotice && (
           <View testID="capture-permission-notice-banner" style={styles.notice}>
-            <Ionicons name="mic-off-outline" size={18} color="#8A6D00" />
+            <Ionicons name="mic-off-outline" size={18} color={palette.captureWarningText} />
             <Text testID="capture-permission-notice" style={styles.noticeText}>
               {permissionNotice}
             </Text>
@@ -2319,7 +2343,7 @@ export default function CaptureScreen({ route, navigation }) {
 
             {writeNotice && (
               <View testID="write-notice-banner" style={[styles.notice, styles.writeNotice]}>
-                <Ionicons name="information-circle-outline" size={18} color="#1C1C1E" />
+                <Ionicons name="information-circle-outline" size={18} color={palette.textLabel} />
                 <Text testID="write-notice" style={styles.noticeText}>
                   {writeNotice}
                 </Text>
@@ -2447,10 +2471,10 @@ export default function CaptureScreen({ route, navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   screen: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
   },
   safeArea: {
     flex: 1,
@@ -2462,7 +2486,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   headerButton: {
     padding: 8,
@@ -2477,24 +2501,24 @@ const styles = StyleSheet.create({
     marginHorizontal: 8,
     fontSize: 17,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   saveButton: {
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: '#2B7DE9',
+    backgroundColor: p.brandFill,
   },
   saveButtonDisabled: {
-    backgroundColor: '#E5E5EA',
+    backgroundColor: p.line,
   },
   saveLabel: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: p.onPrimary,
   },
   saveLabelDisabled: {
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   menu: {
     alignSelf: 'flex-end',
@@ -2502,10 +2526,10 @@ const styles = StyleSheet.create({
     marginTop: 4,
     paddingVertical: 4,
     borderRadius: 12,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E5E5EA',
-    shadowColor: '#000',
+    borderColor: p.line,
+    shadowColor: p.shadow,
     shadowOpacity: 0.12,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
@@ -2521,13 +2545,13 @@ const styles = StyleSheet.create({
   menuItemLabel: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#E5484D',
+    color: p.record,
   },
   status: {
     paddingHorizontal: 16,
     paddingTop: 8,
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   notice: {
     flexDirection: 'row',
@@ -2537,29 +2561,29 @@ const styles = StyleSheet.create({
     marginTop: 8,
     padding: 10,
     borderRadius: 10,
-    backgroundColor: '#FFF7E0',
+    backgroundColor: p.captureWarningTint,
   },
   noticeBad: {
-    backgroundColor: '#FDECEC',
+    backgroundColor: p.dangerTint,
   },
   noticeGood: {
-    backgroundColor: '#E8F6EE',
+    backgroundColor: p.captureSuccessTint,
   },
   noticeText: {
     flex: 1,
     fontSize: 13,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   noticeButton: {
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 999,
-    backgroundColor: '#1C1C1E',
+    backgroundColor: p.fillInk,
   },
   noticeButtonText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: p.onInk,
   },
   body: {
     flex: 1,
@@ -2568,7 +2592,7 @@ const styles = StyleSheet.create({
     padding: 24,
     fontSize: 15,
     lineHeight: 22,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   recordingBar: {
     marginBottom: 8,
@@ -2578,17 +2602,17 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   writeLine: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   writeQuestion: {
     marginTop: 6,
     fontSize: 17,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   writeTypeHere: {
     marginTop: 10,
@@ -2596,11 +2620,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: '#E5E5EA',
+    borderColor: p.line,
   },
   writeTypeHereLabel: {
     fontSize: 15,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   writeNotice: {
     marginHorizontal: 0,
@@ -2617,12 +2641,12 @@ const styles = StyleSheet.create({
   writeLinkLabel: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#2B7DE9',
+    color: p.brand,
   },
   cameraOverlay: {
     ...StyleSheet.absoluteFill,
     zIndex: 10,
     elevation: 10,
-    backgroundColor: '#000000',
+    backgroundColor: p.mediaBackdrop,
   },
-});
+}));

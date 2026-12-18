@@ -151,7 +151,14 @@ describe('a text edit', () => {
       await JournalRepository.update(entry.localId, { contentBlocks: EDITED, visibility: word });
 
       const item = await pushBatchAndReadItem();
-      expect(item.visibility).toBe(word);
+      if (word === 'custom') {
+        // 058 contracts/phone.md: a text edit of a custom memory sends neither the word nor an
+        // audience, so the Hub leaves the stored people exactly as they are (FR-011).
+        expect(item).not.toHaveProperty('visibility');
+        expect(item).not.toHaveProperty('audience');
+      } else {
+        expect(item.visibility).toBe(word);
+      }
       expect(item).not.toHaveProperty('audienceChanged');
       expect(storedRow(entry.localId).audience_changed).toBe(0);
     }

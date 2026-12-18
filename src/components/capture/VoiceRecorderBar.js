@@ -67,7 +67,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useBusyWhile } from '../../services/busyRegistry';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import {
   useAudioRecorder,
   useAudioRecorderState,
@@ -77,6 +77,8 @@ import {
   AudioQuality,
 } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** FR-006: a clip is limited to 5 minutes. */
 export const MAX_CLIP_MS = 5 * 60 * 1000;
@@ -218,6 +220,8 @@ export default function VoiceRecorderBar({
   maxDurationMs = MAX_CLIP_MS,
   style,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
 
   const [isRecording, setIsRecording] = useState(false);
@@ -552,7 +556,7 @@ export default function VoiceRecorderBar({
         style={[styles.voiceButton, style]}
         onPress={startRecording}
       >
-        <Ionicons name="mic" size={22} color="#2B7DE9" />
+        <Ionicons name="mic" size={22} color={palette.brand} />
         <Text style={styles.voiceLabel}>Voice</Text>
       </TouchableOpacity>
     );
@@ -585,7 +589,7 @@ export default function VoiceRecorderBar({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   voiceButton: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -595,7 +599,7 @@ const styles = StyleSheet.create({
   voiceLabel: {
     marginTop: 4,
     fontSize: 12,
-    color: '#2B7DE9',
+    color: p.brand,
   },
   bar: {
     flexDirection: 'row',
@@ -604,13 +608,13 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 12,
-    backgroundColor: '#FDECEC',
+    backgroundColor: p.dangerTint,
   },
   dot: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#E5484D',
+    backgroundColor: p.record,
   },
   barText: {
     flex: 1,
@@ -618,22 +622,22 @@ const styles = StyleSheet.create({
   timer: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#1C1C1E',
+    color: p.textLabel,
     fontVariant: ['tabular-nums'],
   },
   hint: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   stopButton: {
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: 999,
-    backgroundColor: '#E5484D',
+    backgroundColor: p.recordFill,
   },
   stopLabel: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#FFFFFF',
+    color: p.onPrimary,
   },
-});
+}));

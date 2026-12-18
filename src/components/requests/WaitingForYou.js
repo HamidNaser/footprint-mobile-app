@@ -20,7 +20,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 import { block, changeMyWord, confirmClaim, confirmProposal, declineProposal, dismissNote, getSummary, letGo, rejectClaim, respondFamily, respondFriend } from '../../services/RequestsService';
 import { useMemoryQuestionsSummary } from '../../hooks/useMemoryQuestionsSummary';
@@ -29,6 +29,7 @@ import MemoryQuestionCard from './MemoryQuestionCard';
 import { checkInvitation } from './blockRules';
 import ConfirmedNote from './ConfirmedNote';
 import { RETRY_BUTTON, WAITING_FOR_YOU_TITLE, WAITING_LOAD_FAILED_TEXT, seeAll, waitingForYouHeading, willBeAskedToAgree } from './requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 // How many of each source's own cards show inline before "See all" -- the same "newest two" shape
 // 039 already uses for the Users side, carried over to the Hub side so neither source crowds the
@@ -36,6 +37,7 @@ import { RETRY_BUTTON, WAITING_FOR_YOU_TITLE, WAITING_LOAD_FAILED_TEXT, seeAll, 
 const INLINE_LIMIT = 2;
 
 export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion }) {
+  const styles = useStyles();
   const [summary, setSummary] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -254,10 +256,10 @@ export default function WaitingForYou({ accessToken, onSeeAll, onAnswerQuestion 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: { marginBottom: 8 },
-  title: { fontSize: 16, fontWeight: '700', color: '#1a1a2e', marginBottom: 8 },
-  agree: { fontSize: 14, color: '#64748b', marginBottom: 8 },
-  failedText: { fontSize: 14, color: '#64748b' },
-  seeAll: { fontSize: 15, fontWeight: '600', color: '#4361ee', paddingVertical: 8, marginBottom: 8 },
-});
+  title: { fontSize: 16, fontWeight: '700', color: p.textInk, marginBottom: 8 },
+  agree: { fontSize: 14, color: p.textSlateMuted, marginBottom: 8 },
+  failedText: { fontSize: 14, color: p.textSlateMuted },
+  seeAll: { fontSize: 15, fontWeight: '600', color: p.primaryText, paddingVertical: 8, marginBottom: 8 },
+}));

@@ -38,6 +38,8 @@ import { View, Text, StyleSheet, Platform, TouchableOpacity } from 'react-native
 import MapView, { Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import NumberedPin from './NumberedPin';
 import { toNumberedPieces } from '../../utils/memoryPieces';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 /**
  * The height of the map itself. Exported because `JournalEntryCard` mounts this component only
@@ -103,7 +105,6 @@ const MIN_SPAN_DEGREES = 0.004;
 const SPAN_PADDING = 1.8;
 
 /** The app's primary blue, as `PlaceMapPreview` uses it. */
-const ROUTE_COLOUR = '#4361ee';
 
 /** Dashed, in the same pattern as the journal map's trail (`JournalMapView.js:373`). */
 const ROUTE_DASH_PATTERN = [5, 5];
@@ -148,6 +149,8 @@ const pieceCount = (count) => `${count} ${count === 1 ? 'piece' : 'pieces'}`;
  *   holds. The card highlights them all and brings the first into view (FR-025).
  */
 function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { groups, withoutPlaceCount } = useMemo(
     () => toNumberedPieces(entry, serverUpdatedAt),
     [entry, serverUpdatedAt],
@@ -230,7 +233,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress }) {
           {route.length > 1 && (
             <Polyline
               coordinates={route}
-              strokeColor={ROUTE_COLOUR}
+              strokeColor={palette.primary}
               strokeWidth={2}
               lineDashPattern={ROUTE_DASH_PATTERN}
             />
@@ -283,7 +286,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt, onPinPress }) {
 
 export default memo(MemoryRouteMap);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     marginTop: MEMORY_ROUTE_MAP_GAP,
   },
@@ -291,12 +294,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: TITLE_LINE_HEIGHT,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   subtitle: {
     fontSize: 13,
     lineHeight: SUBTITLE_LINE_HEIGHT,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: SUBTITLE_GAP,
   },
   frame: {
@@ -304,7 +307,7 @@ const styles = StyleSheet.create({
     marginTop: FRAME_GAP,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#E8EEFF',
+    backgroundColor: p.primaryTint,
   },
   zoomButtons: {
     position: 'absolute',
@@ -315,7 +318,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: p.mapGlass,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -325,12 +328,12 @@ const styles = StyleSheet.create({
   zoomButtonText: {
     fontSize: 22,
     lineHeight: 24,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   withoutPlace: {
     fontSize: 13,
     lineHeight: WITHOUT_PLACE_LINE_HEIGHT,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: WITHOUT_PLACE_GAP,
   },
-});
+}));

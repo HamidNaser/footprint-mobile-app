@@ -11,14 +11,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
 import { searchPlaces, placeDisplay, MIN_QUERY_LENGTH, MAX_QUERY_LENGTH } from '../../services/PlaceSearchService';
+import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
+import { makeStyles } from '../../theme/makeStyles';
 
 export const SEARCH_DEBOUNCE_MS = 300;
 export const PLACES_UNAVAILABLE_TEXT = "The list of places isn't available right now. What you type is kept.";
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
-
 export default function PlaceSearchField({ label, placeholder, value, onChange, accessToken, testID }) {
+  const styles = useStyles();
+  const { look, palette } = useLook();
   const [text, setText] = useState(value?.text ?? '');
   const [places, setPlaces] = useState([]);
   const [unavailable, setUnavailable] = useState(false);
@@ -66,6 +68,7 @@ export default function PlaceSearchField({ label, placeholder, value, onChange, 
         value={text}
         onChangeText={handleChange}
         placeholder={placeholder}
+        placeholderTextColor={placeholderColour({ look, palette })}
         autoCorrect={false}
         maxLength={200}
         accessibilityLabel={label}
@@ -81,20 +84,21 @@ export default function PlaceSearchField({ label, placeholder, value, onChange, 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   wrap: { marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: '#1a1a2e', marginBottom: 6 },
+  label: { fontSize: 14, fontWeight: '600', color: p.textInk, marginBottom: 6 },
   input: {
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: p.lineSlate,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
-    backgroundColor: '#fff',
+    color: p.textStrong,
+    backgroundColor: p.surface,
   },
-  option: { paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: '#f1f5f9', backgroundColor: '#fff' },
-  optionName: { fontSize: 15, fontWeight: '600', color: '#1a1a2e' },
-  optionRest: { fontSize: 13, color: TEXT_MUTED, marginTop: 2 },
-  note: { fontSize: 13, color: PRIMARY_COLOR, marginTop: 6 },
-});
+  option: { paddingVertical: 10, paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: p.lineSlateFaint, backgroundColor: p.surface },
+  optionName: { fontSize: 15, fontWeight: '600', color: p.textInk },
+  optionRest: { fontSize: 13, color: p.textSlateMuted, marginTop: 2 },
+  note: { fontSize: 13, color: p.primaryText, marginTop: 6 },
+}));

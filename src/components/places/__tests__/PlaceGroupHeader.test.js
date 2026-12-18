@@ -63,4 +63,49 @@ describe('PlaceGroupHeader', () => {
     };
     expect(size(0)).toBeGreaterThan(size(2));
   });
+
+  describe('country flag (064)', () => {
+    const ITALY = String.fromCodePoint(0x1f1ee, 0x1f1f9);
+    const flagNode = (r) => r.root.findAllByType(Text).find((t) => t.props.children === ITALY);
+    const order = (r) => r.root.findAllByType(Text).map((t) => t.props.children);
+    const label = (props) =>
+      render(props).root.findAll((n) => n.props.testID === 'hdr' && n.props.accessibilityRole)[0].props.accessibilityLabel;
+
+    it('shows the flag before the name for a known code', () => {
+      const r = render({ countryCode: 'IT' });
+      expect(flagNode(r)).toBeTruthy();
+      const o = order(r);
+      expect(o.indexOf(ITALY)).toBeGreaterThanOrEqual(0);
+      expect(o.indexOf(ITALY)).toBeLessThan(o.indexOf('Italy'));
+    });
+
+    it('shows nothing extra for null, XX or a missing code', () => {
+      const base = order(render()).length;
+      for (const countryCode of [null, 'XX', undefined]) {
+        expect(order(render({ countryCode })).length).toBe(base);
+      }
+    });
+
+    it('hides the flag from screen readers', () => {
+      const f = flagNode(render({ countryCode: 'IT' }));
+      expect(f.props.accessible).toBe(false);
+      expect(f.props.importantForAccessibility).toBe('no-hide-descendants');
+      expect(f.props.accessibilityElementsHidden).toBe(true);
+    });
+
+    it('keeps the row label unchanged with and without a flag, in both branches', () => {
+      expect(label({ countryCode: 'IT' })).toBe('Italy, 37 memories');
+      expect(label({})).toBe('Italy, 37 memories');
+      expect(label({ countryCode: 'IT', onPress: undefined })).toBe('Italy, 37 memories');
+    });
+
+    it('keeps the name on one line', () => {
+      const name = render({ countryCode: 'IT' }).root.findAllByType(Text).find((t) => t.props.children === 'Italy');
+      expect(name.props.numberOfLines).toBe(1);
+    });
+
+    it('shows the flag in the plain header too', () => {
+      expect(flagNode(render({ countryCode: 'IT', onPress: undefined }))).toBeTruthy();
+    });
+  });
 });

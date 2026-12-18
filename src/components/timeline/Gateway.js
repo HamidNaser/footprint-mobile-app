@@ -60,10 +60,11 @@ import {
   TIMELINE_GATEWAY_SUBTITLE_TEXT,
   timelineGatewayFromYearText,
 } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
 
-const TEXT = '#E8EEF7';
-const MUTED = '#8AA0BC';
-const BORDER = '#2a3b57';
+
+
+
 
 /**
  * @param {Array<{personId: string, name: string, avatar: string|null, birthYear: number,
@@ -73,6 +74,7 @@ const BORDER = '#2a3b57';
  *   parent object.
  */
 export default function Gateway({ gateway = [], onSelectParent }) {
+  const styles = useStyles();
   if (!gateway || gateway.length === 0) return null;
 
   return (
@@ -107,18 +109,18 @@ export default function Gateway({ gateway = [], onSelectParent }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     marginTop: 20,
     marginBottom: 12,
     padding: 16,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: BORDER,
-    backgroundColor: '#0f1d33',
+    borderColor: p.timelineLine,
+    backgroundColor: p.timelineGateway,
   },
   kicker: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.6,
@@ -126,14 +128,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   title: {
-    color: TEXT,
+    color: p.timelineText,
     fontSize: 16,
     fontWeight: '800',
     textAlign: 'center',
     marginTop: 6,
   },
   subtitle: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 12,
     textAlign: 'center',
     marginTop: 4,
@@ -151,18 +153,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: p.timelineLine,
     minWidth: 110,
   },
   branchName: {
-    color: TEXT,
+    color: p.timelineText,
     fontSize: 13,
     fontWeight: '700',
     marginTop: 6,
   },
   branchYear: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 11,
     marginTop: 2,
   },
-});
+}));

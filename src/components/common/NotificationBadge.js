@@ -8,6 +8,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useRealtime } from '../../context';
+import { makeStyles } from '../../theme/makeStyles';
 
 /**
  * Notification Badge
@@ -19,6 +20,7 @@ export function NotificationBadge({
   style,
   textStyle,
 }) {
+  const styles = useStyles();
   const { unreadNotificationCount } = useRealtime();
   
   const count = propCount ?? unreadNotificationCount;
@@ -46,9 +48,9 @@ export function NotificationBadge({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   badge: {
-    backgroundColor: '#FF3B30',
+    backgroundColor: p.dangerFill,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
@@ -76,7 +78,7 @@ const styles = StyleSheet.create({
     right: -8,
   },
   text: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontWeight: 'bold',
   },
   textSmall: {
@@ -88,6 +90,6 @@ const styles = StyleSheet.create({
   textLarge: {
     fontSize: 14,
   },
-});
+}));
 
 export default NotificationBadge;

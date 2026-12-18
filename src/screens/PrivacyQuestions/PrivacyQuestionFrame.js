@@ -1,10 +1,12 @@
 /** Shared shell of the first-open questions: title, text, a Sign out link, no close or back (054 T019). */
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SIGN_OUT, SAVE_FAILED } from './wording';
+import { makeStyles } from '../../theme/makeStyles';
 
 export default function PrivacyQuestionFrame({ title, text, error, onSignOut, children }) {
+  const styles = useStyles();
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -22,25 +24,26 @@ export default function PrivacyQuestionFrame({ title, text, error, onSignOut, ch
   );
 }
 
-export const choiceStyles = StyleSheet.create({
+/** The shared choice button; a hook because its colours follow the look (059). */
+export const useChoiceStyles = makeStyles((p) => ({
   button: {
     borderWidth: 1,
-    borderColor: '#2B7DE9',
+    borderColor: p.brand,
     borderRadius: 10,
     paddingVertical: 14,
     alignItems: 'center',
     marginTop: 12,
-    backgroundColor: '#fff',
+    backgroundColor: p.surface,
   },
-  buttonText: { fontSize: 16, color: '#2B7DE9', fontWeight: '600' },
-});
+  buttonText: { fontSize: 16, color: p.brand, fontWeight: '600' },
+}));
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.surface },
   content: { padding: 24, paddingTop: 48 },
-  title: { fontSize: 24, fontWeight: '700', color: '#222', marginBottom: 12 },
-  text: { fontSize: 16, color: '#444', lineHeight: 22, marginBottom: 16 },
-  error: { color: '#C0392B', marginTop: 16, fontSize: 15 },
+  title: { fontSize: 24, fontWeight: '700', color: p.textDeep, marginBottom: 12 },
+  text: { fontSize: 16, color: p.textDark, lineHeight: 22, marginBottom: 16 },
+  error: { color: p.dangerDeep, marginTop: 16, fontSize: 15 },
   footer: { padding: 16, alignItems: 'center' },
-  signOut: { color: '#2B7DE9', fontSize: 15 },
-});
+  signOut: { color: p.brand, fontSize: 15 },
+}));

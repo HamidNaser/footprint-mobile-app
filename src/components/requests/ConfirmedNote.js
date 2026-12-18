@@ -5,10 +5,12 @@
  */
 
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { DISMISS_NOTE_LABEL, confirmedNote, confirmedNoWordNote, wordText } from './requestsWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 export default function ConfirmedNote({ note, onDismiss }) {
+  const styles = useStyles();
   // `relationship` is an enum name or the custom word as typed (ruling E-1); a family note without one assumes none.
   const family = note?.kind === 'family';
   const word = family ? wordText(note.relationship) : '';
@@ -28,11 +30,11 @@ export default function ConfirmedNote({ note, onDismiss }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   note: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-    marginBottom: 12, padding: 14, borderRadius: 16, backgroundColor: '#ecfdf5',
+    marginBottom: 12, padding: 14, borderRadius: 16, backgroundColor: p.successTint,
   },
-  text: { flex: 1, fontSize: 14, color: '#14532d' },
-  dismiss: { fontSize: 14, fontWeight: '600', color: '#4361ee' },
-});
+  text: { flex: 1, fontSize: 14, color: p.successTextDeep },
+  dismiss: { fontSize: 14, fontWeight: '600', color: p.primaryText },
+}));

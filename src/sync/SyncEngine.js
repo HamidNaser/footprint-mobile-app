@@ -1245,7 +1245,12 @@ class SyncEngineClass {
     // 048 R4: the push carried "the person picked a different audience", and the server has now
     // heard it. Cleared only while the stored audience is still the one that was sent.
     if (sent?.audienceChanged === true || sent?.audience_changed === 1) {
-      await JournalRepository.clearAudienceChanged(operation.entityId, sent.visibility);
+      // 058: and the list it carried -- another list picked meanwhile is another audience.
+      await JournalRepository.clearAudienceChanged(
+        operation.entityId,
+        sent.visibility,
+        sent.sharedWith === undefined ? undefined : (sent.sharedWith ?? null),
+      );
     }
 
     this._emit(SyncEvent.ENTRY_SYNCED, {
@@ -1426,6 +1431,9 @@ class SyncEngineClass {
         contentBlocks: mapped.contentBlocks,
         location: mapped.location,
         visibility: mapped.visibility,
+        // 058: the server's list travels with its word; `applyServerUpdate` keeps it only
+        // with `custom` and clears it under any other word.
+        sharedWith: mapped.sharedWith,
         // The server's own last-save time, which `createFromServer` records for a memory
         // arriving for the first time and this records for every later copy of one. It is the
         // reference the read-time piece-ordering rule compares a capture moment against

@@ -16,19 +16,17 @@
  * stays in that component's own `StyleSheet`, where it can be read beside the thing it styles --
  * this module is not a theme and should not grow into one.
  * </p>
+ * <p>
+ * 059: the heading's colour follows the look, so the style is built from the palette
+ * (`useTravelHeadingStyle()` inside a component) rather than exported as a fixed object.
+ * </p>
  */
 
-import { StyleSheet } from 'react-native';
+import { makeStyles } from '../../theme/makeStyles';
 
-/** The Timeline's muted grey -- the colour the shared styles below use. The same literal appears
- * as a private `MUTED` in most of `components/timeline/`'s own files; this export deliberately
- * does not try to replace those (that is a repo-wide tidy of its own), it only gives the shared
- * styles here a name for it. */
-export const TIMELINE_MUTED = '#8AA0BC';
-
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   travelHeading: {
-    color: TIMELINE_MUTED,
+    color: p.timelineMuted,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.6,
@@ -37,9 +35,11 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 4,
   },
-});
+}));
 
-/** The heading above a list of years, on either side of the tab. */
-export const TIMELINE_TRAVEL_HEADING_STYLE = styles.travelHeading;
+/** The heading above a list of years, on either side of the tab, in the colours of the current look. */
+export function useTravelHeadingStyle() {
+  return useStyles().travelHeading;
+}
 
-export default { TIMELINE_MUTED, TIMELINE_TRAVEL_HEADING_STYLE };
+export default { useTravelHeadingStyle };

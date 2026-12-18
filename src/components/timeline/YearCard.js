@@ -57,6 +57,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Dimensions } from 'react-nati
 
 import Avatar from '../Avatar';
 import DerivativeImage from '../media/DerivativeImage';
+import { makeStyles } from '../../theme/makeStyles';
 
 /** Places on one Generations row (FR-034's "three places of one size"). */
 export const YEAR_PLACES_PER_ROW = 3;
@@ -105,7 +106,7 @@ export const YEAR_CARD_HEIGHT = Math.round(YEAR_CARD_WIDTH * 0.72);
  * `StyleSheet.create` call, and nesting a plain object inside one (as this file's other callers
  * already do with `YEAR_CARD_WIDTH` etc.) is how React Native expects a shared value to be reused.
  */
-export const YEAR_CARD_BADGE_STYLE = {
+export const yearCardBadgeStyle = (palette) => ({
   position: 'absolute',
   right: 5,
   top: 5,
@@ -115,20 +116,20 @@ export const YEAR_CARD_BADGE_STYLE = {
   paddingHorizontal: 5,
   paddingVertical: 1,
   borderRadius: 7,
-  backgroundColor: 'rgba(0,0,0,0.55)',
-};
-export const YEAR_CARD_BADGE_TEXT_STYLE = {
-  color: '#fff',
+  backgroundColor: palette.timelineScrim,
+});
+export const yearCardBadgeTextStyle = (palette) => ({
+  color: palette.onMedia,
   fontSize: 11,
   fontWeight: '700',
-};
+});
 
 const FACE_MARK_SIZE = 22;
 
-const TEXT = '#E8EEF7';
-const MUTED = '#8AA0BC';
-const BORDER = '#2a3b57';
-const SURFACE = '#1b2638';
+
+
+
+
 
 /** The circle hues, in order down the list. Written as hues rather than as flat hex values
  * because that is how this app already makes a set of distinguishable colours (`Avatar.js`);
@@ -163,6 +164,7 @@ export function yearCircleColor(position) {
  * a 56 px target, is what opens a year.
  */
 export function YearCircle({ year, position = 0, testID }) {
+  const styles = useStyles();
   return (
     <View style={[styles.circle, { backgroundColor: yearCircleColor(position) }]} testID={testID}>
       <Text style={styles.circleText}>{year}</Text>
@@ -199,6 +201,7 @@ function YearCard({
   pictureTestID,
   countTestID,
 }) {
+  const styles = useStyles();
   const hasPicture = !!media;
   const showsCount = Number.isFinite(count) && count > 0;
   const actionLabel = action?.label;
@@ -249,7 +252,7 @@ function YearCard({
 
 export default React.memo(YearCard);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   circle: {
     width: YEAR_CIRCLE_SIZE,
     height: YEAR_CIRCLE_SIZE,
@@ -258,7 +261,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   circleText: {
-    color: '#fff',
+    color: p.onMedia,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -270,12 +273,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   placeFilled: {
-    backgroundColor: SURFACE,
+    backgroundColor: p.timelineSurface,
   },
   placeEmpty: {
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: BORDER,
+    borderColor: p.timelineLine,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -289,7 +292,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   words: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 11,
     textAlign: 'center',
   },
@@ -299,10 +302,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: p.timelineLine,
   },
   actionText: {
-    color: TEXT,
+    color: p.timelineText,
     fontSize: 11,
     fontWeight: '600',
   },
@@ -312,7 +315,7 @@ const styles = StyleSheet.create({
     top: 5,
     borderRadius: FACE_MARK_SIZE / 2,
     borderWidth: 2,
-    borderColor: '#fff',
+    borderColor: p.onMedia,
     overflow: 'hidden',
   },
   count: {
@@ -325,11 +328,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 7,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: p.timelineScrim,
   },
   countText: {
-    color: '#fff',
+    color: p.onMedia,
     fontSize: 11,
     fontWeight: '700',
   },
-});
+}));

@@ -130,7 +130,7 @@ import { View, Text, PanResponder, ScrollView, StyleSheet, TouchableOpacity } fr
 
 import PeopleRail from '../PeopleRail';
 import { announceTimelineChange } from '../timelineChanges';
-import { TIMELINE_TRAVEL_HEADING_STYLE } from '../timelineStyles';
+import { useTravelHeadingStyle } from '../timelineStyles';
 import { yearSwipePanConfig } from '../timelineSwipe';
 import {
   TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
@@ -148,6 +148,7 @@ import SameYearYears from './SameYearYears';
 import { ageText, knownYear, listedYears } from './sameYearModel';
 import { useSameYearData } from './useSameYearData';
 import { SAME_YEAR_SCROLLS, SAME_YEAR_VIEW, useSameYearPlace } from './useSameYearPlace';
+import { makeStyles } from '../../../theme/makeStyles';
 
 /** One shared empty array for the very first render's `columns`, so the ref's initial value is a
  * stable identity rather than a fresh array per mount. */
@@ -155,7 +156,7 @@ const NO_COLUMNS = Object.freeze([]);
 
 /** The tab's own link colour, as `SameYearHeader.js`, `ShowAllList.js` and `HighlightList.js`
  * already write it. */
-const LINK = '#4361ee';
+
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
@@ -189,6 +190,8 @@ const SameYear = forwardRef(function SameYear({
   currentUserId = null,
   onOpenInJournal,
 }, ref) {
+  const styles = useStyles();
+  const travelHeadingStyle = useTravelHeadingStyle();
   // `data-model.md`'s `window` row for this side -- see this file's header for why it is held
   // here and not inside either hook.
   const [windowStart, setWindowStart] = useState(0);
@@ -906,7 +909,7 @@ const SameYear = forwardRef(function SameYear({
       {/* The same heading `TimelineScreen.js` draws above Generations' own list of years -- the
           approved `years` state carries it on this side too. Shared from `timelineStyles.js`
           rather than copied, so the two sides cannot drift apart (fix round 1, review Minor). */}
-      <Text style={TIMELINE_TRAVEL_HEADING_STYLE}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
+      <Text style={travelHeadingStyle}>{TIMELINE_TRAVEL_TO_A_YEAR_TEXT}</Text>
 
       <SameYearYears
         ref={yearsListRef}
@@ -934,7 +937,7 @@ const SameYear = forwardRef(function SameYear({
 
 export default SameYear;
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   root: { flex: 1 },
   // The year page's own two list branches. `flex: 1` on both, so each fills what is left under the
   // header and the photos -- and, in the full-list branch, so `ShowAllList`'s own `FlatList` has a
@@ -947,5 +950,5 @@ const styles = StyleSheet.create({
   swipeRegion: { flex: 1 },
   // FR-006's way back, between the photo rows it undoes the collapsing of and the list below.
   showEveryone: { alignSelf: 'flex-start', paddingHorizontal: 16, paddingVertical: 8 },
-  showEveryoneText: { color: LINK, fontSize: 14, fontWeight: '600' },
-});
+  showEveryoneText: { color: p.primaryText, fontSize: 14, fontWeight: '600' },
+}));

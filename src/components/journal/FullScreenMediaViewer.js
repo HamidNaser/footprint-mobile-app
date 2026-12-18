@@ -26,13 +26,19 @@ import { useEvent } from 'expo';
 import DerivativeImage from '../media/DerivativeImage';
 import { useBusyWhile } from '../../services/busyRegistry';
 import { useFreshMediaUrl } from '../../hooks/useFreshMediaUrl';
+import { canPlay, useMediaPlayback } from '../media/videoPlayback';
+import VideoPlaybackNotice from '../media/VideoPlaybackNotice';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 /**
  * Single photo item
  */
-const PhotoItem = memo(({ photo, width }) => (
+const PhotoItem = memo(({ photo, width }) => {
+    const styles = useStyles();
+    return (
   <View style={[styles.mediaContainer, { width }]}>
     <DerivativeImage
       media={photo}
@@ -41,12 +47,15 @@ const PhotoItem = memo(({ photo, width }) => (
       resizeMode="contain"
     />
   </View>
-));
+);
+  });
 
 /**
  * Single video item with playback controls
  */
 const VideoItem = memo(({ video, width, isActive, isOwn }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [showControls, setShowControls] = useState(true);
   // 049 T016 (FR-007): her own video with no file here asks for a fresh address; null while it does.
   const uri = useFreshMediaUrl({
@@ -56,10 +65,15 @@ const VideoItem = memo(({ video, width, isActive, isOwn }) => {
     isOwn,
   });
 
+  // 062: where the playable copy stands. Absent plays the original as before; ready plays the
+  // copy; unknown / preparing / failed start no player at all (a play that fails, SC-004).
+  const playback = useMediaPlayback(video);
+  const sourceUri = playback.state === 'ready' ? playback.url : playback.state === 'absent' ? uri : null;
+
   // expo-video replaces expo-av's ref-and-status pattern with a player object that
   // owns its own state. Position and duration are seconds here, not milliseconds.
   const player = useVideoPlayer(
-    uri ? { uri } : null,
+    sourceUri ? { uri: sourceUri } : null,
     (p) => { p.loop = true; }
   );
   const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: false });
@@ -67,13 +81,13 @@ const VideoItem = memo(({ video, width, isActive, isOwn }) => {
   useBusyWhile(isPlaying, 'playing');
 
   const togglePlayPause = useCallback(() => {
-    if (!uri) return;
+    if (!sourceUri) return;
     if (isPlaying) {
       player.pause();
     } else {
       player.play();
     }
-  }, [isPlaying, player, uri]);
+  }, [isPlaying, player, sourceUri]);
 
   // Pause when not active
   React.useEffect(() => {
@@ -81,6 +95,14 @@ const VideoItem = memo(({ video, width, isActive, isOwn }) => {
       player.pause();
     }
   }, [isActive, isPlaying, player]);
+
+  if (!canPlay(playback)) {
+    return (
+      <View style={[styles.mediaContainer, { width }]}>
+        <VideoPlaybackNotice playback={playback} media={video} />
+      </View>
+    );
+  }
 
   return (
     <TouchableOpacity 
@@ -106,7 +128,7 @@ const VideoItem = memo(({ video, width, isActive, isOwn }) => {
             <Ionicons 
               name={isPlaying ? 'pause' : 'play'} 
               size={48} 
-              color="#FFF" 
+              color={palette.onMedia} 
             />
           </View>
         </TouchableOpacity>
@@ -153,6 +175,8 @@ export const FullScreenMediaViewer = memo(({
   // 049 T016: the items are the reader's own, so a video with no file here may ask for a fresh address.
   isOwn = false,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const flatListRef = useRef(null);
   // Tracks the last index actually reported, so the effect below can tell "the reader moved"
@@ -169,12 +193,14 @@ export const FullScreenMediaViewer = memo(({
       // below that calls `onIndexChange`, rather than reported as a move.
       lastReportedIndexRef.current = initialIndex;
       // Scroll to initial index after a small delay
-      setTimeout(() => {
+      const scrollTimer = setTimeout(() => {
         flatListRef.current?.scrollToIndex({
           index: initialIndex,
           animated: false
         });
       }, 100);
+      // 059: cleared on unmount / re-run so it cannot fire after the viewer is gone.
+      return () => clearTimeout(scrollTimer);
     }
   }, [visible, initialIndex]);
 
@@ -241,7 +267,7 @@ export const FullScreenMediaViewer = memo(({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+      <StatusBar barStyle="light-content" backgroundColor={palette.transparent} translucent />
       
       <View style={styles.container}>
         {/* Media carousel */}
@@ -265,7 +291,7 @@ export const FullScreenMediaViewer = memo(({
         {/* Top bar with close button and counter */}
         <View style={styles.topBar}>
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-            <Ionicons name="close" size={28} color="#FFF" />
+            <Ionicons name="close" size={28} color={palette.onMedia} />
           </TouchableOpacity>
           
           <Text style={styles.counter} testID="full-screen-media-viewer-counter">
@@ -280,12 +306,12 @@ export const FullScreenMediaViewer = memo(({
           <>
             {currentIndex > 0 && (
               <View style={[styles.navHint, styles.navHintLeft]}>
-                <Ionicons name="chevron-back" size={24} color="rgba(255,255,255,0.5)" />
+                <Ionicons name="chevron-back" size={24} color={palette.onMediaMuted} />
               </View>
             )}
             {currentIndex < media.length - 1 && (
               <View style={[styles.navHint, styles.navHintRight]}>
-                <Ionicons name="chevron-forward" size={24} color="rgba(255,255,255,0.5)" />
+                <Ionicons name="chevron-forward" size={24} color={palette.onMediaMuted} />
               </View>
             )}
           </>
@@ -304,10 +330,10 @@ export const FullScreenMediaViewer = memo(({
   );
 });
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: p.mediaBackdrop,
   },
 
   // Media container
@@ -335,7 +361,7 @@ const styles = StyleSheet.create({
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -345,11 +371,11 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 3,
-    backgroundColor: 'rgba(255,255,255,0.3)',
+    backgroundColor: p.onMediaControl,
   },
   progressBar: {
     height: '100%',
-    backgroundColor: '#007AFF',
+    backgroundColor: p.accent,
   },
 
   // Top bar
@@ -364,7 +390,7 @@ const styles = StyleSheet.create({
     paddingTop: Platform.OS === 'ios' ? 50 : 40,
     paddingHorizontal: 16,
     paddingBottom: 16,
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    backgroundColor: p.overlayFaint,
   },
   closeButton: {
     width: 44,
@@ -375,7 +401,7 @@ const styles = StyleSheet.create({
   counter: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#FFF',
+    color: p.onMedia,
   },
   placeholder: {
     width: 44,
@@ -407,13 +433,13 @@ const styles = StyleSheet.create({
     right: 0,
     paddingHorizontal: 16,
     paddingVertical: 14,
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    backgroundColor: p.overlayFaint,
   },
   captionText: {
-    color: '#FFF',
+    color: p.onMedia,
     fontSize: 14,
     textAlign: 'center',
   },
-});
+}));
 
 export default FullScreenMediaViewer;

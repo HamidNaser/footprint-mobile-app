@@ -45,9 +45,8 @@ import {
   SUGGESTIONS_RETRY_TEXT,
   SUGGESTIONS_TAB_TEXT,
 } from './suggestionsWording';
-
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#64748b';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 const LISTS = [
   { key: 'main', label: SUGGESTIONS_TAB_TEXT },
@@ -71,6 +70,8 @@ const restore = (items, suggestion, index) => {
 export default function SuggestionsView({
   accessToken, senderName = '', offContent = null, onAddDetail, onSeeAll, onAnswerQuestion,
 }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const [tab, setTab] = useState('main');
   const [lists, setLists] = useState({ main: NOT_LOADED, later: NOT_LOADED });
   const [off, setOff] = useState(false);
@@ -257,7 +258,7 @@ export default function SuggestionsView({
     if (current.status !== 'ready') {
       return (
         <View style={styles.centred}>
-          <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+          <ActivityIndicator size="large" color={palette.primary} />
         </View>
       );
     }
@@ -326,7 +327,7 @@ export default function SuggestionsView({
           </>
         ) : (
           <View style={styles.centred}>
-            <ActivityIndicator size="large" color={PRIMARY_COLOR} />
+            <ActivityIndicator size="large" color={palette.primary} />
           </View>
         )}
       </ScrollView>
@@ -343,7 +344,7 @@ export default function SuggestionsView({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: { flex: 1 },
   // Inside the scrolling content, which already has the side padding.
   switchRow: { flexDirection: 'row', paddingVertical: 8, gap: 8 },
@@ -352,28 +353,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 6,
     borderRadius: 16,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.background,
   },
-  switchItemSelected: { backgroundColor: '#007AFF' },
-  switchLabel: { fontSize: 14, fontWeight: '600', color: '#3C3C43' },
-  switchLabelSelected: { color: '#fff' },
-  answerFailed: { fontSize: 13, color: '#dc2626', paddingVertical: 4 },
+  switchItemSelected: { backgroundColor: p.accent },
+  switchLabel: { fontSize: 14, fontWeight: '600', color: p.textLabelSecondary },
+  switchLabelSelected: { color: p.onPrimary },
+  answerFailed: { fontSize: 13, color: p.dangerStrong, paddingVertical: 4 },
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 20, flexGrow: 1 },
   inviteRow: { flexDirection: 'row', gap: 8, marginTop: 20 },
   inviteItem: { flex: 1 },
-  intro: { fontSize: 14, color: TEXT_MUTED, marginBottom: 12 },
-  empty: { fontSize: 15, color: TEXT_MUTED, textAlign: 'center', paddingVertical: 24 },
+  intro: { fontSize: 14, color: p.textSlateMuted, marginBottom: 12 },
+  empty: { fontSize: 15, color: p.textSlateMuted, textAlign: 'center', paddingVertical: 24 },
   centred: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 60 },
-  box: { padding: 16, borderRadius: 16, backgroundColor: '#fff' },
-  boxText: { fontSize: 15, color: '#333', marginBottom: 12 },
-  inviteText: { fontSize: 15, color: PRIMARY_COLOR },
+  box: { padding: 16, borderRadius: 16, backgroundColor: p.surface },
+  boxText: { fontSize: 15, color: p.text, marginBottom: 12 },
+  inviteText: { fontSize: 15, color: p.primaryText },
   retryButton: {
     alignSelf: 'flex-start',
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: PRIMARY_COLOR,
+    borderColor: p.primary,
   },
-  retryText: { fontSize: 15, fontWeight: '600', color: PRIMARY_COLOR },
-});
+  retryText: { fontSize: 15, fontWeight: '600', color: p.primaryText },
+}));

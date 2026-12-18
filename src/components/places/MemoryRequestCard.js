@@ -27,13 +27,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAskablePeople } from '../../hooks/useAskablePeople';
 import { createMemoryRequest } from '../../api/PlacesApi';
 import DerivativeImage from '../media/DerivativeImage';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_COLOR = '#333333';
-const TEXT_MUTED = '#666666';
-const BORDER_COLOR = '#e0e0e0';
-const SURFACE_COLOR = '#FFFFFF';
-const BACKGROUND_COLOR = '#F0F4FF';
 
 const MESSAGE_LIMIT = 500;
 
@@ -46,7 +42,10 @@ export function joinNames(names) {
   return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 }
 
-const PersonRow = React.memo(({ person, selected, onToggle }) => (
+const PersonRow = React.memo(({ person, selected, onToggle }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <TouchableOpacity
     testID={`askable-person-${person.id}`}
     style={[styles.personRow, selected && styles.personRowSelected]}
@@ -63,10 +62,11 @@ const PersonRow = React.memo(({ person, selected, onToggle }) => (
     )}
     <Text style={styles.personName} numberOfLines={1}>{person.name}</Text>
     <View style={[styles.checkbox, selected && styles.checkboxChecked]}>
-      {selected && <Ionicons name="checkmark" size={14} color="#FFF" />}
+      {selected && <Ionicons name="checkmark" size={14} color={palette.onPrimary} />}
     </View>
   </TouchableOpacity>
-));
+);
+});
 
 /**
  * @param {object} props
@@ -80,6 +80,8 @@ const PersonRow = React.memo(({ person, selected, onToggle }) => (
  * @param {(outcome: {sentNames: string[], failedNames: string[]}) => void} [props.onSent]
  */
 export default function MemoryRequestCard({ visible, place, memory, onClose, onSent }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { people, isEmpty, isLoading, error, retry } = useAskablePeople(place);
   const [selectedIds, setSelectedIds] = useState([]);
   const [message, setMessage] = useState('');
@@ -151,7 +153,7 @@ export default function MemoryRequestCard({ visible, place, memory, onClose, onS
       <View style={styles.container}>
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} style={styles.closeButton} testID="ask-close-button">
-            <Ionicons name="close" size={24} color={TEXT_COLOR} />
+            <Ionicons name="close" size={24} color={palette.text} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Ask for a memory</Text>
           <View style={{ width: 32 }} />
@@ -185,15 +187,15 @@ export default function MemoryRequestCard({ visible, place, memory, onClose, onS
           <Text style={styles.sectionTitle}>Who should we ask?</Text>
 
           {isLoading && (
-            <ActivityIndicator style={styles.loading} color={PRIMARY_COLOR} testID="askable-loading" />
+            <ActivityIndicator style={styles.loading} color={palette.primaryText} testID="askable-loading" />
           )}
 
           {!isLoading && error && (
             <View style={styles.errorState} testID="askable-error">
-              <Ionicons name="cloud-offline-outline" size={32} color="#FF3B30" />
+              <Ionicons name="cloud-offline-outline" size={32} color={palette.danger} />
               <Text style={styles.errorText}>Couldn't load your family and friends.</Text>
               <TouchableOpacity style={styles.retryButton} onPress={retry} testID="askable-retry">
-                <Ionicons name="refresh" size={16} color="#FFF" />
+                <Ionicons name="refresh" size={16} color={palette.onPrimary} />
                 <Text style={styles.retryButtonText}>Try again</Text>
               </TouchableOpacity>
             </View>
@@ -231,7 +233,7 @@ export default function MemoryRequestCard({ visible, place, memory, onClose, onS
                 testID="ask-message-input"
                 style={styles.messageInput}
                 placeholder="Ask something..."
-                placeholderTextColor={TEXT_MUTED}
+                placeholderTextColor={palette.textSecondary}
                 value={message}
                 onChangeText={(t) => setMessage(t.slice(0, MESSAGE_LIMIT))}
                 multiline
@@ -253,10 +255,10 @@ export default function MemoryRequestCard({ visible, place, memory, onClose, onS
               disabled={!canSend}
             >
               {sending ? (
-                <ActivityIndicator color="#FFF" size="small" />
+                <ActivityIndicator color={palette.onPrimary} size="small" />
               ) : (
                 <>
-                  <Ionicons name="send" size={16} color="#FFF" />
+                  <Ionicons name="send" size={16} color={palette.onPrimary} />
                   <Text style={styles.sendButtonText}>
                     {selectedIds.length > 1 ? 'Send questions' : 'Send question'}
                   </Text>
@@ -270,15 +272,15 @@ export default function MemoryRequestCard({ visible, place, memory, onClose, onS
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: p.backgroundBlue,
     zIndex: 20,
   },
   container: {
     flex: 1,
-    backgroundColor: BACKGROUND_COLOR,
+    backgroundColor: p.backgroundBlue,
   },
   header: {
     flexDirection: 'row',
@@ -286,9 +288,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    borderBottomColor: p.lineGrey,
   },
   closeButton: {
     padding: 4,
@@ -296,7 +298,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: TEXT_COLOR,
+    color: p.text,
   },
   content: {
     flex: 1,
@@ -308,7 +310,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     padding: 10,
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     marginBottom: 16,
   },
@@ -320,13 +322,13 @@ const styles = StyleSheet.create({
   memoryPreviewText: {
     flex: 1,
     fontSize: 13,
-    color: TEXT_COLOR,
+    color: p.text,
   },
 
   sentText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#10b981',
+    color: p.successGreen,
     marginBottom: 12,
   },
   failedBanner: {
@@ -335,13 +337,13 @@ const styles = StyleSheet.create({
   failedText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#DC2626',
+    color: p.dangerStrong,
   },
 
   sectionTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: TEXT_COLOR,
+    color: p.text,
     marginBottom: 10,
   },
 
@@ -356,7 +358,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontSize: 14,
-    color: TEXT_COLOR,
+    color: p.text,
     textAlign: 'center',
   },
   retryButton: {
@@ -367,17 +369,17 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: 18,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
   },
   retryButtonText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 13,
     fontWeight: '600',
   },
 
   emptyText: {
     fontSize: 14,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     textAlign: 'center',
     paddingVertical: 24,
   },
@@ -388,7 +390,7 @@ const styles = StyleSheet.create({
   groupLabel: {
     fontSize: 11,
     fontWeight: '700',
-    color: TEXT_MUTED,
+    color: p.textSecondary,
     textTransform: 'uppercase',
     letterSpacing: 0.5,
     marginBottom: 8,
@@ -403,7 +405,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   personRowSelected: {
-    backgroundColor: '#E8EDFF',
+    backgroundColor: p.requestTintSoft,
   },
   personAvatar: {
     width: 36,
@@ -411,70 +413,70 @@ const styles = StyleSheet.create({
     borderRadius: 18,
   },
   personAvatarFallback: {
-    backgroundColor: '#3a527a',
+    backgroundColor: p.placesSlate,
     alignItems: 'center',
     justifyContent: 'center',
   },
   personAvatarInitial: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontWeight: '700',
     fontSize: 14,
   },
   personName: {
     flex: 1,
     fontSize: 14,
-    color: TEXT_COLOR,
+    color: p.text,
   },
   checkbox: {
     width: 22,
     height: 22,
     borderRadius: 11,
     borderWidth: 1.5,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkboxChecked: {
-    backgroundColor: PRIMARY_COLOR,
-    borderColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
+    borderColor: p.primary,
   },
 
   messageSection: {
     marginTop: 8,
   },
   messageInput: {
-    backgroundColor: SURFACE_COLOR,
+    backgroundColor: p.surface,
     borderRadius: 12,
     padding: 12,
     fontSize: 14,
-    color: TEXT_COLOR,
+    color: p.text,
     minHeight: 80,
     textAlignVertical: 'top',
     borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderColor: p.lineGrey,
   },
 
   footer: {
     padding: 16,
     borderTopWidth: 1,
-    borderTopColor: BORDER_COLOR,
-    backgroundColor: SURFACE_COLOR,
+    borderTopColor: p.lineGrey,
+    backgroundColor: p.surface,
   },
   sendButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: PRIMARY_COLOR,
+    backgroundColor: p.primary,
     paddingVertical: 12,
     borderRadius: 12,
   },
   sendButtonDisabled: {
-    backgroundColor: '#A0AEC0',
+    backgroundColor: p.fillDisabled,
   },
   sendButtonText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 15,
     fontWeight: '600',
   },
-});
+}));

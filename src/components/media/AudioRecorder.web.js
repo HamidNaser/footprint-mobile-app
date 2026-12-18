@@ -7,6 +7,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 export const RecordingQuality = {
   LOW: 'low',
@@ -23,13 +25,17 @@ export const RecordingState = {
 export const AudioRecorder = ({
   onRecordingComplete,
   onCancel,
-  primaryColor = '#FF3B30',
+  primaryColor: primaryColorProp,
   style,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  // Not drawn on web (there is no recorder here); kept so the prop keeps its meaning and default.
+  const primaryColor = primaryColorProp === undefined ? palette.danger : primaryColorProp;
   return (
     <View style={[styles.container, style]}>
       <View style={styles.iconContainer}>
-        <Ionicons name="mic-off-outline" size={48} color="#C7C7CC" />
+        <Ionicons name="mic-off-outline" size={48} color={palette.iconFaint} />
       </View>
       <Text style={styles.title}>Audio Recording Not Available</Text>
       <Text style={styles.subtitle}>
@@ -44,19 +50,19 @@ export const AudioRecorder = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     padding: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#F5F5F7',
+    backgroundColor: p.fillWeb,
     borderRadius: 12,
   },
   iconContainer: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#E5E5EA',
+    backgroundColor: p.line,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 16,
@@ -64,13 +70,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 14,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     lineHeight: 20,
   },
@@ -81,8 +87,8 @@ const styles = StyleSheet.create({
   },
   cancelText: {
     fontSize: 16,
-    color: '#007AFF',
+    color: p.accentText,
   },
-});
+}));
 
 export default AudioRecorder;

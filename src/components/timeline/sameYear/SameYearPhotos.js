@@ -184,12 +184,14 @@ import {
   selectedMedia,
   yearHasSomething,
 } from './sameYearModel';
+import { makeStyles } from '../../../theme/makeStyles';
+import { useLook } from '../../../theme/LookProvider';
 
-const TEXT = '#E8EEF7';
-const MUTED = '#8AA0BC';
-const SURFACE = '#1b2638';
-const BORDER = '#2a3b57';
-const PRIMARY = '#4361ee';
+
+
+
+
+
 
 const HIT_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 
@@ -443,6 +445,7 @@ function describeRow(entry, input) {
 
 /** One tile in a person's own row. */
 const RowTile = React.memo(function RowTile({ item, column, index, selected, onPress }) {
+  const styles = useStyles();
   return (
     <TouchableOpacity
       style={[styles.tile, selected && styles.tileSelected]}
@@ -469,6 +472,7 @@ const RowTile = React.memo(function RowTile({ item, column, index, selected, onP
 /** What a row says instead of its photos -- the gap's own words ({@link gapWording}), tappable
  * only where a retry is actually wired to them. */
 function RowWords({ words, column, onRetry }) {
+  const styles = useStyles();
   if (!words) return <View style={styles.rowWords} />;
 
   const text = (
@@ -611,6 +615,8 @@ export default function SameYearPhotos({
   seeWholeText = TIMELINE_SEE_WHOLE_YEAR_TEXT,
   style,
 }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const period = pickedMonth(month);
   /** The footer's own line: "June 2019", or "The whole of 2019" for a year shown whole. 041
    * T008: or a caller's own `periodText` outright -- see that prop's own doc. Same age has no
@@ -989,7 +995,7 @@ export default function SameYearPhotos({
                 hitSlop={HIT_SLOP}
                 testID="same-year-photos-previous"
               >
-                <Ionicons name="chevron-back" size={20} color={TEXT} />
+                <Ionicons name="chevron-back" size={20} color={palette.timelineText} />
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.arrow, styles.arrowRight]}
@@ -999,7 +1005,7 @@ export default function SameYearPhotos({
                 hitSlop={HIT_SLOP}
                 testID="same-year-photos-next"
               >
-                <Ionicons name="chevron-forward" size={20} color={TEXT} />
+                <Ionicons name="chevron-forward" size={20} color={palette.timelineText} />
               </TouchableOpacity>
             </>
           )}
@@ -1178,7 +1184,7 @@ export default function SameYearPhotos({
 
 const LARGE_WIDTH = Dimensions.get('window').width - 32;
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     width: '100%',
   },
@@ -1187,7 +1193,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#11151C',
+    backgroundColor: p.timelineMedia,
     justifyContent: 'flex-end',
   },
   // `StyleSheet.absoluteFill`, never `absoluteFillObject`: React Native 0.86 removed the latter,
@@ -1207,11 +1213,11 @@ const styles = StyleSheet.create({
     paddingLeft: 3,
     paddingVertical: 3,
     borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: p.timelineScrim,
     maxWidth: '80%',
   },
   ownerName: {
-    color: '#FFFFFF',
+    color: p.onMedia,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -1224,7 +1230,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: p.overlay,
   },
   arrowLeft: {
     left: 8,
@@ -1242,19 +1248,19 @@ const styles = StyleSheet.create({
   },
   caption: {
     flex: 1,
-    color: '#FFFFFF',
+    color: p.onMedia,
     fontSize: 13,
     fontWeight: '600',
   },
   position: {
-    color: '#FFFFFF',
+    color: p.onMedia,
     fontSize: 11,
     fontWeight: '700',
     overflow: 'hidden',
     borderRadius: 10,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: p.timelineScrim,
   },
   row: {
     flexDirection: 'row',
@@ -1279,12 +1285,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   rowName: {
-    color: TEXT,
+    color: p.timelineText,
     fontSize: 13,
     fontWeight: '700',
   },
   rowSubtitle: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 11,
   },
   strip: {
@@ -1296,12 +1302,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rowWordsText: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 12,
     fontStyle: 'italic',
   },
   rowNote: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 11,
   },
   tile: {
@@ -1311,11 +1317,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     marginRight: TILE_GAP,
     borderWidth: 2,
-    borderColor: 'transparent',
-    backgroundColor: SURFACE,
+    borderColor: p.transparent,
+    backgroundColor: p.timelineSurface,
   },
   tileSelected: {
-    borderColor: PRIMARY,
+    borderColor: p.primary,
   },
   tileImage: {
     width: TILE_SIZE,
@@ -1329,10 +1335,10 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingBottom: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: BORDER,
+    borderBottomColor: p.timelineLine,
   },
   period: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 13,
   },
   // T029: the map takes the large photo's own place, so it is centred in the same width.
@@ -1345,7 +1351,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   seeWholeYearText: {
-    color: PRIMARY,
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '600',
   },
@@ -1356,7 +1362,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginLeft: 'auto',
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER,
+    borderColor: p.timelineLine,
     borderRadius: 8,
     overflow: 'hidden',
   },
@@ -1365,14 +1371,14 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   tabOn: {
-    backgroundColor: PRIMARY,
+    backgroundColor: p.primary,
   },
   tabText: {
-    color: MUTED,
+    color: p.timelineMuted,
     fontSize: 12,
   },
   tabTextOn: {
-    color: '#FFFFFF',
+    color: p.onMedia,
     fontWeight: '700',
   },
-});
+}));

@@ -35,8 +35,10 @@ import {
   sendRequestPrompt,
   sendRequestTitle,
 } from './suggestionsWording';
+import { useLook } from '../../theme/LookProvider';
+import { placeholderColour } from '../../theme/placeholderColour';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
 const ELSE = 'else';
 
 const hasOwn = (obj, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key);
@@ -59,7 +61,10 @@ function singleRelationship(relationship) {
 /** Which choice opens chosen: the first word of a single-relationship kind; else none. */
 const initialSelection = (relationship) => (singleRelationship(relationship) ? 0 : null);
 
-const Option = ({ id, label, isSelected, onPress }) => (
+const Option = ({ id, label, isSelected, onPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <TouchableOpacity
     testID={id}
     accessibilityRole="button"
@@ -69,11 +74,14 @@ const Option = ({ id, label, isSelected, onPress }) => (
     onPress={onPress}
   >
     <Text style={styles.optionLabel}>{label}</Text>
-    {isSelected && <Ionicons name="checkmark" size={20} color="#2B7DE9" />}
+    {isSelected && <Ionicons name="checkmark" size={20} color={palette.brand} />}
   </TouchableOpacity>
 );
+};
 
 export default function SendRequestSheet({ visible, suggestion, sending = false, failed = false, failedText = null, onSend, onDismiss }) {
+  const styles = useStyles();
+  const { look, palette } = useLook();
   const [selected, setSelected] = useState(null);
   const [ownWord, setOwnWord] = useState('');
   // 049 T015 (FR-007): held while it holds a typed word not yet sent, so the 20-hour link refresh never remounts the screens over it.
@@ -178,6 +186,7 @@ export default function SendRequestSheet({ visible, suggestion, sending = false,
                     value={ownWord}
                     onChangeText={setOwnWord}
                     placeholder={SEND_REQUEST_OWN_WORD_LABEL}
+                    placeholderTextColor={placeholderColour({ look, palette })}
                     accessibilityLabel={SEND_REQUEST_OWN_WORD_LABEL}
                     maxLength={50}
                     autoFocus
@@ -214,11 +223,11 @@ export default function SendRequestSheet({ visible, suggestion, sending = false,
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   overlay: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: p.overlayLight },
   sheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: p.surface,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
@@ -226,16 +235,16 @@ const styles = StyleSheet.create({
     maxHeight: '90%',
   },
   handleRow: { alignItems: 'center', paddingVertical: 10 },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#D1D1D6' },
-  title: { fontSize: 18, fontWeight: '700', color: '#1C1C1E' },
-  subtitle: { marginTop: 4, marginBottom: 12, fontSize: 13, color: '#8E8E93' },
+  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: p.sheetHandle },
+  title: { fontSize: 18, fontWeight: '700', color: p.textLabel },
+  subtitle: { marginTop: 4, marginBottom: 12, fontSize: 13, color: p.textMuted },
   kindRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  kindItem: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 16, backgroundColor: '#F2F2F7' },
-  kindItemSelected: { backgroundColor: '#007AFF' },
-  kindLabel: { fontSize: 14, fontWeight: '600', color: '#3C3C43' },
-  kindLabelSelected: { color: '#fff' },
+  kindItem: { flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 16, backgroundColor: p.background },
+  kindItemSelected: { backgroundColor: p.accent },
+  kindLabel: { fontSize: 14, fontWeight: '600', color: p.textLabelSecondary },
+  kindLabelSelected: { color: p.onPrimary },
   options: { flexGrow: 0 },
-  prompt: { fontSize: 13, color: '#8E8E93', marginBottom: 8 },
+  prompt: { fontSize: 13, color: p.textMuted, marginBottom: 8 },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -245,25 +254,25 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E5EA',
-    backgroundColor: '#FFFFFF',
+    borderColor: p.line,
+    backgroundColor: p.surface,
   },
-  optionSelected: { borderColor: '#2B7DE9', backgroundColor: '#F2F7FF' },
-  optionLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: '#1C1C1E' },
+  optionSelected: { borderColor: p.brand, backgroundColor: p.selectedTint },
+  optionLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: p.textLabel },
   input: {
     paddingVertical: 12,
     paddingHorizontal: 14,
     marginBottom: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E5EA',
+    borderColor: p.line,
     fontSize: 16,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
-  failed: { fontSize: 13, color: '#dc2626', marginBottom: 8 },
-  send: { alignItems: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: PRIMARY_COLOR },
+  failed: { fontSize: 13, color: p.dangerStrong, marginBottom: 8 },
+  send: { alignItems: 'center', paddingVertical: 14, borderRadius: 12, backgroundColor: p.primary },
   sendDisabled: { opacity: 0.4 },
-  sendLabel: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  sendLabel: { fontSize: 16, fontWeight: '600', color: p.onPrimary },
   cancel: { alignItems: 'center', paddingVertical: 14 },
-  cancelLabel: { fontSize: 15, fontWeight: '600', color: '#8E8E93' },
-});
+  cancelLabel: { fontSize: 15, fontWeight: '600', color: p.textMuted },
+}));

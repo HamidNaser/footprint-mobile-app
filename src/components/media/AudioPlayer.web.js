@@ -7,6 +7,9 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
+import { inkFor } from '../../theme/palettes';
 
 export const PlaybackState = {
   IDLE: 'idle',
@@ -20,12 +23,16 @@ export const AudioPlayer = ({
   uri,
   duration,
   style,
-  primaryColor = '#007AFF',
+  primaryColor: primaryColorProp,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
+  const primaryInk = inkFor(palette, primaryColor);
   return (
     <View style={[styles.container, style]}>
       <View style={[styles.iconContainer, { backgroundColor: primaryColor + '20' }]}>
-        <Ionicons name="musical-notes-outline" size={24} color={primaryColor} />
+        <Ionicons name="musical-notes-outline" size={24} color={primaryInk} />
       </View>
       <View style={styles.info}>
         <Text style={styles.text}>Audio Playback</Text>
@@ -35,12 +42,12 @@ export const AudioPlayer = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    backgroundColor: '#F5F5F7',
+    backgroundColor: p.fillWeb,
     borderRadius: 8,
   },
   iconContainer: {
@@ -57,13 +64,13 @@ const styles = StyleSheet.create({
   text: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   subtitle: {
     fontSize: 12,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: 2,
   },
-});
+}));
 
 export default AudioPlayer;

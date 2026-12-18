@@ -54,6 +54,8 @@ import FileService from '../FileService';
 
 const SETTINGS = ['storage_mode', 'user_id', 'last_sync_time', 'default_journal_id', 'theme',
   'notifications_enabled', 'auto_backup', 'onboarding_complete'].map((k) => `@footprint/${k}`);
+// The White or Dark look belongs to the phone, not the account (059, question 059-Q1).
+const LOOK_KEY = '@footprint/theme';
 
 describe('AccountWipe.wipeLocalAccount', () => {
   let logout;
@@ -78,7 +80,7 @@ describe('AccountWipe.wipeLocalAccount', () => {
     const res = await wipeLocalAccount({ logout });
 
     expect(res).toEqual({ complete: true, failures: [] });
-    expect([...mockStore.keys()].filter((k) => k.startsWith('@footprint'))).toEqual([]);
+    expect([...mockStore.keys()].filter((k) => k.startsWith('@footprint') && k !== LOOK_KEY)).toEqual([]);
     expect(mockStore.get('@other_lib/key')).toBe('keep');
     expect(mockDb.cleared).toBe(true);
     expect(mockDb.tables.capture_drafts).toEqual([]);
@@ -86,6 +88,13 @@ describe('AccountWipe.wipeLocalAccount', () => {
     expect([...mockFiles].filter((f) => f.includes('capture-drafts'))).toEqual([]);
     expect([...mockFiles].filter((f) => f.endsWith('t.jpg'))).toEqual([]);
     expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the White or Dark look: it belongs to the phone, not the account (059-Q1)', async () => {
+    mockStore.set(LOOK_KEY, 'dark');
+    const res = await wipeLocalAccount({ logout });
+    expect(res.complete).toBe(true);
+    expect(mockStore.get(LOOK_KEY)).toBe('dark');
   });
 
   it('deletes the Settings export files (they hold the user id and email), and only those', async () => {
@@ -108,7 +117,7 @@ describe('AccountWipe.wipeLocalAccount', () => {
     const res = await wipeLocalAccount({ logout });
     expect(res.complete).toBe(false);
     expect(res.failures).toEqual(['clearAllMedia']);
-    expect([...mockStore.keys()].filter((k) => k.startsWith('@footprint'))).toEqual([]);
+    expect([...mockStore.keys()].filter((k) => k.startsWith('@footprint') && k !== LOOK_KEY)).toEqual([]);
     expect(logout).toHaveBeenCalled();
   });
 });

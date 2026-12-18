@@ -14,18 +14,20 @@
  */
 
 import React, { memo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
-/** The app's primary blue, as `MemoryRouteMap`'s own route colour and `PlaceMapPreview`'s pin
- * both use it -- the current photo's place is drawn in the same colour this app already uses
- * to mean "this one, specifically". */
-const CURRENT_COLOUR = '#4361ee';
-
-/** The grey this app already uses for a secondary/unselected element (`YearMedia`'s position
- * line, `MemoryRouteMap`'s subtitle). */
-const OTHER_COLOUR = '#8E8E93';
-
+/**
+ * The current photo's place is drawn in the app's primary blue (`palette.primary`), as
+ * `MemoryRouteMap`'s own route colour and `PlaceMapPreview`'s pin both use it -- the colour this
+ * app already uses to mean "this one, specifically". The others are the grey it uses for a
+ * secondary/unselected element (`palette.pinUnknown`; `YearMedia`'s position line,
+ * `MemoryRouteMap`'s subtitle).
+ */
 function YearMapPin({ name, current = false }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   return (
     <View style={styles.wrap}>
       {current && !!name && (
@@ -40,7 +42,7 @@ function YearMapPin({ name, current = false }) {
         style={[
           styles.dot,
           current ? styles.dotCurrent : styles.dotOther,
-          { backgroundColor: current ? CURRENT_COLOUR : OTHER_COLOUR },
+          { backgroundColor: current ? palette.primary : palette.pinUnknown },
         ]}
       />
     </View>
@@ -49,14 +51,14 @@ function YearMapPin({ name, current = false }) {
 
 export default memo(YearMapPin);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   wrap: {
     alignItems: 'center',
   },
   dot: {
     borderRadius: 999,
     borderWidth: 2,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
   },
   dotCurrent: {
     width: 20,
@@ -71,12 +73,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 10,
-    backgroundColor: '#4361ee',
+    backgroundColor: p.primary,
     maxWidth: 160,
   },
   labelText: {
-    color: '#FFF',
+    color: p.onPrimary,
     fontSize: 11,
     fontWeight: '700',
   },
-});
+}));

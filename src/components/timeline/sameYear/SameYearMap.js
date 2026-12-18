@@ -97,6 +97,7 @@ import {
   timelineMapApproximateAreaText,
   timelineShortName,
 } from '../timelineWording';
+import { makeStyles } from '../../../theme/makeStyles';
 
 /** A stable empty map, so the first render's state is the same object every time. */
 const EMPTY_SETTLED = Object.freeze({});
@@ -313,9 +314,9 @@ export function labelLayout(place, lines, reach) {
  * `provider` below), and is the reason the two differ at all. */
 export const MARKER_BOX_REACHES = Platform.OS === 'android';
 
-const TEXT = '#FFFFFF';
-const CURRENT = '#4361ee';
-const AREA_LINE = '#5b8fd0';
+
+
+
 
 /**
  * The region the map opens on: centred on the middle of every place, zoomed to hold them all.
@@ -350,6 +351,7 @@ function placesKeyOf(places) {
  * aiming at. Pure presentation; `SameYearMap` keeps the identity, the tap, the mark and the
  * shift, exactly as `YearMap`/`YearMapPin` divide the same work. */
 function PlaceMarker({ place, current, layout }) {
+  const styles = useStyles();
   const area = place.shape === SameYearMapShape.AREA;
   const size = layout.content;
 
@@ -388,6 +390,7 @@ function PlaceMarker({ place, current, layout }) {
  * </p>
  */
 function PlaceLabel({ place, people, layout }) {
+  const styles = useStyles();
   const area = place.shape === SameYearMapShape.AREA;
 
   return (
@@ -477,6 +480,7 @@ export default function SameYearMap({
   yearOf,
   style,
 }) {
+  const styles = useStyles();
   const places = useMemo(
     () => mapPlaces({ shown, media, byColumn, month, authorOf }),
     [shown, media, byColumn, month, authorOf],
@@ -648,12 +652,12 @@ export default function SameYearMap({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   frame: {
     width: '100%',
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#142a40',
+    backgroundColor: p.timelineMapPanel,
   },
   // Width, height and side padding all come from `faceLayout`, never from here: what the view
   // measures is what the map hit-tests, so the file that works out the frames owns them.
@@ -669,18 +673,18 @@ const styles = StyleSheet.create({
     borderRadius: AREA_SIZE / 2,
     borderWidth: 2,
     borderStyle: 'dashed',
-    borderColor: AREA_LINE,
+    borderColor: p.timelineArea,
   },
   face: {
     borderRadius: FACE_SIZE / 2,
     borderWidth: 2,
-    borderColor: '#FFFFFF',
+    borderColor: p.onMedia,
     overflow: 'hidden',
   },
   // US5-2: "that place is marked". The same blue this app already means "this one, specifically"
   // by -- `YearMapPin`'s own current colour.
   faceCurrent: {
-    borderColor: CURRENT,
+    borderColor: p.primary,
     borderWidth: 3,
   },
   // Likewise `labelLayout`'s, and the one thing this block must not do is let a line decide its
@@ -696,18 +700,18 @@ const styles = StyleSheet.create({
   },
   placeName: {
     maxWidth: NAME_WIDTH,
-    color: TEXT,
+    color: p.onMedia,
     fontSize: 10,
     fontWeight: '700',
     overflow: 'hidden',
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: p.scrim,
   },
   areaNote: {
     maxWidth: NAME_WIDTH,
-    color: AREA_LINE,
+    color: p.timelineArea,
     fontSize: 10,
     fontWeight: '600',
   },
@@ -715,7 +719,7 @@ const styles = StyleSheet.create({
   // note -- it is not about precision, it is the year itself.
   yearNote: {
     maxWidth: NAME_WIDTH,
-    color: TEXT,
+    color: p.onMedia,
     fontSize: 10,
     fontWeight: '600',
   },
@@ -725,4 +729,4 @@ const styles = StyleSheet.create({
     height: 1,
     opacity: 0,
   },
-});
+}));

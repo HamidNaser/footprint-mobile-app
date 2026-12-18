@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Image, Platform, StyleSheet, Text, View } from 'react-native';
 import { useMediaDerivative } from '../../hooks/useMediaDerivative';
 import { FailedTile, originalUrlOf } from './FailedTile';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /**
  * One photo tile, in every state of the 007 display-copy lifecycle.
@@ -58,6 +60,7 @@ function isSmall(style) {
 }
 
 function Plate({ style, testID, label }) {
+  const styles = useStyles();
   const small = isSmall(style);
   return (
     <View
@@ -100,6 +103,7 @@ function DerivativeImage({
   onStateChange,
   onFailedOwner,
 }) {
+  const { palette } = useLook();
   const { src, state, failureReason, onError, rewatch, tryAgain, retrying, retryError } = useMediaDerivative(media, { variant });
   const [loadedSrc, setLoadedSrc] = useState(null);
 
@@ -179,7 +183,7 @@ function DerivativeImage({
           height: flat.height || '100%',
           objectFit: resizeMode === 'contain' ? 'contain' : 'cover',
           ...(flat.borderRadius != null ? { borderRadius: flat.borderRadius } : null),
-          backgroundColor: '#E0E0E0',
+          backgroundColor: palette.fillPlateOnPanel,
           display: 'block',
           ...(flat.width != null ? { width: flat.width } : null),
         }}
@@ -190,14 +194,14 @@ function DerivativeImage({
   return <Image source={{ uri: src }} style={style} resizeMode={resizeMode} onError={onError} onLoad={() => setLoadedSrc(src)} testID={testID} />;
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   plate: {
-    backgroundColor: '#E0E0E0',
+    backgroundColor: p.fillPlateOnPanel,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  plateText: { color: '#666', fontSize: 12, textAlign: 'center', paddingHorizontal: 8 },
-});
+  plateText: { color: p.textSecondary, fontSize: 12, textAlign: 'center', paddingHorizontal: 8 },
+}));
 
 export default React.memo(DerivativeImage);

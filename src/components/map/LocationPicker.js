@@ -15,7 +15,6 @@ import React, { useState, useEffect, useRef, useCallback, memo } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   TouchableOpacity,
   Modal,
   TextInput,
@@ -30,9 +29,11 @@ import { Ionicons } from '@expo/vector-icons';
 
 import LocationService, { PermissionStatus } from '../../services/LocationService';
 import { geographyFromAddress } from '../../utils/locationGeography';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
+import { inkFor } from '../../theme/palettes';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const PRIMARY_COLOR = '#4361ee';
 
 // Default region
 const DEFAULT_REGION = {
@@ -45,10 +46,13 @@ const DEFAULT_REGION = {
 /**
  * Header component
  */
-const Header = memo(({ onClose, onConfirm, canConfirm, title }) => (
+const Header = memo(({ onClose, onConfirm, canConfirm, title }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.header}>
     <TouchableOpacity style={styles.headerButton} onPress={onClose}>
-      <Ionicons name="close" size={24} color="#333" />
+      <Ionicons name="close" size={24} color={palette.text} />
     </TouchableOpacity>
     <Text style={styles.headerTitle}>{title}</Text>
     <TouchableOpacity
@@ -61,72 +65,85 @@ const Header = memo(({ onClose, onConfirm, canConfirm, title }) => (
       </Text>
     </TouchableOpacity>
   </View>
-));
+);
+});
 
 Header.displayName = 'Header';
 
 /**
  * Search bar component
  */
-const SearchBar = memo(({ value, onChangeText, onSubmit, loading }) => (
+const SearchBar = memo(({ value, onChangeText, onSubmit, loading }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.searchContainer}>
     <View style={styles.searchBar}>
-      <Ionicons name="search" size={20} color="#8E8E93" />
+      <Ionicons name="search" size={20} color={palette.textMuted} />
       <TextInput
         style={styles.searchInput}
         placeholder="Search for a place"
-        placeholderTextColor="#8E8E93"
+        placeholderTextColor={palette.textMuted}
         value={value}
         onChangeText={onChangeText}
         onSubmitEditing={onSubmit}
         returnKeyType="search"
       />
-      {loading && <ActivityIndicator size="small" color={PRIMARY_COLOR} />}
+      {loading && <ActivityIndicator size="small" color={palette.primaryText} />}
       {value.length > 0 && !loading && (
         <TouchableOpacity onPress={() => onChangeText('')}>
-          <Ionicons name="close-circle" size={20} color="#8E8E93" />
+          <Ionicons name="close-circle" size={20} color={palette.textMuted} />
         </TouchableOpacity>
       )}
     </View>
   </View>
-));
+);
+});
 
 SearchBar.displayName = 'SearchBar';
 
 /**
  * Location info bar
  */
-const LocationInfo = memo(({ address, loading }) => (
+const LocationInfo = memo(({ address, loading }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.locationInfo}>
     {loading ? (
-      <ActivityIndicator size="small" color={PRIMARY_COLOR} />
+      <ActivityIndicator size="small" color={palette.primaryText} />
     ) : (
       <>
-        <Ionicons name="location" size={20} color={PRIMARY_COLOR} />
+        <Ionicons name="location" size={20} color={palette.primaryText} />
         <Text style={styles.locationText} numberOfLines={2}>
           {address || 'Drag the pin to select a location'}
         </Text>
       </>
     )}
   </View>
-));
+);
+});
 
 LocationInfo.displayName = 'LocationInfo';
 
 /**
  * Map controls
  */
-const MapControls = memo(({ onCenterUser, loading }) => (
+const MapControls = memo(({ onCenterUser, loading }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  return (
   <View style={styles.mapControls}>
     <TouchableOpacity style={styles.controlButton} onPress={onCenterUser} disabled={loading}>
       {loading ? (
-        <ActivityIndicator size="small" color={PRIMARY_COLOR} />
+        <ActivityIndicator size="small" color={palette.primaryText} />
       ) : (
-        <Ionicons name="locate" size={22} color={PRIMARY_COLOR} />
+        <Ionicons name="locate" size={22} color={palette.primaryText} />
       )}
     </TouchableOpacity>
   </View>
-));
+);
+});
 
 MapControls.displayName = 'MapControls';
 
@@ -139,8 +156,11 @@ export const LocationPicker = ({
   onSelect,
   initialLocation,
   title = 'Pick Location',
-  primaryColor = PRIMARY_COLOR,
+  primaryColor: primaryColorProp,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? palette.primary;
   const mapRef = useRef(null);
 
   // State
@@ -342,7 +362,7 @@ export const LocationPicker = ({
                 >
                   <View style={styles.marker}>
                     <View style={[styles.markerPin, { backgroundColor: primaryColor }]}>
-                      <Ionicons name="location" size={20} color="#FFF" />
+                      <Ionicons name="location" size={20} color={palette.onPrimary} />
                     </View>
                     <View style={[styles.markerShadow, { backgroundColor: primaryColor }]} />
                   </View>
@@ -356,7 +376,7 @@ export const LocationPicker = ({
           {/* Crosshair when no location selected */}
           {!selectedLocation && (
             <View style={styles.crosshair}>
-              <Ionicons name="add" size={32} color="#8E8E93" />
+              <Ionicons name="add" size={32} color={palette.pinUnknown} />
             </View>
           )}
         </View>
@@ -376,12 +396,15 @@ export const LocationDisplay = memo(({
   onPress,
   onRemove,
   placeholder = 'Add location',
-  primaryColor = PRIMARY_COLOR,
+  primaryColor: primaryColorProp,
 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const primaryColor = primaryColorProp ?? palette.primary;
   if (!location) {
     return (
       <TouchableOpacity style={styles.locationDisplay} onPress={onPress}>
-        <Ionicons name="location-outline" size={20} color="#8E8E93" />
+        <Ionicons name="location-outline" size={20} color={palette.textMuted} />
         <Text style={styles.locationPlaceholder}>{placeholder}</Text>
       </TouchableOpacity>
     );
@@ -390,13 +413,13 @@ export const LocationDisplay = memo(({
   return (
     <View style={styles.locationDisplayFilled}>
       <TouchableOpacity style={styles.locationDisplayContent} onPress={onPress}>
-        <Ionicons name="location" size={20} color={primaryColor} />
+        <Ionicons name="location" size={20} color={inkFor(palette, primaryColor)} />
         <Text style={styles.locationDisplayText} numberOfLines={1}>
           {location.name || `${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}`}
         </Text>
       </TouchableOpacity>
       <TouchableOpacity style={styles.locationRemove} onPress={onRemove}>
-        <Ionicons name="close-circle" size={20} color="#8E8E93" />
+        <Ionicons name="close-circle" size={20} color={palette.textMuted} />
       </TouchableOpacity>
     </View>
   );
@@ -404,10 +427,10 @@ export const LocationDisplay = memo(({
 
 LocationDisplay.displayName = 'LocationDisplay';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
   },
 
   // Header
@@ -418,7 +441,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#E5E5EA',
+    borderBottomColor: p.line,
   },
   headerButton: {
     padding: 8,
@@ -430,27 +453,27 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   confirmText: {
     fontSize: 17,
     fontWeight: '600',
-    color: PRIMARY_COLOR,
+    color: p.primaryText,
     textAlign: 'right',
   },
   confirmTextDisabled: {
-    color: '#8E8E93',
+    color: p.textMuted,
   },
 
   // Search
   searchContainer: {
     padding: 12,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.chipFill,
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderRadius: 10,
     paddingHorizontal: 12,
     height: 44,
@@ -459,7 +482,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 16,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
 
   // Map
@@ -479,11 +502,11 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 4,
@@ -508,9 +531,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 3,
-    borderColor: '#FFF',
+    borderColor: p.onMedia,
     elevation: 4,
-    shadowColor: '#000',
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 4,
@@ -529,15 +552,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 16,
     gap: 12,
-    backgroundColor: '#FFF',
+    backgroundColor: p.surface,
     borderTopWidth: 1,
-    borderTopColor: '#E5E5EA',
+    borderTopColor: p.line,
     minHeight: 60,
   },
   locationText: {
     flex: 1,
     fontSize: 15,
-    color: '#1C1C1E',
+    color: p.textLabel,
     lineHeight: 20,
   },
 
@@ -546,18 +569,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.chipFill,
     borderRadius: 8,
     gap: 8,
   },
   locationPlaceholder: {
     fontSize: 15,
-    color: '#8E8E93',
+    color: p.textMuted,
   },
   locationDisplayFilled: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F2F2F7',
+    backgroundColor: p.chipFill,
     borderRadius: 8,
   },
   locationDisplayContent: {
@@ -570,11 +593,11 @@ const styles = StyleSheet.create({
   locationDisplayText: {
     flex: 1,
     fontSize: 15,
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   locationRemove: {
     padding: 12,
   },
-});
+}));
 
 export default LocationPicker;

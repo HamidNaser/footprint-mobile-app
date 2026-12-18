@@ -126,6 +126,7 @@ import { FullScreenMediaViewer } from '../journal/FullScreenMediaViewer';
 import { galleryItemsFromMoments, momentsFromHighlights } from './timelineModel';
 import { TIMELINE_MEDIA_EMPTY_TEXT } from './timelineWording';
 import YearMap from './YearMap';
+import { makeStyles } from '../../theme/makeStyles';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const CURRENT_HEIGHT = 240;
@@ -164,6 +165,7 @@ function galleryKey(gallery) {
  * @param {object} [props.style] merged onto the component's own root `View`.
  */
 export default function YearMedia({ highlights, authorOf, focus, style }) {
+  const styles = useStyles();
   const gallery = useMemo(
     () => galleryItemsFromMoments(momentsFor(highlights, focus), authorOf),
     [highlights, authorOf, focus],
@@ -351,7 +353,7 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     width: '100%',
   },
@@ -360,7 +362,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   allOfYearText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -369,7 +371,7 @@ const styles = StyleSheet.create({
     height: CURRENT_HEIGHT,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#11151C',
+    backgroundColor: p.timelineMedia,
   },
   currentImage: {
     width: CURRENT_WIDTH,
@@ -382,7 +384,7 @@ const styles = StyleSheet.create({
     height: CURRENT_HEIGHT_SMALL,
   },
   position: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     marginTop: 6,
     textAlign: 'center',
@@ -404,18 +406,18 @@ const styles = StyleSheet.create({
   modeButton: {
     paddingVertical: 6,
     paddingHorizontal: 10,
-    backgroundColor: '#1B2430',
+    backgroundColor: p.timelineMediaPanel,
   },
   modeButtonActive: {
-    backgroundColor: '#4361ee',
+    backgroundColor: p.primary,
   },
   modeButtonText: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     fontWeight: '700',
   },
   modeButtonTextActive: {
-    color: '#FFFFFF',
+    color: p.onPrimary,
   },
   stripItem: {
     width: STRIP_ITEM_SIZE,
@@ -424,19 +426,19 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     marginRight: 8,
     borderWidth: 2,
-    borderColor: 'transparent',
+    borderColor: p.transparent,
   },
   stripItemActive: {
-    borderColor: '#4361ee',
+    borderColor: p.primary,
   },
   stripImage: {
     width: STRIP_ITEM_SIZE,
     height: STRIP_ITEM_SIZE,
   },
   empty: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 13,
     textAlign: 'center',
     paddingVertical: 24,
   },
-});
+}));

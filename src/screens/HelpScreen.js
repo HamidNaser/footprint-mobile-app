@@ -20,8 +20,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking } from 'r
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SUPPORT_EMAIL } from '../config/support';
-
-const PRIMARY_COLOR = '#4361ee';
+import { makeStyles } from '../theme/makeStyles';
 
 const QUESTIONS = [
   {
@@ -60,6 +59,7 @@ const QUESTIONS = [
 ];
 
 export default function HelpScreen({ navigation }) {
+  const styles = useStyles();
   const handleEmailUs = () => {
     Linking.openURL(`mailto:${SUPPORT_EMAIL}`);
   };
@@ -100,25 +100,25 @@ export default function HelpScreen({ navigation }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F2F2F7' },
+const useStyles = makeStyles((p) => ({
+  container: { flex: 1, backgroundColor: p.background },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#fff',
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E5E5EA',
+    paddingHorizontal: 16, paddingVertical: 12, backgroundColor: p.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.line,
   },
-  headerTitle: { fontSize: 17, fontWeight: '600', color: '#000' },
+  headerTitle: { fontSize: 17, fontWeight: '600', color: p.textStrong },
   headerSpacer: { width: 70 },
-  link: { fontSize: 16, color: PRIMARY_COLOR, fontWeight: '500' },
+  link: { fontSize: 16, color: p.primaryText, fontWeight: '500' },
   content: { padding: 16, paddingBottom: 40 },
   qaItem: { marginBottom: 20 },
-  question: { fontSize: 16, fontWeight: '600', color: '#000', marginBottom: 6 },
-  answer: { fontSize: 15, color: '#3C3C43', lineHeight: 21 },
-  contact: { alignItems: 'center', marginTop: 16, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E5E5EA' },
-  contactPrompt: { fontSize: 15, color: '#3C3C43', marginBottom: 12 },
+  question: { fontSize: 16, fontWeight: '600', color: p.textStrong, marginBottom: 6 },
+  answer: { fontSize: 15, color: p.textLabelSecondary, lineHeight: 21 },
+  contact: { alignItems: 'center', marginTop: 16, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line },
+  contactPrompt: { fontSize: 15, color: p.textLabelSecondary, marginBottom: 12 },
   emailButton: {
-    backgroundColor: PRIMARY_COLOR, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 24,
+    backgroundColor: p.primary, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 24,
     alignItems: 'center',
   },
-  emailButtonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-});
+  emailButtonText: { color: p.onPrimary, fontSize: 16, fontWeight: '700' },
+}));

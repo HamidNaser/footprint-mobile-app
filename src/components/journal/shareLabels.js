@@ -32,3 +32,15 @@ export const SHARE_LINES = {
  * more is not.
  */
 export const NOT_SHARED_YET = 'Not shared yet';
+
+/**
+ * How many people a memory saved for chosen people is for (058 FR-009): "1 person" / "N people".
+ * `null` when there is nothing honest to say -- not a `custom` memory, or its list is unknown
+ * (`null`, absent, not an array, empty) -- so a surface shows no label rather than a wrong one.
+ */
+export function peopleCountLabel(entry) {
+  if (entry?.visibility !== 'custom' || !Array.isArray(entry.sharedWith)) return null;
+  const n = entry.sharedWith.length;
+  if (n === 0) return null;
+  return n === 1 ? '1 person' : `${n} people`;
+}

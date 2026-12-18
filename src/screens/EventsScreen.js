@@ -16,31 +16,36 @@
  */
 
 import React, { useState, useCallback, memo } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { EVENT_TABS } from '../data/eventsData';
 import { useEvents } from '../hooks/useEvents';
 import { EventsList } from '../components/events';
+import { makeStyles } from '../theme/makeStyles';
+import { useLook } from '../theme/LookProvider';
 
-const PRIMARY = '#4361ee';
-const BACKGROUND = '#F0F4FF';
-
-const Header = memo(({ onBack }) => (
+const Header = memo(({ onBack }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  return (
   <View style={styles.header}>
     <TouchableOpacity style={styles.headerBtn} onPress={onBack}>
-      <Ionicons name="arrow-back" size={24} color="#1e293b" />
+      <Ionicons name="arrow-back" size={24} color={palette.textSlate} />
     </TouchableOpacity>
     <Text style={styles.headerTitle}>Events</Text>
     {/* The "Demo" badge is gone: there is no demo mode any more, only live
         data with honest empty and error states. */}
     <View style={styles.headerBtn} />
   </View>
-));
+  );
+});
 Header.displayName = 'EventsHeader';
 
-const SegmentedTabs = memo(({ active, onChange }) => (
+const SegmentedTabs = memo(({ active, onChange }) => {
+  const styles = useStyles();
+  return (
   <View style={styles.tabs}>
     {EVENT_TABS.map((tab) => {
       const isActive = active === tab.id;
@@ -56,10 +61,13 @@ const SegmentedTabs = memo(({ active, onChange }) => (
       );
     })}
   </View>
-));
+  );
+});
 SegmentedTabs.displayName = 'SegmentedTabs';
 
 export default function EventsScreen({ route }) {
+  const styles = useStyles();
+  const { palette } = useLook();
   const navigation = useNavigation();
   const requestedTab = route?.params?.initialTab;
   const initialTab = EVENT_TABS.some((t) => t.id === requestedTab) ? requestedTab : 'my';
@@ -101,16 +109,16 @@ export default function EventsScreen({ route }) {
       />
 
       <TouchableOpacity style={styles.fab} onPress={handleCreate} activeOpacity={0.85}>
-        <Ionicons name="add" size={30} color="#fff" />
+        <Ionicons name="add" size={30} color={palette.onPrimary} />
       </TouchableOpacity>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     flex: 1,
-    backgroundColor: BACKGROUND,
+    backgroundColor: p.backgroundBlue,
   },
   header: {
     flexDirection: 'row',
@@ -128,11 +136,11 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#1e293b',
+    color: p.textSlate,
   },
   tabs: {
     flexDirection: 'row',
-    backgroundColor: '#e2e8f0',
+    backgroundColor: p.trackSlate,
     borderRadius: 12,
     padding: 4,
     marginHorizontal: 16,
@@ -145,8 +153,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   tabActive: {
-    backgroundColor: '#fff',
-    shadowColor: '#000',
+    backgroundColor: p.segmentActive,
+    shadowColor: p.shadow,
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
     shadowRadius: 2,
@@ -155,10 +163,10 @@ const styles = StyleSheet.create({
   tabText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#64748b',
+    color: p.textSlateMuted,
   },
   tabTextActive: {
-    color: PRIMARY,
+    color: p.primaryText,
   },
   fab: {
     position: 'absolute',
@@ -167,13 +175,13 @@ const styles = StyleSheet.create({
     width: 58,
     height: 58,
     borderRadius: 29,
-    backgroundColor: PRIMARY,
+    backgroundColor: p.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: PRIMARY,
+    shadowColor: p.primary,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.4,
     shadowRadius: 8,
     elevation: 6,
   },
-});
+}));

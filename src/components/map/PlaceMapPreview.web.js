@@ -6,18 +6,20 @@
  */
 
 import React, { memo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
-const PRIMARY_COLOR = '#4361ee';
-const TEXT_MUTED = '#666666';
 
 const PlaceMapPreview = memo(({ lat, lng, height = 160 }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
   if (lat == null || lng == null) return null;
 
   return (
     <View style={[styles.container, { height }]}>
-      <Ionicons name="map" size={40} color={PRIMARY_COLOR} />
+      <Ionicons name="map" size={40} color={palette.primaryText} />
       <Text style={styles.coords}>
         {lat.toFixed(4)}, {lng.toFixed(4)}
       </Text>
@@ -27,20 +29,20 @@ const PlaceMapPreview = memo(({ lat, lng, height = 160 }) => {
 
 PlaceMapPreview.displayName = 'PlaceMapPreview';
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     borderRadius: 12,
     overflow: 'hidden',
     marginTop: 12,
-    backgroundColor: '#E8EEFF',
+    backgroundColor: p.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   coords: {
     fontSize: 13,
-    color: TEXT_MUTED,
+    color: p.textSecondary,
   },
-});
+}));
 
 export default PlaceMapPreview;

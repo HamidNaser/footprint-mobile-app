@@ -139,6 +139,7 @@ import {
   TIMELINE_HIDDEN_FOR_YOU_ONLY_TEXT,
   TIMELINE_CAPTION_SAVE_ERROR_TEXT,
 } from './timelineWording';
+import { makeStyles } from '../../theme/makeStyles';
 
 /** `groupByMonthWithSometime`'s own `{ key, label, items }` groups, flattened into one row per
  * month heading and one row per memory under it -- see this file's own header for why a flat
@@ -171,6 +172,7 @@ const SHOW_ALL_FACE_SIZE = 28;
  * below are Task 17/18's own `LifelineApi.js` functions, reused rather than duplicated.
  */
 function HiddenTripRow({ trip, onAfterWrite }) {
+  const styles = useStyles();
   const safeTrip = trip || {};
   const event = safeTrip.event || {};
   const tripKey = safeTrip.tripKey || null;
@@ -235,7 +237,7 @@ function HiddenTripRow({ trip, onAfterWrite }) {
 
 function renderRow(
   { item },
-  { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, showOwner },
+  { expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, showOwner, styles },
 ) {
   if (item.type === 'heading') {
     return (
@@ -352,6 +354,7 @@ export default function ShowAllList({
   hiddenTrips,
   initialGroupKey = null,
 }) {
+  const styles = useStyles();
   const list = moments || [];
   const rows = useMemo(() => rowsFromGroups(groupByMonthWithSometime(list, year)), [list, year]);
   const heading = timelineAllMemoriesHeadingText(person?.name, list.length);
@@ -433,6 +436,7 @@ export default function ShowAllList({
         data={rows}
         keyExtractor={(row) => row.rowKey}
         renderItem={(info) => renderRow(info, {
+          styles,
           expandedEntryId, onToggleExpand, currentUserId, onOpenInJournal, onAfterWrite, person, showOwner,
         })}
         onScrollToIndexFailed={handleScrollToIndexFailed}
@@ -445,7 +449,7 @@ export default function ShowAllList({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     width: '100%',
     flex: 1,
@@ -454,12 +458,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   backText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 14,
     fontWeight: '600',
   },
   heading: {
-    color: '#E8EEF7',
+    color: p.timelineText,
     fontSize: 15,
     fontWeight: '700',
     marginTop: 4,
@@ -469,7 +473,7 @@ const styles = StyleSheet.create({
     paddingBottom: 100,
   },
   monthHeading: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -498,7 +502,7 @@ const styles = StyleSheet.create({
     marginTop: 24,
   },
   sectionHeading: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -515,7 +519,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   text: {
-    color: '#E8EEF7',
+    color: p.timelineText,
     fontSize: 14,
     fontWeight: '500',
   },
@@ -529,15 +533,15 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    backgroundColor: 'rgba(138, 160, 188, 0.18)',
+    backgroundColor: p.timelineMutedWash,
   },
   hiddenBadgeText: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 11,
     fontWeight: '600',
   },
   when: {
-    color: '#8AA0BC',
+    color: p.timelineMuted,
     fontSize: 12,
   },
   showButton: {
@@ -545,13 +549,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   showText: {
-    color: '#4361ee',
+    color: p.primaryText,
     fontSize: 12,
     fontWeight: '600',
   },
   hideError: {
-    color: '#e05656',
+    color: p.timelineDanger,
     fontSize: 12,
     marginTop: 2,
   },
-});
+}));

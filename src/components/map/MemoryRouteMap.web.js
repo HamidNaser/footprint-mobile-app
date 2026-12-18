@@ -23,9 +23,11 @@
  */
 
 import React, { memo, useMemo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { toNumberedPieces } from '../../utils/memoryPieces';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
 
 /** The same height the native map takes, so the card lays out identically. */
 export const MEMORY_ROUTE_MAP_HEIGHT = 180;
@@ -73,6 +75,8 @@ const pieceCount = (count) => `${count} ${count === 1 ? 'piece' : 'pieces'}`;
  *   tell the two files apart. There are no pins on web, so it is never called.
  */
 function MemoryRouteMap({ entry, serverUpdatedAt }) {
+  const { palette } = useLook();
+  const styles = useStyles();
   const { groups, withoutPlaceCount } = useMemo(
     () => toNumberedPieces(entry, serverUpdatedAt),
     [entry, serverUpdatedAt],
@@ -93,7 +97,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt }) {
       </Text>
 
       <View testID="memory-route-map-frame" style={styles.frame}>
-        <Ionicons name="map-outline" size={40} color="#C7C7CC" />
+        <Ionicons name="map-outline" size={40} color={palette.iconFaint} />
         <Text testID="memory-route-map-unsupported" style={styles.unsupported}>
           The map is only available on iOS and Android.
         </Text>
@@ -110,7 +114,7 @@ function MemoryRouteMap({ entry, serverUpdatedAt }) {
 
 export default memo(MemoryRouteMap);
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   container: {
     marginTop: MEMORY_ROUTE_MAP_GAP,
   },
@@ -118,12 +122,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: TITLE_LINE_HEIGHT,
     fontWeight: '600',
-    color: '#1C1C1E',
+    color: p.textLabel,
   },
   subtitle: {
     fontSize: 13,
     lineHeight: SUBTITLE_LINE_HEIGHT,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: SUBTITLE_GAP,
   },
   frame: {
@@ -131,21 +135,21 @@ const styles = StyleSheet.create({
     marginTop: FRAME_GAP,
     borderRadius: 12,
     overflow: 'hidden',
-    backgroundColor: '#E8EEFF',
+    backgroundColor: p.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   unsupported: {
     fontSize: 13,
-    color: '#8E8E93',
+    color: p.textMuted,
     textAlign: 'center',
     paddingHorizontal: 16,
   },
   withoutPlace: {
     fontSize: 13,
     lineHeight: WITHOUT_PLACE_LINE_HEIGHT,
-    color: '#8E8E93',
+    color: p.textMuted,
     marginTop: WITHOUT_PLACE_GAP,
   },
-});
+}));

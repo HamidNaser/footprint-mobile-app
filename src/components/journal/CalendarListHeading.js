@@ -49,14 +49,13 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 /** The Journal feed's own background, so a pinned month heading is opaque over it. */
-const FEED_BACKGROUND = '#F0F4FF';
 
 /** The grey FR-005 asks for: the iOS secondary label, as the rest of this app's captions use. */
-const HEADING_GREY = '#8E8E93';
 
-const INK = '#333';
 
 /** The card's own horizontal padding, so a heading's words line up with the words under them. */
 const CARD_PADDING = 16;
@@ -92,6 +91,8 @@ export const CalendarListHeading = ({
   onPress = null,
   onLayout = null,
 }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
   if (!worded(label)) return null;
 
   if (kind === 'dayHeading') {
@@ -115,7 +116,7 @@ export const CalendarListHeading = ({
       <Ionicons
         name={open ? 'chevron-down' : 'chevron-forward'}
         size={16}
-        color={HEADING_GREY}
+        color={palette.textMuted}
       />
       <Text style={styles.monthLabel}>{label}</Text>
       {words ? <Text style={styles.monthCount}>{words}</Text> : null}
@@ -163,7 +164,7 @@ export const CalendarListHeading = ({
   );
 };
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   // Small, grey and tight to the card below it, so it reads as a label on that day's memories
   // rather than as a memory of its own.
   dayRow: {
@@ -175,7 +176,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     letterSpacing: 0.3,
-    color: HEADING_GREY,
+    color: p.textMuted,
   },
 
   // Opaque, and that is load-bearing: in a year list only the month heading rows are sticky
@@ -187,19 +188,19 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: CARD_PADDING,
     paddingVertical: 10,
-    backgroundColor: FEED_BACKGROUND,
+    backgroundColor: p.backgroundBlue,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#DCE4F7',
+    borderBottomColor: p.lineBlue,
   },
   monthLabel: {
     fontSize: 15,
     fontWeight: '700',
-    color: INK,
+    color: p.text,
   },
   monthCount: {
     fontSize: 12,
-    color: HEADING_GREY,
+    color: p.textMuted,
   },
-});
+}));
 
 export default CalendarListHeading;

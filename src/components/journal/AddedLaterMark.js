@@ -3,12 +3,16 @@
  * 2 calendar days after the memory's day (046 FR-013). The wording is the spec's.
  */
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text } from 'react-native';
+import { makeStyles } from '../../theme/makeStyles';
+import { useLook } from '../../theme/LookProvider';
 
 export const ADDED_LATER_TEXT = 'Added later';
-const DEFAULT_COLOR = '#8E8E93';
 
-export default function AddedLaterMark({ color = DEFAULT_COLOR, style }) {
+export default function AddedLaterMark({ color: colorProp, style }) {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const color = colorProp === undefined ? palette.textMuted : colorProp;
   return (
     <View
       testID="added-later-mark"
@@ -22,8 +26,8 @@ export default function AddedLaterMark({ color = DEFAULT_COLOR, style }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = makeStyles((p) => ({
   row: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', marginTop: 2, marginBottom: 4 },
   dot: { width: 6, height: 6, borderRadius: 3, marginRight: 6 },
   text: { fontSize: 12 },
-});
+}));
