@@ -104,6 +104,24 @@ export function formatEventShort(date) {
   return `${day} · ${formatEventTime(date)}`;
 }
 
+// ---- Readable errors (069) -------------------------------------------------
+// The Hub answers an event error with `{ code }`; ApiClient puts it on `err.code`. Facts only.
+const EVENT_ERROR_MESSAGES = {
+  not_a_connection: 'Some of these people are not in your family or friends. Nothing was saved.',
+  too_many_guests: 'An event can have at most 200 guests. Nothing was saved.',
+  event_cancelled: 'This event is cancelled.',
+  event_past: 'This event has already happened.',
+  event_draft: 'This event is a draft and has not been published.',
+  event_has_guests: 'This event has guests, so it cannot be deleted. Cancel it instead.',
+  event_changed: 'Someone changed this event meanwhile. Reload it and try again.',
+  relationships_unavailable: 'Family and friends could not be checked right now. Nothing was saved.',
+};
+
+/** A plain sentence for an event API error; never the raw code or server text. */
+export function eventErrorMessage(err) {
+  return EVENT_ERROR_MESSAGES[err?.code] || 'Something went wrong. Try again.';
+}
+
 // ---- Status display metadata (shared by pills / rings) ---------------------
 // Label and icon only; the colours come from the palette through `statusMeta`.
 export const RSVP_STATUS_META = {

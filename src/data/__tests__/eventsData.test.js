@@ -7,7 +7,7 @@ const err = (code, extra = {}) => Object.assign(new Error('raw'), { status: 400,
 
 describe('eventErrorMessage', () => {
   it.each([
-    ['not_a_connection', /not (your )?(family|friends)/i],
+    ['not_a_connection', /not in your family or friends/i],
     ['event_cancelled', /cancelled/i],
     ['event_past', /already (happened|passed)|has passed/i],
     ['event_has_guests', /guests/i],
