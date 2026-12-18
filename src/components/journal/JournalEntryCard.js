@@ -636,7 +636,8 @@ const formatRelativeTime = (timestamp) => {
  */
 const VISIBILITY_DISPLAY = {
   private: { icon: 'lock-closed', label: 'Only Me' },
-  family: { icon: 'people', label: 'Family' },
+  immediate_family: { icon: 'heart', label: 'Close family' },
+  family: { icon: 'people', label: 'All family' },
   friends: { icon: 'person-add', label: 'Friends' },
   family_friends: { icon: 'globe-outline', label: 'Family & Friends' },
 };
@@ -741,7 +742,10 @@ export const JournalEntryCard = memo(({
   // What the sheet opens ticked on a retry: the word the memory was going to. A memory meant
   // for chosen people (or with no word at all) ticks nothing, so nobody is suggested that the
   // person did not just pick again (058 FR-010, FR-005).
-  const reshareSelected = VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
+  // 065: a memory waiting to be sent to Close family ticks Close family.
+  const reshareSelected = entry.pendingAudienceKind === 'immediate_family'
+    ? 'immediate_family'
+    : VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
 
   // ---------------------------------------------------------------------------------------
   // The numbers on the pieces, and the map under them (FR-022 to FR-025)
@@ -945,7 +949,9 @@ export const JournalEntryCard = memo(({
   const peopleLabel = peopleCountLabel(entry);
   const audience = peopleLabel
     ? { icon: 'people-outline', label: peopleLabel }
-    : VISIBILITY_DISPLAY[entry.visibility];
+    : entry.pendingAudienceKind === 'immediate_family'
+      ? VISIBILITY_DISPLAY.immediate_family
+      : VISIBILITY_DISPLAY[entry.visibility];
 
   return (
     <View style={[styles.card, style]}>

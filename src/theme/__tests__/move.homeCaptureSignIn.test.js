@@ -80,6 +80,7 @@ jest.mock('../../services/AudienceService', () => ({
   listGroups: jest.fn(async () => [{ id: 'g1', name: 'Cousins', memberCount: 3 }]),
   groupPeople: jest.fn(async () => []),
   connections: jest.fn(async () => ({ family: [], friends: [] })),
+  previewFamily: jest.fn(async () => ({ close: [], all: [], notSet: [] })),
 }));
 jest.mock('../../components/journal/FreshVoicePlayer', () => ({ __esModule: true, default: () => null }));
 jest.mock('../../components/media/DerivativeImage', () => {

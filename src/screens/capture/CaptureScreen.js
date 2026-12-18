@@ -322,13 +322,19 @@ const STORY_BACKLOG_ROUTE = 'StoryBacklog';
 /**
  * The save sheet's choice, as the fields `createEntry` takes (058 FR-002, FR-006).
  *
+ * 065: Close family arrives as `{audienceKind: 'immediate_family'}` and is passed on as the kind
+ * alone: the memory holds it until the server turns it into people, so no word and no list travel
+ * with it.
+ *
  * A word (`'family'`, ...) is `{visibility}`; a group's people arrive as
  * `{visibility: 'custom', sharedWith: [ids]}` and the list is **copied here**, at the tap, so
  * whatever later happens to the group -- or to the array the sheet handed over -- cannot change
  * who this memory is for. The copy is what a retry reuses, so a retry sends the same people.
  */
 const audienceOfSheetChoice = (choice) =>
-  choice !== null && typeof choice === 'object'
+  choice !== null && typeof choice === 'object' && choice.audienceKind
+    ? { audienceKind: choice.audienceKind }
+    : choice !== null && typeof choice === 'object'
     ? {
         visibility: choice.visibility,
         sharedWith: Array.isArray(choice.sharedWith) ? [...choice.sharedWith] : choice.sharedWith,

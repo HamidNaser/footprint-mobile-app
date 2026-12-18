@@ -2105,6 +2105,8 @@ export default function JournalScreen({ navigation, route }) {
         userId: authUser?.id || 'local_user',
         contentBlocks: entryData.contentBlocks,
         visibility: entryData.visibility,
+        // 065: Close family, when the compose picker chose it.
+        audienceKind: entryData.audienceKind,
         location: entryData.location,
         // Who may see the exact coordinates, as the compose screen's picker was set. This
         // handler copied four fields and dropped this one, so every tap on that control was

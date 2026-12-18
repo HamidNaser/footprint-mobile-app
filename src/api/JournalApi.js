@@ -427,6 +427,17 @@ class JournalApiClass {
   }
 
   /**
+   * 065: a named audience the phone cannot resolve itself, as the Hub's `audience` object --
+   * `{kind: 'immediate_family'}` -- or null when the memory has none pending. The Hub's
+   * `audience` governs whatever word arrives, so no `visibility` is sent beside it, and the
+   * Hub answers with `resolvedAudience`, the people it chose.
+   */
+  _namedAudienceOf(entry) {
+    const kind = entry?.pendingAudienceKind || entry?.pending_audience_kind;
+    return kind ? { kind } : null;
+  }
+
+  /**
    * Who may see a memory, on a create (058 contracts/phone.md *Sending*):
    * - `custom` with a list: `audience: {kind:'people', userIds}` and no `visibility`. The Hub's
    *   `audience` governs whatever word arrives (TranslateForStorageAsync, FR-002a), and its
@@ -436,6 +447,8 @@ class JournalApiClass {
    * - any other word: the word, unchanged, and never an `audience`.
    */
   _createAudienceOf(entry) {
+    const named = this._namedAudienceOf(entry);
+    if (named) return { audience: named };
     if (entry?.visibility === CUSTOM_VISIBILITY) {
       const audience = this._peopleAudienceOf(entry);
       return audience ? { audience } : { visibility: PRIVATE_VISIBILITY };
@@ -459,6 +472,10 @@ class JournalApiClass {
    * the new list is sent as "no change".
    */
   _updateAudienceOf(entry) {
+    // 065: a named audience still waiting for the server goes out on every send, edit or not --
+    // it is the only record of who this memory is for until the server answers.
+    const named = this._namedAudienceOf(entry);
+    if (named) return { audience: named, ...this._audienceChangedOf(entry) };
     if (entry?.visibility === CUSTOM_VISIBILITY) {
       const audience = this._peopleAudienceOf(entry);
       const changed = this._audienceChangedOf(entry);

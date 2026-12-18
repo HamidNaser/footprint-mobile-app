@@ -82,3 +82,19 @@ describe('lines', () => {
   });
   it('see all carries the count', () => expect(wording.seeAll(5)).toBe('See all 5'));
 });
+
+describe('familyRelationshipName (065): a link relationship, number or name, as the enum name', () => {
+  it.each([
+    [0, 'Parent'], [1, 'Child'], [2, 'Sibling'], [3, 'Spouse'], [10, 'Cousin'], [11, 'InLaw'],
+    [15, 'HalfSibling'], [16, 'Other'],
+  ])('number %p is %p (the server order, append only)', (n, name) => {
+    expect(wording.familyRelationshipName(n)).toBe(name);
+  });
+  it('keeps an exact enum name', () => {
+    expect(wording.familyRelationshipName('HalfSibling')).toBe('HalfSibling');
+    expect(wording.familyRelationshipName('Other')).toBe('Other');
+  });
+  it.each([[17], [-1], [1.5], [NaN], [null], [undefined], ['step child'], [''], ['0']])('%p is not a relationship (null)', (v) => {
+    expect(wording.familyRelationshipName(v)).toBeNull();
+  });
+});

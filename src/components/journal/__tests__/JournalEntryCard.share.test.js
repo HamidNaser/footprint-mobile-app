@@ -120,7 +120,7 @@ const NOT_SHARED_YET = 'Not shared yet';
 /** Every audience label the header can otherwise show (`VISIBILITY_DISPLAY` in the card). */
 const AUDIENCE_LABELS = {
   private: 'Only Me',
-  family: 'Family',
+  family: 'All family',
   friends: 'Friends',
   family_friends: 'Family & Friends',
 };
@@ -605,6 +605,20 @@ describe('a refused share retried with the same sheet (058 FR-010)', () => {
     await tap(lineControl(tree, REFUSED_LINE));
 
     expect(selectedOptions(tree)).toEqual(['friends']);
+  });
+
+  it('065: pre-selects Close family for a memory waiting to go to Close family, and re-shares it by the kind', async () => {
+    const onReshare = jest.fn();
+    const entry = entryWith({ visibility: 'private', pendingAudienceKind: 'immediate_family', shareState: ShareState.REFUSED });
+    const tree = await render(entry, { onReshare });
+
+    await tap(lineControl(tree, REFUSED_LINE));
+    expect(sheets(tree)[0].props.preSelected).toBe('immediate_family');
+    expect(sheetOption(tree, 'immediate_family').props.accessibilityLabel).toBe('Close family');
+    expect(sheetOption(tree, 'family').props.accessibilityLabel).toBe('All family');
+
+    await tap(sheetOption(tree, 'immediate_family'));
+    expect(onReshare).toHaveBeenCalledWith(entry, { audienceKind: 'immediate_family' });
   });
 
   it('reports a list chosen in the sheet up unchanged, not degraded to a word', async () => {

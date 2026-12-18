@@ -10,6 +10,8 @@
  */
 
 import { API_CONFIG } from '../config/api.config';
+import { getFamilyLinks } from './ProfileService';
+import { proposedWordOf, familyRelationshipName } from '../components/requests/requestsWording';
 
 const FAMILY_ENDPOINT = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/family`;
 
@@ -368,4 +370,134 @@ export async function getFamilyOf(accessToken, userId, signedInUserId) {
   } catch {
     return { status: 'cannotCheck' };
   }
+}
+
+/** Confirmed link types that make someone close family (065, FR-002). Everything else is other family. */
+const CLOSE_RELATIONSHIPS = new Set(['Parent', 'Child', 'Spouse', 'Sibling', 'HalfSibling']);
+
+const personName = (person) =>
+  [person?.firstName, person?.lastName].filter(Boolean).join(' ').trim() || person?.visibleId || 'Unknown';
+
+/**
+ * 065: one row per person for the Everyone view, from the Hub tree members (`adaptMember` shape)
+ * and the viewer's confirmed family links (`GET users/me/family?status=Accepted`), matched by
+ * account. Pure; reads nothing and writes no tree box (FR-006).
+ *
+ * Row: `{ key, name, avatar, relationship, notSet, group: 'close'|'other', note, count, canSetRelationship,
+ * userId, boxId, linkId }`. `relationship` is the viewer's own word (the custom label for Other) or
+ * null; `notSet` is true for Other with no label. `count` is null here, filled in by a later task.
+ * The viewer's own box is left out; boxes sharing one account are one row (first box wins); a box with no
+ * linked account stays a typed name keyed by its box id.
+ *
+ * @param {Array} members - tree members, as `adaptMember` returns them.
+ * @param {Array} links - the `links` of the accepted family-links answer.
+ * @returns {Array}
+ */
+export function mergeEveryone(members, links) {
+  const linkByUser = new Map();
+  for (const l of links || []) {
+    const id = l?.relatedUser?.id;
+    if (id && !linkByUser.has(id)) linkByUser.set(id, l);
+  }
+
+  const rows = [];
+  const seen = new Set();
+
+  const build = ({ key, box, link }) => {
+    const hasLink = !!link;
+    // The Users API sends the link's relationship as a number (Parent is 0); read it as the enum name.
+    const linkName = hasLink ? familyRelationshipName(link.relationship) : null;
+    const notSet = hasLink && linkName === 'Other' && !link.customLabel;
+    const relationship = !hasLink || notSet ? null : (link.customLabel || linkName);
+    const userId = box?.linkedUserId ?? link?.relatedUser?.id ?? null;
+    let note = null;
+    if (!box) note = 'not in the tree yet';
+    else if (!userId) note = 'in your tree, no account';
+    return {
+      key,
+      name: box ? box.name : personName(link.relatedUser),
+      avatar: box ? (box.avatar ?? null) : (link.relatedUser.avatarUrl ?? null),
+      relationship,
+      notSet,
+      group: hasLink && CLOSE_RELATIONSHIPS.has(linkName) ? 'close' : 'other',
+      note,
+      count: null,
+      canSetRelationship: notSet,
+      userId,
+      boxId: box ? box.id : null,
+      linkId: hasLink ? link.id : null,
+      // The viewer's own proposal still waiting for the other person: it is what keeps "sent" showing after a reload.
+      proposedWord: hasLink ? proposedWordOf(link) : null,
+    };
+  };
+
+  for (const box of members || []) {
+    if (box.isMe) continue;
+    const userId = box.linkedUserId ?? null;
+    const key = userId || box.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(build({ key, box, link: userId ? linkByUser.get(userId) : null }));
+  }
+  for (const [userId, link] of linkByUser) {
+    if (seen.has(userId)) continue;
+    seen.add(userId);
+    rows.push(build({ key: userId, box: null, link }));
+  }
+  return rows;
+}
+
+/**
+ * 065: loads the tree and the accepted family links and merges them. Both must load: either
+ * failing rejects, never a list narrowed to one side.
+ *
+ * @param {string} accessToken
+ * @returns {Promise<Array>} see `mergeEveryone`.
+ */
+export async function getEveryone(accessToken) {
+  const [tree, linksData] = await Promise.all([
+    getFamilyTree(accessToken),
+    getFamilyLinks(accessToken, 'Accepted'),
+  ]);
+  if (!linksData || !Array.isArray(linksData.links)) {
+    throw new Error('Unexpected answer from the server');
+  }
+  return mergeEveryone(tree.members, linksData.links);
+}
+
+/** The most people one counts request may name (the Hub refuses more than 200). */
+const COUNTS_CHUNK = 200;
+
+/**
+ * 065: how many memories of each person the viewer may see -- `POST /journals/counts-by-author`,
+ * one request per 200 people, never one per person.
+ *
+ * Fails closed: if ANY chunk fails the whole call throws, so the caller shows no count rather than
+ * a partial or invented one. An id the answer leaves out is simply absent from the result.
+ *
+ * @param {string} accessToken
+ * @param {string[]} userIds - account ids (own family only).
+ * @returns {Promise<Object<string, number>>} counts by account id.
+ */
+export async function getMemoryCounts(accessToken, userIds) {
+  const unique = [...new Set((userIds || []).filter(Boolean))];
+  const counts = {};
+  for (let start = 0; start < unique.length; start += COUNTS_CHUNK) {
+    const response = await fetch(`${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/journals/counts-by-author`, {
+      method: 'POST',
+      headers: authHeaders(accessToken),
+      body: JSON.stringify({ userIds: unique.slice(start, start + COUNTS_CHUNK) }),
+    });
+    if (!response.ok) {
+      const error = new Error(`Failed to load memory counts (${response.status})`);
+      error.status = response.status;
+      throw error;
+    }
+    const data = await response.json().catch(() => null);
+    if (!data || typeof data.counts !== 'object' || data.counts === null) {
+      throw new Error('Unexpected answer from the server');
+    }
+    Object.assign(counts, data.counts);
+  }
+  return counts;
 }

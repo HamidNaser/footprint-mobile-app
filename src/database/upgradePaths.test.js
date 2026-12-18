@@ -175,9 +175,13 @@ describe('migration numbering', () => {
     expect(versionAdding('shared_with')).toBe(13);
   });
 
-  it("067 lands journal_entries.time_of_day as v14, on top of 058's v13", () => {
-    expect(versionAdding('time_of_day')).toBe(14);
-    expect(SCHEMA_VERSION).toBe(14);
+  it("065 lands journal_entries.pending_audience_kind as v14, on top of 058's v13", () => {
+    expect(versionAdding('pending_audience_kind')).toBe(14);
+  });
+
+  it("067 lands journal_entries.time_of_day as v15, on top of 065's v14", () => {
+    expect(versionAdding('time_of_day')).toBe(15);
+    expect(SCHEMA_VERSION).toBe(15);
   });
 });
 
@@ -314,6 +318,36 @@ describe('upgrade paths', () => {
     // No memory already on a phone gains a chosen list, so none changes its audience.
     expect(entries[0].shared_with).toBeNull();
     expect(entries[0].visibility).toBe('family_friends');
+  });
+
+  it("065's v14: a v13 database's memories gain pending_audience_kind = null, audience untouched", async () => {
+    const raw = installedAt(13, { dropColumns: { journal_entries: ['pending_audience_kind'] } });
+    expect(columns(raw, 'journal_entries')).not.toContain('pending_audience_kind');
+    seedEntry(raw, { visibility: 'family' });
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const entries = raw.prepare('SELECT * FROM journal_entries ORDER BY local_id').all();
+    expect(entries).toHaveLength(1);
+    // No memory already on a phone gains a pending kind, so none is re-resolved (FR-014).
+    expect(entries[0].pending_audience_kind).toBeNull();
+    expect(entries[0].visibility).toBe('family');
+  });
+
+  it("067's v15: a v14 database's memories gain time_of_day = null, date and visibility untouched", async () => {
+    const raw = installedAt(14, { dropColumns: { journal_entries: ['time_of_day'] } });
+    expect(columns(raw, 'journal_entries')).not.toContain('time_of_day');
+    seedEntry(raw, { visibility: 'family' });
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const entries = raw.prepare('SELECT * FROM journal_entries ORDER BY local_id').all();
+    expect(entries).toHaveLength(1);
+    // No memory already on a phone gains a time nobody picked -- 'midnight' would be a guess.
+    expect(entries[0].time_of_day).toBeNull();
+    expect(entries[0].visibility).toBe('family');
   });
 
   it('opening an up-to-date database again changes nothing', async () => {

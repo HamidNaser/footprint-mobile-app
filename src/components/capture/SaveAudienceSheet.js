@@ -71,30 +71,46 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
-import { listGroups, groupPeople, connections } from '../../services/AudienceService';
+import { listGroups, groupPeople, connections, previewFamily } from '../../services/AudienceService';
 import PeopleChooser from './PeopleChooser';
 import { NetworkMonitor } from '../../sync/NetworkMonitor';
 
 /** FR-010, in the order the sheet shows them. Values: research R13. */
 export const AUDIENCE_OPTIONS = [
   { value: 'private', label: 'Only me', icon: 'lock-closed-outline' },
-  { value: 'family', label: 'Family', icon: 'people-outline' },
+  // 065: Close family is a named audience the Hub resolves (`audience {kind: immediate_family}`),
+  // handed up as `{ audienceKind }`; All family is the word `family`, as Family always was.
+  { value: 'immediate_family', label: 'Close family', icon: 'heart-outline' },
+  { value: 'family', label: 'All family', icon: 'people-outline' },
   { value: 'friends', label: 'Friends', icon: 'person-add-outline' },
   { value: 'family_friends', label: 'Family & Friends', icon: 'globe-outline' },
 ];
 
 /**
- * FR-010: Family is pre-selected, for a caller that carries no choice of its own. A hint only --
- * it is never sent without a tap.
+ * FR-010, 065 FR-009: Close family is pre-selected, for a caller that carries no choice of its
+ * own. A hint only -- it is never sent without a tap.
  */
-export const PRE_SELECTED_AUDIENCE = 'family';
+export const PRE_SELECTED_AUDIENCE = 'immediate_family';
+
+/** The audience a choice stands for, when the sheet hands it up as a named kind rather than a word. */
+export const NAMED_KINDS = ['immediate_family'];
+/** The two choices that show who they reach (065 FR-007). */
+export const FAMILY_CHOICES = ['immediate_family', 'family'];
+
+/** 065 wording (draft; the spec does not settle it). */
+export const FAMILY_LINES = {
+  empty: 'Nobody would receive this. Please choose again.',
+  leftOut: (names) => `Left out, no relationship set: ${names}`,
+  checking: 'Checking who’s included…',
+};
 
 /**
  * @param {object} props
  * @param {boolean} props.visible
- * @param {(choice: 'private'|'family'|'friends'|'family_friends'|{visibility: 'custom', sharedWith: string[]}) => void} props.onChoose
+ * @param {(choice: 'private'|'family'|'friends'|'family_friends'|{visibility: 'custom', sharedWith: string[]}|{audienceKind: 'immediate_family'}) => void} props.onChoose
  *   The explicit choice FR-011 requires. Called with one of the four words, or (058) with
- *   `{ visibility: 'custom', sharedWith }` for a group or specific people -- `sharedWith` is never empty.
+ *   `{ visibility: 'custom', sharedWith }` for a group or specific people -- `sharedWith` is never empty --
+ *   or (065) with `{ audienceKind: 'immediate_family' }` for Close family.
  * @param {() => void} props.onDismiss Left without choosing. Nothing is saved (FR-011).
  * @param {'private'|'family'|'friends'|'family_friends'|null} [props.preSelected]
  *   Which option opens ticked. Defaults to Family (FR-010). `null` ticks nothing (058: the card's
@@ -113,6 +129,29 @@ export const PRE_SELECTED_AUDIENCE = 'family';
  *   makes the person say what they mean, not one quietly suggesting an audience that may be
  *   wider than they wanted. Either way nothing is ever sent without a tap.
  */
+/**
+ * 065: what the preview says about one choice, or `null` for a choice that is not a family one or
+ * while nothing is known. `{ people, blocked, names, leftOut }`; `blocked` means it reaches nobody.
+ */
+export function describeFamilyChoice(value, preview) {
+  if (preview.status !== 'ready' || !FAMILY_CHOICES.includes(value)) return null;
+  const people = value === 'immediate_family' ? preview.close : preview.all;
+  return {
+    people,
+    blocked: people.length === 0,
+    names: people.map((p) => p.displayName).filter(Boolean),
+    leftOut: value === 'immediate_family' ? preview.notSet ?? [] : [],
+  };
+}
+
+/**
+ * 065 FR-012: whether a family choice must wait -- online, the preview is still loading, so nobody
+ * knows yet whether it reaches anyone. A tap then saves nothing; offline or a failed preview never waits.
+ */
+export function familyChoiceChecking(value, preview) {
+  return preview.status === 'loading' && FAMILY_CHOICES.includes(value);
+}
+
 /** "3 people", "1 person"; a group with nobody says so rather than "0 people". */
 export const peopleCount = (n) => (n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`);
 
@@ -130,7 +169,7 @@ export const GROUP_LINES = {
  * The signed-in token, or null. `useAuth` is always called (so the hook order never changes);
  * only its throw -- no `AuthProvider` above this sheet -- is turned into "no token".
  */
-function useSignedInToken() {
+export function useSignedInToken() {
   try {
     return useAuth()?.accessToken ?? null;
   } catch {
@@ -139,7 +178,7 @@ function useSignedInToken() {
 }
 
 /** Whether there is a connection, live. Unknown (monitor not started yet) counts as online. */
-function useOnline() {
+export function useOnline() {
   const [online, setOnline] = useState(() => NetworkMonitor.isOnline());
   useEffect(() => {
     const sync = () => setOnline(NetworkMonitor.isOnline());
@@ -148,6 +187,43 @@ function useOnline() {
     return unsubscribe;
   }, []);
   return online;
+}
+
+/**
+ * 065: who Close family and All family would reach, read once per opening, online only.
+ * Shared with the compose modal's picker.
+ * `status` is `ready` only with a full answer, and `loading` while that answer is being read (online,
+ * signed in): a family choice then waits (FR-012, `familyChoiceChecking`). Offline and signed out read
+ * as `unknown` and a failed read as `failed`; both show no names and no counts (nothing invented) and
+ * never block -- the save goes unchecked.
+ */
+export function useFamilyPreview(visible, accessToken, online) {
+  const [state, setState] = useState({ status: 'unknown', close: [], all: [], notSet: [] });
+  const wanted = !!(visible && online && accessToken);
+
+  useEffect(() => {
+    const unknown = { status: 'unknown', close: [], all: [], notSet: [] };
+    if (!visible || !online || !accessToken) {
+      setState(unknown);
+      return undefined;
+    }
+    let current = true;
+    setState(unknown);
+    previewFamily(accessToken).then(
+      (answer) => {
+        if (current) setState({ status: 'ready', close: answer.close, all: answer.all, notSet: answer.notSet });
+      },
+      () => {
+        if (current) setState({ ...unknown, status: 'failed' });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [visible, accessToken, online]);
+
+  // Derived, so the very first render of an opening already waits: asked for and not yet answered.
+  return wanted && state.status === 'unknown' ? { ...state, status: 'loading' } : state;
 }
 
 /**
@@ -205,6 +281,11 @@ export default function SaveAudienceSheet({
   const accessToken = useSignedInToken();
   const online = useOnline();
   const groupsState = useGroups(visible, accessToken, online);
+  const familyPreview = useFamilyPreview(visible, accessToken, online);
+  const previewOf = (value) => {
+    if (familyPreview.status !== 'ready' || !FAMILY_CHOICES.includes(value)) return null;
+    return value === 'immediate_family' ? familyPreview.close : familyPreview.all;
+  };
 
   // The group whose people are being read, and what went wrong with the last one.
   const [pendingGroupId, setPendingGroupId] = useState(null);
@@ -242,13 +323,19 @@ export default function SaveAudienceSheet({
 
   const chooseWord = useCallback(
     (value) => {
+      // 065 FR-012: a family choice the preview shows reaches nobody is never saved, and tapping
+      // it changes nothing else (a group save in flight carries on).
+      if (previewOf(value)?.length === 0) return;
+      // Online, nobody knows yet whether it reaches anyone: wait for the preview (FR-012).
+      if (familyChoiceChecking(value, familyPreview)) return;
       // A word tapped while a group was waiting is the person's latest choice; the group's
       // late answer must not save a second time.
       abandonPending();
       setPendingGroupId(null);
-      onChoose?.(value);
+      onChoose?.(NAMED_KINDS.includes(value) ? { audienceKind: value } : value);
     },
-    [abandonPending, onChoose],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [abandonPending, onChoose, familyPreview],
   );
 
   const chooseGroup = useCallback(
@@ -428,18 +515,56 @@ export default function SaveAudienceSheet({
                 <ScrollView testID="audience-sheet-scroll" style={styles.scroll} bounces={false}>
                   {AUDIENCE_OPTIONS.map(({ value, label, icon }) => {
                     const isPreSelected = value === preSelected;
+                    const people = previewOf(value);
+                    const blocked = people?.length === 0;
+                    const checking = familyChoiceChecking(value, familyPreview);
+                    const names = (people ?? []).map((p) => p.displayName).filter(Boolean);
+                    const leftOut =
+                      value === 'immediate_family' && familyPreview.status === 'ready'
+                        ? familyPreview.notSet ?? []
+                        : [];
                     return (
                       <TouchableOpacity
                         key={value}
                         testID={`audience-option-${value}`}
                         accessibilityRole="button"
                         accessibilityLabel={label}
-                        accessibilityState={{ selected: isPreSelected }}
-                        style={[styles.option, isPreSelected && styles.optionSelected]}
+                        accessibilityState={{ selected: isPreSelected, disabled: blocked }}
+                        style={[
+                          styles.option,
+                          isPreSelected && styles.optionSelected,
+                          blocked && styles.optionDisabled,
+                        ]}
                         onPress={() => chooseWord(value)}
                       >
                         <Ionicons name={icon} size={20} color={palette.textLabel} />
-                        <Text style={styles.optionLabel}>{label}</Text>
+                        <View style={styles.optionBody}>
+                          <Text style={styles.optionLabel}>
+                            {label}
+                            {people && !blocked ? ` (${people.length})` : ''}
+                          </Text>
+                          {people && !blocked && (
+                            <Text testID={`audience-option-${value}-people`} style={styles.optionPeople}>
+                              {peopleCount(people.length)}
+                              {names.length > 0 ? `: ${names.join(', ')}` : ''}
+                            </Text>
+                          )}
+                          {blocked && (
+                            <Text testID={`audience-option-${value}-empty`} style={styles.error}>
+                              {FAMILY_LINES.empty}
+                            </Text>
+                          )}
+                          {checking && (
+                            <Text testID={`audience-option-${value}-checking`} style={styles.optionPeople}>
+                              {FAMILY_LINES.checking}
+                            </Text>
+                          )}
+                          {leftOut.length > 0 && (
+                            <Text testID={`audience-option-${value}-left-out`} style={styles.optionPeople}>
+                              {FAMILY_LINES.leftOut(leftOut.map((p) => p.name).join(', '))}
+                            </Text>
+                          )}
+                        </View>
                         {isPreSelected && (
                           <Ionicons
                             testID={`audience-option-${value}-selected`}
@@ -562,6 +687,14 @@ const useStyles = makeStyles((p) => ({
   optionSelected: {
     borderColor: p.brand,
     backgroundColor: p.selectedTint,
+  },
+  optionBody: {
+    flex: 1,
+  },
+  optionPeople: {
+    marginTop: 2,
+    fontSize: 13,
+    color: p.textMuted,
   },
   optionLabel: {
     flex: 1,
