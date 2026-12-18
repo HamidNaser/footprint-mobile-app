@@ -1199,11 +1199,34 @@ describe('SaveAudienceSheet: Close family and All family show who is included (0
     expect(has(tree, 'audience-specific-people')).toBe(true);
   });
 
-  it('a Close family tap is dropped if the person leaves first: dismissal never reports a choice', async () => {
+  it('Cancel after the preview has loaded reports no choice, only a dismissal', async () => {
     previewFamily.mockResolvedValue(preview());
     const tree = await render();
     await tap(tree, 'audience-sheet-cancel-button');
     expect(onChoose).not.toHaveBeenCalled();
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('a null left-out list (links could not be read) shows no left-out line but keeps counts, names and the empty block', async () => {
+    previewFamily.mockResolvedValue(preview({ notSet: null }));
+    const tree = await render();
+    expect(has(tree, 'audience-option-immediate_family-left-out')).toBe(false);
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family'))).toContain('5 people');
+    previewFamily.mockResolvedValue(preview({ close: [], notSet: null }));
+    const tree2 = await render();
+    expect(has(tree2, 'audience-option-immediate_family-empty')).toBe(true);
+  });
+
+  it('tapping a blocked choice does not cancel a group save already in flight', async () => {
+    previewFamily.mockResolvedValue(preview({ close: [] }));
+    listGroups.mockResolvedValue([{ id: 'g1', name: 'Cousins', memberCount: 2 }]);
+    let resolveGroup;
+    groupPeople.mockReturnValue(new Promise((r) => { resolveGroup = r; }));
+    const tree = await render();
+    await tap(tree, 'audience-group-g1');
+    await tap(tree, 'audience-option-immediate_family'); // blocked
+    await act(async () => { resolveGroup(['u1', 'u2']); });
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    expect(onChoose).toHaveBeenCalledWith({ visibility: 'custom', sharedWith: ['u1', 'u2'] });
   });
 });

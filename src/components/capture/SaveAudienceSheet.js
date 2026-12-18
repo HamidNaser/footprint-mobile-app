@@ -93,9 +93,9 @@ export const AUDIENCE_OPTIONS = [
 export const PRE_SELECTED_AUDIENCE = 'immediate_family';
 
 /** The audience a choice stands for, when the sheet hands it up as a named kind rather than a word. */
-const NAMED_KINDS = ['immediate_family'];
+export const NAMED_KINDS = ['immediate_family'];
 /** The two choices that show who they reach (065 FR-007). */
-const FAMILY_CHOICES = ['immediate_family', 'family'];
+export const FAMILY_CHOICES = ['immediate_family', 'family'];
 
 /** 065 wording (draft; the spec does not settle it). */
 export const FAMILY_LINES = {
@@ -106,9 +106,10 @@ export const FAMILY_LINES = {
 /**
  * @param {object} props
  * @param {boolean} props.visible
- * @param {(choice: 'private'|'family'|'friends'|'family_friends'|{visibility: 'custom', sharedWith: string[]}) => void} props.onChoose
+ * @param {(choice: 'private'|'family'|'friends'|'family_friends'|{visibility: 'custom', sharedWith: string[]}|{audienceKind: 'immediate_family'}) => void} props.onChoose
  *   The explicit choice FR-011 requires. Called with one of the four words, or (058) with
- *   `{ visibility: 'custom', sharedWith }` for a group or specific people -- `sharedWith` is never empty.
+ *   `{ visibility: 'custom', sharedWith }` for a group or specific people -- `sharedWith` is never empty --
+ *   or (065) with `{ audienceKind: 'immediate_family' }` for Close family.
  * @param {() => void} props.onDismiss Left without choosing. Nothing is saved (FR-011).
  * @param {'private'|'family'|'friends'|'family_friends'|null} [props.preSelected]
  *   Which option opens ticked. Defaults to Family (FR-010). `null` ticks nothing (058: the card's
@@ -127,6 +128,21 @@ export const FAMILY_LINES = {
  *   makes the person say what they mean, not one quietly suggesting an audience that may be
  *   wider than they wanted. Either way nothing is ever sent without a tap.
  */
+/**
+ * 065: what the preview says about one choice, or `null` for a choice that is not a family one or
+ * while nothing is known. `{ people, blocked, names, leftOut }`; `blocked` means it reaches nobody.
+ */
+export function describeFamilyChoice(value, preview) {
+  if (preview.status !== 'ready' || !FAMILY_CHOICES.includes(value)) return null;
+  const people = value === 'immediate_family' ? preview.close : preview.all;
+  return {
+    people,
+    blocked: people.length === 0,
+    names: people.map((p) => p.displayName).filter(Boolean),
+    leftOut: value === 'immediate_family' ? preview.notSet ?? [] : [],
+  };
+}
+
 /** "3 people", "1 person"; a group with nobody says so rather than "0 people". */
 export const peopleCount = (n) => (n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`);
 
@@ -144,7 +160,7 @@ export const GROUP_LINES = {
  * The signed-in token, or null. `useAuth` is always called (so the hook order never changes);
  * only its throw -- no `AuthProvider` above this sheet -- is turned into "no token".
  */
-function useSignedInToken() {
+export function useSignedInToken() {
   try {
     return useAuth()?.accessToken ?? null;
   } catch {
@@ -153,7 +169,7 @@ function useSignedInToken() {
 }
 
 /** Whether there is a connection, live. Unknown (monitor not started yet) counts as online. */
-function useOnline() {
+export function useOnline() {
   const [online, setOnline] = useState(() => NetworkMonitor.isOnline());
   useEffect(() => {
     const sync = () => setOnline(NetworkMonitor.isOnline());
@@ -166,10 +182,11 @@ function useOnline() {
 
 /**
  * 065: who Close family and All family would reach, read once per opening, online only.
+ * Shared with the compose modal's picker.
  * `status` is `ready` only with a full answer; offline, signed out, still loading and failed all
  * read as `unknown`, which shows no names and no counts (nothing invented) and never blocks.
  */
-function useFamilyPreview(visible, accessToken, online) {
+export function useFamilyPreview(visible, accessToken, online) {
   const [state, setState] = useState({ status: 'unknown', close: [], all: [], notSet: [] });
 
   useEffect(() => {
@@ -293,12 +310,13 @@ export default function SaveAudienceSheet({
 
   const chooseWord = useCallback(
     (value) => {
+      // 065 FR-012: a family choice the preview shows reaches nobody is never saved, and tapping
+      // it changes nothing else (a group save in flight carries on).
+      if (previewOf(value)?.length === 0) return;
       // A word tapped while a group was waiting is the person's latest choice; the group's
       // late answer must not save a second time.
       abandonPending();
       setPendingGroupId(null);
-      // 065 FR-012: a family choice the preview shows reaches nobody is never saved.
-      if (previewOf(value)?.length === 0) return;
       onChoose?.(NAMED_KINDS.includes(value) ? { audienceKind: value } : value);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -487,7 +505,7 @@ export default function SaveAudienceSheet({
                     const names = (people ?? []).map((p) => p.displayName).filter(Boolean);
                     const leftOut =
                       value === 'immediate_family' && familyPreview.status === 'ready'
-                        ? familyPreview.notSet
+                        ? familyPreview.notSet ?? []
                         : [];
                     return (
                       <TouchableOpacity

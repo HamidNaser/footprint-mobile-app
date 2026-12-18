@@ -36,6 +36,14 @@ import { geographyFromAddress } from '../../utils/locationGeography';
 import LocationService from '../../services/LocationService';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { withLocation } from '../../services/CaptureLocation';
+import {
+  useSignedInToken,
+  useOnline,
+  useFamilyPreview,
+  describeFamilyChoice,
+  peopleCount,
+  FAMILY_LINES,
+} from '../capture/SaveAudienceSheet';
 import { CHOSEN_PEOPLE_LABEL } from '../requests/requestsWording';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
@@ -167,20 +175,30 @@ const AudioAttachment = ({ recording, onRemove, onPlay, primaryColor }) => {
 /**
  * Visibility selector
  */
-const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => {
+// 065: Close family is a named audience, not a word: only this create path offers it (the
+// interview, place and quick-bar pickers cannot send a kind), so it is not in VISIBILITY_CONFIG.
+const CLOSE_FAMILY_VALUE = 'immediate_family';
+const CLOSE_FAMILY_CONFIG = { icon: 'heart', label: 'Close family', emoji: '' };
+
+const VisibilitySelector = ({ value, onChange, primaryColor, narratorName, offerCloseFamily = false }) => {
   const styles = useStyles();
+  const accessToken = useSignedInToken();
+  const online = useOnline();
   const { palette } = useLook();
   const primaryInk = inkFor(palette, primaryColor);
   const [isOpen, setIsOpen] = useState(false);
-  const offered = VISIBILITY_CONFIG[value];
+  const familyPreview = useFamilyPreview(isOpen && offerCloseFamily, accessToken, online);
+  const offered = VISIBILITY_CONFIG[value] || (offerCloseFamily && value === CLOSE_FAMILY_VALUE && CLOSE_FAMILY_CONFIG);
   const config = offered
     || (value === CUSTOM_VISIBILITY ? CHOSEN_PEOPLE_CONFIG
       : value === PUBLIC_VISIBILITY ? PUBLIC_CONFIG
       : UNKNOWN_CONFIG);
   // A kept-only state is listed only while it is the current value: it cannot be picked, only kept.
-  const options = offered
-    ? Object.entries(VISIBILITY_CONFIG)
-    : [[value, config], ...Object.entries(VISIBILITY_CONFIG)];
+  const base = Object.entries(VISIBILITY_CONFIG);
+  const withClose = offerCloseFamily
+    ? [base[0], [CLOSE_FAMILY_VALUE, CLOSE_FAMILY_CONFIG], ...base.slice(1)]
+    : base;
+  const options = offered ? withClose : [[value, config], ...withClose];
 
   return (
     <>
@@ -224,7 +242,9 @@ const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => 
                 {`${narratorName} can always see it.`}
               </Text>
             )}
-            {options.map(([key, cfg]) => (
+            {options.map(([key, cfg]) => {
+              const family = offerCloseFamily ? describeFamilyChoice(key, familyPreview) : null;
+              return (
               <TouchableOpacity
                 key={key}
                 style={[
@@ -232,6 +252,8 @@ const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => 
                   value === key && { backgroundColor: primaryColor + '15' },
                 ]}
                 onPress={() => {
+                  // 065 FR-012: a family choice that reaches nobody is not picked.
+                  if (family?.blocked) return;
                   onChange(key);
                   setIsOpen(false);
                 }}
@@ -247,11 +269,28 @@ const VisibilitySelector = ({ value, onChange, primaryColor, narratorName }) => 
                 ]}>
                   {cfg.label}
                 </Text>
+                {family && !family.blocked && (
+                  <Text style={styles.visibilityLockedNote} testID={`compose-family-${key}-people`}>
+                    {peopleCount(family.people.length)}
+                    {family.names.length > 0 ? `: ${family.names.join(', ')}` : ''}
+                  </Text>
+                )}
+                {family?.blocked && (
+                  <Text style={styles.visibilityLockedNote} testID={`compose-family-${key}-empty`}>
+                    {FAMILY_LINES.empty}
+                  </Text>
+                )}
+                {family && family.leftOut.length > 0 && (
+                  <Text style={styles.visibilityLockedNote} testID={`compose-family-${key}-left-out`}>
+                    {FAMILY_LINES.leftOut(family.leftOut.map((x) => x.name).join(', '))}
+                  </Text>
+                )}
                 {value === key && (
                   <Ionicons name="checkmark" size={20} color={primaryInk} />
                 )}
               </TouchableOpacity>
-            ))}
+              );
+            })}
           </View>
         </TouchableOpacity>
       </Modal>
@@ -422,7 +461,9 @@ export const JournalComposeModal = ({
 
       await onSave?.({
         contentBlocks,
-        visibility,
+        // 065: Close family goes up as the named kind with the narrowest word and no list.
+        visibility: visibility === CLOSE_FAMILY_VALUE ? VisibilityOptions.PRIVATE : visibility,
+        ...(visibility === CLOSE_FAMILY_VALUE ? { audienceKind: CLOSE_FAMILY_VALUE } : {}),
         location: selectedLocation,
         locationSharing,
         localId: entry?.localId,
@@ -758,6 +799,7 @@ export const JournalComposeModal = ({
               onChange={setVisibility}
               primaryColor={primaryColor}
               narratorName={entry?.narratorName || null}
+              offerCloseFamily={!entry}
             />
           </View>
         </KeyboardAvoidingView>

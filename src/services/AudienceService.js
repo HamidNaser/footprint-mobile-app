@@ -130,17 +130,22 @@ async function previewKind(kind, accessToken) {
  * Returns `{ close, all, notSet }`: `close` is Close family's people, `all` is All family's, each
  * `{ userId, displayName? }` (a name the Hub did not give stays absent, never invented), and
  * `notSet` is the confirmed family links with relationship Other and no custom label, as
- * `{ userId, name }` -- the people Close family leaves out because no relationship is set (FR-011).
+ * `{ userId, name }` -- the people Close family leaves out because no relationship is set (FR-011),
+ * never anyone the Close family preview includes; `null` when the links could not be read.
  * An empty `close` or `all` is a real answer (nobody). All three reads must succeed: any failure
  * throws, never a partial answer (sharing fails closed). Never cached.
  */
 export async function previewFamily(accessToken) {
+  // The links only name who is left out; if they cannot be read the two previews still stand and
+  // the left-out list is unknown (`null`), never guessed.
+  const linksRead = getFamilyLinks(accessToken, 'Accepted').catch(() => null);
   const [close, all, linksData] = await Promise.all([
     previewKind('immediate_family', accessToken),
     previewKind('family', accessToken),
-    getFamilyLinks(accessToken, 'Accepted'),
+    linksRead,
   ]);
-  if (!linksData || !Array.isArray(linksData.links)) throw malformed();
+  if (!linksData || !Array.isArray(linksData.links)) return { close, all, notSet: null };
+  const inClose = new Set(close.map((p) => p.userId));
   const seen = new Set();
   const notSet = [];
   for (const link of linksData.links) {
@@ -148,6 +153,8 @@ export async function previewFamily(accessToken) {
     if (link?.relationship !== 'Other' || link?.customLabel) continue;
     if (!person || typeof person.id !== 'string' || !person.id || seen.has(person.id)) continue;
     seen.add(person.id);
+    // The Hub matches a link from either side: someone Close family reaches is never "left out".
+    if (inClose.has(person.id)) continue;
     notSet.push({ userId: person.id, name: personName(person) });
   }
   return { close, all, notSet };

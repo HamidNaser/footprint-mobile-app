@@ -161,10 +161,27 @@ describe('previewFamily (065)', () => {
     fetch.mockImplementation(route({ close: [], all: [], links: [] }));
     expect(await previewFamily('t')).toEqual({ close: [], all: [], notSet: [] });
   });
-  it('fails whole if any of the three reads fails', async () => {
+  it('fails whole if either preview fails', async () => {
     fetch.mockImplementation(route({ close: new Error('x'), all: [], links: [] }));
     await expect(previewFamily('t')).rejects.toMatchObject({ status: 503 });
-    fetch.mockImplementation(route({ close: [], all: [], links: new Error('x') }));
+    fetch.mockImplementation(route({ close: [], all: new Error('x'), links: [] }));
     await expect(previewFamily('t')).rejects.toBeDefined();
+  });
+  it('never names a person Close family includes, even if their own link says Other with no label', async () => {
+    fetch.mockImplementation(route({
+      close: [{ userId: 'n1', displayName: 'Noor' }],
+      all: [{ userId: 'n1', displayName: 'Noor' }],
+      links: [
+        { relationship: 'Other', customLabel: null, relatedUser: person('n1', 'Noor') },
+        { relationship: 'Other', customLabel: null, relatedUser: person('n2', 'Nadia') },
+      ],
+    }));
+    expect((await previewFamily('t')).notSet).toEqual([{ userId: 'n2', name: 'Nadia X' }]);
+  });
+  it('keeps the two good previews when only the links read fails, with the left-out list unknown (null)', async () => {
+    fetch.mockImplementation(route({ close: [{ userId: 'a' }], all: [{ userId: 'a' }], links: new Error('x') }));
+    expect(await previewFamily('t')).toEqual({
+      close: [{ userId: 'a' }], all: [{ userId: 'a' }], notSet: null,
+    });
   });
 });
