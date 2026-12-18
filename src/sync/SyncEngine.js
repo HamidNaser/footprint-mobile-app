@@ -1280,7 +1280,16 @@ class SyncEngineClass {
       const server = response.data;
       await JournalRepository.applyServerUpdate(operation.entityId, {
         contentBlocks: server.contentBlocks,
-        location: server.location,
+        // `JournalEntryResponse.location` only ever carries `{lat, lng, name, reported}` --
+        // city/region/country/countryCode live nested under `reported`, never flat, and
+        // `applyServerUpdate` -> `DatabaseService.updateEntry` reads those four flat. Passing
+        // `server.location` straight through nulled every one of them on this path (found in
+        // review): `_locationFromServer` is the one place that unwraps `reported` (or, when the
+        // reply carries none, falls back to `sent.location` -- the local row's OWN pre-push
+        // value -- exactly when the coordinates did not move), the same fold `_processServerEntry`
+        // already applies on every ordinary pull. `sent` is the local row as it stood for this
+        // push (built in `_processSingleOperation` from the pre-push read), never re-fetched.
+        location: this._locationFromServer(server.location, sent?.location),
         visibility: server.visibility,
         sharedWith: server.sharedWith,
         updatedAt: server.updatedAt,

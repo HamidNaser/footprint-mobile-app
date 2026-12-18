@@ -392,8 +392,9 @@ class JournalRepositoryClass extends BaseRepository {
     }
     // 067 (FR-010, FR-012; research R1): `clearLocation` is a fact of its own, not derivable from
     // a `location` of `null` once the row is reread -- a cleared place and a never-set one look
-    // identical. Checked first so a new place sent on the SAME edit (data-model.md: "a new place
-    // wins, not a clear") overrides it outright rather than racing it.
+    // identical. Checked first (as an `if`, not `else if`) so that `clearLocation` wins over a
+    // `location` sent on the SAME edit, per contracts/api.md ("clearLocation... wins over location
+    // if both are sent") -- not the other way round.
     if (updates.clearLocation) {
       updateData.location = null;
     } else if (updates.location !== undefined) {

@@ -242,4 +242,54 @@ describe("the server's answer replaces the local row (data-model.md, research R2
       expect.objectContaining({ updatedAt: serverAnswer.updatedAt }),
     );
   });
+
+  // Code-review fix: `JournalEntryResponse.location` only ever carries `{lat, lng, name,
+  // reported}` -- city/region/country/countryCode live nested under `reported`, never flat --
+  // and `applyServerUpdate` -> `DatabaseService.updateEntry` reads those four flat. Passing
+  // `server.location` straight through (the first version of this fix) nulled every one of them
+  // on this path the moment a response carried a populated location, because none of the four
+  // exists at the top level of `JournalEntryResponse.location`.
+  it("unwraps the server's reported region rather than nulling city/region/country/countryCode", async () => {
+    mockRows.set('U3', row('U3', { location: { lat: 38.7, lng: -9.1, name: 'Alfama' } }));
+    await SyncQueue.enqueue({
+      type: SyncOperationType.UPDATE_ENTRY,
+      entityId: 'U3',
+      serverId: 'S-U3',
+      data: { local_id: 'U3' },
+    });
+
+    // Forces the single-operation fallback, same trigger as the sibling test above.
+    mockServer.batchSync.mockImplementationOnce(async () => {
+      throw Object.assign(new Error('Request timed out'), { code: 'TIMEOUT' });
+    });
+    const serverAnswer = {
+      id: 'S-U3',
+      location: {
+        lat: 38.7,
+        lng: -9.1,
+        name: 'Alfama',
+        reported: { city: 'Lisbon', region: 'Lisboa', country: 'Portugal', countryCode: 'PT' },
+      },
+      updatedAt: '2026-12-25T12:00:00.000Z',
+      contentBlocks: [{ type: 'text', content: 'the quay at dusk' }],
+    };
+    mockServer.updateEntry.mockResolvedValue({ type: 'success', data: serverAnswer });
+
+    await SyncEngine.sync();
+
+    expect(mockRepository.applyServerUpdate).toHaveBeenCalledWith(
+      'U3',
+      expect.objectContaining({
+        location: {
+          lat: 38.7,
+          lng: -9.1,
+          name: 'Alfama',
+          city: 'Lisbon',
+          region: 'Lisboa',
+          country: 'Portugal',
+          countryCode: 'PT',
+        },
+      }),
+    );
+  });
 });
