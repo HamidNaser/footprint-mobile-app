@@ -26,6 +26,7 @@ import { EngagementSection } from './EngagementSection';
 import DerivativeImage from '../media/DerivativeImage';
 import { FailedSlot } from '../media/FailedTile';
 import SaveAudienceSheet from '../capture/SaveAudienceSheet';
+import { NetworkMonitor } from '../../sync/NetworkMonitor';
 import { ShareState } from '../../database/schema';
 // One copy of the words, shared with `JournalEntryDetail` -- the screen a tap on this card
 // opens, which must not say "Family" over a memory this card has just called not shared.
@@ -52,6 +53,38 @@ import { inkFor } from '../../theme/palettes';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
 const CONTENT_WIDTH = SCREEN_WIDTH - (CARD_PADDING * 2);
+
+/**
+ * Whether there is a connection, live (067 T031). Mirrors `SaveAudienceSheet`'s own `useOnline`,
+ * inverted: `EngagementSection` reads this to suppress fetching/changing comments and show its
+ * offline note instead (spec Edge Cases: "showing or changing comments say a connection is
+ * needed"). Unknown (monitor not started yet) counts as online, same as there.
+ *
+ * Reads either `isOffline` or `isOnline` and tolerates neither being there at all: this card
+ * mounts under dozens of screen-level test suites, each with its own long-standing
+ * `jest.mock('.../NetworkMonitor')`, and those stubs are split roughly evenly between the two
+ * method names (some mock neither, having never needed a connection reading before). A card
+ * that required one specific shape would break any suite that happened to pick the other.
+ */
+function useIsOffline() {
+  const readOffline = () => {
+    if (typeof NetworkMonitor?.isOffline === 'function') return NetworkMonitor.isOffline();
+    if (typeof NetworkMonitor?.isOnline === 'function') return !NetworkMonitor.isOnline();
+    return false;
+  };
+  const [offline, setOffline] = useState(readOffline);
+  useEffect(() => {
+    const sync = () => setOffline(readOffline());
+    const unsubscribe = typeof NetworkMonitor?.addListener === 'function'
+      ? NetworkMonitor.addListener(sync)
+      : undefined;
+    sync();
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
+  return offline;
+}
 
 /** How long a piece stays lit after its pin is pressed (FR-025, `contracts/ui-contract.md`). */
 const PIECE_HIGHLIGHT_MS = 1500;
@@ -657,6 +690,9 @@ export const JournalEntryCard = memo(({
   // Determine if this is the current user's entry — the same rule `JournalScreen` applies to
   // decide whether Edit is offered and whether it is allowed (`isOwnMemory`, above).
   const isOwnEntry = isOwnMemory(entry, currentUserId);
+  // 067 T031: whether there is a connection, so `EngagementSection` can suppress fetching and
+  // changing comments and show its offline note instead.
+  const isOffline = useIsOffline();
   // Check if entry has any media (photos, videos) for gallery button
   const hasMedia = entry.contentBlocks?.some(b => 
     b.type === 'photos' || b.type === 'video'
@@ -1076,6 +1112,12 @@ export const JournalEntryCard = memo(({
             currentUserId={currentUserId}
             primaryColor={primaryColor}
             readOnly={entry.readOnly === true}
+            // 067 T031 (FR-013/FR-014/FR-007, US4): fetch the authoritative comment list for a
+            // synced entry, know whether the viewer owns this memory (for the trash-on-others'-
+            // comments rule), and know whether there is a connection at all.
+            entryId={entry.id}
+            isOwnMemory={isOwnEntry}
+            isOffline={isOffline}
           />
         </View>
       )}

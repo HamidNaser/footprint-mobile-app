@@ -8,7 +8,7 @@
  * - Reply input (expanded)
  */
 
-import React, { memo, useState, useCallback } from 'react';
+import React, { memo, useState, useCallback, useEffect } from 'react';
 import { useBusyWhile } from '../../services/busyRegistry';
 import Avatar from '../Avatar';
 import {
@@ -23,6 +23,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { REACTIONS, getReactionByKey, ReactionPicker } from './ReactionPicker';
+import { CommentsApi } from '../../api/CommentsApi';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { inkFor } from '../../theme/palettes';
@@ -55,13 +56,13 @@ const ResponseItem = memo(({ response, onReply }) => {
   return (
     <View style={styles.responseItem}>
       <Avatar
-        src={response.user?.avatarUrl}
-        name={response.user?.name}
+        src={response.author?.avatarUrl}
+        name={response.author?.name}
         style={styles.responseAvatar}
       />
       <View style={styles.responseContent}>
         <View style={styles.responseBubble}>
-          <Text style={styles.responseName}>{response.user?.name || 'Unknown'}</Text>
+          <Text style={styles.responseName}>{response.author?.name || 'Unknown'}</Text>
           <Text style={styles.responseText}>{response.text}</Text>
         </View>
         <View style={styles.responseActions}>
@@ -70,6 +71,134 @@ const ResponseItem = memo(({ response, onReply }) => {
             <Text style={styles.responseReplyButton}>Reply</Text>
           </TouchableOpacity>
         </View>
+      </View>
+    </View>
+  );
+});
+
+/**
+ * A single comment row for the `entryId`-driven path (067 T031, FR-013/FR-014/FR-007).
+ *
+ * Unlike the legacy `ResponseItem` above (kept untouched for the no-`entryId` path), this row
+ * knows how to edit and delete itself in place, and to turn "Reply" into a focus on the
+ * section's one response box rather than a second, nested input -- see the contract documented
+ * in `EngagementSection.test.js`'s header comment (067 T030).
+ *
+ * `readOnly` gates the pencil, trash and "Reply" the same way it already gates Like/Comment/the
+ * response box: a shared, read-only memory shows comments and their counts (unchanged), but
+ * never a control that would write to a memory the viewer has no write access to.
+ */
+const CommentRow = memo(({ comment, entryId, currentUserId, isOwnMemory, readOnly, onEdited, onDeleted, onReply }) => {
+  const styles = useStyles();
+  const { palette } = useLook();
+  const [mode, setMode] = useState('view'); // 'view' | 'editing' | 'confirmingDelete'
+  const [editText, setEditText] = useState(comment.text);
+
+  const isMine = !!currentUserId && comment.author?.id === currentUserId;
+  const canEdit = isMine && !readOnly;
+  const canDelete = (isMine || isOwnMemory) && !readOnly;
+  const canReply = !isMine && !readOnly;
+
+  const startEdit = useCallback(() => {
+    setEditText(comment.text);
+    setMode('editing');
+  }, [comment.text]);
+
+  const cancelEdit = useCallback(() => {
+    setEditText(comment.text);
+    setMode('view');
+  }, [comment.text]);
+
+  const saveEdit = useCallback(async () => {
+    const text = editText.trim();
+    if (!text) return;
+    const updated = await CommentsApi.editComment(entryId, comment.id, text);
+    onEdited?.(comment.id, updated?.text ?? text);
+    setMode('view');
+  }, [editText, entryId, comment.id, onEdited]);
+
+  const askDelete = useCallback(() => setMode('confirmingDelete'), []);
+  const cancelDelete = useCallback(() => setMode('view'), []);
+  const confirmDelete = useCallback(async () => {
+    await CommentsApi.deleteComment(entryId, comment.id);
+    onDeleted?.(comment.id);
+  }, [entryId, comment.id, onDeleted]);
+
+  return (
+    <View style={styles.responseItem} testID={`comment-row-${comment.id}`}>
+      <Avatar
+        src={comment.author?.avatarUrl}
+        name={comment.author?.name}
+        style={styles.responseAvatar}
+      />
+      <View style={styles.responseContent}>
+        {mode === 'confirmingDelete' ? (
+          <View style={styles.responseBubble}>
+            <Text style={styles.responseText}>Delete this comment?</Text>
+            <View style={styles.inlineActionsRow}>
+              <TouchableOpacity onPress={confirmDelete}>
+                <Text style={styles.inlineActionText}>Yes</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={cancelDelete}>
+                <Text style={styles.inlineActionText}>No</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : mode === 'editing' ? (
+          <View style={styles.responseBubble}>
+            <Text style={styles.responseName}>{comment.author?.name || 'Unknown'}</Text>
+            <TextInput
+              testID={`comment-edit-input-${comment.id}`}
+              style={styles.commentEditInput}
+              value={editText}
+              onChangeText={setEditText}
+              multiline
+              maxLength={500}
+            />
+            <View style={styles.inlineActionsRow}>
+              <TouchableOpacity onPress={saveEdit}>
+                <Text style={styles.inlineActionText}>Save</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={cancelEdit}>
+                <Text style={styles.inlineActionText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.responseBubble}>
+            <Text style={styles.responseName}>{comment.author?.name || 'Unknown'}</Text>
+            <Text style={styles.responseText}>{comment.text}</Text>
+          </View>
+        )}
+
+        {mode === 'view' && (
+          <View style={styles.responseActions}>
+            <Text style={styles.responseTime}>{formatRelativeTime(comment.createdAt)}</Text>
+            {canReply && (
+              <TouchableOpacity onPress={onReply}>
+                <Text style={styles.responseReplyButton}>Reply</Text>
+              </TouchableOpacity>
+            )}
+            {canEdit && (
+              <TouchableOpacity
+                testID={`comment-edit-${comment.id}`}
+                style={styles.commentIconButton}
+                onPress={startEdit}
+              >
+                <Ionicons name="create-outline" size={14} color={palette.textSecondary} />
+              </TouchableOpacity>
+            )}
+            {canDelete && (
+              <TouchableOpacity
+                testID={`comment-delete-${comment.id}`}
+                style={styles.commentIconButton}
+                onPress={askDelete}
+              >
+                <Ionicons name="trash-outline" size={14} color={palette.textSecondary} />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -124,6 +253,18 @@ export const EngagementSection = memo(({
   isExpanded: controlledExpanded,
   onToggleExpand,
   readOnly = false, // 048 T026: no Like, no Comment, no comment box; counts and comments stay
+  // 067 T031 (FR-013/FR-014/FR-007, US4). When set and the section is expanded, comments are
+  // fetched from the Hub via `CommentsApi.getComments` and that list is rendered -- not the
+  // `responses` prop. Without it, nothing is fetched and `responses` renders exactly as before
+  // (keeps the no-`entryId` callers, like a plain `readOnly` memory, unchanged).
+  entryId,
+  // Whether the viewer owns the memory this section belongs to (FR-014): combined with each
+  // comment's own author to decide who gets a trash icon on someone else's comment.
+  isOwnMemory = false,
+  // Per the spec's edge cases ("showing or changing comments say a connection is needed"):
+  // suppresses the fetch, hides the comments, the response box and every per-comment control,
+  // and shows a note instead.
+  isOffline = false,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
@@ -132,18 +273,54 @@ export const EngagementSection = memo(({
   // Internal expansion state if not controlled
   const [internalExpanded, setInternalExpanded] = useState(false);
   const isExpanded = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
-  
+
   const [showReactionPicker, setShowReactionPicker] = useState(false);
   const [responseText, setResponseText] = useState('');
   // 049 T015 (FR-007): held while it holds typed, unsaved words, so the 20-hour link refresh never remounts the screens over it.
   useBusyWhile(responseText.trim().length > 0, 'typing');
   const [pickerPosition, setPickerPosition] = useState({ top: 100, left: 20 });
 
+  // 067 T031: the authoritative comment list once `entryId` is set, replacing `responses`
+  // entirely. `null` means "not fetched yet" (collapsed, or still loading).
+  const [fetchedComments, setFetchedComments] = useState(null);
+  // Set once "Reply" is tapped under someone else's comment, so the one response box focuses
+  // itself instead of a second, nested input appearing under that comment.
+  const [replyAutoFocus, setReplyAutoFocus] = useState(false);
+
+  const usingEntryComments = !!entryId && !isOffline;
+
+  useEffect(() => {
+    if (!entryId || isOffline || !isExpanded) return undefined;
+    let cancelled = false;
+    CommentsApi.getComments(entryId).then((result) => {
+      if (!cancelled) setFetchedComments(Array.isArray(result) ? result : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [entryId, isOffline, isExpanded]);
+
+  const handleCommentEdited = useCallback((commentId, text) => {
+    setFetchedComments((prev) => (prev || []).map((c) => (c.id === commentId ? { ...c, text } : c)));
+  }, []);
+
+  const handleCommentDeleted = useCallback((commentId) => {
+    setFetchedComments((prev) => (prev || []).filter((c) => c.id !== commentId));
+  }, []);
+
+  const handleReplyRequested = useCallback(() => {
+    setReplyAutoFocus(true);
+  }, []);
+
+  const displayedComments = usingEntryComments ? (fetchedComments || []) : (responses || []);
+
   // Calculate totals - only count arrays (new format reactions)
-  const totalReactions = reactions 
+  const totalReactions = reactions
     ? Object.values(reactions).reduce((sum, users) => sum + (Array.isArray(users) ? users.length : 0), 0)
     : 0;
-  const totalResponses = commentsCount || (responses?.length || 0);
+  const totalResponses = usingEntryComments && fetchedComments !== null
+    ? fetchedComments.length
+    : (commentsCount || (responses?.length || 0));
 
   const handleToggle = useCallback(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -274,51 +451,80 @@ export const EngagementSection = memo(({
             <ReactionsSummary reactions={reactions} />
           )}
 
-          {/* Responses/Comments */}
-          {responses && responses.length > 0 && (
-            <View style={styles.responsesSection}>
-              <Text style={styles.sectionLabel}>Responses</Text>
-              {responses.slice(0, 4).map((response, index) => (
-                <ResponseItem 
-                  key={response.id || index} 
-                  response={response}
-                  onReply={() => {}}
-                />
-              ))}
-              {totalResponses > 4 && (
-                <TouchableOpacity 
-                  style={styles.viewAllButton}
-                  onPress={onViewAllResponses}
-                >
-                  <Text style={[styles.viewAllText, { color: primaryInk }]}>
-                    View all {totalResponses} responses
-                  </Text>
-                </TouchableOpacity>
-              )}
+          {/* 067 T031: offline suppresses the fetch, the comment list, the response box and
+              every per-comment control, in favour of a note (Edge Cases: "showing or changing
+              comments" need a connection). */}
+          {isOffline ? (
+            <View style={styles.offlineNote}>
+              <Text style={styles.offlineNoteText}>
+                A connection is needed to show or change comments.
+              </Text>
             </View>
-          )}
+          ) : (
+            <>
+              {/* Responses/Comments */}
+              {displayedComments.length > 0 && (
+                <View style={styles.responsesSection}>
+                  <Text style={styles.sectionLabel}>Responses</Text>
+                  {displayedComments.slice(0, 4).map((comment, index) => (
+                    usingEntryComments ? (
+                      <CommentRow
+                        key={comment.id || index}
+                        comment={comment}
+                        entryId={entryId}
+                        currentUserId={currentUserId}
+                        isOwnMemory={isOwnMemory}
+                        readOnly={readOnly}
+                        onEdited={handleCommentEdited}
+                        onDeleted={handleCommentDeleted}
+                        onReply={handleReplyRequested}
+                      />
+                    ) : (
+                      <ResponseItem
+                        key={comment.id || index}
+                        response={comment}
+                        onReply={() => {}}
+                      />
+                    )
+                  ))}
+                  {totalResponses > 4 && (
+                    <TouchableOpacity
+                      style={styles.viewAllButton}
+                      onPress={onViewAllResponses}
+                    >
+                      <Text style={[styles.viewAllText, { color: primaryInk }]}>
+                        View all {totalResponses} responses
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
 
-          {/* Response input */}
-          {!readOnly && (
-          <View style={styles.responseInput}>
-            <TextInput
-              style={styles.responseTextInput}
-              placeholder="Write a response..."
-              placeholderTextColor={palette.textFaint}
-              value={responseText}
-              onChangeText={setResponseText}
-              multiline
-              maxLength={500}
-            />
-            {responseText.trim().length > 0 && (
-              <TouchableOpacity
-                style={[styles.sendButton, { backgroundColor: primaryColor }]}
-                onPress={handleSubmitResponse}
-              >
-                <Ionicons name="send" size={16} color={palette.onPrimary} />
-              </TouchableOpacity>
-            )}
-          </View>
+              {/* Response input */}
+              {!readOnly && (
+              <View style={styles.responseInput}>
+                <TextInput
+                  testID="response-input"
+                  style={styles.responseTextInput}
+                  placeholder="Write a response..."
+                  placeholderTextColor={palette.textFaint}
+                  value={responseText}
+                  onChangeText={setResponseText}
+                  multiline
+                  maxLength={500}
+                  autoFocus={replyAutoFocus}
+                />
+                {responseText.trim().length > 0 && (
+                  <TouchableOpacity
+                    style={[styles.sendButton, { backgroundColor: primaryColor }]}
+                    onPress={handleSubmitResponse}
+                  >
+                    <Ionicons name="send" size={16} color={palette.onPrimary} />
+                  </TouchableOpacity>
+                )}
+              </View>
+              )}
+            </>
           )}
         </View>
       )}
@@ -491,6 +697,42 @@ const useStyles = makeStyles((p) => ({
     fontSize: 12,
     fontWeight: '600',
     color: p.textSecondary,
+  },
+
+  // 067 T031: pencil/trash on a comment, and the in-place Save/Cancel and Yes/No rows under it.
+  commentIconButton: {
+    marginLeft: 12,
+  },
+
+  commentEditInput: {
+    fontSize: 14,
+    color: p.textStrong,
+    marginTop: 2,
+    marginBottom: 6,
+    padding: 0,
+  },
+
+  inlineActionsRow: {
+    flexDirection: 'row',
+    marginTop: 4,
+  },
+
+  inlineActionText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: p.textSecondary,
+    marginRight: 16,
+  },
+
+  // 067 T031: shown in place of the comment list and response box while offline.
+  offlineNote: {
+    paddingVertical: 12,
+  },
+
+  offlineNoteText: {
+    fontSize: 13,
+    color: p.textMuted,
+    fontStyle: 'italic',
   },
 
   viewAllButton: {

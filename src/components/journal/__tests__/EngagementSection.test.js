@@ -89,6 +89,22 @@ const mount = async (props) => {
 const allText = (tree) => JSON.stringify(tree.toJSON());
 const icons = (tree, name) => tree.root.findAll((n) => n.props?.name === name && n.parent?.props?.name !== name);
 const row = (tree, id) => tree.root.findByProps({ testID: `comment-row-${id}` });
+/**
+ * The real `TextInput` host instance for a testID. `TextInput` is a composite wrapping a native
+ * host node, and both forward the very same props (`testID`, `onChangeText`, `autoFocus`,
+ * all of it) unchanged, so counting raw `findAllByProps` matches for any single on-screen input
+ * always doubles -- not a defect of the component under test, a property of every
+ * `<TextInput testID=.../>` under `react-test-renderer` in this codebase (confirmed against a
+ * bare `<TextInput>` root). `ProfileScreen.test.js`'s `textInputFor` hits the same thing one
+ * layer up and disambiguates by `onChangeText`, but that only works when the outer wrapper is a
+ * *different* component with a different prop shape; here the composite *is* `TextInput`, which
+ * forwards `onChangeText` itself, so only the host/composite type split (`isHost`, the same test
+ * used in `JournalEntryCard.map.test.js`) actually tells the two apart.
+ */
+const isHost = (node) => typeof node.type === 'string';
+const textInputsWithTestId = (tree, testID) => tree.root
+  .findAllByProps({ testID })
+  .filter(isHost);
 const iconsIn = (node, name) => node.findAll((n) => n.props?.name === name && n.parent?.props?.name !== name);
 const findPressableByText = (tree, label) => tree.root.findAll(
   (n) => typeof n.props.onPress === 'function' && n.findAllByType('Text').some((t) => t.props.children === label)
@@ -266,14 +282,14 @@ describe('"Reply" opens the comment box; the text posts as an ordinary comment, 
     CommentsApi.getComments.mockResolvedValue([otherComment]);
     const tree = await mount({ entryId: 'e1', currentUserId: ME });
 
-    expect(tree.root.findAllByProps({ testID: 'response-input' })).toHaveLength(1);
-    const before = tree.root.findByProps({ testID: 'response-input' });
+    expect(textInputsWithTestId(tree, 'response-input')).toHaveLength(1);
+    const before = textInputsWithTestId(tree, 'response-input')[0];
     expect(before.props.autoFocus).toBeFalsy();
 
     await tap(findPressableByTextIn(row(tree, otherComment.id), 'Reply'));
 
-    expect(tree.root.findAllByProps({ testID: 'response-input' })).toHaveLength(1);
-    const after = tree.root.findByProps({ testID: 'response-input' });
+    expect(textInputsWithTestId(tree, 'response-input')).toHaveLength(1);
+    const after = textInputsWithTestId(tree, 'response-input')[0];
     expect(after.props.autoFocus).toBe(true);
   });
 
