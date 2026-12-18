@@ -335,9 +335,13 @@ jest.mock('../../../context/AuthContext', () => ({
 jest.mock('../../../hooks/useJournal', () => {
   const createEntry = jest.fn(async () => ({ localId: 'entry-1', date: '2026-11-08' }));
   const updateEntry = jest.fn(async () => ({ localId: 'entry-1' }));
+  // 067 T032: Delete memory (FR-002, FR-007) goes through the same hook's own `deleteEntry`,
+  // already real and already used elsewhere in the app -- nothing new on the service side.
+  const deleteEntry = jest.fn(async () => undefined);
   const useJournal = jest.fn(() => ({
     createEntry,
     updateEntry,
+    deleteEntry,
     entries: [],
     loading: false,
     error: null,
@@ -347,6 +351,7 @@ jest.mock('../../../hooks/useJournal', () => {
     useJournal,
     __createEntry: createEntry,
     __updateEntry: updateEntry,
+    __deleteEntry: deleteEntry,
   };
 });
 
@@ -544,6 +549,112 @@ jest.mock('../../../components/capture/SaveAudienceSheet', () => {
   return { __esModule: true, default: Mock, SaveAudienceSheet: Mock, AUDIENCE_OPTIONS };
 });
 
+/**
+ * 067 T032: a stand-in for the real calendar sheet (`CalendarSheetBody.test.js`/
+ * `CalendarSheet.test.js` are its own file's tests). What this screen owes it, and what these
+ * cases pin, is the contract its own header documents: it is opened with `anyPastDay: true`
+ * (FR-008, "any day up to today"), with the memory's own day and time of day; it reports a pick
+ * through `onPick`/`onTimeChange` and **never closes itself** on one (its header: "it does not
+ * close itself on a pick") -- the screen's own Done is what returns to Edit memory. The mock
+ * reproduces exactly that shape rather than inventing a simpler one, so a screen that could not
+ * work against the real component cannot pass against this one either.
+ */
+jest.mock('../../../components/journal/CalendarSheetBody', () => {
+  const ReactLib = require('react');
+  const { View, TouchableOpacity } = require('react-native');
+
+  let latest = null;
+
+  const Mock = (props) => {
+    latest = props;
+    if (!props.visible) return null;
+    return (
+      <View testID="calendar-sheet-mock">
+        <TouchableOpacity
+          testID="calendar-sheet-pick-day"
+          onPress={() => props.onPick?.({ kind: 'day', date: Mock.nextDay })}
+        />
+        <TouchableOpacity
+          testID="calendar-sheet-pick-time"
+          onPress={() => props.onTimeChange?.(Mock.nextTime)}
+        />
+        <TouchableOpacity testID="calendar-sheet-close" onPress={() => props.onClose?.()} />
+      </View>
+    );
+  };
+
+  Mock.displayName = 'CalendarSheetBodyMock';
+  /** The day and time one tap of the mock's own controls reports upward, chosen once per test. */
+  Mock.nextDay = '2026-12-01';
+  Mock.nextTime = { hour: 10, minute: 15 };
+
+  return {
+    __esModule: true,
+    default: Mock,
+    CalendarSheetBody: Mock,
+    CALENDAR_SHEET_COLOURS: {},
+    __props: () => latest,
+    __reset: () => {
+      latest = null;
+      Mock.nextDay = '2026-12-01';
+      Mock.nextTime = { hour: 10, minute: 15 };
+    },
+  };
+});
+
+/**
+ * 067 T032: a stand-in for the real place picker (`LocationPicker.geography.test.js` and
+ * `LocationPicker.placeEditing.test.js` are its own file's tests). The real component's own
+ * contract (see its header) is `onSelect(location)` on Done, `onSelect(null)` then `onClose()`
+ * on Remove place, and `onClose()` alone otherwise -- the mock calls exactly those two props in
+ * exactly those combinations rather than a shape invented for this screen.
+ */
+jest.mock('../../../components/map/LocationPicker', () => {
+  const ReactLib = require('react');
+  const { View, TouchableOpacity } = require('react-native');
+
+  let latest = null;
+
+  const Mock = (props) => {
+    latest = props;
+    if (!props.visible) return null;
+    return (
+      <View testID="location-picker-mock">
+        <TouchableOpacity
+          testID="location-picker-select"
+          onPress={() => {
+            props.onSelect?.(Mock.nextPlace);
+            props.onClose?.();
+          }}
+        />
+        <TouchableOpacity
+          testID="location-picker-remove"
+          onPress={() => {
+            props.onSelect?.(null);
+            props.onClose?.();
+          }}
+        />
+        <TouchableOpacity testID="location-picker-close" onPress={() => props.onClose?.()} />
+      </View>
+    );
+  };
+
+  Mock.displayName = 'LocationPickerMock';
+  /** The place one tap of the mock's Done reports upward, chosen once per test. */
+  Mock.nextPlace = { lat: 48.8566, lng: 2.3522, name: 'Eiffel Tower' };
+
+  return {
+    __esModule: true,
+    default: Mock,
+    LocationPicker: Mock,
+    __props: () => latest,
+    __reset: () => {
+      latest = null;
+      Mock.nextPlace = { lat: 48.8566, lng: 2.3522, name: 'Eiffel Tower' };
+    },
+  };
+});
+
 // Task 10: the insets come from the hook (device: top 59, bottom 34), and the library's native
 // SafeAreaView is replaced by a marker so the test can prove the screen no longer renders it.
 jest.mock('react-native-safe-area-context', () => {
@@ -569,6 +680,13 @@ import * as captureLocationModule from '../../../services/CaptureLocation';
 import * as journalHook from '../../../hooks/useJournal';
 import * as voiceBar from '../../../components/capture/VoiceRecorderBar';
 import * as dualCamera from '../../../components/capture/DualShutterCamera';
+// 067 T032: the real wording functions, so the Date & time row is judged by the same formatting
+// the calendar's own time stepper and the app's "1978" / "July 1978" rendering use -- not a copy
+// of their rules kept here.
+import { formatPeriodDate } from '../../../utils/periodDate';
+import { formatTimeOfDay } from '../../../utils/timeOfDay';
+import * as calendarSheetModule from '../../../components/journal/CalendarSheetBody';
+import * as locationPickerModule from '../../../components/map/LocationPicker';
 import CaptureScreen from '../CaptureScreen';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -582,6 +700,7 @@ const ARCADE = { lat: 51.5074, lng: -0.1278, name: 'Old arcade, Bridge St', accu
 
 const createEntry = journalHook.__createEntry;
 const updateEntry = journalHook.__updateEntry;
+const deleteEntry = journalHook.__deleteEntry;
 
 let trees = [];
 let navigation;
@@ -824,6 +943,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   voiceBar.__reset();
   dualCamera.__reset();
+  calendarSheetModule.__reset();
+  locationPickerModule.__reset();
   captureLocationModule.__setPlace(null);
 
   // The stand-in draft store, emptied and its default behaviour re-installed. Both halves
@@ -832,6 +953,7 @@ beforeEach(() => {
   CaptureDraftStore.__reset();
   createEntry.mockImplementation(async () => ({ localId: 'entry-1', date: '2026-11-08' }));
   updateEntry.mockImplementation(async () => ({ localId: 'entry-7' }));
+  deleteEntry.mockImplementation(async () => undefined);
   JournalService.getEntry.mockImplementation(async () => null);
 
   navigation = { goBack: jest.fn(), navigate: jest.fn(), setOptions: jest.fn() };
@@ -3831,6 +3953,360 @@ describe('CaptureScreen: editing a saved memory (FR-018)', () => {
     expect(photo.id).toBeUndefined();
     expect(theUploadQueueSkips(photo)).toBe(false);
     expect(isUnuploadedItem(photo)).toBe(true);
+  });
+});
+
+// ============================================================
+// 067 T032 -- Date & time, Place and Delete memory on the phone's Edit memory screen
+// (FR-002, FR-005, FR-007, FR-008, FR-009, FR-016, FR-017)
+// ============================================================
+
+/**
+ * This is new ground for the phone: until now `CaptureScreen` could edit a memory's words,
+ * photos and videos (T057/T058, the describe above) but had no way at all to change its date,
+ * its place, or to delete it outright. 067 adds the three: `Date & time` opens T025's calendar
+ * sheet (`CalendarSheetBody`) in `anyPastDay` mode; `Place` opens T027's `LocationPicker` full
+ * screen; and Delete memory asks first and then removes the memory through the same
+ * `useJournal().deleteEntry` the rest of the app already has (FR-007).
+ *
+ * Both pickers are mocked above, each to the real component's own contract (see each mock's own
+ * comment) rather than a shape invented for this screen -- the same discipline the file's other
+ * mocks already hold to.
+ *
+ * **A fixture decision, stated once rather than left implicit at every call site below:** the
+ * saved-memory fixture (`savedEntry`) carries no date, time or place of its own by default --
+ * `date: '2026-11-08'` with no explicit `datePrecision` (so `'day'` by the existing fallback),
+ * no time of day and no top-level place. The cases that need one pass it as an override:
+ * `time: {hour, minute}` (the same civil shape `utils/timeOfDay.js` already uses for the
+ * calendar's own stepper) and `location` (the same `{lat, lng, name}` shape `LocationPicker`
+ * and `JournalComposeModal` already pass around). `JournalService.getEntry` is the only thing
+ * this screen asks for either, so this is purely fixture data and commits this file to nothing
+ * about how `date`/`time`/`location` are actually persisted (T036/T037's own ground).
+ *
+ * **One edge case is interpreted narrowly, and the interpretation is written down rather than
+ * guessed quietly:** the spec's "one of several photos or videos fails to upload... the memory
+ * is not saved without it unless they remove it" reads, on its own, as Save refusing to proceed
+ * at all. But an already-committed and still-passing case two describes up (`'keeps the flags on
+ * a photograph that never uploaded, and its local path'`) saves an edit holding exactly such a
+ * piece (`uploadFailed: true, missingFile: true`) without any block or confirmation, on purpose
+ * -- so that the background sync engine can retry it. Phone saves are local-first and
+ * asynchronous; there is no synchronous "upload" for a save to fail against the way the web's
+ * (T018) can. So the case below adds what that existing one does not check at all -- that the
+ * failing piece is *named* on screen, not only flagged -- and leaves the existing, pinned
+ * "saving with the flag kept" behaviour alone rather than reversing it. Worth the owner's
+ * confirmation if the stricter reading was intended; flagged in the task report.
+ */
+describe('CaptureScreen: Date & time, Place and Delete memory (FR-002, FR-005, FR-007, FR-008, FR-009, FR-016, FR-017)', () => {
+  // --------------------------------------------------------
+  // Date & time (FR-008, FR-009)
+  // --------------------------------------------------------
+
+  it('shows Date & time with the memory\'s own value, opens the calendar in any-past-day mode, and a pick reaches Save', async () => {
+    const tree = await openEdit({ date: '2026-11-08', time: { hour: 15, minute: 40 } });
+
+    expect(textAt(tree, 'capture-date-time-value')).toBe(
+      `${formatPeriodDate('2026-11-08', 'day')} · ${formatTimeOfDay(15, 40)}`,
+    );
+
+    await tap(tree, 'capture-date-time-row');
+
+    expect(has(tree, 'calendar-sheet-mock')).toBe(true);
+    const props = calendarSheetModule.__props();
+    // FR-008: any day up to today, never a day after it -- `anyPastDay` is `CalendarSheetBody`'s
+    // own name for exactly that rule (see its header).
+    expect(props.anyPastDay).toBe(true);
+    expect(props.picked).toEqual({ kind: 'day', date: '2026-11-08' });
+    expect(props.time).toEqual({ hour: 15, minute: 40 });
+
+    await tap(tree, 'calendar-sheet-pick-day');
+    await tap(tree, 'calendar-sheet-pick-time');
+
+    // FR-008: picking a day must not open that day's memories -- there is nowhere here it could
+    // navigate to even by mistake, since this screen owns the whole picking surface.
+    expect(navigation.navigate).not.toHaveBeenCalled();
+
+    await tap(tree, 'capture-date-done-button');
+
+    // Back on Edit memory (FR-002's "full screens that return to Edit memory"), with the new
+    // value already showing -- a tap on this calendar takes effect at once (`CalendarSheetBody`'s
+    // own design), Done is only how the full screen is left.
+    expect(has(tree, 'calendar-sheet-mock')).toBe(false);
+    expect(textAt(tree, 'capture-date-time-value')).toBe(
+      `${formatPeriodDate('2026-12-01', 'day')} · ${formatTimeOfDay(10, 15)}`,
+    );
+    expect(textAt(tree, 'capture-status-line')).toBe('Changes kept');
+
+    await tap(tree, 'capture-save-button');
+
+    expect(updateEntry).toHaveBeenCalledTimes(1);
+    expect(updateEntry.mock.calls[0][1]).toMatchObject({
+      date: '2026-12-01',
+      datePrecision: 'day',
+      time: { hour: 10, minute: 15 },
+    });
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('location');
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('clearLocation');
+    expect(createEntry).not.toHaveBeenCalled();
+  });
+
+  it('keeps a month-only memory\'s precision when the calendar is opened and closed without a pick (FR-009)', async () => {
+    const tree = await openEdit({ date: '2026-03-01', datePrecision: 'month', time: null });
+
+    expect(textAt(tree, 'capture-date-time-value')).toBe(formatPeriodDate('2026-03-01', 'month'));
+
+    await tap(tree, 'capture-date-time-row');
+    await tap(tree, 'capture-date-done-button'); // left without picking a day
+
+    expect(textAt(tree, 'capture-date-time-value')).toBe(formatPeriodDate('2026-03-01', 'month'));
+    // Nothing has changed, so there is nothing kept to say so about (the same rule the status
+    // line already holds to for an untouched piece edit).
+    expect(has(tree, 'capture-status-line')).toBe(false);
+
+    await tap(tree, 'capture-save-button');
+
+    // FR-009: a month-only memory keeps its precision *unless a day is picked* -- none was, so
+    // neither field travels, exactly as an untouched edit sends neither visibility nor sharedWith.
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('date');
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('datePrecision');
+  });
+
+  // --------------------------------------------------------
+  // Place (FR-010-shaped, scoped here to FR-002's row and FR-016)
+  // --------------------------------------------------------
+
+  it('shows Place with the memory\'s own value, opens the picker full screen, and a pick reaches Save', async () => {
+    const tree = await openEdit({ location: ARCADE });
+
+    expect(textAt(tree, 'capture-place-value')).toBe('Old arcade, Bridge St');
+
+    await tap(tree, 'capture-place-row');
+
+    expect(has(tree, 'location-picker-mock')).toBe(true);
+    const props = locationPickerModule.__props();
+    expect(props.fullScreen).toBe(true);
+    expect(props.initialLocation).toEqual(
+      expect.objectContaining({ lat: ARCADE.lat, lng: ARCADE.lng, name: ARCADE.name }),
+    );
+
+    await tap(tree, 'location-picker-select');
+
+    expect(has(tree, 'location-picker-mock')).toBe(false);
+    expect(textAt(tree, 'capture-place-value')).toBe('Eiffel Tower');
+    expect(textAt(tree, 'capture-status-line')).toBe('Changes kept');
+
+    await tap(tree, 'capture-save-button');
+
+    expect(updateEntry.mock.calls[0][1]).toMatchObject({
+      location: { lat: 48.8566, lng: 2.3522, name: 'Eiffel Tower' },
+    });
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('date');
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('datePrecision');
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('clearLocation');
+  });
+
+  it('sends clearLocation when Remove place is chosen, and only when the place actually changed', async () => {
+    const tree = await openEdit({ location: ARCADE });
+
+    await tap(tree, 'capture-place-row');
+    await tap(tree, 'location-picker-remove');
+
+    expect(textAt(tree, 'capture-place-value')).toBe('No place');
+
+    await tap(tree, 'capture-save-button');
+
+    expect(updateEntry.mock.calls[0][1]).toMatchObject({ clearLocation: true });
+    expect(updateEntry.mock.calls[0][1]).not.toHaveProperty('location');
+  });
+
+  it('sends neither date, time nor place when nothing about them changed', async () => {
+    const tree = await openEdit({ date: '2026-11-08', time: { hour: 15, minute: 40 }, location: ARCADE });
+
+    // A change elsewhere (an ordinary content edit) is enough to reach Save, with Date & time
+    // and Place left exactly as the memory already had them.
+    await tap(tree, 'capture-type-button');
+    await tap(tree, 'capture-save-button');
+
+    const sent = updateEntry.mock.calls[0][1];
+    expect(sent).not.toHaveProperty('date');
+    expect(sent).not.toHaveProperty('datePrecision');
+    expect(sent).not.toHaveProperty('time');
+    expect(sent).not.toHaveProperty('location');
+    expect(sent).not.toHaveProperty('clearLocation');
+    expect(Object.keys(sent)).toEqual(['contentBlocks']);
+  });
+
+  // --------------------------------------------------------
+  // The per-piece "No place" line (FR-016)
+  // --------------------------------------------------------
+
+  it('hides the per-piece "No place" line, but keeps showing a piece\'s own real place', async () => {
+    const tree = await openEdit();
+
+    // The photo and the note each carry the memory's own place (SAVED_BLOCKS/ARCADE).
+    expect(textAt(tree, 'piece-place-0')).toBe('Old arcade, Bridge St');
+    expect(textAt(tree, 'piece-place-1')).toBe('Old arcade, Bridge St');
+    // The clip carries none -- outside Edit memory that reads "No place"
+    // (`PieceList.placeLabel`); FR-016 says this screen must not say so.
+    expect(textAt(tree, 'piece-place-2')).toBeFalsy();
+  });
+
+  // --------------------------------------------------------
+  // Delete memory (FR-002, FR-007)
+  // --------------------------------------------------------
+
+  it('asks before deleting the memory, and deletes only once confirmed', async () => {
+    const tree = await openEdit();
+
+    await tap(tree, 'capture-delete-button');
+
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    const [title, , buttons] = Alert.alert.mock.calls[0];
+    expect(title).toMatch(/delete.*memory/i);
+    expect(deleteEntry).not.toHaveBeenCalled();
+
+    const keepIt = buttons.find((button) => button.style === 'cancel');
+    await act(async () => {
+      keepIt.onPress?.();
+    });
+    expect(deleteEntry).not.toHaveBeenCalled();
+    expect(navigation.goBack).not.toHaveBeenCalled();
+
+    await tap(tree, 'capture-delete-button');
+    const confirmed = Alert.alert.mock.calls[1][2].find((button) => button.style === 'destructive');
+    await act(async () => {
+      confirmed.onPress();
+    });
+
+    expect(deleteEntry).toHaveBeenCalledWith(ENTRY_LOCAL_ID);
+    expect(updateEntry).not.toHaveBeenCalled();
+    expect(createEntry).not.toHaveBeenCalled();
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables Save, and still offers Delete memory, when the memory has nothing left to save', async () => {
+    // Only the carried `location` block -- no words, photo, video or recording (FR-006).
+    const tree = await openEdit({ contentBlocks: [SAVED_BLOCKS[3]] });
+
+    expect(rows(tree)).toHaveLength(0);
+    expect(pressable(tree, 'capture-save-button').props.disabled).toBe(true);
+    expect(pressable(tree, 'capture-delete-button')).toBeDefined();
+  });
+
+  // --------------------------------------------------------
+  // Cancel changes nothing (FR-002)
+  // --------------------------------------------------------
+
+  it('Cancel leaves the memory exactly as it was, after changing date, time and place', async () => {
+    const tree = await openEdit({ date: '2026-11-08', time: { hour: 15, minute: 40 }, location: ARCADE });
+
+    await tap(tree, 'capture-date-time-row');
+    await tap(tree, 'calendar-sheet-pick-day');
+    await tap(tree, 'calendar-sheet-pick-time');
+    await tap(tree, 'capture-date-done-button');
+
+    await tap(tree, 'capture-place-row');
+    await tap(tree, 'location-picker-remove');
+
+    expect(textAt(tree, 'capture-status-line')).toBe('Changes kept');
+
+    await tap(tree, 'capture-close-button');
+
+    expect(updateEntry).not.toHaveBeenCalled();
+    expect(createEntry).not.toHaveBeenCalled();
+    expect(deleteEntry).not.toHaveBeenCalled();
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  // --------------------------------------------------------
+  // "Add more words" marks new words as added later (FR-005)
+  // --------------------------------------------------------
+
+  it('marks a note typed in edit mode as added later, and leaves a corrected original note alone (FR-005)', async () => {
+    const tree = await openEdit();
+
+    await tap(tree, 'capture-type-button');
+
+    const draft = CaptureDraftStore.__slots().edit;
+    const added = draft.pieces[draft.pieces.length - 1];
+    expect(added.kind).toBe('text');
+    expect(added.addedLater).toBe(true);
+
+    // Correcting the ORIGINAL note (row 1, already in the memory) is an ordinary edit and must
+    // not be marked as added later.
+    await type(tree, 'piece-note-input-1', 'The arcade still smells the same, corrected.');
+    const corrected = CaptureDraftStore.__slots().edit.pieces[1];
+    expect(corrected.addedLater).toBeFalsy();
+  });
+
+  // --------------------------------------------------------
+  // A failed save keeps the new fields too (FR-017)
+  // --------------------------------------------------------
+
+  it('keeps a changed date, time and place on a failed save, and says it failed', async () => {
+    updateEntry.mockImplementation(async () => {
+      throw new Error('disk full');
+    });
+    const tree = await openEdit({ date: '2026-11-08', time: { hour: 15, minute: 40 }, location: ARCADE });
+
+    await tap(tree, 'capture-date-time-row');
+    await tap(tree, 'calendar-sheet-pick-day');
+    await tap(tree, 'capture-date-done-button');
+
+    await tap(tree, 'capture-place-row');
+    await tap(tree, 'location-picker-select');
+
+    await tap(tree, 'capture-save-button');
+
+    expect(textAt(tree, 'capture-save-error')).toMatch(/couldn.t save/i);
+    expect(textAt(tree, 'capture-save-error')).toMatch(/still here/i);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    // What was changed is still showing -- not reverted to the memory's old date and place.
+    expect(textAt(tree, 'capture-date-time-value')).toBe(
+      `${formatPeriodDate('2026-12-01', 'day')} · ${formatTimeOfDay(15, 40)}`,
+    );
+    expect(textAt(tree, 'capture-place-value')).toBe('Eiffel Tower');
+  });
+
+  // --------------------------------------------------------
+  // A piece that failed to upload is named (edge case; see this describe's own header)
+  // --------------------------------------------------------
+
+  it('names a piece that failed to upload, and the notice goes with it when it is removed', async () => {
+    const tree = await openEdit({
+      contentBlocks: [
+        {
+          id: 'b1',
+          type: 'photos',
+          media: [
+            {
+              localId: 'm-broken',
+              localPath: 'file:///documents/media/broken.jpg',
+              uploadFailed: true,
+              missingFile: true,
+              width: 100,
+              height: 100,
+              capturedAt: momentAt(8, 10),
+            },
+          ],
+        },
+        { id: 'b2', type: 'text', content: 'Still a good day', capturedAt: momentAt(8, 20) },
+      ],
+    });
+
+    // Named, not only flagged: the person can tell *which* piece is the problem.
+    expect(textAt(tree, 'capture-upload-failed-banner')).toMatch(/photo/i);
+
+    await tap(tree, 'piece-remove-0');
+    const confirmed = Alert.alert.mock.calls[Alert.alert.mock.calls.length - 1][2]
+      .find((button) => button.style === 'destructive');
+    await act(async () => {
+      confirmed.onPress();
+    });
+
+    expect(has(tree, 'capture-upload-failed-banner')).toBe(false);
+
+    await tap(tree, 'capture-save-button');
+    expect(updateEntry).toHaveBeenCalledTimes(1);
   });
 });
 
