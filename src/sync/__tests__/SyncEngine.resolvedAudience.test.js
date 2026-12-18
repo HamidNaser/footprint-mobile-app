@@ -142,19 +142,6 @@ const singleItemAnswers = (people) => {
 
 const push = () => SyncEngine._pushLocalChanges();
 
-beforeEach(async () => {
-  jest.spyOn(console, 'log').mockImplementation(() => {});
-  __freshDatabase();
-  await DatabaseService.initialize();
-  jest.clearAllMocks();
-  jest.spyOn(console, 'warn').mockImplementation(() => {});
-  jest.spyOn(SyncEngine, 'sync').mockImplementation(async () => {});
-});
-
-afterEach(() => {
-  jest.restoreAllMocks();
-});
-
 
 const told = () => Alert.alert.mock.calls.map(([title, message]) => ({ title, message }));
 
@@ -165,6 +152,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  SyncEngine._shareOutcomes = [];
   jest.spyOn(SyncEngine, 'sync').mockImplementation(async () => {});
 });
 
@@ -299,7 +287,7 @@ describe('a reply with no resolvedAudience (ruling: fail closed, not left pendin
     expect(told()).toEqual([]);
   });
 
-  it('a person the reply names without an id is not stored: cleared, private, nobody', async () => {
+  it('a person the reply names without an id is not stored, and the person is NOT told nobody received it', async () => {
     const entry = await create({ audienceKind: KIND });
     batchAnswers([{ displayName: 'No Id' }]);
 
@@ -307,7 +295,7 @@ describe('a reply with no resolvedAudience (ruling: fail closed, not left pendin
 
     expect(storedRow(entry.localId).pending_audience_kind).toBeNull();
     expect(storedRow(entry.localId).visibility).toBe('private');
-    expect(told().map((t) => t.message)).toEqual([NOT_SHARED]);
+    expect(told().map((t) => t.message)).toEqual(['Shared with No Id']);
   });
 });
 
@@ -355,6 +343,7 @@ describe("accepting the server's copy in a conflict drops the pending kind", () 
       { id: opId, entityId: held.localId, serverId: 'srv-1' },
       { serverVersion: serverCopy({ visibility: 'friends', updatedAt: '2026-11-09T10:00:00.000Z' }) },
     );
+    await SyncEngine._flushShareNotices();
 
     const row = storedRow(held.localId);
     expect(row.pending_audience_kind).toBeNull();
@@ -373,5 +362,76 @@ describe("accepting the server's copy in a conflict drops the pending kind", () 
 
     expect(storedRow(held.localId).pending_audience_kind).toBeNull();
     expect(storedRow(held.localId).visibility).toBe('family');
+  });
+});
+
+const pullAnswers = (entries) => {
+  ApiClient.get.mockImplementation(async () => ({ entries, deletedIds: [], serverTimestamp: '2026-12-18T10:00:00.000Z' }));
+};
+
+describe('a pull never drops a Close family pick that is still waiting', () => {
+  it('a re-share made before the pull handles the echo is still sent with its audience', async () => {
+    const held = await JournalRepository.createFromServer(serverCopy({ visibility: 'private' }));
+    await JournalRepository.markSynced(held.localId, 'srv-1');
+    await JournalService.reshareEntry(held.localId, { audienceKind: KIND });
+    expect(storedRow(held.localId).pending_audience_kind).toBe(KIND);
+    // The server's copy of what was just pushed: no newer than the last sync, so no conflict.
+    pullAnswers([serverCopy({ visibility: 'private', updatedAt: '2020-01-01T00:00:00.000Z' })]);
+
+    await SyncEngine._pullRemoteChanges();
+
+    expect(storedRow(held.localId).pending_audience_kind).toBe(KIND);
+    expect(told()).toEqual([]);
+    batchAnswers(PEOPLE);
+    await push();
+    const [, body] = ApiClient.post.mock.calls.pop();
+    expect(body.updates[0].audience).toEqual({ kind: KIND });
+    expect(told().map((t) => t.message)).toEqual(['Shared with Aunt Ada and Brother Ben']);
+  });
+
+  it('a conflict that genuinely accepts the server copy drops the kind and tells the person', async () => {
+    const held = await JournalRepository.createFromServer(serverCopy({ visibility: 'private' }));
+    await JournalService.reshareEntry(held.localId, { audienceKind: KIND });
+    pullAnswers([serverCopy({ visibility: 'friends', updatedAt: '2099-01-01T00:00:00.000Z' })]);
+
+    await SyncEngine._pullRemoteChanges();
+
+    expect(storedRow(held.localId).pending_audience_kind).toBeNull();
+    expect(storedRow(held.localId).visibility).toBe('friends');
+    expect(told().map((t) => t.message)).toEqual([NOT_SHARED]);
+  });
+});
+
+describe('one combined message per push', () => {
+  const memory = (words) => create({ audienceKind: KIND }, { contentBlocks: [{ type: 'text', content: words, order: 0 }] });
+
+  it('several memories raise ONE alert, naming each', async () => {
+    await memory('Picnic at the lake today');
+    await memory('Grandma birthday dinner');
+    batchAnswers(PEOPLE);
+
+    await push();
+
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    const message = told()[0].message;
+    expect(message).toContain('Picnic at the lake');
+    expect(message).toContain('Grandma birthday dinner');
+    expect(message.match(/Shared with Aunt Ada and Brother Ben/g)).toHaveLength(2);
+  });
+
+  it('a mix of shared and nobody is named per memory in the one alert', async () => {
+    await memory('First words here');
+    await memory('Second words here');
+    let n = 0;
+    ApiClient.post.mockImplementation(async (url, body) => ({
+      created: body.creates.map((c) => ({ clientId: c.clientId, serverId: `s${n}`, resolvedAudience: n++ === 0 ? PEOPLE : [] })),
+      updated: [], deleted: [], conflicts: [], unresolvedAudience: [],
+    }));
+
+    await push();
+
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(told()[0].message).toContain(NOT_SHARED);
+    expect(told()[0].message).toContain('Shared with Aunt Ada and Brother Ben');
   });
 });

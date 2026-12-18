@@ -88,6 +88,23 @@ export function sharedWithMessage(people) {
     : `Shared with ${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
 }
 
+/** A short name for a memory in the combined sharing message: its first words, else its date. */
+function shareLabelOf(entry) {
+  if (!entry) return '';
+  let blocks = entry.contentBlocks;
+  if (typeof blocks === 'string') {
+    try { blocks = JSON.parse(blocks); } catch (e) { blocks = []; }
+  }
+  const text = (Array.isArray(blocks) ? blocks : [])
+    .map((b) => (b && b.type === 'text' && typeof b.content === 'string' ? b.content : ''))
+    .join(' ').trim();
+  if (text) {
+    const words = text.split(/\s+/);
+    return `"${words.slice(0, 4).join(' ')}${words.length > 4 ? '…' : ''}"`;
+  }
+  return entry.date ? String(entry.date).slice(0, 10) : '';
+}
+
 /**
  * Sync states
  */
@@ -123,6 +140,7 @@ class SyncEngineClass {
     this._isSyncing = false;
     this._syncPromise = null;
     this._listeners = new Set();
+    this._shareOutcomes = [];
     this._lastSyncTime = null;
     this._syncInterval = null;
     this._initialized = false;
@@ -430,6 +448,14 @@ class SyncEngineClass {
    * Push local changes to server
    */
   async _pushLocalChanges() {
+    try {
+      return await this._pushLocalChangesInner();
+    } finally {
+      await this._flushShareNotices();
+    }
+  }
+
+  async _pushLocalChangesInner() {
     const result = { succeeded: 0, failed: 0, conflicts: 0, conflictDetails: [] };
 
     // Get pending operations from queue
@@ -1280,25 +1306,51 @@ class SyncEngineClass {
   async _settleNamedAudience(localId, sent, resolvedAudience) {
     const sentKind = sent?.pendingAudienceKind || sent?.pending_audience_kind;
     if (!sentKind) return {};
-    if (Array.isArray(resolvedAudience)
-      && await JournalRepository.applyResolvedAudience(localId, sentKind, resolvedAudience)) {
-      this._tellWhoReceived(resolvedAudience);
-      return { resolvedAudience };
+    if (Array.isArray(resolvedAudience)) {
+      if (await JournalRepository.applyResolvedAudience(localId, sentKind, resolvedAudience)) {
+        await this._noteShareOutcome(localId, resolvedAudience);
+        return { resolvedAudience };
+      }
+      // Not stored as given: a newer pick (left alone, silent) or a person with no id. The server
+      // did resolve these people, so the person is never told "nobody"; the kind is dropped and
+      // the memory stays private here (fail closed).
+      if (await JournalRepository.clearPendingAudienceKind(localId, sentKind)) {
+        await this._noteShareOutcome(localId, resolvedAudience);
+      }
+      return {};
     }
     if (await JournalRepository.clearPendingAudienceKind(localId, sentKind)) {
-      this._tellWhoReceived([]);
+      await this._noteShareOutcome(localId, []);
     }
     return {};
   }
 
   /**
-   * 065 FR-010 / FR-012: say who a Close family memory reached once it is on the server, using
-   * the app's own alert like every other message the app raises.
+   * 065 FR-010 / FR-012: remember who a Close family memory reached (or that nobody did). Shown
+   * once, combined, by `_flushShareNotices` at the end of the push (or pull), so an offline
+   * reconnect that sends several memories raises one message, not a stack of dialogs.
    */
-  _tellWhoReceived(people) {
-    const message = sharedWithMessage(people);
+  async _noteShareOutcome(localId, people) {
+    let label = '';
     try {
-      Alert.alert(people.length > 0 ? 'Shared' : 'Not shared', message);
+      label = shareLabelOf(await JournalRepository.getByLocalId(localId));
+    } catch (error) {
+      console.warn('[SyncEngine] Could not label a memory for the sharing message:', error);
+    }
+    this._shareOutcomes.push({ label, people });
+  }
+
+  /** Show the collected outcomes as ONE message, using the app's own alert. */
+  async _flushShareNotices() {
+    const outcomes = this._shareOutcomes;
+    this._shareOutcomes = [];
+    if (outcomes.length === 0) return;
+    const message = outcomes.length === 1
+      ? sharedWithMessage(outcomes[0].people)
+      : outcomes.map((o) => `${o.label ? `${o.label}: ` : ''}${sharedWithMessage(o.people)}`).join('\n');
+    const title = outcomes.length === 1 && outcomes[0].people.length === 0 ? 'Not shared' : 'Sharing';
+    try {
+      Alert.alert(title, message);
     } catch (error) {
       console.warn('[SyncEngine] Could not show the sharing message:', error);
     }
@@ -1362,7 +1414,7 @@ class SyncEngineClass {
       // 065: accepting the server's copy drops a Close family pick still waiting to be resolved
       // (applyServerUpdate clears it); the memory is not shared with that family, so say so.
       if (resolution.action === 'accept_server' && localEntry?.pendingAudienceKind) {
-        this._tellWhoReceived([]);
+        await this._noteShareOutcome(operation.entityId, []);
       }
     }
 
@@ -1414,6 +1466,8 @@ class SyncEngineClass {
       if (changes.serverTimestamp) {
         await DatabaseService.setSyncMetadata('last_pull_timestamp', changes.serverTimestamp);
       }
+
+      await this._flushShareNotices();
 
       console.log('[SyncEngine] Pulled', result.count, 'changes');
     } catch (error) {
@@ -1499,6 +1553,14 @@ class SyncEngineClass {
         // Leave entry as is, user will resolve
         return;
       }
+      // 065: accepting the server's copy dropped a Close family pick still waiting; say so.
+      if (resolution.action === 'accept_server' && localEntry.pendingAudienceKind) {
+        await this._noteShareOutcome(localEntry.localId, []);
+      }
+    } else if (localEntry.pendingAudienceKind && localEntry.syncStatus !== SyncStatus.SYNCED) {
+      // 065: a plain echo of what was already pushed must not overwrite a row whose Close family
+      // pick is still waiting to be sent.
+      return;
     }
 
     // Update local entry with server data (direct write, no re-enqueue)

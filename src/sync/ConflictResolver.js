@@ -213,6 +213,9 @@ class ConflictResolverClass {
       visibility: serverEntry.visibility,
       // 058: the server's list with the server's word, never this phone's list under it.
       sharedWith: serverEntry.sharedWith ?? null,
+      // 065: the server's word replaces the local pick, including a Close family pick still
+      // waiting to be resolved -- left behind it would be re-applied by a later edit.
+      dropPendingAudienceKind: true,
       // The accepted copy's own `updatedAt`, which is the last save the server knows about
       // and the reference a capture moment is judged against at read time (FR-029, research
       // R2). This is the third place a server copy lands locally, beside the pull's

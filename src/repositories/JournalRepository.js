@@ -554,15 +554,15 @@ class JournalRepositoryClass extends BaseRepository {
       updateData.sharedWith = audienceListFor(updates.visibility, updates.sharedWith);
       // The server's word is now the stored one, so there is no unsent pick left to say (048 R4).
       updateData.audienceChanged = false;
-      // 065: the server's own word is now the stored audience, so a named audience still waiting
-      // to be resolved (Close family) is dropped with it -- left behind on a synced row it would
-      // be re-applied by a later edit and share with whoever the family is much later.
-      updateData.pendingAudienceKind = null;
     }
     // The server copy's own `updatedAt`, the same ordering reference `createFromServer`
     // records (FR-029, research R2). Set only when the copy carried one, so a caller that
     // applies a partial update cannot erase a threshold that is still valid -- and in
     // particular cannot replace it with this phone's clock.
+    // 065: only a conflict that genuinely accepts the server's copy drops a Close family pick still
+    // waiting to be resolved (ConflictResolver passes this). An ordinary pull never does: it would
+    // silently lose a pick made after the push and before the echo was handled.
+    if (updates.dropPendingAudienceKind === true) updateData.pendingAudienceKind = null;
     if (updates.updatedAt !== undefined) updateData.serverUpdatedAt = updates.updatedAt;
     // 053 T024: as above -- the narrator's name, kept in step with whatever the server's
     // storyOf last said on a later copy of an entry this phone already holds.
