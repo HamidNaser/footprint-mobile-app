@@ -1,0 +1,155 @@
+/**
+ * 0 -- the Everyone tab (was "Members"): the viewer's own family is the merged list of the
+ * tree and the confirmed links, grouped Close / Other, with a total; somebody else's family stays a
+ * plain list of that tree's people. Rows come from `getEveryone` (T012/T013), stood in here.
+ */
+jest.setTimeout(30000);
+
+jest.mock('react-native-safe-area-context', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return {
+    SafeAreaView: ({ children, ...rest }) => ReactLib.createElement(View, rest, children),
+    SafeAreaProvider: ({ children }) => children,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  };
+});
+jest.mock('@expo/vector-icons', () => {
+  const ReactLib = require('react');
+  const { Text } = require('react-native');
+  const Icon = ({ name }) => ReactLib.createElement(Text, { testID: `icon-${name}` }, name ?? '');
+  return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
+});
+jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
+jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
+jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
+jest.mock('../../services/FamilyService', () => ({
+  getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(),
+}));
+jest.mock('../../services/FamilyOfferService', () => ({
+  getFamilyOffers: jest.fn(), shareAll: jest.fn(), shareSome: jest.fn(), dismissOffer: jest.fn(),
+  refreshLocalMemories: jest.fn(() => Promise.resolve()),
+}));
+jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn() }));
+
+import React from 'react';
+import { Text, TouchableOpacity } from 'react-native';
+import renderer, { act } from 'react-test-renderer';
+
+import FamilyScreen from '../FamilyScreen';
+import { useFamilyTree } from '../../hooks/useFamilyTree';
+import { useAuth } from '../../context/AuthContext';
+import { getFamilyAccess, getEveryone, getMemoryCounts } from '../../services/FamilyService';
+import { getSent, findFamilyLink } from '../../services/RequestsService';
+import { getFamilyOffers, shareAll, dismissOffer, refreshLocalMemories } from '../../services/FamilyOfferService';
+import { FamilyViewProvider } from '../../context/FamilyViewContext';
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const row = (over) => ({
+  key: 'k', name: 'Someone', avatar: null, relationship: null, notSet: false, group: 'other', note: null,
+  count: null, canSetRelationship: false, userId: null, boxId: null, linkId: null, ...over,
+});
+const OMAR = row({ key: 'u-omar', name: 'Omar', relationship: 'Parent', group: 'close', userId: 'u-omar', boxId: 'b-omar', linkId: 'l1' });
+const HUDA = row({ key: 'u-huda', name: 'Huda', relationship: 'Parent', group: 'close', userId: 'u-huda', linkId: 'l2' });
+
+const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const textOf = (node) => [].concat(node.children).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+const allTexts = (root) => root.root.findAllByType(Text).map(textOf);
+const says = (root, what) => allTexts(root).some((t) => t.includes(what));
+const byId = (root, id) => root.root.findAllByType(TouchableOpacity).find((n) => n.props.testID === id);
+let navigation;
+
+async function mount() {
+  let root;
+  await act(async () => {
+    root = renderer.create(
+      <FamilyViewProvider initialView="members"><FamilyScreen navigation={navigation} /></FamilyViewProvider>,
+    );
+  });
+  await flush();
+  return root;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  navigation = { navigate: jest.fn(), push: jest.fn() };
+  useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Me', lastName: 'Self', avatarUrl: null }, accessToken: 'tok' });
+  useFamilyTree.mockReturnValue({
+    branchData: { branches: [] }, listData: { families: [] }, peopleData: { people: [] },
+    isLoading: false, error: null, refresh: jest.fn(), clearTree: jest.fn(),
+  });
+  getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true });
+  getSent.mockResolvedValue([]);
+  findFamilyLink.mockResolvedValue(null);
+  getEveryone.mockResolvedValue([OMAR, HUDA]);
+  getMemoryCounts.mockResolvedValue({});
+  getFamilyOffers.mockResolvedValue([
+    { personId: 'u-omar', count: 12, otherCount: 0, dismissed: false },
+    { personId: 'u-huda', count: 0, otherCount: 4, dismissed: false },
+  ]);
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe('the offers on the Family screen', () => {
+  it('reads the offers with the signed-in token', async () => {
+    await mount();
+    expect(getFamilyOffers).toHaveBeenCalledWith('tok');
+  });
+
+  it('shows a card for a person with memories to share, and none for one with only others', async () => {
+    const root = await mount();
+    expect(says(root, "Omar doesn't have 12 memories you shared with Family.")).toBe(true);
+    expect(says(root, "Huda doesn't have")).toBe(false);
+  });
+
+  it('puts "12 to share" on that person\'s row, and Choose on a row with only others', async () => {
+    const root = await mount();
+    expect(says(root, '12 to share')).toBe(true);
+    expect(byId(root, 'family-offer-row-u-omar')).toBeTruthy();
+    expect(byId(root, 'family-offer-row-u-huda')).toBeTruthy();
+  });
+
+  it('Choose, from the card or the row, goes to the Choose screen for that person', async () => {
+    const root = await mount();
+    await act(async () => { byId(root, 'family-offer-choose').props.onPress(); });
+    expect(navigation.navigate).toHaveBeenCalledWith('FamilyOffer', { personId: 'u-omar', name: 'Omar' });
+    navigation.navigate.mockClear();
+    await act(async () => { byId(root, 'family-offer-row-u-omar').props.onPress(); });
+    expect(navigation.navigate).toHaveBeenCalledWith('FamilyOffer', { personId: 'u-omar', name: 'Omar' });
+  });
+
+  it('No thanks removes the card but keeps Choose on the row', async () => {
+    dismissOffer.mockResolvedValue(undefined);
+    getFamilyOffers.mockResolvedValueOnce([{ personId: 'u-omar', count: 12, otherCount: 0, dismissed: false }])
+      .mockResolvedValue([{ personId: 'u-omar', count: 12, otherCount: 0, dismissed: true }]);
+    const root = await mount();
+    await act(async () => { await byId(root, 'family-offer-dismiss').props.onPress(); });
+    await flush();
+    expect(says(root, "Omar doesn't have")).toBe(false);
+    expect(byId(root, 'family-offer-row-u-omar')).toBeTruthy();
+  });
+
+  it('after sharing, refreshes the local memories', async () => {
+    shareAll.mockResolvedValue({ shared: 12, failedIds: [] });
+    const root = await mount();
+    await act(async () => { await byId(root, 'family-offer-share-all').props.onPress(); });
+    expect(refreshLocalMemories).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed offers read shows no card and no count, and the list still loads', async () => {
+    getFamilyOffers.mockRejectedValue(new Error('503'));
+    const root = await mount();
+    expect(says(root, "doesn't have")).toBe(false);
+    expect(says(root, 'to share')).toBe(false);
+    expect(says(root, 'Omar')).toBe(true);
+  });
+
+  it('a dismissed offer has no card but its row still offers Choose', async () => {
+    getFamilyOffers.mockResolvedValue([{ personId: 'u-omar', count: 12, otherCount: 0, dismissed: true }]);
+    const root = await mount();
+    expect(says(root, "Omar doesn't have")).toBe(false);
+    expect(says(root, '12 to share')).toBe(true);
+  });
+});
