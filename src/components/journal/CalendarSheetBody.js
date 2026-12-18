@@ -601,6 +601,26 @@ export const CalendarSheetBody = ({
    * rather than folded into it: a time of day is not part of *which* day is picked, and a caller
    * reads this independently of when, or whether, a day is ever tapped. */
   onTimeChange = null,
+  /**
+   * 067 T033: one caller-supplied node, pinned below the scrolling body, Date view only --
+   * `CaptureScreen`'s own "Done" for its `anyPastDay` full screen (its header: "there is no
+   * Apply and no Done -- a tap takes effect at once", which is still true of this sheet's own
+   * controls; `dateFooter` is the *caller's* control, not a second one of this component's own).
+   *
+   * ⚠ **It has to be drawn here, inside this component's own `Modal`, and not by the caller as a
+   * sibling.** This sheet wraps itself in a real native `Modal` unconditionally (see this file's
+   * own `<Modal>` below), which on both platforms presents in its own native layer outside the
+   * normal view hierarchy -- a sibling `View` the caller renders next to this component, however
+   * it is styled (`zIndex`, `elevation`), is a no-op against that: those only order views within
+   * one native hierarchy, and a `Modal`'s is not it. A control the caller needs to be reachable
+   * while this sheet is open has nowhere else to go.
+   *
+   * Absent: nothing extra is drawn, exactly as before this prop existed -- the four callers that
+   * pass nothing are untouched by construction, the same discipline `monthFooter`/`note`/`ageForm`
+   * above hold to. Scoped to Date view only because that is the one view a caller of `anyPastDay`
+   * has any use for it in; a caller wanting it on Month or Year view as well is not this task's.
+   */
+  dateFooter = null,
   // The two platform facts, defaulting to a phone's answers -- see this file's header.
   useNativeDriver = true,
   sheetStyle = null,
@@ -1388,6 +1408,13 @@ export const CalendarSheetBody = ({
           >
             {renderBody()}
           </ScrollView>
+
+          {/* 067 T033: pinned below the scroll, not inside it, so it stays reachable at any
+              scroll position -- see `dateFooter`'s own comment for why it has to be drawn here
+              at all. */}
+          {dateFooter && state.view === 'date' ? (
+            <View testID="calendar-sheet-date-footer">{dateFooter}</View>
+          ) : null}
         </Animated.View>
       </View>
     </Modal>

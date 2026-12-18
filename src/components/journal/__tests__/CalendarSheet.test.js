@@ -2058,3 +2058,39 @@ describe('CalendarSheet time stepper (067 T025, FR-008)', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * 067 T033 (round-2 review fix): a caller-supplied footer, pinned below the scrolling body and
+ * drawn *inside* this component's own `Modal` -- `CaptureScreen`'s own Done for its `anyPastDay`
+ * full screen has nowhere else to be reachable from on a real device, because this sheet wraps
+ * itself in a real native `Modal` unconditionally (its own header: that Modal presents in its own
+ * native layer outside the normal view hierarchy, so a caller's sibling `View`, however styled,
+ * cannot be reached). See `dateFooter`'s own comment in `CalendarSheetBody.js`.
+ */
+describe('CalendarSheet dateFooter (067 T033)', () => {
+  const FOOTER_TEXT = 'Done choosing the date and time';
+  const footer = <Text testID="date-footer-mock">{FOOTER_TEXT}</Text>;
+
+  it('draws nothing extra when absent, exactly as before this prop existed', async () => {
+    const tree = await mount(Sheet, {});
+    expect(anyNode(tree, 'date-footer-mock')).toBeUndefined();
+  });
+
+  it('draws the caller\'s footer on Date view, inside this component\'s own tree', async () => {
+    const tree = await mount(Sheet, { dateFooter: footer });
+
+    const node = anyNode(tree, 'date-footer-mock');
+    expect(node).toBeDefined();
+    expect(node.props.children).toBe(FOOTER_TEXT);
+  });
+
+  it('is not drawn on Month or Year view -- it is the Date full screen\'s own control', async () => {
+    const tree = await mount(Sheet, { dateFooter: footer });
+
+    expect(anyNode(tree, 'date-footer-mock')).toBeDefined();
+    tap(tree, 'calendar-view-month');
+    expect(anyNode(tree, 'date-footer-mock')).toBeUndefined();
+    tap(tree, 'calendar-view-year');
+    expect(anyNode(tree, 'date-footer-mock')).toBeUndefined();
+  });
+});

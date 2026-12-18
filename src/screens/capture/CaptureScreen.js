@@ -2723,22 +2723,25 @@ export default function CaptureScreen({ route, navigation }) {
         // closes on a pick (see its own header), so every pick lands on `capture-date-time-row`
         // at once and this screen's own Done is what leaves the full screen afterwards.
         //
-        // ⚠ What jest cannot prove: `CalendarSheetBody` wraps itself, unconditionally, in its
-        // own native `Modal` with a full-screen backdrop, and offers no slot to put content
-        // inside it. So on a real phone its own Modal may sit above this Done button for touch
-        // purposes as well as visually -- there is no way to prove or disprove that from this
-        // tree, which does not model native Modal layering, and it is an owner's device check.
-        <View testID="capture-date-time-overlay" style={styles.pickerOverlay}>
-          <CalendarSheetBody
-            visible
-            anyPastDay
-            picked={editDate ? { kind: 'day', date: editDate } : null}
-            time={editTime}
-            onPick={handleCalendarPick}
-            onTimeChange={handleCalendarTimeChange}
-            onClose={closeDateSheet}
-          />
-          <View style={styles.pickerDoneBar} pointerEvents="box-none">
+        // ⚠ `views={['date']}`, deliberately: with no `views` the sheet offers Month and Year
+        // tabs too, and `handleCalendarPick` only ever acts on a `'day'` pick -- a Month or Year
+        // tap would be a visible control that silently discards its own result. FR-009 is "any
+        // day, never a precision change", and T011's web equivalent restricts the same way.
+        //
+        // `dateFooter` is this screen's own Done, drawn *inside* `CalendarSheetBody`'s own
+        // Modal rather than as a sibling -- see that prop's own comment (round-2 review fix:
+        // a sibling `View`, however styled, cannot be reached on a real device, because this
+        // sheet's Modal presents in its own native layer outside the normal view hierarchy).
+        <CalendarSheetBody
+          visible
+          anyPastDay
+          views={['date']}
+          picked={editDate ? { kind: 'day', date: editDate } : null}
+          time={editTime}
+          onPick={handleCalendarPick}
+          onTimeChange={handleCalendarTimeChange}
+          onClose={closeDateSheet}
+          dateFooter={
             <TouchableOpacity
               testID="capture-date-done-button"
               accessibilityRole="button"
@@ -2748,8 +2751,8 @@ export default function CaptureScreen({ route, navigation }) {
             >
               <Text style={styles.pickerDoneLabel}>Done</Text>
             </TouchableOpacity>
-          </View>
-        </View>
+          }
+        />
       )}
 
       {isPlaceSheetOpen && (
@@ -2982,17 +2985,9 @@ const useStyles = makeStyles((p) => ({
     fontWeight: '600',
     color: p.record,
   },
-  pickerOverlay: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 20,
-    elevation: 20,
-    justifyContent: 'flex-end',
-  },
-  pickerDoneBar: {
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-  },
   pickerDoneButton: {
+    marginHorizontal: 16,
+    marginBottom: 16,
     paddingVertical: 14,
     borderRadius: 999,
     alignItems: 'center',

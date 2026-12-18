@@ -579,6 +579,14 @@ jest.mock('../../../components/journal/CalendarSheetBody', () => {
           onPress={() => props.onTimeChange?.(Mock.nextTime)}
         />
         <TouchableOpacity testID="calendar-sheet-close" onPress={() => props.onClose?.()} />
+        {/*
+          067 T033 round-2 review fix: the real component draws `dateFooter` *inside* its own
+          Modal -- a caller's control has nowhere else on a real device to be reachable from,
+          since this sheet wraps itself in a real native `Modal` unconditionally (see its own
+          `dateFooter` prop comment). The mock has to do the same, or a screen under test could
+          render its Done control as an unreachable sibling and this suite would never catch it.
+        */}
+        {props.dateFooter ?? null}
       </View>
     );
   };
@@ -4047,6 +4055,20 @@ describe('CaptureScreen: Date & time, Place and Delete memory (FR-002, FR-005, F
     expect(props.anyPastDay).toBe(true);
     expect(props.picked).toEqual({ kind: 'day', date: '2026-11-08' });
     expect(props.time).toEqual({ hour: 15, minute: 40 });
+    // Round-2 review fix: Month and Year tabs would otherwise show for a precision this row
+    // never asks for -- `handleCalendarPick` only ever acts on a `'day'` pick, so an offered
+    // Month or Year tap would be a visible control that silently discards its own result
+    // (FR-009 is "any day, never a precision change").
+    expect(props.views).toEqual(['date']);
+    // Round-2 review fix: `CalendarSheetBody` wraps itself in its own native `Modal`
+    // unconditionally, which on a real device presents in its own native layer outside the
+    // normal view hierarchy -- a sibling control next to it, however styled, cannot be reached.
+    // This screen's own Done is therefore passed as `dateFooter` and drawn *inside* whatever
+    // `CalendarSheetBody` provides (its own Modal here), not rendered as this screen's sibling --
+    // proven structurally by reading it back off the real prop the mock also renders from,
+    // rather than only off the tree, which a misplaced sibling could satisfy just as well.
+    expect(props.dateFooter).toBeTruthy();
+    expect(pressable(tree, 'capture-date-done-button')).toBeDefined();
 
     await tap(tree, 'calendar-sheet-pick-day');
     await tap(tree, 'calendar-sheet-pick-time');
