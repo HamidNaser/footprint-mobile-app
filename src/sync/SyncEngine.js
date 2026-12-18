@@ -5,7 +5,7 @@
  * Coordinates between network monitor, sync queue, APIs, and conflict resolution.
  */
 
-import { AppState } from 'react-native';
+import { AppState, Alert } from 'react-native';
 import { NetworkMonitor, NetworkState } from './NetworkMonitor';
 import { SyncQueue, SyncOperationType, OperationStatus } from './SyncQueue';
 import { ConflictResolver, ResolutionResult } from './ConflictResolver';
@@ -62,6 +62,31 @@ const UnresolvedAudienceReason = {
  * "could not be determined" and 422 "can never be determined" -- share this opening.
  */
 const AUDIENCE_PROBLEM_TITLE = 'The audience for this entry';
+
+/** How many names the "Shared with ..." message spells out before it says "and N others". */
+const SHARED_WITH_NAMES_SHOWN = 3;
+
+/**
+ * 065 FR-010 / FR-012: the sentence a person is told once a Close family memory reaches the
+ * server. Only names the server returned; a person with no name counts among the "others" rather
+ * than being invented.
+ */
+export function sharedWithMessage(people) {
+  const list = Array.isArray(people) ? people : [];
+  if (list.length === 0) return 'Nobody received it — choose who can see it again';
+  const names = list.map((p) => p?.displayName).filter(Boolean);
+  const shown = names.length === list.length && list.length <= SHARED_WITH_NAMES_SHOWN
+    ? names
+    : names.slice(0, SHARED_WITH_NAMES_SHOWN);
+  const others = list.length - shown.length;
+  if (others > 0) {
+    const tail = `${others} ${others === 1 ? 'other' : 'others'}`;
+    return shown.length === 0 ? `Shared with ${tail}` : `Shared with ${shown.join(', ')} and ${tail}`;
+  }
+  return shown.length === 1
+    ? `Shared with ${shown[0]}`
+    : `Shared with ${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+}
 
 /**
  * Sync states
@@ -1242,18 +1267,41 @@ class SyncEngineClass {
   /**
    * 065: a memory sent with a named audience (Close family) comes back with the people the server
    * chose. Records them as `custom` plus those ids and clears the pending kind -- on the batch
-   * route and the single-item one alike. Returns `{ resolvedAudience }` (the people with their
-   * display names, for the "Shared with ..." message) when it did, and nothing when it did not.
+   * route and the single-item one alike -- and tells the person who received it. Returns
+   * `{ resolvedAudience }` (the people with their display names) when it did.
    *
-   * A reply with no `resolvedAudience` leaves the kind pending: the phone never turns a named
-   * audience into private or family, and never invents the people. A memory that was sent with no
-   * named audience is never touched here (FR-014).
+   * A reply with no usable `resolvedAudience` (an older server, or a person named without an id)
+   * is the fail-closed case: the memory is already synced, so the kind is cleared rather than left
+   * to be re-applied by a later edit, the memory stays private, and the person is told nobody
+   * received it. A FAILED send never gets here -- it stays unsynced with the kind pending and is
+   * retried. A newer pick made while the push was in flight is left alone and not announced. A
+   * memory that was sent with no named audience is never touched here (FR-014).
    */
   async _settleNamedAudience(localId, sent, resolvedAudience) {
     const sentKind = sent?.pendingAudienceKind || sent?.pending_audience_kind;
-    if (!sentKind || !Array.isArray(resolvedAudience)) return {};
-    const applied = await JournalRepository.applyResolvedAudience(localId, sentKind, resolvedAudience);
-    return applied ? { resolvedAudience } : {};
+    if (!sentKind) return {};
+    if (Array.isArray(resolvedAudience)
+      && await JournalRepository.applyResolvedAudience(localId, sentKind, resolvedAudience)) {
+      this._tellWhoReceived(resolvedAudience);
+      return { resolvedAudience };
+    }
+    if (await JournalRepository.clearPendingAudienceKind(localId, sentKind)) {
+      this._tellWhoReceived([]);
+    }
+    return {};
+  }
+
+  /**
+   * 065 FR-010 / FR-012: say who a Close family memory reached once it is on the server, using
+   * the app's own alert like every other message the app raises.
+   */
+  _tellWhoReceived(people) {
+    const message = sharedWithMessage(people);
+    try {
+      Alert.alert(people.length > 0 ? 'Shared' : 'Not shared', message);
+    } catch (error) {
+      console.warn('[SyncEngine] Could not show the sharing message:', error);
+    }
   }
 
   /**
@@ -1287,7 +1335,7 @@ class SyncEngineClass {
    * Handle sync conflict
    */
   async _handleConflict(operation, response) {
-    const localEntry = await JournalRepository.getById(operation.entityId);
+    const localEntry = await JournalRepository.getByLocalId(operation.entityId);
     
     const conflict = {
       type: 'update_update',
@@ -1311,6 +1359,11 @@ class SyncEngineClass {
     } else {
       // Server version accepted
       await SyncQueue.markCompleted(operation.id);
+      // 065: accepting the server's copy drops a Close family pick still waiting to be resolved
+      // (applyServerUpdate clears it); the memory is not shared with that family, so say so.
+      if (resolution.action === 'accept_server' && localEntry?.pendingAudienceKind) {
+        this._tellWhoReceived([]);
+      }
     }
 
     this._emit(SyncEvent.CONFLICT, {

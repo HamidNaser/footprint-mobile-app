@@ -554,6 +554,10 @@ class JournalRepositoryClass extends BaseRepository {
       updateData.sharedWith = audienceListFor(updates.visibility, updates.sharedWith);
       // The server's word is now the stored one, so there is no unsent pick left to say (048 R4).
       updateData.audienceChanged = false;
+      // 065: the server's own word is now the stored audience, so a named audience still waiting
+      // to be resolved (Close family) is dropped with it -- left behind on a synced row it would
+      // be re-applied by a later edit and share with whoever the family is much later.
+      updateData.pendingAudienceKind = null;
     }
     // The server copy's own `updatedAt`, the same ordering reference `createFromServer`
     // records (FR-029, research R2). Set only when the copy carried one, so a caller that
@@ -623,6 +627,30 @@ class JournalRepositoryClass extends BaseRepository {
       { touchUpdatedAt: false },
     );
     this.log('applyResolvedAudience', { localId, count: ids.length });
+    return true;
+  }
+
+  /**
+   * 065: the server accepted a memory sent with a named audience (Close family) but gave no
+   * people back (an older server, an unreadable list). The kind is dropped and the memory stays
+   * exactly as it is stored -- private, no list -- so it fails closed instead of sitting on a
+   * synced row to be re-applied by a later edit. Only while the stored kind is still the one
+   * that was sent; a newer pick is left alone.
+   *
+   * @param {string} localId - Local ID
+   * @param {string} sentKind - The kind the successful push carried
+   * @returns {Promise<boolean>} whether the kind was cleared
+   */
+  async clearPendingAudienceKind(localId, sentKind) {
+    if (!localId || !sentKind) return false;
+    const row = await this.dbService.getEntryByLocalId(localId);
+    if (!row || row.pendingAudienceKind !== sentKind) return false;
+    await this.dbService.updateEntry(
+      localId,
+      { pendingAudienceKind: null },
+      { touchUpdatedAt: false },
+    );
+    this.log('clearPendingAudienceKind', { localId });
     return true;
   }
 

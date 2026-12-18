@@ -174,6 +174,11 @@ describe('migration numbering', () => {
   it("058 lands journal_entries.shared_with as v13, on top of 053's v12", () => {
     expect(versionAdding('shared_with')).toBe(13);
   });
+
+  it("065 lands journal_entries.pending_audience_kind as v14, on top of 058's v13", () => {
+    expect(versionAdding('pending_audience_kind')).toBe(14);
+    expect(SCHEMA_VERSION).toBe(14);
+  });
 });
 
 describe('upgrade paths', () => {

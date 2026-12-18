@@ -290,14 +290,14 @@ describe('on success', () => {
     expect(storedRow(entry.localId).pending_audience_kind).toBeNull();
   });
 
-  it('a reply with no resolvedAudience at all leaves the kind pending (never guessed)', async () => {
+  it('a reply with no resolvedAudience at all drops the kind and stays private (never guessed)', async () => {
     const entry = await create({ audienceKind: KIND });
     batchAnswers(null);
 
     await push();
 
     const row = storedRow(entry.localId);
-    expect(row.pending_audience_kind).toBe(KIND);
+    expect(row.pending_audience_kind).toBeNull();
     expect(row.visibility).toBe('private');
     expect(storedList(entry.localId)).toBeNull();
   });
