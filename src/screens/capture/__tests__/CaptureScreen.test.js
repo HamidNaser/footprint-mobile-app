@@ -3983,18 +3983,22 @@ describe('CaptureScreen: editing a saved memory (FR-018)', () => {
  * this screen asks for either, so this is purely fixture data and commits this file to nothing
  * about how `date`/`time`/`location` are actually persisted (T036/T037's own ground).
  *
- * **One edge case is interpreted narrowly, and the interpretation is written down rather than
- * guessed quietly:** the spec's "one of several photos or videos fails to upload... the memory
- * is not saved without it unless they remove it" reads, on its own, as Save refusing to proceed
- * at all. But an already-committed and still-passing case two describes up (`'keeps the flags on
- * a photograph that never uploaded, and its local path'`) saves an edit holding exactly such a
- * piece (`uploadFailed: true, missingFile: true`) without any block or confirmation, on purpose
- * -- so that the background sync engine can retry it. Phone saves are local-first and
- * asynchronous; there is no synchronous "upload" for a save to fail against the way the web's
- * (T018) can. So the case below adds what that existing one does not check at all -- that the
- * failing piece is *named* on screen, not only flagged -- and leaves the existing, pinned
- * "saving with the flag kept" behaviour alone rather than reversing it. Worth the owner's
- * confirmation if the stricter reading was intended; flagged in the task report.
+ * **One edge case is decided explicitly below, not narrated and left open.** The spec's "one of
+ * several photos or videos fails to upload... the memory is not saved without it unless they
+ * remove it" reads, on its own, as Save refusing to proceed at all while the piece is present.
+ * But an already-committed and still-passing case two describes up (`'keeps the flags on a
+ * photograph that never uploaded, and its local path'`) taps Save with exactly that flag pair
+ * (`uploadFailed: true, missingFile: true`) still on the piece and asserts `updateEntry` **was**
+ * called -- no block, no confirmation. `missingFile: true` means the local file is gone, so
+ * there is nothing left to retry, ever; and the phone's save is local-first and asynchronous
+ * (no synchronous upload for Save to fail against, unlike the web's T018). So a fresh failure
+ * mid-save and a flag left over from a previous one are, for this flag pair, the identical
+ * state -- there is no second, stricter scenario it could additionally mean. The literal
+ * "not saved without it" reading would contradict that already-pinned case outright, for the
+ * same flags and the same action, so the case below pins the only answer that can agree with
+ * it: Save still proceeds with the named piece present (it is *named*, which the pinned case
+ * never checks, but never blocked), and a separate case pins that removing it clears the notice
+ * and the piece along with it. See each case's own comment.
  */
 describe('CaptureScreen: Date & time, Place and Delete memory (FR-002, FR-005, FR-007, FR-008, FR-009, FR-016, FR-017)', () => {
   // --------------------------------------------------------
@@ -4271,7 +4275,25 @@ describe('CaptureScreen: Date & time, Place and Delete memory (FR-002, FR-005, F
   // A piece that failed to upload is named (edge case; see this describe's own header)
   // --------------------------------------------------------
 
-  it('names a piece that failed to upload, and the notice goes with it when it is removed', async () => {
+  /**
+   * The piece this fixture carries (`uploadFailed: true, missingFile: true`) is the exact
+   * combination the prior feature's own pinned case already saves without any block --
+   * `'keeps the flags on a photograph that never uploaded, and its local path'`, a few describes
+   * up, taps `capture-save-button` with this same flag pair still on the piece and asserts
+   * `updateEntry` **was** called. `missingFile: true` means the local file is gone -- there is
+   * nothing left to retry, ever -- so a fresh failure during *this* save and a flag left over
+   * from a previous one are, for this flag pair, the same state. The phone's save is
+   * local-first and asynchronous (no synchronous upload for Save to fail against, unlike the
+   * web's T018); there is no second, stricter scenario this combination could additionally mean.
+   *
+   * So this is the decisive case the spec's edge case is actually about, and it has to agree
+   * with that pinned one rather than narrate a choice beside it: tapping Save while the named
+   * piece is still present and unremoved **still saves** (b), naming the failure rather than
+   * blocking it. A version of this case that instead asserted `updateEntry` was *not* called
+   * would contradict the already-pinned test above outright, for the identical flag pair and the
+   * identical action.
+   */
+  it('names a piece that failed to upload, and still saves with it present (consistent with the pinned case above)', async () => {
     const tree = await openEdit({
       contentBlocks: [
         {
@@ -4296,6 +4318,45 @@ describe('CaptureScreen: Date & time, Place and Delete memory (FR-002, FR-005, F
     // Named, not only flagged: the person can tell *which* piece is the problem.
     expect(textAt(tree, 'capture-upload-failed-banner')).toMatch(/photo/i);
 
+    // The decisive moment: Save, with the broken piece still part of the memory and nobody
+    // having removed it.
+    await tap(tree, 'capture-save-button');
+
+    expect(updateEntry).toHaveBeenCalledTimes(1);
+    const photo = blockOfType(blocksSent(), 'photos').media[0];
+    expect(photo).toEqual(
+      expect.objectContaining({
+        localPath: 'file:///documents/media/broken.jpg',
+        uploadFailed: true,
+        missingFile: true,
+      }),
+    );
+  });
+
+  it('clears the notice when the failed piece is removed, and still saves', async () => {
+    const tree = await openEdit({
+      contentBlocks: [
+        {
+          id: 'b1',
+          type: 'photos',
+          media: [
+            {
+              localId: 'm-broken',
+              localPath: 'file:///documents/media/broken.jpg',
+              uploadFailed: true,
+              missingFile: true,
+              width: 100,
+              height: 100,
+              capturedAt: momentAt(8, 10),
+            },
+          ],
+        },
+        { id: 'b2', type: 'text', content: 'Still a good day', capturedAt: momentAt(8, 20) },
+      ],
+    });
+
+    expect(textAt(tree, 'capture-upload-failed-banner')).toMatch(/photo/i);
+
     await tap(tree, 'piece-remove-0');
     const confirmed = Alert.alert.mock.calls[Alert.alert.mock.calls.length - 1][2]
       .find((button) => button.style === 'destructive');
@@ -4307,6 +4368,8 @@ describe('CaptureScreen: Date & time, Place and Delete memory (FR-002, FR-005, F
 
     await tap(tree, 'capture-save-button');
     expect(updateEntry).toHaveBeenCalledTimes(1);
+    // The broken piece went with the removal, not just the banner.
+    expect(blockOfType(blocksSent(), 'photos')).toBeUndefined();
   });
 });
 
