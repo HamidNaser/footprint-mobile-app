@@ -5,6 +5,8 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 
+import { linkingConfig, useSavedEventLink } from './eventLink';
+
 // Screen imports
 import HomeScreen from '../screens/HomeScreen';
 import JournalScreen from '../screens/JournalScreen';
@@ -179,6 +181,9 @@ function AppNavigatorBody() {
     enabled: isAuthenticated,
   });
 
+  // 069 T061: an event link opened while signed out is kept and opened after sign-in.
+  useSavedEventLink({ navigationRef, isAuthenticated, isLoading });
+
   // Show loading screen while checking auth status
   if (isLoading) {
     return (
@@ -196,6 +201,7 @@ function AppNavigatorBody() {
       initialState={initialState}
       onReady={onReady}
       theme={theme}
+      linking={linkingConfig}
     >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {isAuthenticated ? (

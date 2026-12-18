@@ -75,6 +75,13 @@ describe('AppNavigator: footprint://events/<id>', () => {
       return { remove: () => { urlListeners = urlListeners.filter((l) => l !== fn); } };
     });
 
+    // Signed out, React Navigation reports that the link matches no screen (a development-only
+    // warning, and the reason the link must be kept: research R4). Anything else still prints.
+    const printed = console.error;
+    jest.spyOn(console, 'error').mockImplementation((...args) => {
+      if (!String(args[0]).includes('was not handled by any navigator')) printed(...args);
+    });
+
     AppNavigator = require('../AppNavigator').default;
   });
 
@@ -107,6 +114,8 @@ describe('AppNavigator: footprint://events/<id>', () => {
     await mount();
     expect(route().name).toBe('EventDetail');
     expect(route().params.eventId).toBe('ev123');
+    // Opened once, not again by the saved-link path: the stack is Home, then the event.
+    expect(global.__navRef.getRootState().routes.map((r) => r.name)).toEqual(['MainTabs', 'EventDetail']);
   });
 
   it('signed out and started by the link: shows sign-in, then opens the event after sign-in', async () => {
