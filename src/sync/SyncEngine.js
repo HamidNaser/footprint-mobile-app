@@ -501,7 +501,7 @@ class SyncEngineClass {
 
         const op = creates.find(o => o.data.local_id === created.clientId);
         if (op) {
-          await this._handleCreateSuccess(op, created.serverId);
+          await this._handleCreateSuccess(op, created.serverId, op.data, created.resolvedAudience);
           await SyncQueue.markCompleted(op.id, { serverId: created.serverId });
           completedOperationIds.add(op.id);
           result.succeeded++;
@@ -514,7 +514,7 @@ class SyncEngineClass {
       for (const updatedItem of batchResult.updated) {
         const op = updates.find(o => o.serverId === updatedItem.serverId);
         if (op) {
-          await this._handleUpdateSuccess(op, op.data);
+          await this._handleUpdateSuccess(op, op.data, updatedItem.resolvedAudience);
           await SyncQueue.markCompleted(op.id);
           completedOperationIds.add(op.id);
           result.succeeded++;
@@ -1177,7 +1177,7 @@ class SyncEngineClass {
       case SyncOperationType.CREATE_ENTRY: {
         const response = await JournalApi.createEntry(payload);
         this._assertSameSession(); // the answer is for whoever this sync started for
-        await this._handleCreateSuccess(operation, response.serverId);
+        await this._handleCreateSuccess(operation, response.serverId, payload, response.data?.resolvedAudience);
         await SyncQueue.markCompleted(operation.id, { serverId: response.serverId });
         break;
       }
@@ -1204,7 +1204,7 @@ class SyncEngineClass {
         if (response.type === 'conflict') {
           await this._handleConflict(operation, response);
         } else {
-          await this._handleUpdateSuccess(operation, payload);
+          await this._handleUpdateSuccess(operation, payload, response.data?.resolvedAudience);
           await SyncQueue.markCompleted(operation.id);
         }
         break;
@@ -1225,21 +1225,41 @@ class SyncEngineClass {
   /**
    * Handle successful entry creation
    */
-  async _handleCreateSuccess(operation, serverId) {
+  async _handleCreateSuccess(operation, serverId, sent = null, resolvedAudience = undefined) {
     // Update local entry with server ID (direct write, no re-enqueue)
     await JournalRepository.markSynced(operation.entityId, serverId);
+
+    const named = await this._settleNamedAudience(operation.entityId, sent, resolvedAudience);
 
     this._emit(SyncEvent.ENTRY_SYNCED, {
       localId: operation.entityId,
       serverId,
       action: 'created',
+      ...named,
     });
+  }
+
+  /**
+   * 065: a memory sent with a named audience (Close family) comes back with the people the server
+   * chose. Records them as `custom` plus those ids and clears the pending kind -- on the batch
+   * route and the single-item one alike. Returns `{ resolvedAudience }` (the people with their
+   * display names, for the "Shared with ..." message) when it did, and nothing when it did not.
+   *
+   * A reply with no `resolvedAudience` leaves the kind pending: the phone never turns a named
+   * audience into private or family, and never invents the people. A memory that was sent with no
+   * named audience is never touched here (FR-014).
+   */
+  async _settleNamedAudience(localId, sent, resolvedAudience) {
+    const sentKind = sent?.pendingAudienceKind || sent?.pending_audience_kind;
+    if (!sentKind || !Array.isArray(resolvedAudience)) return {};
+    const applied = await JournalRepository.applyResolvedAudience(localId, sentKind, resolvedAudience);
+    return applied ? { resolvedAudience } : {};
   }
 
   /**
    * Handle successful entry update
    */
-  async _handleUpdateSuccess(operation, sent = null) {
+  async _handleUpdateSuccess(operation, sent = null, resolvedAudience = undefined) {
     await JournalRepository.markSynced(operation.entityId);
 
     // 048 R4: the push carried "the person picked a different audience", and the server has now
@@ -1253,10 +1273,13 @@ class SyncEngineClass {
       );
     }
 
+    const named = await this._settleNamedAudience(operation.entityId, sent, resolvedAudience);
+
     this._emit(SyncEvent.ENTRY_SYNCED, {
       localId: operation.entityId,
       serverId: operation.serverId,
       action: 'updated',
+      ...named,
     });
   }
 

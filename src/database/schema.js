@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /**
  * SQL statements to create all tables
@@ -78,6 +78,10 @@ export const CREATE_TABLES = {
       -- 058: JSON array of user ids a 'custom' memory is shared with. NULL for every memory saved
       -- before this column existed, and for any memory with no chosen list.
       shared_with TEXT,
+      -- 065: a named audience the server has not yet turned into people ('immediate_family').
+      -- Sent as audience.kind and replaced by 'custom' plus the returned people on success. NULL
+      -- for every memory saved before this column existed, and for any memory with no pending kind.
+      pending_audience_kind TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       synced_at INTEGER,

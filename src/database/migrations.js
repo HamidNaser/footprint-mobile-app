@@ -342,6 +342,18 @@ export const migrations = [
       // Additive column, harmless to an older build; not dropped, as with v5 through v12.
     ],
   },
+  {
+    version: 14,
+    description: 'journal_entries.pending_audience_kind (065: Close family, resolved by the server when sent)',
+    up: [
+      // Nullable text, no DEFAULT: every memory already on the phone keeps NULL, so none is
+      // re-resolved and none changes its people (FR-014).
+      'ALTER TABLE journal_entries ADD COLUMN pending_audience_kind TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v13.
+    ],
+  },
 ];
 
 /**

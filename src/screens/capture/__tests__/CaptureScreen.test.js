@@ -532,6 +532,11 @@ jest.mock('../../../components/capture/SaveAudienceSheet', () => {
           testID="audience-option-group-cousins"
           onPress={() => onChoose?.({ visibility: 'custom', sharedWith: Mock.cousins })}
         />
+        {/* 065 T033: Close family is a named audience the server resolves, not a word. */}
+        <TouchableOpacity
+          testID="audience-option-close-family"
+          onPress={() => onChoose?.({ audienceKind: 'immediate_family' })}
+        />
         <TouchableOpacity testID="audience-sheet-cancel-button" onPress={onDismiss} />
       </View>
     );
@@ -1576,6 +1581,20 @@ describe('CaptureScreen: Save asks only who can see it (FR-010)', () => {
     const entryData = createEntry.mock.calls[0][0];
     expect(entryData.visibility).toBe('custom');
     expect(entryData.sharedWith).toEqual(['user-ana', 'user-ben', 'user-cy']);
+  });
+
+  // 065 T033: Close family reaches createEntry as the kind alone -- no word, no list.
+  it('saves a Close family choice as the audience kind and nothing else', async () => {
+    const tree = await render();
+    await tap(tree, 'capture-type-button');
+    await tap(tree, 'capture-save-button');
+    await tap(tree, 'audience-option-close-family');
+
+    expect(createEntry).toHaveBeenCalledTimes(1);
+    const entryData = createEntry.mock.calls[0][0];
+    expect(entryData.audienceKind).toBe('immediate_family');
+    expect(entryData).not.toHaveProperty('visibility');
+    expect(entryData).not.toHaveProperty('sharedWith');
   });
 
   // 058 T008 (FR-006, US1 acceptance 3): the people are fixed when the memory is saved. A list

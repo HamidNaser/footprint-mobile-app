@@ -23,6 +23,12 @@ import { v4 as uuidv4 } from 'uuid';
 const CUSTOM_VISIBILITY = 'custom';
 
 /**
+ * 065: the named audiences the phone can hold until the server turns them into people. Only Close
+ * family: "All family" is still the word `family`, which the Hub already takes.
+ */
+const PENDING_AUDIENCE_KINDS = ['immediate_family'];
+
+/**
  * 058: who the person chose on the sheet, as the word and the list stored together.
  *
  * `choice` is what `SaveAudienceSheet.onChoose` gives: one of the four words, or
@@ -30,20 +36,37 @@ const CUSTOM_VISIBILITY = 'custom';
  * `sharedWith` handed beside it -- is taken too. A word never carries a list, so choosing Family
  * after a list leaves no list behind.
  *
+ * 065: a choice may instead be `{ audienceKind: 'immediate_family' }` (or the kind handed beside
+ * it). The memory then holds the kind to be sent as `audience` and, until the server answers
+ * with the people, the narrowest word and no list -- it never reads as shared before it is. A kind
+ * the phone does not know is refused (coded `unknown_audience_kind`).
+ *
  * `custom` with an empty or missing list is refused (FR-005, *sharing fails closed*): the sheet
  * never asks for that, and storing it would leave a memory "for chosen people" with nobody
  * chosen. The refusal is coded so a screen can tell it from a save that failed.
  *
  * @param {string|{visibility: string, sharedWith?: string[]}} choice
  * @param {string[]} [sharedWith] - the list, when the word was handed on its own
- * @returns {{visibility: string|undefined, sharedWith: string[]|null}} a copy of the list
+ * @param {string} [audienceKind] - 065: the named audience, when handed on its own
+ * @returns {{visibility: string|undefined, sharedWith: string[]|null, pendingAudienceKind: string|null}}
+ *   a copy of the list
  */
-export function audienceOfChoice(choice, sharedWith) {
+export function audienceOfChoice(choice, sharedWith, audienceKind) {
   const isObject = choice !== null && typeof choice === 'object';
+  const kind = (isObject ? choice.audienceKind : undefined) ?? audienceKind;
+  if (kind) {
+    if (!PENDING_AUDIENCE_KINDS.includes(kind)) {
+      throw Object.assign(
+        new Error(`Unknown audience kind "${kind}": nothing was saved`),
+        { code: 'unknown_audience_kind' },
+      );
+    }
+    return { visibility: 'private', sharedWith: null, pendingAudienceKind: kind };
+  }
   const visibility = isObject ? choice.visibility : choice;
   const list = isObject ? choice.sharedWith : sharedWith;
 
-  if (visibility !== CUSTOM_VISIBILITY) return { visibility, sharedWith: null };
+  if (visibility !== CUSTOM_VISIBILITY) return { visibility, sharedWith: null, pendingAudienceKind: null };
 
   if (!Array.isArray(list) || list.length === 0) {
     throw Object.assign(
@@ -51,7 +74,7 @@ export function audienceOfChoice(choice, sharedWith) {
       { code: 'no_people_chosen' },
     );
   }
-  return { visibility, sharedWith: [...list] };
+  return { visibility, sharedWith: [...list], pendingAudienceKind: null };
 }
 
 /**
@@ -204,12 +227,14 @@ class JournalServiceClass {
     locationSharing = LocationSharing.PRIVATE,
     // 058: the chosen people, when the choice was handed spread out (`visibility: 'custom'`).
     sharedWith,
+    // 065: the named audience (Close family), when the choice was handed spread out.
+    audienceKind,
   }) {
     // Validate inputs -- the audience first, so a refused one writes nothing at all.
     if (!journalId) throw new Error('journalId is required');
     if (!userId) throw new Error('userId is required');
     // A missing word still falls to Private in the repository, as before.
-    const audience = audienceOfChoice(visibility, sharedWith);
+    const audience = audienceOfChoice(visibility, sharedWith, audienceKind);
 
     console.log('[JournalService] createEntry:', {
       journalId,
@@ -230,6 +255,7 @@ class JournalServiceClass {
       location,
       visibility: audience.visibility,
       sharedWith: audience.sharedWith,
+      pendingAudienceKind: audience.pendingAudienceKind,
       locationSharing,
     });
 
@@ -794,7 +820,7 @@ class JournalServiceClass {
    */
   async reshareEntry(localId, choice) {
     if (!localId) throw new Error('reshareEntry requires a localId');
-    const { visibility, sharedWith } = audienceOfChoice(choice);
+    const { visibility, sharedWith, pendingAudienceKind } = audienceOfChoice(choice);
     if (!visibility) {
       throw new Error('reshareEntry requires an audience: a memory is never shared without an explicit choice');
     }
@@ -819,7 +845,9 @@ class JournalServiceClass {
     // `failed` has something else to settle first, and `JournalRepository.update` is careful
     // about the same thing (`:346-349`).
     // The word and the list always land together (058): the list for `custom`, null otherwise.
-    const updates = { visibility, sharedWith };
+    // 065: the pending kind always lands with the pick -- the kind for Close family, null for
+    // anything else -- so a word chosen after a kind never leaves the kind behind to be resolved.
+    const updates = { visibility, sharedWith, pendingAudienceKind };
     // 048 R4: an explicit pick of an audience for a memory the server holds -- a word or a list,
     // and even the same one again, since a retry of a refused share must reach the Hub as a
     // change. A create sends no flag, so one that is not on the server yet carries none.

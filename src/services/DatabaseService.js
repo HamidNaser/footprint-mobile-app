@@ -162,8 +162,8 @@ class DatabaseServiceClass {
         location_lat, location_lng, location_name, location_city, location_region,
         location_country, location_country_code, visibility, location_sharing,
         reactions_likes, reactions_liked_by, comments_count,
-        sync_status, share_state, server_updated_at, narrator_name, shared_with, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        sync_status, share_state, server_updated_at, narrator_name, shared_with, pending_audience_kind, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         entry.localId,
         entry.serverId || null,
@@ -208,6 +208,9 @@ class DatabaseServiceClass {
         // with any other audience, reads back as null rather than as an empty list (which
         // would mean "shared with nobody").
         Array.isArray(entry.sharedWith) ? JSON.stringify(entry.sharedWith) : null,
+        // 065: the named audience still waiting for the server to turn it into people. Null for
+        // every memory but one saved to Close family and not yet sent.
+        entry.pendingAudienceKind || null,
         entry.createdAt || now,
         now,
       ]
@@ -301,6 +304,11 @@ class DatabaseServiceClass {
     if (updates.sharedWith !== undefined) {
       fields.push('shared_with = ?');
       values.push(Array.isArray(updates.sharedWith) ? JSON.stringify(updates.sharedWith) : null);
+    }
+    // 065: `!== undefined`, so null clears the pending kind; absent leaves it untouched.
+    if (updates.pendingAudienceKind !== undefined) {
+      fields.push('pending_audience_kind = ?');
+      values.push(updates.pendingAudienceKind || null);
     }
     if (updates.syncedAt !== undefined) {
       fields.push('synced_at = ?');
@@ -771,6 +779,8 @@ class DatabaseServiceClass {
       // 058 T002: read back for the same reason as every column here -- the push path reads the
       // row, so an unmapped list never reaches the server. Null when there is none.
       sharedWith: row.shared_with ? JSON.parse(row.shared_with) : null,
+      // 065: read back for the same reason as every column here. Null when nothing is pending.
+      pendingAudienceKind: row.pending_audience_kind ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,

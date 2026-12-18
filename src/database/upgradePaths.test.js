@@ -173,7 +173,6 @@ describe('migration numbering', () => {
 
   it("058 lands journal_entries.shared_with as v13, on top of 053's v12", () => {
     expect(versionAdding('shared_with')).toBe(13);
-    expect(SCHEMA_VERSION).toBe(13);
   });
 });
 
@@ -310,6 +309,21 @@ describe('upgrade paths', () => {
     // No memory already on a phone gains a chosen list, so none changes its audience.
     expect(entries[0].shared_with).toBeNull();
     expect(entries[0].visibility).toBe('family_friends');
+  });
+
+  it("065's v14: a v13 database's memories gain pending_audience_kind = null, audience untouched", async () => {
+    const raw = installedAt(13, { dropColumns: { journal_entries: ['pending_audience_kind'] } });
+    expect(columns(raw, 'journal_entries')).not.toContain('pending_audience_kind');
+    seedEntry(raw, { visibility: 'family' });
+
+    await open(raw);
+
+    expect(versionOf(raw)).toBe(SCHEMA_VERSION);
+    const entries = raw.prepare('SELECT * FROM journal_entries ORDER BY local_id').all();
+    expect(entries).toHaveLength(1);
+    // No memory already on a phone gains a pending kind, so none is re-resolved (FR-014).
+    expect(entries[0].pending_audience_kind).toBeNull();
+    expect(entries[0].visibility).toBe('family');
   });
 
   it('opening an up-to-date database again changes nothing', async () => {

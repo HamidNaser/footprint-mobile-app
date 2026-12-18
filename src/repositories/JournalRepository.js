@@ -101,6 +101,9 @@ class JournalRepositoryClass extends BaseRepository {
       visibility: entryData.visibility || EntryVisibility.PRIVATE,
       // 058: the chosen people, fixed as they are at this save (FR-006). Only with `custom`.
       sharedWith: audienceListFor(entryData.visibility, entryData.sharedWith),
+      // 065: a named audience (Close family) the server resolves when the memory is sent. Held with
+      // the narrowest word until then, so the memory never reads as shared before it is.
+      pendingAudienceKind: entryData.pendingAudienceKind || null,
       // Who may see the exact coordinates, as picked per memory in the compose screen. The
       // same default the picker shows, and the narrowest, so a caller that says nothing
       // cannot accidentally share a position more widely than the person expected.
@@ -396,6 +399,10 @@ class JournalRepositoryClass extends BaseRepository {
       if (entry.serverId && changed) {
         updateData.audienceChanged = true;
       }
+      // 065: a newer pick -- a word or a list -- replaces a named audience still waiting for
+      // the server, so it can never be resolved over the person's later choice. An edit that
+      // names no audience leaves the pending kind alone.
+      updateData.pendingAudienceKind = null;
     }
     if (updates.locationSharing !== undefined) {
       updateData.locationSharing = updates.locationSharing;
@@ -580,6 +587,43 @@ class JournalRepositoryClass extends BaseRepository {
     if (sentSharedWith !== undefined && !sameAudienceList(row.sharedWith, sentSharedWith)) return;
     await this.dbService.updateEntry(localId, { audienceChanged: false }, { touchUpdatedAt: false });
     this.log('clearAudienceChanged', { localId });
+  }
+
+  /**
+   * 065: the server has turned a named audience (Close family) into people. The memory becomes
+   * `custom` with exactly those people and the pending kind is cleared -- but only while the
+   * stored kind is still the one that was sent: a pick made while the push was in flight is a
+   * different audience, and the server's answer does not belong to it. A memory with no pending
+   * kind is never touched (FR-014: people already saved are kept).
+   *
+   * Written directly, with nothing queued: this is the server's own answer being recorded, not a
+   * change to push.
+   *
+   * @param {string} localId - Local ID
+   * @param {string} sentKind - The pending kind the successful push carried
+   * @param {Array<{userId: string}>} people - The server's `resolvedAudience`
+   * @returns {Promise<boolean>} whether the memory was updated
+   */
+  async applyResolvedAudience(localId, sentKind, people) {
+    if (!localId || !sentKind || !Array.isArray(people)) return false;
+    const row = await this.dbService.getEntryByLocalId(localId);
+    if (!row || row.pendingAudienceKind !== sentKind) return false;
+    const ids = people.map((p) => p?.userId).filter(Boolean);
+    // Fails closed: a person the reply names without an id cannot be stored, and storing a
+    // shorter list than the server resolved would be a partial audience. Stay pending.
+    if (ids.length !== people.length) return false;
+    await this.dbService.updateEntry(
+      localId,
+      {
+        visibility: CUSTOM_VISIBILITY,
+        sharedWith: ids,
+        pendingAudienceKind: null,
+        audienceChanged: false,
+      },
+      { touchUpdatedAt: false },
+    );
+    this.log('applyResolvedAudience', { localId, count: ids.length });
+    return true;
   }
 
   /**
@@ -803,6 +847,8 @@ class JournalRepositoryClass extends BaseRepository {
       narratorName: row.narrator_name ?? null,
       // 058 T002: as DatabaseService._mapEntryRow.
       sharedWith: row.shared_with ? JSON.parse(row.shared_with) : null,
+      // 065: as DatabaseService._mapEntryRow.
+      pendingAudienceKind: row.pending_audience_kind ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,
