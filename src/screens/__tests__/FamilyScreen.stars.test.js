@@ -22,6 +22,11 @@ jest.mock('../../hooks/useFamilyTree', () => ({
   useFamilyTree: () => mockTree,
 }));
 
+jest.mock('../../services/FamilyService', () => ({
+  ...jest.requireActual('../../services/FamilyService'),
+  getEveryone: jest.fn(),
+}));
+
 jest.mock('../../services/HomeService', () => ({
   getConnections: jest.fn(),
   getFavourites: jest.fn(),
@@ -50,6 +55,7 @@ import React from 'react';
 import { Text, TouchableOpacity } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import * as HomeService from '../../services/HomeService';
+import { getEveryone } from '../../services/FamilyService';
 import FamilyScreen from '../FamilyScreen';
 import { personRouteParams, householdRouteParams } from '../familyTapRouting';
 
@@ -109,6 +115,8 @@ beforeEach(() => {
   mockToken = 'tok';
   mockTree = tree();
   navigation = { navigate: jest.fn() };
+  // 065: the Everyone tab is the merged list; here, the tree's people (not the viewer) with no links.
+  getEveryone.mockImplementation(async () => mockTree.peopleData.people.filter((p) => !p.isMe).map((p) => ({ key: p.linkedUserId || p.id, name: p.name, avatar: p.avatar, relationship: null, notSet: false, group: 'other', note: null, count: null, canSetRelationship: false, userId: p.linkedUserId, boxId: p.id, linkId: null })));
   HomeService.getConnections.mockReset().mockResolvedValue(CONNECTIONS);
   HomeService.getFavourites.mockReset().mockResolvedValue(['omar']);
   HomeService.setFavourite.mockReset().mockResolvedValue(undefined);
@@ -287,7 +295,7 @@ describe('FamilyScreen stars -- List view', () => {
 
 describe('FamilyScreen stars -- Members view', () => {
   it('a star on every connected person with an account; none on you, none without one', async () => {
-    const root = await mount('Members');
+    const root = await mount('Everyone');
     expect(starLabels(root)).toEqual([
       'Add Fadi Karam to Favorites',
       'Add Huda Karam to Favorites',
@@ -298,7 +306,7 @@ describe('FamilyScreen stars -- Members view', () => {
   });
 
   it('a row still opens one person, and its star does not', async () => {
-    const root = await mount('Members');
+    const root = await mount('Everyone');
     await act(async () => {
       starFor(root, 'Fadi Karam').props.onPress({ stopPropagation: jest.fn() });
     });
@@ -313,10 +321,11 @@ describe('FamilyScreen stars -- Members view', () => {
   });
 
   it('nothing else changes: chevrons, (you), detail lines', async () => {
-    const root = await mount('Members');
-    expect(icons(root, 'chevron-forward')).toHaveLength(8);
-    expect(hasText(root, 'Nadia Karam (you)')).toBe(true);
-    expect(hasText(root, 'Born 1962 · Amman')).toBe(true);
+    const root = await mount('Everyone');
+    // 065: Everyone lists the others only -- no row for you, no birth year line.
+    expect(icons(root, 'chevron-forward')).toHaveLength(7);
+    expect(hasText(root, 'Nadia Karam (you)')).toBe(false);
+    expect(hasText(root, 'Huda Karam')).toBe(true);
   });
 });
 
@@ -346,13 +355,13 @@ describe('FamilyScreen stars -- who decides', () => {
     await toView('List');
     expect(stars(root)).toHaveLength(0);
     expect(icons(root, 'person-add')).toHaveLength(0);
-    await toView('Members');
+    await toView('Everyone');
     expect(stars(root)).toHaveLength(0);
-    expect(icons(root, 'chevron-forward')).toHaveLength(8);
+    expect(icons(root, 'chevron-forward')).toHaveLength(7);
   });
 
   it('never a star on yourself, even when the server lists you as a connection', async () => {
-    const root = await mount('Members');
+    const root = await mount('Everyone');
     expect(starFor(root, 'Nadia Karam')).toBeUndefined();
   });
 

@@ -44,7 +44,7 @@ import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 import ChangeWordSheet from '../components/requests/ChangeWordSheet';
-import { proposedWordOf } from '../components/requests/requestsWording';
+import { proposedWordOf, wordText } from '../components/requests/requestsWording';
 import { findFamilyLink } from '../services/RequestsService';
 import RemoveSheet from '../components/requests/RemoveSheet';
 import { deleteFamilyLink } from '../services/ProfileService';
@@ -55,12 +55,14 @@ import { senderNameOf } from '../components/requests/invitationShare';
 import { useWaitingCount } from '../hooks/useWaitingCount';
 import ViewingBar from '../components/family/ViewingBar';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
-import { getFamilyAccess, getFamilyOf } from '../services/FamilyService';
+import { getFamilyAccess, getFamilyOf, getEveryone } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules` use. */
+const capitalise = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+
 function firstNameOf(name) {
   return (name || '').split(' ')[0] || 'this person';
 }
@@ -108,7 +110,7 @@ const ViewToggle = memo(({ activeView, onViewChange }) => {
         onPress={() => onViewChange('members')}
       >
         <Text style={[styles.toggleText, activeView === 'members' && styles.toggleTextActive]}>
-          Members
+          Everyone
         </Text>
       </TouchableOpacity>
     </View>
@@ -485,6 +487,118 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
     </ScrollView>
   );
 });
+
+/**
+ * 065: the Everyone tab on the viewer's OWN family -- the tree and the confirmed links merged
+ * (`getEveryone`), a total, then "Close family" and "Other family". Both lists load or neither is
+ * shown: a failure is an error with a retry, never a half list. A tree person taps and opens a ⋮
+ * exactly as the old Members rows did; a person who is only a link has no tree box, so no ⋮
+ * (opening one, and the memory counts, come later and slot into `EveryoneRow`).
+ */
+const EveryoneRow = memo(({ item, onMemberPress, renderStar, onMenuPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const name = item.name?.trim() || 'Unknown';
+  // The tree-shaped person the old Members rows handed on; only a tree box has one.
+  const person = item.boxId
+    ? { id: item.boxId, name, avatar: item.avatar, linkedUserId: item.userId, isMe: false }
+    : null;
+  const relation = item.notSet
+    ? 'Relationship not set'
+    : item.relationship ? capitalise(wordText(item.relationship)) : null;
+  return (
+    <TouchableOpacity
+      testID={`everyone-row-${item.key}`}
+      style={styles.memberListRow}
+      onPress={() => person && onMemberPress?.(person)}
+      disabled={!person}
+      activeOpacity={0.7}
+    >
+      <Avatar src={item.avatar} name={name} size={44} />
+      <View style={styles.memberListIdentity}>
+        <Text style={styles.memberListName} numberOfLines={1}>{name}</Text>
+        {relation ? <Text style={styles.memberListMeta} numberOfLines={1}>{relation}</Text> : null}
+        {item.note ? <Text style={styles.memberListMeta} numberOfLines={1}>{item.note}</Text> : null}
+      </View>
+      {person ? renderStar?.(person) : null}
+      {person ? <PersonMenuButton person={person} onPress={onMenuPress} /> : null}
+      {person ? <Ionicons name="chevron-forward" size={18} color={palette.textCoolMuted} /> : null}
+    </TouchableOpacity>
+  );
+});
+
+const EveryoneView = memo(({ accessToken, treeVersion, onMemberPress, renderStar, onMenuPress, onAddFamily }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const [state, setState] = useState({ status: 'loading', rows: [] });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setState((s) => (s.status === 'ok' ? s : { status: 'loading', rows: [] }));
+    getEveryone(accessToken)
+      .then((rows) => { if (alive) setState({ status: 'ok', rows }); })
+      .catch(() => { if (alive) setState({ status: 'error', rows: [] }); });
+    return () => { alive = false; };
+  }, [accessToken, treeVersion, attempt]);
+
+  if (state.status !== 'ok') {
+    const failed = state.status === 'error';
+    return (
+      <View style={styles.membersEmpty}>
+        <Ionicons name={failed ? 'alert-circle-outline' : 'hourglass-outline'} size={34} color={palette.textCoolMuted} />
+        <Text style={styles.membersEmptyTitle}>{failed ? "Couldn't load your family" : 'Loading your family…'}</Text>
+        {failed && (
+          <TouchableOpacity testID="everyone-retry" style={styles.retryButton} onPress={() => setAttempt((n) => n + 1)}>
+            <Text style={styles.retryText}>Try again</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  }
+
+  if (state.rows.length === 0) {
+    return (
+      <View style={styles.membersEmpty}>
+        <Ionicons name="people-outline" size={34} color={palette.textCoolMuted} />
+        <Text style={styles.membersEmptyTitle}>No family yet</Text>
+        <Text style={styles.membersEmptyHint}>When you and a relative confirm a link, they appear here.</Text>
+        <TouchableOpacity testID="everyone-add-family" style={styles.retryButton} onPress={onAddFamily}>
+          <Text style={styles.retryText}>Add a family member</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const groups = [
+    ['Close family', state.rows.filter((r) => r.group === 'close')],
+    ['Other family', state.rows.filter((r) => r.group !== 'close')],
+  ].filter(([, rows]) => rows.length > 0);
+  const total = state.rows.length;
+
+  return (
+    <ScrollView style={styles.listScrollView} showsVerticalScrollIndicator={false}>
+      <View style={styles.membersContainer}>
+        <Text style={styles.memberListMeta}>{total === 1 ? '1 person' : `${total} people`}</Text>
+        {groups.map(([heading, rows]) => (
+          <View key={heading} style={styles.everyoneGroup}>
+            <Text style={styles.memberListMeta}>{heading}</Text>
+            {rows.map((item) => (
+              <EveryoneRow
+                key={item.key}
+                item={item}
+                onMemberPress={onMemberPress}
+                renderStar={renderStar}
+                onMenuPress={onMenuPress}
+              />
+            ))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+});
+
 
 const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
   const styles = useStyles();
@@ -1018,18 +1132,29 @@ export default function FamilyScreen({ navigation, route }) {
           readOnly={isFamilyOf}
         />
       )}
-      {familyOfReady && activeView === 'members' && (
+      {familyOfReady && activeView === 'members' && (isFamilyOf ? (
+        // Somebody else's family: a plain list of that tree's people (065) -- no groups, no
+        // counts, none of the viewer's own links merged in.
         // handleMemberPress, deliberately: a row here is one person, never their
         // household. That distinction is the reason this view exists.
         <MembersView
           data={peopleSource}
           onMemberPress={handleMemberPress}
-          isLoading={isFamilyOf ? false : isLoading}
+          isLoading={false}
           renderStar={renderStar}
           onMenuPress={handleMenuPress}
-          readOnly={isFamilyOf}
+          readOnly
         />
-      )}
+      ) : (
+        <EveryoneView
+          accessToken={accessToken}
+          treeVersion={peopleData}
+          onMemberPress={handleMemberPress}
+          renderStar={renderStar}
+          onMenuPress={handleMenuPress}
+          onAddFamily={() => setInviteOpen(true)}
+        />
+      ))}
 
       {/* Location FAB */}
       <LocationFAB onPress={handleLocationPress} />
@@ -1367,6 +1492,7 @@ const useStyles = makeStyles((p) => ({
     borderWidth: 1,
     borderColor: p.linePaper,
   },
+  everyoneGroup: { gap: 8, marginTop: 8 },
   memberListIdentity: {
     flex: 1,
   },

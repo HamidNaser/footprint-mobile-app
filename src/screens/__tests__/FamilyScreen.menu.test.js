@@ -28,7 +28,7 @@ jest.mock('@expo/vector-icons', () => {
 jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn(), clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
-jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn(), getFamilyOf: jest.fn() }));
+jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn() }));
 jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn() }));
 
 import React from 'react';
@@ -38,7 +38,7 @@ import renderer, { act } from 'react-test-renderer';
 import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree, clearFamilyTreeCache } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
-import { getFamilyAccess, getFamilyOf } from '../../services/FamilyService';
+import { getFamilyAccess, getFamilyOf, getEveryone } from '../../services/FamilyService';
 import { block, getSent } from '../../services/RequestsService';
 import { putFamilyOfData, takeFamilyOfData } from '../familyOfHandoff';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
@@ -99,6 +99,8 @@ beforeEach(() => {
   });
   getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
   getFamilyOf.mockReset();
+  // 065: the Everyone tab is the merged list; here, the tree's people (not the viewer) with no links.
+  getEveryone.mockImplementation(async () => peopleData.people.filter((p) => !p.isMe).map((p) => ({ key: p.linkedUserId || p.id, name: p.name, avatar: p.avatar, relationship: null, notSet: false, group: 'other', note: null, count: null, canSetRelationship: false, userId: p.linkedUserId, boxId: p.id, linkId: null })));
   block.mockReset(); block.mockResolvedValue(undefined);
   getSent.mockReset(); getSent.mockResolvedValue([]);
   navigation = { navigate: jest.fn(), push: jest.fn() };
@@ -174,7 +176,7 @@ describe('FamilyScreen menu: a ⋮ beside every person but the signed-in one (FR
   });
 
   it('Members tab: every person but Hamid has a ⋮', async () => {
-    const root = await mount('Members');
+    const root = await mount('Everyone');
     expect(menuLabels(root)).toEqual(EVERYONE_BUT_HAMID);
   });
 
@@ -291,7 +293,7 @@ describe('FamilyScreen menu: View profile (038 T021, FR-016)', () => {
   });
 
   it('on the Members tab, tapping View profile leaves the tab -- and everything else on the screen -- undisturbed, so a goBack pop returns here exactly as left (US2-4)', async () => {
-    const root = await mount('Members');
+    const root = await mount('Everyone');
     await act(async () => { menuButtonFor(root, 'Salma Nasser').props.onPress(); });
     await flush();
 
