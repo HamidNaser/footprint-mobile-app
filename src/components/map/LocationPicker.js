@@ -28,6 +28,7 @@ import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
 
 import LocationService, { PermissionStatus } from '../../services/LocationService';
+import { nameSpot } from '../../services/PlaceSearchService';
 import { geographyFromAddress } from '../../utils/locationGeography';
 import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
@@ -103,22 +104,31 @@ const SearchBar = memo(({ value, onChangeText, onSubmit, loading }) => {
 SearchBar.displayName = 'SearchBar';
 
 /**
- * Location info bar
+ * Location info bar: the place's name, editable, and a "Remove place" action once a place
+ * is picked (FR-010).
  */
-const LocationInfo = memo(({ address, loading }) => {
+const LocationInfo = memo(({ name, onChangeName, loading, hasLocation, onRemove }) => {
   const { palette } = useLook();
   const styles = useStyles();
   return (
   <View style={styles.locationInfo}>
-    {loading ? (
-      <ActivityIndicator size="small" color={palette.primaryText} />
-    ) : (
-      <>
-        <Ionicons name="location" size={20} color={palette.primaryText} />
-        <Text style={styles.locationText} numberOfLines={2}>
-          {address || 'Drag the pin to select a location'}
-        </Text>
-      </>
+    <View style={styles.locationInfoRow}>
+      <Ionicons name="location" size={20} color={palette.primaryText} />
+      <TextInput
+        testID="location-name-input"
+        style={styles.locationNameInput}
+        placeholder="Name this place"
+        placeholderTextColor={palette.textMuted}
+        value={name}
+        onChangeText={onChangeName}
+        numberOfLines={1}
+      />
+      {loading && <ActivityIndicator size="small" color={palette.primaryText} />}
+    </View>
+    {hasLocation && (
+      <TouchableOpacity style={styles.removePlace} onPress={onRemove}>
+        <Text style={styles.removePlaceText}>Remove place</Text>
+      </TouchableOpacity>
     )}
   </View>
 );
@@ -157,6 +167,8 @@ export const LocationPicker = ({
   initialLocation,
   title = 'Pick Location',
   primaryColor: primaryColorProp,
+  fullScreen = false,
+  accessToken,
 }) => {
   const { palette } = useLook();
   const styles = useStyles();
@@ -166,20 +178,26 @@ export const LocationPicker = ({
   // State
   const [region, setRegion] = useState(null);
   const [selectedLocation, setSelectedLocation] = useState(null);
-  const [address, setAddress] = useState('');
+  // The editable name field (FR-010): seeded from `initialLocation.name`, a reverse-geocode's
+  // formatted address, or a `places/name` lookup -- whichever last resolved -- but always
+  // overridable by what the person types.
+  const [name, setName] = useState('');
   // city/region/country/countryCode of the selected position (030 FR-012); empty when
   // the position has no reverse-geocode result.
   const [geography, setGeography] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
+  const [naming, setNaming] = useState(false);
 
   /**
-   * Initialize with current or initial location
+   * Initialize with current or initial location. An explicit null/undefined check, not
+   * truthiness -- a saved (0,0) place ("Null Island") is a real, nameable spot
+   * (contracts/067-finish-editing-memories/api.md), never "missing", and `0 && 0` is falsy.
    */
   useEffect(() => {
     if (visible) {
-      if (initialLocation?.lat && initialLocation?.lng) {
+      if (initialLocation?.lat != null && initialLocation?.lng != null) {
         const loc = {
           latitude: initialLocation.lat,
           longitude: initialLocation.lng,
@@ -190,7 +208,7 @@ export const LocationPicker = ({
           latitudeDelta: 0.01,
           longitudeDelta: 0.01,
         });
-        setAddress(initialLocation.name || '');
+        setName(initialLocation.name || '');
         reverseGeocode(loc.latitude, loc.longitude);
       } else {
         getCurrentLocation();
@@ -233,7 +251,8 @@ export const LocationPicker = ({
   }, []);
 
   /**
-   * Reverse geocode coordinates
+   * Reverse geocode coordinates -- the device's own geocoder, which supplies the
+   * city/region/country geography (FR-012) and, absent any tap-driven lookup, the name shown.
    */
   const reverseGeocode = useCallback(async (latitude, longitude) => {
     setGeocoding(true);
@@ -242,15 +261,26 @@ export const LocationPicker = ({
     try {
       const result = await LocationService.reverseGeocode(latitude, longitude);
       if (result) {
-        setAddress(result.formattedAddress);
+        setName(result.formattedAddress);
         setGeography(geographyFromAddress(result));
       }
     } catch (error) {
       console.error('[LocationPicker] Geocoding error:', error);
-      setAddress('');
+      setName('');
     }
     setGeocoding(false);
   }, []);
+
+  /**
+   * Name a tapped spot through the Hub's `places/name` (contracts/api.md). Never throws --
+   * `unavailable` or a found-nothing `name: null` both fall back to a typeable-but-empty field.
+   */
+  const lookupName = useCallback(async (latitude, longitude) => {
+    setNaming(true);
+    const result = await nameSpot(latitude, longitude, accessToken);
+    setName(result?.name ?? '');
+    setNaming(false);
+  }, [accessToken]);
 
   /**
    * Handle map press
@@ -259,7 +289,17 @@ export const LocationPicker = ({
     const { coordinate } = event.nativeEvent;
     setSelectedLocation(coordinate);
     reverseGeocode(coordinate.latitude, coordinate.longitude);
-  }, [reverseGeocode]);
+    lookupName(coordinate.latitude, coordinate.longitude);
+  }, [reverseGeocode, lookupName]);
+
+  /**
+   * "Remove place" (FR-010): the same "null means removed" idiom `LocationDisplay`'s own
+   * `onRemove` already uses one level up.
+   */
+  const handleRemovePlace = useCallback(() => {
+    onSelect?.(null);
+    onClose?.();
+  }, [onSelect, onClose]);
 
   /**
    * Handle marker drag
@@ -313,18 +353,18 @@ export const LocationPicker = ({
       onSelect?.({
         lat: selectedLocation.latitude,
         lng: selectedLocation.longitude,
-        name: address,
+        name,
         ...geography,
       });
     }
     onClose?.();
-  }, [selectedLocation, address, geography, onSelect, onClose]);
+  }, [selectedLocation, name, geography, onSelect, onClose]);
 
   return (
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle="pageSheet"
+      presentationStyle={fullScreen ? 'fullScreen' : 'pageSheet'}
       onRequestClose={onClose}
     >
       <SafeAreaView style={styles.container} edges={['top']}>
@@ -381,7 +421,13 @@ export const LocationPicker = ({
           )}
         </View>
 
-        <LocationInfo address={address} loading={geocoding} />
+        <LocationInfo
+          name={name}
+          onChangeName={setName}
+          loading={geocoding || naming}
+          hasLocation={!!selectedLocation}
+          onRemove={handleRemovePlace}
+        />
       </SafeAreaView>
     </Modal>
   );
@@ -548,20 +594,32 @@ const useStyles = makeStyles((p) => ({
 
   // Location info
   locationInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
     padding: 16,
-    gap: 12,
     backgroundColor: p.surface,
     borderTopWidth: 1,
     borderTopColor: p.line,
     minHeight: 60,
   },
-  locationText: {
+  locationInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  locationNameInput: {
     flex: 1,
     fontSize: 15,
     color: p.textLabel,
-    lineHeight: 20,
+    paddingVertical: 4,
+  },
+  removePlace: {
+    marginTop: 8,
+    marginLeft: 32,
+    alignSelf: 'flex-start',
+  },
+  removePlaceText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: p.dangerStrong,
   },
 
   // Location display (compact)
