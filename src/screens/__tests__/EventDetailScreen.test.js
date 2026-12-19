@@ -64,12 +64,15 @@ jest.mock('@react-navigation/native', () => ({
 }));
 
 const mockGetEvent = jest.fn();
+const mockRsvp = jest.fn();
+const mockMarkSeen = jest.fn();
 let mockAuthed = false;
 jest.mock('../../api', () => ({
   EventsApi: {
     isAuthenticated: () => mockAuthed,
     getEvent: (...a) => mockGetEvent(...a),
-    rsvpEvent: jest.fn(),
+    rsvpEvent: (...a) => mockRsvp(...a),
+    markSeen: (...a) => mockMarkSeen(...a),
     deleteEvent: jest.fn(),
   },
 }));
@@ -79,6 +82,7 @@ import { Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import EventDetailScreen from '../EventDetailScreen';
+import RsvpBar from '../../components/events/RsvpBar';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -136,6 +140,9 @@ beforeEach(() => {
   mockNavigate.mockClear();
   mockGoBack.mockClear();
   mockGetEvent.mockReset();
+  mockRsvp.mockReset();
+  mockMarkSeen.mockReset();
+  mockMarkSeen.mockResolvedValue(true);
   mockFocusHandlers = [];
   mockAuthed = false;
 });
@@ -209,5 +216,152 @@ describe('an event with no guests is the host\u2019s alone (US2-AS6)', () => {
     expect(findText(tree, 'Invite guests')).toHaveLength(0);
     expect(findText(tree, 'Edit')).toHaveLength(0);
     expect(findText(tree, 'Delete')).toHaveLength(0);
+  });
+});
+
+const GUEST = { tab: 'invites', rsvp: 'invited', mark: 'new', guests: FOUR };
+const marksOf = (tree) =>
+  tree.root.findAllByType(Text).filter((n) => n.props.testID === 'event-mark').map(textOf);
+const focusAll = async () => {
+  await act(async () => {
+    await Promise.all(mockFocusHandlers.map((h) => h()));
+  });
+};
+const offlineError = () => Object.assign(new Error('offline'), { isNetworkError: true, code: 'NETWORK_ERROR' });
+
+describe('a guest opens an event: the seen call (FR-006, US2-AS4)', () => {
+  it('calls seen once and the New mark goes', async () => {
+    mockAuthed = true;
+    const tree = await render(makeEvent(GUEST));
+    expect(marksOf(tree)).toEqual([]);
+    expect(mockMarkSeen).toHaveBeenCalledTimes(1);
+    expect(mockMarkSeen).toHaveBeenCalledWith('ev1');
+  });
+
+  it('does not call it again when the screen is focused again', async () => {
+    mockAuthed = true;
+    mockGetEvent.mockResolvedValue(makeEvent({ ...GUEST, mark: null }));
+    await render(makeEvent(GUEST));
+    await focusAll();
+    await focusAll();
+    expect(mockMarkSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls it when the event arrives from a link with only its id', async () => {
+    mockAuthed = true;
+    mockGetEvent.mockResolvedValue(makeEvent(GUEST));
+    mockParams = { eventId: 'ev1' };
+    await act(async () => {
+      renderer.create(<EventDetailScreen />);
+    });
+    expect(mockMarkSeen).toHaveBeenCalledTimes(1);
+    expect(mockMarkSeen).toHaveBeenCalledWith('ev1');
+  });
+
+  it('calls it for a guest event that has no mark', async () => {
+    mockAuthed = true;
+    await render(makeEvent({ ...GUEST, mark: null }));
+    expect(mockMarkSeen).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls it for a guest who was taken off the event (status cancelled), so it leaves their Invites tab', async () => {
+    mockAuthed = true;
+    const tree = await render(makeEvent({ ...GUEST, status: 'cancelled', mark: null, rsvp: null }));
+    expect(mockMarkSeen).toHaveBeenCalledTimes(1);
+    expect(marksOf(tree)).toEqual(['Cancelled']);
+  });
+
+  it('never calls it for the host', async () => {
+    mockAuthed = true;
+    await render(makeEvent({ tab: 'my', guests: FOUR }));
+    await render(makeEvent({ tab: 'drafts', status: 'draft' }));
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+  });
+
+  it('keeps the mark and does not fail when the call fails', async () => {
+    mockAuthed = true;
+    mockMarkSeen.mockRejectedValue(offlineError());
+    const tree = await render(makeEvent(GUEST));
+    expect(marksOf(tree)).toEqual(['New']);
+  });
+});
+
+describe('a cancelled event keeps its badge (FR-013, US4-AS2)', () => {
+  it('a guest still sees Cancelled after seen, though the mark is gone', async () => {
+    mockAuthed = true;
+    const tree = await render(makeEvent({ ...GUEST, status: 'cancelled' }));
+    expect(mockMarkSeen).toHaveBeenCalled();
+    expect(marksOf(tree)).toEqual(['Cancelled']);
+  });
+
+  it('the host sees Cancelled too, and no seen call', async () => {
+    mockAuthed = true;
+    const tree = await render(makeEvent({ tab: 'my', status: 'cancelled' }));
+    expect(marksOf(tree)).toEqual(['Cancelled']);
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing for an ordinary event the guest has seen', async () => {
+    mockAuthed = true;
+    expect(marksOf(await render(makeEvent({ ...GUEST, mark: null })))).toEqual([]);
+  });
+});
+
+describe('answers (FR-009, US2-AS5)', () => {
+  const rsvpValue = (tree) => tree.root.findByType(RsvpBar).props.value;
+
+  it('offers Going, Maybe and Can\'t go', async () => {
+    const tree = await render(makeEvent({ ...GUEST, mark: null }));
+    for (const label of ['Going', 'Maybe', 'Can\'t go']) expect(findText(tree, label).length).toBeGreaterThan(0);
+    expect(findText(tree, 'Declined')).toHaveLength(0);
+  });
+
+  it.each([['Going', 'going'], ['Maybe', 'maybe'], ['Can\'t go', 'declined']])('%s sends %s and the counts update', async (label, value) => {
+    mockAuthed = true;
+    const answered = { ...makeEvent({ ...GUEST, mark: null }), rsvp: value,
+      guests: FOUR.map((g) => (g.id === 'g4' ? { ...g, status: value } : g)) };
+    mockRsvp.mockResolvedValue(answered);
+    const tree = await render(makeEvent({ ...GUEST, mark: null }));
+    expect(texts(tree)).toContain('1 going · 4 invited');
+    await pressByText(tree, label);
+    expect(mockRsvp).toHaveBeenCalledWith('ev1', value);
+    expect(rsvpValue(tree)).toBe(value);
+    expect(texts(tree)).toContain(value === 'going' ? '2 going · 4 invited' : '1 going · 4 invited');
+  });
+
+  it('offline: keeps the answer, says it is not sent yet, and tries again when the screen is focused', async () => {
+    mockAuthed = true;
+    mockRsvp.mockRejectedValueOnce(offlineError());
+    mockGetEvent.mockResolvedValue(makeEvent({ ...GUEST, mark: null }));
+    const tree = await render(makeEvent({ ...GUEST, mark: null }));
+    await pressByText(tree, 'Maybe');
+    expect(rsvpValue(tree)).toBe('maybe');
+    expect(texts(tree)).toContain('Not sent yet. It will be tried again.');
+
+    mockRsvp.mockResolvedValueOnce({ ...makeEvent({ ...GUEST, mark: null }), rsvp: 'maybe' });
+    await focusAll();
+    expect(mockRsvp).toHaveBeenCalledTimes(2);
+    expect(mockRsvp).toHaveBeenLastCalledWith('ev1', 'maybe');
+    expect(texts(tree)).not.toContain('Not sent yet. It will be tried again.');
+    expect(rsvpValue(tree)).toBe('maybe');
+  });
+
+  it('offline: the guest list still reads from what is already loaded when the reload fails', async () => {
+    mockAuthed = true;
+    mockGetEvent.mockRejectedValue(offlineError());
+    const tree = await render(makeEvent({ ...GUEST, mark: null }));
+    await focusAll();
+    expect(texts(tree)).toContain('1 going · 4 invited');
+  });
+
+  it('a refused answer (event_cancelled) is reverted and the refusal is shown readably', async () => {
+    mockAuthed = true;
+    mockRsvp.mockRejectedValue(Object.assign(new Error('x'), { status: 409, code: 'event_cancelled' }));
+    const tree = await render(makeEvent({ ...GUEST, mark: null, rsvp: 'going' }));
+    await pressByText(tree, 'Maybe');
+    expect(rsvpValue(tree)).toBe('going');
+    expect(texts(tree)).toContain('This event is cancelled.');
+    await focusAll();
+    expect(mockRsvp).toHaveBeenCalledTimes(1);
   });
 });
