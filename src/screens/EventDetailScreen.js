@@ -34,6 +34,7 @@ import {
   formatEventDate,
   formatEventTime,
 } from '../data/eventsData';
+import { GUESTS_TITLE } from '../components/events/eventWording';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
 
@@ -160,6 +161,11 @@ export default function EventDetailScreen() {
     }
   }, [event]);
 
+  const handleInvite = useCallback(
+    () => navigation.navigate('EventGuests', { eventId: event.id, guests: event.guests || [] }),
+    [navigation, event]
+  );
+
   const handleEdit = useCallback(
     () => navigation.navigate('EventForm', { mode: 'edit', event }),
     [navigation, event]
@@ -280,6 +286,13 @@ export default function EventDetailScreen() {
             </View>
           )}
 
+          {isHost && event.status !== 'cancelled' && (
+            <TouchableOpacity style={styles.inviteBtn} onPress={handleInvite} activeOpacity={0.8}>
+              <Ionicons name="person-add-outline" size={18} color={palette.textSlateSecondary} />
+              <Text style={styles.inviteBtnText}>{GUESTS_TITLE}</Text>
+            </TouchableOpacity>
+          )}
+
           {/* Guests */}
           <TouchableOpacity style={styles.card} onPress={() => setShowGuests(true)} activeOpacity={0.85}>
             <View style={styles.guestHeader}>
@@ -395,6 +408,16 @@ const useStyles = makeStyles((p) => ({
   detailSub: { fontSize: 13, color: p.textSlateMuted, marginTop: 1 },
   sectionTitle: { fontSize: 15, fontWeight: '700', color: p.textSlate, marginBottom: 8 },
   description: { fontSize: 14, color: p.textSlateSecondary, lineHeight: 21 },
+  inviteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: p.fillSlateOnPanel,
+  },
+  inviteBtnText: { fontSize: 14, fontWeight: '700', color: p.textSlateSecondary },
   guestHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   guestCount: { fontSize: 12, color: p.textSlateMuted, fontWeight: '600' },
   guestRowWrap: {
