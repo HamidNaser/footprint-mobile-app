@@ -39,10 +39,8 @@ import { GUESTS_TITLE, ANSWER_NOT_SENT_TEXT, EVENT_MARK_CANCELLED } from '../com
 import { eventMarkText } from '../components/events/eventMark';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+import { submitAnswer, flushAnswer, pendingAnswerFor, subscribeToAnswers } from '../data/pendingAnswers';
 
-// ApiClient marks its own network failures; a raw fetch throws a TypeError.
-const isOffline = (err) => Boolean(err?.isNetworkError) || err?.code === 'OFFLINE' || err?.code === 'NETWORK_ERROR'
-  || err instanceof TypeError;
 
 const GuestListModal = memo(({ visible, event, onClose }) => {
   const styles = useStyles();
@@ -103,8 +101,6 @@ export default function EventDetailScreen() {
   const [rsvpPending, setRsvpPending] = useState(false);
   const [showGuests, setShowGuests] = useState(false);
   const [rsvpMessage, setRsvpMessage] = useState('');
-  // An answer the Hub has not received yet (offline); sent again on the next focus.
-  const unsentAnswer = useRef(null);
   // The event ids this screen has already told the Hub about, so a reload never calls seen twice.
   const seenSent = useRef(new Set());
 
@@ -114,7 +110,9 @@ export default function EventDetailScreen() {
       if (EventsApi.isAuthenticated()) {
         const fresh = await EventsApi.getEvent(eventId);
         if (fresh) {
-          setEvent(fresh);
+          // An answer still waiting to be sent stays what the screen shows.
+          const waiting = pendingAnswerFor(fresh.id);
+          setEvent(waiting ? { ...fresh, rsvp: waiting.status } : fresh);
           return;
         }
       }
@@ -138,45 +136,64 @@ export default function EventDetailScreen() {
 
   // A guest opening the event tells the Hub once, whatever its status: a guest who was taken
   // off sees it as cancelled, and the Hub only lets it leave their Invites tab on this call.
-  // Best effort -- opening never waits on it or fails because of it.
-  useEffect(() => {
-    if (!event?.id || isHost || !EventsApi.isAuthenticated()) return;
-    if (seenSent.current.has(event.id)) return;
-    seenSent.current.add(event.id);
-    Promise.resolve(EventsApi.markSeen(event.id))
-      .then(() => setEvent((e) => (e && e.id === event.id ? { ...e, mark: null } : e)))
-      .catch(() => {});
-  }, [event?.id, isHost]);
-
-  const sendAnswer = useCallback(async (id, status, previous) => {
-    setRsvpPending(true);
-    setRsvpMessage('');
-    try {
-      const updated = await EventsApi.rsvpEvent(id, status);
-      unsentAnswer.current = null;
-      if (updated) setEvent(updated);
-    } catch (err) {
-      if (isOffline(err)) {
-        // Keep the answer on screen and try again later.
-        unsentAnswer.current = { id, status };
-        setRsvpMessage(ANSWER_NOT_SENT_TEXT);
-      } else {
-        unsentAnswer.current = null;
-        setEvent((e) => ({ ...e, rsvp: previous }));
-        setRsvpMessage(eventErrorMessage(err));
-      }
-    } finally {
-      setRsvpPending(false);
-    }
+  // Best effort -- opening never waits on it or fails because of it. A failed call is tried
+  // again on the next focus.
+  const seenTarget = useRef({ id: null, isHost: true });
+  seenTarget.current = { id: event?.id, isHost: !!isHost };
+  const trySeen = useCallback(() => {
+    const { id, isHost: host } = seenTarget.current;
+    if (!id || host || !EventsApi.isAuthenticated()) return;
+    if (seenSent.current.has(id)) return;
+    seenSent.current.add(id);
+    Promise.resolve(EventsApi.markSeen(id))
+      .then(() => setEvent((e) => (e && e.id === id ? { ...e, mark: null } : e)))
+      .catch(() => { seenSent.current.delete(id); });
   }, []);
 
   useEffect(() => {
-    const unsub = navigation.addListener('focus', () => {
-      const unsent = unsentAnswer.current;
-      if (unsent) sendAnswer(unsent.id, unsent.status, null);
+    trySeen();
+  }, [event?.id, isHost, trySeen]);
+
+  useEffect(() => {
+    const unsub = navigation.addListener('focus', trySeen);
+    return unsub;
+  }, [navigation, trySeen]);
+
+  // The answer store reports back here: sent, still offline, or refused.
+  useEffect(() => {
+    const unsub = subscribeToAnswers((change) => {
+      if (change.eventId !== eventId) return;
+      setRsvpPending(false);
+      if (change.type === 'sent') {
+        setRsvpMessage('');
+        if (change.event) setEvent(change.event);
+      } else if (change.type === 'offline') {
+        setRsvpMessage(ANSWER_NOT_SENT_TEXT);
+      } else {
+        setEvent((e) => (e ? { ...e, rsvp: change.previous } : e));
+        setRsvpMessage(eventErrorMessage(change.error));
+      }
     });
     return unsub;
-  }, [navigation, sendAnswer]);
+  }, [eventId]);
+
+  // Opening the event, and coming back to it, sends an answer still waiting.
+  useEffect(() => {
+    if (!eventId) return undefined;
+    const waiting = pendingAnswerFor(eventId);
+    if (waiting) {
+      setEvent((e) => (e ? { ...e, rsvp: waiting.status } : e));
+      setRsvpMessage(ANSWER_NOT_SENT_TEXT);
+      flushAnswer(eventId);
+    }
+    return undefined;
+  }, [eventId]);
+
+  useEffect(() => {
+    if (!eventId) return undefined;
+    const unsub = navigation.addListener('focus', () => flushAnswer(eventId));
+    return unsub;
+  }, [navigation, eventId]);
 
   const handleRsvp = useCallback(
     async (status) => {
@@ -184,9 +201,13 @@ export default function EventDetailScreen() {
       const previous = event.rsvp;
       // Optimistic update.
       setEvent((e) => ({ ...e, rsvp: status }));
-      if (EventsApi.isAuthenticated()) await sendAnswer(event.id, status, previous);
+      if (EventsApi.isAuthenticated()) {
+        setRsvpPending(true);
+        setRsvpMessage('');
+        await submitAnswer(event.id, status, previous);
+      }
     },
-    [event, rsvpPending, sendAnswer]
+    [event, rsvpPending]
   );
 
   const handleShare = useCallback(async () => {

@@ -44,6 +44,17 @@ jest.mock('react-native-safe-area-context', () => {
   };
 });
 
+let mockNetListeners = [];
+jest.mock('@react-native-community/netinfo', () => ({
+  __esModule: true,
+  default: {
+    addEventListener: (fn) => {
+      mockNetListeners.push(fn);
+      return () => { mockNetListeners = mockNetListeners.filter((f) => f !== fn); };
+    },
+  },
+}));
+
 const mockNavigate = jest.fn();
 const mockGoBack = jest.fn();
 let mockFocusHandlers = [];
@@ -82,6 +93,7 @@ import { Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import EventDetailScreen from '../EventDetailScreen';
+import { resetPendingAnswers } from '../../data/pendingAnswers';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -144,6 +156,8 @@ beforeEach(() => {
   mockMarkSeen.mockResolvedValue(true);
   mockFocusHandlers = [];
   mockAuthed = false;
+  mockNetListeners = [];
+  resetPendingAnswers();
 });
 
 describe('Invite guests (FR-001, a-p-host)', () => {
@@ -221,6 +235,7 @@ describe('an event with no guests is the host\u2019s alone (US2-AS6)', () => {
 const GUEST = { tab: 'invites', rsvp: 'invited', mark: 'new', guests: FOUR };
 const marksOf = (tree) =>
   tree.root.findAllByType(Text).filter((n) => n.props.testID === 'event-mark').map(textOf);
+const rsvpValue = (tree) => tree.root.findAll((n) => typeof n.type !== 'string' && n.props.onChange && 'pending' in n.props)[0].props.value;
 const focusAll = async () => {
   await act(async () => {
     await Promise.all(mockFocusHandlers.map((h) => h()));
@@ -307,8 +322,6 @@ describe('a cancelled event keeps its badge (FR-013, US4-AS2)', () => {
 });
 
 describe('answers (FR-009, US2-AS5)', () => {
-  const rsvpValue = (tree) => tree.root.findAll((n) => typeof n.type !== 'string' && n.props.onChange && 'pending' in n.props)[0].props.value;
-
   it('offers Going, Maybe and Can\'t go', async () => {
     const tree = await render(makeEvent({ ...GUEST, mark: null }));
     for (const label of ['Going', 'Maybe', 'Can\'t go']) expect(findText(tree, label).length).toBeGreaterThan(0);
@@ -362,5 +375,67 @@ describe('answers (FR-009, US2-AS5)', () => {
     expect(texts(tree)).toContain('This event is cancelled.');
     await focusAll();
     expect(mockRsvp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an answer that could not be sent outlives the screen (fix round 1)', () => {
+  const reconnect = async () => {
+    await act(async () => {
+      mockNetListeners.forEach((f) => f({ isConnected: true, isInternetReachable: true }));
+    });
+  };
+
+  it('answer offline, leave the screen, reconnect: the answer is sent', async () => {
+    mockAuthed = true;
+    mockRsvp.mockRejectedValueOnce(offlineError());
+    const tree = await render(makeEvent({ ...GUEST, mark: null }));
+    await pressByText(tree, 'Maybe');
+    await act(async () => { tree.unmount(); });
+    expect(mockRsvp).toHaveBeenCalledTimes(1);
+
+    mockRsvp.mockResolvedValueOnce({ ...makeEvent({ ...GUEST, mark: null }), rsvp: 'maybe' });
+    await reconnect();
+    expect(mockRsvp).toHaveBeenCalledTimes(2);
+    expect(mockRsvp).toHaveBeenLastCalledWith('ev1', 'maybe');
+  });
+
+  it('opening the event again sends it and shows the waiting answer', async () => {
+    mockAuthed = true;
+    mockRsvp.mockRejectedValueOnce(offlineError());
+    const first = await render(makeEvent({ ...GUEST, mark: null }));
+    await pressByText(first, 'Maybe');
+    await act(async () => { first.unmount(); });
+
+    mockRsvp.mockResolvedValueOnce({ ...makeEvent({ ...GUEST, mark: null }), rsvp: 'maybe' });
+    const second = await render(makeEvent({ ...GUEST, mark: null }));
+    expect(mockRsvp).toHaveBeenCalledTimes(2);
+    expect(rsvpValue(second)).toBe('maybe');
+  });
+
+  it('had Going, chose Maybe offline, the retry is refused 409: shows Going and the refusal', async () => {
+    mockAuthed = true;
+    mockRsvp.mockRejectedValueOnce(offlineError());
+    mockGetEvent.mockResolvedValue(makeEvent({ ...GUEST, mark: null, rsvp: 'going' }));
+    const tree = await render(makeEvent({ ...GUEST, mark: null, rsvp: 'going' }));
+    await pressByText(tree, 'Maybe');
+    expect(rsvpValue(tree)).toBe('maybe');
+
+    mockRsvp.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 409, code: 'event_cancelled' }));
+    await focusAll();
+    expect(rsvpValue(tree)).toBe('going');
+    expect(texts(tree)).not.toContain('Not sent yet. It will be tried again.');
+    expect(texts(tree).some((t) => /cancel/i.test(t))).toBe(true);
+  });
+
+  it('a failed seen call is tried again on the next focus', async () => {
+    mockAuthed = true;
+    mockMarkSeen.mockRejectedValueOnce(offlineError());
+    mockGetEvent.mockResolvedValue(makeEvent(GUEST));
+    await render(makeEvent(GUEST));
+    expect(mockMarkSeen).toHaveBeenCalledTimes(1);
+    await focusAll();
+    expect(mockMarkSeen).toHaveBeenCalledTimes(2);
+    await focusAll();
+    expect(mockMarkSeen).toHaveBeenCalledTimes(2);
   });
 });
