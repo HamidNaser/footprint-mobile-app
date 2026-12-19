@@ -20,6 +20,7 @@ import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MAX_PAGES = 200; // a sane ceiling on paging through the rest
 const memories = (n) => (n === 1 ? '1 memory' : `${n} memories`);
 
 /** A civil date "2026-06-21" read as a day (never through `new Date`, which makes it an instant). */
@@ -102,7 +103,8 @@ export default function FamilyOfferScreen({ navigation, route }) {
   const toggle = useCallback((id) => setTicked((t) => ({ ...t, [id]: !t[id] })), []);
   const ids = [...offered, ...others].map((m) => m.entryId).filter((id) => ticked[id]);
   // Offered memories not loaded yet are ticked too: the author has not unticked what they have not seen.
-  const unseen = Math.max((Number.isInteger(count) ? count : 0) - offered.length, 0);
+  // Once every page is read (no cursor) nothing is unseen, whatever the card's count said.
+  const unseen = nextCursor ? Math.max((Number.isInteger(count) ? count : 0) - offered.length, 0) : 0;
   const tickedTotal = ids.length + unseen;
 
   // Share from the chooser: page through the rest first so every offered memory still ticked is sent.
@@ -116,7 +118,9 @@ export default function FamilyOfferScreen({ navigation, route }) {
       try {
         let cursor = nextCursor;
         const found = [];
-        while (cursor) {
+        const asked = new Set();
+        while (cursor && !asked.has(cursor) && asked.size < MAX_PAGES) {
+          asked.add(cursor);
           const page = await getFamilyOfferPage(personId, cursor, tokenRef.current);
           found.push(page);
           cursor = page.nextCursor;
@@ -131,6 +135,11 @@ export default function FamilyOfferScreen({ navigation, route }) {
         return;
       }
       list = [...ids, ...extra];
+    }
+    if (list.length === 0) {
+      setNotice('Nothing left to share.');
+      setPhase('choose');
+      return;
     }
     await share(list, 0, list.length, true);
   }, [ids, nextCursor, offered, others, personId, addPage]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -266,8 +275,8 @@ export default function FamilyOfferScreen({ navigation, route }) {
         <View style={styles.actions}>
           <TouchableOpacity
             testID="choose-share"
-            style={none || busy ? styles.primaryOff : styles.primary}
-            disabled={none || busy}
+            style={none || busy || paging ? styles.primaryOff : styles.primary}
+            disabled={none || busy || paging}
             onPress={shareChosen}
             accessibilityRole="button"
           >
