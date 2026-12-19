@@ -34,8 +34,22 @@ import {
   formatEventDate,
   formatEventTime,
   eventErrorMessage,
+  isEventDayPassed,
 } from '../data/eventsData';
-import { GUESTS_TITLE, ANSWER_NOT_SENT_TEXT, EVENT_MARK_CANCELLED, EVENT_NOT_FOR_YOU_TEXT } from '../components/events/eventWording';
+import {
+  GUESTS_TITLE,
+  ANSWER_NOT_SENT_TEXT,
+  EVENT_MARK_CANCELLED,
+  EVENT_NOT_FOR_YOU_TEXT,
+  cancelledByText,
+  CANCEL_CONFIRM_TITLE,
+  CANCEL_CONFIRM_MESSAGE,
+  CANCEL_CONFIRM_YES,
+  CANCEL_CONFIRM_NO,
+  CANCEL_NEEDS_CONNECTION,
+  DELETE_NEEDS_CONNECTION,
+} from '../components/events/eventWording';
+import isOffline from '../utils/isOffline';
 import { eventMarkText } from '../components/events/eventMark';
 import { eventShareLinks } from '../navigation/eventLink';
 import { makeStyles } from '../theme/makeStyles';
@@ -102,6 +116,8 @@ export default function EventDetailScreen() {
   const [rsvpPending, setRsvpPending] = useState(false);
   const [showGuests, setShowGuests] = useState(false);
   const [rsvpMessage, setRsvpMessage] = useState('');
+  // A host action (cancel) that was refused or could not be sent.
+  const [hostMessage, setHostMessage] = useState('');
   // The Hub answers an outsider, a removed event and an unknown id with the same empty 404.
   const [notForYou, setNotForYou] = useState(false);
   // The event ids this screen has already told the Hub about, so a reload never calls seen twice.
@@ -255,13 +271,35 @@ export default function EventDetailScreen() {
           try {
             if (EventsApi.isAuthenticated()) await EventsApi.deleteEvent(event.id);
             navigation.goBack();
-          } catch {
-            Alert.alert('Could not delete', 'Please try again.');
+          } catch (err) {
+            // A guest taken off still counts on the server, so it may refuse (event_has_guests).
+            Alert.alert('Could not delete', isOffline(err) ? DELETE_NEEDS_CONNECTION : eventErrorMessage(err));
           }
         },
       },
     ]);
   }, [event, navigation]);
+
+  const handleCancelEvent = useCallback(() => {
+    if (!event) return;
+    Alert.alert(CANCEL_CONFIRM_TITLE, CANCEL_CONFIRM_MESSAGE, [
+      { text: CANCEL_CONFIRM_NO, style: 'cancel' },
+      {
+        text: CANCEL_CONFIRM_YES,
+        style: 'destructive',
+        onPress: async () => {
+          setHostMessage('');
+          try {
+            const updated = await EventsApi.cancelEvent(event.id);
+            // Keep the host's own view of the event (tab) when the answer omits it.
+            setEvent((e) => (updated ? { ...e, ...updated, tab: e?.tab ?? updated.tab } : e));
+          } catch (err) {
+            setHostMessage(isOffline(err) ? CANCEL_NEEDS_CONNECTION : eventErrorMessage(err));
+          }
+        },
+      },
+    ]);
+  }, [event]);
 
   if (notForYou) {
     return (
@@ -286,6 +324,18 @@ export default function EventDetailScreen() {
   const colours = templateColours(template, palette);
   const cover = event.coverImage || template.cover;
   const counts = getGuestCounts(event);
+
+  const isCancelled = event.status === 'cancelled';
+  const isDraft = event.status === 'draft' || event.tab === 'drafts';
+  // FR-014: after the event's day, Invite and Cancel are not offered.
+  const dayPassed = isEventDayPassed(event.date);
+  const canInvite = isHost && !isCancelled && !dayPassed;
+  const canCancel = isHost && !isCancelled && !isDraft && !dayPassed;
+  // FR-017: a draft, or an event with no guests, is deleted; a published one with guests is cancelled.
+  const canDelete = isHost && !isCancelled && (isDraft || (event.guests || []).length === 0);
+  const canEdit = isHost && !isCancelled;
+  // FR-012/FR-013: nobody answers a cancelled event, and a guest taken off sees it as cancelled.
+  const canAnswer = !isHost && !isCancelled;
 
   return (
     <View style={styles.container}>
@@ -378,7 +428,15 @@ export default function EventDetailScreen() {
             </View>
           )}
 
-          {isHost && event.status !== 'cancelled' && (
+          {isCancelled && (
+            <View style={styles.cancelledBanner}>
+              <Text testID="event-cancelled-by" style={styles.cancelledBannerText}>
+                {cancelledByText(event.cancelledBy?.name || event.host?.name)}
+              </Text>
+            </View>
+          )}
+
+          {canInvite && (
             <TouchableOpacity style={styles.inviteBtn} onPress={handleInvite} activeOpacity={0.8}>
               <Ionicons name="person-add-outline" size={18} color={palette.textSlateSecondary} />
               <Text style={styles.inviteBtnText}>{GUESTS_TITLE}</Text>
@@ -403,24 +461,37 @@ export default function EventDetailScreen() {
 
       {/* Sticky action bar */}
       <SafeAreaView edges={['bottom']} style={styles.actionBarWrap}>
+        {isHost && !!hostMessage && (
+          <Text testID="event-host-message" style={styles.hostMessage}>{hostMessage}</Text>
+        )}
         {isHost ? (
           <View style={styles.actionBar}>
-            <TouchableOpacity style={[styles.actionBtn, styles.dangerBtn]} onPress={handleDelete}>
-              <Ionicons name="trash-outline" size={18} color={palette.dangerStrong} />
-              <Text style={[styles.actionText, { color: palette.dangerStrong }]}>Delete</Text>
-            </TouchableOpacity>
+            {canCancel && (
+              <TouchableOpacity style={[styles.actionBtn, styles.dangerBtn]} onPress={handleCancelEvent}>
+                <Ionicons name="close-circle-outline" size={18} color={palette.dangerStrong} />
+                <Text style={[styles.actionText, { color: palette.dangerStrong }]}>Cancel event</Text>
+              </TouchableOpacity>
+            )}
+            {canDelete && (
+              <TouchableOpacity style={[styles.actionBtn, styles.dangerBtn]} onPress={handleDelete}>
+                <Ionicons name="trash-outline" size={18} color={palette.dangerStrong} />
+                <Text style={[styles.actionText, { color: palette.dangerStrong }]}>Delete</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity style={[styles.actionBtn, styles.secondaryBtn]} onPress={handleShare}>
               <Ionicons name="share-outline" size={18} color={palette.textSlateSecondary} />
               <Text style={[styles.actionText, { color: palette.textSlateSecondary }]}>Share</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.actionBtn, styles.primaryBtn]} onPress={handleEdit}>
-              <Ionicons name="create-outline" size={18} color={palette.onPrimary} />
-              <Text style={[styles.actionText, { color: palette.onPrimary }]}>Edit</Text>
-            </TouchableOpacity>
+            {canEdit && (
+              <TouchableOpacity style={[styles.actionBtn, styles.primaryBtn]} onPress={handleEdit}>
+                <Ionicons name="create-outline" size={18} color={palette.onPrimary} />
+                <Text style={[styles.actionText, { color: palette.onPrimary }]}>Edit</Text>
+              </TouchableOpacity>
+            )}
           </View>
         ) : (
           <View style={styles.guestActionBar}>
-            <RsvpBar value={event.rsvp} onChange={handleRsvp} pending={rsvpPending} />
+            {canAnswer && <RsvpBar value={event.rsvp} onChange={handleRsvp} pending={rsvpPending} />}
             {!!rsvpMessage && <Text style={styles.rsvpMessage}>{rsvpMessage}</Text>}
             <TouchableOpacity style={styles.shareInvite} onPress={handleShare}>
               <Ionicons name="share-outline" size={18} color={palette.primaryText} />
@@ -489,6 +560,9 @@ const useStyles = makeStyles((p) => ({
     backgroundColor: p.overlayFaint,
   },
   markCancelled: { backgroundColor: p.dangerStrong },
+  cancelledBanner: { backgroundColor: p.dangerTintEvent, borderRadius: 16, padding: 16 },
+  cancelledBannerText: { fontSize: 15, fontWeight: '700', color: p.dangerStrong },
+  hostMessage: { fontSize: 13, color: p.textSlateSecondary, paddingHorizontal: 16, paddingTop: 10 },
   rsvpMessage: { fontSize: 13, color: p.textSlateSecondary },
   heroTitle: { color: p.onMedia, fontSize: 28, fontWeight: '800' },
   heroSubtitle: { color: p.onMediaSoft, fontSize: 15, marginTop: 2 },
@@ -541,6 +615,7 @@ const useStyles = makeStyles((p) => ({
   },
   actionBar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     padding: 12,
   },

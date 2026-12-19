@@ -32,6 +32,8 @@ export const CANCEL_CONFIRM_TITLE = 'Cancel this event?';
 export const CANCEL_CONFIRM_MESSAGE = 'Guests will see it marked Cancelled with your name. Nobody can answer it any more.';
 export const CANCEL_CONFIRM_YES = 'Cancel event';
 export const CANCEL_CONFIRM_NO = 'Keep event';
+export const CANCEL_NEEDS_CONNECTION = 'A connection is needed to cancel an event. Nothing was changed.';
+export const DELETE_NEEDS_CONNECTION = 'A connection is needed to delete an event. Nothing was changed.';
 
 // ---- The Invite guests page (FR-001 to FR-005) -----------------------------
 export const GUESTS_TITLE = 'Invite guests';

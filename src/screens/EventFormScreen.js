@@ -44,7 +44,8 @@ const buildInitialForm = (event) => {
         lng: event.location?.lng ?? null,
       },
       description: event.description || '',
-      publish: event.status !== 'draft',
+      // A cancelled event is never sent as published again; the Hub refuses edits to it.
+      publish: event.status === 'published',
     };
   }
   const soon = new Date();

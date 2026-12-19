@@ -106,6 +106,17 @@ export function formatEventShort(date) {
   return `${day} · ${formatEventTime(date)}`;
 }
 
+/**
+ * FR-014: true once the event's day (a civil day, read in the reader's own zone, the same way the
+ * screen shows it) is before today. An event with no readable date is never past.
+ */
+export function isEventDayPassed(date, now = new Date()) {
+  const d = new Date(date);
+  if (date == null || Number.isNaN(d.getTime())) return false;
+  const key = (x) => x.getFullYear() * 10000 + (x.getMonth() + 1) * 100 + x.getDate();
+  return key(d) < key(now);
+}
+
 // ---- Readable errors (069) -------------------------------------------------
 // The Hub answers an event error with `{ code }`; ApiClient puts it on `err.code`. Facts only.
 const EVENT_ERROR_MESSAGES = {
