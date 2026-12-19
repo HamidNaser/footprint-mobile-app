@@ -23,6 +23,19 @@
  * (the search box is empty, or their name matches it) -- chips OR together, and AND with search,
  * matching the web's `ShareRecipientList.jsx` (068 T017). Ticks survive chips hiding a row,
  * exactly as they already survive search hiding one.
+ *
+ * 068 T035 fix round 1 (Critical 1/2, spec.md FR-003/FR-005) -- four more optional props, same
+ * additive precedent as `showChips`: `title`, `searchPlaceholder`, `saveLabel` (each defaulting
+ * to this component's own 058-era wording, so the existing "Specific people" caller,
+ * `SaveAudienceSheet`, is unaffected) and `showChosenCount` (default `false`). The phone's
+ * Share-photos screen (068, `SharePhotosScreen.js`) reuses this component for its step 2 but
+ * must show the *web's* step 2 wording there (FR-003: "the same steps and wording") -- "Who
+ * should get them?", "Search people", "Share N photos" (`shareMessages.js`), plus FR-005's "the
+ * number chosen" (prototype `13-phone-share-who-gets-them.jpg`'s "2 chosen", `showChosenCount`,
+ * rendered as `"{n} chosen"`, the same unconditional wording the web's own
+ * `shareRecipientCountText` uses for every count including zero and one) -- none of which belong
+ * to this component's own, unrelated "Specific people" product surface, so they are optional
+ * rather than becoming this component's new defaults.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -73,8 +86,19 @@ const matchesChip = (person, key) => {
  * @param {boolean} [props.showChips]  Turns on the Favorites/Family/Friends chips above the
  *   search bar (default `false` -- chips never render without opting in, even when `people`
  *   carries `kind`/`favourite`).
+ * @param {string} [props.title]  The heading above the list (default `PEOPLE_LINES.title`,
+ *   "Specific people" -- a caller showing this inside a different product surface, such as
+ *   068's Share-photos step 2, passes its own title instead).
+ * @param {string} [props.searchPlaceholder]  The search box's placeholder (default `'Search'`).
+ * @param {string} [props.saveLabel]  The primary button's label (default `'Save'`).
+ * @param {boolean} [props.showChosenCount]  Shows `"{n} chosen"` (`testID="people-chosen-count"`)
+ *   above the primary button, updating live with every tick (default `false` -- off for the
+ *   existing "Specific people" caller, which has no such line).
  */
-export default function PeopleChooser({ status, people = [], onSave, onBack, showChips = false }) {
+export default function PeopleChooser({
+  status, people = [], onSave, onBack, showChips = false,
+  title = PEOPLE_LINES.title, searchPlaceholder = 'Search', saveLabel = 'Save', showChosenCount = false,
+}) {
   const styles = useStyles();
   const { palette } = useLook();
   const [query, setQuery] = useState('');
@@ -168,7 +192,7 @@ export default function PeopleChooser({ status, people = [], onSave, onBack, sho
           <TextInput
             testID="people-search"
             style={styles.searchInput}
-            placeholder="Search"
+            placeholder={searchPlaceholder}
             placeholderTextColor={palette.textMuted}
             value={query}
             onChangeText={setQuery}
@@ -220,20 +244,24 @@ export default function PeopleChooser({ status, people = [], onSave, onBack, sho
         <Text style={styles.backLabel}>Back</Text>
       </TouchableOpacity>
 
-      <Text style={styles.title}>{PEOPLE_LINES.title}</Text>
+      <Text style={styles.title}>{title}</Text>
 
       {renderBody()}
+
+      {showChosenCount && ready && (
+        <Text testID="people-chosen-count" style={styles.note}>{`${chosen.length} chosen`}</Text>
+      )}
 
       <TouchableOpacity
         testID="people-save"
         accessibilityRole="button"
-        accessibilityLabel="Save"
+        accessibilityLabel={saveLabel}
         accessibilityState={{ disabled: !canSave }}
         disabled={!canSave}
         style={[styles.save, !canSave && styles.saveDisabled]}
         onPress={save}
       >
-        <Text style={styles.saveLabel}>Save</Text>
+        <Text style={styles.saveLabel}>{saveLabel}</Text>
       </TouchableOpacity>
     </View>
   );

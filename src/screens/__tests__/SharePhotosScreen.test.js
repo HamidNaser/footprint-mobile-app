@@ -46,34 +46,43 @@
  *
  * Step 2: `share-step2` (container) hosting the **real, unmodified** `PeopleChooser` (its own
  * testIDs: `people-chooser`, `people-row-<userId>`, `people-chip-favorites/family/friends`,
- * `people-search`, `people-save`, `people-back`, `people-loading`, `people-failed`). Its `people`
- * prop is assembled by the screen from three deps fired once on first entering step 2:
- * `HomeService.getConnections(accessToken)` (the family/friends id union: who may receive at
- * all -- "listing only people who can receive"), `AudienceService.connections(accessToken)`
- * (names, same accepted-friends-and-family read the existing "Specific people" flow already
- * uses), and `HomeService.getFavourites(accessToken)` (the Favorites chip). A name whose id is
- * not in the family/friends union is left off entirely, exactly as the web's
- * `ShareRecipientList.jsx` does with its own three equivalent deps. `showChips` is always on.
- * `PeopleChooser`'s own `onSave` is this step's "Share" action; its own `onBack` is wired to the
- * same `back()` as the header control.
+ * `people-search`, `people-save`, `people-back`, `people-chosen-count`, `people-loading`,
+ * `people-failed`). Its `people` prop is assembled by the screen from three deps fired once on
+ * first entering step 2: `HomeService.getConnections(accessToken)` (the family/friends id union:
+ * who may receive at all -- "listing only people who can receive"),
+ * `AudienceService.connections(accessToken)` (names, same accepted-friends-and-family read the
+ * existing "Specific people" flow already uses), and `HomeService.getFavourites(accessToken)`
+ * (the Favorites chip). A name whose id is not in the family/friends union is left off entirely,
+ * exactly as the web's `ShareRecipientList.jsx` does with its own three equivalent deps.
+ * `showChips` is always on. `PeopleChooser`'s own `onSave` is this step's "Share" action; its own
+ * `onBack` is wired to the same `back()` as the header control.
  *
- * <p><b>Known, deliberate wording deviation from the prototype (accepted per the task brief's
- * explicit instruction to reuse `PeopleChooser` rather than build a second recipient picker):</b>
- * the prototype's step 2 says "Who should get them?" / "Share 14 photos"; the reused
- * `PeopleChooser` says "Specific people" / "Save" (`PEOPLE_LINES.title`, its own hard-coded Save
- * button). This file tests the real wording `PeopleChooser` actually renders, not the
- * prototype's -- genuine reuse was explicitly asked for over a pixel-perfect second
- * implementation.</p>
+ * <p><b>Fix round 1 (Critical 1/2): FR-003's "same wording" and FR-005's "the number chosen"
+ * are carried through `PeopleChooser`'s own new, optional, additive props</b> -- the same
+ * precedent `showChips` already set (defaults preserve the existing "Specific people" caller,
+ * `SaveAudienceSheet`, unchanged). This screen passes the web's own step 2 strings
+ * (`shareMessages.js`) straight through rather than letting `PeopleChooser`'s unrelated 058-era
+ * wording stand in for them: `title="Who should get them?"`, `searchPlaceholder="Search people"`,
+ * `saveLabel={shareButtonCountText(includedCount)}` (e.g. `"Share 14 photos"`), and
+ * `showChosenCount` turned on for FR-005's "N chosen" line (prototype
+ * `13-phone-share-who-gets-them.jpg`).</p>
  *
  * Step 3: `share-step3` (container); on success: `share-step3-result` (count + recipient
  * names, "14 photos shared with Lina and Omar." -- the same `joinNames` house style
- * `homeScreenWording.js` already uses), `share-step3-held-back` (FR-008's one named reason,
+ * `homeScreenWording.js` already uses), `share-step3-failed` (fix round 1, Important 3 --
+ * `result.failed`, a *distinct* channel from `heldBack`: a 200 response can still lose photos,
+ * e.g. one was deleted in the meantime, spec.md's own edge case -- shown alongside, never instead
+ * of, the result line, the same split the web's `ShareStep3.jsx` fix-round-1 finding already
+ * established there), `share-step3-held-back` (FR-008's one named reason,
  * `result.heldBack.notNamed`, shown only when it is greater than zero) with a nested
  * `share-step3-name-them` control that calls `navigation.navigate('People')` (the real,
- * registered route -- `AppNavigator.js`), `share-step3-done`; on a hard failure (the promise
- * from `sharePhotos` rejects) or an offline refusal at the moment of sharing:
- * `share-step3-error`, `share-step3-try-again` (calls the exact same share action again, with
- * the same `shareId`), `share-step3-done`.
+ * registered route -- `AppNavigator.js`), `share-step3-done` (calls `navigation.goBack()`); on a
+ * hard failure (the promise from `sharePhotos` rejects) or an offline refusal at the moment of
+ * sharing: `share-step3-error`, `share-step3-try-again` (calls the exact same share action
+ * again, with the same `shareId`), `share-step3-done` (also `navigation.goBack()` -- there is
+ * nothing to resume). `share-photos-back` is present on step 3 too (every step draws it,
+ * prototype image 14 included) and, with nothing left to step back *into*, does the same thing
+ * Done does: `navigation.goBack()`.
  *
  * <h3>Offline -- the two checkpoints the task brief names</h3>
  *
@@ -87,6 +96,13 @@
  * ("A connection is needed to share photos."). Offline detection follows that same file's own
  * `useIsOffline()` pattern -- `NetworkMonitor.isOffline()`/`isOnline()`, read through a hook
  * subscribed via `NetworkMonitor.addListener`.
+ *
+ * <h3>Fix round 1 (Important 5): step 1's own wording is pinned too</h3>
+ *
+ * FR-003 is the headline requirement of this whole file, so step 1's title, instruction and the
+ * three mode labels are asserted against the web's own exact strings (`shareMessages.js`'s
+ * `SHARE_STEP1_TEXT`/`SHARE_MODE_LABELS`), not just the recognition-off/unavailable/still-reading
+ * messages (already pinned before this fix round).
  *
  * <h3>Deliberate simplification versus the web</h3>
  *
@@ -313,6 +329,19 @@ describe('step 1 -- whose photos', () => {
     expect(getPeople).toHaveBeenCalledWith('named');
   });
 
+  it('pins the title, instruction and the three mode labels to the web\'s own wording (FR-003)', async () => {
+    const tree = await mount();
+
+    expect(allText(tree)).toContain('Whose photos?');
+    expect(allText(tree)).toContain('Tick the people in the photos you want to share.');
+
+    await tap(tree, 'share-step1-person-p-sami');
+
+    expect(allText(byTestId(tree, 'share-step1-mode-any'))).toContain('Photos with any of them');
+    expect(allText(byTestId(tree, 'share-step1-mode-all'))).toContain('Photos with all of them');
+    expect(allText(byTestId(tree, 'share-step1-mode-only'))).toContain('Only photos of them');
+  });
+
   it('ticking someone asks for the live count and shows it', async () => {
     const tree = await mount();
 
@@ -450,6 +479,38 @@ describe('step 2 -- who gets them (the reused PeopleChooser)', () => {
 
     expect(byTestId(tree, 'people-no-match')).toBeDefined();
   });
+
+  // Fix round 1, Critical 1 (FR-003 "the same steps and wording"): PeopleChooser's own 058-era
+  // wording ("Specific people" / "Search" / "Save") must NOT leak through here -- this screen
+  // passes the web's own step 2 strings (shareMessages.js) through PeopleChooser's new,
+  // additive, opt-in props.
+  it('passes the web\'s own step 2 wording through, not PeopleChooser\'s own defaults (FR-003)', async () => {
+    const tree = await mount();
+    await advanceToStep2(tree); // ticks p-sami, mode 'any' -> previewShare resolves included: 14
+
+    expect(allText(tree)).toContain('Who should get them?');
+    expect(allText(tree)).not.toContain('Specific people');
+
+    expect(byTestId(tree, 'people-search').props.placeholder).toBe('Search people');
+
+    const save = pressable(tree, 'people-save');
+    expect(allText(save)).toBe('Share 14 photos');
+    expect(allText(save)).not.toBe('Save');
+  });
+
+  // Fix round 1, Critical 2 (FR-005 "the number chosen", prototype 13's "2 chosen").
+  it('shows the number chosen, live, via PeopleChooser\'s own showChosenCount (FR-005)', async () => {
+    const tree = await mount();
+    await advanceToStep2(tree);
+
+    expect(allText(byTestId(tree, 'people-chosen-count'))).toBe('0 chosen');
+
+    await tap(tree, 'people-row-u-lina');
+    expect(allText(byTestId(tree, 'people-chosen-count'))).toBe('1 chosen');
+
+    await tap(tree, 'people-row-u-omar');
+    expect(allText(byTestId(tree, 'people-chosen-count'))).toBe('2 chosen');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -499,6 +560,61 @@ describe('step 3 -- the result', () => {
 
     expect(byTestId(tree, 'share-step3-held-back')).toBeUndefined();
   });
+
+  // Fix round 1, Important 3. spec.md's own edge case -- "Sharing partly fails: the person is
+  // told how many were shared and how many were not" / "a shared photo was deleted in the
+  // meantime: it is counted as not shared" -- is a 200 RESPONSE carrying result.failed > 0, a
+  // DISTINCT channel from heldBack (contracts/api.md), and is NOT the same thing as the promise
+  // rejecting (that is the hard-failure "Try again" describe block below). The web's own
+  // ShareStep3.jsx paid for missing exactly this split as a fix-round-1 Critical finding
+  // (its own doc comment, "fix round 1, Critical finding") -- pinned here so the phone does not
+  // silently reinstate it.
+  it('shows how many could not be shared, alongside the result line, on a 200 that still lost photos', async () => {
+    sharePhotos.mockResolvedValue({
+      shared: 11,
+      recipients: [{ userId: 'u-lina', name: 'Lina' }, { userId: 'u-omar', name: 'Omar' }],
+      heldBack: { notNamed: 0, processing: 0, failed: 0 },
+      failed: 3,
+    });
+
+    const tree = await mount();
+    await advanceToStep2(tree);
+    await tap(tree, 'people-row-u-lina');
+    await tap(tree, 'people-row-u-omar');
+    await tap(tree, 'people-save');
+
+    // The share itself did not reject -- this is not the hard-failure screen.
+    expect(byTestId(tree, 'share-step3-error')).toBeUndefined();
+    expect(allText(byTestId(tree, 'share-step3-result'))).toBe('11 photos shared with Lina and Omar.');
+
+    expect(byTestId(tree, 'share-step3-failed')).toBeDefined();
+    expect(allText(byTestId(tree, 'share-step3-failed'))).toContain('3');
+    expect(allText(byTestId(tree, 'share-step3-failed'))).toContain('could not be shared');
+  });
+
+  it('Done leaves the screen', async () => {
+    const tree = await mount();
+    await advanceToStep2(tree);
+    await tap(tree, 'people-row-u-lina');
+    await tap(tree, 'people-save');
+    expect(byTestId(tree, 'share-step3-result')).toBeDefined();
+
+    await tap(tree, 'share-step3-done');
+
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('on step 3, the header Back control also leaves the screen (nothing left to step back into)', async () => {
+    const tree = await mount();
+    await advanceToStep2(tree);
+    await tap(tree, 'people-row-u-lina');
+    await tap(tree, 'people-save');
+    expect(byTestId(tree, 'share-step3-result')).toBeDefined();
+
+    await tap(tree, 'share-photos-back');
+
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -536,6 +652,22 @@ describe('a share that fails, then Try again', () => {
 
     expect(byTestId(tree, 'share-step3-result')).toBeDefined();
     expect(byTestId(tree, 'share-step3-error')).toBeUndefined();
+  });
+
+  // Fix round 1, Important 4.
+  it('Done, on the failed screen, leaves without retrying', async () => {
+    sharePhotos.mockRejectedValueOnce(new Error('The photos could not be shared.'));
+
+    const tree = await mount();
+    await advanceToStep2(tree);
+    await tap(tree, 'people-row-u-lina');
+    await tap(tree, 'people-save');
+    expect(byTestId(tree, 'share-step3-error')).toBeDefined();
+
+    await tap(tree, 'share-step3-done');
+
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(sharePhotos).toHaveBeenCalledTimes(1); // Done never retries
   });
 });
 
