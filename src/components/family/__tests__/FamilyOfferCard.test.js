@@ -177,3 +177,20 @@ describe('a Try again that fails part-way', () => {
     expect(says(tree, 'Shared 10 of 12 with Omar. 2 could not be shared.')).toBe(true);
   });
 });
+
+describe('the count it started with', () => {
+  it('keeps it when the offer prop changes after sharing', async () => {
+    shareAll.mockResolvedValue({ shared: 3, failedIds: ['a', 'b'], remaining: 0 });
+    const tree = await render({ offer: { ...OFFER, count: 5 } });
+    await press(tree, 'family-offer-share-all');
+    await act(async () => { tree.update(<FamilyOfferCard {...props} offer={{ ...OFFER, count: 2 }} />); });
+    expect(says(tree, 'Shared 3 of 5 with Omar. 2 could not be shared.')).toBe(true);
+  });
+
+  it('counts what the run left unshared as well as what failed', async () => {
+    shareAll.mockResolvedValue({ shared: 7, failedIds: ['a'], remaining: 4 });
+    const tree = await render();
+    await press(tree, 'family-offer-share-all');
+    expect(says(tree, 'Shared 7 of 12 with Omar. 5 could not be shared.')).toBe(true);
+  });
+});

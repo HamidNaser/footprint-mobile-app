@@ -217,4 +217,42 @@ describe('the offers on the Family screen', () => {
     await flush();
     expect(says(root, "Omar doesn't have 12 memories you shared with Family.")).toBe(true);
   });
+
+  describe('a card that has left the offer keeps its own count and stays until its own Done', () => {
+    const TWO = [
+      { personId: 'u-omar', count: 12, otherCount: 0, dismissed: false },
+      { personId: 'u-huda', count: 5, otherCount: 0, dismissed: false },
+    ];
+    const shareBoth = async (root, hudaResult) => {
+      shareAll.mockImplementation(async (id) => (id === 'u-huda' ? hudaResult : { shared: 12, failedIds: [] }));
+      const buttons = root.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'family-offer-share-all');
+      await act(async () => { await buttons[1].props.onPress(); });
+      await act(async () => { await buttons[0].props.onPress(); });
+      const dones = root.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'family-offer-done');
+      await act(async () => { dones[0].props.onPress(); });
+      await flush();
+    };
+
+    it('Huda fully shared, the reload no longer lists her: her result stays', async () => {
+      getFamilyOffers.mockResolvedValueOnce(TWO).mockResolvedValue([]);
+      const root = await mount('me');
+      await shareBoth(root, { shared: 5, failedIds: [] });
+      expect(says(root, 'Shared 5 memories with Huda.')).toBe(true);
+    });
+
+    it('Huda 3 of 5, the reload says 2 left: still "Shared 3 of 5 ... 2 could not be shared"', async () => {
+      getFamilyOffers.mockResolvedValueOnce(TWO)
+        .mockResolvedValue([{ personId: 'u-huda', count: 2, otherCount: 0, dismissed: false }]);
+      const root = await mount('me');
+      await shareBoth(root, { shared: 3, failedIds: ['x', 'y'] });
+      expect(says(root, 'Shared 3 of 5 with Huda. 2 could not be shared.')).toBe(true);
+    });
+
+    it('a reload that fails keeps her result card', async () => {
+      getFamilyOffers.mockResolvedValueOnce(TWO).mockRejectedValue(new Error('503'));
+      const root = await mount('me');
+      await shareBoth(root, { shared: 5, failedIds: [] });
+      expect(says(root, 'Shared 5 memories with Huda.')).toBe(true);
+    });
+  });
 });
