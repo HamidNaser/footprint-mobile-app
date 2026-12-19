@@ -178,3 +178,134 @@ describe('EventGuestsScreen: the page (a-p-pick)', () => {
     expect(byId(root, 'guest-row-u-karim').props.accessibilityState.checked).toBe(false);
   });
 });
+
+// ---- T064: choosing ---------------------------------------------------------------------------
+describe('EventGuestsScreen: choosing (US1-AS3, AS5; FR-003, FR-004; EC1, EC2)', () => {
+  const tick = async (root, id) => { await act(async () => { byId(root, id).props.onPress(); }); await flush(); };
+  const button = (root) => byId(root, 'guests-invite');
+  const buttonText = (root) => texts(button(root)).join('');
+  const save = async (root) => { await act(async () => { await button(root).props.onPress(); }); await flush(); };
+
+  it('two people and a group of three read "Invite 5 people", with a line naming them', async () => {
+    const root = await mount();
+    expect(buttonText(root)).toBe('Invite');
+    await tick(root, 'group-row-g-neigh'); // two people: u-omar, u-salma
+    await tick(root, 'guest-row-u-sami');
+    await tick(root, 'guest-row-u-lina');
+    expect(buttonText(root)).toBe('Invite 4 people');
+    await tick(root, 'guest-row-u-sami'); // untick
+    await tick(root, 'group-row-g-cousins'); // three more: u-karim, u-tarek, u-newcomer
+    expect(buttonText(root)).toBe('Invite 6 people');
+    expect(texts(root)).toContain('Chosen: Cousins, Neighbours, Lina Haddad');
+  });
+
+  it('counts a person once when ticked alone and through a group (EC2)', async () => {
+    const root = await mount();
+    await tick(root, 'guest-row-u-karim'); // also in Cousins
+    await tick(root, 'group-row-g-cousins');
+    expect(buttonText(root)).toBe('Invite 3 people');
+    await save(root);
+    expect(EventsApi.setGuests).toHaveBeenCalledTimes(1);
+    const ids = EventsApi.setGuests.mock.calls[0][1];
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids)).toEqual(new Set(['u-karim', 'u-tarek', 'u-newcomer']));
+  });
+
+  it('says "Invite 1 person" for one', async () => {
+    const root = await mount();
+    await tick(root, 'guest-row-u-sami');
+    expect(buttonText(root)).toBe('Invite 1 person');
+  });
+
+  it('keeps ticks across tabs and shows the box ticked', async () => {
+    const root = await mount();
+    await tick(root, 'guest-row-u-sami');
+    act(() => { byId(root, 'guests-tab-favorites').props.onPress(); });
+    expect(byId(root, 'guest-row-u-sami').props.accessibilityState.checked).toBe(true);
+    expect(buttonText(root)).toBe('Invite 1 person');
+  });
+
+  it('expands a ticked group at the tap, so people who joined since the tick are invited and nobody later', async () => {
+    const root = await mount();
+    await tick(root, 'group-row-g-neigh');
+    groupPeople.mockClear();
+    groupPeople.mockResolvedValueOnce(['u-omar', 'u-salma', 'u-joined-before-tap']);
+    await save(root);
+    expect(groupPeople).toHaveBeenCalledWith('g-neigh', 'tok');
+    expect(EventsApi.setGuests).toHaveBeenCalledWith('ev1', ['u-omar', 'u-salma', 'u-joined-before-tap']);
+    // The group itself is never sent: only person ids.
+    expect(JSON.stringify(EventsApi.setGuests.mock.calls)).not.toContain('g-neigh');
+  });
+
+  it('does not send a person the host blocked, even from inside a group (FR-005)', async () => {
+    getBlocks.mockResolvedValue([{ userId: 'u-omar', name: 'Omar Haddad' }]);
+    const root = await mount();
+    await tick(root, 'group-row-g-neigh');
+    expect(buttonText(root)).toBe('Invite 1 person');
+    await save(root);
+    expect(EventsApi.setGuests).toHaveBeenCalledWith('ev1', ['u-salma']);
+  });
+
+  it('saves the people and goes back', async () => {
+    const root = await mount();
+    await tick(root, 'guest-row-u-sami');
+    await tick(root, 'guest-row-u-salma');
+    await save(root);
+    expect(EventsApi.setGuests).toHaveBeenCalledWith('ev1', ['u-sami', 'u-salma']);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('an empty choice saves nothing and the button does nothing (EC1)', async () => {
+    const root = await mount();
+    expect(button(root).props.disabled).toBe(true);
+    await save(root);
+    expect(EventsApi.setGuests).not.toHaveBeenCalled();
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('offline says a connection is needed, saves nothing and stays', async () => {
+    const root = await mount();
+    await tick(root, 'guest-row-u-sami');
+    const err = new Error('No internet connection');
+    err.isNetworkError = true;
+    EventsApi.setGuests.mockRejectedValue(err);
+    await save(root);
+    expect(texts(root)).toContain('A connection is needed to save guests. Nothing was saved.');
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(byId(root, 'guest-row-u-sami').props.accessibilityState.checked).toBe(true);
+  });
+
+  it('not_a_connection is shown and the screen stays', async () => {
+    const root = await mount();
+    await tick(root, 'guest-row-u-sami');
+    const err = new Error('x');
+    err.code = 'not_a_connection';
+    EventsApi.setGuests.mockRejectedValue(err);
+    await save(root);
+    expect(texts(root)).toContain('Some of these people are not in your family or friends. Nothing was saved.');
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('a group that is empty at the tap says so, saves nothing and stays', async () => {
+    const root = await mount();
+    await tick(root, 'group-row-g-neigh');
+    const err = new Error('empty');
+    err.code = 'nobody_in_group';
+    groupPeople.mockRejectedValue(err);
+    await save(root);
+    expect(texts(root)).toContain('This group has nobody in it right now.');
+    expect(EventsApi.setGuests).not.toHaveBeenCalled();
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('cannot be tapped twice while saving', async () => {
+    const root = await mount();
+    await tick(root, 'guest-row-u-sami');
+    let release;
+    EventsApi.setGuests.mockReturnValue(new Promise((r) => { release = r; }));
+    act(() => { button(root).props.onPress(); button(root).props.onPress(); });
+    await flush();
+    expect(EventsApi.setGuests).toHaveBeenCalledTimes(1);
+    await act(async () => { release({}); });
+  });
+});
