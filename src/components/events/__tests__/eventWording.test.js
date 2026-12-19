@@ -128,5 +128,6 @@ describe('the lines, exactly as the spec binds them', () => {
     expect(wording.GUESTS_LOAD_FAILED_TEXT).toBe('Family, friends and groups could not be loaded.');
     expect(wording.GUESTS_GROUP_EMPTY_TEXT).toBe('This group has nobody in it right now.');
     expect(wording.GUESTS_NOBODY_TEXT).toBe('Nobody matches.');
+    expect(wording.GUESTS_GROUP_READ_FAILED_TEXT).toBe('This group could not be read. It was not added.');
   });
 });

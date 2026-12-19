@@ -32,6 +32,7 @@ import {
   GUESTS_LOAD_FAILED_TEXT,
   GUESTS_GROUP_EMPTY_TEXT,
   GUESTS_NOBODY_TEXT,
+  GUESTS_GROUP_READ_FAILED_TEXT,
   GUESTS_RETRY_TEXT,
   groupRowLabel,
   inviteButtonText,
@@ -60,7 +61,9 @@ function mergePeople(familyData, friendsData) {
 }
 
 const idOfGuest = (g) => (typeof g === 'string' ? g : g?.id ?? g?.userId);
-const isOffline = (err) => Boolean(err?.isNetworkError) || err?.code === 'OFFLINE' || err?.code === 'NETWORK_ERROR';
+// ApiClient marks its own network failures; the raw-fetch services (groups, profile) throw a TypeError.
+const isOffline = (err) => Boolean(err?.isNetworkError) || err?.code === 'OFFLINE' || err?.code === 'NETWORK_ERROR'
+  || err instanceof TypeError || (Boolean(err) && !err.status && !err.code);
 
 export default function EventGuestsScreen({ navigation, route }) {
   const { palette } = useLook();
@@ -122,10 +125,10 @@ export default function EventGuestsScreen({ navigation, route }) {
       .then((ids) => { if (mounted.current) setExpanded((e) => ({ ...e, [group.id]: ids })); })
       .catch((err) => {
         if (!mounted.current) return;
-        if (err?.code === 'nobody_in_group') {
-          setPickedGroups((prev) => { const next = new Set(prev); next.delete(group.id); return next; });
-          setMessage(GUESTS_GROUP_EMPTY_TEXT);
-        }
+        setPickedGroups((prev) => { const next = new Set(prev); next.delete(group.id); return next; });
+        if (err?.code === 'nobody_in_group') setMessage(GUESTS_GROUP_EMPTY_TEXT);
+        else if (isOffline(err)) setMessage(GUESTS_OFFLINE_TEXT);
+        else setMessage(GUESTS_GROUP_READ_FAILED_TEXT);
       });
   }, [accessToken, pickedGroups, toggle]);
 
@@ -179,7 +182,7 @@ export default function EventGuestsScreen({ navigation, route }) {
       // A ticked group means the people in it at this moment (FR-004).
       const lists = await Promise.all(tickedGroups.map((g) => groupPeople(g.id, accessToken)));
       lists.forEach((list) => list.forEach((id) => { if (!data.blocked.has(id)) ids.add(id); }));
-      if (ids.size === 0) return;
+      if (ids.size === 0) { if (mounted.current) setMessage(GUESTS_NOBODY_TEXT); return; }
       await EventsApi.setGuests(eventId, [...ids]);
       if (mounted.current) navigation.goBack();
     } catch (err) {

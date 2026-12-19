@@ -298,6 +298,45 @@ describe('EventGuestsScreen: choosing (US1-AS3, AS5; FR-003, FR-004; EC1, EC2)',
     expect(navigation.goBack).not.toHaveBeenCalled();
   });
 
+  it('offline from a raw-fetch service (TypeError) says a connection is needed', async () => {
+    const root = await mount();
+    await tick(root, 'group-row-g-neigh');
+    groupPeople.mockRejectedValue(new TypeError('Network request failed'));
+    await save(root);
+    expect(texts(root)).toContain('A connection is needed to save guests. Nothing was saved.');
+    expect(texts(root)).not.toContain('Something went wrong');
+    expect(EventsApi.setGuests).not.toHaveBeenCalled();
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('a failed read of a group at the tick unticks it and says so', async () => {
+    const root = await mount();
+    groupPeople.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
+    await tick(root, 'group-row-g-neigh');
+    expect(byId(root, 'group-row-g-neigh').props.accessibilityState.checked).toBe(false);
+    expect(texts(root)).toContain('This group could not be read. It was not added.');
+  });
+
+  it('offline at the tick of a group unticks it and says a connection is needed', async () => {
+    const root = await mount();
+    groupPeople.mockRejectedValue(new TypeError('Network request failed'));
+    await tick(root, 'group-row-g-neigh');
+    expect(byId(root, 'group-row-g-neigh').props.accessibilityState.checked).toBe(false);
+    expect(texts(root)).toContain('A connection is needed to save guests. Nothing was saved.');
+  });
+
+  it('when everyone in the ticked groups is blocked at the save, it says nobody and saves nothing', async () => {
+    getBlocks.mockResolvedValue([{ userId: 'u-omar', name: 'Omar Haddad' }]);
+    const root = await mount();
+    groupPeople.mockResolvedValueOnce(['u-salma']);
+    await tick(root, 'group-row-g-neigh');
+    groupPeople.mockResolvedValue(['u-omar']);
+    await save(root);
+    expect(texts(root)).toContain('Nobody matches.');
+    expect(EventsApi.setGuests).not.toHaveBeenCalled();
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
   it('cannot be tapped twice while saving', async () => {
     const root = await mount();
     await tick(root, 'guest-row-u-sami');

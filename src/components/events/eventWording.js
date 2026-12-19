@@ -49,5 +49,6 @@ export const chosenLineText = (names) => (
 export const GUESTS_OFFLINE_TEXT = 'A connection is needed to save guests. Nothing was saved.';
 export const GUESTS_LOAD_FAILED_TEXT = 'Family, friends and groups could not be loaded.';
 export const GUESTS_GROUP_EMPTY_TEXT = 'This group has nobody in it right now.';
+export const GUESTS_GROUP_READ_FAILED_TEXT = 'This group could not be read. It was not added.';
 export const GUESTS_NOBODY_TEXT = 'Nobody matches.';
 export const GUESTS_RETRY_TEXT = 'Try again';
