@@ -77,8 +77,7 @@ export default function EventGuestsScreen({ navigation, route }) {
   const [tab, setTab] = useState('all');
   const [query, setQuery] = useState('');
   const [pickedPeople, setPickedPeople] = useState(() => new Set((startGuests || []).map(idOfGuest).filter(Boolean)));
-  // An event that already has guests may be saved with nobody ticked: that takes everyone off.
-  const hadGuests = useRef((startGuests || []).some((g) => !!idOfGuest(g))).current;
+  const startIds = useRef((startGuests || []).map(idOfGuest).filter(Boolean)).current;
   const [pickedGroups, setPickedGroups] = useState(() => new Set());
   const [expanded, setExpanded] = useState({}); // groupId -> person ids it means right now
   const [message, setMessage] = useState('');
@@ -107,6 +106,16 @@ export default function EventGuestsScreen({ navigation, route }) {
 
   // Only people the host can offer start ticked (a removed connection or a blocked person is dropped).
   const visibleIds = useMemo(() => new Set((data?.people || []).map((p) => p.userId)), [data]);
+
+  // Current guests the page does not offer (no longer a connection) stay guests on every save:
+  // only people the host actually unticks are taken off. Blocked people are dropped (FR-005).
+  const keptHidden = useMemo(
+    () => (data ? startIds.filter((id) => !visibleIds.has(id) && !data.blocked.has(id)) : []),
+    [data, startIds, visibleIds],
+  );
+  // An event whose offered guests were all unticked may be saved: that takes them off.
+  const hadGuests = useMemo(() => startIds.some((id) => visibleIds.has(id)), [startIds, visibleIds]);
+  const notReady = !data || loadFailed;
 
   const toggle = useCallback((setter, id) => {
     setMessage('');
@@ -176,12 +185,12 @@ export default function EventGuestsScreen({ navigation, route }) {
   }, [data, tab, query, isStarred]);
 
   const save = useCallback(async () => {
-    if (savingRef.current || (count === 0 && !takesAllOff)) return;
+    if (savingRef.current || notReady || (count === 0 && !takesAllOff)) return;
     savingRef.current = true;
     setSaving(true);
     setMessage('');
     try {
-      const ids = new Set(tickedPeople);
+      const ids = new Set([...keptHidden, ...tickedPeople]);
       // A ticked group means the people in it at this moment (FR-004).
       const lists = await Promise.all(tickedGroups.map((g) => groupPeople(g.id, accessToken)));
       lists.forEach((list) => list.forEach((id) => { if (!data.blocked.has(id)) ids.add(id); }));
@@ -197,7 +206,7 @@ export default function EventGuestsScreen({ navigation, route }) {
       savingRef.current = false;
       if (mounted.current) setSaving(false);
     }
-  }, [accessToken, count, data, eventId, navigation, takesAllOff, tickedGroups, tickedPeople]);
+  }, [accessToken, count, data, eventId, keptHidden, navigation, notReady, takesAllOff, tickedGroups, tickedPeople]);
 
   const renderRow = ({ item }) => {
     const isGroup = item.type === 'group';
@@ -283,9 +292,9 @@ export default function EventGuestsScreen({ navigation, route }) {
         {message ? <Text style={styles.error} testID="guests-message">{message}</Text> : null}
         {chosenLine ? <Text style={styles.chosen} testID="guests-chosen">{chosenLine}</Text> : null}
         <TouchableOpacity
-          style={[styles.button, ((count === 0 && !takesAllOff) || saving) && styles.buttonOff]}
+          style={[styles.button, (notReady || (count === 0 && !takesAllOff) || saving) && styles.buttonOff]}
           onPress={save}
-          disabled={(count === 0 && !takesAllOff) || saving}
+          disabled={notReady || (count === 0 && !takesAllOff) || saving}
           accessibilityRole="button"
           testID="guests-invite"
         >

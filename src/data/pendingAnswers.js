@@ -50,7 +50,11 @@ export async function flushAnswer(eventId) {
   const entry = pending.get(eventId);
   if (!entry || inflight.has(eventId)) return;
   if (entry.userId !== owner) {
-    if (owner == null) return; // nobody signed in: hold it for them
+    if (owner == null) {
+      // Nobody signed in: hold it for them, and say it is not sent so the screen shows that.
+      notify({ type: 'offline', eventId });
+      return;
+    }
     // Somebody else's answer must never go out with this person's sign-in.
     pending.delete(eventId);
     unwatchIfIdle();

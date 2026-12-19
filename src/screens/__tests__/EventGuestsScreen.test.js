@@ -417,3 +417,45 @@ describe('EventGuestsScreen: taking guests off (FR-012, US4-AS1)', () => {
     expect(EventsApi.setGuests).not.toHaveBeenCalled();
   });
 });
+
+describe('EventGuestsScreen: final review fix (fails closed)', () => {
+  const tick = async (root, id) => { await act(async () => { byId(root, id).props.onPress(); }); await flush(); };
+  const button = (root) => byId(root, 'guests-invite');
+  const buttonText = (root) => texts(button(root)).join('');
+  const save = async (root) => { await act(async () => { await button(root).props.onPress(); }); await flush(); };
+
+  it('with the load failed and guests on the event, the button is off and nothing is saved', async () => {
+    getFamilyLinks.mockRejectedValue(new Error('down'));
+    const root = await mount({ eventId: 'ev1', guests: ['u-sami'] });
+    expect(button(root).props.disabled).toBe(true);
+    await save(root);
+    expect(EventsApi.setGuests).not.toHaveBeenCalled();
+  });
+
+  it('while still loading, the button is off and saving sends nothing', async () => {
+    getFamilyLinks.mockReturnValue(new Promise(() => {}));
+    act(() => {
+      tree = renderer.create(<EventGuestsScreen navigation={navigation} route={{ params: { eventId: 'ev1', guests: ['u-sami'] } }} />);
+    });
+    const root = tree.root;
+    expect(button(root).props.disabled).toBe(true);
+    await save(root);
+    expect(EventsApi.setGuests).not.toHaveBeenCalled();
+  });
+
+  it('a current guest who is not offered on the page is kept on save', async () => {
+    const root = await mount({ eventId: 'ev1', guests: ['u-sami', 'u-gone'] });
+    await tick(root, 'guest-row-u-omar');
+    await save(root);
+    expect(new Set(EventsApi.setGuests.mock.calls[0][1])).toEqual(new Set(['u-gone', 'u-sami', 'u-omar']));
+  });
+
+  it('Take everyone off shows only when every offered guest was unticked, and keeps hidden guests', async () => {
+    const root = await mount({ eventId: 'ev1', guests: ['u-sami', 'u-gone'] });
+    expect(buttonText(root)).toBe('Invite 1 person');
+    await tick(root, 'guest-row-u-sami');
+    expect(buttonText(root)).toBe('Take everyone off');
+    await save(root);
+    expect(EventsApi.setGuests).toHaveBeenCalledWith('ev1', ['u-gone']);
+  });
+});

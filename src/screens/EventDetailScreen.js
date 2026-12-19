@@ -41,6 +41,8 @@ import {
   ANSWER_NOT_SENT_TEXT,
   EVENT_MARK_CANCELLED,
   EVENT_NOT_FOR_YOU_TEXT,
+  EVENT_LOAD_NEEDS_CONNECTION,
+  EVENT_LOAD_FAILED_TEXT,
   cancelledByText,
   CANCEL_CONFIRM_TITLE,
   CANCEL_CONFIRM_MESSAGE,
@@ -120,6 +122,8 @@ export default function EventDetailScreen() {
   const [hostMessage, setHostMessage] = useState('');
   // The Hub answers an outsider, a removed event and an unknown id with the same empty 404.
   const [notForYou, setNotForYou] = useState(false);
+  // Why an event opened from a link could not be read: 'offline', 'failed' or ''.
+  const [loadProblem, setLoadProblem] = useState('');
   // The event ids this screen has already told the Hub about, so a reload never calls seen twice.
   const seenSent = useRef(new Set());
 
@@ -132,6 +136,7 @@ export default function EventDetailScreen() {
           // An answer still waiting to be sent stays what the screen shows.
           const waiting = pendingAnswerFor(fresh.id);
           setNotForYou(false);
+          setLoadProblem('');
           setEvent(waiting ? { ...fresh, rsvp: waiting.status } : fresh);
           return;
         }
@@ -145,6 +150,7 @@ export default function EventDetailScreen() {
         setNotForYou(true);
         return;
       }
+      setLoadProblem(isOffline(err) ? 'offline' : 'failed');
       console.warn('[EventDetail] load failed:', err?.status, err?.code, err?.message);
     } finally {
       setIsLoading(false);
@@ -305,6 +311,19 @@ export default function EventDetailScreen() {
     return (
       <SafeAreaView style={styles.loadingContainer} testID="event-not-for-you">
         <Text style={styles.notForYou}>{EVENT_NOT_FOR_YOU_TEXT}</Text>
+        <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Back">
+          <Ionicons name="arrow-back" size={24} color={palette.primaryText} />
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
+
+  if (!event && loadProblem) {
+    return (
+      <SafeAreaView style={styles.loadingContainer} testID="event-load-failed">
+        <Text style={styles.notForYou}>
+          {loadProblem === 'offline' ? EVENT_LOAD_NEEDS_CONNECTION : EVENT_LOAD_FAILED_TEXT}
+        </Text>
         <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="arrow-back" size={24} color={palette.primaryText} />
         </TouchableOpacity>

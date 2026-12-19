@@ -27,6 +27,10 @@ export const ANSWER_NOT_SENT_TEXT = 'Not sent yet. It will be tried again.';
 // ---- A link that is not for the person (FR-010) ----------------------------
 export const EVENT_NOT_FOR_YOU_TEXT = 'This invitation isn’t available — it may not be for you, or it was removed';
 
+// ---- An event that could not be opened ------------------------------------
+export const EVENT_LOAD_NEEDS_CONNECTION = 'A connection is needed to open this event.';
+export const EVENT_LOAD_FAILED_TEXT = 'This event could not be loaded. Try again.';
+
 // ---- Cancelling (FR-013) ---------------------------------------------------
 export const CANCEL_CONFIRM_TITLE = 'Cancel this event?';
 export const CANCEL_CONFIRM_MESSAGE = 'Guests will see it marked Cancelled with your name. Nobody can answer it any more.';

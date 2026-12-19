@@ -93,6 +93,18 @@ describe('pending answers', () => {
     expect(pendingAnswerFor('e1')).not.toBeNull();
   });
 
+  it('announces offline when nobody is the owner, so the screen shows Not sent yet', async () => {
+    const seen = [];
+    setAnswerOwner('userA');
+    mockRsvp.mockRejectedValueOnce(offline());
+    await submitAnswer('e1', 'maybe', null);
+    subscribeToAnswers((c) => seen.push(c));
+    setAnswerOwner(null);
+    await flushAnswer('e1');
+    expect(seen).toEqual([{ type: 'offline', eventId: 'e1' }]);
+    expect(pendingAnswerFor('e1')).not.toBeNull();
+  });
+
   it('does not announce an older answer as sent when a newer one is waiting', async () => {
     const seen = [];
     subscribeToAnswers((c) => seen.push(c));

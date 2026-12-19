@@ -12,6 +12,7 @@ describe('eventErrorMessage', () => {
     ['event_past', /already (happened|passed)|has passed/i],
     ['event_has_guests', /guests/i],
     ['event_draft', /draft/i],
+    ['event_published', /published.*(cannot|can't|not).*draft/i],
     ['event_changed', /changed.*(reload|again)/i],
     ['too_many_guests', /200/],
     ['relationships_unavailable', /nothing was saved/i],

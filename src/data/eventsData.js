@@ -125,6 +125,7 @@ const EVENT_ERROR_MESSAGES = {
   event_cancelled: 'This event is cancelled.',
   event_past: 'This event has already happened.',
   event_draft: 'This event is a draft and has not been published.',
+  event_published: 'This event is published, so it cannot be made a draft again.',
   event_has_guests: 'This event has guests, so it cannot be deleted. Cancel it instead.',
   event_changed: 'Someone changed this event meanwhile. Reload it and try again.',
   relationships_unavailable: 'Family and friends could not be checked right now. Nothing was saved.',

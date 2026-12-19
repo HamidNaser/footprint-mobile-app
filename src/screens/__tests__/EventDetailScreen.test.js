@@ -536,6 +536,35 @@ describe('the invite link (FR-010, FR-011, US3-AS1, AS2, AS3, AS5, SC-004; a-p-h
     expect(JSON.stringify(tree.toJSON())).not.toContain('Mira');
   });
 
+  it('opened from a link while offline: a connection-needed message, no spinner, retried on focus', async () => {
+    const { ActivityIndicator } = require('react-native');
+    mockAuthed = true;
+    mockGetEvent.mockRejectedValueOnce(offlineError());
+    mockParams = { eventId: 'ev1' };
+    let tree;
+    await act(async () => { tree = renderer.create(<EventDetailScreen />); });
+    expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.props?.testID === 'event-load-failed').length).toBeGreaterThan(0);
+    expect(texts(tree).join(' ')).toMatch(/connection is needed/i);
+    mockGetEvent.mockResolvedValueOnce(makeEvent());
+    await focusAll();
+    expect(tree.root.findAll((n) => n.props?.testID === 'event-load-failed')).toHaveLength(0);
+    expect(findText(tree, 'Riverside Hall').length + texts(tree).filter((t) => /Riverside Hall/.test(t)).length).toBeGreaterThan(0);
+  });
+
+  it('opened from a link with another failure: a could-not-be-loaded message, no spinner', async () => {
+    const { ActivityIndicator } = require('react-native');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockAuthed = true;
+    mockGetEvent.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
+    mockParams = { eventId: 'ev1' };
+    let tree;
+    await act(async () => { tree = renderer.create(<EventDetailScreen />); });
+    expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(texts(tree).join(' ')).toMatch(/could not be loaded.*try again/i);
+    warn.mockRestore();
+  });
+
   it('a failure that is not a 404 does not claim the event is unavailable', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     mockAuthed = true;
