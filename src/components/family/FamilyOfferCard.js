@@ -5,24 +5,31 @@
  * pressed (FR-012); a failure or no connection changes nothing and says so.
  */
 
-import React, { memo, useState, useCallback } from 'react';
+import React, { memo, useState, useCallback, useEffect } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { shareAll, shareSome, dismissOffer } from '../../services/FamilyOfferService';
 import { makeStyles } from '../../theme/makeStyles';
 
 const memories = (n) => (n === 1 ? '1 memory' : `${n} memories`);
 
-const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, onDone }) => {
+const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, onEngaged, onDone }) => {
   const styles = useStyles();
-  const total = offer.count;
+  // Once sharing starts the card keeps the count it started with, whatever a reload says later.
+  const [startTotal, setStartTotal] = useState(null);
+  const total = startTotal ?? offer.count;
   // phase: offer | busy | shared | problem | dismissed
   const [phase, setPhase] = useState('offer');
   const [shared, setShared] = useState(0);
   const [failedIds, setFailedIds] = useState(null); // null: continue with no ids
   const [notice, setNotice] = useState(null);
+  const [unfinished, setUnfinished] = useState(0); // left over when a run stopped early
 
-  const finish = useCallback((totalShared, ids) => {
+  // Tell the screen when this card has something to read, so it keeps the card until Done.
+  useEffect(() => { onEngaged?.(phase === 'offer' ? null : offer); }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const finish = useCallback((totalShared, ids, remaining = 0) => {
     setShared(totalShared);
+    setUnfinished(remaining);
     setFailedIds(ids);
     setNotice(null);
     setPhase(ids && ids.length === 0 && totalShared >= total ? 'shared' : 'problem');
@@ -30,6 +37,7 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, on
   }, [total, onShared]);
 
   const run = useCallback(async (retryIds) => {
+    setStartTotal((t) => t ?? offer.count);
     setPhase('busy');
     const before = shared;
     try {
@@ -38,17 +46,17 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, on
         : await shareAll(offer.personId, accessToken);
       const now = before + result.shared;
       // Nothing failed outright, but the loop may have stopped early: that is still a problem.
-      finish(now, result.failedIds.length === 0 && now < total ? null : result.failedIds);
+      finish(now, result.failedIds.length === 0 && now < total ? null : result.failedIds, result.remaining ?? 0);
     } catch (error) {
       const got = error?.shared ?? 0;
       if (got > 0) {
-        finish(before + got, retryIds ?? null);
+        finish(before + got, retryIds ? retryIds.filter((id) => !error.sharedIds?.includes(id)) : null);
       } else {
         setNotice('Could not share. Check your connection and try again. Nothing was changed.');
         setPhase(before > 0 ? 'problem' : 'offer');
       }
     }
-  }, [offer.personId, accessToken, shared, total, finish]);
+  }, [offer.personId, offer.count, accessToken, shared, total, finish]);
 
   const dismiss = useCallback(async () => {
     try {
@@ -88,7 +96,7 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, on
 
   if (phase === 'problem') {
     const left = Math.max(total - shared, 0);
-    const notShared = failedIds ? Math.min(failedIds.length, left) : left;
+    const notShared = failedIds ? Math.min(failedIds.length + unfinished, left) : left;
     return (
       <View style={styles.wrap}>
         <View style={[styles.box, styles.warn]}>

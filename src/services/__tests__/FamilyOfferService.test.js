@@ -41,21 +41,21 @@ describe('shareAll', () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
     expect(global.fetch.mock.calls[0][0]).toMatch(/\/journals\/family-offers\/u1\/share$/);
     expect(bodyOf(0)).toEqual({});
-    expect(result).toEqual({ shared: 150, failedIds: [] });
+    expect(result).toEqual({ shared: 150, failedIds: [], remaining: 0 });
   });
 
   it('stops when a call shares nothing, however much remains', async () => {
     global.fetch.mockResolvedValue(answer({ shared: 0, failedIds: ['a'], remaining: 3 }));
     const result = await shareAll('u1', 'tok');
     expect(global.fetch).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ shared: 0, failedIds: ['a'] });
+    expect(result).toEqual({ shared: 0, failedIds: ['a'], remaining: 3 });
   });
 
   it('collects failed ids across batches', async () => {
     global.fetch
       .mockResolvedValueOnce(answer({ shared: 97, failedIds: ['a', 'b', 'c'], remaining: 10 }))
       .mockResolvedValueOnce(answer({ shared: 10, failedIds: [], remaining: 0 }));
-    expect(await shareAll('u1', 'tok')).toEqual({ shared: 107, failedIds: ['a', 'b', 'c'] });
+    expect(await shareAll('u1', 'tok')).toEqual({ shared: 107, failedIds: ['a', 'b', 'c'], remaining: 0 });
   });
 
   it('a failure part-way throws and says how many had already been shared', async () => {

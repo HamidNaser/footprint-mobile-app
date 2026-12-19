@@ -598,7 +598,17 @@ const FamilyOfferCards = memo(({ accessToken, offers, generations, hidden, reloa
       .catch(() => {}); // keep the names already known; a later reload or new person reads again
     return () => { alive = false; };
   }, [accessToken, wantedKey, reloadKey]);
-  const cards = wanted.filter((o) => names[o.personId] && !hidden[o.personId]);
+  // A card that is busy or showing a result stays, with the offer it started from, until its own
+  // Done/Close/OK -- whatever the offers read since say, and even if that read failed.
+  const [engaged, setEngaged] = useState({});
+  const engagedIds = Object.keys(engaged).filter((id) => engaged[id]);
+  // Cards keep the order they first appeared in, so one finishing never moves another.
+  const seen = useRef([]);
+  [...wanted.map((o) => o.personId), ...engagedIds].forEach((id) => { if (!seen.current.includes(id)) seen.current.push(id); });
+  const cards = [
+    ...wanted.filter((o) => !engaged[o.personId]),
+    ...engagedIds.map((id) => engaged[id]),
+  ].sort((a, b) => seen.current.indexOf(a.personId) - seen.current.indexOf(b.personId)).filter((o) => names[o.personId] && (engaged[o.personId] || !hidden[o.personId]));
   if (cards.length === 0) return null;
   return (
     <View style={styles.offerCards}>
@@ -612,7 +622,10 @@ const FamilyOfferCards = memo(({ accessToken, offers, generations, hidden, reloa
             accessToken={accessToken}
             onChoose={(offer) => onChoose?.(offer, person)}
             onShared={refreshLocalMemories}
-            onDone={() => onDone?.(o.personId)}
+            onEngaged={(snapshot) => setEngaged((e) => (
+              (e[o.personId] ?? null) === snapshot || (snapshot && e[o.personId]) ? e : { ...e, [o.personId]: snapshot }
+            ))}
+            onDone={() => { setEngaged((e) => ({ ...e, [o.personId]: null })); onDone?.(o.personId); }}
           />
         );
       })}

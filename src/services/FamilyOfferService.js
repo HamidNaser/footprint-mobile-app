@@ -55,11 +55,13 @@ async function postShare(personId, accessToken, entryIds) {
 /** Share every offered memory, 100 at a time, until none remain or a call shares nothing. */
 export async function shareAll(personId, accessToken) {
   let shared = 0;
+  let remaining = 0;
   const failed = new Set();
   try {
     for (;;) {
       const result = await postShare(personId, accessToken);
       shared += result.shared;
+      remaining = result.remaining || 0;
       result.failedIds.forEach((id) => failed.add(id));
       if (!result.remaining || result.shared === 0) break;
     }
@@ -67,7 +69,7 @@ export async function shareAll(personId, accessToken) {
     error.shared = shared;
     throw error;
   }
-  return { shared, failedIds: [...failed] };
+  return { shared, failedIds: [...failed], remaining };
 }
 
 /** Share exactly these memories (Try again, Choose), 100 at a time. */
