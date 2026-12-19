@@ -67,6 +67,9 @@ import {
 // two platform entry points (`CalendarSheet.js`, `CalendarSheet.web.js`) are what metro resolves
 // between, exactly as it does for `CalendarPickerModal`.
 import { CalendarSheet } from '../components/journal/CalendarSheet';
+// 068 T030 (FR-010, US2.2): the Journal header's own cloud-upload icon opens this sheet, the
+// same `visible`/`onClose` wiring `CalendarSheet` above uses.
+import PhotosSheet from '../components/journal/PhotosSheet';
 // 016 FR-005: a month (and, with T007, a year) is this screen's own feed with headings threaded
 // through it. `CalendarListHeading` draws the heading rows; `memoriesLabel` is the one home of
 // the words a count is said in, which the date bar below says about the same period (FR-007).
@@ -75,6 +78,9 @@ import { CalendarListHeading, memoriesLabel } from '../components/journal/Calend
 // Hooks
 import { useJournalRealtime } from '../hooks/useJournalRealtime';
 import { useJournal } from '../hooks/useJournal';
+// 068 T026/T030 (FR-010, US2.1): how many imported memories still wait for a story, for the
+// header icon's own badge -- `null` for "no number", never `0` (see the hook's own header).
+import { useStoryBacklogCount } from '../hooks/useStoryBacklogCount';
 
 // Context
 import { useRealtime, useSync } from '../context';
@@ -618,6 +624,27 @@ export default function JournalScreen({ navigation, route }) {
 
   // Whether a typed note is still being kept. See `handleSendMessage` and `KEEPING_NOTE`.
   const [keepingNote, setKeepingNote] = useState(false);
+
+  // ---------------------------------------------------------------------------------------
+  // The photos sheet (068 T030, FR-010, US2.2) -- the header's own cloud-upload icon.
+  // ---------------------------------------------------------------------------------------
+
+  const [showPhotosSheet, setShowPhotosSheet] = useState(false);
+  const openPhotosSheet = useCallback(() => setShowPhotosSheet(true), []);
+  const closePhotosSheet = useCallback(() => setShowPhotosSheet(false), []);
+  // T026's own hook: `null` for "no number", never `0` -- coalesced below, right at the one
+  // place `NotificationBadge`'s unrelated `unreadNotificationCount` default could otherwise
+  // leak through.
+  const storyBacklogCount = useStoryBacklogCount();
+  const handleImportPhotos = useCallback(() => {
+    closePhotosSheet();
+    navigation.navigate('Import');
+  }, [closePhotosSheet, navigation]);
+  // 'SharePhotos' is not registered until Task 36 -- this call is made regardless (US2.3).
+  const handleSharePhotos = useCallback(() => {
+    closePhotosSheet();
+    navigation.navigate('SharePhotos');
+  }, [closePhotosSheet, navigation]);
 
   // Real-time context
   const { isConnected, unreadNotificationCount } = useRealtime();
@@ -2575,6 +2602,19 @@ export default function JournalScreen({ navigation, route }) {
               <NotificationBadge size="small" />
             )}
           </TouchableOpacity>
+          {/* 068 T030 (FR-010, US2.1/US2.2): cloud-upload style, per spec.md's Assumptions --
+              not the prototype's photo-stack icon -- opening `PhotosSheet` below. The badge is
+              always rendered; `NotificationBadge` itself hides at count <= 0, so `?? 0` here is
+              what stops the hook's `null` ("no number") falling through to its own unrelated
+              `unreadNotificationCount` default. */}
+          <TouchableOpacity
+            testID="journal-header-photos"
+            style={styles.headerIcon}
+            onPress={openPhotosSheet}
+          >
+            <Ionicons name="cloud-upload-outline" size={24} color={palette.text} />
+            <NotificationBadge size="small" count={storyBacklogCount ?? 0} />
+          </TouchableOpacity>
           <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
             {/* The signed-in person's own avatar: initials when there is no photo, never a
                 stranger's face (055 User Story 3 item 5). */}
@@ -2780,6 +2820,15 @@ export default function JournalScreen({ navigation, route }) {
         index={calendarIndex}
         onPick={handleCalendarPick}
         onClose={closeCalendar}
+      />
+
+      {/* 068 T030 (FR-010, US2.2): the header's own cloud-upload icon opens this, `visible`/
+          `onClose` wired exactly as `CalendarSheet` above. */}
+      <PhotosSheet
+        visible={showPhotosSheet}
+        onClose={closePhotosSheet}
+        onImportPhotos={handleImportPhotos}
+        onSharePhotos={handleSharePhotos}
       />
     </SafeAreaView>
   );

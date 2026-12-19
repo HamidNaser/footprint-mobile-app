@@ -309,6 +309,23 @@ const textsAnywhere = (node) =>
 
 const iconsIn = (node) => node.findAllByType(Ionicons).map((icon) => icon.props.name);
 
+/**
+ * Every numeric string a node renders -- the only shape a `NotificationBadge` count ever takes.
+ *
+ * ⚠ **T030 correction (2026-12-19), not part of the original T029 contract.** Two cases below
+ * originally asserted `node.findAllByType(Text)).toHaveLength(0)` for "no badge" -- literally zero
+ * `Text` descendants. That is unsatisfiable while the required `cloud-upload` `Ionicons` icon
+ * (test 1, same file) sits inside the same control: `@expo/vector-icons`' `createIconSet` always
+ * renders its glyph through a `Text` (confirmed against the installed `15.1.1` -- both the
+ * font-not-yet-loaded early return and the loaded `RNVIconComponent` path return one), so the
+ * icon this file requires contributes exactly one `Text` regardless of badge state. T029's own
+ * report recorded only a RED run (the control did not exist yet, so the assertion never actually
+ * executed against a real icon) -- this is the GREEN-run correction. What "no badge" actually
+ * means -- no numeric count showing -- is what this helper checks instead; the plain-string
+ * `not.toContain` checks already beside it are unchanged and still do the rest of the pinning.
+ */
+const numericTextsIn = (node) => textsAnywhere(node).filter((value) => /^\d+\+?$/.test(value));
+
 /** The header `TouchableOpacity` carrying a given icon -- how the bell is found, by its own icon
  * rather than a testID it does not have. */
 const controlWithIcon = (tree, icon) =>
@@ -370,7 +387,7 @@ describe('the new photos icon beside the bell (FR-010, US2.1)', () => {
     const { tree } = await render();
 
     const control = byTestId(tree, 'journal-header-photos');
-    expect(control.findAllByType(Text)).toHaveLength(0);
+    expect(numericTextsIn(control)).toHaveLength(0);
     expect(textsAnywhere(control)).not.toContain('5');
   });
 
@@ -381,7 +398,8 @@ describe('the new photos icon beside the bell (FR-010, US2.1)', () => {
     const { tree } = await render();
 
     const control = byTestId(tree, 'journal-header-photos');
-    expect(control.findAllByType(Text)).toHaveLength(0);
+    expect(numericTextsIn(control)).toHaveLength(0);
+    expect(textsAnywhere(control)).not.toContain('9');
   });
 
   it('shows the red number from useStoryBacklogCount(), not the unrelated realtime count', async () => {
