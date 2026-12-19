@@ -63,7 +63,7 @@ function mergePeople(familyData, friendsData) {
 const idOfGuest = (g) => (typeof g === 'string' ? g : g?.id ?? g?.userId);
 // ApiClient marks its own network failures; the raw-fetch services (groups, profile) throw a TypeError.
 const isOffline = (err) => Boolean(err?.isNetworkError) || err?.code === 'OFFLINE' || err?.code === 'NETWORK_ERROR'
-  || err instanceof TypeError || (Boolean(err) && !err.status && !err.code);
+  || err instanceof TypeError;
 
 export default function EventGuestsScreen({ navigation, route }) {
   const { palette } = useLook();
