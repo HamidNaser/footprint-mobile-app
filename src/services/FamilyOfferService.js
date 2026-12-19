@@ -90,14 +90,18 @@ export async function shareAll(personId, accessToken) {
 export async function shareSome(personId, entryIds, accessToken) {
   let shared = 0;
   const failed = new Set();
+  const sharedIds = [];
   try {
     for (let start = 0; start < entryIds.length; start += BATCH) {
-      const result = await postShare(personId, accessToken, entryIds.slice(start, start + BATCH));
+      const batch = entryIds.slice(start, start + BATCH);
+      const result = await postShare(personId, accessToken, batch);
       shared += result.shared;
       result.failedIds.forEach((id) => failed.add(id));
+      sharedIds.push(...batch.filter((id) => !result.failedIds.includes(id)));
     }
   } catch (error) {
     error.shared = shared;
+    error.sharedIds = sharedIds; // the batches that did go through, so none is called failed
     throw error;
   }
   return { shared, failedIds: [...failed] };

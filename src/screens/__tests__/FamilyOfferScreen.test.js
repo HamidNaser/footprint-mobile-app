@@ -56,6 +56,8 @@ async function mount(extra = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  getFamilyOfferPage.mockReset();
+  shareSome.mockReset();
   navigation = { goBack: jest.fn(), navigate: jest.fn() };
   useAuth.mockReturnValue({ user: { id: 'u-me' }, accessToken: 'tok' });
   getFamilyOfferPage.mockResolvedValue({
@@ -215,7 +217,7 @@ describe('a token refresh', () => {
     await flush();
     expect(getFamilyOfferPage).toHaveBeenCalledTimes(1);
     expect(byId(root, 'choose-row-a').props.accessibilityState.checked).toBe(false);
-    expect(root.root.findAll((n) => n.props?.testID === 'choose-row-a' && typeof n.props.onPress === 'function')).toHaveLength(1);
+    expect(root.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'choose-row-a')).toHaveLength(1);
     expect(says(root, 'Share 1')).toBe(true);
   });
 
@@ -223,7 +225,7 @@ describe('a token refresh', () => {
     getFamilyOfferPage.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 503 }));
     const root = await mount();
     await press(root, 'choose-reload');
-    expect(root.root.findAll((n) => n.props?.testID === 'choose-row-a' && typeof n.props.onPress === 'function')).toHaveLength(1);
+    expect(root.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'choose-row-a')).toHaveLength(1);
   });
 });
 

@@ -114,10 +114,10 @@ describe('the offers on the Family screen', () => {
   it('Choose, from the card or the row, goes to the Choose screen for that person', async () => {
     const root = await mount();
     await act(async () => { byId(root, 'family-offer-choose').props.onPress(); });
-    expect(navigation.navigate).toHaveBeenCalledWith('FamilyOffer', { personId: 'u-omar', name: 'Omar' });
+    expect(navigation.navigate).toHaveBeenCalledWith('FamilyOffer', { personId: 'u-omar', count: 12, name: 'Omar' });
     navigation.navigate.mockClear();
     await act(async () => { byId(root, 'family-offer-row-u-omar').props.onPress(); });
-    expect(navigation.navigate).toHaveBeenCalledWith('FamilyOffer', { personId: 'u-omar', name: 'Omar' });
+    expect(navigation.navigate).toHaveBeenCalledWith('FamilyOffer', { personId: 'u-omar', count: 12, name: 'Omar' });
   });
 
   it('No thanks removes the card but keeps Choose on the row', async () => {

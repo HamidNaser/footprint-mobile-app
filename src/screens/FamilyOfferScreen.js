@@ -10,7 +10,7 @@
  * "nothing to choose".
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -42,7 +42,11 @@ export default function FamilyOfferScreen({ navigation, route }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { accessToken } = useAuth();
-  const { personId, name } = route?.params ?? {};
+  const { personId, name, count } = route?.params ?? {};
+  // The token changes on every background refresh; reading it through a ref keeps a refresh from
+  // re-reading page 1 over the ticks the author has made.
+  const tokenRef = useRef(accessToken);
+  tokenRef.current = accessToken;
 
   const [load, setLoad] = useState({ status: 'loading', failure: null });
   const [offered, setOffered] = useState([]);
@@ -54,41 +58,89 @@ export default function FamilyOfferScreen({ navigation, route }) {
   const [result, setResult] = useState({ shared: 0, total: 0, failedIds: [] });
   const [notice, setNotice] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const [paging, setPaging] = useState(false); // Show more in flight
 
-  const addPage = useCallback((page) => {
-    setOffered((list) => [...list, ...page.offered]);
-    setOthers((list) => [...list, ...page.others]);
-    setTicked((t) => ({ ...t, ...Object.fromEntries(page.offered.map((m) => [m.entryId, true])) }));
+  // `replace`: page 1 read again replaces the lists. Either way a memory already seen keeps its
+  // tick (or lack of one); only a newly seen offered memory starts ticked.
+  const addPage = useCallback((page, replace) => {
+    const merge = (list, more) => {
+      const seen = new Set(list.map((m) => m.entryId));
+      return [...list, ...more.filter((m) => !seen.has(m.entryId))];
+    };
+    setOffered((list) => merge(replace ? [] : list, page.offered));
+    setOthers((list) => merge(replace ? [] : list, page.others));
+    setTicked((t) => {
+      const next = { ...t };
+      page.offered.forEach((m) => { if (!(m.entryId in next)) next[m.entryId] = true; });
+      return next;
+    });
     setNextCursor(page.nextCursor);
   }, []);
 
   useEffect(() => {
     let alive = true;
     setLoad({ status: 'loading', failure: null });
-    getFamilyOfferPage(personId, null, accessToken)
-      .then((page) => { if (alive) { addPage(page); setLoad({ status: 'ok', failure: null }); } })
+    getFamilyOfferPage(personId, null, tokenRef.current)
+      .then((page) => { if (alive) { addPage(page, true); setLoad({ status: 'ok', failure: null }); } })
       .catch((error) => { if (alive) setLoad({ status: 'error', failure: error?.status }); });
     return () => { alive = false; };
-  }, [personId, accessToken, attempt, addPage]);
+  }, [personId, attempt, addPage]);
 
   const loadMore = useCallback(async () => {
+    if (paging) return;
+    setPaging(true);
     setMoreFailed(false);
     try {
-      addPage(await getFamilyOfferPage(personId, nextCursor, accessToken));
+      addPage(await getFamilyOfferPage(personId, nextCursor, tokenRef.current), false);
     } catch {
       setMoreFailed(true);
+    } finally {
+      setPaging(false);
     }
-  }, [personId, nextCursor, accessToken, addPage]);
+  }, [personId, nextCursor, addPage, paging]);
 
   const toggle = useCallback((id) => setTicked((t) => ({ ...t, [id]: !t[id] })), []);
   const ids = [...offered, ...others].map((m) => m.entryId).filter((id) => ticked[id]);
+  // Offered memories not loaded yet are ticked too: the author has not unticked what they have not seen.
+  const unseen = Math.max((Number.isInteger(count) ? count : 0) - offered.length, 0);
+  const tickedTotal = ids.length + unseen;
 
-  const share = useCallback(async (list, before, total) => {
-    if (list.length === 0) return;
+  // Share from the chooser: page through the rest first so every offered memory still ticked is sent.
+  const shareChosen = useCallback(async () => {
     setPhase('busy');
     setNotice(null);
+    let list = ids;
+    if (nextCursor) {
+      const have = new Set(offered.concat(others).map((m) => m.entryId));
+      const extra = [];
+      try {
+        let cursor = nextCursor;
+        const found = [];
+        while (cursor) {
+          const page = await getFamilyOfferPage(personId, cursor, tokenRef.current);
+          found.push(page);
+          cursor = page.nextCursor;
+        }
+        found.forEach((page) => page.offered.forEach((m) => {
+          if (!have.has(m.entryId)) { have.add(m.entryId); extra.push(m.entryId); }
+        }));
+        found.forEach((page) => addPage({ ...page, nextCursor: null }, false));
+      } catch {
+        setNotice('Could not share. Check your connection and try again. Nothing was changed.');
+        setPhase('choose');
+        return;
+      }
+      list = [...ids, ...extra];
+    }
+    await share(list, 0, list.length, true);
+  }, [ids, nextCursor, offered, others, personId, addPage]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const share = useCallback(async (list, before, total, already) => {
+    if (list.length === 0) return;
+    if (!already) setPhase('busy');
+    setNotice(null);
     try {
-      const out = await shareSome(personId, list, accessToken);
+      const out = await shareSome(personId, list, tokenRef.current);
       const shared = before + out.shared;
       setResult({ shared, total, failedIds: out.failedIds });
       setPhase(out.failedIds.length === 0 ? 'shared' : 'problem');
@@ -96,7 +148,8 @@ export default function FamilyOfferScreen({ navigation, route }) {
     } catch (error) {
       const got = error?.shared ?? 0;
       if (got > 0) {
-        setResult({ shared: before + got, total, failedIds: list });
+        const done = error?.sharedIds;
+        setResult({ shared: before + got, total, failedIds: done ? list.filter((id) => !done.includes(id)) : list });
         setPhase('problem');
         refreshLocalMemories();
       } else {
@@ -104,7 +157,7 @@ export default function FamilyOfferScreen({ navigation, route }) {
         setPhase(before > 0 ? 'problem' : 'choose');
       }
     }
-  }, [personId, accessToken]);
+  }, [personId]);
 
   const back = () => navigation.goBack();
 
@@ -165,7 +218,7 @@ export default function FamilyOfferScreen({ navigation, route }) {
   }
 
   const busy = phase === 'busy';
-  const none = ids.length === 0;
+  const none = tickedTotal === 0;
   const row = (m) => {
     const on = !!ticked[m.entryId];
     return (
@@ -200,11 +253,12 @@ export default function FamilyOfferScreen({ navigation, route }) {
           <Text style={styles.body}>Nothing to choose.</Text>
         ) : null}
         {offered.map(row)}
+        {unseen > 0 ? <Text style={styles.muted}>{`${unseen} more, all ticked`}</Text> : null}
         {others.length > 0 ? <Text style={styles.sectionLabel}>Others you shared with some family</Text> : null}
         {others.map(row)}
         {moreFailed ? <Text style={styles.muted}>Could not load more. Check your connection and try again.</Text> : null}
         {nextCursor ? (
-          <TouchableOpacity testID="choose-more" style={styles.button} onPress={loadMore} accessibilityRole="button">
+          <TouchableOpacity testID="choose-more" style={styles.button} onPress={loadMore} disabled={busy || paging} accessibilityRole="button">
             <Text style={styles.buttonLabel}>Show more</Text>
           </TouchableOpacity>
         ) : null}
@@ -214,10 +268,10 @@ export default function FamilyOfferScreen({ navigation, route }) {
             testID="choose-share"
             style={none || busy ? styles.primaryOff : styles.primary}
             disabled={none || busy}
-            onPress={() => share(ids, 0, ids.length)}
+            onPress={shareChosen}
             accessibilityRole="button"
           >
-            <Text style={styles.primaryLabel}>{busy ? 'Sharing…' : `Share ${ids.length}`}</Text>
+            <Text style={styles.primaryLabel}>{busy ? 'Sharing…' : `Share ${tickedTotal}`}</Text>
           </TouchableOpacity>
           <TouchableOpacity testID="choose-cancel" style={styles.button} onPress={back} disabled={busy} accessibilityRole="button">
             <Text style={styles.buttonLabel}>Cancel</Text>

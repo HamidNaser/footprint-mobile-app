@@ -1213,7 +1213,7 @@ export default function FamilyScreen({ navigation, route }) {
     reloadOffers().then(() => setOffersHidden((h) => ({ ...h, [personId]: false })));
   }, [reloadOffers]);
   const handleChooseOffer = useCallback((offer, item) => {
-    navigation.navigate('FamilyOffer', { personId: offer.personId, name: firstNameOf(item?.name?.trim() || 'Unknown') });
+    navigation.navigate('FamilyOffer', { personId: offer.personId, count: offer.count, name: firstNameOf(item?.name?.trim() || 'Unknown') });
   }, [navigation]);
 
   const handleLocationPress = useCallback(() => {
