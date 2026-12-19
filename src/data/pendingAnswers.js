@@ -9,10 +9,11 @@
 import { EventsApi } from '../api';
 import { isOffline } from '../utils/isOffline';
 
-const pending = new Map(); // eventId -> { status, previous }
+const pending = new Map(); // eventId -> { status, previous, userId }
 const inflight = new Set();
 const listeners = new Set();
 let stopWatching = null;
+let owner = null; // id of the person signed in now; AuthContext keeps it current
 
 const notify = (change) => listeners.forEach((fn) => fn(change));
 
@@ -48,18 +49,29 @@ function unwatchIfIdle() {
 export async function flushAnswer(eventId) {
   const entry = pending.get(eventId);
   if (!entry || inflight.has(eventId)) return;
+  if (entry.userId !== owner) {
+    if (owner == null) return; // nobody signed in: hold it for them
+    // Somebody else's answer must never go out with this person's sign-in.
+    pending.delete(eventId);
+    unwatchIfIdle();
+    return;
+  }
   inflight.add(eventId);
   const { status, previous } = entry;
   try {
     const event = await EventsApi.rsvpEvent(eventId, status);
-    if (pending.get(eventId) === entry) pending.delete(eventId);
-    notify({ type: 'sent', eventId, event });
+    if (pending.get(eventId) === entry) {
+      pending.delete(eventId);
+      notify({ type: 'sent', eventId, event });
+    } // else a newer answer is waiting: it announces its own outcome
   } catch (err) {
     if (isOffline(err)) {
       notify({ type: 'offline', eventId });
     } else {
-      if (pending.get(eventId) === entry) pending.delete(eventId);
-      notify({ type: 'refused', eventId, previous, error: err });
+      if (pending.get(eventId) === entry) {
+        pending.delete(eventId);
+        notify({ type: 'refused', eventId, previous, error: err });
+      }
     }
   } finally {
     inflight.delete(eventId);
@@ -77,15 +89,26 @@ export function flushAllAnswers() {
 /** Records an answer and tries to send it now. `previous` is the answer shown before this tap. */
 export function submitAnswer(eventId, status, previous) {
   const earlier = pending.get(eventId);
-  pending.set(eventId, { status, previous: earlier ? earlier.previous : previous });
+  pending.set(eventId, { status, previous: earlier ? earlier.previous : previous, userId: owner });
   watchConnection();
   return flushAnswer(eventId);
 }
 
-/** For tests. */
-export function resetPendingAnswers() {
+/** Who is signed in now (null when nobody is). Called by AuthContext whenever that changes. */
+export function setAnswerOwner(userId) {
+  owner = userId ?? null;
+}
+
+/** Sign-out: forget every unsent answer and stop listening for the connection. */
+export function clearPendingAnswers() {
   pending.clear();
   inflight.clear();
   if (stopWatching) stopWatching();
   stopWatching = null;
+}
+
+/** For tests. */
+export function resetPendingAnswers() {
+  clearPendingAnswers();
+  owner = null;
 }
