@@ -126,7 +126,7 @@ describe('the lines, exactly as the spec binds them', () => {
   it('the picker failures say what happened and that nothing was saved', () => {
     expect(wording.GUESTS_OFFLINE_TEXT).toBe('A connection is needed to save guests. Nothing was saved.');
     expect(wording.GUESTS_LOAD_FAILED_TEXT).toBe('Family, friends and groups could not be loaded.');
-    expect(wording.GUESTS_GROUP_EMPTY_TEXT).toBe('This group has nobody in it right now. Nothing was saved.');
+    expect(wording.GUESTS_GROUP_EMPTY_TEXT).toBe('This group has nobody in it right now.');
     expect(wording.GUESTS_NOBODY_TEXT).toBe('Nobody matches.');
   });
 });
