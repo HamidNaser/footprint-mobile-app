@@ -58,7 +58,7 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, on
     } catch {
       setNotice('Could not save that. Check your connection and try again.');
     }
-  }, [offer.personId, accessToken, onDone]);
+  }, [offer.personId, accessToken]);
 
   if (phase === 'shared') {
     return (
@@ -87,7 +87,8 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, on
   }
 
   if (phase === 'problem') {
-    const notShared = failedIds ? failedIds.length : Math.max(total - shared, 0);
+    const left = Math.max(total - shared, 0);
+    const notShared = failedIds ? Math.min(failedIds.length, left) : left;
     return (
       <View style={styles.wrap}>
         <View style={[styles.box, styles.warn]}>

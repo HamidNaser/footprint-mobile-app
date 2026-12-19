@@ -73,18 +73,18 @@ export async function shareAll(personId, accessToken) {
 /** Share exactly these memories (Try again, Choose), 100 at a time. */
 export async function shareSome(personId, entryIds, accessToken) {
   let shared = 0;
-  const failed = [];
+  const failed = new Set();
   try {
     for (let start = 0; start < entryIds.length; start += BATCH) {
       const result = await postShare(personId, accessToken, entryIds.slice(start, start + BATCH));
       shared += result.shared;
-      failed.push(...result.failedIds);
+      result.failedIds.forEach((id) => failed.add(id));
     }
   } catch (error) {
     error.shared = shared;
     throw error;
   }
-  return { shared, failedIds: failed };
+  return { shared, failedIds: [...failed] };
 }
 
 /** "No thanks": the card is gone for good on every device. */

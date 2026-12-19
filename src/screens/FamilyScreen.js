@@ -555,14 +555,26 @@ const EveryoneRow = memo(({ item, count, offer, onChoose, onOpen, renderStar, on
 function useFamilyOffers(accessToken, reloadKey) {
   const [offers, setOffers] = useState([]);
   const [again, setAgain] = useState(0);
+  const pendingReloads = useRef([]);
   useEffect(() => {
     let alive = true;
+    const settle = () => {
+      const waiting = pendingReloads.current;
+      pendingReloads.current = [];
+      waiting.forEach((resolve) => resolve());
+    };
     getFamilyOffers(accessToken)
       .then((found) => { if (alive) setOffers(Array.isArray(found) ? found : []); })
-      .catch(() => { if (alive) setOffers([]); });
+      .catch(() => { if (alive) setOffers([]); })
+      .finally(() => { if (alive) settle(); });
     return () => { alive = false; };
   }, [accessToken, reloadKey, again]);
-  return [offers, useCallback(() => setAgain((n) => n + 1), [])];
+  // Reads again; resolves when that read is over (whether it worked or not).
+  const reload = useCallback(() => new Promise((resolve) => {
+    setAgain((n) => n + 1);
+    pendingReloads.current.push(resolve);
+  }), []);
+  return [offers, reload];
 }
 
 /**
@@ -570,23 +582,23 @@ function useFamilyOffers(accessToken, reloadKey) {
  * until Done, Close or No thanks so the result of sharing can be read; then the offers are read
  * again and the card starts afresh (a new `generation` is a new card).
  */
-const FamilyOfferCards = memo(({ accessToken, offers, generation, onChoose, onDone }) => {
+const FamilyOfferCards = memo(({ accessToken, offers, generations, hidden, reloadKey, onChoose, onDone }) => {
   const styles = useStyles();
   const [names, setNames] = useState({});
   const wanted = offers.filter((o) => o.count > 0 && !o.dismissed);
-  const hasWanted = wanted.length > 0;
+  const wantedKey = wanted.map((o) => o.personId).sort().join(',');
   useEffect(() => {
-    if (!hasWanted) return undefined;
+    if (!wantedKey) return undefined;
     let alive = true;
     getEveryone(accessToken)
       .then((rows) => {
         if (!alive) return;
         setNames(Object.fromEntries(rows.filter((r) => r.userId).map((r) => [r.userId, r])));
       })
-      .catch(() => { if (alive) setNames({}); });
+      .catch(() => {}); // keep the names already known; a later reload or new person reads again
     return () => { alive = false; };
-  }, [accessToken, hasWanted, generation]);
-  const cards = wanted.filter((o) => names[o.personId]);
+  }, [accessToken, wantedKey, reloadKey]);
+  const cards = wanted.filter((o) => names[o.personId] && !hidden[o.personId]);
   if (cards.length === 0) return null;
   return (
     <View style={styles.offerCards}>
@@ -594,13 +606,13 @@ const FamilyOfferCards = memo(({ accessToken, offers, generation, onChoose, onDo
         const person = names[o.personId];
         return (
           <FamilyOfferCard
-            key={`offer-${o.personId}-${generation}`}
+            key={`offer-${o.personId}-${generations[o.personId] ?? 0}`}
             offer={o}
             name={firstNameOf(person.name?.trim() || 'Unknown')}
             accessToken={accessToken}
             onChoose={(offer) => onChoose?.(offer, person)}
             onShared={refreshLocalMemories}
-            onDone={onDone}
+            onDone={() => onDone?.(o.personId)}
           />
         );
       })}
@@ -749,7 +761,8 @@ export default function FamilyScreen({ navigation, route }) {
   const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading, error, refresh, clearTree } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
-  const [offersGeneration, setOffersGeneration] = useState(0); // 066
+  const [offerGenerations, setOfferGenerations] = useState({}); // 066: per person
+  const [offersHidden, setOffersHidden] = useState({}); // 066: people whose offers are being read again
   const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
   const [linkOpen, setLinkOpen] = useState(false); // 039 T053: Send invitation's link mode
 
@@ -1179,9 +1192,12 @@ export default function FamilyScreen({ navigation, route }) {
 
   // 066: Choose, from the offer card or a person's row -- the Choose screen (T020) takes it from here.
   const [offers, reloadOffers] = useFamilyOffers(accessToken, everyoneReload);
-  const handleOfferDone = useCallback(() => {
-    setOffersGeneration((n) => n + 1);
-    reloadOffers();
+  // Done, Close or OK on one person's card: that card alone starts afresh, and stays hidden until
+  // the offers have been read again, so a stale offer is never shown (or acted on) meanwhile.
+  const handleOfferDone = useCallback((personId) => {
+    setOffersHidden((h) => ({ ...h, [personId]: true }));
+    setOfferGenerations((g) => ({ ...g, [personId]: (g[personId] ?? 0) + 1 }));
+    reloadOffers().then(() => setOffersHidden((h) => ({ ...h, [personId]: false })));
   }, [reloadOffers]);
   const handleChooseOffer = useCallback((offer, item) => {
     navigation.navigate('FamilyOffer', { personId: offer.personId, name: firstNameOf(item?.name?.trim() || 'Unknown') });
@@ -1231,7 +1247,9 @@ export default function FamilyScreen({ navigation, route }) {
         <FamilyOfferCards
           accessToken={accessToken}
           offers={offers}
-          generation={offersGeneration}
+          generations={offerGenerations}
+          hidden={offersHidden}
+          reloadKey={everyoneReload}
           onChoose={handleChooseOffer}
           onDone={handleOfferDone}
         />

@@ -206,10 +206,15 @@ describe('the offers on the Family screen', () => {
     expect(says(root, 'Shared 3 of 5 with Huda. 2 could not be shared.')).toBe(true);
   });
 
-  it('reads the names again when the screen reloads, and the card appears once they are known', async () => {
+  it('reads the names again when the screen comes back into focus, and the card then appears', async () => {
+    const listeners = {};
+    navigation.addListener = jest.fn((ev, cb) => { listeners[ev] = cb; return () => {}; });
     getEveryone.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([OMAR, HUDA]);
     const root = await mount('me');
     expect(says(root, "Omar doesn't have")).toBe(false);
-    expect(getEveryone.mock.calls.length).toBeGreaterThanOrEqual(2);
+    await act(async () => { listeners.blur(); });
+    await act(async () => { listeners.focus(); });
+    await flush();
+    expect(says(root, "Omar doesn't have 12 memories you shared with Family.")).toBe(true);
   });
 });
