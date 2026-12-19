@@ -165,6 +165,7 @@ describe('Choose and No thanks', () => {
     expect(button(tree, 'family-offer-dismiss')).toBeTruthy();
     expect(props.onDone).not.toHaveBeenCalled();
   });
+});
 
 describe('a Try again that fails part-way', () => {
   it('never reports more than the total between shared and not shared', async () => {

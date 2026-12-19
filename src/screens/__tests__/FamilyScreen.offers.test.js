@@ -189,7 +189,7 @@ describe('the offers on the Family screen', () => {
     expect(byId(root, 'family-offer-share-all')).toBeUndefined();
   });
 
-  it('Done on one card leaves another card's unread result alone', async () => {
+  it("Done on one card leaves another card's unread result alone", async () => {
     getFamilyOffers.mockResolvedValue([
       { personId: 'u-omar', count: 12, otherCount: 0, dismissed: false },
       { personId: 'u-huda', count: 5, otherCount: 0, dismissed: false },
