@@ -309,6 +309,23 @@ describe('EventGuestsScreen: choosing (US1-AS3, AS5; FR-003, FR-004; EC1, EC2)',
     expect(navigation.goBack).not.toHaveBeenCalled();
   });
 
+  it('a code defect (plain Error, no status or code) is not shown as a connection problem', async () => {
+    const root = await mount();
+    await tick(root, 'guest-row-u-sami');
+    EventsApi.setGuests.mockRejectedValue(new Error('x is not a function'));
+    await save(root);
+    expect(texts(root)).not.toContain('A connection is needed to save guests. Nothing was saved.');
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('a group read that fails with a plain Error at the tick is not shown as offline', async () => {
+    const root = await mount();
+    groupPeople.mockRejectedValue(new Error('x is not a function'));
+    await tick(root, 'group-row-g-neigh');
+    expect(texts(root)).not.toContain('A connection is needed to save guests. Nothing was saved.');
+    expect(texts(root)).toContain('This group could not be read. It was not added.');
+  });
+
   it('a failed read of a group at the tick unticks it and says so', async () => {
     const root = await mount();
     groupPeople.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
