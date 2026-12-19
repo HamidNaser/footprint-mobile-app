@@ -1666,6 +1666,23 @@
       "colours": [
         "#000000"
       ]
+    },
+    "src/components/events/EventCard.js": {
+      "from": "mark badge (069): onPrimary text on primary, warningDeep or dangerStrong",
+      "source": "069 event invitations: the New / Changed / Cancelled mark draws palette roles (primary, warningDeep, dangerStrong, onPrimary) that release/1.0 did not draw in this file",
+      "colours": [
+        "#d97706",
+        "#dc2626"
+      ]
+    },
+    "src/components/home/HomeEventLine.js": {
+      "from": "mark badge (069): onPrimary text on primary or dangerStrong",
+      "source": "069 event invitations: the New / Changed / Cancelled mark draws palette roles (primary, warningDeep, dangerStrong, onPrimary) that release/1.0 did not draw in this file",
+      "colours": [
+        "#4361ee",
+        "#ffffff",
+        "#dc2626"
+      ]
     }
   }
 }
