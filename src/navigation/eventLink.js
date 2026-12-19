@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { Linking } from 'react-native';
+import { getWebBaseUrl } from '../config/web.config';
 
 export const EVENT_LINK_PREFIX = 'footprint://';
 
@@ -17,6 +18,12 @@ export const linkingConfig = {
   // MainTabs under the event, so Back from a link that started the app lands on Home.
   config: { initialRouteName: 'MainTabs', screens: { EventDetail: 'events/:eventId' } },
 };
+
+/** The two links "Share" sends for an event: the web link and the app link (FR-011). */
+export const eventShareLinks = (id) => ({
+  web: `${getWebBaseUrl()}/events?e=${encodeURIComponent(id)}`,
+  app: `${EVENT_LINK_PREFIX}events/${encodeURIComponent(id)}`,
+});
 
 /** The event id in `footprint://events/<id>`, or null for any other URL. */
 export function eventIdFromUrl(url) {

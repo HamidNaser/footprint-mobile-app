@@ -499,7 +499,7 @@ describe('the invite link (FR-010, FR-011, US3-AS1, AS2, AS3, AS5, SC-004; a-p-h
       mockParams = { eventId: 'ev1' };
       let tree;
       await act(async () => { tree = renderer.create(<EventDetailScreen />); });
-      expect(texts(tree).filter(Boolean)).toEqual([NOT_FOR_YOU]);
+      expect(texts(tree).filter((t) => /[A-Za-z]/.test(t))).toEqual([NOT_FOR_YOU]);
       expect(tree.root.findAll((n) => n.props?.testID === 'event-not-for-you').length).toBeGreaterThan(0);
       expect(findText(tree, 'Share invite')).toHaveLength(0);
       expect(findText(tree, 'Going')).toHaveLength(0);
@@ -526,17 +526,19 @@ describe('the invite link (FR-010, FR-011, US3-AS1, AS2, AS3, AS5, SC-004; a-p-h
     mockGetEvent.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
     const tree = await render(makeEvent({ ...GUEST, mark: null }));
     await focusAll();
-    expect(texts(tree).filter(Boolean)).toEqual([NOT_FOR_YOU]);
+    expect(texts(tree).filter((t) => /[A-Za-z]/.test(t))).toEqual([NOT_FOR_YOU]);
     expect(JSON.stringify(tree.toJSON())).not.toContain('Riverside Hall');
     expect(JSON.stringify(tree.toJSON())).not.toContain('Mira');
   });
 
   it('a failure that is not a 404 does not claim the event is unavailable', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     mockAuthed = true;
     mockGetEvent.mockRejectedValue(offlineError());
     mockParams = { eventId: 'ev1' };
     let tree;
     await act(async () => { tree = renderer.create(<EventDetailScreen />); });
     expect(findText(tree, NOT_FOR_YOU)).toHaveLength(0);
+    warn.mockRestore();
   });
 });

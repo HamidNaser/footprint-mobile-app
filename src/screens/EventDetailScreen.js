@@ -35,8 +35,9 @@ import {
   formatEventTime,
   eventErrorMessage,
 } from '../data/eventsData';
-import { GUESTS_TITLE, ANSWER_NOT_SENT_TEXT, EVENT_MARK_CANCELLED } from '../components/events/eventWording';
+import { GUESTS_TITLE, ANSWER_NOT_SENT_TEXT, EVENT_MARK_CANCELLED, EVENT_NOT_FOR_YOU_TEXT } from '../components/events/eventWording';
 import { eventMarkText } from '../components/events/eventMark';
+import { eventShareLinks } from '../navigation/eventLink';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
 import { submitAnswer, flushAnswer, pendingAnswerFor, subscribeToAnswers } from '../data/pendingAnswers';
@@ -101,6 +102,8 @@ export default function EventDetailScreen() {
   const [rsvpPending, setRsvpPending] = useState(false);
   const [showGuests, setShowGuests] = useState(false);
   const [rsvpMessage, setRsvpMessage] = useState('');
+  // The Hub answers an outsider, a removed event and an unknown id with the same empty 404.
+  const [notForYou, setNotForYou] = useState(false);
   // The event ids this screen has already told the Hub about, so a reload never calls seen twice.
   const seenSent = useRef(new Set());
 
@@ -112,6 +115,7 @@ export default function EventDetailScreen() {
         if (fresh) {
           // An answer still waiting to be sent stays what the screen shows.
           const waiting = pendingAnswerFor(fresh.id);
+          setNotForYou(false);
           setEvent(waiting ? { ...fresh, rsvp: waiting.status } : fresh);
           return;
         }
@@ -119,6 +123,12 @@ export default function EventDetailScreen() {
       // Nothing to fall back to: the list passes the event in via route params,
       // and inventing one here would show the user somebody else's demo data.
     } catch (err) {
+      if (err?.status === 404) {
+        // Nothing about the event stays on screen, not even one passed in by the route.
+        setEvent(null);
+        setNotForYou(true);
+        return;
+      }
       console.warn('[EventDetail] load failed:', err?.status, err?.code, err?.message);
     } finally {
       setIsLoading(false);
@@ -213,10 +223,11 @@ export default function EventDetailScreen() {
   const handleShare = useCallback(async () => {
     if (!event) return;
     try {
+      const links = eventShareLinks(event.id);
       await Share.share({
         message: `You're invited: ${event.title}\n${formatEventDate(event.date)} at ${formatEventTime(
           event.date
-        )}${event.location?.name ? `\n${event.location.name}` : ''}`,
+        )}${event.location?.name ? `\n${event.location.name}` : ''}\n${links.web}\n${links.app}`,
       });
     } catch {
       /* user dismissed */
@@ -251,6 +262,17 @@ export default function EventDetailScreen() {
       },
     ]);
   }, [event, navigation]);
+
+  if (notForYou) {
+    return (
+      <SafeAreaView style={styles.loadingContainer} testID="event-not-for-you">
+        <Text style={styles.notForYou}>{EVENT_NOT_FOR_YOU_TEXT}</Text>
+        <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Back">
+          <Ionicons name="arrow-back" size={24} color={palette.primaryText} />
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
 
   if (isLoading || !event) {
     return (
@@ -416,6 +438,7 @@ export default function EventDetailScreen() {
 const useStyles = makeStyles((p) => ({
   container: { flex: 1, backgroundColor: p.backgroundBlue },
   loadingContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.backgroundBlue },
+  notForYou: { fontSize: 16, color: p.textSlate, textAlign: 'center', paddingHorizontal: 32, marginBottom: 16 },
   scroll: { paddingBottom: 24 },
   hero: {
     height: 320,
