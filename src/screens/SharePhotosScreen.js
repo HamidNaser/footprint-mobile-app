@@ -59,6 +59,27 @@
  * (private, so repeated here rather than imported) `useIsOffline` -- `NetworkMonitor.isOffline()`
  * / `isOnline()`, read through a hook subscribed via `NetworkMonitor.addListener`.
  *
+ * <h3>Counts before the preview comes back: the web's behaviour, kept on purpose</h3>
+ *
+ * Step 1's count line is drawn with the list from the first paint, and step 2's primary button
+ * always carries a number -- so with nobody ticked yet, or with `previewShare` still in flight,
+ * they read "0 photos" and "Share 0 photos". That is not an oversight and it is not this screen's
+ * preference: it is `ShareStep1.jsx:101,154` and `ShareStep2.jsx:33,61` exactly
+ * (`maker.preview?.included ?? 0`, rendered unconditionally), and FR-003 asks for "the same steps
+ * and wording".
+ *
+ * An earlier revision of this screen hid the count line until a preview arrived and showed a bare
+ * "Share" instead of "Share 0 photos", on the stated grounds that the web did the same. **It does
+ * not** -- that claim was checked against the web's source in this task's fix round 1 and was
+ * simply wrong; `shareMessages.js`'s doc comment describes the count as replacing a plain "Share",
+ * but no web screen ever renders that plain label. The phone-only behaviour was therefore an
+ * undocumented divergence resting on a false premise, and it is reverted here.
+ *
+ * The underlying UX question -- whether "Share 0 photos" reads as broken on first paint -- is a
+ * real one, and it is deliberately *not* answered one platform at a time. Answering it here would
+ * leave the two apps saying different things with nothing recording why; it belongs in a spec
+ * change that moves both. Until then the phone matches the web, warts included.
+ *
  * <h3>Notes on what this screen does not do</h3>
  *
  * - There is no separate hook file (no phone equivalent of the web's `useShareMaker.js`): one
@@ -130,6 +151,21 @@ export const STEP2_TEXT = Object.freeze({
   searchPlaceholder: 'Search people',
 });
 
+/**
+ * Step 2's own body wording, handed to `PeopleChooser` through its `lines` prop (T036 fix round 1,
+ * Important 1). Its own 058-era sentences belong to "Specific people", a different question in a
+ * different flow: nothing here is ever *saved*, only shared, and the list answers "who may
+ * receive this?" rather than "who may see this memory?". `failed` deliberately reads the same way
+ * step 1's own failure does -- one screen, one voice, and fails closed either way ("could not
+ * tell" is never shown as "there is nobody").
+ */
+const STEP2_CHOOSER_LINES = Object.freeze({
+  loading: 'Getting your people…',
+  none: 'There is nobody to share with yet. Friends and family you connect with will appear here.',
+  failed: 'Your people could not be loaded. Nothing was shared.',
+  noMatch: 'Nobody matches that search.',
+});
+
 /** Step 3 (`SHARE_STEP3_TEXT`), plus the phone's own in-flight line. */
 export const STEP3_TEXT = Object.freeze({
   title: 'Shared',
@@ -148,8 +184,8 @@ const MODE_KEYS = ['any', 'all', 'only'];
 /** "14 photos" / "1 photo" (`sharePhotoCountText`). */
 const photoCountText = (count) => `${count} ${count === 1 ? 'photo' : 'photos'}`;
 
-/** "Share 14 photos" (`shareButtonCountText`), the primary button once a count is known. */
-const shareButtonCountText = (count) => `Share ${photoCountText(count)}`;
+/** "Share 14 photos" (`shareButtonCountText`), the primary button on step 2. */
+const shareButtonCountText = (count) => `${BUTTON_LABELS.share} ${photoCountText(count)}`;
 
 /** The house style `homeScreenWording.js` already uses: "Lina and Omar". */
 const joinNames = (names) => {
@@ -309,6 +345,12 @@ export default function SharePhotosScreen({ navigation }) {
         );
         setRecipientStatus('ready');
       } catch {
+        // T036 fix round 1, Important 2: a failure is not permanent for the life of the screen.
+        // The guard is released again, so stepping back to step 1 and forward retries the read --
+        // otherwise one `503 connections_unavailable` would re-show the identical failure for
+        // ever, with no new call made and no way out but leaving the screen. A *successful* read
+        // is still made once only: connections do not depend on anything step 1 can change.
+        recipientsLoadedRef.current = false;
         if (mountedRef.current) setRecipientStatus('failed');
       }
     })();
@@ -455,11 +497,11 @@ export default function SharePhotosScreen({ navigation }) {
           })}
         </View>
 
-        {included !== null && (
-          <Text testID="share-step1-count" style={styles.count} accessibilityLiveRegion="polite">
-            {photoCountText(included)}
-          </Text>
-        )}
+        {/* Always drawn with the list, "0 photos" included -- `ShareStep1.jsx`'s own
+            `maker.preview?.included ?? 0`. See the file header. */}
+        <Text testID="share-step1-count" style={styles.count} accessibilityLiveRegion="polite">
+          {photoCountText(included ?? 0)}
+        </Text>
       </>
     );
   };
@@ -509,10 +551,11 @@ export default function SharePhotosScreen({ navigation }) {
         showChips
         title={STEP2_TEXT.title}
         searchPlaceholder={STEP2_TEXT.searchPlaceholder}
-        // "Share 14 photos" once the live count is known; the plain "Share" until it is, never
-        // "Share 0 photos" -- the same replacement the web's own `shareButtonCountText` documents.
-        saveLabel={included === null ? BUTTON_LABELS.share : shareButtonCountText(included)}
+        // `?? 0` exactly as the web's `ShareStep2.jsx` has it -- see "Counts before the preview
+        // comes back" in the file header for why the phone keeps the web's wording here.
+        saveLabel={shareButtonCountText(included ?? 0)}
         showChosenCount
+        lines={STEP2_CHOOSER_LINES}
         onSave={chooseRecipients}
         onBack={back}
       />

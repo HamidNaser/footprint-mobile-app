@@ -24,6 +24,15 @@
  * matching the web's `ShareRecipientList.jsx` (068 T017). Ticks survive chips hiding a row,
  * exactly as they already survive search hiding one.
  *
+ * 068 T036 fix round 1 (Important 1, spec.md FR-003) -- a fifth optional prop, `lines`, on the
+ * same additive pattern: a partial override of `PEOPLE_LINES`'s *body* wording (the loading,
+ * empty, failed and no-match states), merged over the defaults so a caller passing nothing, or
+ * only some keys, is unaffected. The four props added below cover only the happy path, which left
+ * this component's own 058-era sentences standing on the error paths of a flow they do not belong
+ * to: "Nothing was **saved**" inside Share photos, where nothing is ever saved, only shared, and
+ * "There is nobody to pick yet" where the question is who may *receive*. Same FR-003 defect as the
+ * one the four props below fixed, surviving on the paths that round did not walk.
+ *
  * 068 T035 fix round 1 (Critical 1/2, spec.md FR-003/FR-005) -- four more optional props, same
  * additive precedent as `showChips`: `title`, `searchPlaceholder`, `saveLabel` (each defaulting
  * to this component's own 058-era wording, so the existing "Specific people" caller,
@@ -94,13 +103,20 @@ const matchesChip = (person, key) => {
  * @param {boolean} [props.showChosenCount]  Shows `"{n} chosen"` (`testID="people-chosen-count"`)
  *   above the primary button, updating live with every tick (default `false` -- off for the
  *   existing "Specific people" caller, which has no such line).
+ * @param {{loading?: string, none?: string, failed?: string, noMatch?: string}} [props.lines]
+ *   A partial override of the body wording, merged over `PEOPLE_LINES`: any key left out keeps
+ *   this component's own default, so an omitted prop (every caller but 068's Share-photos step 2)
+ *   is unaffected. `title` is not read from here -- it has its own prop above.
  */
 export default function PeopleChooser({
   status, people = [], onSave, onBack, showChips = false,
   title = PEOPLE_LINES.title, searchPlaceholder = 'Search', saveLabel = 'Save', showChosenCount = false,
+  lines,
 }) {
   const styles = useStyles();
   const { palette } = useLook();
+  // Any key the caller left out keeps this component's own default.
+  const text = useMemo(() => ({ ...PEOPLE_LINES, ...(lines || {}) }), [lines]);
   const [query, setQuery] = useState('');
   const [ticked, setTicked] = useState(() => new Set());
   const [activeChips, setActiveChips] = useState(() => new Set());
@@ -147,21 +163,21 @@ export default function PeopleChooser({
       return (
         <View testID="people-loading" style={styles.noteRow}>
           <ActivityIndicator size="small" color={palette.textMuted} />
-          <Text style={styles.note}>{PEOPLE_LINES.loading}</Text>
+          <Text style={styles.note}>{text.loading}</Text>
         </View>
       );
     }
     if (!ready) {
       return (
         <Text testID="people-failed" style={styles.error} accessibilityLiveRegion="polite">
-          {PEOPLE_LINES.failed}
+          {text.failed}
         </Text>
       );
     }
     if (people.length === 0) {
       return (
         <Text testID="people-none" style={styles.note}>
-          {PEOPLE_LINES.none}
+          {text.none}
         </Text>
       );
     }
@@ -205,7 +221,7 @@ export default function PeopleChooser({
         <ScrollView testID="people-list" style={styles.scroll} keyboardShouldPersistTaps="handled">
           {shown.length === 0 ? (
             <Text testID="people-no-match" style={styles.note}>
-              {PEOPLE_LINES.noMatch}
+              {text.noMatch}
             </Text>
           ) : (
             shown.map(({ userId, name }) => {

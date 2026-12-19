@@ -358,3 +358,60 @@ describe('PeopleChooser -- optional Favorites/Family/Friends chips (068 T033)', 
     expect([...onSave.mock.calls[0][0]].sort()).toEqual(['u-omar', 'u-sami']);
   });
 });
+
+/**
+ * 068 T036 fix round 1 (Important 1, spec.md FR-003): `lines`, a fifth optional prop on the same
+ * additive pattern as `showChips`/`title`/`searchPlaceholder`/`saveLabel`/`showChosenCount` --
+ * a PARTIAL override of the body wording, merged over `PEOPLE_LINES`.
+ *
+ * The four props added in T035's fix round covered only the happy path, so this component's own
+ * 058-era sentences still stood on the error paths of a flow they do not belong to: "Nothing was
+ * **saved**" inside 068's Share photos, where nothing is ever saved, only shared. Pinned here so
+ * the default (every caller but that one) cannot drift, and so a caller overriding one line never
+ * loses the others.
+ */
+describe('PeopleChooser -- optional body wording (068 T036)', () => {
+  it('without lines, says exactly what it says today in every body state', async () => {
+    const failed = await render({ status: 'failed', people: [] });
+    expect(textOf(failed)).toContain(PEOPLE_LINES.failed);
+
+    const none = await render({ people: [] });
+    expect(textOf(none)).toContain(PEOPLE_LINES.none);
+
+    const loading = await render({ status: 'loading', people: [] });
+    expect(textOf(loading)).toContain(PEOPLE_LINES.loading);
+
+    const noMatch = await render();
+    await search(noMatch, 'zzz-nobody-matches');
+    expect(textOf(noMatch)).toContain(PEOPLE_LINES.noMatch);
+  });
+
+  it('a caller\'s own lines replace the defaults, in each body state', async () => {
+    const lines = {
+      loading: 'Getting them…',
+      none: 'There is nobody to share with yet.',
+      failed: 'Your people could not be loaded. Nothing was shared.',
+      noMatch: 'Nobody of that name.',
+    };
+
+    const failed = await render({ status: 'failed', people: [], lines });
+    expect(textOf(failed)).toContain(lines.failed);
+    expect(textOf(failed)).not.toContain('Nothing was saved');
+
+    const none = await render({ people: [], lines });
+    expect(textOf(none)).toContain(lines.none);
+    expect(textOf(none)).not.toContain(PEOPLE_LINES.none);
+
+    const loading = await render({ status: 'loading', people: [], lines });
+    expect(textOf(loading)).toContain(lines.loading);
+
+    const noMatch = await render({ lines });
+    await search(noMatch, 'zzz-nobody-matches');
+    expect(textOf(noMatch)).toContain(lines.noMatch);
+  });
+
+  it('a partial override keeps this component\'s own wording for every key left out', async () => {
+    const tree = await render({ status: 'failed', people: [], lines: { none: 'Nobody yet.' } });
+    expect(textOf(tree)).toContain(PEOPLE_LINES.failed);
+  });
+});
