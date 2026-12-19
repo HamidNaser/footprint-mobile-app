@@ -40,6 +40,9 @@ export function useSavedEventLink({ navigationRef, isAuthenticated, isLoading = 
   // only if the app starts signed out (signed in, `linking` opens it): reading it again after a
   // sign-out would open the same event a second time.
   const initialRead = useRef(false);
+  // Whether anyone is signed in now, for a launch URL that is read after sign-in already happened.
+  const signedIn = useRef(isAuthenticated);
+  signedIn.current = isAuthenticated;
 
   useEffect(() => {
     // Still finding out whether anyone is signed in: `isAuthenticated` is not yet an answer.
@@ -51,7 +54,9 @@ export function useSavedEventLink({ navigationRef, isAuthenticated, isLoading = 
       Linking.getInitialURL?.()
         .then((url) => {
           const id = eventIdFromUrl(url);
-          if (id) savedId.current = id;
+          // Read too late: the person signed in meanwhile, and a link kept now would open for a
+          // later, possibly different, sign-in.
+          if (id && !signedIn.current) savedId.current = id;
         })
         .catch(() => {});
     }
@@ -65,9 +70,11 @@ export function useSavedEventLink({ navigationRef, isAuthenticated, isLoading = 
   }, [isAuthenticated, isLoading]);
 
   useEffect(() => {
-    if (isLoading || !isAuthenticated || !savedId.current || !navigationRef?.isReady?.()) return;
+    if (isLoading || !isAuthenticated || !savedId.current) return;
     const eventId = savedId.current;
+    // A saved link is for this sign-in only: opened now if the navigator is ready, otherwise
+    // dropped, never kept for a later sign-in by someone else.
     savedId.current = null;
-    navigationRef.navigate('EventDetail', { eventId });
+    if (navigationRef?.isReady?.()) navigationRef.navigate('EventDetail', { eventId });
   }, [isAuthenticated, isLoading, navigationRef]);
 }
