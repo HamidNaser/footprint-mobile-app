@@ -112,6 +112,20 @@ describe('shareSome', () => {
   });
 });
 
+describe('shareSome failing part-way', () => {
+  it('records the ids of the batches that did go through', async () => {
+    const ids = Array.from({ length: 150 }, (_, i) => `e${i}`);
+    global.fetch
+      .mockResolvedValueOnce(answer({ shared: 99, failedIds: ['e5'], remaining: 0 }))
+      .mockRejectedValueOnce(new Error('Network request failed'));
+    const error = await shareSome('u1', ids, 'tok').catch((e) => e);
+    expect(error.shared).toBe(99);
+    expect(error.sharedIds).toHaveLength(99);
+    expect(error.sharedIds).not.toContain('e5');
+    expect(error.sharedIds).not.toContain('e120');
+  });
+});
+
 describe('dismissOffer', () => {
   it('posts the dismissal and accepts 204', async () => {
     global.fetch.mockResolvedValue({ ok: true, status: 204, json: async () => { throw new Error('empty'); } });

@@ -45,10 +45,10 @@ const flush = () => act(async () => { await Promise.resolve(); await Promise.res
 const press = (root, id) => act(async () => { await byId(root, id).props.onPress(); });
 
 let navigation;
-async function mount() {
+async function mount(extra = {}) {
   let root;
   await act(async () => {
-    root = renderer.create(<FamilyOfferScreen navigation={navigation} route={{ params: { personId: 'u-omar', name: 'Omar' } }} />);
+    root = renderer.create(<FamilyOfferScreen navigation={navigation} route={{ params: { personId: 'u-omar', name: 'Omar', ...extra } }} />);
   });
   await flush();
   return root;
@@ -198,5 +198,111 @@ describe('sharing', () => {
     await press(root, 'choose-cancel');
     expect(navigation.goBack).toHaveBeenCalled();
     expect(shareSome).not.toHaveBeenCalled();
+  });
+});
+
+describe('a token refresh', () => {
+  it('does not re-read page 1, re-tick what was unticked, or double the list', async () => {
+    let root;
+    const element = (token) => {
+      useAuth.mockReturnValue({ user: { id: 'u-me' }, accessToken: token });
+      return <FamilyOfferScreen navigation={navigation} route={{ params: { personId: 'u-omar', name: 'Omar' } }} />;
+    };
+    await act(async () => { root = renderer.create(element('tok')); });
+    await flush();
+    await press(root, 'choose-row-a'); // untick
+    await act(async () => { root.update(element('tok-2')); });
+    await flush();
+    expect(getFamilyOfferPage).toHaveBeenCalledTimes(1);
+    expect(byId(root, 'choose-row-a').props.accessibilityState.checked).toBe(false);
+    expect(root.root.findAll((n) => n.props?.testID === 'choose-row-a' && typeof n.props.onPress === 'function')).toHaveLength(1);
+    expect(says(root, 'Share 1')).toBe(true);
+  });
+
+  it('Try again after a failed first read replaces the list and keeps earlier ticks', async () => {
+    getFamilyOfferPage.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 503 }));
+    const root = await mount();
+    await press(root, 'choose-reload');
+    expect(root.root.findAll((n) => n.props?.testID === 'choose-row-a' && typeof n.props.onPress === 'function')).toHaveLength(1);
+  });
+});
+
+describe('offered memories beyond the first page', () => {
+  const pages = () => getFamilyOfferPage
+    .mockResolvedValueOnce({ offered: [mem('a', 'Beach day'), mem('b', 'Balcony garden')], others: [], nextCursor: '2' })
+    .mockResolvedValueOnce({ offered: [mem('c', 'Bread on Friday')], others: [mem('d', 'Football final')], nextCursor: null });
+
+  it('counts every offered memory on the button and says how many more are ticked', async () => {
+    pages();
+    const root = await mount({ count: 3 });
+    expect(says(root, 'Share 3')).toBe(true);
+    expect(says(root, '1 more, all ticked')).toBe(true);
+  });
+
+  it('an unticked one lowers the count', async () => {
+    pages();
+    const root = await mount({ count: 3 });
+    await press(root, 'choose-row-a');
+    expect(says(root, 'Share 2')).toBe(true);
+  });
+
+  it('Share pages through the rest first and sends every offered memory that is still ticked', async () => {
+    pages();
+    shareSome.mockResolvedValue({ shared: 3, failedIds: [] });
+    const root = await mount({ count: 3 });
+    await press(root, 'choose-share');
+    expect(getFamilyOfferPage).toHaveBeenLastCalledWith('u-omar', '2', 'tok');
+    expect(shareSome).toHaveBeenCalledWith('u-omar', ['a', 'b', 'c'], 'tok');
+  });
+
+  it('does not send an unticked one, and does not tick an other it paged past', async () => {
+    pages();
+    shareSome.mockResolvedValue({ shared: 2, failedIds: [] });
+    const root = await mount({ count: 3 });
+    await press(root, 'choose-row-b');
+    await press(root, 'choose-share');
+    expect(shareSome).toHaveBeenCalledWith('u-omar', ['a', 'c'], 'tok');
+  });
+
+  it('if the rest cannot be read, shares nothing and says so', async () => {
+    getFamilyOfferPage
+      .mockResolvedValueOnce({ offered: [mem('a', 'Beach day')], others: [], nextCursor: '1' })
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { status: 503 }));
+    const root = await mount({ count: 2 });
+    await press(root, 'choose-share');
+    expect(shareSome).not.toHaveBeenCalled();
+    expect(says(root, 'Nothing was changed')).toBe(true);
+  });
+});
+
+describe('guards', () => {
+  it('Show more cannot be pressed twice at once', async () => {
+    let release;
+    getFamilyOfferPage
+      .mockResolvedValueOnce({ offered: [mem('a', 'Beach day')], others: [], nextCursor: '1' })
+      .mockImplementationOnce(() => new Promise((r) => { release = r; }));
+    const root = await mount();
+    await act(async () => { byId(root, 'choose-more').props.onPress(); });
+    await act(async () => { byId(root, 'choose-more').props.onPress(); });
+    expect(getFamilyOfferPage).toHaveBeenCalledTimes(2);
+    await act(async () => { release({ offered: [], others: [], nextCursor: null }); });
+  });
+
+  it('a batch failing part-way does not call the shared ones failed', async () => {
+    shareSome.mockRejectedValue(Object.assign(new Error('x'), { shared: 1, sharedIds: ['a'] }));
+    const root = await mount();
+    await press(root, 'choose-share');
+    expect(says(root, 'Shared 1 of 2 with Omar. 1 could not be shared.')).toBe(true);
+    shareSome.mockResolvedValue({ shared: 1, failedIds: [] });
+    await press(root, 'choose-retry');
+    expect(shareSome).toHaveBeenLastCalledWith('u-omar', ['b'], 'tok');
+  });
+
+  it('the Choose route is registered, and Choose passes the count', () => {
+    const fs = require('fs');
+    const nav = fs.readFileSync(require.resolve('../../navigation/AppNavigator.js'), 'utf8');
+    expect(nav).toMatch(/name="FamilyOffer"\s+component=\{FamilyOfferScreen\}/);
+    const screen = fs.readFileSync(require.resolve('../FamilyScreen.js'), 'utf8');
+    expect(screen).toMatch(/navigate\('FamilyOffer', \{[^}]*count:/);
   });
 });
