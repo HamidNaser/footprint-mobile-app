@@ -15,12 +15,19 @@
  * It never reads `AsyncStorage`/`STORY_CARD_LATER_KEY` -- that flag only hides the Home card
  * for one import (`StoryCard.js`); it has no bearing on how many memories are actually waiting,
  * which is what this hook reports.
+ *
+ * Whole-branch review fix (Important 1) -- `navigation` is an optional second argument, read
+ * again every time the screen takes focus, exactly as `useWaitingCount` already does with its
+ * own `navigation` argument: without it, the Journal header's badge never refreshed after a
+ * fresh sign-in until some unrelated event happened to trigger a reload. `navigation` is
+ * optional: a caller that passes nothing, or a stand-in with no `addListener`, still reads once
+ * on mount, unchanged from before this fix.
  */
 import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getStoryBacklog } from '../api/StoryBacklogApi';
 
-export function useStoryBacklogCount() {
+export function useStoryBacklogCount(navigation) {
   const { accessToken } = useAuth();
   const signedIn = Boolean(accessToken);
   const [count, setCount] = useState(null);
@@ -31,17 +38,24 @@ export function useStoryBacklogCount() {
       return undefined;
     }
     let live = true;
-    getStoryBacklog()
-      .then((backlog) => {
-        if (!live) return;
-        const n = backlog?.count;
-        setCount(Number.isFinite(n) && n > 0 ? n : null);
-      })
-      .catch(() => {
-        if (live) setCount(null);
-      });
-    return () => { live = false; };
-  }, [signedIn]);
+    const load = () => {
+      getStoryBacklog()
+        .then((backlog) => {
+          if (!live) return;
+          const n = backlog?.count;
+          setCount(Number.isFinite(n) && n > 0 ? n : null);
+        })
+        .catch(() => {
+          if (live) setCount(null);
+        });
+    };
+    load();
+    const unsubscribe = navigation?.addListener?.('focus', load);
+    return () => {
+      live = false;
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, [signedIn, navigation]);
 
   return count;
 }

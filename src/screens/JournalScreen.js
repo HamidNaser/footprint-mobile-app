@@ -635,7 +635,7 @@ export default function JournalScreen({ navigation, route }) {
   // T026's own hook: `null` for "no number", never `0` -- coalesced below, right at the one
   // place `NotificationBadge`'s unrelated `unreadNotificationCount` default could otherwise
   // leak through.
-  const storyBacklogCount = useStoryBacklogCount();
+  const storyBacklogCount = useStoryBacklogCount(navigation);
   const handleImportPhotos = useCallback(() => {
     closePhotosSheet();
     navigation.navigate('Import');
