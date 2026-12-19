@@ -190,9 +190,26 @@ describe('sharing', () => {
     shareSome.mockRejectedValue(Object.assign(new Error('Network request failed'), { shared: 0 }));
     const root = await mount();
     await press(root, 'choose-share');
-    expect(says(root, 'Could not share. Check your connection and try again. Nothing was changed.')).toBe(true);
+    expect(says(root, 'Sharing needs a connection. Nothing was changed.')).toBe(true);
     expect(says(root, 'Share 2')).toBe(true);
     expect(refreshLocalMemories).not.toHaveBeenCalled();
+  });
+
+  it('404: says they are no longer in your family and nothing was shared', async () => {
+    shareSome.mockRejectedValue(Object.assign(new Error('Request failed (404)'), { shared: 0, status: 404 }));
+    const root = await mount();
+    await press(root, 'choose-share');
+    expect(says(root, 'Omar is not in your family any more. Nothing was shared.')).toBe(true);
+    expect(says(root, 'needs a connection')).toBe(false);
+  });
+
+  it('503: says your family could not be checked, nothing changed, try again', async () => {
+    shareSome.mockRejectedValue(Object.assign(new Error('Request failed (503)'), { shared: 0, status: 503 }));
+    const root = await mount();
+    await press(root, 'choose-share');
+    expect(says(root, 'Could not check your family right now. Nothing was changed. Try again.')).toBe(true);
+    expect(says(root, 'needs a connection')).toBe(false);
+    expect(says(root, 'Share 2')).toBe(true);
   });
 
   it('Cancel goes back without sharing', async () => {

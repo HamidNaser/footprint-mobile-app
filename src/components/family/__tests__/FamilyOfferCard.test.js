@@ -123,9 +123,26 @@ describe('Share all', () => {
     shareAll.mockRejectedValue(Object.assign(new Error('Network request failed'), { shared: 0 }));
     const tree = await render();
     await press(tree, 'family-offer-share-all');
-    expect(says(tree, 'Could not share. Check your connection and try again. Nothing was changed.')).toBe(true);
+    expect(says(tree, 'Sharing needs a connection. Nothing was changed.')).toBe(true);
     expect(button(tree, 'family-offer-share-all')).toBeTruthy();
     expect(props.onShared).not.toHaveBeenCalled();
+  });
+
+  it('404: says they are no longer in your family and nothing was shared, not "needs a connection"', async () => {
+    shareAll.mockRejectedValue(Object.assign(new Error('Request failed (404)'), { shared: 0, status: 404 }));
+    const tree = await render();
+    await press(tree, 'family-offer-share-all');
+    expect(says(tree, 'Omar is not in your family any more. Nothing was shared.')).toBe(true);
+    expect(says(tree, 'needs a connection')).toBe(false);
+  });
+
+  it('503: says your family could not be checked, nothing changed, try again -- not "needs a connection"', async () => {
+    shareAll.mockRejectedValue(Object.assign(new Error('Request failed (503)'), { shared: 0, status: 503 }));
+    const tree = await render();
+    await press(tree, 'family-offer-share-all');
+    expect(says(tree, 'Could not check your family right now. Nothing was changed. Try again.')).toBe(true);
+    expect(says(tree, 'needs a connection')).toBe(false);
+    expect(button(tree, 'family-offer-share-all')).toBeTruthy();
   });
 
   it('a connection lost part-way reports what did get shared, and offers Try again', async () => {

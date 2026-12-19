@@ -111,6 +111,31 @@ describe('the offers on the Family screen', () => {
     expect(byId(root, 'family-offer-row-u-huda')).toBeTruthy();
   });
 
+  it('a failed offers read says so with Try again, never "nothing to share", and Try again reads again', async () => {
+    getFamilyOffers.mockRejectedValueOnce(Object.assign(new Error('Request failed (503)'), { status: 503 }));
+    const root = await mount();
+    expect(says(root, "Couldn't check whether any family is missing memories")).toBe(true);
+    expect(says(root, "doesn't have")).toBe(false);
+    expect(byId(root, 'family-offers-retry')).toBeTruthy();
+    await act(async () => { await byId(root, 'family-offers-retry').props.onPress(); });
+    await flush();
+    expect(getFamilyOffers).toHaveBeenCalledTimes(2);
+    expect(says(root, "Couldn't check whether")).toBe(false);
+    expect(says(root, "Omar doesn't have 12 memories you shared with Family.")).toBe(true);
+  });
+
+  it('a malformed offers answer is also said, not drawn as nothing', async () => {
+    getFamilyOffers.mockRejectedValueOnce(new Error('Unexpected answer from the server'));
+    const root = await mount();
+    expect(says(root, "Couldn't check whether any family is missing memories")).toBe(true);
+  });
+
+  it('a good offers read shows no such notice', async () => {
+    const root = await mount();
+    expect(says(root, "Couldn't check whether")).toBe(false);
+    expect(byId(root, 'family-offers-retry')).toBeUndefined();
+  });
+
   it('Choose, from the card or the row, goes to the Choose screen for that person', async () => {
     const root = await mount();
     await act(async () => { byId(root, 'family-offer-choose').props.onPress(); });
