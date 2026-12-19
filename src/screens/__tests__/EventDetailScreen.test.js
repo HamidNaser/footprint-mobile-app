@@ -439,3 +439,104 @@ describe('an answer that could not be sent outlives the screen (fix round 1)', (
     expect(mockMarkSeen).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('the invite link (FR-010, FR-011, US3-AS1, AS2, AS3, AS5, SC-004; a-p-host, a-p-invites)', () => {
+  const { Share, View } = require('react-native');
+  const WEB_LINK = 'https://aqrava.com/events?e=ev1';
+  const APP_LINK = 'footprint://events/ev1';
+  const NOT_FOR_YOU = 'This invitation isn’t available — it may not be for you, or it was removed';
+  let shareSpy;
+  beforeEach(() => { shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({}); });
+  afterEach(() => { shareSpy.mockRestore(); });
+
+  it('a guest tapping Share invite shares the web link and the app link', async () => {
+    const tree = await render(makeEvent({ ...GUEST, mark: null }));
+    await pressByText(tree, 'Share invite');
+    expect(shareSpy).toHaveBeenCalledTimes(1);
+    const { message } = shareSpy.mock.calls[0][0];
+    expect(message).toContain(WEB_LINK);
+    expect(message).toContain(APP_LINK);
+  });
+
+  it('the host Share button shares the same two links', async () => {
+    const tree = await render(makeEvent({ tab: 'my', guests: FOUR }));
+    await pressByText(tree, 'Share');
+    expect(shareSpy).toHaveBeenCalledTimes(1);
+    const { message } = shareSpy.mock.calls[0][0];
+    expect(message).toContain(WEB_LINK);
+    expect(message).toContain(APP_LINK);
+  });
+
+  it('the host and the guest share exactly the same links', async () => {
+    const links = (m) => m.match(/(https?:\/\/\S+|footprint:\/\/\S+)/g);
+    const host = await render(makeEvent({ tab: 'my', guests: FOUR }));
+    await pressByText(host, 'Share');
+    const guest = await render(makeEvent({ ...GUEST, mark: null }));
+    await pressByText(guest, 'Share invite');
+    expect(links(shareSpy.mock.calls[0][0].message)).toEqual(links(shareSpy.mock.calls[1][0].message));
+  });
+
+  it('an invited person opening from the link (id only) lands on the invitation, ready to answer', async () => {
+    mockAuthed = true;
+    mockGetEvent.mockResolvedValue(makeEvent({ ...GUEST, mark: null }));
+    mockParams = { eventId: 'ev1' };
+    let tree;
+    await act(async () => { tree = renderer.create(<EventDetailScreen />); });
+    expect(mockGetEvent).toHaveBeenCalledWith('ev1');
+    expect(texts(tree)).toContain('Grandpa Yusuf’s 80th');
+    ['Going', 'Maybe', 'Can\'t go'].forEach((t) => expect(findText(tree, t).length).toBeGreaterThan(0));
+    expect(findText(tree, NOT_FOR_YOU)).toHaveLength(0);
+  });
+
+  describe.each([
+    ['an outsider', 404],
+    ['a removed event', 404],
+    ['an unknown id', 404],
+  ])('%s', (_name, status) => {
+    it('sees only the not-for-you message, nothing about the event', async () => {
+      mockAuthed = true;
+      mockGetEvent.mockRejectedValue(Object.assign(new Error('Not Found'), { status }));
+      mockParams = { eventId: 'ev1' };
+      let tree;
+      await act(async () => { tree = renderer.create(<EventDetailScreen />); });
+      expect(texts(tree).filter(Boolean)).toEqual([NOT_FOR_YOU]);
+      expect(tree.root.findAll((n) => n.props?.testID === 'event-not-for-you').length).toBeGreaterThan(0);
+      expect(findText(tree, 'Share invite')).toHaveLength(0);
+      expect(findText(tree, 'Going')).toHaveLength(0);
+      expect(mockMarkSeen).not.toHaveBeenCalled();
+    });
+  });
+
+  it('the three cases look identical', async () => {
+    mockAuthed = true;
+    mockParams = { eventId: 'ev1' };
+    const shots = [];
+    for (const id of ['ev1', 'gone', 'nope']) {
+      mockParams = { eventId: id };
+      mockGetEvent.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
+      let tree;
+      await act(async () => { tree = renderer.create(<EventDetailScreen />); });
+      shots.push(JSON.stringify(tree.toJSON()));
+    }
+    expect(new Set(shots).size).toBe(1);
+  });
+
+  it('a 404 replaces a stale event passed in the route: nothing about it stays on screen', async () => {
+    mockAuthed = true;
+    mockGetEvent.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
+    const tree = await render(makeEvent({ ...GUEST, mark: null }));
+    await focusAll();
+    expect(texts(tree).filter(Boolean)).toEqual([NOT_FOR_YOU]);
+    expect(JSON.stringify(tree.toJSON())).not.toContain('Riverside Hall');
+    expect(JSON.stringify(tree.toJSON())).not.toContain('Mira');
+  });
+
+  it('a failure that is not a 404 does not claim the event is unavailable', async () => {
+    mockAuthed = true;
+    mockGetEvent.mockRejectedValue(offlineError());
+    mockParams = { eventId: 'ev1' };
+    let tree;
+    await act(async () => { tree = renderer.create(<EventDetailScreen />); });
+    expect(findText(tree, NOT_FOR_YOU)).toHaveLength(0);
+  });
+});
