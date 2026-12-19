@@ -7,7 +7,7 @@
 const SCREEN_NAMES = [
   'HomeScreen', 'JournalScreen', 'PersonJournalScreen', 'FamilySummaryScreen', 'FamilyScreen',
   'FriendsScreen', 'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen',
-  'DeleteAccountScreen', 'ChangePasswordScreen', 'ImportScreen', 'UndatedPhotosScreen',
+  'DeleteAccountScreen', 'ChangePasswordScreen', 'ImportScreen', 'SharePhotosScreen', 'UndatedPhotosScreen',
   'StoryBacklogScreen', 'LoginScreen', 'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen',
   'EventFormScreen', 'capture/CaptureScreen', 'PlaceMemoryScreen',
 ];

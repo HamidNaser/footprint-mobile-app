@@ -9,7 +9,7 @@ const SCREENS = [
   'HomeScreen', 'JournalScreen', 'PersonJournalScreen', 'FamilySummaryScreen', 'FriendsScreen',
   'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen', 'ChangePasswordScreen',
   'HelpScreen', 'RequestsScreen', 'BlockedPeopleScreen', 'DeleteAccountScreen', 'ImportScreen',
-  'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'AccountDeletionDoneScreen',
+  'SharePhotosScreen', 'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'AccountDeletionDoneScreen',
   'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen', 'EventFormScreen',
   'capture/CaptureScreen', 'PersonProfileScreen', 'MyPrivacyScreen', 'PlaceMemoryScreen',
 ];

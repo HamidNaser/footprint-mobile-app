@@ -23,6 +23,8 @@ import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
 import PeopleScreen from '../screens/PeopleScreen';
 import FacePersonScreen from '../screens/FacePersonScreen';
+// 068 T036: the closed journal's Share-photos flow -- one route, three internal steps.
+import SharePhotosScreen from '../screens/SharePhotosScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
 import StoryBacklogScreen from '../screens/StoryBacklogScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -273,6 +275,14 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="Import"
               component={ImportScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 068 (T036, US1/US2.3): Journal -> Photos -> Share photos, opened by `PhotosSheet`. */}
+            <Stack.Screen
+              name="SharePhotos"
+              component={SharePhotosScreen}
               options={{
                 presentation: 'card',
               }}
