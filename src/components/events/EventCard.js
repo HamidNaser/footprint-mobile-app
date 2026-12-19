@@ -88,21 +88,23 @@ const EventCard = memo(({ event, onPress }) => {
           </Text>
         )}
         {isHost ? (
-          <View
-            style={[
-              styles.statusTag,
-              event.status === 'draft' ? styles.draftTag : styles.publishedTag,
-            ]}
-          >
-            <Text
+          event.status !== 'cancelled' && (
+            <View
               style={[
-                styles.statusTagText,
-                event.status === 'draft' ? styles.draftTagText : styles.publishedTagText,
+                styles.statusTag,
+                event.status === 'draft' ? styles.draftTag : styles.publishedTag,
               ]}
             >
-              {event.status === 'draft' ? 'Draft' : 'Published'}
-            </Text>
-          </View>
+              <Text
+                style={[
+                  styles.statusTagText,
+                  event.status === 'draft' ? styles.draftTagText : styles.publishedTagText,
+                ]}
+              >
+                {event.status === 'draft' ? 'Draft' : 'Published'}
+              </Text>
+            </View>
+          )
         ) : (
           <RsvpPill status={event.rsvp || 'invited'} size="sm" />
         )}

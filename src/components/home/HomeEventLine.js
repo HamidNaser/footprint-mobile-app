@@ -10,6 +10,7 @@ import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import EventCard from '../events/EventCard';
 import { eventMarkText } from '../events/eventMark';
+import { EVENT_MARK_CANCELLED } from '../events/eventWording';
 import { formatPeriodDate } from '../../utils/periodDate';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
@@ -43,7 +44,7 @@ const HomeEventLine = memo(({ event }) => {
           {event?.title || 'Untitled event'}
         </Text>
         {!!mark && (
-          <Text testID="event-mark" style={[styles.mark, mark === 'Cancelled' && styles.markCancelled]}>
+          <Text testID="event-mark" style={[styles.mark, mark === EVENT_MARK_CANCELLED && styles.markCancelled]}>
             {mark}
           </Text>
         )}
