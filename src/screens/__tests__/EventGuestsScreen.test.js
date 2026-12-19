@@ -92,7 +92,7 @@ describe('EventGuestsScreen: the page (a-p-pick)', () => {
       expect(byId(root, id).props.accessibilityRole).toBe('checkbox');
       expect(byId(root, id).props.accessibilityState.checked).toBe(false);
     });
-    expect(root.findAll((n) => n.props.testID === 'guest-row-u-lina')).toHaveLength(1);
+    expect(root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'guest-row-u-lina')).toHaveLength(1);
   });
 
   it('shows Family or Friend on a person, and a star on a favourite only', async () => {

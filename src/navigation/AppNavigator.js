@@ -33,6 +33,7 @@ import InterviewModeScreen from '../screens/InterviewModeScreen';
 import EventsScreen from '../screens/EventsScreen';
 import EventDetailScreen from '../screens/EventDetailScreen';
 import EventFormScreen from '../screens/EventFormScreen';
+import EventGuestsScreen from '../screens/EventGuestsScreen';
 import CaptureScreen from '../screens/capture/CaptureScreen';
 import PersonProfileScreen from '../screens/PersonProfileScreen';
 import MyPrivacyScreen from '../screens/MyPrivacyScreen';
@@ -358,6 +359,8 @@ function AppNavigatorBody() {
                 presentation: 'fullScreenModal',
               }}
             />
+            {/* 069 T065: the full Invite guests page; the details screen opens it with `{ eventId, guests }`. */}
+            <Stack.Screen name="EventGuests" component={EventGuestsScreen} options={{ presentation: 'card' }} />
             {/* 046: Memories still to write. Registered beside Capture so Capture's "Back to the
                 list" finds it in its own navigator's route names. */}
             <Stack.Screen name="StoryBacklog" component={StoryBacklogScreen} />
