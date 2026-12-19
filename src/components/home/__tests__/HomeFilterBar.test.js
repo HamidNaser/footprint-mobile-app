@@ -15,10 +15,9 @@
  * `useWaitingCount.test.js`) is untouched by this task; these tests only pin how the number already
  * computed is *drawn*.
  *
- * The two 039 T041 tests below this comment ("shows the waiting number on Suggestions" /
- * "shows no number...") still assert the *old* inline-text contract and will need updating once
- * T038 lands -- left as-is here since T037 only adds new failing tests, it does not fix up tests
- * whose contract the next task is about to replace.
+ * 068 T038: the two 039 T041 tests below this comment ("shows the waiting number on Suggestions" /
+ * "shows no number...") asserted the *old* inline-text contract ("Suggestions 3") and are updated
+ * here, alongside the implementation, to the new NotificationBadge-based one.
  */
 import React from 'react';
 import { Text, TouchableOpacity } from 'react-native';
@@ -80,10 +79,20 @@ describe('HomeFilterBar', () => {
     expect(onChange.mock.calls).toEqual([['suggestions'], ['following']]);
   });
 
-  // 039 T041 (FR-026)
+  // 039 T041 (FR-026); 068 T038: the count now lives on a NotificationBadge, not the label text
+  // -- so the plain label stays "Suggestions" even with a count, and the number shows up as its
+  // own text node (hence `label`, which concatenates every Text child, now reads "Suggestions3").
   it('shows the waiting number on Suggestions, and nowhere else', async () => {
     const tree = await render({ suggestionsCount: 3 });
-    expect(buttons(tree).map(label)).toEqual(['For You', 'Suggestions 3', 'Following']);
+    const [forYou, , following] = buttons(tree);
+    const suggestions = suggestionsButton(tree);
+    expect(label(forYou)).toBe('For You');
+    expect(label(following)).toBe('Following');
+    expect(textsIn(suggestions)).toContain('Suggestions');
+    expect(textsIn(suggestions)).not.toContain('Suggestions 3');
+    const badges = suggestions.findAllByType(NotificationBadge);
+    expect(badges).toHaveLength(1);
+    expect(badges[0].props.count).toBe(3);
   });
 
   it('shows no number with none waiting or none readable', async () => {

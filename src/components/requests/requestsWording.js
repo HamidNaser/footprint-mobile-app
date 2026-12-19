@@ -296,9 +296,24 @@ export function requestsBannerLabel(count) {
   return Number.isFinite(count) && count > 0 ? `${REQUESTS_TITLE} ${count} \u203A` : `${REQUESTS_TITLE} \u203A`;
 }
 
-/** "Suggestions 3" on the Home chip; with none waiting, just "Suggestions" (FR-026). */
-export function suggestionsChipLabel(base, count) {
-  return Number.isFinite(count) && count > 0 ? `${base} ${count}` : base;
+/**
+ * The Home chip's visible label for Suggestions -- always just the base word now (068 T038,
+ * FR-013): the waiting count moved off this label and onto a red `NotificationBadge` instead
+ * (`suggestionsAccessibilityLabel` carries it for a screen reader). Kept as a function, not
+ * collapsed to the plain constant, so a caller passing a count is not silently wrong.
+ */
+export function suggestionsChipLabel(base) {
+  return base;
+}
+
+/**
+ * What a screen reader hears for the Suggestions chip, carrying the waiting count the visible
+ * label no longer shows (068 T038, FR-013): "Suggestions, 3 waiting", or just "Suggestions" at
+ * 0, null, undefined, or an unreadable (negative/non-finite) count -- "cannot be read" reads the
+ * same as "none waiting".
+ */
+export function suggestionsAccessibilityLabel(base, count) {
+  return Number.isFinite(count) && count > 0 ? `${base}, ${count} waiting` : base;
 }
 
 // Counter-question (T044, FR-013): the two words do not fit; the sender changes their own or withdraws.

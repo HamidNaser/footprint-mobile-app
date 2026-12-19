@@ -94,6 +94,12 @@ jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me', name: 'Nadia', avatarUrl: null }, accessToken: 'token-1' }),
 }));
 
+// 068 T038: HomeFilterBar's Suggestions badge now mounts a real NotificationBadge, which reads
+// useRealtime unconditionally (even when given an explicit count), so Home's render tree needs it.
+jest.mock('../../context', () => ({
+  useRealtime: () => ({ isConnected: true, unreadNotificationCount: 0, notifications: [] }),
+}));
+
 jest.mock('../../services/HomeService', () => {
   class ConnectionsUnavailableError extends Error {}
   return {
