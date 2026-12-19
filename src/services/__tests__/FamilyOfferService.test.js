@@ -6,7 +6,7 @@ jest.mock('../../sync', () => ({ SyncEngine: { sync: jest.fn(() => Promise.resol
 
 import { SyncEngine } from '../../sync';
 import {
-  getFamilyOffers, shareAll, shareSome, dismissOffer, refreshLocalMemories,
+  getFamilyOffers, getFamilyOfferPage, shareAll, shareSome, dismissOffer, refreshLocalMemories,
 } from '../FamilyOfferService';
 
 const answer = (body, ok = true, status = 200) => ({ ok, status, json: async () => body });
@@ -29,6 +29,24 @@ describe('getFamilyOffers', () => {
     await expect(getFamilyOffers('tok')).rejects.toThrow();
     global.fetch.mockResolvedValue(answer({ nope: 1 }));
     await expect(getFamilyOffers('tok')).rejects.toThrow();
+  });
+});
+
+describe('getFamilyOfferPage', () => {
+  it('reads a person\'s page, with the cursor when there is one', async () => {
+    global.fetch.mockResolvedValue(answer({ offered: [{ entryId: 'a' }], others: [], nextCursor: '100' }));
+    const page = await getFamilyOfferPage('u 1', '100', 'tok');
+    expect(global.fetch.mock.calls[0][0]).toMatch(/\/journals\/family-offers\/u%201\?cursor=100$/);
+    expect(page).toEqual({ offered: [{ entryId: 'a' }], others: [], nextCursor: '100' });
+    await getFamilyOfferPage('u1', null, 'tok');
+    expect(global.fetch.mock.calls[1][0]).toMatch(/\/family-offers\/u1$/);
+  });
+
+  it('throws with the status on 404 and 503, and on a malformed answer', async () => {
+    global.fetch.mockResolvedValue(answer(null, false, 404));
+    await expect(getFamilyOfferPage('u1', null, 'tok')).rejects.toMatchObject({ status: 404 });
+    global.fetch.mockResolvedValue(answer({ offered: 'x' }));
+    await expect(getFamilyOfferPage('u1', null, 'tok')).rejects.toThrow();
   });
 });
 
