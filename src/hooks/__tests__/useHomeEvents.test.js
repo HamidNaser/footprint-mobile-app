@@ -137,4 +137,42 @@ describe('useHomeEvents', () => {
     expect(ids(m.ref)).toEqual(['b']);
     m.unmount();
   });
+
+  describe('invited and cancelled events (069 FR-006, FR-013, US2-AS1, US2-AS3)', () => {
+    it('keeps a cancelled event, host or guest, with its status', async () => {
+      tabs.my = [ev('mine-gone', 'me', [], { status: 'cancelled' })];
+      tabs.invites = [ev('theirs-gone', 'x', [], { status: 'cancelled', mark: null })];
+      const m = mount({ people: [], chip: 'all' });
+      await flush();
+      expect(ids(m.ref)).toEqual(['mine-gone', 'theirs-gone']);
+      expect(m.ref.current.events.every((e) => e.status === 'cancelled')).toBe(true);
+      m.unmount();
+    });
+
+    it('still drops a draft', async () => {
+      tabs.my = [ev('draft', 'me', [], { status: 'draft' }), ev('pub', 'me')];
+      const m = mount({ people: [], chip: 'all' });
+      await flush();
+      expect(ids(m.ref)).toEqual(['pub']);
+      m.unmount();
+    });
+
+    it('hands the New and Changed marks through so Home can show them', async () => {
+      tabs.invites = [ev('n', 'x', [], { mark: 'new' }), ev('c', 'x', [], { mark: 'changed' })];
+      const m = mount({ people: [], chip: 'all' });
+      await flush();
+      const byId = Object.fromEntries(m.ref.current.events.map((e) => [e.id, e.mark]));
+      expect(byId).toEqual({ n: 'new', c: 'changed' });
+      m.unmount();
+    });
+
+    it('lists an event once when it comes back on both tabs', async () => {
+      tabs.my = [ev('same', 'me', [], { status: 'cancelled' })];
+      tabs.invites = [ev('same', 'me', [], { status: 'cancelled' })];
+      const m = mount({ people: [], chip: 'all' });
+      await flush();
+      expect(ids(m.ref)).toEqual(['same']);
+      m.unmount();
+    });
+  });
 });
