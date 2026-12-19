@@ -106,3 +106,32 @@ describe('HomeEventLine (028 FR-008)', () => {
     expect(line(tree).props.accessibilityState).toEqual(expect.objectContaining({ expanded: false }));
   });
 });
+
+describe('HomeEventLine marks (069 T068, FR-006, FR-007, FR-013)', () => {
+  const lineMarks = (tree) =>
+    line(tree)
+      .findAllByType(Text)
+      .filter((t) => t.props.testID === 'event-mark')
+      .map((t) => (Array.isArray(t.props.children) ? t.props.children.join('') : t.props.children));
+
+  it('marks the line New or Changed from mark, for a guest', async () => {
+    expect(lineMarks(await render({ event: event({ mark: 'new' }) }))).toEqual(['New']);
+    expect(lineMarks(await render({ event: event({ mark: 'changed' }) }))).toEqual(['Changed']);
+  });
+
+  it('marks the line Cancelled from status, and Cancelled wins over New and Changed', async () => {
+    expect(lineMarks(await render({ event: event({ status: 'cancelled' }) }))).toEqual(['Cancelled']);
+    expect(lineMarks(await render({ event: event({ status: 'cancelled', mark: 'new' }) }))).toEqual(['Cancelled']);
+    expect(lineMarks(await render({ event: event({ status: 'cancelled', mark: 'changed' }) }))).toEqual(['Cancelled']);
+  });
+
+  it('shows no mark when mark is null and the event is not cancelled', async () => {
+    expect(lineMarks(await render())).toEqual([]);
+  });
+
+  it('shows the host no New or Changed, but Cancelled on a cancelled event', async () => {
+    expect(lineMarks(await render({ event: event({ tab: 'my', mark: 'new' }) }))).toEqual([]);
+    expect(lineMarks(await render({ event: event({ tab: 'my', status: 'cancelled' }) }))).toEqual(['Cancelled']);
+  });
+});
+
