@@ -241,6 +241,16 @@ export const PEOPLE_ENDPOINTS = {
 };
 
 /**
+ * Feature 068: the closed-journal board's photo-share routes (contracts/api.md) -- "what would
+ * sharing these people's photos with this audience look like right now?" and "do it". Phone-side
+ * equivalent of the web's `PHOTO_SHARE_ENDPOINTS` (same feature, same backend contract).
+ */
+export const PHOTO_SHARE_ENDPOINTS = {
+  PREVIEW: '/photo-shares/preview',
+  SHARE: '/photo-shares',
+};
+
+/**
  * Build full URL for an endpoint
  * @param {string} baseUrl - Base URL (AUTH_BASE_URL or HUB_BASE_URL)
  * @param {string} endpoint - Endpoint path
