@@ -84,6 +84,9 @@ jest.mock('../../repositories', () => ({
     getById: jest.fn(),
     getByServerId: jest.fn(),
     hardDelete: jest.fn(),
+    // 067: _handleUpdateSuccess applies the single-operation response back onto the row when
+    // there is one to apply -- this file's fallback updates return `{ id: 'srv-9' }`, so it is.
+    applyServerUpdate: jest.fn(),
   },
 }));
 

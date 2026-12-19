@@ -44,6 +44,45 @@ class CommentsApiClass {
     const entry = await ApiClient.get(url);
     return entry.comments || [];
   }
+
+  /**
+   * Edit a comment on a journal entry. Writer only -- the Hub enforces this
+   * and surfaces a 403 when the caller is not the comment's writer.
+   * @param {string} entryId - Entry the comment belongs to
+   * @param {string} commentId - Comment to edit
+   * @param {string} text - New comment text
+   * @returns {Promise<{id: string, author: object, text: string, createdAt: string, updatedAt?: string}>}
+   */
+  async editComment(entryId, commentId, text) {
+    if (!entryId) throw new Error('Editing a comment needs the entry id');
+    if (!commentId) throw new Error('Editing a comment needs the comment id');
+    if (!text) throw new Error('Editing a comment needs the new text');
+
+    const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.EDIT_COMMENT, {
+      id: entryId,
+      commentId,
+    });
+    const response = await ApiClient.patch(url, { text });
+    return response;
+  }
+
+  /**
+   * Delete a comment from a journal entry. Writer or memory owner -- the Hub
+   * enforces this and surfaces a 403 when the caller is neither.
+   * @param {string} entryId - Entry the comment belongs to
+   * @param {string} commentId - Comment to delete
+   * @returns {Promise<void>}
+   */
+  async deleteComment(entryId, commentId) {
+    if (!entryId) throw new Error('Deleting a comment needs the entry id');
+    if (!commentId) throw new Error('Deleting a comment needs the comment id');
+
+    const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.DELETE_COMMENT, {
+      id: entryId,
+      commentId,
+    });
+    await ApiClient.delete(url);
+  }
 }
 
 export const CommentsApi = new CommentsApiClass();

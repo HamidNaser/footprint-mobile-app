@@ -10,6 +10,7 @@ import { Platform } from 'react-native';
 import { getDatabase, initializeDatabase, getDatabaseStats, clearDatabase } from '../database';
 import { SyncStatus, UploadStatus, EntityType, SyncOperation } from '../database/schema';
 import { dayKeyOf, filterRange, isDescending } from '../utils/calendarModel';
+import { timeOfDayToWire, timeOfDayFromWire } from '../utils/timeOfDay';
 
 class DatabaseServiceClass {
   constructor() {
@@ -158,12 +159,12 @@ class DatabaseServiceClass {
 
     const result = await db.runAsync(
       `INSERT INTO journal_entries (
-        local_id, server_id, journal_id, user_id, date, date_precision, content_blocks,
+        local_id, server_id, journal_id, user_id, date, date_precision, time_of_day, content_blocks,
         location_lat, location_lng, location_name, location_city, location_region,
         location_country, location_country_code, visibility, location_sharing,
         reactions_likes, reactions_liked_by, comments_count,
         sync_status, share_state, server_updated_at, narrator_name, shared_with, pending_audience_kind, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         entry.localId,
         entry.serverId || null,
@@ -173,6 +174,10 @@ class DatabaseServiceClass {
         // How much of that date is real (FR-013c). Defaulted here as well as in the
         // schema: an entry written by older code has no opinion, and 'day' is what it meant.
         entry.datePrecision || 'day',
+        // 067 (FR-008, FR-009): the memory's own time of day, stored in the same "HH:mm" shape
+        // it travels the wire in. Null for every create today (CaptureScreen never sends one on
+        // a new memory), and for a pull whose server entry carries none.
+        entry.time ? timeOfDayToWire(entry.time) : null,
         JSON.stringify(entry.contentBlocks || []),
         entry.location?.lat || null,
         entry.location?.lng || null,
@@ -256,11 +261,32 @@ class DatabaseServiceClass {
         'location_lat = ?', 'location_lng = ?', 'location_name = ?',
         'location_city = ?', 'location_region = ?', 'location_country = ?', 'location_country_code = ?'
       );
+      // `?? null`, not `?.lat` alone: 067's `clearLocation` (JournalRepository.update) writes
+      // `location: null` to mean "remove the place", and an `undefined` parameter here is not
+      // the same thing as SQLite's NULL on every driver -- it must bind as one explicitly.
       values.push(
-        updates.location?.lat, updates.location?.lng, updates.location?.name,
+        updates.location?.lat ?? null, updates.location?.lng ?? null, updates.location?.name ?? null,
         updates.location?.city ?? null, updates.location?.region ?? null,
         updates.location?.country ?? null, updates.location?.countryCode ?? null
       );
+    }
+    // 067 (FR-008, FR-009): a revised civil date and how much of it is real. Neither was
+    // recognised here at all before this -- CaptureScreen (T033) already sends both on a
+    // changed date, and both were silently dropped.
+    if (updates.date !== undefined) {
+      fields.push('date = ?');
+      values.push(updates.date);
+    }
+    if (updates.datePrecision !== undefined) {
+      fields.push('date_precision = ?');
+      values.push(updates.datePrecision);
+    }
+    // 067: the memory's own time of day. `!== undefined`, not truthiness -- `null` is a real
+    // value here too (clearing a previously-picked time), and `timeOfDayToWire` already turns a
+    // falsy time into `null` rather than a guessed "00:00".
+    if (updates.time !== undefined) {
+      fields.push('time_of_day = ?');
+      values.push(timeOfDayToWire(updates.time));
     }
     if (updates.visibility !== undefined) {
       fields.push('visibility = ?');
@@ -338,6 +364,83 @@ class DatabaseServiceClass {
       `UPDATE journal_entries SET ${fields.join(', ')} WHERE local_id = ?`,
       values
     );
+  }
+
+  /**
+   * Map a database row to an entry object
+   *
+   * Placed ahead of `getEntryByLocalId` below (its first caller), not down with
+   * `_normalizeContentBlocks` where it reads most naturally -- a call site textually earlier
+   * than the definition would otherwise be the first match for anything locating this method by
+   * name (`journalEntryTimeOfDaySchema.test.js`). Order-free in JS either way: `this.` reaches a
+   * sibling method regardless of where it is declared in the class body.
+   */
+  _mapEntryRow(row) {
+    return {
+      // 067 (FR-008, FR-009): the push path and every screen read the row back through here, so
+      // a column that is written and never mapped here never reaches either -- this file's own
+      // most repeated failure (see the locationSharing note below). Null, never undefined, for a
+      // memory with no time picked.
+      time: row.time_of_day ? timeOfDayFromWire(row.time_of_day) : null,
+      localId: row.local_id,
+      serverId: row.server_id,
+      journalId: row.journal_id,
+      userId: row.user_id,
+      date: row.date,
+      // How much of that date is real (FR-013c). Written since schema v5 and never read back,
+      // so the serialiser's own fallback turned every "sometime in 1998" into 1 January --
+      // see the locationSharing note below for why a read-back gap reaches the wire.
+      datePrecision: row.date_precision,
+      contentBlocks: this._normalizeContentBlocks(JSON.parse(row.content_blocks || '[]')),
+      location: row.location_lat ? {
+        lat: row.location_lat,
+        lng: row.location_lng,
+        name: row.location_name,
+        // Only when present, so the shape is unchanged for entries without them (030 FR-012).
+        ...(row.location_city && { city: row.location_city }),
+        ...(row.location_region && { region: row.location_region }),
+        ...(row.location_country && { country: row.location_country }),
+        ...(row.location_country_code && { countryCode: row.location_country_code }),
+      } : null,
+      visibility: row.visibility,
+      // 048 R4: true only while a different audience the person picked has not reached the
+      // server. The push reads the row back through here, so an unmapped column never gets sent.
+      audienceChanged: row.audience_changed === 1,
+      // The push path reads the row back through here rather than from the queued snapshot
+      // (see SyncEngine._processSingleOperation), so a column that is written but not mapped
+      // never reaches the wire at all. The compose screen also pre-fills the picker from this.
+      locationSharing: row.location_sharing,
+      reactions: {
+        likes: row.reactions_likes,
+        likedByUserIds: JSON.parse(row.reactions_liked_by || '[]'),
+      },
+      commentsCount: row.comments_count,
+      syncStatus: row.sync_status,
+      // The two columns schema v8 added, under the camelCase names the app uses for every
+      // other column (`serverId`, `syncStatus`). Mapped as well as written: a column that is
+      // stored and never read back is this file's most repeated failure -- date_precision
+      // was, so every "sometime in 1998" came back out as 1 January, and the push path reads
+      // rows back through here, so an unmapped column never reaches the wire either.
+      //
+      // `shareState` is what the memory's card shows instead of an audience label while the
+      // server cannot apply the one that was chosen; `serverUpdatedAt` is the ordering
+      // reference. Both are null when the row has nothing to say, never undefined.
+      shareState: row.share_state ?? null,
+      serverUpdatedAt: row.server_updated_at ?? null,
+      // 053 T024: the narrator's name, read back for the same reason every column in this
+      // method is -- a column that is written and never mapped never reaches a screen, which
+      // is this file's most repeated failure. Null means no narrator, never undefined.
+      narratorName: row.narrator_name ?? null,
+      // 058 T002: read back for the same reason as every column here -- the push path reads the
+      // row, so an unmapped list never reaches the server. Null when there is none.
+      sharedWith: row.shared_with ? JSON.parse(row.shared_with) : null,
+      // 065: read back for the same reason as every column here. Null when nothing is pending.
+      pendingAudienceKind: row.pending_audience_kind ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      syncedAt: row.synced_at,
+      deletedAt: row.deleted_at,
+    };
   }
 
   /**
@@ -720,72 +823,6 @@ class DatabaseServiceClass {
       });
       return { ...block, media };
     });
-  }
-
-  /**
-   * Map a database row to an entry object
-   */
-  _mapEntryRow(row) {
-    return {
-      localId: row.local_id,
-      serverId: row.server_id,
-      journalId: row.journal_id,
-      userId: row.user_id,
-      date: row.date,
-      // How much of that date is real (FR-013c). Written since schema v5 and never read back,
-      // so the serialiser's own fallback turned every "sometime in 1998" into 1 January --
-      // see the locationSharing note below for why a read-back gap reaches the wire.
-      datePrecision: row.date_precision,
-      contentBlocks: this._normalizeContentBlocks(JSON.parse(row.content_blocks || '[]')),
-      location: row.location_lat ? {
-        lat: row.location_lat,
-        lng: row.location_lng,
-        name: row.location_name,
-        // Only when present, so the shape is unchanged for entries without them (030 FR-012).
-        ...(row.location_city && { city: row.location_city }),
-        ...(row.location_region && { region: row.location_region }),
-        ...(row.location_country && { country: row.location_country }),
-        ...(row.location_country_code && { countryCode: row.location_country_code }),
-      } : null,
-      visibility: row.visibility,
-      // 048 R4: true only while a different audience the person picked has not reached the
-      // server. The push reads the row back through here, so an unmapped column never gets sent.
-      audienceChanged: row.audience_changed === 1,
-      // The push path reads the row back through here rather than from the queued snapshot
-      // (see SyncEngine._processSingleOperation), so a column that is written but not mapped
-      // never reaches the wire at all. The compose screen also pre-fills the picker from this.
-      locationSharing: row.location_sharing,
-      reactions: {
-        likes: row.reactions_likes,
-        likedByUserIds: JSON.parse(row.reactions_liked_by || '[]'),
-      },
-      commentsCount: row.comments_count,
-      syncStatus: row.sync_status,
-      // The two columns schema v8 added, under the camelCase names the app uses for every
-      // other column (`serverId`, `syncStatus`). Mapped as well as written: a column that is
-      // stored and never read back is this file's most repeated failure -- date_precision
-      // was, so every "sometime in 1998" came back out as 1 January, and the push path reads
-      // rows back through here, so an unmapped column never reaches the wire either.
-      //
-      // `shareState` is what the memory's card shows instead of an audience label while the
-      // server cannot apply the one that was chosen; `serverUpdatedAt` is the ordering
-      // reference. Both are null when the row has nothing to say, never undefined.
-      shareState: row.share_state ?? null,
-      serverUpdatedAt: row.server_updated_at ?? null,
-      // 053 T024: the narrator's name, read back for the same reason every column in this
-      // method is -- a column that is written and never mapped never reaches a screen, which
-      // is this file's most repeated failure. Null means no narrator, never undefined.
-      narratorName: row.narrator_name ?? null,
-      // 058 T002: read back for the same reason as every column here -- the push path reads the
-      // row, so an unmapped list never reaches the server. Null when there is none.
-      sharedWith: row.shared_with ? JSON.parse(row.shared_with) : null,
-      // 065: read back for the same reason as every column here. Null when nothing is pending.
-      pendingAudienceKind: row.pending_audience_kind ?? null,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      syncedAt: row.synced_at,
-      deletedAt: row.deleted_at,
-    };
   }
 
   // ============================================================

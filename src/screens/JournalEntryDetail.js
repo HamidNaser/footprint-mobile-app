@@ -310,20 +310,13 @@ export const JournalEntryDetail = ({
     );
   };
 
-  /**
-   * Show menu
-   */
-  const showMenu = () => {
-    Alert.alert(
-      'Entry Options',
-      null,
-      [
-        { text: 'Edit', onPress: () => onEdit?.(entry) },
-        { text: 'Delete', onPress: handleDelete, style: 'destructive' },
-        { text: 'Cancel', style: 'cancel' },
-      ]
-    );
-  };
+  // The pencil and the trash replace the old "⋯" → "Entry Options" menu (067 T035, FR-001,
+  // FR-007, FR-018, research R10): each shown only when this is the reader's own memory *and*
+  // the handler for it is actually wired. `isOwn` alone is not enough -- `JournalScreen` leaves
+  // `onEdit`/`onDelete` undefined for a read-only server copy it holds no local row for, which is
+  // how "no Edit, no Delete" is expressed for that case today, same as before this task.
+  const canEdit = isOwn && typeof onEdit === 'function';
+  const canDelete = isOwn && typeof onDelete === 'function';
 
   return (
     <View style={styles.container}>
@@ -347,9 +340,26 @@ export const JournalEntryDetail = ({
               : formatDate(entry.date) || formatDate(entry.createdAt)}
           </Text>
         </View>
-        <TouchableOpacity style={styles.headerButton} onPress={showMenu}>
-          <Ionicons name="ellipsis-horizontal" size={24} color={palette.textStrong} />
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          {canEdit && (
+            <TouchableOpacity
+              testID="entry-detail-edit"
+              style={styles.headerButton}
+              onPress={() => onEdit(entry)}
+            >
+              <Ionicons name="create-outline" size={24} color={palette.textStrong} />
+            </TouchableOpacity>
+          )}
+          {canDelete && (
+            <TouchableOpacity
+              testID="entry-detail-delete"
+              style={styles.headerButton}
+              onPress={handleDelete}
+            >
+              <Ionicons name="trash-outline" size={24} color={palette.textStrong} />
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
       <ScrollView 
@@ -562,6 +572,10 @@ const useStyles = makeStyles((p) => ({
   },
   headerButton: {
     padding: 8,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   headerTitle: {
     flex: 1,

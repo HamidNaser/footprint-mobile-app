@@ -142,11 +142,15 @@ import { useLook } from '../../theme/LookProvider';
 import { useJournal } from '../../hooks/useJournal';
 import { buildContentBlocks } from '../../utils/journalBlocks';
 import { isWrittenLater, writtenOnAt } from '../../utils/writtenOn';
+import { formatPeriodDate } from '../../utils/periodDate';
+import { formatTimeOfDay } from '../../utils/timeOfDay';
 import CaptureDock from '../../components/capture/CaptureDock';
-import PieceList, { kindLabel } from '../../components/capture/PieceList';
+import PieceList, { kindLabel, placeLabel } from '../../components/capture/PieceList';
 import VoiceRecorderBar from '../../components/capture/VoiceRecorderBar';
 import DualShutterCamera from '../../components/capture/DualShutterCamera';
 import SaveAudienceSheet from '../../components/capture/SaveAudienceSheet';
+import { CalendarSheetBody } from '../../components/journal/CalendarSheetBody';
+import { LocationPicker } from '../../components/map/LocationPicker';
 
 /**
  * A capture that produced nothing, in words that say what was lost and what was not.
@@ -243,6 +247,30 @@ const EDIT_LOAD_FAILED_MESSAGE =
  */
 const REMOVE_FAILED_MESSAGE =
   'Couldn’t remove that piece — it is still part of this memory.';
+
+/**
+ * FR-007's one failure: the deletion could not be recorded, so the memory is still in the
+ * Journal. Not tested by name here (no case drives `deleteEntry` to reject) -- said anyway, on
+ * the same discipline as `REMOVE_FAILED_MESSAGE` beside it: a control that silently does
+ * nothing on a failure is indistinguishable from one that is broken.
+ */
+const DELETE_FAILED_MESSAGE =
+  'Couldn’t delete this memory — it is still part of your Journal.';
+
+/**
+ * T033: the spec's edge case -- "one of several photos or videos fails to upload: the person is
+ * told which" -- named by kind, as every other banner on this screen names what it is about
+ * (`lostCaptureMessage`, `REMOVE_FAILED_MESSAGE`). **Never a block on Save**: Task 32's pinned
+ * decision (see `'names a piece that failed to upload, and still saves with it present'`,
+ * reconciled against the already-pinned `'keeps the flags on a photograph that never uploaded'`
+ * case above it) is that Save still proceeds with the piece present, naming the failure rather
+ * than blocking it -- there is nothing left to retry for a piece whose local file is also gone,
+ * and the phone's save has no synchronous upload step for Save to fail against in the first
+ * place.
+ */
+const uploadFailedBannerText = (kind) =>
+  `That ${kindLabel(kind).toLowerCase()} couldn’t be uploaded and is still only on this phone. ` +
+  'Save still keeps it named here, or remove it from this memory.';
 
 /**
  * ⚠ **Why getting rid of something is refused while a save is in flight** (SC-002, FR-012).
@@ -689,9 +717,9 @@ export default function CaptureScreen({ route, navigation }) {
    */
   const carriedAudience = route?.params?.audience;
 
-  const { user } = useAuth();
+  const { user, accessToken } = useAuth();
   const [journalId, setJournalId] = useState(null);
-  const { createEntry, updateEntry } = useJournal(journalId, { autoFetch: false });
+  const { createEntry, updateEntry, deleteEntry } = useJournal(journalId, { autoFetch: false });
 
   /** The memory being captured, in capture order. The array *is* the order (FR-005). */
   const [pieces, setPieces] = useState([]);
@@ -718,6 +746,44 @@ export default function CaptureScreen({ route, navigation }) {
    * is written, not when the keystroke arrives: "Changes kept" is a claim about the phone.
    */
   const [hasEditChanges, setHasEditChanges] = useState(false);
+  /**
+   * T033: Date & time and Place, as the Edit memory screen's own two rows show them (FR-002,
+   * FR-008, FR-009). Both are read once from the memory itself, in the edit-mode mount effect
+   * below, and from then on are this screen's own state -- `CalendarSheetBody` and
+   * `LocationPicker` are presentational and report a pick upward rather than owning the value
+   * (see each component's own header). `null` until the memory has been read; the two rows
+   * render in edit mode only, so a new memory never reads them.
+   *
+   * `editDatePrecision` defaults to `'day'`, matching `formatPeriodDate`'s own "an absent
+   * precision renders as a day" rule and `editBasisRef`'s `entry.datePrecision ?? 'day'` a few
+   * lines up -- the same memory read twice should not disagree with itself about what an
+   * absent precision means.
+   */
+  const [editDate, setEditDate] = useState(null);
+  const [editDatePrecision, setEditDatePrecision] = useState('day');
+  const [editTime, setEditTime] = useState(null);
+  /**
+   * Whether the day or time shown has actually changed from the memory's own (FR-009): Save
+   * sends `date`/`datePrecision`/`time` together only when this is true. Set only by
+   * `handleCalendarPick`/`handleCalendarTimeChange` -- opening the calendar and leaving it again
+   * with no pick never reaches either, so it stays false and nothing travels (FR-009's "unless
+   * a day is picked").
+   */
+  const [dateTimeChanged, setDateTimeChanged] = useState(false);
+  /** The memory's own place, as the Place row shows it -- same loading rule as the two above. */
+  const [editLocation, setEditLocation] = useState(null);
+  /**
+   * Whether Place has actually changed, and which way: `'set'` once a new place has been
+   * picked, `'removed'` once Remove place has been chosen, `null` while untouched. Read rather
+   * than compared against the memory's own value at Save time, because picking the memory's own
+   * exact place back is still a change the person made, not a no-op -- and because there is no
+   * cheap, reliable equality to compare a place by once reverse-geocoded fields may differ.
+   */
+  const [locationChange, setLocationChange] = useState(null);
+  /** Whether the Date & time full screen (`CalendarSheetBody`, `anyPastDay` mode) is open. */
+  const [isDateSheetOpen, setIsDateSheetOpen] = useState(false);
+  /** Whether the Place full screen (`LocationPicker`, `fullScreen` mode) is open. */
+  const [isPlaceSheetOpen, setIsPlaceSheetOpen] = useState(false);
   /** Write mode: the words are saved, so the page offers Back to the list and Next. */
   const [writeSaved, setWriteSaved] = useState(false);
   /** Write mode: what Skip or Next has to say (a failure, or nothing left). */
@@ -1086,6 +1152,16 @@ export default function CaptureScreen({ route, navigation }) {
 
       carriedBlocksRef.current = memory.carried;
 
+      // T033: the Date & time and Place rows' starting values, read once from the memory
+      // itself -- never from `memory.existing`, the possible unsaved edit, which carries only
+      // pieces (`CaptureDraftStore`'s slot model has no notion of a date, a time or a place; see
+      // `editDate`'s own comment). An unfinished edit therefore still shows the memory's own
+      // current date, time and place here, exactly as if nothing had been started yet.
+      setEditDate(memory.entry.date ?? null);
+      setEditDatePrecision(memory.entry.datePrecision ?? 'day');
+      setEditTime(memory.entry.time ?? null);
+      setEditLocation(memory.entry.location ?? null);
+
       if (memory.existing?.pieces?.length) {
         // An unsaved edit of this very memory (US2-7): it is the newer of the two, and the
         // slot is already in the store's hand, so there is nothing to start.
@@ -1248,6 +1324,11 @@ export default function CaptureScreen({ route, navigation }) {
         // The day it was written: the phone's LOCAL calendar day at this moment, not at save
         // and never a UTC date (046 FR-012). Stamped once; no edit rewrites it.
         writtenOn: writtenOnAt(capturedAt),
+        // FR-005: words added with "Add more words" (Type, in edit mode) are marked as added
+        // later. Correcting the ORIGINAL words is an ordinary edit and never reaches this --
+        // `handleChangeText` only ever changes `content` on a piece already on screen, and
+        // never sets this flag on it.
+        ...(isEditMode ? { addedLater: true } : {}),
       });
     } finally {
       typeInFlightRef.current = false;
@@ -1259,7 +1340,7 @@ export default function CaptureScreen({ route, navigation }) {
         nonce: (previous?.nonce ?? 0) + 1,
       }));
     }
-  }, [addCapturedPiece, pieces]);
+  }, [addCapturedPiece, isEditMode, pieces]);
 
   /**
    * Write some typed words into the slot the store is holding.
@@ -1589,6 +1670,91 @@ export default function CaptureScreen({ route, navigation }) {
   }, [openParam, isEditMode, openCamera]);
 
   // ============================================================
+  // T033: Date & time, Place and Delete memory -- edit mode only (FR-002, FR-008, FR-009,
+  // FR-016, FR-017)
+  // ============================================================
+
+  const openDateSheet = useCallback(() => setIsDateSheetOpen(true), []);
+  const closeDateSheet = useCallback(() => setIsDateSheetOpen(false), []);
+
+  /**
+   * A day picked on the calendar (`CalendarSheetBody`'s own `onPick`) takes effect on this row
+   * at once -- the sheet's own design, "a tap takes effect at once", and not something this
+   * screen adds. This is also the first change for a date/time edit, so it starts the edit draft
+   * exactly as a capture or a removal would (FR-013): the row shows the new value whether or not
+   * that write has settled yet, because the value shown is this screen's own state and not a
+   * read of the draft store.
+   */
+  const handleCalendarPick = useCallback(
+    (period) => {
+      if (period?.kind !== 'day') return;
+      setEditDate(period.date);
+      setEditDatePrecision('day');
+      setDateTimeChanged(true);
+      void startEditDraft();
+    },
+    [startEditDraft],
+  );
+
+  /** A time-of-day step (`CalendarSheetBody`'s own `onTimeChange`), the same shape as a pick. */
+  const handleCalendarTimeChange = useCallback(
+    (time) => {
+      setEditTime(time);
+      setDateTimeChanged(true);
+      void startEditDraft();
+    },
+    [startEditDraft],
+  );
+
+  const openPlaceSheet = useCallback(() => setIsPlaceSheetOpen(true), []);
+  const closePlaceSheet = useCallback(() => setIsPlaceSheetOpen(false), []);
+
+  /**
+   * `LocationPicker`'s own `onSelect`: a place (`{lat, lng, name, ...}`) on Done, or `null` on
+   * Remove place -- the same "null means removed" idiom the picker already uses one level out
+   * (see its own `handleRemovePlace`). Either way this is a change, so it starts the edit draft.
+   */
+  const handlePlaceSelected = useCallback(
+    (location) => {
+      setEditLocation(location ?? null);
+      setLocationChange(location ? 'set' : 'removed');
+      void startEditDraft();
+    },
+    [startEditDraft],
+  );
+
+  /** FR-007: deleting a memory asks first, same shape as Discard's own confirmation. */
+  const handleDeleteConfirmed = useCallback(async () => {
+    try {
+      await deleteEntry(entryLocalId);
+    } catch (error) {
+      console.warn('[CaptureScreen] the memory could not be deleted', error);
+      if (mountedRef.current) setCaptureError(DELETE_FAILED_MESSAGE);
+      return;
+    }
+    navigation?.goBack?.();
+  }, [deleteEntry, entryLocalId, navigation]);
+
+  const handleDeletePress = useCallback(() => {
+    setIsMenuOpen(false);
+    Alert.alert(
+      'Delete this memory?',
+      'This removes it from your Journal, for everyone it was shared with. This cannot be ' +
+        'undone.',
+      [
+        { text: 'Keep it', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void handleDeleteConfirmed();
+          },
+        },
+      ],
+    );
+  }, [handleDeleteConfirmed]);
+
+  // ============================================================
   // Leaving, discarding, saving
   // ============================================================
 
@@ -1687,6 +1853,17 @@ export default function CaptureScreen({ route, navigation }) {
   const canSave = pieces.length > 0 && !isSaving;
 
   /**
+   * The first piece this memory already holds whose file never reached the server -- the flags
+   * `SyncEngine._planEntryMedia` leaves on an item it cannot upload, carried straight through on
+   * `piece.savedItem` by `pieceFromMediaItem` whatever branch built the rest of the piece (see
+   * that function's own header). A piece captured into this session never has one: nothing has
+   * tried to upload it yet, so there is nothing here for a newly captured photo or clip to fail.
+   */
+  const uploadFailedPiece = pieces.find(
+    (piece) => !!(piece.savedItem?.uploadFailed || piece.savedItem?.missingFile),
+  );
+
+  /**
    * Take down the "still saving" refusal, and only that.
    *
    * It is the one banner on this screen that nothing but the save's own outcome can make false,
@@ -1761,6 +1938,16 @@ export default function CaptureScreen({ route, navigation }) {
           await updateEntry(entryLocalId, {
             contentBlocks,
             ...(basis?.baseUpdatedAt ? { baseUpdatedAt: basis.baseUpdatedAt } : {}),
+            // T033: date, time and place, sent only when the person actually touched them
+            // (FR-009's "unless a day is picked", and the same "send only what changed" rule
+            // `baseUpdatedAt` and the audience fields just above already hold to). The day and
+            // the time of day travel together, because a time of day read back without the day
+            // it was picked for is not something `editTime` ever means alone.
+            ...(dateTimeChanged
+              ? { date: editDate, datePrecision: editDatePrecision, time: editTime }
+              : {}),
+            ...(locationChange === 'set' ? { location: editLocation } : {}),
+            ...(locationChange === 'removed' ? { clearLocation: true } : {}),
           });
         } else {
           await createEntry({
@@ -1842,9 +2029,15 @@ export default function CaptureScreen({ route, navigation }) {
     [
       clearTheWaitForTheSave,
       createEntry,
+      dateTimeChanged,
+      editDate,
+      editDatePrecision,
+      editLocation,
+      editTime,
       entryLocalId,
       isEditMode,
       isWriteMode,
+      locationChange,
       navigation,
       pieces,
       serverEntryId,
@@ -2259,6 +2452,59 @@ export default function CaptureScreen({ route, navigation }) {
         )}
 
         {/*
+          T033: Date & time, Place and Delete memory -- edit mode only (FR-002). Shown above the
+          pieces, as the approved prototype places them (screens 07/09/11), and before the status
+          line: none of the three is a piece, so none of them belongs under "Draft kept · n
+          pieces" / "Changes kept".
+        */}
+        {isEditMode && (
+          <View testID="capture-edit-meta" style={styles.editMeta}>
+            <TouchableOpacity
+              testID="capture-date-time-row"
+              accessibilityRole="button"
+              accessibilityLabel="Date and time"
+              style={styles.editMetaRow}
+              onPress={openDateSheet}
+            >
+              <Ionicons name="calendar-outline" size={18} color={palette.textLabel} />
+              <Text style={styles.editMetaLabel}>Date & time</Text>
+              <Text testID="capture-date-time-value" style={styles.editMetaValue} numberOfLines={1}>
+                {editDatePrecision === 'day' && editTime
+                  ? `${formatPeriodDate(editDate, editDatePrecision)} · ${formatTimeOfDay(editTime.hour, editTime.minute)}`
+                  : formatPeriodDate(editDate, editDatePrecision)}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={palette.textMuted} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="capture-place-row"
+              accessibilityRole="button"
+              accessibilityLabel="Place"
+              style={styles.editMetaRow}
+              onPress={openPlaceSheet}
+            >
+              <Ionicons name="location-outline" size={18} color={palette.textLabel} />
+              <Text style={styles.editMetaLabel}>Place</Text>
+              <Text testID="capture-place-value" style={styles.editMetaValue} numberOfLines={1}>
+                {placeLabel(editLocation)}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={palette.textMuted} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="capture-delete-button"
+              accessibilityRole="button"
+              accessibilityLabel="Delete this memory"
+              style={styles.editMetaRow}
+              onPress={handleDeletePress}
+            >
+              <Ionicons name="trash-outline" size={18} color={palette.record} />
+              <Text style={styles.editMetaDeleteLabel}>Delete memory</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/*
           The status line is the screen's claim that what is on it is being kept. On an edit
           that is true only once something has changed -- before then there is no draft at all,
           and saying "Changes kept" would promise an unsaved edit that does not exist.
@@ -2320,6 +2566,15 @@ export default function CaptureScreen({ route, navigation }) {
             >
               <Text style={styles.noticeButtonText}>Open Settings</Text>
             </TouchableOpacity>
+          </View>
+        )}
+
+        {uploadFailedPiece && (
+          <View testID="capture-upload-failed-banner-row" style={styles.notice}>
+            <Ionicons name="cloud-offline-outline" size={18} color={palette.captureWarningText} />
+            <Text testID="capture-upload-failed-banner" style={styles.noticeText}>
+              {uploadFailedBannerText(uploadFailedPiece.kind)}
+            </Text>
           </View>
         )}
 
@@ -2415,6 +2670,9 @@ export default function CaptureScreen({ route, navigation }) {
             onBlurText={handleBlurText}
             onRemove={handleRemovePress}
             focusRequest={focusRequest}
+            // FR-016: the phone's Edit memory screen must not show the per-piece "No place"
+            // line. A piece's own real place is unaffected -- see `PieceList`'s own `hideNoPlace`.
+            hideNoPlace={isEditMode}
             // ⚠ FR-007. A saved clip's row carries a play control, and playing it would ask the
             // one shared audio session for `allowsRecording: false` -- which is how
             // `VoiceRecorderBar` *releases* the session once a clip is done. Tapping it while
@@ -2463,6 +2721,58 @@ export default function CaptureScreen({ route, navigation }) {
             voiceRecording={isRecording}
           />
         </View>
+      )}
+
+      {isDateSheetOpen && (
+        // T033: the full screen Date & time's own `anyPastDay` calendar returns to Edit memory
+        // on Done, never navigating anywhere else (FR-008) -- `CalendarSheetBody` itself never
+        // closes on a pick (see its own header), so every pick lands on `capture-date-time-row`
+        // at once and this screen's own Done is what leaves the full screen afterwards.
+        //
+        // ⚠ `views={['date']}`, deliberately: with no `views` the sheet offers Month and Year
+        // tabs too, and `handleCalendarPick` only ever acts on a `'day'` pick -- a Month or Year
+        // tap would be a visible control that silently discards its own result. FR-009 is "any
+        // day, never a precision change", and T011's web equivalent restricts the same way.
+        //
+        // `dateFooter` is this screen's own Done, drawn *inside* `CalendarSheetBody`'s own
+        // Modal rather than as a sibling -- see that prop's own comment (round-2 review fix:
+        // a sibling `View`, however styled, cannot be reached on a real device, because this
+        // sheet's Modal presents in its own native layer outside the normal view hierarchy).
+        <CalendarSheetBody
+          visible
+          anyPastDay
+          views={['date']}
+          picked={editDate ? { kind: 'day', date: editDate } : null}
+          time={editTime}
+          onPick={handleCalendarPick}
+          onTimeChange={handleCalendarTimeChange}
+          onClose={closeDateSheet}
+          dateFooter={
+            <TouchableOpacity
+              testID="capture-date-done-button"
+              accessibilityRole="button"
+              accessibilityLabel="Done choosing the date and time"
+              style={styles.pickerDoneButton}
+              onPress={closeDateSheet}
+            >
+              <Text style={styles.pickerDoneLabel}>Done</Text>
+            </TouchableOpacity>
+          }
+        />
+      )}
+
+      {isPlaceSheetOpen && (
+        // T033: the full screen Place picker returns to Edit memory through its own Done/Close
+        // (FR-002) -- `LocationPicker` owns its whole header itself (see its own `Header`), so
+        // this screen adds nothing around it, unlike the calendar above.
+        <LocationPicker
+          visible
+          fullScreen
+          initialLocation={editLocation}
+          onSelect={handlePlaceSelected}
+          onClose={closePlaceSheet}
+          accessToken={accessToken}
+        />
       )}
 
       <SaveAudienceSheet
@@ -2654,5 +2964,45 @@ const useStyles = makeStyles((p) => ({
     zIndex: 10,
     elevation: 10,
     backgroundColor: p.mediaBackdrop,
+  },
+  editMeta: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: p.line,
+    paddingBottom: 4,
+  },
+  editMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  editMetaLabel: {
+    fontSize: 15,
+    color: p.textLabel,
+  },
+  editMetaValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 14,
+    color: p.textMuted,
+  },
+  editMetaDeleteLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: p.record,
+  },
+  pickerDoneButton: {
+    marginHorizontal: 16,
+    marginBottom: 16,
+    paddingVertical: 14,
+    borderRadius: 999,
+    alignItems: 'center',
+    backgroundColor: p.brandFill,
+  },
+  pickerDoneLabel: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: p.onPrimary,
   },
 }));

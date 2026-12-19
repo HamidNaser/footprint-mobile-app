@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /**
  * SQL statements to create all tables
@@ -82,6 +82,11 @@ export const CREATE_TABLES = {
       -- Sent as audience.kind and replaced by 'custom' plus the returned people on success. NULL
       -- for every memory saved before this column existed, and for any memory with no pending kind.
       pending_audience_kind TEXT,
+      -- 067 (FR-008, FR-009): the memory's own time of day, "HH:mm" (the same zero-padded,
+      -- 24-hour format the backend validates -- see src/utils/timeOfDay.js). Nullable with no
+      -- default: a memory has no time until somebody picks one, and 'midnight' would be a guess
+      -- wearing the shape of a fact -- exactly what date_precision above exists to avoid for dates.
+      time_of_day TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       synced_at INTEGER,

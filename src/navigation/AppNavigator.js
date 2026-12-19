@@ -12,6 +12,7 @@ import HomeScreen from '../screens/HomeScreen';
 import JournalScreen from '../screens/JournalScreen';
 import PersonJournalScreen from '../screens/PersonJournalScreen';
 import FamilySummaryScreen from '../screens/FamilySummaryScreen';
+import FamilyOfferScreen from '../screens/FamilyOfferScreen';
 import FriendsScreen from '../screens/FriendsScreen';
 import PlacesScreen from '../screens/PlacesScreen';
 import TimelineScreen from '../screens/TimelineScreen';
@@ -305,6 +306,13 @@ function AppNavigatorBody() {
             <Stack.Screen 
               name="PersonJournal" 
               component={PersonJournalScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="FamilyOffer"
+              component={FamilyOfferScreen}
               options={{
                 presentation: 'card',
               }}

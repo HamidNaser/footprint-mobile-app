@@ -135,6 +135,8 @@ export const JOURNAL_ENDPOINTS = {
   
   // Comments
   ADD_COMMENT: '/journals/entries/:id/comments',
+  EDIT_COMMENT: '/journals/entries/:id/comments/:commentId',
+  DELETE_COMMENT: '/journals/entries/:id/comments/:commentId',
   
   // Batch operations for sync
   BATCH_SYNC: '/journals/sync',

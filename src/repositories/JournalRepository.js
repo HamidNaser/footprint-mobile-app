@@ -11,6 +11,7 @@ import { DatabaseService } from '../services/DatabaseService';
 import { SyncStatus, ContentBlockType } from '../database/schema';
 // Direct import (not '../sync') to avoid pulling SyncEngine and creating a cycle.
 import { SyncQueue, SyncOperationType } from '../sync/SyncQueue';
+import { timeOfDayFromWire } from '../utils/timeOfDay';
 
 /**
  * Journal Entry visibility options
@@ -96,6 +97,10 @@ class JournalRepositoryClass extends BaseRepository {
       // why. formatDate delegates to toDateKey, so an already-formatted YYYY-MM-DD passes
       // through untouched rather than being re-parsed as UTC midnight and losing a day.
       date: this.formatDate(entryData.date ?? new Date()),
+      // 067 (FR-008, FR-009): a civil time of day, when the caller gives one. CaptureScreen
+      // never sends one on a brand new memory today, so this is null in practice -- kept for
+      // symmetry with `update()` and so a future caller that does have one is not dropped here.
+      time: entryData.time || null,
       contentBlocks: entryData.contentBlocks || [],
       location: entryData.location || null,
       visibility: entryData.visibility || EntryVisibility.PRIVATE,
@@ -186,6 +191,11 @@ class JournalRepositoryClass extends BaseRepository {
       // every later read -- the detail screen and the next upload -- reports a day the person
       // never gave. A server that sends nothing falls to 'day' in insertEntry, as before.
       datePrecision: serverEntry.datePrecision || null,
+      // 067 (FR-008, FR-009): the server's own time of day, "HH:mm", read back into the civil
+      // `{hour, minute}` shape every local reader uses. Null when the server sent none, which is
+      // every memory until somebody picks one -- the same gap this round-trip exists to close
+      // (Task 36: an edit that never touches the time must not resend a stale NULL later).
+      time: serverEntry.timeOfDay ? timeOfDayFromWire(serverEntry.timeOfDay) : null,
       reactions: serverEntry.reactions || { likes: 0, likedByUserIds: [] },
       commentsCount: serverEntry.commentsCount || 0,
       // The server's own `updatedAt`, kept exactly as it sent it. This is the last save the
@@ -370,7 +380,27 @@ class JournalRepositoryClass extends BaseRepository {
     if (updates.contentBlocks !== undefined) {
       updateData.contentBlocks = updates.contentBlocks;
     }
-    if (updates.location !== undefined) {
+    // 067 (FR-008, FR-009): a revised date, date precision or time of day -- all three silently
+    // dropped before this (CLAUDE.md's own flag). The day and the time of day travel together on
+    // the edit screen, but there is no reason to require that here: each is written only when the
+    // caller actually sends it, exactly like every other field in this method.
+    if (updates.date !== undefined) {
+      updateData.date = updates.date;
+    }
+    if (updates.datePrecision !== undefined) {
+      updateData.datePrecision = updates.datePrecision;
+    }
+    if (updates.time !== undefined) {
+      updateData.time = updates.time;
+    }
+    // 067 (FR-010, FR-012; research R1): `clearLocation` is a fact of its own, not derivable from
+    // a `location` of `null` once the row is reread -- a cleared place and a never-set one look
+    // identical. Checked first (as an `if`, not `else if`) so that `clearLocation` wins over a
+    // `location` sent on the SAME edit, per contracts/api.md ("clearLocation... wins over location
+    // if both are sent") -- not the other way round.
+    if (updates.clearLocation) {
+      updateData.location = null;
+    } else if (updates.location !== undefined) {
       updateData.location = updates.location;
     }
     // 058: a list handed over with no word is a pick of those people, so it is `custom` -- the
@@ -475,6 +505,10 @@ class JournalRepositoryClass extends BaseRepository {
           // moves forward. Absent when the edit had none, so the Hub keeps every block changed
           // on the server since.
           ...(updates.baseUpdatedAt ? { baseUpdatedAt: updates.baseUpdatedAt } : {}),
+          // 067 (research R1): carried on the operation only, the same deliberate way
+          // `baseUpdatedAt` is just above -- never derivable from `updated` alone, because a row
+          // with no location looks identical whether it never had one or was just cleared.
+          ...(updates.clearLocation ? { clearLocation: true } : {}),
         },
         serverId,
       );
@@ -547,6 +581,18 @@ class JournalRepositoryClass extends BaseRepository {
     const updateData = {};
     if (updates.contentBlocks !== undefined) updateData.contentBlocks = updates.contentBlocks;
     if (updates.location !== undefined) updateData.location = updates.location;
+    // 067: a revised date or date precision from the server's own answer. Set only when the
+    // caller actually carries one, same as every other field here -- a partial copy must not
+    // invent a date change nobody sent.
+    if (updates.date !== undefined) updateData.date = updates.date;
+    if (updates.datePrecision !== undefined) updateData.datePrecision = updates.datePrecision;
+    // 067 (Task 36's erasure-risk concern): the server's own time of day, round-tripped here the
+    // same way date_precision already is on `createFromServer` -- without this, a pull or a
+    // pushed update's own answer never reaches the row, and a later LOCAL edit that does not
+    // touch the time would re-send whatever stale value sits here, erasing a time set elsewhere.
+    // `time` (not `timeOfDay`): this method's own field names are entry-shaped throughout
+    // (`location`, `sharedWith`), so the caller converts the wire string before calling this.
+    if (updates.time !== undefined) updateData.time = updates.time;
     if (updates.visibility !== undefined) {
       updateData.visibility = updates.visibility;
       // 058: the server's list lands with the server's word, never a local one under it -- a
@@ -855,6 +901,10 @@ class JournalRepositoryClass extends BaseRepository {
       // DatabaseService._mapEntryRow: search, date ranges and entries-with-media read their
       // rows through this one, and the detail screen formats the date from it.
       datePrecision: row.date_precision,
+      // 067: as DatabaseService._mapEntryRow -- a column read via the raw-SQL paths below
+      // (search, date range, entries-with-media) has to be mapped here too, or those reads
+      // silently lose it the way every unmapped column in this file always has.
+      time: row.time_of_day ? timeOfDayFromWire(row.time_of_day) : null,
       contentBlocks: JSON.parse(row.content_blocks || '[]'),
       location: row.location_lat ? {
         lat: row.location_lat,

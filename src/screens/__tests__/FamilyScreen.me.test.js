@@ -29,6 +29,7 @@ jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 // Stars reach the network and favourites storage; nothing here is about them.
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
+jest.mock('../../services/FamilyOfferService', () => ({ getFamilyOffers: jest.fn(() => Promise.resolve([])), refreshLocalMemories: jest.fn() }));
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
