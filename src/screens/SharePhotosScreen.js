@@ -140,7 +140,7 @@ export const STEP3_TEXT = Object.freeze({
 
 /** Shared across steps (`SHARE_BUTTON_LABELS`). */
 export const BUTTON_LABELS = Object.freeze({
-  back: 'Back', next: 'Next', tryAgain: 'Try again', done: 'Done',
+  back: 'Back', next: 'Next', share: 'Share', tryAgain: 'Try again', done: 'Done',
 });
 
 const MODE_KEYS = ['any', 'all', 'only'];
@@ -509,7 +509,9 @@ export default function SharePhotosScreen({ navigation }) {
         showChips
         title={STEP2_TEXT.title}
         searchPlaceholder={STEP2_TEXT.searchPlaceholder}
-        saveLabel={shareButtonCountText(included ?? 0)}
+        // "Share 14 photos" once the live count is known; the plain "Share" until it is, never
+        // "Share 0 photos" -- the same replacement the web's own `shareButtonCountText` documents.
+        saveLabel={included === null ? BUTTON_LABELS.share : shareButtonCountText(included)}
         showChosenCount
         onSave={chooseRecipients}
         onBack={back}
