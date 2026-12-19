@@ -1,5 +1,5 @@
 /**
- * RsvpBar — segmented RSVP control for guests (Going / Maybe / Declined).
+ * RsvpBar — segmented RSVP control for guests (Going / Maybe / Can't go).
  * Optimistic selection is driven by the parent; `pending` disables the row
  * while a request is in flight.
  */
@@ -9,11 +9,12 @@ import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
+import { ANSWER_GOING, ANSWER_MAYBE, ANSWER_CANT_GO } from './eventWording';
 
 const optionsFor = (palette) => [
-  { status: 'going', label: 'Going', icon: 'checkmark-circle', color: palette.successDeep },
-  { status: 'maybe', label: 'Maybe', icon: 'help-circle', color: palette.warningDeep },
-  { status: 'declined', label: 'Declined', icon: 'close-circle', color: palette.dangerStrong },
+  { status: 'going', label: ANSWER_GOING, icon: 'checkmark-circle', color: palette.successDeep },
+  { status: 'maybe', label: ANSWER_MAYBE, icon: 'help-circle', color: palette.warningDeep },
+  { status: 'declined', label: ANSWER_CANT_GO, icon: 'close-circle', color: palette.dangerStrong },
 ];
 
 const RsvpBar = memo(({ value, onChange, pending = false }) => {

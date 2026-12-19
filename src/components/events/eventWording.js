@@ -18,6 +18,12 @@ export const cancelledByText = (host) => (
   typeof host === 'string' && host.trim() ? `${EVENT_MARK_CANCELLED} by ${host.trim()}` : EVENT_MARK_CANCELLED
 );
 
+// ---- The answers (FR-009); the stored values stay going / maybe / declined ----
+export const ANSWER_GOING = 'Going';
+export const ANSWER_MAYBE = 'Maybe';
+export const ANSWER_CANT_GO = "Can't go";
+export const ANSWER_NOT_SENT_TEXT = 'Not sent yet. It will be tried again.';
+
 // ---- A link that is not for the person (FR-010) ----------------------------
 export const EVENT_NOT_FOR_YOU_TEXT = 'This invitation isn’t available — it may not be for you, or it was removed';
 

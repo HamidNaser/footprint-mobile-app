@@ -6,7 +6,7 @@
  * (updates immediately, reverts on failure), matching the web app.
  */
 
-import React, { useState, useEffect, useCallback, memo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
 import {
   View,
   Text,
@@ -33,10 +33,16 @@ import {
   getGuestCounts,
   formatEventDate,
   formatEventTime,
+  eventErrorMessage,
 } from '../data/eventsData';
-import { GUESTS_TITLE } from '../components/events/eventWording';
+import { GUESTS_TITLE, ANSWER_NOT_SENT_TEXT, EVENT_MARK_CANCELLED } from '../components/events/eventWording';
+import { eventMarkText } from '../components/events/eventMark';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+
+// ApiClient marks its own network failures; a raw fetch throws a TypeError.
+const isOffline = (err) => Boolean(err?.isNetworkError) || err?.code === 'OFFLINE' || err?.code === 'NETWORK_ERROR'
+  || err instanceof TypeError;
 
 const GuestListModal = memo(({ visible, event, onClose }) => {
   const styles = useStyles();
@@ -96,6 +102,11 @@ export default function EventDetailScreen() {
   const [isLoading, setIsLoading] = useState(!initialEvent);
   const [rsvpPending, setRsvpPending] = useState(false);
   const [showGuests, setShowGuests] = useState(false);
+  const [rsvpMessage, setRsvpMessage] = useState('');
+  // An answer the Hub has not received yet (offline); sent again on the next focus.
+  const unsentAnswer = useRef(null);
+  // The event ids this screen has already told the Hub about, so a reload never calls seen twice.
+  const seenSent = useRef(new Set());
 
   const loadEvent = useCallback(async () => {
     if (!eventId) return;
@@ -125,27 +136,57 @@ export default function EventDetailScreen() {
 
   const isHost = event && (event.tab === 'my' || event.tab === 'drafts');
 
+  // A guest opening the event tells the Hub once, whatever its status: a guest who was taken
+  // off sees it as cancelled, and the Hub only lets it leave their Invites tab on this call.
+  // Best effort -- opening never waits on it or fails because of it.
+  useEffect(() => {
+    if (!event?.id || isHost || !EventsApi.isAuthenticated()) return;
+    if (seenSent.current.has(event.id)) return;
+    seenSent.current.add(event.id);
+    Promise.resolve(EventsApi.markSeen(event.id))
+      .then(() => setEvent((e) => (e && e.id === event.id ? { ...e, mark: null } : e)))
+      .catch(() => {});
+  }, [event?.id, isHost]);
+
+  const sendAnswer = useCallback(async (id, status, previous) => {
+    setRsvpPending(true);
+    setRsvpMessage('');
+    try {
+      const updated = await EventsApi.rsvpEvent(id, status);
+      unsentAnswer.current = null;
+      if (updated) setEvent(updated);
+    } catch (err) {
+      if (isOffline(err)) {
+        // Keep the answer on screen and try again later.
+        unsentAnswer.current = { id, status };
+        setRsvpMessage(ANSWER_NOT_SENT_TEXT);
+      } else {
+        unsentAnswer.current = null;
+        setEvent((e) => ({ ...e, rsvp: previous }));
+        setRsvpMessage(eventErrorMessage(err));
+      }
+    } finally {
+      setRsvpPending(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsub = navigation.addListener('focus', () => {
+      const unsent = unsentAnswer.current;
+      if (unsent) sendAnswer(unsent.id, unsent.status, null);
+    });
+    return unsub;
+  }, [navigation, sendAnswer]);
+
   const handleRsvp = useCallback(
     async (status) => {
       if (!event || rsvpPending) return;
       const previous = event.rsvp;
       // Optimistic update.
       setEvent((e) => ({ ...e, rsvp: status }));
-      setRsvpPending(true);
-      try {
-        if (EventsApi.isAuthenticated()) {
-          const updated = await EventsApi.rsvpEvent(event.id, status);
-          if (updated) setEvent(updated);
-        }
-      } catch (err) {
-        // Revert on failure.
-        setEvent((e) => ({ ...e, rsvp: previous }));
-        Alert.alert('Could not RSVP', 'Please check your connection and try again.');
-      } finally {
-        setRsvpPending(false);
-      }
+      if (EventsApi.isAuthenticated()) await sendAnswer(event.id, status, previous);
     },
-    [event, rsvpPending]
+    [event, rsvpPending, sendAnswer]
   );
 
   const handleShare = useCallback(async () => {
@@ -222,6 +263,14 @@ export default function EventDetailScreen() {
               <Ionicons name={template.icon} size={13} color={palette.onMedia} />
               <Text style={styles.kickerText}>{template.name}</Text>
             </View>
+            {!!eventMarkText(event) && (
+              <Text
+                testID="event-mark"
+                style={[styles.markTag, eventMarkText(event) === EVENT_MARK_CANCELLED && styles.markCancelled]}
+              >
+                {eventMarkText(event)}
+              </Text>
+            )}
             <Text style={styles.heroTitle}>{event.title}</Text>
             {!!event.subtitle && <Text style={styles.heroSubtitle}>{event.subtitle}</Text>}
             <View style={styles.heroMeta}>
@@ -329,6 +378,7 @@ export default function EventDetailScreen() {
         ) : (
           <View style={styles.guestActionBar}>
             <RsvpBar value={event.rsvp} onChange={handleRsvp} pending={rsvpPending} />
+            {!!rsvpMessage && <Text style={styles.rsvpMessage}>{rsvpMessage}</Text>}
             <TouchableOpacity style={styles.shareInvite} onPress={handleShare}>
               <Ionicons name="share-outline" size={18} color={palette.primaryText} />
               <Text style={styles.shareInviteText}>Share invite</Text>
@@ -382,6 +432,20 @@ const useStyles = makeStyles((p) => ({
     marginBottom: 10,
   },
   kickerText: { color: p.onMedia, fontSize: 12, fontWeight: '700' },
+  markTag: {
+    alignSelf: 'flex-start',
+    overflow: 'hidden',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    marginBottom: 8,
+    fontSize: 12,
+    fontWeight: '700',
+    color: p.onMedia,
+    backgroundColor: p.overlayFaint,
+  },
+  markCancelled: { backgroundColor: p.dangerStrong },
+  rsvpMessage: { fontSize: 13, color: p.textSlateSecondary },
   heroTitle: { color: p.onMedia, fontSize: 28, fontWeight: '800' },
   heroSubtitle: { color: p.onMediaSoft, fontSize: 15, marginTop: 2 },
   heroMeta: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },

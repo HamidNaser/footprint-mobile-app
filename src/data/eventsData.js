@@ -24,6 +24,8 @@
  *     guests: Array<{ id, name, avatar, status }>,   // going|maybe|declined|invited
  *   }
  */
+import { ANSWER_GOING, ANSWER_MAYBE, ANSWER_CANT_GO } from '../components/events/eventWording';
+
 
 // ---- Tabs ------------------------------------------------------------------
 export const EVENT_TABS = [
@@ -125,9 +127,9 @@ export function eventErrorMessage(err) {
 // ---- Status display metadata (shared by pills / rings) ---------------------
 // Label and icon only; the colours come from the palette through `statusMeta`.
 export const RSVP_STATUS_META = {
-  going: { label: 'Going', icon: 'checkmark-circle' },
-  maybe: { label: 'Maybe', icon: 'help-circle' },
-  declined: { label: 'Declined', icon: 'close-circle' },
+  going: { label: ANSWER_GOING, icon: 'checkmark-circle' },
+  maybe: { label: ANSWER_MAYBE, icon: 'help-circle' },
+  declined: { label: ANSWER_CANT_GO, icon: 'close-circle' },
   invited: { label: 'Invited', icon: 'mail' },
 };
 
