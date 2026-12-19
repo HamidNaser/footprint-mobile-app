@@ -201,7 +201,7 @@ function AppNavigatorBody() {
       initialState={initialState}
       onReady={onReady}
       theme={theme}
-      linking={linkingConfig}
+      linking={initialState ? undefined : linkingConfig}
     >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {isAuthenticated ? (
