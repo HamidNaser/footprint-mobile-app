@@ -365,3 +365,55 @@ describe('EventGuestsScreen: choosing (US1-AS3, AS5; FR-003, FR-004; EC1, EC2)',
     await act(async () => { release({}); });
   });
 });
+
+// ---- T078: taking a guest off (FR-012, US4-AS1) ---------------------------------------------
+describe('EventGuestsScreen: taking guests off (FR-012, US4-AS1)', () => {
+  const tick = async (root, id) => { await act(async () => { byId(root, id).props.onPress(); }); await flush(); };
+  const button = (root) => byId(root, 'guests-invite');
+  const buttonText = (root) => texts(button(root)).join('');
+  const save = async (root) => { await act(async () => { await button(root).props.onPress(); }); await flush(); };
+  const START = { eventId: 'ev1', guests: [{ id: 'u-sami' }, { id: 'u-salma' }, { id: 'u-karim' }] };
+
+  it('opens with the current guests ticked and the others not', async () => {
+    const root = await mount(START);
+    ['u-sami', 'u-salma', 'u-karim'].forEach((id) => expect(byId(root, `guest-row-${id}`).props.accessibilityState.checked).toBe(true));
+    expect(byId(root, 'guest-row-u-omar').props.accessibilityState.checked).toBe(false);
+    expect(buttonText(root)).toBe('Invite 3 people');
+  });
+
+  it('unticking one and saving sends the list without them', async () => {
+    const root = await mount(START);
+    await tick(root, 'guest-row-u-salma');
+    expect(buttonText(root)).toBe('Invite 2 people');
+    await save(root);
+    expect(EventsApi.setGuests).toHaveBeenCalledTimes(1);
+    expect(EventsApi.setGuests).toHaveBeenCalledWith('ev1', ['u-sami', 'u-karim']);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps everyone else, and adds a new tick beside them', async () => {
+    const root = await mount(START);
+    await tick(root, 'guest-row-u-sami');
+    await tick(root, 'guest-row-u-omar');
+    await save(root);
+    expect(new Set(EventsApi.setGuests.mock.calls[0][1])).toEqual(new Set(['u-salma', 'u-karim', 'u-omar']));
+  });
+
+  it('unticking the last guest still saves, as an empty list, with a fact-only button', async () => {
+    const root = await mount({ eventId: 'ev1', guests: ['u-sami'] });
+    await tick(root, 'guest-row-u-sami');
+    expect(buttonText(root)).toBe('Take everyone off');
+    expect(button(root).props.disabled).toBe(false);
+    await save(root);
+    expect(EventsApi.setGuests).toHaveBeenCalledWith('ev1', []);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('with no guests to start, nothing ticked still saves nothing', async () => {
+    const root = await mount({ eventId: 'ev1', guests: [] });
+    expect(buttonText(root)).toBe('Invite');
+    expect(button(root).props.disabled).toBe(true);
+    await save(root);
+    expect(EventsApi.setGuests).not.toHaveBeenCalled();
+  });
+});
