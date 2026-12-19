@@ -77,6 +77,8 @@ jest.mock('@react-navigation/native', () => ({
 const mockGetEvent = jest.fn();
 const mockRsvp = jest.fn();
 const mockMarkSeen = jest.fn();
+const mockCancel = jest.fn();
+const mockDelete = jest.fn();
 let mockAuthed = false;
 jest.mock('../../api', () => ({
   EventsApi: {
@@ -84,12 +86,13 @@ jest.mock('../../api', () => ({
     getEvent: (...a) => mockGetEvent(...a),
     rsvpEvent: (...a) => mockRsvp(...a),
     markSeen: (...a) => mockMarkSeen(...a),
-    deleteEvent: jest.fn(),
+    cancelEvent: (...a) => mockCancel(...a),
+    deleteEvent: (...a) => mockDelete(...a),
   },
 }));
 
 import React from 'react';
-import { Text } from 'react-native';
+import { Text, Alert } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import EventDetailScreen from '../EventDetailScreen';
@@ -154,6 +157,8 @@ beforeEach(() => {
   mockRsvp.mockReset();
   mockMarkSeen.mockReset();
   mockMarkSeen.mockResolvedValue(true);
+  mockCancel.mockReset();
+  mockDelete.mockReset();
   mockFocusHandlers = [];
   mockAuthed = false;
   mockNetListeners = [];
@@ -540,5 +545,204 @@ describe('the invite link (FR-010, FR-011, US3-AS1, AS2, AS3, AS5, SC-004; a-p-h
     await act(async () => { tree = renderer.create(<EventDetailScreen />); });
     expect(findText(tree, NOT_FOR_YOU)).toHaveLength(0);
     warn.mockRestore();
+  });
+});
+
+// ---- 069 T080: cancelling, the cancelled banner, the day passed, the delete rule ----------
+const dayFromNow = (n) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  d.setHours(12, 0, 0, 0);
+  return d.toISOString();
+};
+const bannerOf = (tree) =>
+  tree.root.findAllByType(Text).filter((n) => n.props.testID === 'event-cancelled-by').map(textOf);
+const hostMessageOf = (tree) =>
+  tree.root.findAllByType(Text).filter((n) => n.props.testID === 'event-host-message').map(textOf);
+const answerBars = (tree) =>
+  tree.root.findAll((n) => typeof n.type !== 'string' && n.props.onChange && 'pending' in n.props);
+const alertButton = (label) => {
+  const buttons = Alert.alert.mock.calls[Alert.alert.mock.calls.length - 1][2];
+  return buttons.find((b) => b.text === label);
+};
+const HOST_WITH_GUESTS = () => makeEvent({ date: dayFromNow(5), guests: FOUR });
+
+describe('Cancel event (FR-013, US4-AS3, a-p-host, a-p-cancel)', () => {
+  beforeEach(() => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('offers Cancel event instead of Delete on a published event with guests', async () => {
+    const tree = await render(HOST_WITH_GUESTS());
+    expect(findText(tree, 'Cancel event')).toHaveLength(1);
+    expect(findText(tree, 'Delete')).toHaveLength(0);
+  });
+
+  it('asks first; Keep event changes nothing', async () => {
+    mockAuthed = true;
+    const tree = await render(HOST_WITH_GUESTS());
+    await pressByText(tree, 'Cancel event');
+    expect(Alert.alert).toHaveBeenCalledWith('Cancel this event?', expect.any(String), expect.any(Array));
+    expect(mockCancel).not.toHaveBeenCalled();
+    await act(async () => { alertButton('Keep event').onPress?.(); });
+    expect(mockCancel).not.toHaveBeenCalled();
+    expect(bannerOf(tree)).toEqual([]);
+  });
+
+  it('confirming cancels it and shows Cancelled by the host with the host actions gone', async () => {
+    mockAuthed = true;
+    const ev = HOST_WITH_GUESTS();
+    mockCancel.mockResolvedValue({ ...ev, status: 'cancelled', cancelledBy: ev.host });
+    const tree = await render(ev);
+    await pressByText(tree, 'Cancel event');
+    await act(async () => { await alertButton('Cancel event').onPress(); });
+    expect(mockCancel).toHaveBeenCalledWith('ev1');
+    expect(bannerOf(tree)).toEqual(['Cancelled by Mira']);
+    expect(marksOf(tree)).toEqual(['Cancelled']);
+    expect(findText(tree, 'Cancel event')).toHaveLength(0);
+    expect(findText(tree, 'Invite guests')).toHaveLength(0);
+    expect(findText(tree, 'Edit')).toHaveLength(0);
+    expect(findText(tree, 'Delete')).toHaveLength(0);
+  });
+
+  it('offline: says a connection is needed and nothing changes', async () => {
+    mockAuthed = true;
+    mockCancel.mockRejectedValue(offlineError());
+    const tree = await render(HOST_WITH_GUESTS());
+    await pressByText(tree, 'Cancel event');
+    await act(async () => { await alertButton('Cancel event').onPress(); });
+    expect(hostMessageOf(tree)).toEqual(['A connection is needed to cancel an event. Nothing was changed.']);
+    expect(bannerOf(tree)).toEqual([]);
+  });
+
+  it('a refusal is shown readably', async () => {
+    mockAuthed = true;
+    mockCancel.mockRejectedValue(Object.assign(new Error('x'), { status: 409, code: 'event_past' }));
+    const tree = await render(HOST_WITH_GUESTS());
+    await pressByText(tree, 'Cancel event');
+    await act(async () => { await alertButton('Cancel event').onPress(); });
+    expect(hostMessageOf(tree)).toEqual(['This event has already happened.']);
+  });
+});
+
+describe('the cancelled banner and no answers (FR-012, FR-013, US4-AS1, AS2, EC4, a-p-cancel)', () => {
+  const NADIA = { id: 'n1', name: 'Nadia', avatar: null };
+
+  it('a guest sees "Cancelled by <host>" and cannot answer', async () => {
+    mockAuthed = true;
+    const tree = await render(makeEvent({ ...GUEST, status: 'cancelled', cancelledBy: NADIA }));
+    expect(bannerOf(tree)).toEqual(['Cancelled by Nadia']);
+    expect(answerBars(tree)).toHaveLength(0);
+    expect(findText(tree, 'Going')).toHaveLength(0);
+  });
+
+  it('a guest taken off sees it cancelled, with no guests and no answer', async () => {
+    mockAuthed = true;
+    const tree = await render(makeEvent({
+      tab: 'invites', rsvp: null, mark: 'cancelled', status: 'cancelled', guests: [], cancelledBy: NADIA, host: NADIA,
+    }));
+    expect(bannerOf(tree)).toEqual(['Cancelled by Nadia']);
+    expect(marksOf(tree)).toEqual(['Cancelled']);
+    expect(answerBars(tree)).toHaveLength(0);
+  });
+
+  it('the host sees the banner and only Share is left', async () => {
+    const tree = await render(makeEvent({ status: 'cancelled', cancelledBy: { id: 'h1', name: 'Mira', avatar: null }, guests: FOUR }));
+    expect(bannerOf(tree)).toEqual(['Cancelled by Mira']);
+    for (const t of ['Invite guests', 'Cancel event', 'Edit', 'Delete']) expect(findText(tree, t)).toHaveLength(0);
+    expect(findText(tree, 'Share')).toHaveLength(1);
+  });
+
+  it('shows no banner on an ordinary event, and a guest still answers it', async () => {
+    const tree = await render(makeEvent({ ...GUEST, date: dayFromNow(5) }));
+    expect(bannerOf(tree)).toEqual([]);
+    expect(answerBars(tree)).toHaveLength(1);
+  });
+});
+
+describe('once the day has passed (FR-014, US4-AS4)', () => {
+  it('hides Invite guests and Cancel event for the host', async () => {
+    const tree = await render(makeEvent({ date: dayFromNow(-2), guests: FOUR }));
+    expect(findText(tree, 'Invite guests')).toHaveLength(0);
+    expect(findText(tree, 'Cancel event')).toHaveLength(0);
+  });
+
+  it('still offers them on the event\u2019s own day', async () => {
+    const tree = await render(makeEvent({ date: dayFromNow(0), guests: FOUR }));
+    expect(findText(tree, 'Invite guests')).toHaveLength(1);
+    expect(findText(tree, 'Cancel event')).toHaveLength(1);
+  });
+
+  it('an event with no date is never past', async () => {
+    const tree = await render(makeEvent({ date: null, guests: FOUR }));
+    expect(findText(tree, 'Invite guests')).toHaveLength(1);
+    expect(findText(tree, 'Cancel event')).toHaveLength(1);
+  });
+});
+
+describe('the delete rule (FR-017)', () => {
+  beforeEach(() => {
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('a draft can be deleted and is not cancelled', async () => {
+    const tree = await render(makeEvent({ tab: 'drafts', status: 'draft', guests: FOUR }));
+    expect(findText(tree, 'Delete')).toHaveLength(1);
+    expect(findText(tree, 'Cancel event')).toHaveLength(0);
+  });
+
+  it('a published event with no guests can be deleted', async () => {
+    const tree = await render(makeEvent({ date: dayFromNow(5) }));
+    expect(findText(tree, 'Delete')).toHaveLength(1);
+  });
+
+  it('a past event with no guests can still be deleted', async () => {
+    const tree = await render(makeEvent({ date: dayFromNow(-3) }));
+    expect(findText(tree, 'Delete')).toHaveLength(1);
+  });
+
+  it('a refused delete (a taken-off guest still counts) shows the readable reason', async () => {
+    mockAuthed = true;
+    mockDelete.mockRejectedValue(Object.assign(new Error('x'), { status: 409, code: 'event_has_guests' }));
+    const tree = await render(makeEvent({ date: dayFromNow(5) }));
+    await pressByText(tree, 'Delete');
+    await act(async () => { await alertButton('Delete').onPress(); });
+    expect(Alert.alert).toHaveBeenLastCalledWith(
+      'Could not delete',
+      'This event has guests, so it cannot be deleted. Cancel it instead.'
+    );
+    expect(mockGoBack).not.toHaveBeenCalled();
+  });
+
+  it('offline delete says a connection is needed', async () => {
+    mockAuthed = true;
+    mockDelete.mockRejectedValue(offlineError());
+    const tree = await render(makeEvent({ date: dayFromNow(5) }));
+    await pressByText(tree, 'Delete');
+    await act(async () => { await alertButton('Delete').onPress(); });
+    expect(Alert.alert).toHaveBeenLastCalledWith('Could not delete', 'A connection is needed to delete an event. Nothing was changed.');
+  });
+});
+
+// ---- 069 T082: nothing promises a reminder it does not give (FR-015, phone side) ---------
+describe('no reminder mark or badge (FR-015)', () => {
+  const reminderish = (tree) =>
+    tree.root.findAll((n) => {
+      const id = String(n.props.testID || '') + String(n.props.accessibilityLabel || '');
+      const icon = typeof n.props.name === 'string' ? n.props.name : '';
+      return /remind|bell|badge/i.test(id) || /^(notifications|alarm)/.test(icon);
+    });
+
+  it.each([
+    ['host', makeEvent({ guests: FOUR })],
+    ['guest', makeEvent({ ...GUEST })],
+    ['cancelled guest', makeEvent({ ...GUEST, status: 'cancelled' })],
+  ])('the %s view shows no reminder text, bell or count badge', async (_n, ev) => {
+    const tree = await render(ev);
+    expect(reminderish(tree)).toHaveLength(0);
+    expect(texts(tree).filter((t) => /remind/i.test(t))).toHaveLength(0);
+    expect(texts(tree)).not.toContain('2');
   });
 });
