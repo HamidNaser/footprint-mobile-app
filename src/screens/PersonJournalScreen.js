@@ -122,6 +122,8 @@ import CalendarListHeading from '../components/journal/CalendarListHeading';
 // Context
 import { useAuth } from '../context/AuthContext';
 import ChangeWordSheet from '../components/requests/ChangeWordSheet';
+import FamilyOfferCard from '../components/family/FamilyOfferCard';
+import { getFamilyOffers, refreshLocalMemories } from '../services/FamilyOfferService';
 import { proposalWaitingLine } from '../components/requests/requestsWording';
 
 // Live data
@@ -162,6 +164,42 @@ const NOBODY_CHOSEN = [];
 function bookIdOf(holder, fallback) {
   if (holder && Object.prototype.hasOwnProperty.call(holder, 'userId')) return holder.userId;
   return fallback?.id;
+}
+
+/**
+ * 066 T021 (FR-002): this person's offer -- older Family memories they do not have yet -- read for
+ * the viewer's own family only. A person with nothing to offer, a failed read (503, offline) and
+ * somebody else's family all give no offer: never a guess, and never a block on the journal. The
+ * offer stays after "No thanks" (`dismissed` is not looked at). It is read again on Done and when
+ * the screen is focused again (after Choose).
+ */
+function usePersonOffer(personId, accessToken) {
+  const [offer, setOffer] = useState(null);
+  const [generation, setGeneration] = useState(0);
+  const [hidden, setHidden] = useState(false);
+  const read = useCallback(async () => {
+    if (!personId || !accessToken) return null;
+    try {
+      const found = await getFamilyOffers(accessToken);
+      const mine = Array.isArray(found) ? found.find((o) => o.personId === personId) : null;
+      return mine && (mine.count > 0 || mine.otherCount > 0) ? mine : null;
+    } catch {
+      return null;
+    }
+  }, [personId, accessToken]);
+  useEffect(() => {
+    let alive = true;
+    read().then((o) => { if (alive) setOffer(o); });
+    return () => { alive = false; };
+  }, [read]);
+  const done = useCallback(async () => {
+    setHidden(true);
+    setGeneration((g) => g + 1);
+    setOffer(await read());
+    setHidden(false);
+  }, [read]);
+  const reload = useCallback(async () => setOffer(await read()), [read]);
+  return { offer: hidden ? null : offer, generation, done, reload };
 }
 
 /** Whether an id is one the server can be asked about at all. */
@@ -369,6 +407,13 @@ export default function PersonJournalScreen({ route, navigation }) {
   }, [isGroup, persons, person, params]);
 
   const bookIds = useMemo(() => bookPeople.map((p) => p.id), [bookPeople]);
+
+  // 066 T021: the offer for this one person, only on the viewer's own family (no `treeOwnerId`).
+  const offerPersonId = !isGroup && params.treeOwnerId == null && bookIds.length === 1 ? bookIds[0] : null;
+  const { offer: personOffer, generation: offerGeneration, done: offerDone, reload: reloadOffer } = usePersonOffer(offerPersonId, accessToken);
+  // A card that is busy or showing a result stays, with the offer it started from, until its Done.
+  const [engagedOffer, setEngagedOffer] = useState(null);
+  useEffect(() => navigation?.addListener?.('focus', () => { if (!engagedOffer) reloadOffer(); }), [navigation, reloadOffer, engagedOffer]);
 
   /**
    * The faces the reader has chosen (FR-016), empty meaning everyone.
@@ -881,6 +926,23 @@ export default function PersonJournalScreen({ route, navigation }) {
         </Text>
       )}
 
+      {/* 066 T021: older Family memories this person does not have yet. */}
+      {offerPersonId && (engagedOffer || personOffer) ? (
+        <View style={styles.personOffer}>
+          <FamilyOfferCard
+            key={`offer-${offerGeneration}`}
+            personal
+            offer={engagedOffer || personOffer}
+            name={firstWord}
+            accessToken={accessToken}
+            onChoose={(o) => navigation.navigate('FamilyOffer', { personId: o.personId, count: o.count, name: firstWord })}
+            onShared={refreshLocalMemories}
+            onEngaged={setEngagedOffer}
+            onDone={() => { setEngagedOffer(null); offerDone(); }}
+          />
+        </View>
+      ) : null}
+
       {!isGroup && canSetRelationship === true && !!linkId && (
         waitingWord ? (
           <Text testID="relationship-sent" style={styles.notInTreeNote}>
@@ -1067,6 +1129,7 @@ const useStyles = makeStyles((p) => ({
     fontWeight: '600',
     color: p.text,
   },
+  personOffer: { paddingHorizontal: 16, paddingTop: 8 },
   notInTreeNote: {
     fontSize: 14,
     color: p.textGrey,
