@@ -26,6 +26,7 @@ import { EngagementSection } from './EngagementSection';
 import DerivativeImage from '../media/DerivativeImage';
 import { FailedSlot } from '../media/FailedTile';
 import SaveAudienceSheet from '../capture/SaveAudienceSheet';
+import { NetworkMonitor } from '../../sync/NetworkMonitor';
 import { ShareState } from '../../database/schema';
 // One copy of the words, shared with `JournalEntryDetail` -- the screen a tap on this card
 // opens, which must not say "Family" over a memory this card has just called not shared.
@@ -53,6 +54,38 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
 const CONTENT_WIDTH = SCREEN_WIDTH - (CARD_PADDING * 2);
 
+/**
+ * Whether there is a connection, live (067 T031). Mirrors `SaveAudienceSheet`'s own `useOnline`,
+ * inverted: `EngagementSection` reads this to suppress fetching/changing comments and show its
+ * offline note instead (spec Edge Cases: "showing or changing comments say a connection is
+ * needed"). Unknown (monitor not started yet) counts as online, same as there.
+ *
+ * Reads either `isOffline` or `isOnline` and tolerates neither being there at all: this card
+ * mounts under dozens of screen-level test suites, each with its own long-standing
+ * `jest.mock('.../NetworkMonitor')`, and those stubs are split roughly evenly between the two
+ * method names (some mock neither, having never needed a connection reading before). A card
+ * that required one specific shape would break any suite that happened to pick the other.
+ */
+function useIsOffline() {
+  const readOffline = () => {
+    if (typeof NetworkMonitor?.isOffline === 'function') return NetworkMonitor.isOffline();
+    if (typeof NetworkMonitor?.isOnline === 'function') return !NetworkMonitor.isOnline();
+    return false;
+  };
+  const [offline, setOffline] = useState(readOffline);
+  useEffect(() => {
+    const sync = () => setOffline(readOffline());
+    const unsubscribe = typeof NetworkMonitor?.addListener === 'function'
+      ? NetworkMonitor.addListener(sync)
+      : undefined;
+    sync();
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
+  return offline;
+}
+
 /** How long a piece stays lit after its pin is pressed (FR-025, `contracts/ui-contract.md`). */
 const PIECE_HIGHLIGHT_MS = 1500;
 
@@ -61,10 +94,10 @@ const PIECE_HIGHLIGHT_MS = 1500;
  * that renders it (013 T059/T060, round-1 Minor 3).
  *
  * It decides what a person is offered over a memory: the audience choice on a share the server
- * refused, below, and **Edit**, which `JournalScreen` both offers from the ⋯ and refuses inside
- * `openEdit`. Those two had the same comparison written out twice, which is one copy too many
- * for a rule whose two halves must agree: a menu that offers an Edit the handler then refuses,
- * or worse the reverse, is the shape of this going wrong.
+ * refused, below, and **Edit**, which this card both offers from the pencil and `openEdit`
+ * refuses again inside `JournalScreen`. Those two had the same comparison written out twice,
+ * which is one copy too many for a rule whose two halves must agree: a pencil that offers an
+ * Edit the handler then refuses, or worse the reverse, is the shape of this going wrong.
  *
  * `authorId` as well as `userId` because the two routes into a card spell it differently
  * (`DatabaseService._mapEntryRow` and `SocialService.adaptEntry`). Falsy `currentUserId` is
@@ -603,7 +636,8 @@ const formatRelativeTime = (timestamp) => {
  */
 const VISIBILITY_DISPLAY = {
   private: { icon: 'lock-closed', label: 'Only Me' },
-  family: { icon: 'people', label: 'Family' },
+  immediate_family: { icon: 'heart', label: 'Close family' },
+  family: { icon: 'people', label: 'All family' },
   friends: { icon: 'person-add', label: 'Friends' },
   family_friends: { icon: 'globe-outline', label: 'Family & Friends' },
 };
@@ -618,7 +652,10 @@ export const JournalEntryCard = memo(({
   onGalleryPress,
   onPhotoPress,
   onVideoPress,
-  onMenuPress,
+  // 067 T035: the pencil's one callback, replacing `onMenuPress` and the "Memory options"
+  // Alert it used to drive -- (entry) => void, called directly on a tap with no menu in
+  // between (FR-001, FR-018, research R10).
+  onEdit,
   onReact,           // Callback when user reacts: (entryId, reactionKey) => void
   onAddResponse,     // Callback when user adds response: (entryId, text) => void
   onViewResponses,   // Callback to view all responses
@@ -657,6 +694,9 @@ export const JournalEntryCard = memo(({
   // Determine if this is the current user's entry — the same rule `JournalScreen` applies to
   // decide whether Edit is offered and whether it is allowed (`isOwnMemory`, above).
   const isOwnEntry = isOwnMemory(entry, currentUserId);
+  // 067 T031: whether there is a connection, so `EngagementSection` can suppress fetching and
+  // changing comments and show its offline note instead.
+  const isOffline = useIsOffline();
   // Check if entry has any media (photos, videos) for gallery button
   const hasMedia = entry.contentBlocks?.some(b => 
     b.type === 'photos' || b.type === 'video'
@@ -702,7 +742,10 @@ export const JournalEntryCard = memo(({
   // What the sheet opens ticked on a retry: the word the memory was going to. A memory meant
   // for chosen people (or with no word at all) ticks nothing, so nobody is suggested that the
   // person did not just pick again (058 FR-010, FR-005).
-  const reshareSelected = VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
+  // 065: a memory waiting to be sent to Close family ticks Close family.
+  const reshareSelected = entry.pendingAudienceKind === 'immediate_family'
+    ? 'immediate_family'
+    : VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
 
   // ---------------------------------------------------------------------------------------
   // The numbers on the pieces, and the map under them (FR-022 to FR-025)
@@ -906,7 +949,9 @@ export const JournalEntryCard = memo(({
   const peopleLabel = peopleCountLabel(entry);
   const audience = peopleLabel
     ? { icon: 'people-outline', label: peopleLabel }
-    : VISIBILITY_DISPLAY[entry.visibility];
+    : entry.pendingAudienceKind === 'immediate_family'
+      ? VISIBILITY_DISPLAY.immediate_family
+      : VISIBILITY_DISPLAY[entry.visibility];
 
   return (
     <View style={[styles.card, style]}>
@@ -945,9 +990,27 @@ export const JournalEntryCard = memo(({
             )}
           </View>
         </View>
-        <TouchableOpacity style={styles.menuButton} onPress={() => onMenuPress?.(entry)}>
-          <Ionicons name="ellipsis-horizontal" size={20} color={palette.textMuted} />
-        </TouchableOpacity>
+        {/* The pencil, in place of the old "⋯" → "Memory options" menu (067 T035, FR-001,
+            FR-018, research R10: "read-only copies get neither"). The card decides whether to
+            draw anything here at all -- own and still writable, or nothing -- rather than
+            drawing a control that silently no-ops for anyone else, which is what the menu did
+            one layer up in `JournalScreen.handleMenuPress`.
+
+            `typeof onEdit === 'function'` as well, matching `JournalEntryDetail`'s own
+            `canEdit` (`isOwn && typeof onEdit === 'function'`): without it the pencil rendered
+            whenever the first two held, even on a screen that never wired up `onEdit` at all --
+            `HomeScreen`, `PersonJournalScreen`, `FamilySummaryScreen` all render this card over
+            the reader's own memories but never passed a handler, so the pencil appeared and
+            `onEdit?.(entry)` quietly did nothing on tap. */}
+        {isOwnEntry && entry.readOnly !== true && typeof onEdit === 'function' && (
+          <TouchableOpacity
+            testID={`memory-edit-${entry.localId || entry.id}`}
+            style={styles.menuButton}
+            onPress={() => onEdit?.(entry)}
+          >
+            <Ionicons name="create-outline" size={20} color={palette.textMuted} />
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* The share line, under the header: the refusal is never silent, and it is shown here
@@ -1076,6 +1139,20 @@ export const JournalEntryCard = memo(({
             currentUserId={currentUserId}
             primaryColor={primaryColor}
             readOnly={entry.readOnly === true}
+            // 067 T031 (FR-013/FR-014/FR-007, US4): fetch the authoritative comment list for a
+            // synced entry, know whether the viewer owns this memory (for the trash-on-others'-
+            // comments rule), and know whether there is a connection at all.
+            //
+            // `entry.serverId`, not `entry.id`: no production entry shape carries a bare `.id`
+            // -- `DatabaseService._mapEntryRow`/`JournalRepository._mapEntryRow` produce
+            // `localId`/`serverId`, and `SocialService.adaptEntry` produces both from whatever
+            // the caller passed in, also never a plain `.id`. `entry.id` stayed as a fallback
+            // only for a test fixture built with one and no `serverId` at all; on every real
+            // screen `entry.id` is undefined, so without the fallback this never resolved to
+            // the id the server recognizes and the whole comment-fetch path above never ran.
+            entryId={entry.serverId || entry.id}
+            isOwnMemory={isOwnEntry}
+            isOffline={isOffline}
           />
         </View>
       )}

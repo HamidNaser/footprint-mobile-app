@@ -20,6 +20,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CalendarPickerModal } from '../journal';
 import { formatEventDate, formatEventTime } from '../../data/eventsData';
+import { hour12Of, isPmHour, stepHour, stepMinute, toggleAmPmHour } from '../../utils/timeOfDay';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 
@@ -75,8 +76,11 @@ const DateTimeField = memo(({ value, onChange, accent: accentProp }) => {
   );
 
   // ---- Time stepper helpers ----
-  const hour12 = ((draft.getHours() + 11) % 12) + 1;
-  const isPm = draft.getHours() >= 12;
+  // 067 T025: the arithmetic itself now lives in `utils/timeOfDay.js`, shared with
+  // `CalendarSheetBody.js`'s own time stepper -- this component still owns the `Date`, reading
+  // `getHours()`/`getMinutes()` in and writing them back out with `setHours()` around it.
+  const hour12 = hour12Of(draft.getHours());
+  const isPm = isPmHour(draft.getHours());
   const minutes = draft.getMinutes();
 
   const bump = (mutator) => {
@@ -85,13 +89,13 @@ const DateTimeField = memo(({ value, onChange, accent: accentProp }) => {
     setDraft(next);
   };
 
-  const changeHour = (delta) => bump((d) => d.setHours((d.getHours() + delta + 24) % 24));
+  const changeHour = (delta) => bump((d) => d.setHours(stepHour(d.getHours(), delta)));
   const changeMinute = (delta) =>
     bump((d) => {
-      const total = (d.getHours() * 60 + d.getMinutes() + delta * 5 + 1440) % 1440;
-      d.setHours(Math.floor(total / 60), total % 60);
+      const { hour, minute } = stepMinute(d.getHours(), d.getMinutes(), delta);
+      d.setHours(hour, minute);
     });
-  const toggleAmPm = () => bump((d) => d.setHours((d.getHours() + 12) % 24));
+  const toggleAmPm = () => bump((d) => d.setHours(toggleAmPmHour(d.getHours())));
 
   const confirmTime = () => {
     onChange?.(draft);

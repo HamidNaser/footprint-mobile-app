@@ -48,7 +48,7 @@ jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => u
 // The two requests are stood in; the transforms (T003) are the real ones -- see the header.
 jest.mock('../../services/FamilyService', () => {
   const actual = jest.requireActual('../../services/FamilyService');
-  return { ...actual, getFamilyAccess: jest.fn(), getFamilyOf: jest.fn() };
+  return { ...actual, getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn() };
 });
 
 import React from 'react';
@@ -58,7 +58,7 @@ import renderer, { act } from 'react-test-renderer';
 import FamilyScreen from '../FamilyScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
-import { getFamilyAccess, getFamilyOf } from '../../services/FamilyService';
+import { getFamilyAccess, getFamilyOf, getEveryone } from '../../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from '../familyOfHandoff';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
 
@@ -271,7 +271,7 @@ describe('FamilyOf: the viewing bar (FR-009)', () => {
     const root = await mountOf();
     const texts = allTexts(root);
 
-    expect(texts.indexOf('Members')).toBeLessThan(texts.indexOf('My family'));
+    expect(texts.indexOf('Everyone')).toBeLessThan(texts.indexOf('My family'));
     expect(texts.indexOf('My family')).toBeLessThan(texts.indexOf('Salma'));
   });
 
@@ -549,7 +549,7 @@ describe('FamilyOf: the tab the viewer was on is the tab it opens (FR-012)', () 
   it('switching tab here stays in this family, not the viewer\'s', async () => {
     const root = await mountOf({ view: 'me' });
 
-    const members = textNode(root, 'Members');
+    const members = textNode(root, 'Everyone');
     await act(async () => { parentTouchable(members).props.onPress(); });
 
     expect(says(root, 'Omar Nasser')).toBe(true);
@@ -636,6 +636,10 @@ describe('FamilyHome: the very same taps carry no treeOwnerId at all (FR-027)', 
   };
 
   it('a head card\'s FamilySummary carries no treeOwnerId', async () => {
+    getEveryone.mockResolvedValue([{
+      key: 'b-karim', name: 'Karim Haddad', avatar: null, relationship: null, notSet: false, group: 'other',
+      note: 'in your tree, no account', count: null, canSetRelationship: false, userId: null, boxId: 'b-karim', linkId: null,
+    }]);
     let root;
     await act(async () => {
       root = renderer.create(
@@ -674,7 +678,7 @@ describe('FamilyHome: the very same taps carry no treeOwnerId at all (FR-027)', 
     expect(Object.prototype.hasOwnProperty.call(params, 'treeOwnerId')).toBe(false);
   });
 
-  it('a Members-tab row\'s PersonJournal carries no treeOwnerId', async () => {
+  it('an Everyone-tab row\'s PersonJournal carries no treeOwnerId', async () => {
     let root;
     await act(async () => {
       root = renderer.create(
@@ -685,7 +689,7 @@ describe('FamilyHome: the very same taps carry no treeOwnerId at all (FR-027)', 
     });
     await flush();
 
-    const row = parentTouchable(textNode(root, 'Hamid Haddad (you)'));
+    const row = parentTouchable(textNode(root, 'Karim Haddad'));
     act(() => { row.props.onPress(); });
 
     const params = paramsOf(navigation.navigate, 'PersonJournal');

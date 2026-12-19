@@ -11,6 +11,7 @@ import { DatabaseService } from '../services/DatabaseService';
 import { SyncStatus, ContentBlockType } from '../database/schema';
 // Direct import (not '../sync') to avoid pulling SyncEngine and creating a cycle.
 import { SyncQueue, SyncOperationType } from '../sync/SyncQueue';
+import { timeOfDayFromWire } from '../utils/timeOfDay';
 
 /**
  * Journal Entry visibility options
@@ -96,11 +97,18 @@ class JournalRepositoryClass extends BaseRepository {
       // why. formatDate delegates to toDateKey, so an already-formatted YYYY-MM-DD passes
       // through untouched rather than being re-parsed as UTC midnight and losing a day.
       date: this.formatDate(entryData.date ?? new Date()),
+      // 067 (FR-008, FR-009): a civil time of day, when the caller gives one. CaptureScreen
+      // never sends one on a brand new memory today, so this is null in practice -- kept for
+      // symmetry with `update()` and so a future caller that does have one is not dropped here.
+      time: entryData.time || null,
       contentBlocks: entryData.contentBlocks || [],
       location: entryData.location || null,
       visibility: entryData.visibility || EntryVisibility.PRIVATE,
       // 058: the chosen people, fixed as they are at this save (FR-006). Only with `custom`.
       sharedWith: audienceListFor(entryData.visibility, entryData.sharedWith),
+      // 065: a named audience (Close family) the server resolves when the memory is sent. Held with
+      // the narrowest word until then, so the memory never reads as shared before it is.
+      pendingAudienceKind: entryData.pendingAudienceKind || null,
       // Who may see the exact coordinates, as picked per memory in the compose screen. The
       // same default the picker shows, and the narrowest, so a caller that says nothing
       // cannot accidentally share a position more widely than the person expected.
@@ -183,6 +191,11 @@ class JournalRepositoryClass extends BaseRepository {
       // every later read -- the detail screen and the next upload -- reports a day the person
       // never gave. A server that sends nothing falls to 'day' in insertEntry, as before.
       datePrecision: serverEntry.datePrecision || null,
+      // 067 (FR-008, FR-009): the server's own time of day, "HH:mm", read back into the civil
+      // `{hour, minute}` shape every local reader uses. Null when the server sent none, which is
+      // every memory until somebody picks one -- the same gap this round-trip exists to close
+      // (Task 36: an edit that never touches the time must not resend a stale NULL later).
+      time: serverEntry.timeOfDay ? timeOfDayFromWire(serverEntry.timeOfDay) : null,
       reactions: serverEntry.reactions || { likes: 0, likedByUserIds: [] },
       commentsCount: serverEntry.commentsCount || 0,
       // The server's own `updatedAt`, kept exactly as it sent it. This is the last save the
@@ -367,7 +380,27 @@ class JournalRepositoryClass extends BaseRepository {
     if (updates.contentBlocks !== undefined) {
       updateData.contentBlocks = updates.contentBlocks;
     }
-    if (updates.location !== undefined) {
+    // 067 (FR-008, FR-009): a revised date, date precision or time of day -- all three silently
+    // dropped before this (CLAUDE.md's own flag). The day and the time of day travel together on
+    // the edit screen, but there is no reason to require that here: each is written only when the
+    // caller actually sends it, exactly like every other field in this method.
+    if (updates.date !== undefined) {
+      updateData.date = updates.date;
+    }
+    if (updates.datePrecision !== undefined) {
+      updateData.datePrecision = updates.datePrecision;
+    }
+    if (updates.time !== undefined) {
+      updateData.time = updates.time;
+    }
+    // 067 (FR-010, FR-012; research R1): `clearLocation` is a fact of its own, not derivable from
+    // a `location` of `null` once the row is reread -- a cleared place and a never-set one look
+    // identical. Checked first (as an `if`, not `else if`) so that `clearLocation` wins over a
+    // `location` sent on the SAME edit, per contracts/api.md ("clearLocation... wins over location
+    // if both are sent") -- not the other way round.
+    if (updates.clearLocation) {
+      updateData.location = null;
+    } else if (updates.location !== undefined) {
       updateData.location = updates.location;
     }
     // 058: a list handed over with no word is a pick of those people, so it is `custom` -- the
@@ -396,6 +429,10 @@ class JournalRepositoryClass extends BaseRepository {
       if (entry.serverId && changed) {
         updateData.audienceChanged = true;
       }
+      // 065: a newer pick -- a word or a list -- replaces a named audience still waiting for
+      // the server, so it can never be resolved over the person's later choice. An edit that
+      // names no audience leaves the pending kind alone.
+      updateData.pendingAudienceKind = null;
     }
     if (updates.locationSharing !== undefined) {
       updateData.locationSharing = updates.locationSharing;
@@ -468,6 +505,10 @@ class JournalRepositoryClass extends BaseRepository {
           // moves forward. Absent when the edit had none, so the Hub keeps every block changed
           // on the server since.
           ...(updates.baseUpdatedAt ? { baseUpdatedAt: updates.baseUpdatedAt } : {}),
+          // 067 (research R1): carried on the operation only, the same deliberate way
+          // `baseUpdatedAt` is just above -- never derivable from `updated` alone, because a row
+          // with no location looks identical whether it never had one or was just cleared.
+          ...(updates.clearLocation ? { clearLocation: true } : {}),
         },
         serverId,
       );
@@ -540,6 +581,18 @@ class JournalRepositoryClass extends BaseRepository {
     const updateData = {};
     if (updates.contentBlocks !== undefined) updateData.contentBlocks = updates.contentBlocks;
     if (updates.location !== undefined) updateData.location = updates.location;
+    // 067: a revised date or date precision from the server's own answer. Set only when the
+    // caller actually carries one, same as every other field here -- a partial copy must not
+    // invent a date change nobody sent.
+    if (updates.date !== undefined) updateData.date = updates.date;
+    if (updates.datePrecision !== undefined) updateData.datePrecision = updates.datePrecision;
+    // 067 (Task 36's erasure-risk concern): the server's own time of day, round-tripped here the
+    // same way date_precision already is on `createFromServer` -- without this, a pull or a
+    // pushed update's own answer never reaches the row, and a later LOCAL edit that does not
+    // touch the time would re-send whatever stale value sits here, erasing a time set elsewhere.
+    // `time` (not `timeOfDay`): this method's own field names are entry-shaped throughout
+    // (`location`, `sharedWith`), so the caller converts the wire string before calling this.
+    if (updates.time !== undefined) updateData.time = updates.time;
     if (updates.visibility !== undefined) {
       updateData.visibility = updates.visibility;
       // 058: the server's list lands with the server's word, never a local one under it -- a
@@ -552,6 +605,10 @@ class JournalRepositoryClass extends BaseRepository {
     // records (FR-029, research R2). Set only when the copy carried one, so a caller that
     // applies a partial update cannot erase a threshold that is still valid -- and in
     // particular cannot replace it with this phone's clock.
+    // 065: only a conflict that genuinely accepts the server's copy drops a Close family pick still
+    // waiting to be resolved (ConflictResolver passes this). An ordinary pull never does: it would
+    // silently lose a pick made after the push and before the echo was handled.
+    if (updates.dropPendingAudienceKind === true) updateData.pendingAudienceKind = null;
     if (updates.updatedAt !== undefined) updateData.serverUpdatedAt = updates.updatedAt;
     // 053 T024: as above -- the narrator's name, kept in step with whatever the server's
     // storyOf last said on a later copy of an entry this phone already holds.
@@ -580,6 +637,68 @@ class JournalRepositoryClass extends BaseRepository {
     if (sentSharedWith !== undefined && !sameAudienceList(row.sharedWith, sentSharedWith)) return;
     await this.dbService.updateEntry(localId, { audienceChanged: false }, { touchUpdatedAt: false });
     this.log('clearAudienceChanged', { localId });
+  }
+
+  /**
+   * 065: the server has turned a named audience (Close family) into people. The memory becomes
+   * `custom` with exactly those people and the pending kind is cleared -- but only while the
+   * stored kind is still the one that was sent: a pick made while the push was in flight is a
+   * different audience, and the server's answer does not belong to it. A memory with no pending
+   * kind is never touched (FR-014: people already saved are kept).
+   *
+   * Written directly, with nothing queued: this is the server's own answer being recorded, not a
+   * change to push.
+   *
+   * @param {string} localId - Local ID
+   * @param {string} sentKind - The pending kind the successful push carried
+   * @param {Array<{userId: string}>} people - The server's `resolvedAudience`
+   * @returns {Promise<boolean>} whether the memory was updated
+   */
+  async applyResolvedAudience(localId, sentKind, people) {
+    if (!localId || !sentKind || !Array.isArray(people)) return false;
+    const row = await this.dbService.getEntryByLocalId(localId);
+    if (!row || row.pendingAudienceKind !== sentKind) return false;
+    const ids = people.map((p) => p?.userId).filter(Boolean);
+    // Fails closed: a person the reply names without an id cannot be stored, and storing a
+    // shorter list than the server resolved would be a partial audience. Returns false; the sync engine then drops the pending kind
+    // (clearPendingAudienceKind) so the memory stays private rather than half-shared.
+    if (ids.length !== people.length) return false;
+    await this.dbService.updateEntry(
+      localId,
+      {
+        visibility: CUSTOM_VISIBILITY,
+        sharedWith: ids,
+        pendingAudienceKind: null,
+        audienceChanged: false,
+      },
+      { touchUpdatedAt: false },
+    );
+    this.log('applyResolvedAudience', { localId, count: ids.length });
+    return true;
+  }
+
+  /**
+   * 065: the server accepted a memory sent with a named audience (Close family) but gave no
+   * people back (an older server, an unreadable list). The kind is dropped and the memory stays
+   * exactly as it is stored -- private, no list -- so it fails closed instead of sitting on a
+   * synced row to be re-applied by a later edit. Only while the stored kind is still the one
+   * that was sent; a newer pick is left alone.
+   *
+   * @param {string} localId - Local ID
+   * @param {string} sentKind - The kind the successful push carried
+   * @returns {Promise<boolean>} whether the kind was cleared
+   */
+  async clearPendingAudienceKind(localId, sentKind) {
+    if (!localId || !sentKind) return false;
+    const row = await this.dbService.getEntryByLocalId(localId);
+    if (!row || row.pendingAudienceKind !== sentKind) return false;
+    await this.dbService.updateEntry(
+      localId,
+      { pendingAudienceKind: null },
+      { touchUpdatedAt: false },
+    );
+    this.log('clearPendingAudienceKind', { localId });
+    return true;
   }
 
   /**
@@ -782,6 +901,10 @@ class JournalRepositoryClass extends BaseRepository {
       // DatabaseService._mapEntryRow: search, date ranges and entries-with-media read their
       // rows through this one, and the detail screen formats the date from it.
       datePrecision: row.date_precision,
+      // 067: as DatabaseService._mapEntryRow -- a column read via the raw-SQL paths below
+      // (search, date range, entries-with-media) has to be mapped here too, or those reads
+      // silently lose it the way every unmapped column in this file always has.
+      time: row.time_of_day ? timeOfDayFromWire(row.time_of_day) : null,
       contentBlocks: JSON.parse(row.content_blocks || '[]'),
       location: row.location_lat ? {
         lat: row.location_lat,
@@ -803,6 +926,8 @@ class JournalRepositoryClass extends BaseRepository {
       narratorName: row.narrator_name ?? null,
       // 058 T002: as DatabaseService._mapEntryRow.
       sharedWith: row.shared_with ? JSON.parse(row.shared_with) : null,
+      // 065: as DatabaseService._mapEntryRow.
+      pendingAudienceKind: row.pending_audience_kind ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       syncedAt: row.synced_at,

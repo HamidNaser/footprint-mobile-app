@@ -1862,3 +1862,235 @@ describe('CalendarSheet ageForm (041 T010)', () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// 067 T024 -- anyPastDay: the editing calendar's own mode (FR-008), and the single-view tab
+// strip research.md asks for alongside it.
+//
+// Editing a memory's date reuses this same calendar rather than a second one (plan.md:
+// "CalendarSheetBody.js -- date-only, past-only"), but wants it slightly differently from the
+// Journal's own Date view: Date view only (`views={['date']}`), **every day up to and including
+// today pickable whether or not it already holds a memory**, and **no day after today pickable
+// at all** -- today's component disables a day tile purely by its memory count
+// (`renderDayTile`'s `empty = count === 0 && !extraOnly`), which has no notion of "after today"
+// whatsoever. `anyPastDay` is the one new prop assumed below: absent or false, the day grid is
+// exactly as it is today; `true` replaces its emptiness test with "on or before `today`" and
+// touches nothing else -- not Month view, not Year view, not `extraDays`, not the picked mark.
+// There is no "any past month" asked for (FR-008 names a day), so Task 25 should read this prop
+// nowhere outside `renderDayTile`/`renderDayGrid`.
+//
+// research.md R5's second decision -- *"Picking a day opens that day's memories only because the
+// caller does so"* -- is not a new code path here at all: it is this file's own long-standing
+// contract (`onPick` reported, exactly once, and nothing else) continuing to hold for a day that,
+// under this mode, may hold no memory at all. The second test below is the one case today's
+// component can never even reach a tap on, which is why it is the test that pins it.
+//
+// research.md also decides the tab strip as a fact about **any** caller offering one view, not
+// only this one -- *"hide the one-tab strip when only one view is offered"* -- so it is exercised
+// on the plain sheet with `views={['date']}` alone, in its own describe block below, rather than
+// folded only into `anyPastDay`.
+// ---------------------------------------------------------------------------
+
+describe('CalendarSheet anyPastDay mode (067 T024, FR-008)', () => {
+  /** November 2026 again, plus one real memory sitting the day *after* `TODAY` (18 November) --
+   * the one fixture that can tell "disabled because it is empty" apart from "disabled because it
+   * is in the future": 19 November has a count and must still be unpickable under `anyPastDay`,
+   * which a count-only reading of "empty" would get wrong. */
+  const withFutureMemory = () => buildIndex([
+    ...NOVEMBER_ROWS,
+    { day: '2026-11-19', precision: 'day', count: 1 },
+  ]);
+
+  it('enables every day up to and including today, and disables every day after it even with a memory on it', async () => {
+    const onPick = jest.fn();
+    const tree = await mount(Sheet, {
+      anyPastDay: true,
+      views: ['date'],
+      index: withFutureMemory(),
+      picked: { kind: 'day', date: '2026-11-05' },
+      today: TODAY, // 2026-11-18
+      onPick,
+    });
+
+    // 6 November: no memory at all, squarely in the past -- faded and disabled under the plain
+    // sheet (see "days with no memories" above), pickable under this one.
+    const sixth = control(tree, dayId('2026-11-06'));
+    expect(sixth.props.disabled).toBe(false);
+    expect(StyleSheet.flatten(textStyleIn(sixth)).color).not.toBe(COLOURS.faded);
+
+    // Today itself: "up to today" includes it.
+    expect(control(tree, dayId(TODAY)).props.disabled).toBe(false);
+
+    // Tomorrow: a real memory sits here, and it must still not be pickable -- proving the count
+    // is no longer what decides this tile.
+    const nineteenth = control(tree, dayId('2026-11-19'));
+    expect(nineteenth.props.disabled).toBe(true);
+    expect(StyleSheet.flatten(textStyleIn(nineteenth)).color).toBe(COLOURS.faded);
+
+    tap(tree, dayId('2026-11-06'));
+    expect(onPick).toHaveBeenCalledWith({ kind: 'day', date: '2026-11-06' });
+
+    onPick.mockClear();
+    tapAnyway(tree, dayId('2026-11-19'));
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('runs the caller\'s own pick for a day with nothing on it, and tells it nothing else', async () => {
+    // 6 November holds no memory in the default fixture, so the plain sheet fades and disables
+    // it -- the one day today's component can never be tapped on at all. Reaching `onPick` here,
+    // with `onClose` left untouched, is FR-008's "without opening that day's memories": the sheet
+    // still does only the one thing it has ever done on a pick (its own header's contract,
+    // "it reports upward exactly twice"), for a day this mode is the only way to reach.
+    const onPick = jest.fn();
+    const onClose = jest.fn();
+    const tree = await mount(Sheet, {
+      anyPastDay: true,
+      views: ['date'],
+      picked: { kind: 'day', date: TODAY },
+      onPick,
+      onClose,
+    });
+
+    tap(tree, dayId('2026-11-06'));
+
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenCalledWith({ kind: 'day', date: '2026-11-06' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('CalendarSheet: a single offered view hides the tab strip (067 T024, research.md R5)', () => {
+  /** Every TouchableOpacity whose testID marks it as one of the view switch's own tabs. */
+  const tabIds = (tree) =>
+    tree.root
+      .findAllByType(TouchableOpacity)
+      .map((node) => node.props.testID)
+      .filter((id) => typeof id === 'string' && id.startsWith('calendar-view-'));
+
+  it('draws no tab at all with one view offered, and keeps the month and year names', async () => {
+    const tree = await mount(Sheet, { views: ['date'] });
+
+    expect(tabIds(tree)).toHaveLength(0);
+    expect(exists(tree, 'calendar-view-date')).toBe(false);
+
+    // The headers the switch sits above are a separate row and stay -- scenario 1's own month
+    // and year, read the same way the opening tests at the top of this file do.
+    expect(textOf(tree, 'calendar-month-header')).toContain('November');
+    expect(textOf(tree, 'calendar-year-header')).toContain('2026');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 067 T025, FR-008 -- the time stepper beneath Date view's own grid. Unlike `anyPastDay` and the
+// tab-strip rule above (067 T024's own RED tests), nothing elsewhere pins this control's shape,
+// so these tests are this task's own: they exist to prove the stepper reports through
+// `onTimeChange` alone (never `onPick`), wraps the way `utils/timeOfDay.js`'s own unit tests
+// already prove its arithmetic does, is drawn Date view only, and is absent by construction for
+// every one of this file's other tests above, none of which passes `time` or `onTimeChange`.
+// ---------------------------------------------------------------------------
+
+describe('CalendarSheet time stepper (067 T025, FR-008)', () => {
+  // The stepper's own outer `View` carries the testID, not a `TouchableOpacity` -- `exists`
+  // above is `control`-based and only ever finds a touchable, so presence here is read the same
+  // way the file's own ageForm tests read a non-touchable node (`anyNode`/`hasNode`, further
+  // down this file).
+  const hasStepper = (tree) => anyNode(tree, 'calendar-time-stepper') !== undefined;
+
+  it('draws nothing when neither time nor onTimeChange is given -- every test above this one', async () => {
+    const tree = await mount(Sheet, {});
+    expect(hasStepper(tree)).toBe(false);
+  });
+
+  it('draws nothing with only one of the two -- a malformed pair is read as neither', async () => {
+    const onlyTime = await mount(Sheet, { time: { hour: 15, minute: 40 } });
+    expect(hasStepper(onlyTime)).toBe(false);
+
+    const onlyCallback = await mount(Sheet, { onTimeChange: jest.fn() });
+    expect(hasStepper(onlyCallback)).toBe(false);
+  });
+
+  it('is not drawn on Month or Year view, only Date -- a time of day belongs to a single day', async () => {
+    const onTimeChange = jest.fn();
+    const tree = await mount(Sheet, { time: { hour: 15, minute: 40 }, onTimeChange });
+
+    expect(hasStepper(tree)).toBe(true);
+    tap(tree, 'calendar-view-month');
+    expect(hasStepper(tree)).toBe(false);
+    tap(tree, 'calendar-view-year');
+    expect(hasStepper(tree)).toBe(false);
+  });
+
+  it('shows the given time in 12-hour form, and steps the hour, wrapping the day', async () => {
+    const onTimeChange = jest.fn();
+    const tree = await mount(Sheet, { time: { hour: 23, minute: 40 }, onTimeChange });
+
+    expect(textOf(tree, 'calendar-time-stepper')).toContain('11');
+    expect(textOf(tree, 'calendar-time-stepper')).toContain('40');
+    expect(textOf(tree, 'calendar-time-stepper')).toContain('PM');
+
+    tap(tree, 'calendar-time-hour-up');
+    expect(onTimeChange).toHaveBeenCalledWith({ hour: 0, minute: 40 });
+  });
+
+  it('steps the minute by five, carrying into the next hour', async () => {
+    const onTimeChange = jest.fn();
+    const tree = await mount(Sheet, { time: { hour: 10, minute: 58 }, onTimeChange });
+
+    tap(tree, 'calendar-time-minute-up');
+    expect(onTimeChange).toHaveBeenCalledWith({ hour: 11, minute: 3 });
+
+    onTimeChange.mockClear();
+    tap(tree, 'calendar-time-minute-down');
+    expect(onTimeChange).toHaveBeenCalledWith({ hour: 10, minute: 53 });
+  });
+
+  it('flips AM and PM without moving the minute, and never calls onPick or onClose', async () => {
+    const onTimeChange = jest.fn();
+    const onPick = jest.fn();
+    const onClose = jest.fn();
+    const tree = await mount(Sheet, {
+      time: { hour: 9, minute: 15 }, onTimeChange, onPick, onClose,
+    });
+
+    tap(tree, 'calendar-time-ampm');
+    expect(onTimeChange).toHaveBeenCalledWith({ hour: 21, minute: 15 });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * 067 T033 (round-2 review fix): a caller-supplied footer, pinned below the scrolling body and
+ * drawn *inside* this component's own `Modal` -- `CaptureScreen`'s own Done for its `anyPastDay`
+ * full screen has nowhere else to be reachable from on a real device, because this sheet wraps
+ * itself in a real native `Modal` unconditionally (its own header: that Modal presents in its own
+ * native layer outside the normal view hierarchy, so a caller's sibling `View`, however styled,
+ * cannot be reached). See `dateFooter`'s own comment in `CalendarSheetBody.js`.
+ */
+describe('CalendarSheet dateFooter (067 T033)', () => {
+  const FOOTER_TEXT = 'Done choosing the date and time';
+  const footer = <Text testID="date-footer-mock">{FOOTER_TEXT}</Text>;
+
+  it('draws nothing extra when absent, exactly as before this prop existed', async () => {
+    const tree = await mount(Sheet, {});
+    expect(anyNode(tree, 'date-footer-mock')).toBeUndefined();
+  });
+
+  it('draws the caller\'s footer on Date view, inside this component\'s own tree', async () => {
+    const tree = await mount(Sheet, { dateFooter: footer });
+
+    const node = anyNode(tree, 'date-footer-mock');
+    expect(node).toBeDefined();
+    expect(node.props.children).toBe(FOOTER_TEXT);
+  });
+
+  it('is not drawn on Month or Year view -- it is the Date full screen\'s own control', async () => {
+    const tree = await mount(Sheet, { dateFooter: footer });
+
+    expect(anyNode(tree, 'date-footer-mock')).toBeDefined();
+    tap(tree, 'calendar-view-month');
+    expect(anyNode(tree, 'date-footer-mock')).toBeUndefined();
+    tap(tree, 'calendar-view-year');
+    expect(anyNode(tree, 'date-footer-mock')).toBeUndefined();
+  });
+});

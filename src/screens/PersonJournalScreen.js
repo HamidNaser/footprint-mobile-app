@@ -106,6 +106,7 @@ import { ViewportFlatList } from '../components/media/ViewportLists';
 import { useViewableKeys } from '../hooks/mediaVisibility';
 // 016 FR-017's measured scroll, shared with `FamilySummaryScreen` (T009 fix round 1).
 import { usePinnedHeadingScroll } from '../hooks/usePinnedHeadingScroll';
+import { useOpenMemoryEdit } from '../hooks/useOpenMemoryEdit';
 import {
   CalendarCoils,
   DateSwipeContainer,
@@ -120,6 +121,10 @@ import CalendarListHeading from '../components/journal/CalendarListHeading';
 
 // Context
 import { useAuth } from '../context/AuthContext';
+import ChangeWordSheet from '../components/requests/ChangeWordSheet';
+import FamilyOfferCard from '../components/family/FamilyOfferCard';
+import { getFamilyOffers, refreshLocalMemories } from '../services/FamilyOfferService';
+import { proposalWaitingLine } from '../components/requests/requestsWording';
 
 // Live data
 import { usePeopleCalendar } from '../hooks/usePeopleCalendar';
@@ -159,6 +164,42 @@ const NOBODY_CHOSEN = [];
 function bookIdOf(holder, fallback) {
   if (holder && Object.prototype.hasOwnProperty.call(holder, 'userId')) return holder.userId;
   return fallback?.id;
+}
+
+/**
+ * 066 T021 (FR-002): this person's offer -- older Family memories they do not have yet -- read for
+ * the viewer's own family only. A person with nothing to offer, a failed read (503, offline) and
+ * somebody else's family all give no offer: never a guess, and never a block on the journal. The
+ * offer stays after "No thanks" (`dismissed` is not looked at). It is read again on Done and when
+ * the screen is focused again (after Choose).
+ */
+function usePersonOffer(personId, accessToken) {
+  const [offer, setOffer] = useState(null);
+  const [generation, setGeneration] = useState(0);
+  const [hidden, setHidden] = useState(false);
+  const read = useCallback(async () => {
+    if (!personId || !accessToken) return null;
+    try {
+      const found = await getFamilyOffers(accessToken);
+      const mine = Array.isArray(found) ? found.find((o) => o.personId === personId) : null;
+      return mine && (mine.count > 0 || mine.otherCount > 0) ? mine : null;
+    } catch {
+      return null;
+    }
+  }, [personId, accessToken]);
+  useEffect(() => {
+    let alive = true;
+    read().then((o) => { if (alive) setOffer(o); });
+    return () => { alive = false; };
+  }, [read]);
+  const done = useCallback(async () => {
+    setHidden(true);
+    setGeneration((g) => g + 1);
+    setOffer(await read());
+    setHidden(false);
+  }, [read]);
+  const reload = useCallback(async () => setOffer(await read()), [read]);
+  return { offer: hidden ? null : offer, generation, done, reload };
 }
 
 /** Whether an id is one the server can be asked about at all. */
@@ -255,6 +296,11 @@ export default function PersonJournalScreen({ route, navigation }) {
   const styles = useStyles();
   const { user: authUser, accessToken } = useAuth();
 
+  // 067: the pencil on a card's own memory (FR-001, FR-018) -- a face chosen here can still be
+  // the reader's own, since a household or a friend group's book includes them, and the card's
+  // `isOwnEntry` gate already limits who sees the pencil at all.
+  const openEdit = useOpenMemoryEdit(navigation, authUser?.id);
+
   const params = route?.params || NO_PARAMS;
   const {
     person,      // Single person: { id, name, avatar }
@@ -262,7 +308,31 @@ export default function PersonJournalScreen({ route, navigation }) {
     isGroup,     // Boolean: viewing a group?
     groupName,   // Group name if viewing a group
     bookKind,    // 'household' for a household opened from the family tree's head card (R2)
+    // 065, from Everyone: the viewer's own word for the link, whether it is unset, and whether the
+    // person has no box in the viewer's tree. `linkId` / `canSetRelationship` decide whether
+    // "Set relationship" is offered, and `proposedWord` is the word the viewer already proposed
+    // that still waits for the other person.
+    relationship,
+    relationshipNotSet,
+    notInTree,
+    linkId,
+    canSetRelationship,
+    proposedWord,
   } = params;
+
+  // 065 US4 (FR-013): "Set relationship" -- only on the viewer's own link whose word is not set, never
+  // on a tree box with no link or on someone else's family. Sending uses the app's own propose flow;
+  // nothing changes until the other person confirms, so the screen then says it was sent.
+  const [wordSheetOpen, setWordSheetOpen] = useState(false);
+  const [sentWord, setSentWord] = useState(null);
+  const waitingWord = sentWord ?? proposedWord ?? null;
+  const canOfferSetRelationship = !isGroup && canSetRelationship === true && !!linkId && !waitingWord;
+  const handleWordProposed = useCallback((_target, word) => {
+    setSentWord(word);
+    setWordSheetOpen(false);
+    // Keep the screen's own route in step, so coming back to this person still says "sent".
+    navigation?.setParams?.({ proposedWord: word });
+  }, [navigation]);
 
   /**
    * A household opened from the family tree's **head card**, as against a friend group.
@@ -304,7 +374,9 @@ export default function PersonJournalScreen({ route, navigation }) {
   // Display info
   const displayName = isGroup ? groupName : person?.name || 'Journal';
   const displayAvatar = isGroup ? null : person?.avatar;
-  const displaySubtitle = isGroup ? `${persons?.length || 0} members` : null;
+  const displaySubtitle = isGroup
+    ? `${persons?.length || 0} members`
+    : relationshipNotSet ? 'Relationship not set' : relationship || null;
 
   /**
    * The people this book covers (data-model *Book*), in book order, de-duplicated, capped at the
@@ -336,6 +408,13 @@ export default function PersonJournalScreen({ route, navigation }) {
 
   const bookIds = useMemo(() => bookPeople.map((p) => p.id), [bookPeople]);
 
+  // 066 T021: the offer for this one person, only on the viewer's own family (no `treeOwnerId`).
+  const offerPersonId = !isGroup && params.treeOwnerId == null && bookIds.length === 1 ? bookIds[0] : null;
+  const { offer: personOffer, generation: offerGeneration, done: offerDone, reload: reloadOffer } = usePersonOffer(offerPersonId, accessToken);
+  // A card that is busy or showing a result stays, with the offer it started from, until its Done.
+  const [engagedOffer, setEngagedOffer] = useState(null);
+  useEffect(() => navigation?.addListener?.('focus', () => { if (!engagedOffer) reloadOffer(); }), [navigation, reloadOffer, engagedOffer]);
+
   /**
    * The faces the reader has chosen (FR-016), empty meaning everyone.
    *
@@ -346,11 +425,13 @@ export default function PersonJournalScreen({ route, navigation }) {
    * ⚠ **Nothing here resets the choice when the *book* changes** (data-model *Chosen* > Reset),
    * and that is deliberate rather than missed (T013 review, finding C). This screen's book comes
    * from its route params, and there is no route to a second group book without a remount: the
-   * screen never navigates anywhere itself (it has no `navigation.navigate` or `.push` call at
-   * all), so a different book is a different mount, and the spec's own edge case says a group
-   * book follows its members on being reopened. If params for another book were ever swapped in
-   * place while this screen stayed mounted, a member the two books share would stay chosen --
-   * `usePeopleCalendar` drops only the ids that are not in the new book. Whoever adds that
+   * only `navigation.navigate` this screen makes (067, `useOpenMemoryEdit`'s pencil) opens
+   * Capture over the top and returns here by `goBack` to the very same mounted instance with the
+   * very same params, never to a second copy of this screen with different ones -- so a
+   * different book is still a different mount, and the spec's own edge case says a group book
+   * follows its members on being reopened. If params for another book were ever swapped in place
+   * while this screen stayed mounted, a member the two books share would stay chosen --
+   * `usePeopleCalendar` drops only the ids that are not in the new book. Whoever adds *that*
    * navigation adds the reset with it. `FamilySummaryScreen` has the matching rule already,
    * because its household really can change under it on a refresh.
    */
@@ -689,10 +770,11 @@ export default function PersonJournalScreen({ route, navigation }) {
         onVideoPress={handleGalleryVideoPress}
         isVisible={isViewable(item.localId)}
         onRequestScrollTo={(offset) => scrollPieceIntoView(rowIndex, offset)}
+        onEdit={openEdit}
         primaryColor={palette.primary}
       />
     );
-  }, [authUser?.id, isGroup, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, isViewable, scrollPieceIntoView, palette]);
+  }, [authUser?.id, isGroup, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, isViewable, scrollPieceIntoView, openEdit, palette]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).
@@ -836,6 +918,56 @@ export default function PersonJournalScreen({ route, navigation }) {
         onBack={() => navigation.goBack()}
         onAvatarPress={() => {}}
       />
+
+      {/* 065: a linked relative the viewer has not placed in their tree is still opened and read. */}
+      {!isGroup && notInTree === true && (
+        <Text style={styles.notInTreeNote}>
+          {`${String(displayName).trim().split(/\s+/)[0]} is not placed in your tree yet. You still see what they share.`}
+        </Text>
+      )}
+
+      {/* 066 T021: older Family memories this person does not have yet. */}
+      {offerPersonId && (engagedOffer || personOffer) ? (
+        <View style={styles.personOffer}>
+          <FamilyOfferCard
+            key={`offer-${offerGeneration}`}
+            personal
+            offer={engagedOffer || personOffer}
+            name={firstWord}
+            accessToken={accessToken}
+            onChoose={(o) => navigation.navigate('FamilyOffer', { personId: o.personId, count: o.count, name: firstWord })}
+            onShared={refreshLocalMemories}
+            onEngaged={setEngagedOffer}
+            onDone={() => { setEngagedOffer(null); offerDone(); }}
+          />
+        </View>
+      ) : null}
+
+      {!isGroup && canSetRelationship === true && !!linkId && (
+        waitingWord ? (
+          <Text testID="relationship-sent" style={styles.notInTreeNote}>
+            {proposalWaitingLine(displayName, waitingWord)}
+          </Text>
+        ) : (
+          <TouchableOpacity
+            testID="set-relationship-button"
+            accessibilityRole="button"
+            style={styles.setRelationshipButton}
+            onPress={() => setWordSheetOpen(true)}
+          >
+            <Text style={styles.setRelationshipLabel}>Set relationship</Text>
+          </TouchableOpacity>
+        )
+      )}
+      {canOfferSetRelationship && wordSheetOpen && (
+        <ChangeWordSheet
+          target={{ linkId, name: displayName, avatar: displayAvatar }}
+          accessToken={accessToken}
+          pending={null}
+          onProposed={handleWordProposed}
+          onClose={() => setWordSheetOpen(false)}
+        />
+      )}
 
       {/* Calendar Coils */}
       <CalendarCoils coilCount={7} color={palette.primaryText} />
@@ -996,6 +1128,27 @@ const useStyles = makeStyles((p) => ({
     fontSize: 18,
     fontWeight: '600',
     color: p.text,
+  },
+  personOffer: { paddingHorizontal: 16, paddingTop: 8 },
+  notInTreeNote: {
+    fontSize: 14,
+    color: p.textGrey,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  setRelationshipButton: {
+    alignSelf: 'flex-start',
+    marginHorizontal: 16,
+    marginVertical: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: p.primary,
+  },
+  setRelationshipLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: p.onPrimary,
   },
   headerSubtitle: {
     fontSize: 13,

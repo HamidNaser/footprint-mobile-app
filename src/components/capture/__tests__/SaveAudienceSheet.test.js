@@ -32,8 +32,8 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { TextInput } from 'react-native';
 
-import SaveAudienceSheet from '../SaveAudienceSheet';
-import { listGroups, groupPeople, connections } from '../../../services/AudienceService';
+import SaveAudienceSheet, { FAMILY_LINES } from '../SaveAudienceSheet';
+import { listGroups, groupPeople, connections, previewFamily } from '../../../services/AudienceService';
 import { useAuth } from '../../../context/AuthContext';
 
 // 058 T007: the sheet reads the person's groups when it opens, with the signed-in token.
@@ -41,6 +41,7 @@ jest.mock('../../../services/AudienceService', () => ({
   listGroups: jest.fn(),
   groupPeople: jest.fn(),
   connections: jest.fn(),
+  previewFamily: jest.fn(),
 }));
 // Every render here is signed in.
 jest.mock('../../../context/AuthContext', () => ({
@@ -84,7 +85,8 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 /** Today's visibility values (research R13), in the order the sheet must show them. */
 const EXPECTED_OPTIONS = [
   { testID: 'audience-option-private', label: 'Only me', value: 'private' },
-  { testID: 'audience-option-family', label: 'Family', value: 'family' },
+  { testID: 'audience-option-immediate_family', label: 'Close family', value: 'immediate_family' },
+  { testID: 'audience-option-family', label: 'All family', value: 'family' },
   { testID: 'audience-option-friends', label: 'Friends', value: 'friends' },
   { testID: 'audience-option-family_friends', label: 'Family & Friends', value: 'family_friends' },
 ];
@@ -153,6 +155,10 @@ beforeEach(() => {
   listGroups.mockReset();
   groupPeople.mockReset();
   connections.mockReset();
+  // 065: the family preview is not what the older tests are about; it fails, which the sheet
+  // treats like offline (no names, no counts, saving still works).
+  previewFamily.mockReset();
+  previewFamily.mockRejectedValue(new Error('no preview'));
   // The 013 tests below are about the four choices; a person with no groups leaves them as
   // they were.
   listGroups.mockResolvedValue([]);
@@ -163,8 +169,8 @@ afterEach(() => {
   trees = [];
 });
 
-describe('SaveAudienceSheet: the four audiences, Family pre-selected (FR-010)', () => {
-  it('offers exactly Only me, Family, Friends and Family & Friends, in that order', async () => {
+describe('SaveAudienceSheet: the audiences, Close family pre-selected (FR-010, 065 FR-009)', () => {
+  it('offers exactly Only me, Close family, All family, Friends and Family & Friends, in that order', async () => {
     const tree = await render();
 
     expect(optionIds(tree)).toEqual(EXPECTED_OPTIONS.map((option) => option.testID));
@@ -174,12 +180,12 @@ describe('SaveAudienceSheet: the four audiences, Family pre-selected (FR-010)', 
     });
   });
 
-  it('pre-selects Family, and nothing else', async () => {
+  it('pre-selects Close family, and nothing else', async () => {
     const tree = await render();
 
     EXPECTED_OPTIONS.forEach(({ testID, value }) => {
       const option = pressable(tree, testID);
-      const selected = value === 'family';
+      const selected = value === 'immediate_family';
       expect(option.props.accessibilityState).toEqual(
         expect.objectContaining({ selected }),
       );
@@ -219,12 +225,12 @@ describe('SaveAudienceSheet: the four audiences, Family pre-selected (FR-010)', 
     }
   });
 
-  it('falls back to Family when it is given nothing, which is every caller that carries no choice', async () => {
+  it('falls back to Close family when it is given nothing, which is every caller that carries no choice', async () => {
     const tree = await render({ preSelected: undefined });
 
     expect(
       EXPECTED_OPTIONS.filter(({ testID }) => has(tree, `${testID}-selected`)).map((o) => o.value),
-    ).toEqual(['family']);
+    ).toEqual(['immediate_family']);
   });
 
   it('ticks nothing at all for a value it does not offer, rather than falling back to a wider one', async () => {
@@ -275,13 +281,16 @@ describe('SaveAudienceSheet: a tap is the save (FR-010, research R13)', () => {
       await tap(tree, testID);
 
       expect(onChoose).toHaveBeenCalledTimes(1);
-      expect(onChoose).toHaveBeenCalledWith(value);
+      // 065: Close family is a named kind, not a word; the others are the words they always were.
+      expect(onChoose).toHaveBeenCalledWith(
+        value === 'immediate_family' ? { audienceKind: 'immediate_family' } : value,
+      );
       // A choice is not a dismissal; the caller closes the sheet itself.
       expect(onDismiss).not.toHaveBeenCalled();
     });
   });
 
-  it('sends only the four real visibility values, and invents none', async () => {
+  it('sends only the four real visibility words and the one named kind, and invents none', async () => {
     const tree = await render();
 
     const sent = [];
@@ -291,7 +300,13 @@ describe('SaveAudienceSheet: a tap is the save (FR-010, research R13)', () => {
       sent.push(onChoose.mock.calls[onChoose.mock.calls.length - 1][0]);
     }
 
-    expect(sent).toEqual(['private', 'family', 'friends', 'family_friends']);
+    expect(sent).toEqual([
+      'private',
+      { audienceKind: 'immediate_family' },
+      'family',
+      'friends',
+      'family_friends',
+    ]);
     onChoose.mock.calls.forEach((call) => {
       expect(call).toHaveLength(1); // the visibility, and nothing beside it
     });
@@ -370,6 +385,7 @@ describe('SaveAudienceSheet: dismissing never saves (FR-011, sharing fails close
       'audience-option-family',
       'audience-option-family_friends',
       'audience-option-friends',
+      'audience-option-immediate_family',
       'audience-option-private',
       'audience-sheet-backdrop',
       'audience-sheet-cancel-button',
@@ -458,7 +474,7 @@ describe('SaveAudienceSheet: groups under the four choices (058 FR-001)', () => 
     listGroups.mockResolvedValue(GROUPS);
     const tree = await render();
 
-    expect(has(tree, 'audience-option-family-selected')).toBe(true);
+    expect(has(tree, 'audience-option-immediate_family-selected')).toBe(true);
     GROUPS.forEach(({ id }) => {
       expect(pressable(tree, `audience-group-${id}`).props.accessibilityState).toEqual(
         expect.objectContaining({ selected: false }),
@@ -1044,5 +1060,207 @@ describe('SaveAudienceSheet: Android back from the chooser (058 controller rulin
     });
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(onChoose).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('SaveAudienceSheet: Close family and All family show who is included (065 US3)', () => {
+  const person = (userId, displayName) => (displayName ? { userId, displayName } : { userId });
+  const CLOSE = [person('u1', 'Omar'), person('u2', 'Huda'), person('u3', 'Sami'), person('u4', 'Maya'), person('u5', 'Adam')];
+  const ALL = [...CLOSE, person('u6', 'Aunt Lina'), person('u7', 'Cousin Zed')];
+  const NOT_SET = [{ userId: 'u8', name: 'Noor Hadi' }];
+  const preview = (over = {}) => ({ close: CLOSE, all: ALL, notSet: [], ...over });
+
+  it('asks for the preview with the signed-in token, once per opening', async () => {
+    previewFamily.mockResolvedValue(preview());
+    await render();
+    expect(previewFamily).toHaveBeenCalledTimes(1);
+    expect(previewFamily).toHaveBeenCalledWith('token-1');
+  });
+
+  it('shows each family choice its own count and names (5 close, 7 in all)', async () => {
+    previewFamily.mockResolvedValue(preview());
+    const tree = await render();
+
+    const close = textIn(nodeAt(tree, 'audience-option-immediate_family'));
+    expect(close).toContain('5 people');
+    ['Omar', 'Huda', 'Sami', 'Maya', 'Adam'].forEach((n) => expect(close).toContain(n));
+    expect(close).not.toContain('Aunt Lina');
+
+    const all = textIn(nodeAt(tree, 'audience-option-family'));
+    expect(all).toContain('7 people');
+    expect(all).toContain('Aunt Lina');
+    expect(all).toContain('Cousin Zed');
+  });
+
+  it('names the people left out of Close family because no relationship is set, and still saves', async () => {
+    previewFamily.mockResolvedValue(preview({ notSet: NOT_SET }));
+    const tree = await render();
+
+    const note = textIn(nodeAt(tree, 'audience-option-immediate_family-left-out'));
+    expect(note).toContain('Noor Hadi');
+    expect(note.toLowerCase()).toContain('relationship');
+
+    await tap(tree, 'audience-option-immediate_family');
+    expect(onChoose).toHaveBeenCalledWith({ audienceKind: 'immediate_family' });
+  });
+
+  it('says nothing about people left out when there are none', async () => {
+    previewFamily.mockResolvedValue(preview());
+    const tree = await render();
+    expect(has(tree, 'audience-option-immediate_family-left-out')).toBe(false);
+  });
+
+  it('blocks Close family when it would reach nobody, says so, and saves nothing (FR-012)', async () => {
+    previewFamily.mockResolvedValue(preview({ close: [], notSet: NOT_SET }));
+    const tree = await render();
+
+    expect(has(tree, 'audience-option-immediate_family-empty')).toBe(true);
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family-empty')).toLowerCase()).toContain('choose again');
+    await tap(tree, 'audience-option-immediate_family');
+    expect(onChoose).not.toHaveBeenCalled();
+
+    // All family is not blocked by Close family's emptiness.
+    expect(has(tree, 'audience-option-family-empty')).toBe(false);
+    await tap(tree, 'audience-option-family');
+    expect(onChoose).toHaveBeenCalledWith('family');
+  });
+
+  it('blocks All family when it would reach nobody', async () => {
+    previewFamily.mockResolvedValue(preview({ close: [], all: [] }));
+    const tree = await render();
+
+    await tap(tree, 'audience-option-family');
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(has(tree, 'audience-option-family-empty')).toBe(true);
+  });
+
+  it('invents no name for a person the Hub gave no name for, but still counts them', async () => {
+    previewFamily.mockResolvedValue(preview({ close: [person('u1', 'Omar'), person('u2')], all: [person('u1', 'Omar'), person('u2')] }));
+    const tree = await render();
+    const close = textIn(nodeAt(tree, 'audience-option-immediate_family'));
+    expect(close).toContain('2 people');
+    expect(close).toContain('Omar');
+    expect(close).not.toContain('u2');
+  });
+
+  it('offline: no preview is asked, no names and no counts are shown, and every family choice still saves', async () => {
+    NetworkMonitor.online = false;
+    previewFamily.mockResolvedValue(preview());
+    const tree = await render();
+
+    expect(previewFamily).not.toHaveBeenCalled();
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family'))).not.toMatch(/people|person|Omar/);
+    expect(has(tree, 'audience-option-immediate_family-empty')).toBe(false);
+
+    await tap(tree, 'audience-option-immediate_family');
+    expect(onChoose).toHaveBeenLastCalledWith({ audienceKind: 'immediate_family' });
+    await tap(tree, 'audience-option-family');
+    expect(onChoose).toHaveBeenLastCalledWith('family');
+  });
+
+  it('a failed preview is shown as nothing known (no names, no counts), never as empty, and saving works', async () => {
+    previewFamily.mockRejectedValue(new Error('boom'));
+    const tree = await render();
+
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family'))).not.toMatch(/people|person|Nobody/);
+    expect(has(tree, 'audience-option-immediate_family-empty')).toBe(false);
+    await tap(tree, 'audience-option-immediate_family');
+    expect(onChoose).toHaveBeenCalledWith({ audienceKind: 'immediate_family' });
+  });
+
+  it('online, while the preview is still loading, a family tap saves nothing and says it is checking (FR-012)', async () => {
+    previewFamily.mockReturnValue(new Promise(() => {}));
+    const tree = await render();
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family'))).not.toMatch(/people|person/);
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family-checking'))).toContain(FAMILY_LINES.checking);
+    expect(textIn(nodeAt(tree, 'audience-option-family-checking'))).toContain(FAMILY_LINES.checking);
+    await tap(tree, 'audience-option-immediate_family');
+    await tap(tree, 'audience-option-family');
+    expect(onChoose).not.toHaveBeenCalled();
+    // A choice that is not a family one never waits for the preview.
+    await tap(tree, 'audience-option-private');
+    expect(onChoose).toHaveBeenCalledWith('private');
+  });
+
+  it('once a loading preview arrives with people, the family tap saves', async () => {
+    let resolve;
+    previewFamily.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const tree = await render();
+    await tap(tree, 'audience-option-immediate_family');
+    expect(onChoose).not.toHaveBeenCalled();
+    await act(async () => { resolve(preview()); });
+    expect(has(tree, 'audience-option-immediate_family-checking')).toBe(false);
+    await tap(tree, 'audience-option-immediate_family');
+    expect(onChoose).toHaveBeenCalledWith({ audienceKind: 'immediate_family' });
+  });
+
+  it('a loading preview that arrives empty blocks the family choice with the usual message', async () => {
+    let resolve;
+    previewFamily.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const tree = await render();
+    await act(async () => { resolve(preview({ close: [] })); });
+    await tap(tree, 'audience-option-immediate_family');
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(has(tree, 'audience-option-immediate_family-empty')).toBe(true);
+  });
+
+  it('a failed preview is not "checking": it shows no checking line', async () => {
+    previewFamily.mockRejectedValue(new Error('boom'));
+    const tree = await render();
+    expect(has(tree, 'audience-option-immediate_family-checking')).toBe(false);
+  });
+
+  it('an answer that arrives after the sheet closed is dropped, and a reopening reads afresh', async () => {
+    let resolveFirst;
+    previewFamily.mockReturnValueOnce(new Promise((r) => { resolveFirst = r; }));
+    const tree = await render();
+    await act(async () => { tree.update(<SaveAudienceSheet visible={false} onChoose={onChoose} onDismiss={onDismiss} />); });
+    await act(async () => { resolveFirst(preview()); });
+    previewFamily.mockResolvedValueOnce(preview({ close: [person('u9', 'Fresh')], all: [person('u9', 'Fresh')] }));
+    await act(async () => { tree.update(<SaveAudienceSheet visible onChoose={onChoose} onDismiss={onDismiss} />); });
+    expect(previewFamily).toHaveBeenCalledTimes(2);
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family'))).toContain('Fresh');
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family'))).not.toContain('Omar');
+  });
+
+  it('keeps every other choice (FR-008): Only me, Friends, Family & Friends, groups and Specific people', async () => {
+    previewFamily.mockResolvedValue(preview());
+    listGroups.mockResolvedValue([{ id: 'g1', name: 'Cousins', memberCount: 3 }]);
+    const tree = await render();
+    ['private', 'friends', 'family_friends'].forEach((v) => expect(has(tree, `audience-option-${v}`)).toBe(true));
+    expect(has(tree, 'audience-group-g1')).toBe(true);
+    expect(has(tree, 'audience-specific-people')).toBe(true);
+  });
+
+  it('Cancel after the preview has loaded reports no choice, only a dismissal', async () => {
+    previewFamily.mockResolvedValue(preview());
+    const tree = await render();
+    await tap(tree, 'audience-sheet-cancel-button');
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('a null left-out list (links could not be read) shows no left-out line but keeps counts, names and the empty block', async () => {
+    previewFamily.mockResolvedValue(preview({ notSet: null }));
+    const tree = await render();
+    expect(has(tree, 'audience-option-immediate_family-left-out')).toBe(false);
+    expect(textIn(nodeAt(tree, 'audience-option-immediate_family'))).toContain('5 people');
+    previewFamily.mockResolvedValue(preview({ close: [], notSet: null }));
+    const tree2 = await render();
+    expect(has(tree2, 'audience-option-immediate_family-empty')).toBe(true);
+  });
+
+  it('tapping a blocked choice does not cancel a group save already in flight', async () => {
+    previewFamily.mockResolvedValue(preview({ close: [] }));
+    listGroups.mockResolvedValue([{ id: 'g1', name: 'Cousins', memberCount: 2 }]);
+    let resolveGroup;
+    groupPeople.mockReturnValue(new Promise((r) => { resolveGroup = r; }));
+    const tree = await render();
+    await tap(tree, 'audience-group-g1');
+    await tap(tree, 'audience-option-immediate_family'); // blocked
+    await act(async () => { resolveGroup(['u1', 'u2']); });
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    expect(onChoose).toHaveBeenCalledWith({ visibility: 'custom', sharedWith: ['u1', 'u2'] });
   });
 });

@@ -44,7 +44,7 @@ import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
 import ChangeWordSheet from '../components/requests/ChangeWordSheet';
-import { proposedWordOf } from '../components/requests/requestsWording';
+import { proposedWordOf, wordText } from '../components/requests/requestsWording';
 import { findFamilyLink } from '../services/RequestsService';
 import RemoveSheet from '../components/requests/RemoveSheet';
 import { deleteFamilyLink } from '../services/ProfileService';
@@ -54,13 +54,17 @@ import InviteLinkSheet from '../components/requests/InviteLinkSheet';
 import { senderNameOf } from '../components/requests/invitationShare';
 import { useWaitingCount } from '../hooks/useWaitingCount';
 import ViewingBar from '../components/family/ViewingBar';
+import FamilyOfferCard from '../components/family/FamilyOfferCard';
+import { getFamilyOffers, refreshLocalMemories } from '../services/FamilyOfferService';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
-import { getFamilyAccess, getFamilyOf } from '../services/FamilyService';
+import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules` use. */
+const capitalise = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+
 function firstNameOf(name) {
   return (name || '').split(' ')[0] || 'this person';
 }
@@ -108,7 +112,7 @@ const ViewToggle = memo(({ activeView, onViewChange }) => {
         onPress={() => onViewChange('members')}
       >
         <Text style={[styles.toggleText, activeView === 'members' && styles.toggleTextActive]}>
-          Members
+          Everyone
         </Text>
       </TouchableOpacity>
     </View>
@@ -486,6 +490,246 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
   );
 });
 
+/**
+ * 065: the Everyone tab on the viewer's OWN family -- the tree and the confirmed links merged
+ * (`getEveryone`), a total, then "Close family" and "Other family". Both lists load or neither is
+ * shown: a failure is an error with a retry, never a half list. A tree person keeps the ⋮ the old
+ * Members rows had; a person who is only a link has no tree box, so no ⋮. Tapping any row opens
+ * that person's journal (a link with no box opens it from the account id alone), and a person with
+ * an account shows how many memories the viewer may see -- from one counts request, and never a
+ * number if that request fails.
+ */
+
+/** The viewer's own word for a row's relationship, or "Relationship not set", or nothing. */
+const relationOf = (item) => (item.notSet
+  ? 'Relationship not set'
+  : item.relationship ? capitalise(wordText(item.relationship)) : null);
+
+const EveryoneRow = memo(({ item, count, offer, onChoose, onOpen, renderStar, onMenuPress }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const name = item.name?.trim() || 'Unknown';
+  // The tree-shaped person the old Members rows handed on; only a tree box has one.
+  const person = item.boxId
+    ? { id: item.boxId, name, avatar: item.avatar, linkedUserId: item.userId, isMe: false }
+    : null;
+  const relation = relationOf(item);
+  return (
+    <TouchableOpacity
+      testID={`everyone-row-${item.key}`}
+      style={styles.memberListRow}
+      onPress={() => onOpen?.(item)}
+      disabled={!person && !item.userId}
+      activeOpacity={0.7}
+    >
+      <Avatar src={item.avatar} name={name} size={44} />
+      <View style={styles.memberListIdentity}>
+        <Text style={styles.memberListName} numberOfLines={1}>{name}</Text>
+        {relation ? <Text style={styles.memberListMeta} numberOfLines={1}>{relation}</Text> : null}
+        {item.note ? <Text style={styles.memberListMeta} numberOfLines={1}>{item.note}</Text> : null}
+        {typeof count === 'number' ? (
+          <Text style={styles.memberListMeta} numberOfLines={1}>{`${count} shared with you`}</Text>
+        ) : null}
+      </View>
+      {offer ? (
+        <TouchableOpacity
+          testID={`family-offer-row-${item.userId}`}
+          onPress={() => onChoose?.(offer)}
+          accessibilityRole="button"
+          accessibilityLabel={offer.count > 0 ? `${offer.count} to share, choose` : 'Choose memories to share'}
+        >
+          <Text style={styles.offerRowLink}>{offer.count > 0 ? `${offer.count} to share ›` : 'Choose ›'}</Text>
+        </TouchableOpacity>
+      ) : null}
+      {person ? renderStar?.(person) : null}
+      {person ? <PersonMenuButton person={person} onPress={onMenuPress} /> : null}
+      {person || item.userId ? <Ionicons name="chevron-forward" size={18} color={palette.textCoolMuted} /> : null}
+    </TouchableOpacity>
+  );
+});
+
+/**
+ * 066: who lacks older memories the viewer saved to Family. A failed read gives no offers (no card,
+ * no count -- never a guess). `reload` reads them again.
+ */
+function useFamilyOffers(accessToken, reloadKey) {
+  const [offers, setOffers] = useState([]);
+  const [failed, setFailed] = useState(false); // the read could not be made: say so, never "nothing to share"
+  const [again, setAgain] = useState(0);
+  const pendingReloads = useRef([]);
+  useEffect(() => {
+    let alive = true;
+    const settle = () => {
+      const waiting = pendingReloads.current;
+      pendingReloads.current = [];
+      waiting.forEach((resolve) => resolve());
+    };
+    getFamilyOffers(accessToken)
+      .then((found) => { if (alive) { setOffers(Array.isArray(found) ? found : []); setFailed(false); } })
+      .catch(() => { if (alive) { setOffers([]); setFailed(true); } })
+      .finally(() => { if (alive) settle(); });
+    return () => { alive = false; };
+  }, [accessToken, reloadKey, again]);
+  // Reads again; resolves when that read is over (whether it worked or not).
+  const reload = useCallback(() => new Promise((resolve) => {
+    setAgain((n) => n + 1);
+    pendingReloads.current.push(resolve);
+  }), []);
+  return [offers, reload, failed];
+}
+
+/**
+ * 066 FR-001: the offer cards, on the Family screen above whichever tab is showing. A card stays
+ * until Done, Close or No thanks so the result of sharing can be read; then the offers are read
+ * again and the card starts afresh (a new `generation` is a new card).
+ */
+const FamilyOfferCards = memo(({ accessToken, offers, generations, hidden, reloadKey, onChoose, onDone }) => {
+  const styles = useStyles();
+  const [names, setNames] = useState({});
+  const wanted = offers.filter((o) => o.count > 0 && !o.dismissed);
+  const wantedKey = wanted.map((o) => o.personId).sort().join(',');
+  useEffect(() => {
+    if (!wantedKey) return undefined;
+    let alive = true;
+    getEveryone(accessToken)
+      .then((rows) => {
+        if (!alive) return;
+        setNames(Object.fromEntries(rows.filter((r) => r.userId).map((r) => [r.userId, r])));
+      })
+      .catch(() => {}); // keep the names already known; a later reload or new person reads again
+    return () => { alive = false; };
+  }, [accessToken, wantedKey, reloadKey]);
+  // A card that is busy or showing a result stays, with the offer it started from, until its own
+  // Done/Close/OK -- whatever the offers read since say, and even if that read failed.
+  const [engaged, setEngaged] = useState({});
+  const engagedIds = Object.keys(engaged).filter((id) => engaged[id]);
+  // Cards keep the order they first appeared in, so one finishing never moves another.
+  const seen = useRef([]);
+  [...wanted.map((o) => o.personId), ...engagedIds].forEach((id) => { if (!seen.current.includes(id)) seen.current.push(id); });
+  const cards = [
+    ...wanted.filter((o) => !engaged[o.personId]),
+    ...engagedIds.map((id) => engaged[id]),
+  ].sort((a, b) => seen.current.indexOf(a.personId) - seen.current.indexOf(b.personId)).filter((o) => names[o.personId] && (engaged[o.personId] || !hidden[o.personId]));
+  if (cards.length === 0) return null;
+  return (
+    <View style={styles.offerCards}>
+      {cards.map((o) => {
+        const person = names[o.personId];
+        return (
+          <FamilyOfferCard
+            key={`offer-${o.personId}-${generations[o.personId] ?? 0}`}
+            offer={o}
+            name={firstNameOf(person.name?.trim() || 'Unknown')}
+            accessToken={accessToken}
+            onChoose={(offer) => onChoose?.(offer, person)}
+            onShared={refreshLocalMemories}
+            onEngaged={(snapshot) => setEngaged((e) => (
+              (e[o.personId] ?? null) === snapshot || (snapshot && e[o.personId]) ? e : { ...e, [o.personId]: snapshot }
+            ))}
+            onDone={() => { setEngaged((e) => ({ ...e, [o.personId]: null })); onDone?.(o.personId); }}
+          />
+        );
+      })}
+    </View>
+  );
+});
+
+const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, offers, onChooseOffer, onOpen, renderStar, onMenuPress, onAddFamily }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const [state, setState] = useState({ status: 'loading', rows: [] });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setState((s) => (s.status === 'ok' ? s : { status: 'loading', rows: [] }));
+    getEveryone(accessToken)
+      .then((rows) => { if (alive) setState({ status: 'ok', rows }); })
+      .catch(() => { if (alive) setState({ status: 'error', rows: [] }); });
+    return () => { alive = false; };
+  }, [accessToken, treeVersion, attempt, reloadKey]);
+
+  // Counts: ONE request for everyone with an account. A failure leaves `counts` empty, so no
+  // number is shown rather than a wrong one; the list itself is unaffected.
+  const [counts, setCounts] = useState({});
+  useEffect(() => {
+    if (state.status !== 'ok') return undefined;
+    const accountIds = state.rows.map((r) => r.userId).filter(Boolean);
+    setCounts({});
+    if (accountIds.length === 0) return undefined;
+    let alive = true;
+    getMemoryCounts(accessToken, accountIds)
+      .then((found) => { if (alive) setCounts(found || {}); })
+      .catch(() => { if (alive) setCounts({}); });
+    return () => { alive = false; };
+  }, [accessToken, state]);
+
+  // 066: the "N to share" on a row comes from the offers the screen read (none when that read failed).
+  const offerFor = useCallback((userId) => offers.find(
+    (o) => o.personId === userId && (o.count > 0 || o.otherCount > 0),
+  ), [offers]);
+
+  if (state.status !== 'ok') {
+    const failed = state.status === 'error';
+    return (
+      <View style={styles.membersEmpty}>
+        <Ionicons name={failed ? 'alert-circle-outline' : 'hourglass-outline'} size={34} color={palette.textCoolMuted} />
+        <Text style={styles.membersEmptyTitle}>{failed ? "Couldn't load your family" : 'Loading your family…'}</Text>
+        {failed && (
+          <TouchableOpacity testID="everyone-retry" style={styles.retryButton} onPress={() => setAttempt((n) => n + 1)}>
+            <Text style={styles.retryText}>Try again</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  }
+
+  if (state.rows.length === 0) {
+    return (
+      <View style={styles.membersEmpty}>
+        <Ionicons name="people-outline" size={34} color={palette.textCoolMuted} />
+        <Text style={styles.membersEmptyTitle}>No family yet</Text>
+        <Text style={styles.membersEmptyHint}>When you and a relative confirm a link, they appear here.</Text>
+        <TouchableOpacity testID="everyone-add-family" style={styles.retryButton} onPress={onAddFamily}>
+          <Text style={styles.retryText}>Add a family member</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const groups = [
+    ['Close family', state.rows.filter((r) => r.group === 'close')],
+    ['Other family', state.rows.filter((r) => r.group !== 'close')],
+  ].filter(([, rows]) => rows.length > 0);
+  const total = state.rows.length;
+
+  return (
+    <ScrollView style={styles.listScrollView} showsVerticalScrollIndicator={false}>
+      <View style={styles.membersContainer}>
+        <Text style={styles.memberListMeta}>{total === 1 ? '1 person' : `${total} people`}</Text>
+        {groups.map(([heading, rows]) => (
+          <View key={heading} style={styles.everyoneGroup}>
+            <Text style={styles.memberListMeta}>{heading}</Text>
+            {rows.map((item) => (
+              <EveryoneRow
+                key={item.key}
+                item={item}
+                count={item.userId ? counts[item.userId] : undefined}
+                offer={item.userId ? offerFor(item.userId) : undefined}
+                onChoose={(o) => onChooseOffer?.(o, item)}
+                onOpen={onOpen}
+                renderStar={renderStar}
+                onMenuPress={onMenuPress}
+              />
+            ))}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+});
+
+
 const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
   const styles = useStyles();
   const families = data?.families || [];
@@ -531,6 +775,8 @@ export default function FamilyScreen({ navigation, route }) {
   const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, isLoading, error, refresh, clearTree } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
+  const [offerGenerations, setOfferGenerations] = useState({}); // 066: per person
+  const [offersHidden, setOffersHidden] = useState({}); // 066: people whose offers are being read again
   const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
   const [linkOpen, setLinkOpen] = useState(false); // 039 T053: Send invitation's link mode
 
@@ -924,6 +1170,53 @@ export default function FamilyScreen({ navigation, route }) {
     navigation.navigate('PersonJournal', { ...personRouteParams(member), ...treeOwnerIdParam });
   }, [navigation, treeOwnerIdParam]);
 
+  // 065: tapping a row of Everyone. A person with no account is a tree box and opens as before; a
+  // person with an account opens from the account id alone -- with or without a tree box -- and
+  // carries what the screen and the later "Set relationship" need.
+  // Coming back to this screen reloads Everyone (quietly, the list stays on screen): a word proposed on a
+  // person's screen is then already on the row when that person is opened again.
+  const [everyoneReload, setEveryoneReload] = useState(0);
+  useEffect(() => {
+    let left = false;
+    const offBlur = navigation?.addListener?.('blur', () => { left = true; });
+    const offFocus = navigation?.addListener?.('focus', () => {
+      if (left) { left = false; setEveryoneReload((n) => n + 1); }
+    });
+    return () => { offBlur?.(); offFocus?.(); };
+  }, [navigation]);
+
+  const handleEveryonePress = useCallback((item) => {
+    if (!item.userId) {
+      if (item.boxId) {
+        handleMemberPress({ id: item.boxId, name: item.name?.trim() || 'Unknown', avatar: item.avatar, linkedUserId: null, isMe: false });
+      }
+      return;
+    }
+    navigation.navigate('PersonJournal', {
+      ...personRouteParams({ id: item.boxId ?? item.userId, name: item.name?.trim() || 'Unknown', avatar: item.avatar, linkedUserId: item.userId }),
+      relationship: item.relationship ? capitalise(wordText(item.relationship)) : null,
+      relationshipNotSet: item.notSet === true,
+      notInTree: !item.boxId,
+      linkId: item.linkId ?? null,
+      canSetRelationship: item.canSetRelationship === true,
+      proposedWord: item.proposedWord ?? null,
+      ...treeOwnerIdParam,
+    });
+  }, [navigation, handleMemberPress, treeOwnerIdParam]);
+
+  // 066: Choose, from the offer card or a person's row -- the Choose screen (T020) takes it from here.
+  const [offers, reloadOffers, offersFailed] = useFamilyOffers(accessToken, everyoneReload);
+  // Done, Close or OK on one person's card: that card alone starts afresh, and stays hidden until
+  // the offers have been read again, so a stale offer is never shown (or acted on) meanwhile.
+  const handleOfferDone = useCallback((personId) => {
+    setOffersHidden((h) => ({ ...h, [personId]: true }));
+    setOfferGenerations((g) => ({ ...g, [personId]: (g[personId] ?? 0) + 1 }));
+    reloadOffers().then(() => setOffersHidden((h) => ({ ...h, [personId]: false })));
+  }, [reloadOffers]);
+  const handleChooseOffer = useCallback((offer, item) => {
+    navigation.navigate('FamilyOffer', { personId: offer.personId, count: offer.count, name: firstNameOf(item?.name?.trim() || 'Unknown') });
+  }, [navigation]);
+
   const handleLocationPress = useCallback(() => {
     console.log('Location FAB pressed');
     // TODO: Show family members on map
@@ -962,6 +1255,31 @@ export default function FamilyScreen({ navigation, route }) {
 
       {/* View Toggle */}
       <ViewToggle activeView={activeView} onViewChange={setActiveView} />
+
+      {/* 066 FR-001: the offer cards, whichever tab is showing; never on somebody else's family. */}
+      {!isFamilyOf && offersFailed && (
+        <View testID="family-offers-failed" style={styles.offerCards}>
+          <View style={styles.notice}>
+            <Text style={styles.noticeText}>
+              Couldn't check whether any family is missing memories you shared. Nothing was changed.
+            </Text>
+            <TouchableOpacity testID="family-offers-retry" style={styles.retryButton} onPress={reloadOffers} accessibilityRole="button" accessibilityLabel="Try again">
+              <Text style={styles.retryText}>Try again</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+      {!isFamilyOf && (
+        <FamilyOfferCards
+          accessToken={accessToken}
+          offers={offers}
+          generations={offerGenerations}
+          hidden={offersHidden}
+          reloadKey={everyoneReload}
+          onChoose={handleChooseOffer}
+          onDone={handleOfferDone}
+        />
+      )}
 
       {/* "Show X's family" couldn't be done (038 T012, FR-025, prototype cannot-check): the
           family below is unchanged -- this is the only thing that appears or disappears. */}
@@ -1018,18 +1336,32 @@ export default function FamilyScreen({ navigation, route }) {
           readOnly={isFamilyOf}
         />
       )}
-      {familyOfReady && activeView === 'members' && (
+      {familyOfReady && activeView === 'members' && (isFamilyOf ? (
+        // Somebody else's family: a plain list of that tree's people (065) -- no groups, no
+        // counts, none of the viewer's own links merged in.
         // handleMemberPress, deliberately: a row here is one person, never their
         // household. That distinction is the reason this view exists.
         <MembersView
           data={peopleSource}
           onMemberPress={handleMemberPress}
-          isLoading={isFamilyOf ? false : isLoading}
+          isLoading={false}
           renderStar={renderStar}
           onMenuPress={handleMenuPress}
-          readOnly={isFamilyOf}
+          readOnly
         />
-      )}
+      ) : (
+        <EveryoneView
+          accessToken={accessToken}
+          treeVersion={peopleData}
+          reloadKey={everyoneReload}
+          offers={offers}
+          onChooseOffer={handleChooseOffer}
+          onOpen={handleEveryonePress}
+          renderStar={renderStar}
+          onMenuPress={handleMenuPress}
+          onAddFamily={() => setInviteOpen(true)}
+        />
+      ))}
 
       {/* Location FAB */}
       <LocationFAB onPress={handleLocationPress} />
@@ -1367,6 +1699,7 @@ const useStyles = makeStyles((p) => ({
     borderWidth: 1,
     borderColor: p.linePaper,
   },
+  everyoneGroup: { gap: 8, marginTop: 8 },
   memberListIdentity: {
     flex: 1,
   },
@@ -1374,6 +1707,15 @@ const useStyles = makeStyles((p) => ({
     fontSize: 15,
     fontWeight: '600',
     color: p.textPaperDeep,
+  },
+  offerCards: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
+  offerRowLink: {
+    fontSize: 13,
+    color: p.primary,
+    marginRight: 8,
   },
   memberListMeta: {
     marginTop: 2,

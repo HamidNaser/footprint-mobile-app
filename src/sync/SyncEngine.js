@@ -5,7 +5,7 @@
  * Coordinates between network monitor, sync queue, APIs, and conflict resolution.
  */
 
-import { AppState } from 'react-native';
+import { AppState, Alert } from 'react-native';
 import { NetworkMonitor, NetworkState } from './NetworkMonitor';
 import { SyncQueue, SyncOperationType, OperationStatus } from './SyncQueue';
 import { ConflictResolver, ResolutionResult } from './ConflictResolver';
@@ -22,6 +22,7 @@ import { DatabaseService } from '../services/DatabaseService';
 import { SyncStatus, ShareState } from '../database/schema';
 import { API_CONFIG } from '../config/api.config';
 import { storeBelongsToSignedInPerson, subjectOf } from './storeOwner';
+import { timeOfDayFromWire } from '../utils/timeOfDay';
 
 /**
  * The signed-in person changed while a sync was running (042-Q1 item 4). Thrown between network
@@ -63,6 +64,48 @@ const UnresolvedAudienceReason = {
  */
 const AUDIENCE_PROBLEM_TITLE = 'The audience for this entry';
 
+/** How many names the "Shared with ..." message spells out before it says "and N others". */
+const SHARED_WITH_NAMES_SHOWN = 3;
+
+/**
+ * 065 FR-010 / FR-012: the sentence a person is told once a Close family memory reaches the
+ * server. Only names the server returned; a person with no name counts among the "others" rather
+ * than being invented.
+ */
+export function sharedWithMessage(people) {
+  const list = Array.isArray(people) ? people : [];
+  if (list.length === 0) return 'Nobody received it — choose who can see it again';
+  const names = list.map((p) => p?.displayName).filter(Boolean);
+  const shown = names.length === list.length && list.length <= SHARED_WITH_NAMES_SHOWN
+    ? names
+    : names.slice(0, SHARED_WITH_NAMES_SHOWN);
+  const others = list.length - shown.length;
+  if (others > 0) {
+    const tail = `${others} ${others === 1 ? 'other' : 'others'}`;
+    return shown.length === 0 ? `Shared with ${tail}` : `Shared with ${shown.join(', ')} and ${tail}`;
+  }
+  return shown.length === 1
+    ? `Shared with ${shown[0]}`
+    : `Shared with ${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+}
+
+/** A short name for a memory in the combined sharing message: its first words, else its date. */
+function shareLabelOf(entry) {
+  if (!entry) return '';
+  let blocks = entry.contentBlocks;
+  if (typeof blocks === 'string') {
+    try { blocks = JSON.parse(blocks); } catch (e) { blocks = []; }
+  }
+  const text = (Array.isArray(blocks) ? blocks : [])
+    .map((b) => (b && b.type === 'text' && typeof b.content === 'string' ? b.content : ''))
+    .join(' ').trim();
+  if (text) {
+    const words = text.split(/\s+/);
+    return `"${words.slice(0, 4).join(' ')}${words.length > 4 ? '…' : ''}"`;
+  }
+  return entry.date ? String(entry.date).slice(0, 10) : '';
+}
+
 /**
  * Sync states
  */
@@ -98,6 +141,7 @@ class SyncEngineClass {
     this._isSyncing = false;
     this._syncPromise = null;
     this._listeners = new Set();
+    this._shareOutcomes = [];
     this._lastSyncTime = null;
     this._syncInterval = null;
     this._initialized = false;
@@ -389,6 +433,8 @@ class SyncEngineClass {
    */
   cancelRunningSync() {
     this._generation = (this._generation ?? 0) + 1;
+    // 065: a sharing message still waiting belongs to the person who is leaving.
+    this._shareOutcomes = [];
   }
 
   /** While held, sync() starts nothing (a wipe is under way). Cancels what is running. */
@@ -405,6 +451,14 @@ class SyncEngineClass {
    * Push local changes to server
    */
   async _pushLocalChanges() {
+    try {
+      return await this._pushLocalChangesInner();
+    } finally {
+      await this._flushShareNotices();
+    }
+  }
+
+  async _pushLocalChangesInner() {
     const result = { succeeded: 0, failed: 0, conflicts: 0, conflictDetails: [] };
 
     // Get pending operations from queue
@@ -501,7 +555,7 @@ class SyncEngineClass {
 
         const op = creates.find(o => o.data.local_id === created.clientId);
         if (op) {
-          await this._handleCreateSuccess(op, created.serverId);
+          await this._handleCreateSuccess(op, created.serverId, op.data, created.resolvedAudience);
           await SyncQueue.markCompleted(op.id, { serverId: created.serverId });
           completedOperationIds.add(op.id);
           result.succeeded++;
@@ -514,7 +568,11 @@ class SyncEngineClass {
       for (const updatedItem of batchResult.updated) {
         const op = updates.find(o => o.serverId === updatedItem.serverId);
         if (op) {
-          await this._handleUpdateSuccess(op, op.data);
+          // `BatchSyncResponse.Updated` carries no entry fields, just this signal -- shaped
+          // like `{ resolvedAudience }` rather than the single-item path's `{ data }` so
+          // `_handleUpdateSuccess` can read `resolvedAudience` the same way regardless of
+          // which route answered.
+          await this._handleUpdateSuccess(op, op.data, { resolvedAudience: updatedItem.resolvedAudience });
           await SyncQueue.markCompleted(op.id);
           completedOperationIds.add(op.id);
           result.succeeded++;
@@ -1170,6 +1228,13 @@ class SyncEngineClass {
         baseUpdatedAt: operation.type === SyncOperationType.UPDATE_ENTRY
           ? operation.data?.baseUpdatedAt
           : undefined,
+        // 067 (research R1): `clearLocation` is not derivable from the fresh row above -- a
+        // place that was just cleared and one that was never set read back identically -- so it
+        // is carried off the queued operation's own data, the same deliberate exception
+        // `baseUpdatedAt` already is. Only for an update: a create has no clearing to carry.
+        ...(operation.type === SyncOperationType.UPDATE_ENTRY && operation.data?.clearLocation
+          ? { clearLocation: true }
+          : {}),
       }
       : operation.data;
 
@@ -1177,7 +1242,7 @@ class SyncEngineClass {
       case SyncOperationType.CREATE_ENTRY: {
         const response = await JournalApi.createEntry(payload);
         this._assertSameSession(); // the answer is for whoever this sync started for
-        await this._handleCreateSuccess(operation, response.serverId);
+        await this._handleCreateSuccess(operation, response.serverId, payload, response.data?.resolvedAudience);
         await SyncQueue.markCompleted(operation.id, { serverId: response.serverId });
         break;
       }
@@ -1204,7 +1269,7 @@ class SyncEngineClass {
         if (response.type === 'conflict') {
           await this._handleConflict(operation, response);
         } else {
-          await this._handleUpdateSuccess(operation, payload);
+          await this._handleUpdateSuccess(operation, payload, response);
           await SyncQueue.markCompleted(operation.id);
         }
         break;
@@ -1225,21 +1290,105 @@ class SyncEngineClass {
   /**
    * Handle successful entry creation
    */
-  async _handleCreateSuccess(operation, serverId) {
+  async _handleCreateSuccess(operation, serverId, sent = null, resolvedAudience = undefined) {
     // Update local entry with server ID (direct write, no re-enqueue)
     await JournalRepository.markSynced(operation.entityId, serverId);
+
+    const named = await this._settleNamedAudience(operation.entityId, sent, resolvedAudience);
 
     this._emit(SyncEvent.ENTRY_SYNCED, {
       localId: operation.entityId,
       serverId,
       action: 'created',
+      ...named,
     });
   }
 
   /**
-   * Handle successful entry update
+   * 065: a memory sent with a named audience (Close family) comes back with the people the server
+   * chose. Records them as `custom` plus those ids and clears the pending kind -- on the batch
+   * route and the single-item one alike -- and tells the person who received it. Returns
+   * `{ resolvedAudience }` (the people with their display names) when it did.
+   *
+   * A reply with no usable `resolvedAudience` (an older server, or a person named without an id)
+   * is the fail-closed case: the memory is already synced, so the kind is cleared rather than left
+   * to be re-applied by a later edit, the memory stays private, and the person is told nobody
+   * received it. A FAILED send never gets here -- it stays unsynced with the kind pending and is
+   * retried. A newer pick made while the push was in flight is left alone and not announced. A
+   * memory that was sent with no named audience is never touched here (FR-014).
    */
-  async _handleUpdateSuccess(operation, sent = null) {
+  async _settleNamedAudience(localId, sent, resolvedAudience) {
+    const sentKind = sent?.pendingAudienceKind || sent?.pending_audience_kind;
+    if (!sentKind) return {};
+    if (Array.isArray(resolvedAudience)) {
+      if (await JournalRepository.applyResolvedAudience(localId, sentKind, resolvedAudience)) {
+        await this._noteShareOutcome(localId, resolvedAudience);
+        return { resolvedAudience };
+      }
+      // Not stored as given: a newer pick (left alone, silent) or a person with no id. The server
+      // did resolve these people, so the person is never told "nobody"; the kind is dropped and
+      // the memory stays private here (fail closed).
+      if (await JournalRepository.clearPendingAudienceKind(localId, sentKind)) {
+        await this._noteShareOutcome(localId, resolvedAudience);
+      }
+      return {};
+    }
+    if (await JournalRepository.clearPendingAudienceKind(localId, sentKind)) {
+      await this._noteShareOutcome(localId, []);
+    }
+    return {};
+  }
+
+  /**
+   * 065 FR-010 / FR-012: remember who a Close family memory reached (or that nobody did). Shown
+   * once, combined, by `_flushShareNotices` at the end of the push (or pull), so an offline
+   * reconnect that sends several memories raises one message, not a stack of dialogs.
+   */
+  async _noteShareOutcome(localId, people) {
+    let label = '';
+    try {
+      label = shareLabelOf(await JournalRepository.getByLocalId(localId));
+    } catch (error) {
+      console.warn('[SyncEngine] Could not label a memory for the sharing message:', error);
+    }
+    this._shareOutcomes.push({ label, people });
+  }
+
+  /** Show the collected outcomes as ONE message, using the app's own alert. */
+  async _flushShareNotices() {
+    const outcomes = this._shareOutcomes;
+    this._shareOutcomes = [];
+    if (outcomes.length === 0) return;
+    // Never show one person's message (it names their memories) under another's session.
+    try {
+      this._assertSameSession();
+    } catch (error) {
+      if (error instanceof SessionChangedError) return;
+      throw error;
+    }
+    const message = outcomes.length === 1
+      ? sharedWithMessage(outcomes[0].people)
+      : outcomes.map((o) => `${o.label ? `${o.label}: ` : ''}${sharedWithMessage(o.people)}`).join('\n');
+    const title = outcomes.length === 1 && outcomes[0].people.length === 0 ? 'Not shared' : 'Sharing';
+    try {
+      Alert.alert(title, message);
+    } catch (error) {
+      console.warn('[SyncEngine] Could not show the sharing message:', error);
+    }
+  }
+
+  /**
+   * Handle successful entry update
+   *
+   * @param {object} operation - The queued UPDATE_ENTRY operation
+   * @param {object|null} [sent] - What this push actually sent (for the audience-changed check)
+   * @param {object|null} [response] - The server's own reply, when there is one to apply back
+   *   onto the row (`JournalApi.updateEntry`'s `{ type, data }`). The single-operation path's
+   *   `data` is the full entry, with `resolvedAudience` (065) alongside it; `BatchSyncResponse.
+   *   Updated` carries no entry fields at all, so the batch path calls this with
+   *   `{ resolvedAudience }` only, and the full-entry apply below does not run.
+   */
+  async _handleUpdateSuccess(operation, sent = null, response = null) {
     await JournalRepository.markSynced(operation.entityId);
 
     // 048 R4: the push carried "the person picked a different audience", and the server has now
@@ -1253,10 +1402,53 @@ class SyncEngineClass {
       );
     }
 
+    // 067 (data-model.md, research R2): "the server's answer replaces the local row" -- a piece
+    // place equal to the old memory place moves SERVER-SIDE in this same update, which the phone
+    // could not have computed itself, so only the server's own reply can be trusted for it.
+    // `response.data` is the full entry as the server now holds it (contracts/api.md: "the
+    // updated memory, as today"), never a partial -- so every field below is applied
+    // unconditionally rather than guarded on "did this edit touch it", the same "rebuild
+    // unconditionally" rule CLAUDE.md gives for every other derived copy. Only the
+    // single-operation path's reply carries one; the batch path's `{ resolvedAudience }` has no
+    // `data`, so this is skipped there and the full entry is left to the next pull.
+    if (response?.data) {
+      const server = response.data;
+      await JournalRepository.applyServerUpdate(operation.entityId, {
+        contentBlocks: server.contentBlocks,
+        // `JournalEntryResponse.location` only ever carries `{lat, lng, name, reported}` --
+        // city/region/country/countryCode live nested under `reported`, never flat, and
+        // `applyServerUpdate` -> `DatabaseService.updateEntry` reads those four flat. Passing
+        // `server.location` straight through nulled every one of them on this path (found in
+        // review): `_locationFromServer` is the one place that unwraps `reported` (or, when the
+        // reply carries none, falls back to `sent.location` -- the local row's OWN pre-push
+        // value -- exactly when the coordinates did not move), the same fold `_processServerEntry`
+        // already applies on every ordinary pull. `sent` is the local row as it stood for this
+        // push (built in `_processSingleOperation` from the pre-push read), never re-fetched.
+        location: this._locationFromServer(server.location, sent?.location),
+        visibility: server.visibility,
+        sharedWith: server.sharedWith,
+        updatedAt: server.updatedAt,
+        narratorName: server.storyOf?.name ?? null,
+        date: server.date,
+        datePrecision: server.datePrecision,
+        // Absent on the wire means "no time" here, exactly as it does on `createFromServer` and
+        // the pull path -- this is the full post-update entry, not a PATCH request, where absence
+        // instead means "unchanged" (`UpdateSyncEntry.TimeOfDay`'s own distinction).
+        time: timeOfDayFromWire(server.timeOfDay ?? null),
+      });
+    }
+
+    // 065: the resolved audience lives on `response.data` for the single-operation path
+    // (alongside the full entry above) and on `response` itself for the batch path, which has
+    // no `data` at all -- so both are read, in that order.
+    const resolvedAudience = response?.data?.resolvedAudience ?? response?.resolvedAudience;
+    const named = await this._settleNamedAudience(operation.entityId, sent, resolvedAudience);
+
     this._emit(SyncEvent.ENTRY_SYNCED, {
       localId: operation.entityId,
       serverId: operation.serverId,
       action: 'updated',
+      ...named,
     });
   }
 
@@ -1264,7 +1456,7 @@ class SyncEngineClass {
    * Handle sync conflict
    */
   async _handleConflict(operation, response) {
-    const localEntry = await JournalRepository.getById(operation.entityId);
+    const localEntry = await JournalRepository.getByLocalId(operation.entityId);
     
     const conflict = {
       type: 'update_update',
@@ -1288,6 +1480,11 @@ class SyncEngineClass {
     } else {
       // Server version accepted
       await SyncQueue.markCompleted(operation.id);
+      // 065: accepting the server's copy drops a Close family pick still waiting to be resolved
+      // (applyServerUpdate clears it); the memory is not shared with that family, so say so.
+      if (resolution.action === 'accept_server' && localEntry?.pendingAudienceKind) {
+        await this._noteShareOutcome(operation.entityId, []);
+      }
     }
 
     this._emit(SyncEvent.CONFLICT, {
@@ -1343,6 +1540,9 @@ class SyncEngineClass {
     } catch (error) {
       console.error('[SyncEngine] Pull failed:', error);
       throw error;
+    } finally {
+      // Shown, or dropped when the session changed (checked inside) -- never carried to the next sync.
+      await this._flushShareNotices();
     }
 
     return result;
@@ -1423,6 +1623,14 @@ class SyncEngineClass {
         // Leave entry as is, user will resolve
         return;
       }
+      // 065: accepting the server's copy dropped a Close family pick still waiting; say so.
+      if (resolution.action === 'accept_server' && localEntry.pendingAudienceKind) {
+        await this._noteShareOutcome(localEntry.localId, []);
+      }
+    } else if (localEntry.pendingAudienceKind && localEntry.syncStatus !== SyncStatus.SYNCED) {
+      // 065: a plain echo of what was already pushed must not overwrite a row whose Close family
+      // pick is still waiting to be sent.
+      return;
     }
 
     // Update local entry with server data (direct write, no re-enqueue)
@@ -1443,6 +1651,12 @@ class SyncEngineClass {
         // 053 T024: kept in step with whatever storyOf this later copy carries, same as
         // createFromServer. Null when this copy carries no narrator.
         narratorName: mapped.storyOf?.name ?? null,
+        // 067 (Task 36's erasure-risk concern): the server's own time of day, round-tripped on
+        // every incremental pull the same way date_precision already is on createFromServer.
+        // Without this, an unrelated LOCAL edit of this same memory later resends whatever is
+        // sitting in the row -- and a row this pull never reached would resend a stale NULL and
+        // erase a time set on the web (UpdateSyncEntry.TimeOfDay's own warning).
+        time: timeOfDayFromWire(mapped.timeOfDay ?? null),
       });
     }
   }

@@ -1,4 +1,4 @@
-import { listGroups, groupPeople, connections } from '../AudienceService';
+import { listGroups, groupPeople, connections, previewFamily } from '../AudienceService';
 
 const ok = (body) => ({ ok: true, status: 200, json: async () => body });
 const fail = (status, body = {}) => ({ ok: false, status, json: async () => body });
@@ -122,5 +122,80 @@ describe('connections (058 T010)', () => {
   ])('throws malformed_response on %j / %j', async (f, m) => {
     answer(ok(f), ok(m));
     await expect(connections('t')).rejects.toMatchObject({ code: 'malformed_response' });
+  });
+});
+
+describe('previewFamily (065)', () => {
+  const route = ({ close, all, links }) => (url, opts) => {
+    if (/audience\/preview$/.test(url)) {
+      const kind = JSON.parse(opts.body).selections[0].kind;
+      const people = kind === 'immediate_family' ? close : all;
+      return Promise.resolve(people instanceof Error ? fail(503) : ok({ people }));
+    }
+    return Promise.resolve(links instanceof Error ? fail(500) : ok({ links }));
+  };
+  const person = (id, firstName) => ({ id, firstName, lastName: 'X' });
+
+  it('previews both kinds and names the confirmed Other-with-no-label links', async () => {
+    fetch.mockImplementation(route({
+      close: [{ userId: 'a', displayName: 'A' }],
+      all: [{ userId: 'a', displayName: 'A' }, { userId: 'b' }],
+      links: [
+        { relationship: 'Other', customLabel: null, relatedUser: person('n1', 'Noor') },
+        { relationship: 'Other', customLabel: 'Godmother', relatedUser: person('n2', 'Gigi') },
+        { relationship: 'Parent', relatedUser: person('a', 'A') },
+      ],
+    }));
+    const out = await previewFamily('tok');
+    const bodies = fetch.mock.calls.filter(([u]) => /preview$/.test(u)).map(([, o]) => JSON.parse(o.body));
+    expect(bodies).toEqual(expect.arrayContaining([
+      { selections: [{ kind: 'immediate_family' }] },
+      { selections: [{ kind: 'family' }] },
+    ]));
+    expect(fetch.mock.calls.some(([u]) => /users\/me\/family\?status=Accepted$/.test(u))).toBe(true);
+    expect(out.close).toEqual([{ userId: 'a', displayName: 'A' }]);
+    expect(out.all).toEqual([{ userId: 'a', displayName: 'A' }, { userId: 'b' }]);
+    expect(out.notSet).toEqual([{ userId: 'n1', name: 'Noor X' }]);
+  });
+  it('an empty preview is a real answer, not an error', async () => {
+    fetch.mockImplementation(route({ close: [], all: [], links: [] }));
+    expect(await previewFamily('t')).toEqual({ close: [], all: [], notSet: [] });
+  });
+  it('fails whole if either preview fails', async () => {
+    fetch.mockImplementation(route({ close: new Error('x'), all: [], links: [] }));
+    await expect(previewFamily('t')).rejects.toMatchObject({ status: 503 });
+    fetch.mockImplementation(route({ close: [], all: new Error('x'), links: [] }));
+    await expect(previewFamily('t')).rejects.toBeDefined();
+  });
+  it('never names a person Close family includes, even if their own link says Other with no label', async () => {
+    fetch.mockImplementation(route({
+      close: [{ userId: 'n1', displayName: 'Noor' }],
+      all: [{ userId: 'n1', displayName: 'Noor' }],
+      links: [
+        { relationship: 'Other', customLabel: null, relatedUser: person('n1', 'Noor') },
+        { relationship: 'Other', customLabel: null, relatedUser: person('n2', 'Nadia') },
+      ],
+    }));
+    expect((await previewFamily('t')).notSet).toEqual([{ userId: 'n2', name: 'Nadia X' }]);
+  });
+  it('reads the real Users wire shape, where relationship is a number (Other is 16, Parent is 0)', async () => {
+    const { wireFamilyLink, REL } = require('./fixtures/usersFamilyLinkFixture');
+    fetch.mockImplementation(route({
+      close: [{ userId: 'a', displayName: 'A' }],
+      all: [{ userId: 'a', displayName: 'A' }, { userId: 'n1' }, { userId: 'n2' }],
+      links: [
+        wireFamilyLink('l1', 'n1', REL.Other),
+        wireFamilyLink('l2', 'n2', REL.Other, { customLabel: 'Godmother' }),
+        wireFamilyLink('l3', 'a', REL.Parent),
+        wireFamilyLink('l4', 'c', REL.Cousin),
+      ],
+    }));
+    expect((await previewFamily('t')).notSet).toEqual([{ userId: 'n1', name: 'First n1' }]);
+  });
+  it('keeps the two good previews when only the links read fails, with the left-out list unknown (null)', async () => {
+    fetch.mockImplementation(route({ close: [{ userId: 'a' }], all: [{ userId: 'a' }], links: new Error('x') }));
+    expect(await previewFamily('t')).toEqual({
+      close: [{ userId: 'a' }], all: [{ userId: 'a' }], notSet: null,
+    });
   });
 });

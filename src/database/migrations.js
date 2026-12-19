@@ -342,6 +342,36 @@ export const migrations = [
       // Additive column, harmless to an older build; not dropped, as with v5 through v12.
     ],
   },
+  {
+    version: 14,
+    description: 'journal_entries.pending_audience_kind (065: Close family, resolved by the server when sent)',
+    up: [
+      // Nullable text, no DEFAULT: every memory already on the phone keeps NULL, so none is
+      // re-resolved and none changes its people (FR-014).
+      'ALTER TABLE journal_entries ADD COLUMN pending_audience_kind TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v13.
+    ],
+  },
+  {
+    version: 15,
+    description: "journal_entries.time_of_day (067 FR-008, FR-009): the memory's own time of day",
+    up: [
+      // Nullable with no DEFAULT, for the same reason v5's date_precision backfill does NOT
+      // apply here: every row written before this column existed has no time anybody picked,
+      // and 'midnight' would be a guess wearing the shape of a fact. No backfill, because there
+      // is nothing honest to backfill it with.
+      //
+      // Numbered 15, on top of 065's v14 (pending_audience_kind), not the v14 this migration
+      // was first written as: 065 merged into release/1.0 first and had already claimed 14, so
+      // this moved up rather than displacing it -- the same rule 007's v7 (not 6) follows above.
+      'ALTER TABLE journal_entries ADD COLUMN time_of_day TEXT;',
+    ],
+    down: [
+      // Additive column, harmless to an older build; not dropped, as with v5 through v14.
+    ],
+  },
 ];
 
 /**

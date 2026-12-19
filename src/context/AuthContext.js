@@ -5,6 +5,7 @@ import { API_CONFIG, AUTH_ENDPOINTS, USER_ENDPOINTS, buildUrl } from '../config/
 import { ApiClient } from '../api/ApiClient';
 import { startSync, stopSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
+import { clearPendingAnswers, setAnswerOwner } from '../data/pendingAnswers';
 import { storyBacklogSession } from '../services/storyBacklogSession';
 import { wipeLocalAccount } from '../services/AccountWipe';
 import { STALE_AFTER_MS } from '../hooks/useStaleLinkRefresh';
@@ -75,6 +76,9 @@ export function AuthProvider({ children }) {
   const signedInRef = useRef(false);
   const profileFetchedAtRef = useRef(null);
   const profileRefreshInFlightRef = useRef(false);
+
+  // The unsent-answer store stamps each answer with who gave it.
+  useEffect(() => { setAnswerOwner(user?.id ?? null); }, [user?.id]);
 
   // Load stored auth data on mount
   useEffect(() => {
@@ -629,6 +633,7 @@ export function AuthProvider({ children }) {
       await teardownLocalData();
       storyBacklogSession.reset(); // the writing list is per person too
       clearHomeCaches(); // favourites are per person: the next sign-in must not see these
+      clearPendingAnswers(); // unsent invitation answers belong to this person only
       await ApiClient.clearTokens().catch(() => {});
       // Clear local storage
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);

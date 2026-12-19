@@ -8,6 +8,7 @@
 import { ApiClient } from './ApiClient';
 import { toDateKey } from '../utils/journalDate';
 import { wholeSeconds } from '../utils/wholeSeconds';
+import { timeOfDayToWire } from '../utils/timeOfDay';
 import {
   API_CONFIG,
   JOURNAL_ENDPOINTS,
@@ -152,6 +153,93 @@ class JournalApiClass {
   async getEntry(entryId) {
     const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.GET_ENTRY, { id: entryId });
     return ApiClient.get(url);
+  }
+
+  /**
+   * Format local entry for API
+   * @param {object} entry - Local entry object
+   *
+   * No longer sends the audience: every caller must spread `_createAudienceOf` / `_updateAudienceOf`.
+   *
+   * Placed ahead of `createEntry` below (its first caller), not with the other helpers at the
+   * bottom of the file -- a call site textually earlier than the definition would otherwise be
+   * the first match for anything locating this method by name. Order-free in JS either way.
+   */
+  _formatEntryForApi(entry) {
+    // 067 (FR-010, FR-012; research R1): a separate flag, never a location of null, which the
+    // wire already treats as "unchanged" (absent) rather than "removed". Wins over `location`
+    // when both are sent on the same entry (contracts/api.md) -- resolved here, the one place
+    // this phone can remove the ambiguity for good, so `location` below is left off the wire
+    // entirely rather than sent alongside a flag the server would not apply it under.
+    const clearingLocation = entry.clearLocation === true;
+
+    // Build the nested location the Hub expects ({ lat, lng, name }), from either
+    // an already-nested entry.location or legacy flat latitude/longitude fields.
+    const lat = entry.location?.lat ?? entry.latitude;
+    const lng = entry.location?.lng ?? entry.longitude;
+    const location =
+      !clearingLocation && lat != null && lng != null
+        ? {
+            lat,
+            lng,
+            name: entry.location?.name || entry.location_name || entry.locationName,
+            ...reportedFrom(entry.location),
+          }
+        : undefined;
+
+    return {
+      // 060/067: the memory's own time of day, "HH:mm". Sent only for a memory that actually has
+      // one -- a falsy `entry.time` means "never set", not a guessed "00:00". `entry.time`, the
+      // shape every local path (DatabaseService, the repository) produces, never `entry.timeOfDay`.
+      ...(entry.time ? { timeOfDay: timeOfDayToWire(entry.time) } : {}),
+      // The correlation id, under the name the server binds. CreateSyncEntry.ClientId and
+      // UpdateSyncEntry.ClientId carry no JsonPropertyName, so the Hub's camelCase policy
+      // binds them from `clientId` and from nothing else. Sent as `localId` it arrived as
+      // null, which skipped the server's idempotency guard and left the reply unmatchable
+      // -- so every retried batch sync made another copy of the same memory.
+      //
+      // The local SQLite column stays `local_id`: this is a wire name only.
+      clientId: entry.local_id || entry.localId,
+      journalId: entry.journal_id || entry.journalId,
+      // The calendar day the memory happened. This was missing, so the server saw
+      // no date and defaulted it to year 1 -- invisible on the device that wrote
+      // the entry, because the local row keeps its own date, and only wrong
+      // everywhere else. Sent as YYYY-MM-DD; see src/utils/journalDate.js for why
+      // it must not become an instant on the way.
+      date: toDateKey(entry.date || entry.created_at || entry.createdAt),
+      // How much of that date is real (FR-013c). Read as snake_case out of SQLite and
+      // camelCase off the API, so both spellings are accepted — missing either half loses the
+      // precision on one path only, which is the kind of gap that surfaces months later.
+      datePrecision: entry.date_precision || entry.datePrecision || 'day',
+      title: entry.title,
+      // The server's durations are int? seconds; a measured 4.37 is refused with a 400.
+      // Rounded here, on the wire only -- local storage keeps the precise value.
+      contentBlocks: this._withoutServerVerdicts(
+        this._roundDurations(
+          this._withReportedLocations(
+            this._parseContentBlocks(entry.content_blocks || entry.contentBlocks)
+          )
+        )
+      ),
+      // `visibility` (and a hand-picked list) are NOT set here: who may see the memory is
+      // decided by `_createAudienceOf` / `_updateAudienceOf` (058 contracts/phone.md *Sending*),
+      // because a create and an update send it differently.
+      mood: entry.mood,
+      weather: entry.weather,
+      location,
+      locationSharing: entry.locationSharing || entry.location_sharing || undefined,
+      tags: this._parseTags(entry.tags),
+      createdAt: entry.created_at || entry.createdAt,
+      updatedAt: entry.updated_at || entry.updatedAt,
+      // 067 (FR-010, FR-012; research R1): `true` removes the place. Never sent as `false`, so
+      // an edit that never asked to clear leaves the flag off the wire entirely -- exactly what
+      // "not sent" already means for every other field here.
+      ...(clearingLocation ? { clearLocation: true } : {}),
+      // 053 T015 (contracts/api.md): the memory request this entry answers. Optional and added
+      // last -- every existing caller sends none. (053's hand-picked list is now sent as
+      // `audience` by `_createAudienceOf`, 058.)
+      ...(entry.answersRequestId ? { answersRequestId: entry.answersRequestId } : {}),
+    };
   }
 
   /**
@@ -329,74 +417,6 @@ class JournalApiClass {
   // ============================================================
 
   /**
-   * Format local entry for API
-   * @param {object} entry - Local entry object
-   *
-   * No longer sends the audience: every caller must spread `_createAudienceOf` / `_updateAudienceOf`.
-   */
-  _formatEntryForApi(entry) {
-    // Build the nested location the Hub expects ({ lat, lng, name }), from either
-    // an already-nested entry.location or legacy flat latitude/longitude fields.
-    const lat = entry.location?.lat ?? entry.latitude;
-    const lng = entry.location?.lng ?? entry.longitude;
-    const location =
-      lat != null && lng != null
-        ? {
-            lat,
-            lng,
-            name: entry.location?.name || entry.location_name || entry.locationName,
-            ...reportedFrom(entry.location),
-          }
-        : undefined;
-
-    return {
-      // The correlation id, under the name the server binds. CreateSyncEntry.ClientId and
-      // UpdateSyncEntry.ClientId carry no JsonPropertyName, so the Hub's camelCase policy
-      // binds them from `clientId` and from nothing else. Sent as `localId` it arrived as
-      // null, which skipped the server's idempotency guard and left the reply unmatchable
-      // -- so every retried batch sync made another copy of the same memory.
-      //
-      // The local SQLite column stays `local_id`: this is a wire name only.
-      clientId: entry.local_id || entry.localId,
-      journalId: entry.journal_id || entry.journalId,
-      // The calendar day the memory happened. This was missing, so the server saw
-      // no date and defaulted it to year 1 -- invisible on the device that wrote
-      // the entry, because the local row keeps its own date, and only wrong
-      // everywhere else. Sent as YYYY-MM-DD; see src/utils/journalDate.js for why
-      // it must not become an instant on the way.
-      date: toDateKey(entry.date || entry.created_at || entry.createdAt),
-      // How much of that date is real (FR-013c). Read as snake_case out of SQLite and
-      // camelCase off the API, so both spellings are accepted — missing either half loses the
-      // precision on one path only, which is the kind of gap that surfaces months later.
-      datePrecision: entry.date_precision || entry.datePrecision || 'day',
-      title: entry.title,
-      // The server's durations are int? seconds; a measured 4.37 is refused with a 400.
-      // Rounded here, on the wire only -- local storage keeps the precise value.
-      contentBlocks: this._withoutServerVerdicts(
-        this._roundDurations(
-          this._withReportedLocations(
-            this._parseContentBlocks(entry.content_blocks || entry.contentBlocks)
-          )
-        )
-      ),
-      // `visibility` (and a hand-picked list) are NOT set here: who may see the memory is
-      // decided by `_createAudienceOf` / `_updateAudienceOf` (058 contracts/phone.md *Sending*),
-      // because a create and an update send it differently.
-      mood: entry.mood,
-      weather: entry.weather,
-      location,
-      locationSharing: entry.locationSharing || entry.location_sharing || undefined,
-      tags: this._parseTags(entry.tags),
-      createdAt: entry.created_at || entry.createdAt,
-      updatedAt: entry.updated_at || entry.updatedAt,
-      // 053 T015 (contracts/api.md): the memory request this entry answers. Optional and added
-      // last -- every existing caller sends none. (053's hand-picked list is now sent as
-      // `audience` by `_createAudienceOf`, 058.)
-      ...(entry.answersRequestId ? { answersRequestId: entry.answersRequestId } : {}),
-    };
-  }
-
-  /**
    * The hand-picked list of a `custom` memory as the Hub's `audience` object, or null when the
    * memory is not `custom` or carries no list. An empty array is a list (the person chose
    * nobody) -- the Hub accepts `userIds: []` and stores exactly that.
@@ -404,6 +424,17 @@ class JournalApiClass {
   _peopleAudienceOf(entry) {
     if (entry?.visibility !== CUSTOM_VISIBILITY || !Array.isArray(entry.sharedWith)) return null;
     return { kind: 'people', userIds: [...entry.sharedWith] };
+  }
+
+  /**
+   * 065: a named audience the phone cannot resolve itself, as the Hub's `audience` object --
+   * `{kind: 'immediate_family'}` -- or null when the memory has none pending. The Hub's
+   * `audience` governs whatever word arrives, so no `visibility` is sent beside it, and the
+   * Hub answers with `resolvedAudience`, the people it chose.
+   */
+  _namedAudienceOf(entry) {
+    const kind = entry?.pendingAudienceKind || entry?.pending_audience_kind;
+    return kind ? { kind } : null;
   }
 
   /**
@@ -416,6 +447,8 @@ class JournalApiClass {
    * - any other word: the word, unchanged, and never an `audience`.
    */
   _createAudienceOf(entry) {
+    const named = this._namedAudienceOf(entry);
+    if (named) return { audience: named };
     if (entry?.visibility === CUSTOM_VISIBILITY) {
       const audience = this._peopleAudienceOf(entry);
       return audience ? { audience } : { visibility: PRIVATE_VISIBILITY };
@@ -439,6 +472,10 @@ class JournalApiClass {
    * the new list is sent as "no change".
    */
   _updateAudienceOf(entry) {
+    // 065: a named audience still waiting for the server goes out on every send, edit or not --
+    // it is the only record of who this memory is for until the server answers.
+    const named = this._namedAudienceOf(entry);
+    if (named) return { audience: named, ...this._audienceChangedOf(entry) };
     if (entry?.visibility === CUSTOM_VISIBILITY) {
       const audience = this._peopleAudienceOf(entry);
       const changed = this._audienceChangedOf(entry);

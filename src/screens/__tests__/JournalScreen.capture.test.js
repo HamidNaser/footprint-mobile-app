@@ -650,7 +650,7 @@ describe('the quick bar audience picker travels with the note (review fix, Impor
     // and Family & Friends as much as Only me: before the fix every one of them became Family.
     for (const [label, audience] of [
       ['Only Me', 'private'],
-      ['Family', 'family'],
+      ['All family', 'family'],
       ['Friends', 'friends'],
       ['Family & Friends', 'family_friends'],
     ]) {
@@ -1032,7 +1032,7 @@ describe('a refused memory is shared again from the Journal screen (US1-8)', () 
 
     expect(textsIn(card(tree))).toContain(REFUSED_LINE);
     expect(textsIn(card(tree))).toContain('Not shared yet');
-    expect(textsIn(card(tree))).not.toContain('Family');
+    expect(textsIn(card(tree))).not.toContain('All family');
   });
 
   it('re-shares the memory with the audience the person chose', async () => {
@@ -1567,22 +1567,25 @@ const lineControlIn = (node, line) => {
   return matches[matches.length - 1];
 };
 
-/** The ⋯ on a card. */
-const menuControl = (card) => {
-  const matches = card
-    .findAllByType(TouchableOpacity)
-    .filter((node) => iconsIn(node).includes('ellipsis-horizontal'));
-  if (matches.length === 0) {
-    throw new Error('No control on the card carries the ⋯ icon');
-  }
+/**
+ * The pencil on a card (067 T034, FR-001, FR-018) — the one route into editing a memory now
+ * that the "⋯" is gone. `undefined` when the card draws none at all, which is the point: a
+ * memory that is not the reader's, or a read-only copy, must offer nothing to tap.
+ */
+const pencilControl = (card) => {
+  const localId = card.props.entry.localId;
+  const matches = card.findAll(
+    (node) =>
+      node.type === TouchableOpacity &&
+      node.props?.testID === `memory-edit-${localId}` &&
+      typeof node.props?.onPress === 'function',
+  );
   return matches[matches.length - 1];
 };
 
 /** Every button the screen has put in front of the person, in the order it offered them. */
 const offered = (alert) =>
   alert.mock.calls.flatMap(([, , buttons]) => (Array.isArray(buttons) ? buttons : []));
-
-const offeredTexts = (alert) => offered(alert).map((button) => button.text);
 
 /** Everything the screen has said, titles and messages together. */
 const said = (alert) =>
@@ -1648,33 +1651,26 @@ describe('Edit opens the capture screen on the memory itself (FR-018)', () => {
     ]);
   });
 
-  it('offers Edit when the ⋯ on the author’s own memory is tapped', async () => {
-    const { tree } = await render();
-
-    await tap(menuControl(cardFor(tree, 'local-walk')));
-
-    expect(offeredTexts(alert)).toContain('Edit');
-  });
-
-  it('opens Capture with { mode: "edit", entryLocalId } and goes nowhere else', async () => {
+  it('opens Capture with { mode: "edit", entryLocalId } directly when the pencil is tapped — no menu in between (FR-001, FR-018)', async () => {
     // `toEqual` on the whole call list: an edit is one hop, to one route, carrying the memory
     // it is an edit of and nothing else. An extra parameter here is what would let the capture
-    // screen think it was something other than an edit of this memory.
+    // screen think it was something other than an edit of this memory. And no "Memory options"
+    // (or any) Alert is shown first: the pencil is a direct route in, the one thing the old
+    // menu ever offered, not a second step behind a dialog.
     const { tree, navigate } = await render();
 
-    await tap(menuControl(cardFor(tree, 'local-walk')));
-    await pressOffered(alert, 'Edit');
+    await tap(pencilControl(cardFor(tree, 'local-walk')));
 
+    expect(alert).not.toHaveBeenCalled();
     expect(navigate.mock.calls).toEqual([
       ['Capture', { mode: 'edit', entryLocalId: 'local-walk' }],
     ]);
   });
 
-  it('edits the memory whose ⋯ was tapped, not the first one on screen', async () => {
+  it('edits the memory whose pencil was tapped, not the first one on screen', async () => {
     const { tree, navigate } = await render();
 
-    await tap(menuControl(cardFor(tree, 'local-kiosk')));
-    await pressOffered(alert, 'Edit');
+    await tap(pencilControl(cardFor(tree, 'local-kiosk')));
 
     expect(navigate).toHaveBeenCalledWith('Capture', {
       mode: 'edit',
@@ -1688,29 +1684,41 @@ describe('Edit opens the capture screen on the memory itself (FR-018)', () => {
     // called `createEntry`, never `updateEntry` — is the one thing Edit used to open.
     const { tree } = await render();
 
-    await tap(menuControl(cardFor(tree, 'local-walk')));
-    await pressOffered(alert, 'Edit');
+    await tap(pencilControl(cardFor(tree, 'local-walk')));
 
     expect(createEntry).not.toHaveBeenCalled();
     expect(composeModal(tree).props.visible).toBe(false);
   });
 
-  it('offers no way into an edit of somebody else’s memory (FR-018)', async () => {
-    // Not an assertion about an absent call: the ⋯ is found and really tapped, and then
-    // **every** button the screen offered is pressed. Whatever it put on screen, none of it
-    // reaches an edit of a memory that is not the reader's.
+  it('shows no pencil on a memory that is not the reader’s, so there is no way into editing it (FR-001, FR-018)', async () => {
+    // Where the old test tapped the ⋯ and then pressed every button the Alert offered: there is
+    // no menu left to interrogate. The card itself must draw nothing to tap.
     const { tree, navigate } = await render();
 
-    await tap(menuControl(cardFor(tree, 'local-theirs')));
-    expect(offeredTexts(alert)).not.toContain('Edit');
+    expect(pencilControl(cardFor(tree, 'local-theirs'))).toBeUndefined();
+    expect(navigate).not.toHaveBeenCalled();
+  });
 
-    for (const button of offered(alert)) {
-      await act(async () => {
-        await button.onPress?.();
-      });
-    }
+  it('refuses to open an edit through the card’s onEdit prop directly, same as the withheld pencil (FR-018)', async () => {
+    // Belt and braces alongside the absent pencil above: `onEdit` is wired to the same
+    // ownership-checked `openEdit` as `onContinueEdit` below, so even a call that bypasses the
+    // (absent) control is refused rather than silently opening a stranger's memory.
+    const { tree, navigate } = await render();
+
+    await act(async () => {
+      await cardFor(tree, 'local-theirs').props.onEdit?.(THEIRS);
+    });
 
     expect(navigate).not.toHaveBeenCalled();
+    expect(said(alert)).toContain('Could not open that edit');
+  });
+
+  it('shows no ⋯ control anywhere — the old menu is gone (FR-001)', async () => {
+    const { tree } = await render();
+
+    for (const localId of ['local-walk', 'local-kiosk', 'local-theirs']) {
+      expect(iconsIn(cardFor(tree, localId))).not.toContain('ellipsis-horizontal');
+    }
   });
 
   it('refuses an edit of somebody else’s memory however it is asked for (FR-018)', async () => {
@@ -1778,10 +1786,13 @@ describe('an unsaved edit of another memory is asked about first (FR-013)', () =
     resetDraftStore();
   });
 
-  /** Ask to edit the *other* memory — the one the unsaved edit does not belong to. */
+  /**
+   * Ask to edit the *other* memory — the one the unsaved edit does not belong to. The pencil
+   * calls `onEdit` (= `openEdit`) directly now; there is no "Edit" button behind a menu to press
+   * first (067 T034).
+   */
   const editTheKiosk = async (tree) => {
-    await tap(menuControl(cardFor(tree, 'local-kiosk')));
-    await pressOffered(alert, 'Edit');
+    await tap(pencilControl(cardFor(tree, 'local-kiosk')));
   };
 
   it('asks before opening it, naming the memory whose edit it would throw away', async () => {
@@ -1831,8 +1842,7 @@ describe('an unsaved edit of another memory is asked about first (FR-013)', () =
     // discard, and being asked to throw away the thing you are about to open would be absurd.
     const { tree, navigate } = await render();
 
-    await tap(menuControl(cardFor(tree, 'local-walk')));
-    await pressOffered(alert, 'Edit');
+    await tap(pencilControl(cardFor(tree, 'local-walk')));
 
     expect(said(alert)).not.toContain('Discard');
     expect(CaptureDraftStore.discard).not.toHaveBeenCalled();

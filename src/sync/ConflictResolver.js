@@ -8,6 +8,7 @@
 import { JournalRepository } from '../repositories';
 import { getDatabase } from '../database';
 import { SyncStatus } from '../database/schema';
+import { timeOfDayFromWire } from '../utils/timeOfDay';
 
 /**
  * Conflict resolution strategies
@@ -213,6 +214,9 @@ class ConflictResolverClass {
       visibility: serverEntry.visibility,
       // 058: the server's list with the server's word, never this phone's list under it.
       sharedWith: serverEntry.sharedWith ?? null,
+      // 065: the server's word replaces the local pick, including a Close family pick still
+      // waiting to be resolved -- left behind it would be re-applied by a later edit.
+      dropPendingAudienceKind: true,
       // The accepted copy's own `updatedAt`, which is the last save the server knows about
       // and the reference a capture moment is judged against at read time (FR-029, research
       // R2). This is the third place a server copy lands locally, beside the pull's
@@ -224,6 +228,11 @@ class ConflictResolverClass {
       // `applyServerUpdate` writes it only when the copy carried one, so a partial copy cannot
       // erase a threshold that is still valid.
       updatedAt: serverEntry.updatedAt,
+      // 067 (Task 36's erasure-risk concern): the accepted copy's own time of day, round-tripped
+      // the same way createFromServer and the ordinary pull already are -- otherwise accepting
+      // the server version here leaves the row's own time stale, and a later LOCAL edit would
+      // resend that stale value rather than what was just accepted.
+      time: timeOfDayFromWire(serverEntry.timeOfDay ?? null),
     });
 
     return {

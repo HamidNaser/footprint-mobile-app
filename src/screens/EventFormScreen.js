@@ -30,7 +30,7 @@ import { EVENT_TEMPLATES, getTemplate, templateColours } from '../data/eventsDat
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
 
-const buildInitialForm = (event) => {
+export const buildInitialForm = (event) => {
   if (event) {
     return {
       templateId: event.templateId || 'party',
@@ -44,7 +44,8 @@ const buildInitialForm = (event) => {
         lng: event.location?.lng ?? null,
       },
       description: event.description || '',
-      publish: event.status !== 'draft',
+      // A cancelled event is never sent as published again; the Hub refuses edits to it.
+      publish: event.status === 'published',
     };
   }
   const soon = new Date();
@@ -60,6 +61,9 @@ const buildInitialForm = (event) => {
     publish: true,
   };
 };
+
+/** The Hub refuses making a published event a draft again, so the switch is only for the rest. */
+export const canChoosePublish = (isEdit, event) => !(isEdit && event?.status === 'published');
 
 const Field = ({ label, children }) => {
   const styles = useStyles();
@@ -252,6 +256,7 @@ export default function EventFormScreen() {
             />
           </Field>
 
+          {canChoosePublish(isEdit, event) && (
           <View style={styles.publishRow}>
             <View style={styles.flex}>
               <Text style={styles.publishTitle}>Publish now</Text>
@@ -265,6 +270,7 @@ export default function EventFormScreen() {
               trackColor={{ true: accent }}
             />
           </View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
 
