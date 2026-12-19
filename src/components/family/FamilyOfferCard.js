@@ -53,6 +53,7 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, on
         finish(before + got, retryIds ? retryIds.filter((id) => !error.sharedIds?.includes(id)) : null);
       } else {
         setNotice('Could not share. Check your connection and try again. Nothing was changed.');
+        if (before === 0) setStartTotal(null); // nothing happened: follow the live count again
         setPhase(before > 0 ? 'problem' : 'offer');
       }
     }

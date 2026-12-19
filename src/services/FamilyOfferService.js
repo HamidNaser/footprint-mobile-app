@@ -40,6 +40,20 @@ export async function getFamilyOffers(accessToken) {
   return data.offers;
 }
 
+/**
+ * One page of what to choose from for a person: `{ offered, others, nextCursor }`. A failure throws
+ * with `status` (404 not in your family, 503 family cannot be read) -- never an empty page.
+ */
+export async function getFamilyOfferPage(personId, cursor, accessToken) {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+  const response = await request(`${BASE}/${encodeURIComponent(personId)}${query}`, accessToken);
+  const data = await response.json().catch(() => null);
+  if (!data || !Array.isArray(data.offered) || !Array.isArray(data.others)) {
+    throw new Error('Unexpected answer from the server');
+  }
+  return { offered: data.offered, others: data.others, nextCursor: data.nextCursor ?? null };
+}
+
 async function postShare(personId, accessToken, entryIds) {
   const response = await request(`${BASE}/${encodeURIComponent(personId)}/share`, accessToken, {
     method: 'POST',
