@@ -8,6 +8,7 @@
 import React, { memo, useState, useCallback, useEffect } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { shareAll, shareSome, dismissOffer } from '../../services/FamilyOfferService';
+import { shareFailureWords } from './shareFailureWords';
 import { makeStyles } from '../../theme/makeStyles';
 
 const memories = (n) => (n === 1 ? '1 memory' : `${n} memories`);
@@ -54,12 +55,12 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, personal, onChoose, on
       if (got > 0) {
         finish(before + got, retryIds ? retryIds.filter((id) => !error.sharedIds?.includes(id)) : null);
       } else {
-        setNotice('Could not share. Check your connection and try again. Nothing was changed.');
+        setNotice(shareFailureWords(error, name));
         if (before === 0) setStartTotal(null); // nothing happened: follow the live count again
         setPhase(before > 0 ? 'problem' : 'offer');
       }
     }
-  }, [offer.personId, offer.count, accessToken, shared, total, finish]);
+  }, [offer.personId, offer.count, accessToken, shared, total, finish, name]);
 
   const dismiss = useCallback(async () => {
     try {

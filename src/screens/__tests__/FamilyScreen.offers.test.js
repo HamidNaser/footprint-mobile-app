@@ -117,7 +117,7 @@ describe('the offers on the Family screen', () => {
     expect(says(root, "Couldn't check whether any family is missing memories")).toBe(true);
     expect(says(root, "doesn't have")).toBe(false);
     expect(byId(root, 'family-offers-retry')).toBeTruthy();
-    await act(async () => { await byId(root, 'family-offers-retry').props.onPress(); });
+    await act(async () => { byId(root, 'family-offers-retry').props.onPress(); });
     await flush();
     expect(getFamilyOffers).toHaveBeenCalledTimes(2);
     expect(says(root, "Couldn't check whether")).toBe(false);

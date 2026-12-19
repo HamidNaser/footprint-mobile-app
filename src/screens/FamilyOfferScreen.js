@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { getFamilyOfferPage, shareSome, refreshLocalMemories } from '../services/FamilyOfferService';
+import { shareFailureWords } from '../components/family/shareFailureWords';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
 
@@ -129,8 +130,8 @@ export default function FamilyOfferScreen({ navigation, route }) {
           if (!have.has(m.entryId)) { have.add(m.entryId); extra.push(m.entryId); }
         }));
         found.forEach((page) => addPage({ ...page, nextCursor: null }, false));
-      } catch {
-        setNotice('Could not share. Check your connection and try again. Nothing was changed.');
+      } catch (error) {
+        setNotice(shareFailureWords(error, name));
         setPhase('choose');
         return;
       }
@@ -142,7 +143,7 @@ export default function FamilyOfferScreen({ navigation, route }) {
       return;
     }
     await share(list, 0, list.length, true);
-  }, [ids, nextCursor, offered, others, personId, addPage]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ids, nextCursor, offered, others, personId, addPage, name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const share = useCallback(async (list, before, total, already) => {
     if (list.length === 0) return;
@@ -162,11 +163,11 @@ export default function FamilyOfferScreen({ navigation, route }) {
         setPhase('problem');
         refreshLocalMemories();
       } else {
-        setNotice('Could not share. Check your connection and try again. Nothing was changed.');
+        setNotice(shareFailureWords(error, name));
         setPhase(before > 0 ? 'problem' : 'choose');
       }
     }
-  }, [personId]);
+  }, [personId, name]);
 
   const back = () => navigation.goBack();
 

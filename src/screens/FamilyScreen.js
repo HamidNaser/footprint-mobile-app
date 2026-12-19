@@ -554,6 +554,7 @@ const EveryoneRow = memo(({ item, count, offer, onChoose, onOpen, renderStar, on
  */
 function useFamilyOffers(accessToken, reloadKey) {
   const [offers, setOffers] = useState([]);
+  const [failed, setFailed] = useState(false); // the read could not be made: say so, never "nothing to share"
   const [again, setAgain] = useState(0);
   const pendingReloads = useRef([]);
   useEffect(() => {
@@ -564,8 +565,8 @@ function useFamilyOffers(accessToken, reloadKey) {
       waiting.forEach((resolve) => resolve());
     };
     getFamilyOffers(accessToken)
-      .then((found) => { if (alive) setOffers(Array.isArray(found) ? found : []); })
-      .catch(() => { if (alive) setOffers([]); })
+      .then((found) => { if (alive) { setOffers(Array.isArray(found) ? found : []); setFailed(false); } })
+      .catch(() => { if (alive) { setOffers([]); setFailed(true); } })
       .finally(() => { if (alive) settle(); });
     return () => { alive = false; };
   }, [accessToken, reloadKey, again]);
@@ -574,7 +575,7 @@ function useFamilyOffers(accessToken, reloadKey) {
     setAgain((n) => n + 1);
     pendingReloads.current.push(resolve);
   }), []);
-  return [offers, reload];
+  return [offers, reload, failed];
 }
 
 /**
@@ -1204,7 +1205,7 @@ export default function FamilyScreen({ navigation, route }) {
   }, [navigation, handleMemberPress, treeOwnerIdParam]);
 
   // 066: Choose, from the offer card or a person's row -- the Choose screen (T020) takes it from here.
-  const [offers, reloadOffers] = useFamilyOffers(accessToken, everyoneReload);
+  const [offers, reloadOffers, offersFailed] = useFamilyOffers(accessToken, everyoneReload);
   // Done, Close or OK on one person's card: that card alone starts afresh, and stays hidden until
   // the offers have been read again, so a stale offer is never shown (or acted on) meanwhile.
   const handleOfferDone = useCallback((personId) => {
@@ -1256,6 +1257,18 @@ export default function FamilyScreen({ navigation, route }) {
       <ViewToggle activeView={activeView} onViewChange={setActiveView} />
 
       {/* 066 FR-001: the offer cards, whichever tab is showing; never on somebody else's family. */}
+      {!isFamilyOf && offersFailed && (
+        <View testID="family-offers-failed" style={styles.offerCards}>
+          <View style={styles.notice}>
+            <Text style={styles.noticeText}>
+              Couldn't check whether any family is missing memories you shared. Nothing was changed.
+            </Text>
+            <TouchableOpacity testID="family-offers-retry" style={styles.retryButton} onPress={reloadOffers} accessibilityRole="button" accessibilityLabel="Try again">
+              <Text style={styles.retryText}>Try again</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
       {!isFamilyOf && (
         <FamilyOfferCards
           accessToken={accessToken}
