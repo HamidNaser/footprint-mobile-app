@@ -30,10 +30,20 @@
  * <h4>testIDs</h4>
  *
  * `share-photos-screen` (root, always present); `share-photos-back` (the header back control,
- * rendered on every step -- prototype images 12/13/14 all draw it -- wired to one `back()`: from
- * step 2 it returns to step 1 keeping every choice, from step 1 it calls `navigation.goBack()`,
- * leaving the screen);  `share-photos-offline` (replaces step 1 entirely when offline is found
- * *on mount*, before any fetch).
+ * rendered on steps 1 and 2 only -- whole-branch review fix, Important 4, below -- wired to one
+ * `back()`: from step 2 it returns to step 1 keeping every choice, from step 1 it calls
+ * `navigation.goBack()`, leaving the screen); `share-photos-offline` (replaces step 1 entirely
+ * when offline is found *on mount*, before any fetch).
+ *
+ * <h3>Whole-branch review fix (Important 4): no header chevron on step 3</h3>
+ *
+ * Step 3 no longer draws `share-photos-back` at all. It used to be present there too and simply
+ * call `navigation.goBack()`, the same as Done -- but that let a person discard every choice from
+ * a *failed* attempt with one tap, when the only intended ways to act on step 3 are Done
+ * (success) and Try again (failure), matching the web exactly. The reviewer's own recommended
+ * fix (routing it back to step 2 instead would need `shareIdRef`/idempotency state reset per
+ * retry, more risk than the control is worth) is applied here: the header's `View` in that slot
+ * becomes an empty, same-size placeholder on step 3, so the centred title does not shift.
  *
  * Step 1: `share-step1-loading` (the initial settings/processing/people fetch in flight);
  * `share-step1` (container); `share-step1-recognition-off` / `-recognition-unavailable`
@@ -80,9 +90,8 @@
  * hard failure (the promise from `sharePhotos` rejects) or an offline refusal at the moment of
  * sharing: `share-step3-error`, `share-step3-try-again` (calls the exact same share action
  * again, with the same `shareId`), `share-step3-done` (also `navigation.goBack()` -- there is
- * nothing to resume). `share-photos-back` is present on step 3 too (every step draws it,
- * prototype image 14 included) and, with nothing left to step back *into*, does the same thing
- * Done does: `navigation.goBack()`.
+ * nothing to resume). `share-photos-back` is **not** rendered on step 3 at all (whole-branch
+ * review fix, Important 4, above) -- Done and Try again are the only controls offered there.
  *
  * <h3>Offline -- the two checkpoints the task brief names</h3>
  *
@@ -604,16 +613,31 @@ describe('step 3 -- the result', () => {
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
   });
 
-  it('on step 3, the header Back control also leaves the screen (nothing left to step back into)', async () => {
+  // Whole-branch review fix (Important 4): the header chevron used to leave the screen from
+  // step 3, discarding every choice even on a failed attempt a person might want to retry. It is
+  // no longer rendered there at all -- only Done (success) and Try again (failure) act on step 3.
+  it('on step 3 after a successful share, there is no header Back control, only Done', async () => {
     const tree = await mount();
     await advanceToStep2(tree);
     await tap(tree, 'people-row-u-lina');
     await tap(tree, 'people-save');
     expect(byTestId(tree, 'share-step3-result')).toBeDefined();
 
-    await tap(tree, 'share-photos-back');
+    expect(byTestId(tree, 'share-photos-back')).toBeUndefined();
+    expect(byTestId(tree, 'share-step3-done')).toBeDefined();
+  });
 
-    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  it('on step 3 after a failed share, there is still no header Back control, only Try again and Done', async () => {
+    sharePhotos.mockRejectedValueOnce(new Error('boom'));
+    const tree = await mount();
+    await advanceToStep2(tree);
+    await tap(tree, 'people-row-u-lina');
+    await tap(tree, 'people-save');
+    expect(byTestId(tree, 'share-step3-error')).toBeDefined();
+
+    expect(byTestId(tree, 'share-photos-back')).toBeUndefined();
+    expect(byTestId(tree, 'share-step3-try-again')).toBeDefined();
+    expect(byTestId(tree, 'share-step3-done')).toBeDefined();
   });
 });
 

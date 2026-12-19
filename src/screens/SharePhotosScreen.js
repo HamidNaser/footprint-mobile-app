@@ -88,10 +88,16 @@
  *   `getPeopleSettings()` check is the single source of truth for whether recognition is on here;
  *   the preview response is read only for `included`.
  * - The prototype draws a Back control twice on steps 1 and 2 (the header chevron and a footer
- *   button). Step 2's footer Back is `PeopleChooser`'s own; step 1's is `share-step1-back`. The
- *   header control, `share-photos-back`, is on every step and is the one the flow's own rule
- *   belongs to: from step 2 it returns to step 1 keeping every choice, and from step 1 or step 3
- *   -- where there is nothing left to step back into -- it leaves the screen.
+ *   button). Step 2's footer Back is `PeopleChooser`'s own (its `backPosition` prop defaults to
+ *   `'footer'`, where it renders alongside `PeopleChooser`'s own Save button -- whole-branch
+ *   review fix, Important 3; it rendered above the list before that fix); step 1's is
+ *   `share-step1-back`. The header control, `share-photos-back`, is the one the flow's own rule
+ *   belongs to: from step 2 it returns to step 1 keeping every choice, and from step 1 it leaves
+ *   the screen. **It is not drawn on step 3 at all** (whole-branch review fix, Important 4): the
+ *   web offers only "Done"/"Try again" at this equivalent step, and routing a header chevron back
+ *   into step 2 from a failed attempt would need `shareIdRef`/idempotency state reset per retry --
+ *   more risk than the control is worth -- so step 3 hides it instead, leaving Done (success) and
+ *   Try again (failure) as the only ways to act on this step.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -654,15 +660,22 @@ export default function SharePhotosScreen({ navigation }) {
   return (
     <SafeAreaView testID="share-photos-screen" style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity
-          testID="share-photos-back"
-          accessibilityRole="button"
-          accessibilityLabel={BUTTON_LABELS.back}
-          style={styles.headerBack}
-          onPress={back}
-        >
-          <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
-        </TouchableOpacity>
+        {/* Whole-branch review fix (Important 4): step 3 offers only Done/Try again, never a
+            header chevron -- see the file header's "Notes on what this screen does not do". A
+            same-size placeholder keeps the title centred exactly as when the button is there. */}
+        {step === 3 ? (
+          <View style={styles.headerBackPlaceholder} />
+        ) : (
+          <TouchableOpacity
+            testID="share-photos-back"
+            accessibilityRole="button"
+            accessibilityLabel={BUTTON_LABELS.back}
+            style={styles.headerBack}
+            onPress={back}
+          >
+            <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
+          </TouchableOpacity>
+        )}
         <Text style={styles.headerTitle}>{SHARE_PHOTOS_TITLE}</Text>
       </View>
       {renderContent()}
@@ -687,6 +700,12 @@ const useStyles = makeStyles((p) => ({
   },
   headerBack: {
     padding: 4,
+  },
+  // Same footprint as `headerBack` (26px icon + 4px padding each side), so hiding the button on
+  // step 3 does not shift the centred title (whole-branch review fix, Important 4).
+  headerBackPlaceholder: {
+    width: 34,
+    height: 34,
   },
   headerTitle: {
     flex: 1,
