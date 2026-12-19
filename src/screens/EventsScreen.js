@@ -21,7 +21,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { EVENT_TABS } from '../data/eventsData';
-import { EventsApi } from '../api';
 import { useEvents } from '../hooks/useEvents';
 import { EventsList } from '../components/events';
 import { makeStyles } from '../theme/makeStyles';
@@ -78,14 +77,6 @@ export default function EventsScreen({ route }) {
 
   const handleSelect = useCallback(
     (event) => {
-      // A guest opening a New or Changed event clears its mark. Best effort: opening never waits
-      // on it and never fails because of it; the next load shows whatever the Hub has.
-      if (
-        event.tab !== 'my' && event.tab !== 'drafts' && event.status !== 'cancelled' &&
-        (event.mark === 'new' || event.mark === 'changed')
-      ) {
-        Promise.resolve(EventsApi.markSeen(event.id)).catch(() => {});
-      }
       navigation.navigate('EventDetail', { eventId: event.id, event });
     },
     [navigation]

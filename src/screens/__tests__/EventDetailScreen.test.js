@@ -82,7 +82,6 @@ import { Text } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 import EventDetailScreen from '../EventDetailScreen';
-import RsvpBar from '../../components/events/RsvpBar';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -308,7 +307,7 @@ describe('a cancelled event keeps its badge (FR-013, US4-AS2)', () => {
 });
 
 describe('answers (FR-009, US2-AS5)', () => {
-  const rsvpValue = (tree) => tree.root.findByType(RsvpBar).props.value;
+  const rsvpValue = (tree) => tree.root.findAll((n) => typeof n.type !== 'string' && n.props.onChange && 'pending' in n.props)[0].props.value;
 
   it('offers Going, Maybe and Can\'t go', async () => {
     const tree = await render(makeEvent({ ...GUEST, mark: null }));

@@ -1,6 +1,6 @@
 /**
- * 069 T068 -- EventsScreen (Invites tab): opening an event a guest has not seen clears its New or
- * Changed mark (FR-006, FR-007), the list shows the marks, and coming back reloads the list.
+ * 069 T068 -- EventsScreen (Invites tab): the list shows the marks (FR-006, FR-007) and
+ * coming back reloads the list. The seen call is EventDetailScreen's.
  */
 
 jest.mock('expo-media-library', () => ({
@@ -115,7 +115,7 @@ beforeEach(() => {
 });
 
 describe('EventsScreen marks (069)', () => {
-  it('shows each event’s mark in the list', async () => {
+  it('shows each eventâ€™s mark in the list', async () => {
     const tree = await render([
       makeEvent({ id: 'a', title: 'Lake picnic', mark: 'new' }),
       makeEvent({ id: 'b', title: 'Cousins dinner', mark: 'changed' }),
@@ -124,36 +124,13 @@ describe('EventsScreen marks (069)', () => {
     expect(marks(tree)).toEqual(['New', 'Changed', 'Cancelled']);
   });
 
-  it('tells the Hub the event was seen when a guest opens a New or Changed event, then opens it', async () => {
+  it('opens the event without telling the Hub it was seen (EventDetailScreen does that)', async () => {
     const tree = await render([makeEvent({ mark: 'new' })]);
     await act(async () => {
       cardFor(tree, 'Lake picnic').props.onPress();
     });
-    expect(mockMarkSeen).toHaveBeenCalledWith('ev1');
-    expect(mockNavigate).toHaveBeenCalledWith('EventDetail', expect.objectContaining({ eventId: 'ev1' }));
-  });
-
-  it('still opens the event when marking it seen fails', async () => {
-    mockMarkSeen.mockRejectedValue(new Error('offline'));
-    const tree = await render([makeEvent({ mark: 'changed' })]);
-    await act(async () => {
-      cardFor(tree, 'Lake picnic').props.onPress();
-    });
-    expect(mockNavigate).toHaveBeenCalledWith('EventDetail', expect.objectContaining({ eventId: 'ev1' }));
-  });
-
-  it('does not call markSeen for an unmarked, a cancelled or a hosted event', async () => {
-    const tree = await render([
-      makeEvent({ id: 'a', title: 'Plain' }),
-      makeEvent({ id: 'b', title: 'Gone', status: 'cancelled', mark: 'new' }),
-      makeEvent({ id: 'c', title: 'Mine', tab: 'my', mark: 'new' }),
-    ]);
-    for (const t of ['Plain', 'Gone', 'Mine']) {
-      await act(async () => {
-        cardFor(tree, t).props.onPress();
-      });
-    }
     expect(mockMarkSeen).not.toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith('EventDetail', expect.objectContaining({ eventId: 'ev1' }));
   });
 
   it('reloads the list when the screen comes back into focus after the person left it', async () => {
