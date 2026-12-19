@@ -77,16 +77,11 @@ const useStyles = makeStyles((p) => ({
     color: p.textSlate,
   },
   mark: {
-    overflow: 'hidden',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
     fontSize: 11,
     fontWeight: '700',
-    color: p.onPrimary,
-    backgroundColor: p.primary,
+    color: p.textSlate,
   },
-  markCancelled: { backgroundColor: p.dangerStrong },
+  markCancelled: { color: p.textSlateMuted },
   date: {
     fontSize: 12,
     color: p.textSlateMuted,
