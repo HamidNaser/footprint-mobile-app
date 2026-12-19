@@ -47,6 +47,9 @@ export const groupRowLabel = (n) => `Group · ${plural(count(n), 'person', 'peop
 /** The button, counting each person once: "Invite 5 people"; plain "Invite" while nobody is chosen. */
 export const inviteButtonText = (n) => (count(n) > 0 ? `Invite ${plural(count(n), 'person', 'people')}` : 'Invite');
 
+/** The button once every current guest is unticked: saving takes them all off. */
+export const GUESTS_TAKE_ALL_OFF_TEXT = 'Take everyone off';
+
 /** The line naming who is chosen: "Chosen: Cousins, Sami"; empty when nobody is. */
 export const chosenLineText = (names) => (
   Array.isArray(names) && names.length > 0 ? `Chosen: ${names.filter((n) => typeof n === 'string').join(', ')}` : ''

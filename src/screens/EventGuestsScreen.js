@@ -36,6 +36,7 @@ import {
   GUESTS_RETRY_TEXT,
   groupRowLabel,
   inviteButtonText,
+  GUESTS_TAKE_ALL_OFF_TEXT,
   chosenLineText,
 } from '../components/events/eventWording';
 import { useLook } from '../theme/LookProvider';
@@ -76,6 +77,8 @@ export default function EventGuestsScreen({ navigation, route }) {
   const [tab, setTab] = useState('all');
   const [query, setQuery] = useState('');
   const [pickedPeople, setPickedPeople] = useState(() => new Set((startGuests || []).map(idOfGuest).filter(Boolean)));
+  // An event that already has guests may be saved with nobody ticked: that takes everyone off.
+  const hadGuests = useRef((startGuests || []).some((g) => !!idOfGuest(g))).current;
   const [pickedGroups, setPickedGroups] = useState(() => new Set());
   const [expanded, setExpanded] = useState({}); // groupId -> person ids it means right now
   const [message, setMessage] = useState('');
@@ -146,6 +149,8 @@ export default function EventGuestsScreen({ navigation, route }) {
     return ids.size + pending;
   }, [tickedPeople, tickedGroups, expanded, data]);
 
+  const takesAllOff = hadGuests && count === 0;
+
   const chosenNames = useMemo(() => {
     const byId = new Map((data?.people || []).map((p) => [p.userId, p.name]));
     return [...tickedGroups.map((g) => g.name), ...tickedPeople.map((id) => byId.get(id))];
@@ -171,7 +176,7 @@ export default function EventGuestsScreen({ navigation, route }) {
   }, [data, tab, query, isStarred]);
 
   const save = useCallback(async () => {
-    if (savingRef.current || count === 0) return;
+    if (savingRef.current || (count === 0 && !takesAllOff)) return;
     savingRef.current = true;
     setSaving(true);
     setMessage('');
@@ -180,7 +185,7 @@ export default function EventGuestsScreen({ navigation, route }) {
       // A ticked group means the people in it at this moment (FR-004).
       const lists = await Promise.all(tickedGroups.map((g) => groupPeople(g.id, accessToken)));
       lists.forEach((list) => list.forEach((id) => { if (!data.blocked.has(id)) ids.add(id); }));
-      if (ids.size === 0) { if (mounted.current) setMessage(GUESTS_NOBODY_TEXT); return; }
+      if (ids.size === 0 && !takesAllOff) { if (mounted.current) setMessage(GUESTS_NOBODY_TEXT); return; }
       await EventsApi.setGuests(eventId, [...ids]);
       if (mounted.current) navigation.goBack();
     } catch (err) {
@@ -192,7 +197,7 @@ export default function EventGuestsScreen({ navigation, route }) {
       savingRef.current = false;
       if (mounted.current) setSaving(false);
     }
-  }, [accessToken, count, data, eventId, navigation, tickedGroups, tickedPeople]);
+  }, [accessToken, count, data, eventId, navigation, takesAllOff, tickedGroups, tickedPeople]);
 
   const renderRow = ({ item }) => {
     const isGroup = item.type === 'group';
@@ -278,13 +283,13 @@ export default function EventGuestsScreen({ navigation, route }) {
         {message ? <Text style={styles.error} testID="guests-message">{message}</Text> : null}
         {chosenLine ? <Text style={styles.chosen} testID="guests-chosen">{chosenLine}</Text> : null}
         <TouchableOpacity
-          style={[styles.button, (count === 0 || saving) && styles.buttonOff]}
+          style={[styles.button, ((count === 0 && !takesAllOff) || saving) && styles.buttonOff]}
           onPress={save}
-          disabled={count === 0 || saving}
+          disabled={(count === 0 && !takesAllOff) || saving}
           accessibilityRole="button"
           testID="guests-invite"
         >
-          <Text style={styles.buttonText}>{inviteButtonText(count)}</Text>
+          <Text style={styles.buttonText}>{takesAllOff ? GUESTS_TAKE_ALL_OFF_TEXT : inviteButtonText(count)}</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
