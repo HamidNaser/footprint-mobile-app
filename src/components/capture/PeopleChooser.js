@@ -15,6 +15,14 @@
  * not tell" is not "there is nobody").
  *
  * It renders no `Modal` and no sheet chrome: the sheet swaps its own content for this one.
+ *
+ * 068 T033/T034 -- optional Favorites/Family/Friends chips (FR-005), additive and
+ * backward-compatible: `people` entries may carry `kind: 'family'|'friend'` and
+ * `favourite: boolean`, but neither is read unless the caller opts in with `showChips`. With
+ * chips on, a person shows when (no chip is active, or they match at least one active chip) AND
+ * (the search box is empty, or their name matches it) -- chips OR together, and AND with search,
+ * matching the web's `ShareRecipientList.jsx` (068 T017). Ticks survive chips hiding a row,
+ * exactly as they already survive search hiding one.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -39,20 +47,39 @@ export const PEOPLE_LINES = {
   noMatch: 'Nobody matches that search.',
 };
 
+// 068 T033/T034: the optional chip row. Order here is the order they render in.
+const CHIPS = [
+  { key: 'favorites', label: 'Favorites' },
+  { key: 'family', label: 'Family' },
+  { key: 'friends', label: 'Friends' },
+];
+
+const matchesChip = (person, key) => {
+  if (key === 'favorites') return person.favourite === true;
+  if (key === 'family') return person.kind === 'family';
+  if (key === 'friends') return person.kind === 'friend';
+  return false;
+};
+
 /**
  * @param {object} props
  * @param {'loading'|'ready'|'failed'} props.status  Where the caller's read of the people is.
- * @param {{userId: string, name: string}[]} [props.people]  The connections, when `ready`;
- *   an empty list means nobody to pick yet.
+ * @param {{userId: string, name: string, kind?: 'family'|'friend', favourite?: boolean}[]} [props.people]
+ *   The connections, when `ready`; an empty list means nobody to pick yet. `kind`/`favourite`
+ *   are only read when `showChips` is true.
  * @param {(userIds: string[]) => void} props.onSave  Save: the ticked ids, never empty, only
  *   ids still in `people`, in the list's order.
  * @param {() => void} props.onBack  Back to the sheet's choices; nothing is saved.
+ * @param {boolean} [props.showChips]  Turns on the Favorites/Family/Friends chips above the
+ *   search bar (default `false` -- chips never render without opting in, even when `people`
+ *   carries `kind`/`favourite`).
  */
-export default function PeopleChooser({ status, people = [], onSave, onBack }) {
+export default function PeopleChooser({ status, people = [], onSave, onBack, showChips = false }) {
   const styles = useStyles();
   const { palette } = useLook();
   const [query, setQuery] = useState('');
   const [ticked, setTicked] = useState(() => new Set());
+  const [activeChips, setActiveChips] = useState(() => new Set());
 
   const ready = status === 'ready';
   // Only ids still in the list count -- a list that changed under the ticks never saves a stranger.
@@ -62,14 +89,27 @@ export default function PeopleChooser({ status, people = [], onSave, onBack }) {
   );
   const shown = useMemo(() => {
     const q = query.trim().toLocaleLowerCase();
-    return q ? people.filter((p) => p.name.toLocaleLowerCase().includes(q)) : people;
-  }, [people, query]);
+    return people.filter((p) => {
+      const matchesSearch = !q || p.name.toLocaleLowerCase().includes(q);
+      const matchesChips =
+        !showChips || activeChips.size === 0 || [...activeChips].some((key) => matchesChip(p, key));
+      return matchesSearch && matchesChips;
+    });
+  }, [people, query, showChips, activeChips]);
 
   const toggle = (userId) =>
     setTicked((prev) => {
       const next = new Set(prev);
       if (next.has(userId)) next.delete(userId);
       else next.add(userId);
+      return next;
+    });
+
+  const toggleChip = (key) =>
+    setActiveChips((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
 
@@ -103,6 +143,26 @@ export default function PeopleChooser({ status, people = [], onSave, onBack }) {
     }
     return (
       <>
+        {showChips && (
+          <View style={styles.chipRow}>
+            {CHIPS.map(({ key, label }) => {
+              const selected = activeChips.has(key);
+              return (
+                <TouchableOpacity
+                  key={key}
+                  testID={`people-chip-${key}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected }}
+                  style={[styles.chip, selected && styles.chipActive]}
+                  onPress={() => toggleChip(key)}
+                >
+                  <Text style={[styles.chipLabel, selected && styles.chipLabelActive]}>{label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
         <View style={styles.searchBar}>
           <Ionicons name="search" size={18} color={palette.textMuted} />
           <TextInput
@@ -202,6 +262,31 @@ const useStyles = makeStyles((p) => ({
     color: p.textLabel,
     marginTop: 4,
     marginBottom: 12,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 8,
+  },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: p.line,
+    backgroundColor: p.fillGroupedOnPanel,
+  },
+  chipActive: {
+    borderColor: p.brand,
+    backgroundColor: p.selectedTint,
+  },
+  chipLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: p.textMuted,
+  },
+  chipLabelActive: {
+    color: p.brand,
   },
   searchBar: {
     flexDirection: 'row',
