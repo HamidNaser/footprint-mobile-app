@@ -370,6 +370,67 @@ describe('PeopleChooser -- optional Favorites/Family/Friends chips (068 T033)', 
  * the default (every caller but that one) cannot drift, and so a caller overriding one line never
  * loses the others.
  */
+/**
+ * Whole-branch review fix (Important 2) -- the Family/Friend label under each row's name,
+ * matching the web's `ShareRecipientList.jsx` (`person.label`) and the prototype. Gated on the
+ * same `showChips` opt-in the chips themselves already use, so every caller that does not opt in
+ * (`SaveAudienceSheet`) is unaffected even if its people happened to carry `kind`.
+ */
+describe('PeopleChooser -- Family/Friend label under the name (whole-branch review Important 2)', () => {
+  const textWithin = (node) =>
+    node
+      .findAll((n) => typeof n.props?.children === 'string')
+      .map((n) => n.props.children)
+      .join(' ');
+
+  it('shows the Family/Friend label under the name when showChips is on and kind is present', async () => {
+    const tree = await render({ people: PEOPLE_WITH_CHIPS, showChips: true });
+    expect(textWithin(pressable(tree, 'people-row-u-lina'))).toContain('Family'); // kind: family
+    expect(textWithin(pressable(tree, 'people-row-u-omar'))).toContain('Friend'); // kind: friend
+    expect(has(tree, 'people-row-u-lina-label')).toBe(true);
+  });
+
+  it('shows no label when showChips is off, even though kind is present (additive/backward compatible)', async () => {
+    const tree = await render({ people: PEOPLE_WITH_CHIPS });
+    expect(has(tree, 'people-row-u-lina-label')).toBe(false);
+    expect(has(tree, 'people-row-u-omar-label')).toBe(false);
+  });
+
+  it('shows no label when kind is absent, even with showChips on (existing "Specific people" callers)', async () => {
+    const tree = await render({ people: PEOPLE, showChips: true });
+    expect(has(tree, 'people-row-u-lina-label')).toBe(false);
+  });
+});
+
+/**
+ * Whole-branch review fix (Important 3) -- Back moves from the top of the list to the footer,
+ * alongside Save, matching the web and the prototype. Driven by `backPosition`, default
+ * `'footer'`; `'top'` is kept for a caller that still needs the pre-fix placement.
+ */
+describe('PeopleChooser -- Back control position (whole-branch review Important 3)', () => {
+  it('renders Back in the footer, alongside Save, by default', async () => {
+    const tree = await render();
+    const back = pressable(tree, 'people-back');
+    const saveBtn = pressable(tree, 'people-save');
+    expect(back.parent).toBe(saveBtn.parent);
+  });
+
+  it('backPosition="top" renders Back above the title instead, not alongside Save', async () => {
+    const tree = await render({ backPosition: 'top' });
+    const back = pressable(tree, 'people-back');
+    const saveBtn = pressable(tree, 'people-save');
+    expect(back.parent).not.toBe(saveBtn.parent);
+  });
+
+  it('Back still calls onBack and saves nothing, regardless of position', async () => {
+    const tree = await render({ backPosition: 'top' });
+    await tap(tree, 'people-row-u-sami');
+    await tap(tree, 'people-back');
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});
+
 describe('PeopleChooser -- optional body wording (068 T036)', () => {
   it('without lines, says exactly what it says today in every body state', async () => {
     const failed = await render({ status: 'failed', people: [] });

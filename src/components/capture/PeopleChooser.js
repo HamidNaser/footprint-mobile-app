@@ -45,6 +45,24 @@
  * `shareRecipientCountText` uses for every count including zero and one) -- none of which belong
  * to this component's own, unrelated "Specific people" product surface, so they are optional
  * rather than becoming this component's new defaults.
+ *
+ * Whole-branch review fix (Important 2) -- each row now also shows a Family/Friend label
+ * underneath the name, matching the web's `ShareRecipientList.jsx` (its own `person.label`,
+ * "Family"/"Friend", from `connectionsService.js`) and the prototype. This component has no
+ * `label` field of its own -- `SharePhotosScreen.js` computes `kind: 'family'|'friend'` per
+ * recipient, already read by the chip-matching logic above -- so the label is derived from that
+ * same field: "Family" for `kind === 'family'`, "Friend" for `kind === 'friend'`. Shown only
+ * when `showChips` is on AND `kind` is present, the same gate the chips themselves already use
+ * ("neither [kind nor favourite] is read unless showChips is on"), so a caller passing plain
+ * `{userId, name}` -- every caller before this fix, and `SaveAudienceSheet` still -- is
+ * unaffected.
+ *
+ * Whole-branch review fix (Important 3) -- the Back control moves from the top of the list to
+ * the footer, alongside Save, matching the web and the prototype's arrangement (Back lives in
+ * the footer next to the forward/primary action, not above the title). Driven by a new optional
+ * prop, `backPosition` (`'top'|'footer'`, default `'footer'`), rather than an unconditional move,
+ * so a future caller that needs the old top placement can ask for it; today's two callers
+ * (`SharePhotosScreen` and `SaveAudienceSheet`) both take the new default.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -83,6 +101,11 @@ const matchesChip = (person, key) => {
   return false;
 };
 
+// Whole-branch review fix (Important 2): the row's own Family/Friend label, matching the web's
+// `connectionsService.js` wording exactly ("Family"/"Friend", singular -- it describes one
+// person's relationship, not a chip's plural group name).
+const KIND_LABELS = { family: 'Family', friend: 'Friend' };
+
 /**
  * @param {object} props
  * @param {'loading'|'ready'|'failed'} props.status  Where the caller's read of the people is.
@@ -107,11 +130,14 @@ const matchesChip = (person, key) => {
  *   A partial override of the body wording, merged over `PEOPLE_LINES`: any key left out keeps
  *   this component's own default, so an omitted prop (every caller but 068's Share-photos step 2)
  *   is unaffected. `title` is not read from here -- it has its own prop above.
+ * @param {'top'|'footer'} [props.backPosition]  Where the Back control renders (default
+ *   `'footer'`, alongside Save -- matching the web and the prototype). `'top'`, above the title,
+ *   is this component's own pre-fix placement, kept for a caller that needs it.
  */
 export default function PeopleChooser({
   status, people = [], onSave, onBack, showChips = false,
   title = PEOPLE_LINES.title, searchPlaceholder = 'Search', saveLabel = 'Save', showChosenCount = false,
-  lines,
+  lines, backPosition = 'footer',
 }) {
   const styles = useStyles();
   const { palette } = useLook();
@@ -224,8 +250,11 @@ export default function PeopleChooser({
               {text.noMatch}
             </Text>
           ) : (
-            shown.map(({ userId, name }) => {
+            shown.map(({ userId, name, kind }) => {
               const on = ticked.has(userId);
+              // Whole-branch review fix (Important 2): only read when the chips themselves are,
+              // same gate -- a caller not opting into showChips never sees this either.
+              const kindLabel = showChips && kind ? KIND_LABELS[kind] : null;
               return (
                 <TouchableOpacity
                   key={userId}
@@ -236,7 +265,14 @@ export default function PeopleChooser({
                   style={[styles.row, on && styles.rowTicked]}
                   onPress={() => toggle(userId)}
                 >
-                  <Text style={styles.rowLabel}>{name}</Text>
+                  <View style={styles.rowText}>
+                    <Text style={styles.rowLabel}>{name}</Text>
+                    {kindLabel && (
+                      <Text testID={`people-row-${userId}-label`} style={styles.rowSub}>
+                        {kindLabel}
+                      </Text>
+                    )}
+                  </View>
                   {on && <Ionicons name="checkmark" size={20} color={palette.brand} />}
                 </TouchableOpacity>
               );
@@ -247,18 +283,22 @@ export default function PeopleChooser({
     );
   };
 
+  const backControl = (
+    <TouchableOpacity
+      testID="people-back"
+      accessibilityRole="button"
+      accessibilityLabel="Back, without saving"
+      style={backPosition === 'footer' ? styles.backFooter : styles.back}
+      onPress={() => onBack?.()}
+    >
+      <Ionicons name="chevron-back" size={18} color={palette.textMuted} />
+      <Text style={styles.backLabel}>Back</Text>
+    </TouchableOpacity>
+  );
+
   return (
     <View testID="people-chooser" style={styles.container}>
-      <TouchableOpacity
-        testID="people-back"
-        accessibilityRole="button"
-        accessibilityLabel="Back, without saving"
-        style={styles.back}
-        onPress={() => onBack?.()}
-      >
-        <Ionicons name="chevron-back" size={18} color={palette.textMuted} />
-        <Text style={styles.backLabel}>Back</Text>
-      </TouchableOpacity>
+      {backPosition === 'top' && backControl}
 
       <Text style={styles.title}>{title}</Text>
 
@@ -268,17 +308,20 @@ export default function PeopleChooser({
         <Text testID="people-chosen-count" style={styles.note}>{`${chosen.length} chosen`}</Text>
       )}
 
-      <TouchableOpacity
-        testID="people-save"
-        accessibilityRole="button"
-        accessibilityLabel={saveLabel}
-        accessibilityState={{ disabled: !canSave }}
-        disabled={!canSave}
-        style={[styles.save, !canSave && styles.saveDisabled]}
-        onPress={save}
-      >
-        <Text style={styles.saveLabel}>{saveLabel}</Text>
-      </TouchableOpacity>
+      <View style={styles.footer}>
+        {backPosition === 'footer' && backControl}
+        <TouchableOpacity
+          testID="people-save"
+          accessibilityRole="button"
+          accessibilityLabel={saveLabel}
+          accessibilityState={{ disabled: !canSave }}
+          disabled={!canSave}
+          style={[styles.save, !canSave && styles.saveDisabled]}
+          onPress={save}
+        >
+          <Text style={styles.saveLabel}>{saveLabel}</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -294,6 +337,13 @@ const useStyles = makeStyles((p) => ({
     alignItems: 'center',
     alignSelf: 'flex-start',
     paddingVertical: 6,
+  },
+  // Whole-branch review fix (Important 3): the footer placement, alongside Save.
+  backFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
   },
   backLabel: {
     fontSize: 15,
@@ -370,11 +420,19 @@ const useStyles = makeStyles((p) => ({
     borderColor: p.brand,
     backgroundColor: p.selectedTint,
   },
-  rowLabel: {
+  rowText: {
     flex: 1,
+  },
+  rowLabel: {
     fontSize: 16,
     fontWeight: '600',
     color: p.textLabel,
+  },
+  // Whole-branch review fix (Important 2): the Family/Friend label under the name.
+  rowSub: {
+    fontSize: 13,
+    color: p.textMuted,
+    marginTop: 2,
   },
   noteRow: {
     flexDirection: 'row',
@@ -391,10 +449,17 @@ const useStyles = makeStyles((p) => ({
     color: p.danger,
     marginBottom: 8,
   },
+  // Whole-branch review fix (Important 3): Back and Save sit side by side in the footer.
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+  },
   save: {
+    flex: 1,
     alignItems: 'center',
     paddingVertical: 14,
-    marginTop: 8,
     borderRadius: 12,
     backgroundColor: p.brandFill,
   },
