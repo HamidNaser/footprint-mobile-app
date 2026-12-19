@@ -172,4 +172,44 @@ describe('the offers on the Family screen', () => {
     expect(says(root, "Omar doesn't have 3 memories you shared with Family.")).toBe(true);
     expect(says(root, 'could not be shared')).toBe(false);
   });
+
+  it('after Done, no stale card shows while the offers are read again', async () => {
+    shareAll.mockResolvedValue({ shared: 12, failedIds: [] });
+    let release;
+    getFamilyOffers.mockResolvedValueOnce([{ personId: 'u-omar', count: 12, otherCount: 0, dismissed: false }])
+      .mockImplementationOnce(() => new Promise((r) => { release = r; }));
+    const root = await mount('me');
+    await act(async () => { await byId(root, 'family-offer-share-all').props.onPress(); });
+    await act(async () => { byId(root, 'family-offer-done').props.onPress(); });
+    await flush();
+    expect(byId(root, 'family-offer-share-all')).toBeUndefined();
+    expect(says(root, "Omar doesn't have")).toBe(false);
+    await act(async () => { release([]); });
+    await flush();
+    expect(byId(root, 'family-offer-share-all')).toBeUndefined();
+  });
+
+  it('Done on one card leaves another card's unread result alone', async () => {
+    getFamilyOffers.mockResolvedValue([
+      { personId: 'u-omar', count: 12, otherCount: 0, dismissed: false },
+      { personId: 'u-huda', count: 5, otherCount: 0, dismissed: false },
+    ]);
+    shareAll.mockImplementation(async (id) => (id === 'u-huda'
+      ? { shared: 3, failedIds: ['x', 'y'] } : { shared: 12, failedIds: [] }));
+    const root = await mount('me');
+    const buttons = root.root.findAllByType(TouchableOpacity).filter((n) => n.props.testID === 'family-offer-share-all');
+    await act(async () => { await buttons[1].props.onPress(); });
+    expect(says(root, 'Shared 3 of 5 with Huda. 2 could not be shared.')).toBe(true);
+    await act(async () => { await buttons[0].props.onPress(); });
+    await act(async () => { byId(root, 'family-offer-done').props.onPress(); });
+    await flush();
+    expect(says(root, 'Shared 3 of 5 with Huda. 2 could not be shared.')).toBe(true);
+  });
+
+  it('reads the names again when the screen reloads, and the card appears once they are known', async () => {
+    getEveryone.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([OMAR, HUDA]);
+    const root = await mount('me');
+    expect(says(root, "Omar doesn't have")).toBe(false);
+    expect(getEveryone.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
 });

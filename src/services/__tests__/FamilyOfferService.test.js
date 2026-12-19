@@ -71,6 +71,18 @@ describe('shareAll', () => {
   });
 });
 
+describe('a memory that keeps failing', () => {
+  it('is counted once however many batches re-offer it', async () => {
+    global.fetch
+      .mockResolvedValueOnce(answer({ shared: 97, failedIds: ['a', 'b', 'c'], remaining: 200 }))
+      .mockResolvedValueOnce(answer({ shared: 97, failedIds: ['a', 'b', 'c'], remaining: 103 }))
+      .mockResolvedValueOnce(answer({ shared: 6, failedIds: ['a', 'b', 'c'], remaining: 0 }));
+    const result = await shareAll('u1', 'tok');
+    expect(result.failedIds).toEqual(['a', 'b', 'c']);
+    expect(result.shared).toBe(200);
+  });
+});
+
 describe('shareSome', () => {
   it('posts exactly those ids, in batches of 100', async () => {
     const ids = Array.from({ length: 230 }, (_, i) => `e${i}`);

@@ -165,4 +165,14 @@ describe('Choose and No thanks', () => {
     expect(button(tree, 'family-offer-dismiss')).toBeTruthy();
     expect(props.onDone).not.toHaveBeenCalled();
   });
+
+describe('a Try again that fails part-way', () => {
+  it('never reports more than the total between shared and not shared', async () => {
+    shareAll.mockResolvedValue({ shared: 9, failedIds: ['a', 'b', 'c'] });
+    shareSome.mockRejectedValue(Object.assign(new Error('Network request failed'), { shared: 1 }));
+    const tree = await render();
+    await press(tree, 'family-offer-share-all');
+    await press(tree, 'family-offer-retry');
+    expect(says(tree, 'Shared 10 of 12 with Omar. 2 could not be shared.')).toBe(true);
+  });
 });
