@@ -13,6 +13,8 @@ import {
   formatEventShort,
   getGuestCounts,
 } from '../../data/eventsData';
+import { eventMarkText } from './eventMark';
+import { EVENT_MARK_NEW, EVENT_MARK_CHANGED } from './eventWording';
 import GuestAvatarRow from './GuestAvatarRow';
 import RsvpPill from './RsvpPill';
 import { makeStyles } from '../../theme/makeStyles';
@@ -25,6 +27,7 @@ const EventCard = memo(({ event, onPress }) => {
   const colours = templateColours(template, palette);
   const counts = getGuestCounts(event);
   const isHost = event.tab === 'my' || event.tab === 'drafts';
+  const mark = eventMarkText(event);
   const cover = event.coverImage || template.cover;
 
   return (
@@ -71,6 +74,19 @@ const EventCard = memo(({ event, onPress }) => {
       </View>
 
       <View style={styles.statusCol}>
+        {!!mark && (
+          <Text
+            testID="event-mark"
+            style={[
+              styles.markTag,
+              mark === EVENT_MARK_NEW && styles.markNew,
+              mark === EVENT_MARK_CHANGED && styles.markChanged,
+              mark !== EVENT_MARK_NEW && mark !== EVENT_MARK_CHANGED && styles.markCancelled,
+            ]}
+          >
+            {mark}
+          </Text>
+        )}
         {isHost ? (
           <View
             style={[
@@ -169,6 +185,19 @@ const useStyles = makeStyles((p) => ({
     justifyContent: 'space-between',
     marginLeft: 8,
   },
+  markTag: {
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: '700',
+    color: p.onPrimary,
+    marginBottom: 4,
+  },
+  markNew: { backgroundColor: p.primary },
+  markChanged: { backgroundColor: p.warningDeep },
+  markCancelled: { backgroundColor: p.dangerStrong },
   statusTag: {
     paddingHorizontal: 8,
     paddingVertical: 3,

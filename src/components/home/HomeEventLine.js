@@ -9,6 +9,7 @@ import React, { memo, useState, useCallback } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import EventCard from '../events/EventCard';
+import { eventMarkText } from '../events/eventMark';
 import { formatPeriodDate } from '../../utils/periodDate';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
@@ -24,6 +25,7 @@ const HomeEventLine = memo(({ event }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const [open, setOpen] = useState(false);
+  const mark = eventMarkText(event);
   const toggle = useCallback(() => setOpen((value) => !value), []);
 
   return (
@@ -40,6 +42,11 @@ const HomeEventLine = memo(({ event }) => {
         <Text style={styles.title} numberOfLines={1}>
           {event?.title || 'Untitled event'}
         </Text>
+        {!!mark && (
+          <Text testID="event-mark" style={[styles.mark, mark === 'Cancelled' && styles.markCancelled]}>
+            {mark}
+          </Text>
+        )}
         <Text style={styles.date}>{civilDayText(event?.date)}</Text>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={palette.iconSlateFaint} />
       </TouchableOpacity>
@@ -68,6 +75,17 @@ const useStyles = makeStyles((p) => ({
     fontWeight: '600',
     color: p.textSlate,
   },
+  mark: {
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: '700',
+    color: p.onPrimary,
+    backgroundColor: p.primary,
+  },
+  markCancelled: { backgroundColor: p.dangerStrong },
   date: {
     fontSize: 12,
     color: p.textSlateMuted,
