@@ -95,3 +95,14 @@ describe('EventCard marks for the host', () => {
     expect(markTexts(await render(makeEvent({ tab: 'my' })))).toEqual([]);
   });
 });
+
+describe('EventCard status tag on a cancelled event (069 T071, FR-013)', () => {
+  it('does not call a cancelled hosted event Published', async () => {
+    const tree = await render(makeEvent({ tab: 'my', status: 'cancelled' }));
+    expect(texts(tree)).not.toContain('Published');
+    expect(texts(tree)).not.toContain('Draft');
+  });
+  it('still tags an ordinary hosted event Published', async () => {
+    expect(texts(await render(makeEvent({ tab: 'my' })))).toContain('Published');
+  });
+});
