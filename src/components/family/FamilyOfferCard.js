@@ -12,7 +12,9 @@ import { makeStyles } from '../../theme/makeStyles';
 
 const memories = (n) => (n === 1 ? '1 memory' : `${n} memories`);
 
-const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, onEngaged, onDone }) => {
+// `personal` (066 T021): the card as it sits on one person's journal -- worded for that person, no
+// No thanks (the offer simply stays), and Choose alone when only "others" are left to choose from.
+const FamilyOfferCard = memo(({ offer, name, accessToken, personal, onChoose, onShared, onEngaged, onDone }) => {
   const styles = useStyles();
   // Once sharing starts the card keeps the count it started with, whatever a reload says later.
   const [startTotal, setStartTotal] = useState(null);
@@ -119,19 +121,23 @@ const FamilyOfferCard = memo(({ offer, name, accessToken, onChoose, onShared, on
     <View style={styles.wrap}>
       <View style={[styles.box, styles.offer]}>
         <Text style={styles.text}>
-          {`${name} doesn't have ${memories(total)} you shared with Family.`}
+          {personal
+            ? (total > 0 ? `${total} of your Family memories are not shared with ${name}.` : `You have other memories you can share with ${name}.`)
+            : `${name} doesn't have ${memories(total)} you shared with Family.`}
         </Text>
         {notice ? <Text style={styles.notice}>{notice}</Text> : null}
         <View style={styles.actions}>
-          <Button
-            primary
-            disabled={busy}
-            testID="family-offer-share-all"
-            label={busy ? 'Sharing…' : `Share all ${total}`}
-            onPress={() => run(null)}
-          />
+          {total > 0 ? (
+            <Button
+              primary
+              disabled={busy}
+              testID="family-offer-share-all"
+              label={busy ? 'Sharing…' : `Share all ${total}`}
+              onPress={() => run(null)}
+            />
+          ) : null}
           <Button disabled={busy} testID="family-offer-choose" label="Choose" onPress={() => onChoose?.(offer)} />
-          <Button plain disabled={busy} testID="family-offer-dismiss" label="No thanks" onPress={dismiss} />
+          {personal ? null : <Button plain disabled={busy} testID="family-offer-dismiss" label="No thanks" onPress={dismiss} />}
         </View>
       </View>
     </View>
