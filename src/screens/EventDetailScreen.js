@@ -43,6 +43,7 @@ import {
   EVENT_NOT_FOR_YOU_TEXT,
   EVENT_LOAD_NEEDS_CONNECTION,
   EVENT_LOAD_FAILED_TEXT,
+  GUESTS_RETRY_TEXT,
   cancelledByText,
   CANCEL_CONFIRM_TITLE,
   CANCEL_CONFIRM_MESSAGE,
@@ -324,6 +325,9 @@ export default function EventDetailScreen() {
         <Text style={styles.notForYou}>
           {loadProblem === 'offline' ? EVENT_LOAD_NEEDS_CONNECTION : EVENT_LOAD_FAILED_TEXT}
         </Text>
+        <TouchableOpacity onPress={loadEvent} accessibilityRole="button" testID="event-load-retry">
+          <Text style={styles.notForYou}>{GUESTS_RETRY_TEXT}</Text>
+        </TouchableOpacity>
         <TouchableOpacity onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Back">
           <Ionicons name="arrow-back" size={24} color={palette.primaryText} />
         </TouchableOpacity>

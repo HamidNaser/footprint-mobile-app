@@ -450,12 +450,30 @@ describe('EventGuestsScreen: final review fix (fails closed)', () => {
     expect(new Set(EventsApi.setGuests.mock.calls[0][1])).toEqual(new Set(['u-gone', 'u-sami', 'u-omar']));
   });
 
-  it('Take everyone off shows only when every offered guest was unticked, and keeps hidden guests', async () => {
+  it('with a hidden guest kept, unticking every offered guest says Save changes and keeps the hidden one', async () => {
     const root = await mount({ eventId: 'ev1', guests: ['u-sami', 'u-gone'] });
     expect(buttonText(root)).toBe('Invite 1 person');
     await tick(root, 'guest-row-u-sami');
-    expect(buttonText(root)).toBe('Take everyone off');
+    expect(buttonText(root)).toBe('Save changes');
+    expect(button(root).props.disabled).toBe(false);
     await save(root);
     expect(EventsApi.setGuests).toHaveBeenCalledWith('ev1', ['u-gone']);
+  });
+
+  it('with no hidden guest kept, unticking every guest says Take everyone off', async () => {
+    const root = await mount({ eventId: 'ev1', guests: ['u-sami'] });
+    await tick(root, 'guest-row-u-sami');
+    expect(buttonText(root)).toBe('Take everyone off');
+  });
+
+  it('a current guest the host has since blocked stays on the saved list, unseen and uncounted (FR-012)', async () => {
+    getBlocks.mockResolvedValue([{ userId: 'u-omar' }]);
+    const root = await mount({ eventId: 'ev1', guests: ['u-sami', 'u-omar'] });
+    expect(hasId(root, 'guest-row-u-omar')).toBe(false);
+    expect(buttonText(root)).toBe('Invite 1 person');
+    await tick(root, 'guest-row-u-karim');
+    expect(buttonText(root)).toBe('Invite 2 people');
+    await save(root);
+    expect(new Set(EventsApi.setGuests.mock.calls[0][1])).toEqual(new Set(['u-sami', 'u-omar', 'u-karim']));
   });
 });

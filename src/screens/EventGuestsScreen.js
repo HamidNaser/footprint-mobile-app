@@ -37,6 +37,7 @@ import {
   groupRowLabel,
   inviteButtonText,
   GUESTS_TAKE_ALL_OFF_TEXT,
+  GUESTS_SAVE_CHANGES_TEXT,
   chosenLineText,
 } from '../components/events/eventWording';
 import { useLook } from '../theme/LookProvider';
@@ -108,9 +109,10 @@ export default function EventGuestsScreen({ navigation, route }) {
   const visibleIds = useMemo(() => new Set((data?.people || []).map((p) => p.userId)), [data]);
 
   // Current guests the page does not offer (no longer a connection) stay guests on every save:
-  // only people the host actually unticks are taken off. Blocked people are dropped (FR-005).
+  // only people the host actually unticks are taken off (FR-012). A guest the host has since blocked
+  // is hidden too and stays: the page never offers or adds blocked people (FR-005), nothing more.
   const keptHidden = useMemo(
-    () => (data ? startIds.filter((id) => !visibleIds.has(id) && !data.blocked.has(id)) : []),
+    () => (data ? startIds.filter((id) => !visibleIds.has(id)) : []),
     [data, startIds, visibleIds],
   );
   // An event whose offered guests were all unticked may be saved: that takes them off.
@@ -298,7 +300,7 @@ export default function EventGuestsScreen({ navigation, route }) {
           accessibilityRole="button"
           testID="guests-invite"
         >
-          <Text style={styles.buttonText}>{takesAllOff ? GUESTS_TAKE_ALL_OFF_TEXT : inviteButtonText(count)}</Text>
+          <Text style={styles.buttonText}>{takesAllOff ? (keptHidden.length === 0 ? GUESTS_TAKE_ALL_OFF_TEXT : GUESTS_SAVE_CHANGES_TEXT) : inviteButtonText(count)}</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>

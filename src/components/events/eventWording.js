@@ -56,6 +56,9 @@ export const inviteButtonText = (n) => (count(n) > 0 ? `Invite ${plural(count(n)
 /** The button once every current guest is unticked: saving takes them all off. */
 export const GUESTS_TAKE_ALL_OFF_TEXT = 'Take everyone off';
 
+/** The same save when a guest the page does not offer stays on the event. */
+export const GUESTS_SAVE_CHANGES_TEXT = 'Save changes';
+
 /** The line naming who is chosen: "Chosen: Cousins, Sami"; empty when nobody is. */
 export const chosenLineText = (names) => (
   Array.isArray(names) && names.length > 0 ? `Chosen: ${names.filter((n) => typeof n === 'string').join(', ')}` : ''
