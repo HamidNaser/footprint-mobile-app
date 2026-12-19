@@ -331,8 +331,8 @@ export default function EventDetailScreen() {
   const dayPassed = isEventDayPassed(event.date);
   const canInvite = isHost && !isCancelled && !dayPassed;
   const canCancel = isHost && !isCancelled && !isDraft && !dayPassed;
-  // FR-017: a draft, or an event with no guests, is deleted; a published one with guests is cancelled.
-  const canDelete = isHost && !isCancelled && (isDraft || (event.guests || []).length === 0);
+  // FR-017: a draft, or an event with no guests (cancelled or not), is deleted; a published one with guests is cancelled.
+  const canDelete = isHost && (isDraft || (event.guests || []).length === 0);
   const canEdit = isHost && !isCancelled;
   // FR-012/FR-013: nobody answers a cancelled event, and a guest taken off sees it as cancelled.
   const canAnswer = !isHost && !isCancelled;

@@ -698,6 +698,13 @@ describe('the delete rule (FR-017)', () => {
     expect(findText(tree, 'Delete')).toHaveLength(1);
   });
 
+  it('a cancelled event with no guests can be deleted, one with guests cannot', async () => {
+    const empty = await render(makeEvent({ status: 'cancelled', guests: [], cancelledBy: { id: 'h1', name: 'Mira', avatar: null } }));
+    expect(findText(empty, 'Delete')).toHaveLength(1);
+    const full = await render(makeEvent({ status: 'cancelled', guests: FOUR, cancelledBy: { id: 'h1', name: 'Mira', avatar: null } }));
+    expect(findText(full, 'Delete')).toHaveLength(0);
+  });
+
   it('a past event with no guests can still be deleted', async () => {
     const tree = await render(makeEvent({ date: dayFromNow(-3) }));
     expect(findText(tree, 'Delete')).toHaveLength(1);
