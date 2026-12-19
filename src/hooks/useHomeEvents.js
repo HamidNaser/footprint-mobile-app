@@ -2,7 +2,7 @@
  * useHomeEvents -- the reader's events for Home (028 R5).
  *
  * Reads `getEvents('my')` and `getEvents('invites')` -- never the drafts tab -- de-duplicated by id,
- * published only. Under Family / Friends / Favorites an event is kept when its host or any guest is
+ * never drafts (a cancelled event stays: FR-013). Under Family / Friends / Favorites an event is kept when its host or any guest is
  * in the chip's people; under All every event is kept. A face choice never filters events
  * (FR-017), so it is not an input. Filtering is in memory: a chip change refilters in the same
  * render, with no refetch. `days` are civil days read as strings (`date.slice(0, 10)`).
@@ -32,7 +32,7 @@ export function useHomeEvents({ people = [], chip = 'all' } = {}) {
         const seen = new Set();
         const merged = [];
         [...(mine || []), ...(invited || [])].forEach((e) => {
-          if (!e || e.status !== 'published' || seen.has(e.id)) return;
+          if (!e || e.status === 'draft' || seen.has(e.id)) return;
           seen.add(e.id);
           merged.push(e);
         });

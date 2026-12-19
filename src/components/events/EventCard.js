@@ -13,6 +13,8 @@ import {
   formatEventShort,
   getGuestCounts,
 } from '../../data/eventsData';
+import { eventMarkText } from './eventMark';
+import { EVENT_MARK_NEW, EVENT_MARK_CHANGED } from './eventWording';
 import GuestAvatarRow from './GuestAvatarRow';
 import RsvpPill from './RsvpPill';
 import { makeStyles } from '../../theme/makeStyles';
@@ -25,6 +27,7 @@ const EventCard = memo(({ event, onPress }) => {
   const colours = templateColours(template, palette);
   const counts = getGuestCounts(event);
   const isHost = event.tab === 'my' || event.tab === 'drafts';
+  const mark = eventMarkText(event);
   const cover = event.coverImage || template.cover;
 
   return (
@@ -71,22 +74,37 @@ const EventCard = memo(({ event, onPress }) => {
       </View>
 
       <View style={styles.statusCol}>
-        {isHost ? (
-          <View
+        {!!mark && (
+          <Text
+            testID="event-mark"
             style={[
-              styles.statusTag,
-              event.status === 'draft' ? styles.draftTag : styles.publishedTag,
+              styles.markTag,
+              mark === EVENT_MARK_NEW && styles.markNew,
+              mark === EVENT_MARK_CHANGED && styles.markChanged,
+              mark !== EVENT_MARK_NEW && mark !== EVENT_MARK_CHANGED && styles.markCancelled,
             ]}
           >
-            <Text
+            {mark}
+          </Text>
+        )}
+        {isHost ? (
+          event.status !== 'cancelled' && (
+            <View
               style={[
-                styles.statusTagText,
-                event.status === 'draft' ? styles.draftTagText : styles.publishedTagText,
+                styles.statusTag,
+                event.status === 'draft' ? styles.draftTag : styles.publishedTag,
               ]}
             >
-              {event.status === 'draft' ? 'Draft' : 'Published'}
-            </Text>
-          </View>
+              <Text
+                style={[
+                  styles.statusTagText,
+                  event.status === 'draft' ? styles.draftTagText : styles.publishedTagText,
+                ]}
+              >
+                {event.status === 'draft' ? 'Draft' : 'Published'}
+              </Text>
+            </View>
+          )
         ) : (
           <RsvpPill status={event.rsvp || 'invited'} size="sm" />
         )}
@@ -169,6 +187,19 @@ const useStyles = makeStyles((p) => ({
     justifyContent: 'space-between',
     marginLeft: 8,
   },
+  markTag: {
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: '700',
+    color: p.textSlate,
+    marginBottom: 4,
+  },
+  markNew: { color: p.primary },
+  markChanged: { color: p.textSlate },
+  markCancelled: { color: p.textSlateMuted },
   statusTag: {
     paddingHorizontal: 8,
     paddingVertical: 3,

@@ -5,6 +5,8 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 
+import { linkingConfig, useSavedEventLink } from './eventLink';
+
 // Screen imports
 import HomeScreen from '../screens/HomeScreen';
 import JournalScreen from '../screens/JournalScreen';
@@ -32,6 +34,7 @@ import InterviewModeScreen from '../screens/InterviewModeScreen';
 import EventsScreen from '../screens/EventsScreen';
 import EventDetailScreen from '../screens/EventDetailScreen';
 import EventFormScreen from '../screens/EventFormScreen';
+import EventGuestsScreen from '../screens/EventGuestsScreen';
 import CaptureScreen from '../screens/capture/CaptureScreen';
 import PersonProfileScreen from '../screens/PersonProfileScreen';
 import MyPrivacyScreen from '../screens/MyPrivacyScreen';
@@ -180,6 +183,9 @@ function AppNavigatorBody() {
     enabled: isAuthenticated,
   });
 
+  // 069 T061: an event link opened while signed out is kept and opened after sign-in.
+  useSavedEventLink({ navigationRef, isAuthenticated, isLoading });
+
   // Show loading screen while checking auth status
   if (isLoading) {
     return (
@@ -197,6 +203,7 @@ function AppNavigatorBody() {
       initialState={initialState}
       onReady={onReady}
       theme={theme}
+      linking={initialState ? undefined : linkingConfig}
     >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {isAuthenticated ? (
@@ -360,6 +367,8 @@ function AppNavigatorBody() {
                 presentation: 'fullScreenModal',
               }}
             />
+            {/* 069 T065: the full Invite guests page; the details screen opens it with `{ eventId, guests }`. */}
+            <Stack.Screen name="EventGuests" component={EventGuestsScreen} options={{ presentation: 'card' }} />
             {/* 046: Memories still to write. Registered beside Capture so Capture's "Back to the
                 list" finds it in its own navigator's route names. */}
             <Stack.Screen name="StoryBacklog" component={StoryBacklogScreen} />

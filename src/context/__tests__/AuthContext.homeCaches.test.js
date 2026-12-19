@@ -25,6 +25,10 @@ jest.mock('../../services/HomeService', () => ({
   clearHomeCaches: jest.fn(),
 }));
 
+jest.mock('../../data/pendingAnswers', () => ({
+  clearPendingAnswers: jest.fn(),
+  setAnswerOwner: jest.fn(),
+}));
 jest.mock('../../services/storyBacklogSession', () => ({
   __esModule: true,
   storyBacklogSession: { reset: jest.fn() },
@@ -33,6 +37,7 @@ jest.mock('../../services/storyBacklogSession', () => ({
 
 import { storyBacklogSession } from '../../services/storyBacklogSession';
 import { AuthProvider, useAuth } from '../AuthContext';
+import { clearPendingAnswers } from '../../data/pendingAnswers';
 import { clearHomeCaches } from '../../services/HomeService';
 import { teardownLocalData } from '../../sync/SyncBootstrap';
 
@@ -58,5 +63,15 @@ describe('AuthContext logout and the Home caches', () => {
     await act(async () => { await auth.logout(); });
 
     expect(storyBacklogSession.reset).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears unsent invitation answers on logout()', async () => {
+    let auth;
+    const Probe = () => { auth = useAuth(); return null; };
+    await act(async () => { create(<AuthProvider><Probe /></AuthProvider>); });
+
+    await act(async () => { await auth.logout(); });
+
+    expect(clearPendingAnswers).toHaveBeenCalledTimes(1);
   });
 });

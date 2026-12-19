@@ -24,6 +24,8 @@
  *     guests: Array<{ id, name, avatar, status }>,   // going|maybe|declined|invited
  *   }
  */
+import { ANSWER_GOING, ANSWER_MAYBE, ANSWER_CANT_GO } from '../components/events/eventWording';
+
 
 // ---- Tabs ------------------------------------------------------------------
 export const EVENT_TABS = [
@@ -104,12 +106,42 @@ export function formatEventShort(date) {
   return `${day} · ${formatEventTime(date)}`;
 }
 
+/**
+ * FR-014: true once the event's day (a civil day, read in the reader's own zone, the same way the
+ * screen shows it) is before today. An event with no readable date is never past.
+ */
+export function isEventDayPassed(date, now = new Date()) {
+  const d = new Date(date);
+  if (date == null || Number.isNaN(d.getTime())) return false;
+  const key = (x) => x.getFullYear() * 10000 + (x.getMonth() + 1) * 100 + x.getDate();
+  return key(d) < key(now);
+}
+
+// ---- Readable errors (069) -------------------------------------------------
+// The Hub answers an event error with `{ code }`; ApiClient puts it on `err.code`. Facts only.
+const EVENT_ERROR_MESSAGES = {
+  not_a_connection: 'Some of these people are not in your family or friends. Nothing was saved.',
+  too_many_guests: 'An event can have at most 200 guests. Nothing was saved.',
+  event_cancelled: 'This event is cancelled.',
+  event_past: 'This event has already happened.',
+  event_draft: 'This event is a draft and has not been published.',
+  event_published: 'This event is published, so it cannot be made a draft again.',
+  event_has_guests: 'This event has guests, so it cannot be deleted. Cancel it instead.',
+  event_changed: 'Someone changed this event meanwhile. Reload it and try again.',
+  relationships_unavailable: 'Family and friends could not be checked right now. Nothing was saved.',
+};
+
+/** A plain sentence for an event API error; never the raw code or server text. */
+export function eventErrorMessage(err) {
+  return EVENT_ERROR_MESSAGES[err?.code] || 'Something went wrong. Try again.';
+}
+
 // ---- Status display metadata (shared by pills / rings) ---------------------
 // Label and icon only; the colours come from the palette through `statusMeta`.
 export const RSVP_STATUS_META = {
-  going: { label: 'Going', icon: 'checkmark-circle' },
-  maybe: { label: 'Maybe', icon: 'help-circle' },
-  declined: { label: 'Declined', icon: 'close-circle' },
+  going: { label: ANSWER_GOING, icon: 'checkmark-circle' },
+  maybe: { label: ANSWER_MAYBE, icon: 'help-circle' },
+  declined: { label: ANSWER_CANT_GO, icon: 'close-circle' },
   invited: { label: 'Invited', icon: 'mail' },
 };
 

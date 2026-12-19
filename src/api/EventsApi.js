@@ -34,6 +34,12 @@ const adaptEvent = (e) => {
     },
     coverImage: e.coverImage || '',
     status: e.status || 'published',
+    // 069: 'new' | 'changed' | 'cancelled' | null, the caller's mark on this event.
+    mark: e.mark ?? null,
+    // 069: who cancelled the event, once it is cancelled.
+    cancelledBy: e.cancelledBy
+      ? { id: e.cancelledBy.id || '', name: e.cancelledBy.name || 'User', avatar: e.cancelledBy.avatar || null }
+      : null,
     description: e.description || '',
     rsvp: e.rsvp ?? null,
     guests: (e.guests || []).map((g) => ({
@@ -98,6 +104,26 @@ export const EventsApi = {
   async rsvpEvent(id, status) {
     const url = buildUrl(API_CONFIG.HUB_BASE_URL, `${EVENTS_PATH}/${encodeURIComponent(id)}/rsvp`);
     return adaptEvent(await ApiClient.post(url, { status }));
+  },
+
+  /** PUT /api/v1/events/{id}/guests — host only; replaces the guest list (people ids only). */
+  async setGuests(id, guests) {
+    const userIds = (guests || []).map((g) => (typeof g === 'string' ? g : g?.id)).filter(Boolean);
+    const url = buildUrl(API_CONFIG.HUB_BASE_URL, `${EVENTS_PATH}/${encodeURIComponent(id)}/guests`);
+    return adaptEvent(await ApiClient.put(url, { userIds }));
+  },
+
+  /** POST /api/v1/events/{id}/cancel — host only; idempotent. */
+  async cancelEvent(id) {
+    const url = buildUrl(API_CONFIG.HUB_BASE_URL, `${EVENTS_PATH}/${encodeURIComponent(id)}/cancel`);
+    return adaptEvent(await ApiClient.post(url));
+  },
+
+  /** POST /api/v1/events/{id}/seen — guest only; clears the New/Changed mark. Answers 204. */
+  async markSeen(id) {
+    const url = buildUrl(API_CONFIG.HUB_BASE_URL, `${EVENTS_PATH}/${encodeURIComponent(id)}/seen`);
+    await ApiClient.post(url);
+    return true;
   },
 
   /** DELETE /api/v1/events/{id} — tolerates 404 (already gone). */

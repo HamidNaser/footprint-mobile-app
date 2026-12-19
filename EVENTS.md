@@ -150,3 +150,20 @@ Presented as a full-screen modal.
 3. Build `EventsScreen` → `EventDetailScreen` → `EventFormScreen`.
 4. Wire navigation + Home entry point.
 5. Manual smoke test on device/simulator.
+
+---
+
+## Event invitations (feature 069)
+
+Added on top of the screens above. Backend contract: `specs/069-event-invitations/contracts/api.md` in the planning repo.
+
+- **Invite guests** (`EventGuestsScreen`, a full page, not a popup). The host opens it from the event's details page (published or draft, not cancelled, not after the event's day). Tabs: All, Favorites, Family, Friends, Groups, with search by name. A person is ticked alone or through a group; a ticked group is expanded to its people at the tap, and a person counts once. Blocked people are never offered. The button reads "Invite N people" with a line naming who. Saving needs a connection ("a connection is needed" offline). If family or blocks cannot be read, nobody is offered (fails closed). Unticking a current guest and saving takes them off; unticking everyone saves an empty list.
+- **Marks.** A guest's event shows **New** (never opened) or **Changed** (date, time or place changed since last opened); a cancelled event shows **Cancelled**, which wins over the others. Shown on `EventCard`, `HomeEventLine` and the `EventsScreen` list. Wording lives in `src/components/events/eventWording.js`.
+- **Seen.** When a guest opens the event (including from a link), `EventDetailScreen` calls `markSeen` once; the mark goes. A failed call is retried on the next focus. The host never calls it. A guest taken off the event sees it Cancelled until opened, then it leaves their Invites tab.
+- **Answers.** Going / Maybe / Can't go. Offline, the answer is kept (`src/data/pendingAnswers.js`), shown as not sent yet, and sent when the phone reconnects or the screen is focused. A refused answer (for example the event was cancelled) is reverted to the real previous answer with a readable reason. Unsent answers are cleared on sign-out and never sent for another account.
+- **Share invite.** Guests and the host share two links: the web link `/events?e=<id>` and the app link `footprint://events/<id>`. A person not invited, an unknown id and a hidden host all show the same "not for you" message with nothing about the event.
+- **Deep link kept through sign-in.** `footprint://events/<id>` opens the event when signed in. Signed out, the link is kept and the event opens after sign-in, once only (`useSavedEventLink`, `AppNavigator`).
+- **Cancel event.** The host confirms ("Keep event" changes nothing); the event stays visible to the host and guests, marked Cancelled with "Cancelled by <host>", and nobody can answer. Needs a connection.
+- **Delete rule (FR-017).** Delete is offered for drafts and for any event with no guests, whatever its status (cancelled included). A published event with guests is cancelled, not deleted; the Hub refuses a delete with a readable reason.
+- **After the day.** Invite guests and Cancel event are no longer offered once the event's day has passed.
+- **No reminders.** Telling guests is in-app only: no email, no push, no bell.

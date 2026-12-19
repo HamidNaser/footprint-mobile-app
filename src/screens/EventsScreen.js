@@ -15,7 +15,7 @@
  * this screen keeps working unchanged.
  */
 
-import React, { useState, useCallback, memo } from 'react';
+import React, { useState, useCallback, useEffect, useRef, memo } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -76,9 +76,31 @@ export default function EventsScreen({ route }) {
   const { events, isLoading, error, refresh } = useEvents(activeTab);
 
   const handleSelect = useCallback(
-    (event) => navigation.navigate('EventDetail', { eventId: event.id, event }),
+    (event) => {
+      navigation.navigate('EventDetail', { eventId: event.id, event });
+    },
     [navigation]
   );
+
+  // Coming back from an event reloads the list, so a cleared mark or a new answer shows. Only
+  // after the person has left once, so the first focus does not load twice.
+  const hasLeft = useRef(false);
+  useEffect(() => {
+    if (typeof navigation.addListener !== 'function') return undefined;
+    const offBlur = navigation.addListener('blur', () => {
+      hasLeft.current = true;
+    });
+    const offFocus = navigation.addListener('focus', () => {
+      if (hasLeft.current) {
+        hasLeft.current = false;
+        refresh();
+      }
+    });
+    return () => {
+      offBlur?.();
+      offFocus?.();
+    };
+  }, [navigation, refresh]);
 
   const handleCreate = useCallback(
     () => navigation.navigate('EventForm', { mode: 'create' }),
