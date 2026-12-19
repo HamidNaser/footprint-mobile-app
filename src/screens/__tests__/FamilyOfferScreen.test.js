@@ -308,3 +308,45 @@ describe('guards', () => {
     expect(screen).toMatch(/navigate\('FamilyOffer', \{[^}]*count:/);
   });
 });
+
+describe('a stale count', () => {
+  it('is not trusted once every page is read: the button counts what is really there', async () => {
+    getFamilyOfferPage.mockResolvedValue({ offered: [mem('a', 'Beach day'), mem('b', 'Balcony garden')], others: [], nextCursor: null });
+    const root = await mount({ count: 3 });
+    expect(says(root, 'Share 2')).toBe(true);
+    expect(says(root, 'more, all ticked')).toBe(false);
+  });
+
+  it('with everything unticked, Share does not freeze: it says nothing is left and sends nothing', async () => {
+    getFamilyOfferPage.mockResolvedValue({ offered: [mem('a', 'Beach day'), mem('b', 'Balcony garden')], others: [], nextCursor: null });
+    const root = await mount({ count: 3 });
+    await press(root, 'choose-row-a');
+    await press(root, 'choose-row-b');
+    await press(root, 'choose-share');
+    expect(shareSome).not.toHaveBeenCalled();
+    expect(says(root, 'Nothing left to share')).toBe(true);
+    expect(says(root, 'Sharing…')).toBe(false);
+  });
+
+  it('paging for the rest stops if the server repeats a cursor', async () => {
+    getFamilyOfferPage
+      .mockResolvedValueOnce({ offered: [mem('a', 'Beach day')], others: [], nextCursor: '1' })
+      .mockResolvedValue({ offered: [mem('b', 'Balcony garden')], others: [], nextCursor: '1' });
+    shareSome.mockResolvedValue({ shared: 2, failedIds: [] });
+    const root = await mount({ count: 2 });
+    await press(root, 'choose-share');
+    expect(getFamilyOfferPage.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(shareSome).toHaveBeenCalledWith('u-omar', ['a', 'b'], 'tok');
+  });
+
+  it('cannot share while Show more is loading', async () => {
+    let release;
+    getFamilyOfferPage
+      .mockResolvedValueOnce({ offered: [mem('a', 'Beach day')], others: [], nextCursor: '1' })
+      .mockImplementationOnce(() => new Promise((r) => { release = r; }));
+    const root = await mount();
+    await act(async () => { byId(root, 'choose-more').props.onPress(); });
+    expect(byId(root, 'choose-share').props.disabled).toBe(true);
+    await act(async () => { release({ offered: [], others: [], nextCursor: null }); });
+  });
+});
