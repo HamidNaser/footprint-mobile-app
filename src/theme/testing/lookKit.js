@@ -15,6 +15,7 @@ import { StyleSheet } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import { LookProvider } from '../LookProvider';
 import { palettes } from '../palettes';
+import { relativeLuminance } from '../journalLook';
 
 /** The Ionicons stand-in: a host `Icon` carrying its props, so `scan` can read `color`. */
 export const IconStub = (props) => React.createElement('Icon', props);
@@ -72,10 +73,10 @@ const over = (fg, bg) => {
   const a = fg[3];
   return [0, 1, 2].map((i) => Math.round(fg[i] * a + bg[i] * (1 - a))).concat([1]);
 };
-const lum = ([r, g, b]) => {
-  const f = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
-  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-};
+// 073 T008: the WCAG curve itself now lives in `theme/journalLook.js`, which the app ships (the
+// Dark lightening needs it at draw time). This kept its own copy until then; one formula, one
+// place. The alpha compositing above stays here -- `journalLook` deliberately takes no alpha.
+const lum = ([r, g, b]) => relativeLuminance({ r, g, b });
 export function contrast(fg, bg) {
   const a = lum(over(fg, bg));
   const b = lum(bg);

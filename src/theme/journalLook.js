@@ -144,6 +144,23 @@ export function parseColour(value) {
   };
 }
 
+/**
+ * A hex string or a channels object, as channels -- or `null` for anything that is neither.
+ * The object form is checked rather than trusted: `{}` or `{r: 'a'}` would otherwise sail
+ * through into the arithmetic and come out as `NaN`, which compares false against everything
+ * and would quietly turn a contrast test into "it does not clear, ever".
+ * @param {unknown} colour
+ * @returns {{r: number, g: number, b: number}|null}
+ */
+function channelsOf(colour) {
+  if (typeof colour === 'string') return parseColour(colour);
+  if (colour
+    && Number.isFinite(colour.r) && Number.isFinite(colour.g) && Number.isFinite(colour.b)) {
+    return colour;
+  }
+  return null;
+}
+
 /** Channels (0-255, not necessarily whole) back to `#rrggbb`. */
 function toHex({ r, g, b }) {
   const byte = (c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0');
@@ -158,11 +175,18 @@ function linearise(channel) {
 
 /**
  * WCAG 2.x relative luminance, 0 for black and 1 for white.
+ *
+ * ⚠ An unreadable value comes back as 0, which is black. That is the cautious answer for a
+ * **foreground** -- the darkest thing that could be drawn, so a contrast test on it understates
+ * rather than overstates -- and the **anti-cautious** one for a **background**, black being the
+ * most generous background there is. Anything measuring a background must therefore check
+ * `parseColour` itself rather than lean on this; `lightenForContrast` does, and fails closed.
+ *
  * @param {string|{r: number, g: number, b: number}} colour a hex string or channels
- * @returns {number} 0 for an unreadable value, which is black -- the safe end for text on Dark
+ * @returns {number} 0 for an unreadable value -- see the warning above
  */
 export function relativeLuminance(colour) {
-  const rgb = typeof colour === 'string' ? parseColour(colour) : colour;
+  const rgb = channelsOf(colour);
   if (!rgb) return 0;
   return 0.2126 * linearise(rgb.r) + 0.7152 * linearise(rgb.g) + 0.0722 * linearise(rgb.b);
 }
@@ -207,10 +231,24 @@ const BISECTIONS = 40;
  * already clears the target comes back untouched.
  *
  * If even white cannot clear the target -- which no colour in the Dark palette comes close to,
- * white being 15:1 on the Dark card -- white is returned as the best that can be done, rather
+ * white being 15.2:1 on the Dark card -- white is returned as the best that can be done, rather
  * than throwing or looping. So is an unreadable `colour`, which is the brightest, and so safest,
  * thing to draw on a dark background; `getJournalTextStyle` never reaches that path, because it
  * sends an unreadable colour to the theme instead.
+ *
+ * **An unreadable `background` also returns white, and that is the whole point.** This function
+ * knows one direction -- lighter -- so the only way it can fail closed is to go all the way. The
+ * tempting alternative, letting `relativeLuminance` return 0 for a background it cannot read, is
+ * exactly backwards: black is the most generous background there is, so an unreadable background
+ * would silently come out UNDER-lightened and the 4.5:1 promise would be quietly broken with
+ * nothing to show for it. Measured before this was fixed, navy `#1a365d` against
+ * `'rgba(42,65,99,1)'` -- a spelling this module does not take, though `theme/testing/lookKit.js`
+ * does -- came back as `#627690`: lightened, and clearing 4.5:1 against the BLACK it had
+ * silently substituted, but only 2.218:1 against the panel actually behind it. That is the worst
+ * shape a bug can have, since the answer looks like a considered one.
+ *
+ * A caller whose background might be LIGHT should not use this directly; it would get white on
+ * white. Use `getJournalTextStyle`, which has a theme colour to fall back on and uses it.
  *
  * @param {string|{r: number, g: number, b: number}} colour the saved colour
  * @param {string|{r: number, g: number, b: number}} background what it is drawn on
@@ -218,10 +256,14 @@ const BISECTIONS = 40;
  * @returns {string} `#rrggbb`
  */
 export function lightenForContrast(colour, background, target = CONTRAST_TARGET) {
-  const rgb = typeof colour === 'string' ? parseColour(colour) : colour;
+  const rgb = channelsOf(colour);
   if (!rgb) return '#ffffff';
 
-  const backgroundLuminance = relativeLuminance(background);
+  const backgroundRgb = channelsOf(background);
+  // Fails closed: an unknown background forces the most lightening there is, never the least.
+  if (!backgroundRgb) return '#ffffff';
+
+  const backgroundLuminance = relativeLuminance(backgroundRgb);
   const clears = (candidate) => {
     const l = relativeLuminance(candidate);
     return (Math.max(l, backgroundLuminance) + 0.05)
@@ -283,7 +325,9 @@ function resolveFont(font, fontAvailable) {
  * @param {object} [options]
  * @param {string} [options.backgroundColour] what the text is drawn on, which is what the Dark
  *   contrast is measured against. Defaults to `palette.surface`, the entry card's own background
- *   (`JournalEntryCard`'s `card`). A caller drawing entry text on something else should say so.
+ *   (`JournalEntryCard`'s `card`). A caller drawing entry text on something else should say so --
+ *   as `#rgb` or `#rrggbb`: an `rgba(...)` or named spelling is not read, and rather than measure
+ *   against a guess the colour falls back to `themeColour` (and warns in development).
  * @param {string} [options.themeColour] the colour "automatic" means. Defaults to
  *   `palette.textLabel`, which is what the entry's text is drawn in today.
  * @param {number} [options.baseFontSize] the size Medium means. Defaults to today's 15.
@@ -318,6 +362,11 @@ export function getJournalTextStyle(look, theme, palette, options = {}) {
 /**
  * The colour to draw in. `null`, Black and anything unreadable follow the theme; any other
  * colour is exactly as saved on White and lightened to 4.5:1 on Dark (FR-007, SC-003).
+ *
+ * A background this module cannot read is treated the same way as a colour it cannot read: the
+ * theme's own colour, which is the one pairing already known to read on the theme's own surfaces.
+ * It is a caller's mistake rather than a person's choice, so it also says so in development --
+ * "fails closed" means refusing to guess AND being audible about it, not just refusing quietly.
  */
 function resolveColour(textColour, name, themeColour, backgroundColour) {
   const rgb = parseColour(textColour);
@@ -325,6 +374,16 @@ function resolveColour(textColour, name, themeColour, backgroundColour) {
   if (rgb.r === AUTOMATIC.r && rgb.g === AUTOMATIC.g && rgb.b === AUTOMATIC.b) return themeColour;
   // White: exactly what was saved, spelling and all -- it is shown as the person chose it.
   if (name !== 'dark') return textColour.trim();
+  if (!channelsOf(backgroundColour)) {
+    if (__DEV__) {
+      console.warn(
+        '[journalLook] backgroundColour is not a colour this reads (#rgb or #rrggbb): '
+        + `${String(backgroundColour)}. Drawing the theme's own text colour instead, because the `
+        + '4.5:1 guarantee cannot be checked against a background that cannot be measured.',
+      );
+    }
+    return themeColour;
+  }
   return lightenForContrast(rgb, backgroundColour);
 }
 

@@ -289,6 +289,35 @@ describe('073 T008 journalLook: lightenForContrast on the Dark background', () =
     expect(lightenForContrast('#1a365d', '#949494')).toBe('#ffffff');
   });
 
+  it('fails closed on a background it cannot read, rather than under-lightening quietly', () => {
+    // The trap: treating an unreadable background as luminance 0. Black is the most GENEROUS
+    // background there is, so the answer comes out UNDER-lightened -- and, worse, looks
+    // considered. Measured before the fix: navy against 'rgba(42,65,99,1)' came back as #627690,
+    // which does clear 4.5:1 against the black it had silently substituted but is only 2.218:1
+    // against the panel actually behind it.
+    const NOT_READ = 'rgba(42,65,99,1)'; // a real panel colour, in a spelling this does not take
+    expect(parseColour(NOT_READ)).toBeNull();
+    for (const background of [NOT_READ, undefined, null, '', 'navy', '#12345', {}, { r: 'a' }, 7]) {
+      const lit = lightenForContrast('#1a365d', background);
+      expect(`${String(background)} -> ${lit}`).toBe(`${String(background)} -> #ffffff`);
+    }
+    // Specifically not the old answer, and readable against the panel that was meant.
+    expect(lightenForContrast('#1a365d', NOT_READ)).not.toBe('#627690');
+    expect(ratioOf('#627690', '#2a4163')).toBeLessThan(CONTRAST_TARGET);
+    expect(ratioOf(lightenForContrast('#1a365d', NOT_READ), '#2a4163'))
+      .toBeGreaterThanOrEqual(CONTRAST_TARGET);
+  });
+
+  it('does not let a malformed channels object through as NaN', () => {
+    // `{}` or `{r: 'a'}` would otherwise reach the arithmetic and come out NaN, which compares
+    // false against everything -- turning "does it clear?" into "it never clears".
+    expect(relativeLuminance({})).toBe(0);
+    expect(relativeLuminance({ r: 'a', g: 'b', b: 'c' })).toBe(0);
+    expect(relativeLuminance({ r: 0, g: 0, b: NaN })).toBe(0);
+    expect(relativeLuminance({ r: 255, g: 255, b: 255 })).toBeCloseTo(1, 10);
+    expect(Number.isNaN(contrastRatio({}, '#ffffff'))).toBe(false);
+  });
+
   it('is a pure function of its arguments, computed afresh, never a stored table', () => {
     const once = lightenForContrast('#1a365d', DARK_BACKGROUND);
     const twice = lightenForContrast('#1a365d', DARK_BACKGROUND);
@@ -367,6 +396,43 @@ describe('073 T008 getJournalTextStyle: colour', () => {
     expect(ratioOf(onDeepPage, dark.background)).toBeGreaterThanOrEqual(CONTRAST_TARGET);
     // The page (#0a1424) is darker than the card (#16263f), so it needs less lightening.
     expect(onDeepPage).not.toBe(onCard);
+  });
+
+  it('falls back to the theme, loudly, when the caller names a background it cannot read', () => {
+    // A caller's mistake, not a person's choice, so the guarantee must not degrade silently:
+    // the theme's own colour (13:1 on the Dark card) and a warning in development.
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      for (const background of ['rgba(42,65,99,1)', 'navy', '', null, {}, 7]) {
+        warn.mockClear();
+        const { color } = getJournalTextStyle(
+          look({ textColour: '#1a365d' }), 'dark', dark, { backgroundColour: background },
+        );
+        expect(`${String(background)} -> ${color}`)
+          .toBe(`${String(background)} -> ${dark.textLabel}`);
+        // Not the old answer, which read at 2.218:1 against the panel it was meant for.
+        expect(color).not.toBe('#627690');
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toMatch(/journalLook/);
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('says nothing when the background is fine, on either theme', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      getJournalTextStyle(look({ textColour: '#1a365d' }), 'dark', dark);
+      getJournalTextStyle(look({ textColour: '#1a365d' }), 'white', white);
+      // White never measures a background, so a bad one there is nothing to complain about.
+      getJournalTextStyle(look({ textColour: '#1a365d' }), 'white', white,
+        { backgroundColour: 'rgba(1,2,3,1)' });
+      getJournalTextStyle(look(), 'dark', dark, { backgroundColour: 'rgba(1,2,3,1)' });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('treats a theme that is not "dark" as White: an unknown theme name never lightens', () => {
