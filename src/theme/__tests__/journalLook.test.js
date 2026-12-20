@@ -168,6 +168,24 @@ describe('073 T008 journalLook: the contrast arithmetic', () => {
     expect(relativeLuminance('#ffffff')).toBeCloseTo(1, 10);
   });
 
+  it('is unaffected by which of the two sRGB breakpoints is used', () => {
+    // WCAG 2.0 writes the transfer curve's breakpoint as 0.03928 and WCAG 2.1 as 0.04045. For
+    // 8-bit colour the two are the same function: no channel/255 lands between them, since
+    // 10/255 is 0.0392 and 11/255 is 0.0431. This pins that, so nobody has to wonder which
+    // spelling the module uses.
+    const other = (hex) => {
+      const [r, g, b] = rgbOf(hex).map((channel) => {
+        const s = channel / 255;
+        return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    for (let channel = 0; channel <= 255; channel += 1) {
+      const hex = `#${channel.toString(16).padStart(2, '0').repeat(3)}`;
+      expect(relativeLuminance(hex)).toBeCloseTo(other(hex), 15);
+    }
+  });
+
   it('contrastRatio gives the published figures', () => {
     expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 4);
     expect(contrastRatio('#ffffff', '#000000')).toBeCloseTo(21, 4);
@@ -245,6 +263,24 @@ describe('073 T008 journalLook: lightenForContrast on the Dark background', () =
     // #e8eef7 is the Dark theme's own text colour: it already clears 4.5:1 on the panel.
     expect(ratioOf('#e8eef7', DARK_BACKGROUND)).toBeGreaterThanOrEqual(CONTRAST_TARGET);
     expect(lightenForContrast('#e8eef7', DARK_BACKGROUND)).toBe('#e8eef7');
+  });
+
+  it('handles a colour DARKER than the background, where contrast falls before it rises', () => {
+    // Black on the Dark card is 1.38:1 -- too low -- and lightening it makes it worse before it
+    // makes it better, bottoming out at 1:1 as it passes the card's own luminance. The answer
+    // must be the first grey on the far side that clears 4.5:1, not something on the near side.
+    expect(ratioOf('#000000', DARK_BACKGROUND)).toBeLessThan(CONTRAST_TARGET);
+    const lit = lightenForContrast('#000000', DARK_BACKGROUND);
+    expect(ratioOf(lit, DARK_BACKGROUND)).toBeGreaterThanOrEqual(CONTRAST_TARGET);
+    expect(luminanceOf(lit)).toBeGreaterThan(luminanceOf(DARK_BACKGROUND));
+    const line = lineToWhite('#000000');
+    expect(line.indexOf(lit))
+      .toBe(line.findIndex((c) => ratioOf(c, DARK_BACKGROUND) >= CONTRAST_TARGET));
+  });
+
+  it('leaves a colour darker than the background alone when it already reads', () => {
+    expect(lightenForContrast('#000000', '#ffffff')).toBe('#000000');
+    expect(lightenForContrast('#1a365d', '#ffffff')).toBe('#1a365d');
   });
 
   it('gives white when even white cannot reach 4.5:1, rather than looping or throwing', () => {

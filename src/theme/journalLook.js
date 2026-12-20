@@ -189,7 +189,16 @@ function mixTowardWhite(rgb, t) {
   };
 }
 
-/** How many halvings of [0, 1] to take: 2^-40 is far finer than one 255th of a channel. */
+/**
+ * How many halvings of [0, 1] the search takes.
+ *
+ * Enough to land inside the narrowest possible window, provably. A channel's rounding boundaries
+ * sit at `t = (2k + 1 - 2c) / (2(255 - c))`, rationals whose denominator is at most 510, so two
+ * distinct boundaries -- and therefore two consecutive distinct colours on the line -- can never
+ * be closer together than `1 / 510^2`, about 4 parts in ten million. 2^-40 is six orders of
+ * magnitude finer than that. (The narrowest window the six swatches and the test's custom
+ * colours actually produce is Brown's, about 5 parts in a hundred thousand.)
+ */
 const BISECTIONS = 40;
 
 /**
@@ -199,7 +208,9 @@ const BISECTIONS = 40;
  *
  * If even white cannot clear the target -- which no colour in the Dark palette comes close to,
  * white being 15:1 on the Dark card -- white is returned as the best that can be done, rather
- * than throwing or looping.
+ * than throwing or looping. So is an unreadable `colour`, which is the brightest, and so safest,
+ * thing to draw on a dark background; `getJournalTextStyle` never reaches that path, because it
+ * sends an unreadable colour to the theme instead.
  *
  * @param {string|{r: number, g: number, b: number}} colour the saved colour
  * @param {string|{r: number, g: number, b: number}} background what it is drawn on
@@ -221,9 +232,17 @@ export function lightenForContrast(colour, background, target = CONTRAST_TARGET)
   // White is the most this can do. If it is not enough, nothing on the line is.
   if (!clears({ r: 255, g: 255, b: 255 })) return '#ffffff';
 
-  // `clears(mixTowardWhite(rgb, t))` is monotonic in `t` (every channel is non-decreasing in
-  // `t`, rounding included, and luminance rises with every channel), so bisection converges on
-  // the first point of the line that clears the target. `low` never clears, `high` always does.
+  // `clears(mixTowardWhite(rgb, t))` goes false-then-true in `t`, never back, so bisection
+  // converges on the first point of the line that clears the target. `low` never clears, `high`
+  // always does.
+  //
+  // Why it never goes back: every channel is non-decreasing in `t`, rounding included, so
+  // luminance is too. Contrast itself is NOT monotonic in luminance -- it is V-shaped, falling to
+  // 1:1 as a colour passes the background's own luminance and rising after -- but the two
+  // early returns above take care of that. A colour darker than the background either already
+  // clears the target (returned untouched) or is on the falling side with a ratio under it, and
+  // on the falling side the predicate is false throughout. So the only crossing left is the one
+  // on the rising side, above the background, which is the one being looked for.
   let low = 0;
   let high = 1;
   for (let i = 0; i < BISECTIONS; i += 1) {
