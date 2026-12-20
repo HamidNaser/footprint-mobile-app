@@ -32,6 +32,10 @@ jest.mock('../../services/LookService', () => {
   let listeners = [];
   const LookService = {
     getCachedLookSync: jest.fn(),
+    // `hasLook()` is "a real answer has landed", which is exactly `_memoryCache !== null` in the
+    // real service. Defaults to true here (a warmed cache); the cold-start cases below drive it
+    // deliberately, and the fake keeps it consistent with `getCachedLookSync` on purpose.
+    hasLook: jest.fn(() => true),
     getLook: jest.fn(async () => LookService.getCachedLookSync()),
     saveLook: jest.fn(async (look) => look),
     addListener: jest.fn((callback) => {
@@ -148,6 +152,7 @@ const selected = (tree, id) => !!byId(tree, id).props.accessibilityState?.select
 
 beforeEach(() => {
   LookService.getCachedLookSync.mockReturnValue(SAVED);
+  LookService.hasLook.mockReturnValue(true);
   LookService.getLook.mockImplementation(async () => LookService.getCachedLookSync());
   LookService.saveLook.mockImplementation(async (look) => look);
   NetworkMonitor.isOffline.mockReturnValue(false);
@@ -232,23 +237,36 @@ describe('it opens showing the saved choices, ticked, with a preview (US3 scenar
     expect(selected(tree, 'journal-look-colour-black')).toBe(true);
   });
 
-  it('repairs a type and background that do not match, to the same picture under the type shown', async () => {
-    // An `events` journal holding a `classic-` background: a pair neither client can resolve.
+  it('reads a mismatched type/background pair exactly as the website reads it', async () => {
+    // An `events` journal holding a `classic-` background. The web's own `resolveBackground`
+    // (`JournalContext.jsx`, `origin/release/1.0`) honours the retired alias only when the
+    // prefix matches the type and otherwise falls through to `builtIns[0].id` -- so the website
+    // is already drawing events-1 (Blue Leaves) for this pair, NOT classic-2's picture. The
+    // phone must show the same thing, and writing it back must change what neither client
+    // draws. Keeping the position here (events-2, Fantasy) would have changed the website.
     LookService.getCachedLookSync.mockReturnValue({ ...SAVED, journalType: 'events' });
     const tree = await render();
 
     expect(selected(tree, 'journal-look-type-events')).toBe(true);
-    expect(selected(tree, 'journal-look-background-events-2')).toBe(true);
-    // The same picture, so nothing a person can see has changed.
-    expect(byId(tree, 'journal-look-preview-image').props.source.uri).toContain('/Fantasy-r4.png');
+    expect(selected(tree, 'journal-look-background-events-1')).toBe(true);
+    expect(byId(tree, 'journal-look-preview-image').props.source.uri).toContain('/BlueLeaves-r3.png');
   });
 
-  it('shows a journal type it does not offer as the default one, keeping the same picture', async () => {
+  it('reads a dropped journal type the way the website does: its default type, first background', async () => {
     LookService.getCachedLookSync.mockReturnValue({ ...SAVED, journalType: 'modern', backgroundId: 'modern-5' });
     const tree = await render();
 
     expect(selected(tree, 'journal-look-type-events')).toBe(true);
-    expect(selected(tree, 'journal-look-background-events-5')).toBe(true);
+    expect(selected(tree, 'journal-look-background-events-1')).toBe(true);
+  });
+
+  it('keeps a retired position of its own type as the picture that replaced it', async () => {
+    // classic-21 was dropped and the web aliases it to position 6 -- so the picker can tick it.
+    LookService.getCachedLookSync.mockReturnValue({ ...SAVED, backgroundId: 'classic-21' });
+    const tree = await render();
+
+    expect(selected(tree, 'journal-look-background-classic-6')).toBe(true);
+    expect(byId(tree, 'journal-look-preview-image').props.source.uri).toContain('/Bee-r4.png');
   });
 
   it('leaves an upload alone when the saved type is one it does not offer', async () => {
@@ -356,6 +374,21 @@ describe('Save (US3 scenario 4, FR-010)', () => {
     }));
   });
 
+  it('sends a colour the save route would refuse in the one spelling it accepts (fix round 1, I3)', async () => {
+    // `#a3f` is a colour this module reads and draws perfectly well, and one the Hub refuses
+    // (`^#[0-9A-Fa-f]{6}$`). Passed through, EVERY save from this screen -- font-only ones
+    // included -- would 400 until the person picked a swatch and destroyed their colour.
+    LookService.getCachedLookSync.mockReturnValue({ ...SAVED, textColour: '#a3f' });
+    const tree = await render();
+
+    await press(tree, 'journal-look-font-serif');
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).toHaveBeenCalledWith(expect.objectContaining({
+      textColour: '#aa33ff',
+    }));
+  });
+
   it('sends the Black swatch as null -- "automatic", the same as the web stores it', async () => {
     LookService.getCachedLookSync.mockReturnValue({ ...SAVED, textColour: CUSTOM });
     const tree = await render();
@@ -364,6 +397,193 @@ describe('Save (US3 scenario 4, FR-010)', () => {
     await press(tree, 'journal-look-save');
 
     expect(LookService.saveLook).toHaveBeenCalledWith(expect.objectContaining({ textColour: null }));
+  });
+});
+
+// 073 T013 fix round 1, C1. This screen is the only place in the app that WRITES the look, and
+// the route replaces all five fields -- so it must never save from a screen showing defaults it
+// is not sure about. Two ways it could, both reachable:
+//
+//  - cold start. Nothing warms `LookService`'s cache except `JournalScreen`'s own fetch, and the
+//    first tab is Home, mounted lazily -- so Home -> Settings -> Journal look opens this screen
+//    on `DEFAULT_LOOK`, with its own GET still in flight.
+//  - a failed read. `getLook()` never rejects; a server error resolves with `DEFAULT_LOOK` too,
+//    which looks exactly like "never chosen".
+//
+// Every case below starts genuinely cold: `getCachedLookSync` is the default look and
+// `hasLook()` is false, as the real service would have them.
+describe('a cold start, with the fetch still in flight (fix round 1, C1)', () => {
+  const NOTHING_CACHED = {
+    journalType: null, backgroundId: null, font: null, textSize: null, textColour: null,
+  };
+  /** What Mira actually set on the web: a custom colour among four other real choices. */
+  const ON_THE_ACCOUNT = {
+    journalType: 'classic',
+    backgroundId: 'classic-15',
+    font: 'serif',
+    textSize: 'medium',
+    textColour: CUSTOM,
+  };
+
+  let resolveFetch;
+
+  beforeEach(() => {
+    LookService.getCachedLookSync.mockReturnValue(NOTHING_CACHED);
+    LookService.hasLook.mockReturnValue(false);
+    LookService.getLook.mockImplementation(() => new Promise((resolve) => { resolveFetch = resolve; }));
+  });
+
+  /** Mount without letting the in-flight fetch settle -- the window the bug lives in. */
+  async function renderCold() {
+    navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
+    let tree;
+    await act(async () => {
+      tree = create(
+        <LookProvider initialLook="white">
+          <JournalLookScreen navigation={navigation} />
+        </LookProvider>,
+      );
+    });
+    mounted.push(tree);
+    return tree;
+  }
+
+  /** The account's look lands, as the real service would: cache warmed, then resolved. */
+  async function landFetch(look = ON_THE_ACCOUNT) {
+    LookService.hasLook.mockReturnValue(true);
+    LookService.getCachedLookSync.mockReturnValue(look);
+    await act(async () => { resolveFetch(look); });
+    await flush();
+  }
+
+  it('a pick made before the fetch lands does not throw the rest of the look away', async () => {
+    const tree = await renderCold();
+
+    // Mira taps Large while the GET is still in the air.
+    await press(tree, 'journal-look-size-large');
+    await landFetch();
+    await press(tree, 'journal-look-save');
+
+    // Her pick stands, and every field she did NOT touch is the account's, not a default.
+    expect(LookService.saveLook).toHaveBeenCalledWith({
+      journalType: 'classic',
+      backgroundId: 'classic-15',
+      font: 'serif',
+      textSize: 'large',
+      textColour: CUSTOM,
+    });
+  });
+
+  it('the pick is still the one showing after the fetch lands, not snapped back', async () => {
+    const tree = await renderCold();
+
+    await press(tree, 'journal-look-size-large');
+    await landFetch();
+
+    expect(selected(tree, 'journal-look-size-large')).toBe(true);
+    expect(selected(tree, 'journal-look-size-medium')).toBe(false);
+    // ...while the untouched font did take the account's value.
+    expect(selected(tree, 'journal-look-font-serif')).toBe(true);
+  });
+
+  it('a chosen picture keeps its position under the journal type the fetch brings', async () => {
+    const tree = await renderCold();
+
+    // Picked under the default type (events) while cold; the account says classic.
+    await press(tree, 'journal-look-background-events-3');
+    await landFetch();
+
+    expect(selected(tree, 'journal-look-type-classic')).toBe(true);
+    expect(selected(tree, 'journal-look-background-classic-3')).toBe(true);
+  });
+
+  it('switching the journal type keeps both halves, so neither is overwritten by the fetch', async () => {
+    const tree = await renderCold();
+
+    await press(tree, 'journal-look-type-classic');
+    await landFetch({ ...ON_THE_ACCOUNT, journalType: 'events', backgroundId: 'events-9' });
+
+    expect(selected(tree, 'journal-look-type-classic')).toBe(true);
+    expect(selected(tree, 'journal-look-background-classic-1')).toBe(true);
+  });
+
+  it('holds Save while the look is still being read, and makes no call', async () => {
+    const tree = await renderCold();
+
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).not.toHaveBeenCalled();
+    expect(allText(byId(tree, 'journal-look-message')).toLowerCase()).toContain('still reading');
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+});
+
+describe('the look could not be read at all (fix round 1, C1)', () => {
+  const NOTHING_CACHED = {
+    journalType: null, backgroundId: null, font: null, textSize: null, textColour: null,
+  };
+
+  beforeEach(() => {
+    // What `LookService` really does on a server error: resolve with DEFAULT_LOOK, cache empty.
+    LookService.getCachedLookSync.mockReturnValue(NOTHING_CACHED);
+    LookService.hasLook.mockReturnValue(false);
+    LookService.getLook.mockResolvedValue(NOTHING_CACHED);
+  });
+
+  it('refuses to save over a look it never read, and says why', async () => {
+    const tree = await render();
+
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).not.toHaveBeenCalled();
+    expect(allText(byId(tree, 'journal-look-message')).toLowerCase()).toContain('could not read');
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('refuses even after a pick -- a pick is not evidence of what the account holds', async () => {
+    const tree = await render();
+
+    await press(tree, 'journal-look-font-serif');
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).not.toHaveBeenCalled();
+  });
+
+  it('tapping Save reads again, and once that works the next Save goes through', async () => {
+    const tree = await render();
+
+    await press(tree, 'journal-look-save');
+    expect(LookService.saveLook).not.toHaveBeenCalled();
+
+    // The retry succeeds.
+    LookService.hasLook.mockReturnValue(true);
+    LookService.getLook.mockResolvedValue(SAVED);
+    await press(tree, 'journal-look-save');
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).toHaveBeenCalledWith(expect.objectContaining({
+      journalType: 'classic',
+      backgroundId: 'classic-2',
+      font: 'handwriting',
+      textSize: 'large',
+    }));
+  });
+
+  it('an account that genuinely has nothing saved is NOT treated as unreadable', async () => {
+    // Same empty answer, but `hasLook()` says a real answer landed -- the whole point of the
+    // flag. Saving the defaults over nothing loses nothing.
+    LookService.hasLook.mockReturnValue(true);
+    const tree = await render();
+
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).toHaveBeenCalledWith({
+      journalType: 'events',
+      backgroundId: 'events-1',
+      font: 'default',
+      textSize: 'medium',
+      textColour: null,
+    });
   });
 });
 

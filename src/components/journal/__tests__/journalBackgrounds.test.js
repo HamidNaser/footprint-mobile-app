@@ -22,6 +22,7 @@ import {
   builtInBackgroundsFor,
   builtInIdForType,
   listCustomBackgrounds,
+  resolveBackgroundForType,
   resolveCustomBackground,
 } from '../journalBackgrounds';
 
@@ -87,6 +88,56 @@ describe('builtInIdForType', () => {
 
   it('refuses a type that has no catalogue at all', () => {
     expect(builtInIdForType('classic-2', 'modern')).toBeNull();
+  });
+});
+
+// 073 T013 fix round 1 (I2). The first draft repaired a mismatched saved pair by keeping the
+// POSITION under the new prefix -- which is not what the website does, so pressing Save on the
+// phone would have changed the picture the website draws. These cases are each read off
+// `foot-print-web`'s own `resolveBackground` (`src/context/JournalContext.jsx`,
+// `origin/release/1.0`), which is the behaviour being mirrored.
+describe('resolveBackgroundForType', () => {
+  it('keeps an id that is one of this type\'s own built-ins', () => {
+    expect(resolveBackgroundForType('classic-2', 'classic')).toBe('classic-2');
+    expect(resolveBackgroundForType('events-20', 'events')).toBe('events-20');
+  });
+
+  it('keeps an upload or a made journal -- neither belongs to a type', () => {
+    expect(resolveBackgroundForType('bg-77', 'events')).toBe('bg-77');
+    expect(resolveBackgroundForType('made-3', 'classic')).toBe('made-3');
+  });
+
+  it('sends another type\'s id to THIS type\'s first background, as the web does', () => {
+    // The web: builtIns.some(...) false, looksBuiltIn true, prefix !== type so no alias,
+    // `return builtIns[0].id`. It is already drawing Blue Leaves for this pair -- NOT Fantasy.
+    expect(resolveBackgroundForType('classic-2', 'events')).toBe('events-1');
+    expect(resolveBackgroundForType('events-5', 'classic')).toBe('classic-1');
+  });
+
+  it('sends a dropped layout\'s id to the first background too, not to its position', () => {
+    expect(resolveBackgroundForType('modern-5', 'events')).toBe('events-1');
+    expect(resolveBackgroundForType('home-12', 'classic')).toBe('classic-1');
+  });
+
+  it('honours a retired position of the SAME type, and only of the same type', () => {
+    // RETIRED_BACKGROUNDS = { 21: 6, 22: 19 } on both clients.
+    expect(resolveBackgroundForType('classic-21', 'classic')).toBe('classic-6');
+    expect(resolveBackgroundForType('events-22', 'events')).toBe('events-19');
+    // The prefix does not match, so the web does not alias it either -- first background.
+    expect(resolveBackgroundForType('classic-21', 'events')).toBe('events-1');
+  });
+
+  it('sends a position past the end of the catalogue to the first background', () => {
+    expect(resolveBackgroundForType('classic-9999', 'classic')).toBe('classic-1');
+  });
+
+  it('reads a type it does not offer as the first type', () => {
+    expect(resolveBackgroundForType('classic-2', 'modern')).toBe('events-1');
+  });
+
+  it('is null for no id at all, so the caller can choose its own starting point', () => {
+    expect(resolveBackgroundForType(null, 'classic')).toBeNull();
+    expect(resolveBackgroundForType('', 'classic')).toBeNull();
   });
 });
 

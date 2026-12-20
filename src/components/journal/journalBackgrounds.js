@@ -144,6 +144,14 @@ export function builtInBackgroundsFor(journalType) {
  * The same picture's id under another journal type, or `null` when `backgroundId` is not a
  * built-in of today's catalogue (an upload, a made journal, a retired or unknown position --
  * none of which is tied to a type at all, so none of which should be rewritten).
+ *
+ * ⚠ This is for a **live pick**, where somebody is looking at a picture and switches the
+ * journal type under it: keeping the position keeps the picture they can see. It is NOT the
+ * rule for a mismatched pair read back from the account -- that is `resolveBackgroundForType`,
+ * which mirrors the web so the two clients draw the same thing. A `modern-5`/`home-5` id reads
+ * as position 5 here, which is only ever right because the caller has just been asked for
+ * position 5; `resolveBackgroundForType` deliberately sends the same id to the type's first
+ * background instead, as the web does.
  */
 export function builtInIdForType(backgroundId, journalType) {
   const match = BUILT_IN_ID_PATTERN.exec(backgroundId || '');
@@ -152,6 +160,50 @@ export function builtInIdForType(backgroundId, journalType) {
   if (!CATALOGUED_PREFIXES.has(journalType)) return null;
   if (!(position >= 1 && position <= BUILT_IN_BACKGROUNDS.length)) return null;
   return `${journalType}-${position}`;
+}
+
+/**
+ * The background a saved `{journalType, backgroundId}` pair actually *means*, when the two do
+ * not go together -- `foot-print-web`'s own `resolveBackground` (`JournalContext.jsx`,
+ * `origin/release/1.0`), mirrored rule for rule so the phone shows exactly the picture the web
+ * shows for the same saved pair, and so writing the answer back changes what nobody draws.
+ *
+ * 073 T013 fix round 1 (I2). The first draft of this screen repaired a mismatched pair by
+ * keeping the *position* under the new prefix -- `{events, classic-2}` became `events-2`
+ * (Fantasy). That was wrong about the web, which draws **`events-1` (Blue Leaves)** for that
+ * pair: its `resolveBackground` only honours the retired alias when the prefix matches the
+ * type, and otherwise falls through to `builtIns[0].id`. Keeping the position would therefore
+ * have *changed* what the website draws the first time somebody pressed Save on the phone.
+ *
+ * The rules, in the web's own order:
+ *  1. an id that is one of this type's own built-ins is kept;
+ *  2. an id that is not built-in-shaped at all is kept -- an upload or a made journal belongs
+ *     to no type, and the lists that would confirm it have not arrived yet;
+ *  3. a retired position **of this same type** goes to the position kept in its place
+ *     (`classic-21` under `classic` -> `classic-6`);
+ *  4. anything else built-in-shaped -- another type's id, a `modern-`/`home-` id from a layout
+ *     that no longer exists, a position past the end of the catalogue -- becomes this type's
+ *     first background.
+ *
+ * @param {string|null|undefined} backgroundId
+ * @param {string} journalType a type this phone offers; anything else is read as the first one
+ * @returns {string|null} the id to show and to save, or `null` for no id at all
+ */
+export function resolveBackgroundForType(backgroundId, journalType) {
+  const type = CATALOGUED_PREFIXES.has(journalType) ? journalType : JOURNAL_TYPES[0].id;
+  if (!backgroundId) return null;
+
+  const match = BUILT_IN_ID_PATTERN.exec(backgroundId);
+  if (!match) return backgroundId;
+
+  const [, prefix, rawPosition] = match;
+  const position = Number(rawPosition);
+  if (prefix === type && position >= 1 && position <= BUILT_IN_BACKGROUNDS.length) {
+    return backgroundId;
+  }
+  const retired = prefix === type ? RETIRED_BACKGROUND_POSITIONS[position] : undefined;
+  if (retired && BUILT_IN_BACKGROUNDS[retired - 1]) return `${type}-${retired}`;
+  return `${type}-1`;
 }
 
 /**

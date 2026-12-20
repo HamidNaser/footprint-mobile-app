@@ -139,6 +139,28 @@ class LookServiceClass {
   }
 
   /**
+   * Whether this service has ever actually learned the account's look -- as opposed to handing
+   * out `DEFAULT_LOOK` because it has nothing (073 T013 fix round 1, C1).
+   *
+   * **Why a caller needs to be able to tell.** `getLook()` never rejects: a server error, an
+   * expired token or a cold start with nothing persisted all resolve with `DEFAULT_LOOK`, which
+   * is indistinguishable from an account that has genuinely never chosen anything. For a screen
+   * that only *draws* the look that is exactly right -- today's rendering, no error, no
+   * spinner. For a screen that *writes* it back it is a data-loss bug waiting to happen: it
+   * would save Events/Default/Medium/Black over a look somebody set on the web, having never
+   * read it. `JournalLookScreen` holds its Save button on this.
+   *
+   * True once any real answer has landed -- a successful fetch, a value read back from the last
+   * session's persisted cache, or a successful `saveLook`. `_setCache` is the only writer of
+   * `_memoryCache` and is only ever called with one of those three, never with `DEFAULT_LOOK`,
+   * which is what makes this exact rather than a guess.
+   * @returns {boolean}
+   */
+  hasLook() {
+    return this._memoryCache !== null;
+  }
+
+  /**
    * Subscribe to the look changing -- a successful `getLook()`/`getCachedLook()`, or a
    * successful `saveLook()` (T013). Fires with the new look each time it actually changes the
    * cache, never on a failure that falls back to what was already held (nothing changed, so

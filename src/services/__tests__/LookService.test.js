@@ -308,3 +308,62 @@ describe('saveLook', () => {
     expect(LookService.getCachedLookSync()).toEqual(LOOK);
   });
 });
+
+// 073 T013 fix round 1 (C1): `getLook()` never rejects -- a server error resolves with
+// DEFAULT_LOOK, which is indistinguishable from an account that never chose anything. For a
+// screen that WRITES the look back that difference is the difference between saving defaults
+// over nothing and saving defaults over somebody's real choices, so it has to be askable.
+describe('hasLook', () => {
+  it('is false before anything has been read', () => {
+    const { LookService } = load();
+    expect(LookService.hasLook()).toBe(false);
+  });
+
+  it('is true once a fetch has succeeded', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+
+    expect(LookService.hasLook()).toBe(true);
+  });
+
+  it('stays FALSE when the fetch failed and there is nothing cached -- the whole point', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+    mockGetAppearance.mockRejectedValue(new Error('500'));
+
+    await expect(LookService.getLook()).resolves.toEqual(DEFAULT_LOOK);
+    expect(LookService.hasLook()).toBe(false);
+  });
+
+  it('is true for an account that genuinely has nothing saved, which is NOT the same thing', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+    // The server answered; the answer happens to be all nulls.
+    mockGetAppearance.mockResolvedValue({ ...DEFAULT_LOOK });
+
+    await LookService.getLook();
+
+    expect(LookService.hasLook()).toBe(true);
+  });
+
+  it('is true when a failed fetch fell back on last session\'s persisted look', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+
+    const restarted = load({ clearStore: false });
+    expect(restarted.LookService.hasLook()).toBe(false);
+    mockGetAppearance.mockRejectedValue(new Error('offline'));
+    await restarted.LookService.getLook();
+
+    expect(restarted.LookService.hasLook()).toBe(true);
+  });
+
+  it('is true after a successful save', async () => {
+    const { LookService } = load();
+    mockUpdateLook.mockResolvedValue({ ...LOOK });
+
+    await LookService.saveLook({ ...LOOK });
+
+    expect(LookService.hasLook()).toBe(true);
+  });
+});

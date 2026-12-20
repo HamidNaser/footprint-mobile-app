@@ -199,15 +199,29 @@ export function isAutomaticTextColour(value) {
 /**
  * What to SAVE for a colour shown on screen: "automatic" is stored as `null`, exactly as the
  * web stores its own Black (`textColourForAccount` in `foot-print-web`'s `JournalContext.jsx`),
- * so the two clients agree about what Black means. Any other colour is stored as it stands,
- * trimmed -- including a custom colour from the web the phone's six swatches do not offer,
- * which is how saving a font change here cannot lose it (FR-014).
+ * so the two clients agree about what Black means. Any other colour is stored as the same
+ * colour written canonically, `#rrggbb` in lower case -- including a custom colour from the web
+ * the phone's six swatches do not offer, which is how saving a font change here cannot lose it
+ * (FR-014).
+ *
+ * ⚠ **Why it is rewritten rather than passed through, 073 T013 fix round 1 (I3).** This module
+ * reads more spellings than the save route accepts: `parseColour` takes `#rgb` and a value with
+ * no `#` at all, while the Hub requires exactly `^#[0-9A-Fa-f]{6}$`
+ * (`SettingsController.UpdateLookSettings`, 400 `invalid_value` otherwise). An account holding
+ * `#a3f` or `7b2d8e` -- which this screen shows perfectly well -- would therefore have had
+ * **every** save from the Journal look screen refused, font-only ones included, until the
+ * person picked a swatch and destroyed the colour: FR-014's loss reached from the other side.
+ * Passing the value through was only ever safe by luck, because the web's `<input type="color">`
+ * happens to emit lower-case `#rrggbb`. Canonicalising makes the client provably conformant,
+ * and `toHex(parseColour(v))` is the same colour: `#a3f` -> `#aa33ff`, `7b2d8e` -> `#7b2d8e`.
+ *
  * @param {unknown} value
- * @returns {string|null}
+ * @returns {string|null} `null` for automatic, otherwise `#rrggbb`
  */
 export function textColourForAccount(value) {
-  if (isAutomaticTextColour(value)) return null;
-  return value.trim();
+  const rgb = parseColour(value);
+  if (!rgb || (rgb.r === AUTOMATIC.r && rgb.g === AUTOMATIC.g && rgb.b === AUTOMATIC.b)) return null;
+  return toHex(rgb);
 }
 
 /**

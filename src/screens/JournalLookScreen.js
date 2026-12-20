@@ -36,6 +36,28 @@
  * connection that drops between that check and the write lands as an offline error from
  * `ApiClient` and says the same thing. Either way nothing is written anywhere (`LookService
  * .saveLook` caches only what the server accepted) and the choices stay on screen to try again.
+ *
+ * ---
+ *
+ * **READING THE LOOK, and why it is a state and not a boolean** (fix round 1, C1). This screen
+ * is the one place in the app that *writes* the look, and the route replaces all five fields at
+ * once. So it must never show defaults it is not sure about: saving from such a screen destroys
+ * whatever the account held -- a colour set on the web included -- with nothing to recover it.
+ *
+ * Two things conspire to make that easy to do by accident. `LookService.getCachedLookSync()` is
+ * `DEFAULT_LOOK` until something warms it, and the only thing that warms it is `JournalScreen`'s
+ * own fetch -- so Home -> Settings -> Journal look, with the Journal tab never opened, opens
+ * this screen stone cold. And `LookService.getLook()` never rejects: a server error resolves
+ * with `DEFAULT_LOOK` too, which is indistinguishable from "never chosen". Hence:
+ *
+ *  - `readState` is `'reading'` until the fetch lands, `'known'` once `LookService.hasLook()`
+ *    confirms a real answer exists, and `'unknown'` when the fetch finished and there still is
+ *    none. **Save is held in anything but `'known'`**, with a message, and tapping it reads
+ *    again -- so "try again" is literally what the button does.
+ *  - A fetch that lands after somebody has started picking fills in **only the fields they have
+ *    not touched** (`touched`, a set of field names). The earlier draft used one boolean for
+ *    "anything picked at all", which threw the whole fetched look away the moment one chip was
+ *    tapped -- tapping Large within the GET's latency was enough to lose a custom colour.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -62,6 +84,7 @@ import {
   builtInBackgroundsFor,
   builtInIdForType,
   listCustomBackgrounds,
+  resolveBackgroundForType,
   useResolvedBackground,
 } from '../components/journal/journalBackgrounds';
 import { LookService } from '../services/LookService';
@@ -92,6 +115,10 @@ const PREVIEW_SENTENCE = 'Picnic at the lake. Yusuf brought the good bread.';
 
 const NEEDS_CONNECTION = 'Saving your journal look needs a connection. Nothing was changed.';
 const COULD_NOT_SAVE = 'Your journal look could not be saved. Nothing was changed.';
+const STILL_READING = 'Still reading your current journal look. Nothing was changed — try Save '
+  + 'again in a moment.';
+const COULD_NOT_READ = 'We could not read your current journal look, and saving now would write '
+  + 'over it. Nothing was changed — trying again, then tap Save.';
 
 /**
  * The look as this screen has to show it: every picker needs exactly one thing ticked, and the
@@ -102,12 +129,11 @@ const COULD_NOT_SAVE = 'Your journal look could not be saved. Nothing was change
  * `textColour` is the one field passed through untouched, including a colour none of the six
  * swatches offers: that is the value FR-014 is about keeping.
  *
- * A built-in background is read under the type actually shown, so a pair that does not match --
- * an `events` journal holding `classic-2`, or a `modern` journal from before that layout was
- * dropped -- is repaired to the same picture under the type shown rather than left as a pair
- * neither client can resolve. Position names the picture under either prefix, so this changes
- * which picture is drawn by nothing. An upload, a made journal and a retired or unknown
- * position belong to no type and are left exactly as they are.
+ * A pair whose two halves do not go together -- an `events` journal holding `classic-2`, or a
+ * `modern` journal from a layout that no longer exists -- is read through
+ * `resolveBackgroundForType`, which mirrors the web's own `resolveBackground` rule for rule.
+ * That means the phone shows the picture the website is already showing for the same saved
+ * pair, and writing the repaired pair back on Save changes what neither client draws.
  */
 function asChoices(look) {
   const journalType = JOURNAL_TYPES.some((t) => t.id === look?.journalType)
@@ -115,9 +141,7 @@ function asChoices(look) {
     : JOURNAL_TYPES[0].id;
   return {
     journalType,
-    backgroundId: look?.backgroundId
-      ? (builtInIdForType(look.backgroundId, journalType) ?? look.backgroundId)
-      : `${journalType}-1`,
+    backgroundId: resolveBackgroundForType(look?.backgroundId, journalType) || `${journalType}-1`,
     font: Object.prototype.hasOwnProperty.call(FONT_SCALE, look?.font) ? look.font : DEFAULT_FONT,
     textSize: Object.prototype.hasOwnProperty.call(TEXT_SIZE_SCALE, look?.textSize)
       ? look.textSize
@@ -135,35 +159,66 @@ export default function JournalLookScreen({ navigation }) {
   const [ownBackgrounds, setOwnBackgrounds] = useState([]);
   const [message, setMessage] = useState(null);
   const [saving, setSaving] = useState(false);
+  // 'known' | 'reading' | 'unknown' -- see READING THE LOOK in the file comment.
+  const [readState, setReadState] = useState(() => (LookService.hasLook() ? 'known' : 'reading'));
 
-  // Once a pick has been made, a fetch landing late must not overwrite it: the cached look this
-  // screen opened on can be `DEFAULT_LOOK` (nothing has warmed it yet), so the fetch is worth
-  // making -- but somebody who has already chosen a font would see it jump back.
-  const chosen = useRef(false);
+  // Which fields this person has actually picked, by name. A fetch landing late fills in the
+  // others and leaves these alone -- so a font tapped during the GET's latency no longer costs
+  // the whole look (fix round 1, C1). The first draft used one boolean for "anything picked",
+  // which threw the entire fetched look away the moment a single chip was tapped.
+  const touched = useRef(new Set());
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
 
-  useEffect(() => {
-    let alive = true;
-    LookService.getLook()
-      .then((fetched) => {
-        if (!alive || chosen.current) return;
-        setChoices(asChoices(fetched));
-      })
-      // `getLook` does not reject (it falls back to the cache), but a screen must never be
-      // brought down by one that somehow did -- the cached look it opened on still stands.
-      .catch(() => {});
-    return () => { alive = false; };
+  /**
+   * The account's look, over the top of this screen's state -- field by field, skipping
+   * anything already picked here. The pair is kept consistent afterwards whichever half came
+   * from where: a chosen picture keeps its position under a fetched type.
+   */
+  const applyFetched = useCallback((fetched) => {
+    const fromServer = asChoices(fetched);
+    setChoices((previous) => {
+      const next = { ...fromServer };
+      touched.current.forEach((field) => { next[field] = previous[field]; });
+      next.backgroundId = builtInIdForType(next.backgroundId, next.journalType) ?? next.backgroundId;
+      return next;
+    });
   }, []);
 
+  const readLook = useCallback(() => {
+    setReadState((previous) => (previous === 'known' ? 'known' : 'reading'));
+    LookService.getLook()
+      .then((fetched) => {
+        if (!alive.current) return;
+        // `getLook` resolves with `DEFAULT_LOOK` when it could not read anything at all, which
+        // is indistinguishable from "never chosen" -- `hasLook()` is the only way to tell, and
+        // telling them apart is what stops Save writing defaults over a real look (C1).
+        if (!LookService.hasLook()) {
+          setReadState('unknown');
+          return;
+        }
+        applyFetched(fetched);
+        setReadState('known');
+      })
+      // `getLook` does not reject (it falls back to the cache), but a screen must never be
+      // brought down by one that somehow did.
+      .catch(() => {
+        if (alive.current) setReadState(LookService.hasLook() ? 'known' : 'unknown');
+      });
+  }, [applyFetched]);
+
+  useEffect(() => { readLook(); }, [readLook]);
+
   useEffect(() => {
-    let alive = true;
+    let listing = true;
     listCustomBackgrounds()
-      .then((own) => { if (alive) setOwnBackgrounds(own); })
+      .then((own) => { if (listing) setOwnBackgrounds(own); })
       .catch(() => {});
-    return () => { alive = false; };
+    return () => { listing = false; };
   }, []);
 
   const choose = useCallback((change) => {
-    chosen.current = true;
+    Object.keys(change).forEach((field) => touched.current.add(field));
     // A pick is never a save, so an old refusal must not be left sitting under the buttons as
     // though it described the choices now on screen.
     setMessage(null);
@@ -171,7 +226,10 @@ export default function JournalLookScreen({ navigation }) {
   }, []);
 
   const chooseType = useCallback((journalType) => {
-    chosen.current = true;
+    // Both halves count as picked: the background below is derived from the type here, so a
+    // fetch landing afterwards must not put the account's background under their chosen type.
+    touched.current.add('journalType');
+    touched.current.add('backgroundId');
     setMessage(null);
     setChoices((previous) => ({
       ...previous,
@@ -179,6 +237,8 @@ export default function JournalLookScreen({ navigation }) {
       // Both types draw from one ordered catalogue, so position `n` is the same picture under
       // either prefix: switching type keeps the picture they chose rather than un-ticking the
       // whole row. An upload or a made journal belongs to no type and is left exactly as it is.
+      // (A *live* pick, so position is kept -- unlike a mismatched pair read back from the
+      // account, which goes through `resolveBackgroundForType` to match the web.)
       backgroundId: builtInIdForType(previous.backgroundId, journalType) ?? previous.backgroundId,
     }));
   }, []);
@@ -212,6 +272,16 @@ export default function JournalLookScreen({ navigation }) {
       return;
     }
 
+    // C1: never write over a look that was never read. The route replaces all five fields, so
+    // saving from a screen showing defaults-because-we-could-not-read destroys whatever the
+    // account actually held -- a custom colour set on the web included -- with nothing to
+    // recover it from.
+    if (readState !== 'known') {
+      setMessage(readState === 'reading' ? STILL_READING : COULD_NOT_READ);
+      if (readState === 'unknown') readLook();
+      return;
+    }
+
     setSaving(true);
     try {
       await LookService.saveLook({
@@ -219,17 +289,20 @@ export default function JournalLookScreen({ navigation }) {
         backgroundId: choices.backgroundId,
         font: choices.font,
         textSize: choices.textSize,
-        // Automatic/Black goes as `null`, the way the web stores it; any other colour goes
-        // exactly as it stands, including a custom one this screen never offered (FR-014).
+        // Automatic/Black goes as `null`, the way the web stores it; any other colour goes as
+        // the same colour written the one way the save route accepts (`#rrggbb`), including a
+        // custom one this screen never offered (FR-014).
         textColour: textColourForAccount(choices.textColour),
       });
       navigation.goBack();
     } catch (error) {
-      setMessage(isOffline(error) ? NEEDS_CONNECTION : (error?.message || COULD_NOT_SAVE));
+      if (alive.current) {
+        setMessage(isOffline(error) ? NEEDS_CONNECTION : (error?.message || COULD_NOT_SAVE));
+      }
     } finally {
-      setSaving(false);
+      if (alive.current) setSaving(false);
     }
-  }, [saving, choices, navigation]);
+  }, [saving, readState, readLook, choices, navigation]);
 
   const onCancel = useCallback(() => navigation.goBack(), [navigation]);
 
@@ -430,11 +503,18 @@ export default function JournalLookScreen({ navigation }) {
         </TouchableOpacity>
         <TouchableOpacity
           testID="journal-look-save"
-          style={[styles.button, styles.saveButton, saving && styles.saveButtonBusy]}
+          style={[
+            styles.button,
+            styles.saveButton,
+            (saving || readState !== 'known') && styles.saveButtonBusy,
+          ]}
           onPress={onSave}
           disabled={saving}
           accessibilityRole="button"
-          accessibilityState={{ disabled: saving }}
+          // Still tappable while the look is being read or could not be read -- the tap is what
+          // reads again, so "try again" is literally what the button does. `busy` says why it
+          // will not save yet, without making it unreachable to a screen reader.
+          accessibilityState={{ disabled: saving, busy: saving || readState !== 'known' }}
           activeOpacity={0.7}
         >
           <Text style={styles.saveLabel}>{saving ? 'Saving…' : 'Save'}</Text>

@@ -622,8 +622,28 @@ describe('073 T013 isAutomaticTextColour / textColourForAccount', () => {
     expect(textColourForAccount('#333333')).toBeNull();
   });
 
-  it('stores any other colour as it stands, including one the six swatches do not offer (FR-014)', () => {
+  it('stores any other colour, including one the six swatches do not offer (FR-014)', () => {
     expect(textColourForAccount('#1a365d')).toBe('#1a365d');
     expect(textColourForAccount(' #7b2d8e ')).toBe('#7b2d8e');
+  });
+
+  // 073 T013 fix round 1 (I3): this module READS more spellings than the save route ACCEPTS
+  // (`^#[0-9A-Fa-f]{6}$` on the Hub). An account holding one of the others would otherwise have
+  // had every save from the Journal look screen refused with a 400 -- a font-only one included
+  // -- until the person picked a swatch and destroyed their colour, which is FR-014's loss
+  // arrived at from the other side.
+  it('writes every colour in the one spelling the save route accepts', () => {
+    expect(textColourForAccount('#a3f')).toBe('#aa33ff');       // three digits
+    expect(textColourForAccount('7b2d8e')).toBe('#7b2d8e');     // no leading #
+    expect(textColourForAccount('#1A365D')).toBe('#1a365d');    // capitals
+    expect(textColourForAccount(' #A3F ')).toBe('#aa33ff');     // all three at once
+  });
+
+  it('every answer it gives matches the backend\'s own pattern, or is null', () => {
+    const CONTRACT = /^#[0-9A-Fa-f]{6}$/; // SettingsController.UpdateLookSettings
+    ['#a3f', '7b2d8e', '#1A365D', ' #A3F ', '#1a365d', '#4a148c']
+      .forEach((value) => expect(textColourForAccount(value)).toMatch(CONTRACT));
+    ['#333', '#333333', null, undefined, 'rebeccapurple', '']
+      .forEach((value) => expect(textColourForAccount(value)).toBeNull());
   });
 });
