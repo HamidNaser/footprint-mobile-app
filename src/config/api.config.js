@@ -229,6 +229,28 @@ export const SETTINGS_ENDPOINTS = {
 };
 
 /**
+ * Feature 073 T010 (FR-008, US2, research R5): the two list routes the web itself reads for a
+ * person's own uploaded and made-journal backgrounds -- a saved `backgroundId` that is not a
+ * built-in (`<type>-<n>`) is looked up here. Both are
+ * `Footprint.Hub.Api.Controllers.V1.JournalBackgroundsController` /
+ * `JournalDesignsController`, `[Authorize(AuthenticationSchemes = HubUserAuth.Scheme)]` --
+ * the same scheme `GET /settings/appearance` above uses, which this app already calls
+ * successfully (T007), so the phone's own bearer token is confirmed to reach these too.
+ * Built-in backgrounds never call either route: they are plain picture URLs from the web
+ * site's own static address (`getWebBaseUrl()`), not from the Hub at all.
+ */
+export const JOURNAL_BACKGROUND_ENDPOINTS = {
+  // The caller's own uploaded backgrounds (private; no shared gallery).
+  LIST: '/journal-backgrounds',
+};
+
+export const JOURNAL_DESIGN_ENDPOINTS = {
+  // The caller's kept ("made") journals -- a `backgroundUrl` is a short-lived presigned link,
+  // present only once `backgroundStatus` is `ready`.
+  LIST_KEPT: '/journal-designs',
+};
+
+/**
  * People-in-your-photos endpoints (feature 052). Every one is over the signed-in account only.
  */
 export const PEOPLE_ENDPOINTS = {
