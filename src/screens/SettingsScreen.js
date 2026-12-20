@@ -725,6 +725,16 @@ export default function SettingsScreen({ navigation }) {
               )}
             </TouchableOpacity>
           ))}
+          {/* 073 T012 (FR-009, US3 AS1): under White and Dark -- opens the full "Journal look"
+              screen (T013), with a live preview, Journal type, Background, Font, Text size and
+              Text colour, saved only on Save. */}
+          <SettingsRow
+            icon="book-outline"
+            iconColor={palette.warning}
+            title="Journal look"
+            subtitle="Journal type, background, font, size and colour"
+            onPress={() => navigation.navigate('JournalLook')}
+          />
         </View>
 
         {/* Notifications */}
