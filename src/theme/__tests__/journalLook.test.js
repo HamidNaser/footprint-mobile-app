@@ -67,6 +67,63 @@ function hueGap(a, b) {
   return d > 180 ? 360 - d : d;
 }
 
+/** HSL chroma in 0-255 units: max channel minus min channel. */
+function chromaOf(hex) {
+  const channels = rgbOf(hex);
+  return Math.max(...channels) - Math.min(...channels);
+}
+
+/**
+ * How far the hue may legitimately move, in degrees.
+ *
+ * Mixing toward white is hue-exact in arithmetic; the only thing that moves it is having to land
+ * on whole bytes. Hue is `60 x (difference of two channels) / chroma`, and rounding can move
+ * each of those by up to a whole unit, so the error is bounded by about `2 x 60 / chroma`. A
+ * colour that comes out nearly grey -- which a near-black colour must, since mixing keeps its
+ * chroma in proportion to its channels -- therefore has a looser bound, and it is the "line to
+ * white" test below, not this one, that pins the path exactly.
+ */
+function hueTolerance(hex) {
+  return 120 / chromaOf(hex);
+}
+
+/** '#rrggbb' from whole channels. */
+function hexOf([r, g, b]) {
+  return `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** The point `t` of the way from a colour to white, rounded to whole bytes. */
+function mixOf(colour, t) {
+  return rgbOf(colour).map((c) => Math.round(c + t * (255 - c)));
+}
+
+/**
+ * Every distinct colour on the straight line from `colour` to white, darkest first.
+ *
+ * Enumerated exactly, from the `t` values at which some channel crosses a rounding boundary,
+ * rather than by sampling the line at even steps: two channels' boundaries can fall within a
+ * hair of each other, so even 4096 even samples step straight over some colours (brown's answer,
+ * for one, lives in a window 1/20000th of the line wide).
+ */
+function lineToWhite(colour) {
+  const boundaries = new Set([0]);
+  for (const channel of rgbOf(colour)) {
+    for (let value = channel; value < 255; value += 1) {
+      boundaries.add((value + 0.5 - channel) / (255 - channel));
+    }
+  }
+  const out = [];
+  let previous = null;
+  for (const t of [...boundaries].sort((a, b) => a - b)) {
+    const candidate = hexOf(mixOf(colour, t));
+    if (candidate !== previous) {
+      out.push(candidate);
+      previous = candidate;
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // The fixed palette of colours every assertion runs over.
 // ---------------------------------------------------------------------------
@@ -153,38 +210,27 @@ describe('073 T008 journalLook: lightenForContrast on the Dark background', () =
   it('keeps the colour in its own hue', () => {
     for (const [name, colour] of Object.entries(EVERY_COLOUR)) {
       const lit = lightenForContrast(colour, DARK_BACKGROUND);
-      const before = hueOf(colour);
       const after = hueOf(lit);
       expect(after).not.toBeNull();
-      // A whole degree is already generous: mixing toward white is hue-exact in theory and
-      // only rounding to 8 bits a channel moves it at all.
-      expect(`${name} ${hueGap(before, after) <= 1}`).toBe(`${name} true`);
+      const gap = hueGap(hueOf(colour), after);
+      expect(`${name} ${gap <= hueTolerance(lit)} (${gap.toFixed(2)} deg)`)
+        .toBe(`${name} true (${gap.toFixed(2)} deg)`);
     }
   });
 
-  it('does not overshoot: it is the least lightening along the way to white that works', () => {
-    // Walk the same path the module walks -- the straight line from the saved colour to white --
-    // and check that the answer is the FIRST point on it that clears 4.5:1. Any earlier point
-    // must miss. This is what stops the easy wrong answer of simply returning white.
-    const hex = ([r, g, b]) => `#${[r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
-    const mix = (colour, t) => rgbOf(colour).map((c) => Math.round(c + t * (255 - c)));
-    // 4096 samples: a step moves the fastest channel by at most 255/4096 of a unit, so no
-    // distinct colour on the line can be stepped over.
-    const STEPS = 4096;
-
+  it('is on the straight line from the saved colour to white, and is the first point on it '
+    + 'that clears 4.5:1', () => {
+    // Two claims in one walk. That the answer is ON the line is what "in its own hue" means
+    // exactly, rounding and all. That it is the FIRST point on the line that clears the target
+    // is what stops the easy wrong answers: simply returning white, or a fixed 40% jump.
     for (const [name, colour] of Object.entries(EVERY_COLOUR)) {
       const lit = lightenForContrast(colour, DARK_BACKGROUND);
-      let reached = false;
-      let previous = null;
-      for (let step = 0; step <= STEPS; step += 1) {
-        const candidate = hex(mix(colour, step / STEPS));
-        if (candidate === previous) continue;
-        previous = candidate;
-        if (candidate === lit) { reached = true; break; }
-        expect(`${name} @${step} ${ratioOf(candidate, DARK_BACKGROUND) < CONTRAST_TARGET}`)
-          .toBe(`${name} @${step} true`);
-      }
-      expect(`${name} ${reached}`).toBe(`${name} true`);
+      const line = lineToWhite(colour);
+      const found = line.indexOf(lit);
+      expect(`${name} on the line: ${found >= 0}`).toBe(`${name} on the line: true`);
+      const firstThatClears = line.findIndex((c) => ratioOf(c, DARK_BACKGROUND) >= CONTRAST_TARGET);
+      expect(`${name} @${found} of ${line.length}`)
+        .toBe(`${name} @${firstThatClears} of ${line.length}`);
     }
   });
 
@@ -232,7 +278,8 @@ describe('073 T008 getJournalTextStyle: colour', () => {
     for (const [name, colour] of Object.entries(EVERY_COLOUR)) {
       const { color } = getJournalTextStyle(look({ textColour: colour }), 'dark', dark);
       expect(`${name} ${ratioOf(color, DARK_BACKGROUND) >= CONTRAST_TARGET}`).toBe(`${name} true`);
-      expect(`${name} ${hueGap(hueOf(colour), hueOf(color)) <= 1}`).toBe(`${name} true`);
+      expect(`${name} ${hueGap(hueOf(colour), hueOf(color)) <= hueTolerance(color)}`)
+        .toBe(`${name} true`);
     }
   });
 
