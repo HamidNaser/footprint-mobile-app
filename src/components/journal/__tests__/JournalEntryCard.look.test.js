@@ -253,6 +253,46 @@ describe('no look yet falls back to today’s appearance', () => {
 });
 
 // ---------------------------------------------------------------------------------------
+// 073 T014 regression: an EXISTING account -- journalType/backgroundId were already saved
+// through routes that predate this feature (FR-016, SC-004), so font/textSize/textColour have
+// never been set and are `null` -- distinct from `NEVER_CHOSEN` above, where journalType and
+// backgroundId are ALSO null (an account that has never opened the Journal at all). This is the
+// shape of every real account today, and nothing about journalType/backgroundId being present
+// may change the entry text: `getJournalTextStyle` does not take either field as an argument, so
+// this pins that fact at the integration level, not just in `journalLook.test.js`'s own units.
+// ---------------------------------------------------------------------------------------
+
+describe('an existing account with a saved type/background but no look ever chosen (FR-016)', () => {
+  const PRE_FEATURE_ACCOUNT = Object.freeze({
+    journalType: 'classic',
+    backgroundId: 'classic-7',
+    font: null,
+    textSize: null,
+    textColour: null,
+  });
+
+  it('renders the entry text exactly as the never-chosen-anything baseline, on White', async () => {
+    LookService.getCachedLookSync.mockReturnValue(PRE_FEATURE_ACCOUNT);
+    const tree = await render(entryWith(), { theme: 'white' });
+
+    const style = entryTextStyle(tree);
+    expect(style.fontSize).toBe(15);
+    expect(style.lineHeight).toBe(22);
+    expect(style.color).toBe(palettes.white.textLabel);
+    expect(style.fontFamily).toBeUndefined();
+  });
+
+  it('renders the entry text exactly as the never-chosen-anything baseline, on Dark', async () => {
+    LookService.getCachedLookSync.mockReturnValue(PRE_FEATURE_ACCOUNT);
+    const tree = await render(entryWith(), { theme: 'dark' });
+
+    const style = entryTextStyle(tree);
+    expect(style.color).toBe(palettes.dark.textLabel);
+    expect(style.fontFamily).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------------------
 // The card's own container -- background, border, layout -- stays exactly as it is today
 // (FR-012). A regression test: this must still pass with the loudest possible look applied.
 // ---------------------------------------------------------------------------------------

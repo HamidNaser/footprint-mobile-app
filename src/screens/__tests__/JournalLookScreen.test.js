@@ -398,6 +398,30 @@ describe('Save (US3 scenario 4, FR-010)', () => {
 
     expect(LookService.saveLook).toHaveBeenCalledWith(expect.objectContaining({ textColour: null }));
   });
+
+  // 073 T014 regression (FR-016, SC-004): an EXISTING account -- journalType/backgroundId were
+  // already saved through routes that predate this feature, so font/textSize/textColour are
+  // `null`, never a fresh account's `null`/`null` type/background (that is the "falls back to a
+  // sensible choice" and "genuinely has nothing saved" cases above). Opening and saving without
+  // touching anything must send the account's real type and background back exactly as they
+  // were -- never the screen's own events/events-1 fallback -- while the three never-chosen
+  // fields are resolved to the screen's ordinary defaults, same as any fresh account.
+  it('round-trips an existing account\'s type/background unchanged when nothing is touched', async () => {
+    LookService.getCachedLookSync.mockReturnValue({
+      journalType: 'classic', backgroundId: 'classic-7', font: null, textSize: null, textColour: null,
+    });
+    const tree = await render();
+
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).toHaveBeenCalledWith({
+      journalType: 'classic',
+      backgroundId: 'classic-7',
+      font: 'default',
+      textSize: 'medium',
+      textColour: null,
+    });
+  });
 });
 
 // 073 T013 fix round 1, C1. This screen is the only place in the app that WRITES the look, and
