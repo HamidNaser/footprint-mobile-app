@@ -63,7 +63,11 @@ import { inkFor } from '../../theme/palettes';
 // then, exactly as `getJournalTextStyle`'s own `fontAvailable` contract promises.
 import { useAccountLook } from '../../hooks/useAccountLook';
 import { getJournalTextStyle } from '../../theme/journalLook';
-import { isFontAvailable } from '../../theme/fonts';
+// `useFontsReady` (final review, I2): Caveat and Playfair Display load at app start, fire and
+// forget, and `isFontAvailable` answers "not yet" until they land. Without a subscription this
+// card asked once, drew Default, and never asked again -- so a font that finished *after* this
+// card first drew stayed invisible for the rest of the session.
+import { isFontAvailable, useFontsReady } from '../../theme/fonts';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -717,9 +721,13 @@ export const JournalEntryCard = memo(({
   // object, which keeps `TextBlock`'s own `memo` from re-rendering every text block in the card
   // for an unrelated prop change elsewhere on it.
   const accountLook = useAccountLook();
+  // Changes when a journal font finishes loading, and never otherwise. Not read -- it is in the
+  // dependency list so the style below is recomputed once `isFontAvailable`'s answer changes
+  // (final review, I2).
+  const fontsReady = useFontsReady();
   const journalTextStyle = useMemo(
     () => getJournalTextStyle(accountLook, theme, palette, { fontAvailable: isFontAvailable }),
-    [accountLook, theme, palette],
+    [accountLook, theme, palette, fontsReady],
   );
   // Determine if this is the current user's entry — the same rule `JournalScreen` applies to
   // decide whether Edit is offered and whether it is allowed (`isOwnMemory`, above).

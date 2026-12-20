@@ -32,11 +32,20 @@
  *
  * Usage, wherever an entry is drawn:
  *
- *   import { fontFamilyFor, isFontAvailable } from '../theme/fonts';
- *   const style = getJournalTextStyle(look, theme, palette, { fontAvailable: isFontAvailable });
- *   // or, directly:
+ *   import { fontFamilyFor, isFontAvailable, useFontsReady } from '../theme/fonts';
+ *   const fontsReady = useFontsReady();   // re-renders when a font finishes loading
+ *   const style = useMemo(
+ *     () => getJournalTextStyle(look, theme, palette, { fontAvailable: isFontAvailable }),
+ *     [look, theme, palette, fontsReady],
+ *   );
+ *   // or, directly, during render:
  *   const family = fontFamilyFor(look.font);
+ *
+ * ⚠ `useFontsReady` is not optional for anything that caches the answer (a `useMemo`, a style
+ * built once). The two loadable fonts arrive *after* the first render by design, and a component
+ * that never hears about it draws Default for the rest of the session -- see I2 below.
  */
+import { useEffect, useState } from 'react';
 import * as Font from 'expo-font';
 import { Caveat_400Regular } from '@expo-google-fonts/caveat';
 import { PlayfairDisplay_400Regular } from '@expo-google-fonts/playfair-display';
@@ -58,10 +67,93 @@ const LOADABLE_FONT_FILES = Object.freeze({
 /**
  * Whether each loadable font has *finished loading successfully*. Starts `false` for both --
  * "not yet" and "failed" look the same to a caller, and both mean "draw Default for now" (FR-011).
- * Only this module ever writes to it, and only `loadJournalFonts` does, so a screen cannot put it
- * in an inconsistent state by calling the lookups.
+ * Only this module ever writes to it, and only `markLoaded` does (from `loadJournalFonts`), so a
+ * screen cannot put it in an inconsistent state by calling the lookups.
  */
 const loaded = { handwriting: false, elegant: false };
+
+/**
+ * Who to tell when `loaded` changes, and a number that changes with it (final review, I2).
+ *
+ * Without this, the fallback in `isFontAvailable`/`fontFamilyFor` was one-way: a card or a picker
+ * that drew while Caveat was still loading asked once, was told "not yet", drew the Default
+ * family, and had no reason to ever ask again -- so Handwriting and Elegant could stay Default
+ * for the rest of the session. FR-011's fallback means "until it loads", not "instead of
+ * loading". It is masked most of the time, because the Hub round trip that brings the account's
+ * look is slower than reading a font file off the device and the look's own re-render picks the
+ * font up; offline, where the look resolves from AsyncStorage in milliseconds, it is not masked.
+ *
+ * `version` rather than a boolean, so a listener can be a plain React state setter and still
+ * cause a re-render when the *second* font lands after the first (`useFontsReady` below).
+ */
+const listeners = new Set();
+let version = 0;
+
+/**
+ * Record that `fontId` is now drawable, and tell everyone -- once, and only when it is news.
+ * A font that failed, or one that was already loaded, changes nothing anybody draws, so it
+ * announces nothing. One listener throwing never stops another, and never escapes
+ * `loadJournalFonts` (which must stay unable to reject).
+ */
+function markLoaded(fontId) {
+  if (loaded[fontId]) return;
+  loaded[fontId] = true;
+  version += 1;
+  listeners.forEach((callback) => {
+    try {
+      callback(version);
+    } catch (error) {
+      if (typeof __DEV__ !== 'undefined' && __DEV__) {
+        // eslint-disable-next-line no-console
+        console.warn('[fonts] a font listener threw:', error);
+      }
+    }
+  });
+}
+
+/**
+ * Subscribe to a font finishing loading. The callback is given the new `fontsVersion()`.
+ * Returns an unsubscribe function. For a React component, use `useFontsReady` below instead.
+ * @param {(version: number) => void} callback
+ * @returns {() => void}
+ */
+export function addFontsLoadedListener(callback) {
+  listeners.add(callback);
+  return () => listeners.delete(callback);
+}
+
+/**
+ * A number that changes every time a font becomes drawable, and never otherwise. Of no meaning
+ * in itself -- it exists to be compared with its previous value.
+ * @returns {number}
+ */
+export function fontsVersion() {
+  return version;
+}
+
+/**
+ * Re-render this component whenever a journal font finishes loading (final review, I2).
+ *
+ * Returns `fontsVersion()`. The value is not meant to be read: it is there to be put in a
+ * `useMemo`/`useCallback` dependency list beside the look and the theme, so a style computed
+ * from `isFontAvailable`/`fontFamilyFor` is recomputed when the answer to those changes.
+ * `JournalEntryCard` and `JournalLookScreen` (its preview and its Font picker) use it.
+ *
+ * The `setToken` inside the effect is not redundant: a font can finish between this component's
+ * render and its effect running, and without it that component would miss the only notification
+ * it was ever going to get.
+ * @returns {number}
+ */
+export function useFontsReady() {
+  const [token, setToken] = useState(fontsVersion);
+
+  useEffect(() => {
+    setToken(fontsVersion());
+    return addFontsLoadedListener(setToken);
+  }, []);
+
+  return token;
+}
 
 /**
  * Loads Caveat and Playfair Display with `expo-font`. Call once, at app start, without awaiting
@@ -81,10 +173,17 @@ export async function loadJournalFonts() {
     Object.entries(LOADABLE_FONT_FILES).map(([fontId, files]) =>
       Font.loadAsync(files)
         .then(() => {
-          loaded[fontId] = true;
+          // Through `markLoaded`, not a bare assignment: anything already drawn in the Default
+          // family because this font was not ready has to be told it is ready now (I2).
+          markLoaded(fontId);
         })
         .catch((error) => {
-          loaded[fontId] = false;
+          // Nothing to record: `loaded[fontId]` is already `false` on the only call that matters
+          // (the one at app start), and the assignment that used to sit here could *un-load* a
+          // font a second, failing call found already registered -- silently, with no
+          // notification, so every screen drawing it would drop to Default at its next render
+          // for no reason. The state only ever moves forward now, which is also what
+          // `fontsVersion`'s "changes only when a font becomes drawable" relies on.
           if (typeof __DEV__ !== 'undefined' && __DEV__) {
             // eslint-disable-next-line no-console
             console.warn(`[fonts] ${fontId} could not be loaded; drawing the Default font instead.`, error);

@@ -147,3 +147,102 @@ describe('loadJournalFonts', () => {
     await expect(loadJournalFonts()).resolves.not.toThrow();
   });
 });
+
+// Final review, I2. `loaded` only ever moves forward, and until now nothing could hear it move:
+// a screen that rendered while Caveat was still loading asked `isFontAvailable` once, got
+// `false`, drew the Default family, and had no reason to ever ask again. Most of the time the
+// Hub round trip that brings the look is slower than a local font file, so the look's own
+// re-render picked the font up and the gap never showed -- but offline the look resolves from
+// AsyncStorage in milliseconds, very likely before the font registers, and then Handwriting and
+// Elegant are stuck drawing Default for the rest of the session (FR-011 inverted: the fallback
+// is meant to be "until it loads", not "instead of loading").
+describe('addFontsLoadedListener (I2)', () => {
+  it('fires when a font finishes loading', async () => {
+    const { loadJournalFonts, addFontsLoadedListener } = freshFonts();
+    const listener = jest.fn();
+    addFontsLoadedListener(listener);
+
+    await loadJournalFonts();
+
+    expect(listener).toHaveBeenCalled();
+  });
+
+  it('hands over a value that changes, so a React state setter actually re-renders', async () => {
+    const { loadJournalFonts, addFontsLoadedListener, fontsVersion } = freshFonts();
+    const seen = [];
+    addFontsLoadedListener((version) => seen.push(version));
+    const before = fontsVersion();
+
+    await loadJournalFonts();
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen[seen.length - 1]).not.toBe(before);
+    expect(fontsVersion()).toBe(seen[seen.length - 1]);
+  });
+
+  it('does not fire for a font that failed -- nothing drawn would change', async () => {
+    const loadAsync = jest.fn(async () => {
+      throw new Error('simulated failure');
+    });
+    const { loadJournalFonts, addFontsLoadedListener } = freshFonts({ loadAsync });
+    const listener = jest.fn();
+    addFontsLoadedListener(listener);
+
+    await loadJournalFonts();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('is already-loaded-safe: a second load announces nothing, because nothing changed', async () => {
+    const { loadJournalFonts, addFontsLoadedListener } = freshFonts();
+    await loadJournalFonts();
+    const listener = jest.fn();
+    addFontsLoadedListener(listener);
+
+    await loadJournalFonts();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('a later failing load never un-loads a font that already registered', async () => {
+    // The load state only moves forward, which is what `fontsVersion` and every cached style
+    // built from it assume. A second call that fails -- the app is not expected to make one, but
+    // `loadJournalFonts` documents itself as safe to call again -- used to write `false` back
+    // over a font the platform can perfectly well draw, silently and with no notification.
+    let failing = false;
+    const loadAsync = jest.fn(async () => {
+      if (failing) throw new Error('simulated later failure');
+    });
+    const { loadJournalFonts, isFontAvailable, fontsVersion } = freshFonts({ loadAsync });
+    await loadJournalFonts();
+    const afterSuccess = fontsVersion();
+
+    failing = true;
+    await loadJournalFonts();
+
+    expect(isFontAvailable('handwriting')).toBe(true);
+    expect(isFontAvailable('elegant')).toBe(true);
+    expect(fontsVersion()).toBe(afterSuccess);
+  });
+
+  it('the unsubscribe function stops further notifications', async () => {
+    const { loadJournalFonts, addFontsLoadedListener } = freshFonts();
+    const listener = jest.fn();
+    addFontsLoadedListener(listener)();
+
+    await loadJournalFonts();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('one listener throwing never stops another, and never escapes loadJournalFonts', async () => {
+    const { loadJournalFonts, addFontsLoadedListener } = freshFonts();
+    const good = jest.fn();
+    addFontsLoadedListener(() => { throw new Error('boom'); });
+    addFontsLoadedListener(good);
+
+    await expect(loadJournalFonts()).resolves.toBeUndefined();
+
+    expect(good).toHaveBeenCalled();
+  });
+});

@@ -14,7 +14,9 @@
  * lookup were lifted out of this file unchanged in T013, so the new Journal look screen's
  * Background picker resolves an id exactly the way this does rather than keeping a second
  * catalogue that could drift. `useResolvedBackground` below is that logic; this file adds only
- * the drawing and the label.
+ * the drawing and the label. Since the final review (M1) the saved **pair** is resolved here the
+ * same way too (`resolveBackgroundForType`), so the Journal and that screen's preview can never
+ * show different pictures for one saved pair -- see the comment on `resolvedId` below.
  *
  * On any failure to show the picture -- an id that matches neither source, a failed list call,
  * offline, or the image itself failing to download -- this draws nothing (the screen's own
@@ -23,23 +25,42 @@
  * White/Dark theme machinery (`useLook`/`LookProvider`) are not touched by this file at all --
  * this component only reads the palette the same way every other screen does, for its own pill.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
 import { makeStyles } from '../../theme/makeStyles';
-import { displayTypeName, useResolvedBackground } from './journalBackgrounds';
+import { displayTypeName, resolveBackgroundForType, useResolvedBackground } from './journalBackgrounds';
 
 export function JournalBackground({ journalType, backgroundId, children }) {
   const styles = useStyles();
   const [imageFailed, setImageFailed] = useState(false);
 
-  const { name: backgroundName, uri: imageUri } = useResolvedBackground(backgroundId);
+  /**
+   * The saved **pair**, resolved the one way (final review, M1).
+   *
+   * This used to resolve the raw `backgroundId` on its own while `JournalLookScreen` resolved
+   * the pair through `resolveBackgroundForType` -- the rule `foot-print-web`'s own
+   * `resolveBackground` applies. For a pair whose halves do not go together (the type changed on
+   * one client and the background on another; an id from a journal type the web has since
+   * dropped) that meant the Journal tab and the look screen's preview showed different pictures,
+   * and Save on the look screen changed what the Journal drew although nothing was chosen. One
+   * resolution, read by both, is what makes those agree -- with each other and with the website.
+   *
+   * An upload or a made journal belongs to no type and is handed back untouched, so nothing
+   * about those two cases changes.
+   */
+  const resolvedId = useMemo(
+    () => resolveBackgroundForType(backgroundId, journalType),
+    [backgroundId, journalType],
+  );
+
+  const { name: backgroundName, uri: imageUri } = useResolvedBackground(resolvedId);
 
   // A new id gets a fresh chance to download: without this, one background whose picture failed
   // would leave every later choice drawn as "no picture" for the life of this component.
   useEffect(() => {
     setImageFailed(false);
-  }, [backgroundId]);
+  }, [resolvedId]);
 
   const typeName = displayTypeName(journalType);
 

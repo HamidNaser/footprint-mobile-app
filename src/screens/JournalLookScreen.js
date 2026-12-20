@@ -50,10 +50,18 @@
  * this screen stone cold. And `LookService.getLook()` never rejects: a server error resolves
  * with `DEFAULT_LOOK` too, which is indistinguishable from "never chosen". Hence:
  *
- *  - `readState` is `'reading'` until the fetch lands, `'known'` once `LookService.hasLook()`
- *    confirms a real answer exists, and `'unknown'` when the fetch finished and there still is
- *    none. **Save is held in anything but `'known'`**, with a message, and tapping it reads
- *    again -- so "try again" is literally what the button does.
+ *  - `readState` is `'reading'` until the read lands, `'known'` once that read came back **from
+ *    the server** (`getLookWithSource().fromServer`), and `'unknown'` otherwise. **Save is held
+ *    in anything but `'known'`**, with a message, and tapping it reads again -- so "try again"
+ *    is literally what the button does.
+ *  - `'known'` means "we read THIS account's CURRENT look", not "we hold a look" (final review,
+ *    I1). Those are different questions and `hasLook()`, which this screen used to ask, answers
+ *    the weaker one: a failed GET falls back on the cache, and a cache hit warms the cache, so a
+ *    read *failing* made `hasLook()` true. Somebody sets navy on the web, their phone's GET
+ *    500s, they change only their font and tap Save -- and last week's cached colour goes over
+ *    this morning's navy. For the same reason `readState` starts at `'reading'` on every mount
+ *    rather than being seeded from the cache: nothing read before this screen opened is an
+ *    answer about what the account holds now.
  *  - A fetch that lands after somebody has started picking fills in **only the fields they have
  *    not touched** (`touched`, a set of field names). The earlier draft used one boolean for
  *    "anything picked at all", which threw the whole fetched look away the moment one chip was
@@ -67,7 +75,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
-import { fontFamilyFor, isFontAvailable } from '../theme/fonts';
+import { fontFamilyFor, isFontAvailable, useFontsReady } from '../theme/fonts';
 import {
   DEFAULT_FONT,
   DEFAULT_TEXT_SIZE,
@@ -159,8 +167,11 @@ export default function JournalLookScreen({ navigation }) {
   const [ownBackgrounds, setOwnBackgrounds] = useState([]);
   const [message, setMessage] = useState(null);
   const [saving, setSaving] = useState(false);
-  // 'known' | 'reading' | 'unknown' -- see READING THE LOOK in the file comment.
-  const [readState, setReadState] = useState(() => (LookService.hasLook() ? 'known' : 'reading'));
+  // 'known' | 'reading' | 'unknown' -- see READING THE LOOK in the file comment. Always
+  // `'reading'` at mount (final review, I1): a warm cache is not a read of this account's
+  // current look, and seeding from `hasLook()` is how the screen used to start out certain of
+  // something it had never asked for.
+  const [readState, setReadState] = useState('reading');
 
   // Which fields this person has actually picked, by name. A fetch landing late fills in the
   // others and leaves these alone -- so a font tapped during the GET's latency no longer costs
@@ -186,24 +197,28 @@ export default function JournalLookScreen({ navigation }) {
   }, []);
 
   const readLook = useCallback(() => {
-    setReadState((previous) => (previous === 'known' ? 'known' : 'reading'));
-    LookService.getLook()
-      .then((fetched) => {
+    setReadState('reading');
+    LookService.getLookWithSource()
+      .then(({ look: fetched, fromServer }) => {
         if (!alive.current) return;
-        // `getLook` resolves with `DEFAULT_LOOK` when it could not read anything at all, which
-        // is indistinguishable from "never chosen" -- `hasLook()` is the only way to tell, and
-        // telling them apart is what stops Save writing defaults over a real look (C1).
-        if (!LookService.hasLook()) {
+        // `fromServer` is the whole gate (final review, I1). `getLook` resolves with *something*
+        // whatever happens -- the account's real answer, a cache hit, last session's persisted
+        // look, or `DEFAULT_LOOK` -- and only the first of those is evidence of what the account
+        // holds right now. `hasLook()`, which this used to ask, cannot tell them apart: a failed
+        // GET that falls back on a cache warms that cache and makes `hasLook()` true, so a read
+        // *failing* was enough to release Save over a look nobody had read.
+        if (!fromServer) {
           setReadState('unknown');
           return;
         }
         applyFetched(fetched);
         setReadState('known');
       })
-      // `getLook` does not reject (it falls back to the cache), but a screen must never be
-      // brought down by one that somehow did.
+      // `getLookWithSource` does not reject (it falls back to the cache), but a screen must never
+      // be brought down by one that somehow did -- and a read that blew up is certainly not an
+      // answer from the server.
       .catch(() => {
-        if (alive.current) setReadState(LookService.hasLook() ? 'known' : 'unknown');
+        if (alive.current) setReadState('unknown');
       });
   }, [applyFetched]);
 
@@ -251,11 +266,17 @@ export default function JournalLookScreen({ navigation }) {
 
   const preview = useResolvedBackground(choices.backgroundId);
 
+  // Changes when a journal font finishes loading, and never otherwise (final review, I2). It
+  // re-renders this screen, which is what both redraws the preview below and redraws the Font
+  // picker's own options in their real typefaces -- each of those calls `fontFamilyFor` during
+  // render, so the re-render is all they need.
+  const fontsReady = useFontsReady();
+
   // Exactly the call `JournalEntryCard` makes, defaults and all, so the preview is what the
   // Journal will draw rather than a second opinion about it.
   const previewTextStyle = useMemo(
     () => getJournalTextStyle(choices, theme, palette, { fontAvailable: isFontAvailable }),
-    [choices, theme, palette],
+    [choices, theme, palette, fontsReady],
   );
 
   const authorName = user?.displayName || user?.name || user?.email || 'You';

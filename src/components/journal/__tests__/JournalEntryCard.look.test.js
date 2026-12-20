@@ -27,7 +27,13 @@ jest.mock('../../../services/LookService', () => {
   const svc = { getCachedLookSync: jest.fn(), addListener: jest.fn(() => () => {}) };
   return { LookService: svc, default: svc };
 });
-jest.mock('../../../theme/fonts', () => ({ isFontAvailable: jest.fn(() => true) }));
+// `useFontsReady` (final review, I2) re-renders the card when a font finishes loading. Inert
+// here -- this file is about the cached look turning into a style, not about load timing, which
+// `JournalEntryCard.lateFont.test.js` covers against the real module.
+jest.mock('../../../theme/fonts', () => ({
+  isFontAvailable: jest.fn(() => true),
+  useFontsReady: () => 0,
+}));
 
 import React from 'react';
 import { StyleSheet } from 'react-native';

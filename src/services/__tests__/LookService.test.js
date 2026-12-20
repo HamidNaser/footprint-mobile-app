@@ -32,6 +32,9 @@ function load({ clearStore = true } = {}) {
       setItem: jest.fn(async (key, value) => {
         mockStore[key] = value;
       }),
+      removeItem: jest.fn(async (key) => {
+        delete mockStore[key];
+      }),
     },
   }));
   jest.doMock('../../api/SettingsApi', () => ({
@@ -365,5 +368,143 @@ describe('hasLook', () => {
     await LookService.saveLook({ ...LOOK });
 
     expect(LookService.hasLook()).toBe(true);
+  });
+});
+
+// Final review, C1. The service is a module singleton holding one unkeyed cache (`_memoryCache`
+// plus the single AsyncStorage key `@footprint/journal_look`), and the bundle is not reloaded
+// between accounts -- so without a way to empty it, the second person to sign in on a phone reads
+// the first person's journal look, and a Save made before their own read lands writes the first
+// person's look onto THEIR account. `clear()` is that way; `SyncBootstrap` calls it from both
+// wipes (`src/sync/__tests__/lookCacheWipe.test.js` holds the wiring).
+describe('clear', () => {
+  it('empties the in-memory cache: hasLook goes false and the sync read is the default again', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+    expect(LookService.hasLook()).toBe(true);
+
+    await LookService.clear();
+
+    expect(LookService.hasLook()).toBe(false);
+    expect(LookService.getCachedLookSync()).toEqual(DEFAULT_LOOK);
+  });
+
+  it('removes the persisted copy, so the next read cannot resurrect it', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+    expect(Object.keys(mockStore)).toContain('@footprint/journal_look');
+
+    await LookService.clear();
+
+    expect(Object.keys(mockStore)).not.toContain('@footprint/journal_look');
+    // The read that would have found it: network down, nothing in memory, nothing on disk.
+    mockGetAppearance.mockRejectedValue(new Error('offline'));
+    await expect(LookService.getCachedLook()).resolves.toEqual(DEFAULT_LOOK);
+    expect(LookService.hasLook()).toBe(false);
+  });
+
+  it('tells every listener, so a screen already drawing the previous look repaints to the default', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+    const listener = jest.fn();
+    LookService.addListener(listener);
+
+    await LookService.clear();
+
+    expect(listener).toHaveBeenCalledWith(DEFAULT_LOOK);
+  });
+
+  it('keeps the subscriptions themselves, so the next account\'s fetch still reaches open screens', async () => {
+    const { LookService } = load();
+    const listener = jest.fn();
+    LookService.addListener(listener);
+
+    await LookService.clear();
+    listener.mockClear();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+
+    expect(listener).toHaveBeenCalledWith(LOOK);
+  });
+
+  it('never throws, even when the storage removal fails -- a sign-out must not be stoppable', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+    // eslint-disable-next-line global-require
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    AsyncStorage.removeItem.mockRejectedValueOnce(new Error('storage is busy'));
+
+    await expect(LookService.clear()).resolves.toBeUndefined();
+
+    // The in-memory half is emptied regardless: that is the half a screen reads.
+    expect(LookService.hasLook()).toBe(false);
+    expect(LookService.getCachedLookSync()).toEqual(DEFAULT_LOOK);
+  });
+
+  it('a fetch after a clear starts from nothing -- no trace of the previous account', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+    await LookService.clear();
+
+    const next = { ...LOOK, journalType: 'events', textColour: '#abcdef' };
+    mockGetAppearance.mockResolvedValue(next);
+    await expect(LookService.getLook()).resolves.toEqual(next);
+  });
+});
+
+// Final review, I1. `hasLook()` answers "we hold *a* look", which is not the same question as
+// "we have read THIS account's CURRENT look". A failed GET falls back on `getCachedLook()`, and a
+// hit there calls `_setCache` -- so a read FAILING is enough to make `hasLook()` true. The one
+// screen that writes the look back needs the stronger answer, and this is it.
+describe('getLookWithSource', () => {
+  it('reports fromServer: true for a real answer, with the answer itself', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+
+    await expect(LookService.getLookWithSource()).resolves.toEqual({ look: LOOK, fromServer: true });
+  });
+
+  it('reports fromServer: false when the GET failed and a stale cache was used instead', async () => {
+    const { LookService } = load();
+    // Last week's answer, persisted.
+    mockGetAppearance.mockResolvedValueOnce({ ...LOOK });
+    await LookService.getLook();
+
+    mockGetAppearance.mockRejectedValue(new Error('500'));
+    const result = await LookService.getLookWithSource();
+
+    expect(result).toEqual({ look: LOOK, fromServer: false });
+    // ...and the trap it exists to spring: `hasLook()` says true here, which is why a caller that
+    // asked only that question would save this stale look over the account's real one.
+    expect(LookService.hasLook()).toBe(true);
+  });
+
+  it('reports fromServer: false when the GET failed with nothing cached at all', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+    mockGetAppearance.mockRejectedValue(new Error('offline'));
+
+    await expect(LookService.getLookWithSource())
+      .resolves.toEqual({ look: DEFAULT_LOOK, fromServer: false });
+  });
+
+  it('never rejects, exactly like getLook', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockRejectedValue(new Error('network down'));
+
+    await expect(LookService.getLookWithSource()).resolves.toBeDefined();
+  });
+
+  it('getLook is the same read, minus the source -- one code path, not two', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+
+    await expect(LookService.getLook()).resolves.toEqual(LOOK);
+    expect(mockGetAppearance).toHaveBeenCalledTimes(1);
+    expect(LookService.getCachedLookSync()).toEqual(LOOK);
   });
 });

@@ -37,6 +37,15 @@ jest.mock('../../services/LookService', () => {
     // deliberately, and the fake keeps it consistent with `getCachedLookSync` on purpose.
     hasLook: jest.fn(() => true),
     getLook: jest.fn(async () => LookService.getCachedLookSync()),
+    // Final review, I1: the read the screen actually makes, which says whether the answer came
+    // from the server on this call. The default here keeps the pre-existing cases below working
+    // unchanged -- they drive `hasLook()`, and for them "a real answer landed" and "the server
+    // answered" are the same thing. The two cases where they come apart (a failed GET falling
+    // back on a stale cache) drive this mock directly.
+    getLookWithSource: jest.fn(async () => ({
+      look: await LookService.getLook(),
+      fromServer: LookService.hasLook(),
+    })),
     saveLook: jest.fn(async (look) => look),
     addListener: jest.fn((callback) => {
       listeners.push(callback);
@@ -72,6 +81,10 @@ jest.mock('../../theme/fonts', () => {
     fontFamilyFor: jest.fn((id) => (id === 'elegant' || !Object.prototype.hasOwnProperty.call(JOURNAL_FONT_FAMILIES, id)
       ? JOURNAL_FONT_FAMILIES.default
       : JOURNAL_FONT_FAMILIES[id])),
+    // Final review, I2: the screen re-renders when a font finishes loading. Inert here -- the
+    // load state in this file is fixed on purpose (Elegant never arrives), and a font landing
+    // late is covered against the real module in `JournalEntryCard.lateFont.test.js`.
+    useFontsReady: () => 0,
   };
 });
 
@@ -154,6 +167,10 @@ beforeEach(() => {
   LookService.getCachedLookSync.mockReturnValue(SAVED);
   LookService.hasLook.mockReturnValue(true);
   LookService.getLook.mockImplementation(async () => LookService.getCachedLookSync());
+  LookService.getLookWithSource.mockImplementation(async () => ({
+    look: await LookService.getLook(),
+    fromServer: LookService.hasLook(),
+  }));
   LookService.saveLook.mockImplementation(async (look) => look);
   NetworkMonitor.isOffline.mockReturnValue(false);
   listUploadedBackgrounds.mockResolvedValue([]);
@@ -608,6 +625,95 @@ describe('the look could not be read at all (fix round 1, C1)', () => {
       textSize: 'medium',
       textColour: null,
     });
+  });
+});
+
+// Final review, I1. The same data loss as C1, reachable on a SINGLE account and with no second
+// person involved at all. `hasLook()` answers "we hold *a* look", and a failed GET makes it true
+// all by itself: `getLook()` falls back on `getCachedLook()`, and a hit there warms the cache. So
+// a read FAILING was enough to make the screen certain -- and certainty is what releases Save,
+// which replaces all five fields.
+//
+// Mira's morning: she sets navy on the web. Her phone's GET to /settings/appearance 500s while
+// the phone is perfectly online. She opens Journal look, changes only her font, and taps Save.
+// Before this, the navy went -- replaced by whatever happened to be cached last week.
+describe('a read that only *looked* like an answer (fix: final review, I1)', () => {
+  /** Last week's cached look -- real, persisted, and no longer what the account holds. */
+  const STALE = Object.freeze({
+    journalType: 'events',
+    backgroundId: 'events-4',
+    font: 'default',
+    textSize: 'small',
+    textColour: '#111111',
+  });
+
+  beforeEach(() => {
+    // Exactly the state the real service is left in by a failed GET over a warm cache: the look
+    // is there, `hasLook()` is true -- and none of it came from the server.
+    LookService.getCachedLookSync.mockReturnValue(STALE);
+    LookService.hasLook.mockReturnValue(true);
+    LookService.getLook.mockResolvedValue(STALE);
+    LookService.getLookWithSource.mockResolvedValue({ look: STALE, fromServer: false });
+  });
+
+  it('holds Save when the GET failed and a stale cache was used instead, however warm that cache is', async () => {
+    const tree = await render();
+
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).not.toHaveBeenCalled();
+    expect(allText(byId(tree, 'journal-look-message')).toLowerCase()).toContain('could not read');
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('holds it after a pick, too -- changing only the font must not write the stale rest', async () => {
+    const tree = await render();
+
+    await press(tree, 'journal-look-font-serif');
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).not.toHaveBeenCalled();
+  });
+
+  it('once a read really does come back from the server, Save goes through', async () => {
+    const tree = await render();
+    await press(tree, 'journal-look-save');
+    expect(LookService.saveLook).not.toHaveBeenCalled();
+
+    LookService.getLookWithSource.mockResolvedValue({ look: SAVED, fromServer: true });
+    await press(tree, 'journal-look-save'); // the retry
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).toHaveBeenCalledWith(expect.objectContaining({
+      journalType: 'classic',
+      backgroundId: 'classic-2',
+      font: 'handwriting',
+      textSize: 'large',
+    }));
+  });
+
+  it('does not seed itself certain from a cache it did not read: Save is held until this mount\'s read lands', async () => {
+    // A warm cache (`hasLook()` true, a full look to show) and a read still in flight. The
+    // screen used to open in `readState: 'known'` on exactly this, so a Save in the first
+    // moments wrote the cached look back without ever having asked the account.
+    LookService.getCachedLookSync.mockReturnValue(SAVED);
+    LookService.getLookWithSource.mockImplementation(() => new Promise(() => {}));
+
+    navigation = { navigate: jest.fn(), goBack: jest.fn(), setParams: jest.fn() };
+    let tree;
+    await act(async () => {
+      tree = create(
+        <LookProvider initialLook="white">
+          <JournalLookScreen navigation={navigation} />
+        </LookProvider>,
+      );
+    });
+    mounted.push(tree);
+
+    await press(tree, 'journal-look-save');
+
+    expect(LookService.saveLook).not.toHaveBeenCalled();
+    expect(allText(byId(tree, 'journal-look-message')).toLowerCase()).toContain('still reading');
   });
 });
 

@@ -115,14 +115,6 @@ describe('an uploaded or made-journal background (not the built-in <type>-<n> sh
 });
 
 describe('an id the phone cannot resolve (US2 scenario 4 shape, FR-008)', () => {
-  it('a built-in-shaped id outside the known catalogue falls back to plain, label still shown', async () => {
-    const tree = await render({ journalType: 'classic', backgroundId: 'classic-9999' });
-
-    expect(images(tree).length).toBe(0);
-    expect(labelTexts(tree).join(' ')).toContain('Classic');
-    expect(labelTexts(tree).join(' ')).toContain('classic-9999');
-  });
-
   it('an id not found in either list falls back to plain, label still shown with the raw id', async () => {
     listUploadedBackgrounds.mockResolvedValue([{ id: 'other-1', name: 'Not this one', category: 'classic', url: 'https://cdn/x.jpg' }]);
     listKeptJournalDesigns.mockResolvedValue([]);
@@ -220,11 +212,9 @@ describe('retired built-in ids and dropped journal-type prefixes (I2)', () => {
     expect(labelTexts(tree).join(' ')).toContain('Cupids');
   });
 
-  it('a modern-N/home-N id is recognised as built-in-shaped and never reaches the Hub, even though it cannot resolve to a picture', async () => {
+  it('a modern-N/home-N id is recognised as built-in-shaped and never reaches the Hub', async () => {
     const tree = await render({ journalType: 'classic', backgroundId: 'modern-3' });
 
-    expect(images(tree).length).toBe(0);
-    expect(labelTexts(tree).join(' ')).toContain('modern-3');
     // The whole point: no authenticated round trip wasted on an id that can never be an upload.
     expect(listUploadedBackgrounds).not.toHaveBeenCalled();
     expect(listKeptJournalDesigns).not.toHaveBeenCalled();
@@ -233,8 +223,59 @@ describe('retired built-in ids and dropped journal-type prefixes (I2)', () => {
   it('home-1 is likewise recognised as built-in-shaped, not sent to the Hub', async () => {
     const tree = await render({ journalType: 'classic', backgroundId: 'home-1' });
 
-    expect(images(tree).length).toBe(0);
     expect(listUploadedBackgrounds).not.toHaveBeenCalled();
     expect(listKeptJournalDesigns).not.toHaveBeenCalled();
+  });
+});
+
+// Final review, M1. This component resolved the raw `backgroundId` on its own, while the Journal
+// look screen resolved the saved **pair** through `resolveBackgroundForType` -- the rule
+// `foot-print-web`'s `resolveBackground` applies, mirrored for exactly this reason. For a saved
+// pair whose halves do not go together (easy to arrive at: the type is changed on one client and
+// the background on another, and older accounts hold ids from journal types the web has dropped)
+// the Journal tab and the look screen's preview therefore showed DIFFERENT pictures -- and
+// pressing Save on the look screen, having changed nothing, changed what the Journal tab drew.
+// One resolution, in one place, is the fix: whatever the Journal draws is what the preview
+// promised, and both are what the website already shows for the same saved pair.
+describe('a mismatched type/background pair resolves exactly as the look screen and the web do (M1)', () => {
+  it('an events journal holding a classic id draws the events picture, not the classic one', async () => {
+    // The web's `resolveBackground` sends another type's id to this type's FIRST background --
+    // not to the same position. `events-1` is Blue Leaves; `classic-2` would be Fantasy.
+    const tree = await render({ journalType: 'events', backgroundId: 'classic-2' });
+
+    expect(images(tree).some((img) => String(img.props.source?.uri || '').endsWith('/BlueLeaves-r3.png'))).toBe(true);
+    expect(images(tree).some((img) => String(img.props.source?.uri || '').endsWith('/Fantasy-r4.png'))).toBe(false);
+    expect(labelTexts(tree).join(' ')).toContain('Events');
+    expect(labelTexts(tree).join(' ')).toContain('Blue Leaves');
+  });
+
+  it('a position past the end of the catalogue draws the type\'s first background, as the web does', async () => {
+    const tree = await render({ journalType: 'classic', backgroundId: 'classic-9999' });
+
+    expect(images(tree).some((img) => String(img.props.source?.uri || '').endsWith('/BlueLeaves-r3.png'))).toBe(true);
+    expect(labelTexts(tree).join(' ')).toContain('Classic');
+  });
+
+  it('an id from a dropped journal type (modern/home) draws the type\'s first background too', async () => {
+    const tree = await render({ journalType: 'classic', backgroundId: 'modern-3' });
+
+    expect(images(tree).some((img) => String(img.props.source?.uri || '').endsWith('/BlueLeaves-r3.png'))).toBe(true);
+  });
+
+  it('an upload or a made journal belongs to no type and is never rewritten', async () => {
+    listUploadedBackgrounds.mockResolvedValue([
+      { id: 'bg-77', name: 'Our cabin', category: 'classic', url: 'https://cdn.example/bg-77.jpg' },
+    ]);
+
+    const tree = await render({ journalType: 'events', backgroundId: 'bg-77' });
+
+    expect(images(tree).some((img) => img.props.source?.uri === 'https://cdn.example/bg-77.jpg')).toBe(true);
+    expect(labelTexts(tree).join(' ')).toContain('Our cabin');
+  });
+
+  it('a matching pair is left exactly alone, retired alias included', async () => {
+    const tree = await render({ journalType: 'classic', backgroundId: 'classic-21' });
+
+    expect(images(tree).some((img) => String(img.props.source?.uri || '').endsWith('/Bee-r4.png'))).toBe(true);
   });
 });

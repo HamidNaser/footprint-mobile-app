@@ -340,10 +340,15 @@ describe('a saved background (US2 scenario 3)', () => {
 });
 
 describe('an id the phone cannot resolve (US2 scenario 4)', () => {
+  // An id of the uploaded/made-journal shape that is in neither list -- an upload deleted on
+  // another device, say. Built-in-shaped ids are no longer in this category: since the final
+  // review's M1 the pair is resolved the way `foot-print-web` resolves it, so a stray position
+  // or a dropped journal type's prefix draws the type's first background rather than nothing
+  // (`components/journal/__tests__/JournalBackground.test.js` holds that rule).
   it('shows no picture but still shows the label, from the saved ids', async () => {
     LookService.getCachedLookSync.mockReturnValue({
       journalType: 'classic',
-      backgroundId: 'classic-9999',
+      backgroundId: 'bg-deleted-elsewhere',
       font: null,
       textSize: null,
       textColour: null,

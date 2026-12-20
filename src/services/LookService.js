@@ -15,6 +15,11 @@
  * first fetch lands -- every field reads as that same `null`: "use today's rendering
  * defaults" across the board, since there is nothing else to show for `journalType`/
  * `backgroundId` either.
+ *
+ * ⚠ **The cache belongs to an account, and this module cannot tell when the account changes.**
+ * It is a singleton with one unkeyed AsyncStorage key, and the bundle outlives a sign-out -- so
+ * emptying it is `SyncBootstrap`'s job, from the two wipes it already owns (sign-out and account
+ * switch), through `clear()` below. See that method for what went wrong without it.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -59,17 +64,43 @@ class LookServiceClass {
    * network: any failure (offline, timeout, server error) returns the last cached answer
    * instead -- this session's if there is one, otherwise the one persisted from the last
    * session, otherwise the documented default (FR-006, FR-013's read half).
+   *
+   * A caller that has to know whether the answer really came from the server -- which is only
+   * the screen that writes the look back -- wants `getLookWithSource()` below, which this is a
+   * thin wrapper over.
    * @returns {Promise<{journalType: string|null, backgroundId: string|null, font: string|null, textSize: string|null, textColour: string|null}>}
    */
   async getLook() {
+    return (await this.getLookWithSource()).look;
+  }
+
+  /**
+   * The same read as `getLook()`, and the same single code path, but it also says **where the
+   * answer came from** (final review, I1).
+   *
+   * `hasLook()` below answers "we hold *a* look". That is not the same question as "we have read
+   * THIS account's CURRENT look", and the difference is a data-loss bug for the one screen that
+   * writes the look back. A failed GET falls through to `getCachedLook()`, and a hit there calls
+   * `_setCache` -- so a read *failing* is enough to make `hasLook()` true. Somebody who sets navy
+   * on the web, whose phone's GET then 500s, and who changes only their font and taps Save, would
+   * write last week's cached colour over this morning's navy, with nothing to recover it from.
+   *
+   * `fromServer` is `true` only when `GET /settings/appearance` actually answered on this call.
+   * It is never `true` for a fallback, however good that fallback is -- a cache hit, last
+   * session's persisted look, or the documented default all report `false`, because none of them
+   * is evidence of what the account holds right now. `JournalLookScreen` holds Save on it.
+   *
+   * @returns {Promise<{look: object, fromServer: boolean}>}
+   */
+  async getLookWithSource() {
     try {
       const fetched = normalize(await SettingsApi.getAppearance());
       this._setCache(fetched);
       await this._persist(fetched);
-      return fetched;
+      return { look: fetched, fromServer: true };
     } catch (error) {
       console.warn('[LookService] Could not fetch the look, using the last cached value:', error?.message);
-      return this.getCachedLook();
+      return { look: await this.getCachedLook(), fromServer: false };
     }
   }
 
@@ -148,12 +179,20 @@ class LookServiceClass {
    * that only *draws* the look that is exactly right -- today's rendering, no error, no
    * spinner. For a screen that *writes* it back it is a data-loss bug waiting to happen: it
    * would save Events/Default/Medium/Black over a look somebody set on the web, having never
-   * read it. `JournalLookScreen` holds its Save button on this.
+   * read it.
    *
    * True once any real answer has landed -- a successful fetch, a value read back from the last
-   * session's persisted cache, or a successful `saveLook`. `_setCache` is the only writer of
-   * `_memoryCache` and is only ever called with one of those three, never with `DEFAULT_LOOK`,
-   * which is what makes this exact rather than a guess.
+   * session's persisted cache, or a successful `saveLook`; false again after `clear()`.
+   * `_setCache` is the only writer of `_memoryCache` and is only ever called with one of those
+   * three, never with `DEFAULT_LOOK`, which is what makes this exact rather than a guess.
+   *
+   * ⚠ **Not the question a writer should ask, and it was** (final review, I1). "We hold a look"
+   * is weaker than "we have read this account's current look": a failed GET falls back on
+   * `getCachedLook()`, and a hit there warms the cache, so a read *failing* turns this true.
+   * `JournalLookScreen` held Save on this and therefore released it on a stale cache; it now
+   * holds Save on `getLookWithSource().fromServer` instead. Nothing in the app reads this today
+   * -- it stays because it is the honest answer to its own narrower question, and because
+   * `clear()`'s own guarantee ("no look survives a sign-out") is stated in terms of it.
    * @returns {boolean}
    */
   hasLook() {
@@ -174,6 +213,51 @@ class LookServiceClass {
   addListener(callback) {
     this._listeners.add(callback);
     return () => this._listeners.delete(callback);
+  }
+
+  /**
+   * Forget the account's look entirely -- in memory and on disk (final review, C1).
+   *
+   * **Why this has to exist.** This service is a module singleton (`export const LookService =
+   * new LookServiceClass()`) holding one cache that is not keyed by anybody: `_memoryCache` in
+   * the bundle, and the single key `@footprint/journal_look` on disk. The bundle is not reloaded
+   * between accounts and `SettingsService.clearSettings()` only removes the keys in its own
+   * `KEYS` map, which this one is not in -- so without this, the second person to sign in on a
+   * phone read the first person's look, and the Journal look screen (whose `readState` was
+   * seeded from `hasLook()`) treated that leftover as proof it had read *their* account, which
+   * made a Save write the first person's look onto the second person's account.
+   *
+   * Called from `SyncBootstrap`'s two wipes -- `teardownLocalData` (sign-out) and
+   * `ensureFreshLocalStore` (account switch) -- beside the drafts, the database and the
+   * settings, which is where this app already empties per-account local state.
+   *
+   * **The subscriptions are kept, and every one of them is told.** Dropping them would leave a
+   * screen that is still mounted holding a dead `useEffect` cleanup and no way to hear the next
+   * account's fetch -- stuck on the previous look, which is the very thing this is for. Telling
+   * them `DEFAULT_LOOK` instead repaints anything still open in today's plain rendering at once.
+   * That notification is deliberately **not** routed through `_setCache`, which must stay the
+   * only writer of `_memoryCache` and must never be called with `DEFAULT_LOOK` -- that invariant
+   * is what makes `hasLook()` exact.
+   *
+   * Never throws: it is called on the way out of an account, and a sign-out that can be refused
+   * by a failing `removeItem` leaves somebody signed in on a phone they are handing over. The
+   * in-memory half is emptied first and unconditionally, because that is the half a screen reads.
+   * @returns {Promise<void>}
+   */
+  async clear() {
+    this._memoryCache = null;
+    try {
+      await AsyncStorage.removeItem(CACHE_KEY);
+    } catch (error) {
+      console.warn('[LookService] Could not remove the cached look:', error?.message);
+    }
+    this._listeners.forEach((callback) => {
+      try {
+        callback(DEFAULT_LOOK);
+      } catch (error) {
+        console.warn('[LookService] A look listener threw:', error?.message);
+      }
+    });
   }
 
   _setCache(look) {
