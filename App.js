@@ -7,11 +7,20 @@ import { AuthProvider } from './src/context/AuthContext';
 import { RealtimeProvider } from './src/context/RealtimeContext';
 import { SyncProvider } from './src/context/SyncContext';
 import { LookProvider, readLook, useLook } from './src/theme/LookProvider';
+import { loadJournalFonts } from './src/theme/fonts';
 
 // 059 (FR-006, SC-004): keep the splash up until the saved look is known and the app has laid
 // out in it, so a person who chose Dark never sees a White frame. Called at load, before the
 // first render, as expo-splash-screen requires.
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+// 073 T011 (FR-011; US4): start loading Caveat and Playfair Display as soon as the module loads,
+// in parallel with everything else here -- fire-and-forget, deliberately never awaited. Unlike
+// the look above, nothing holds the splash or the first render for this: a font not finished
+// loading yet draws the Default font (journalLook.js's `fontAvailable` fallback) rather than
+// blocking anything, so there is nothing for the first paint to wait on. `loadJournalFonts`
+// itself never throws or rejects.
+loadJournalFonts();
 
 const LOOK_READ_TIMEOUT_MS = 1500;
 
