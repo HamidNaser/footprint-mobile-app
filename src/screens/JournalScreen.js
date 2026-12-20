@@ -85,6 +85,9 @@ import { useJournal } from '../hooks/useJournal';
 // 068 T026/T030 (FR-010, US2.1): how many imported memories still wait for a story, for the
 // header icon's own badge -- `null` for "no number", never `0` (see the hook's own header).
 import { useStoryBacklogCount } from '../hooks/useStoryBacklogCount';
+// 073 T010 fix round 1 (C2): the account's journal look, reactive to a fetch that resolves after
+// this screen's first render.
+import { useAccountLook } from '../hooks/useAccountLook';
 
 // Context
 import { useRealtime, useSync } from '../context';
@@ -520,15 +523,19 @@ export default function JournalScreen({ navigation, route }) {
   // Auth context for user info
   const { user: authUser, isAuthenticated } = useAuth();
 
-  // 073 T010 (FR-008, US2): the account's saved journal look (journalType/backgroundId), for the
-  // background picture behind the entry cards below -- read synchronously from `LookService`'s
-  // cache, exactly as `JournalEntryCard` (T009) reads it for font/size/colour, so this render
-  // never waits on the network or AsyncStorage. Nothing in this feature yet calls
-  // `LookService.getLook()` to warm that cache from the server -- the same gap T009 already has
-  // -- so this is deliberately a plain read, not a fetch-and-refresh: adding a live fetch here
-  // reaches into every other screen's test double for `NetworkMonitor`/`ApiClient`, which is
-  // this task's to render the look, not to wire the one missing warm-up call app-wide.
-  const accountLook = LookService.getCachedLookSync();
+  // 073 T010 (FR-008, US2; fix round 1 C1/C2): the account's saved journal look
+  // (journalType/backgroundId), for the background picture behind the entry cards below.
+  // `useAccountLook()` seeds from `LookService`'s already-resolved cache (never blocks this
+  // render) and re-renders this screen if that cache later changes -- a fetch resolving, or a
+  // future save (T013). This screen is the one place in the app that triggers the actual fetch:
+  // `useAccountLook()` itself deliberately does not, so the many `JournalEntryCard`s it also
+  // feeds (via the same hook) never turn into one Hub round trip per card.
+  const accountLook = useAccountLook();
+  useEffect(() => {
+    // `getLook()` never rejects by its own contract (it catches every failure and resolves the
+    // cached answer instead) -- `.catch` is belt-and-braces only.
+    LookService.getLook().catch(() => {});
+  }, []);
 
   // State
   const [selectedDate, setSelectedDate] = useState(new Date());

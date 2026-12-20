@@ -8,6 +8,10 @@
  * `children` are rendered completely unchanged: this component never touches `JournalEntryCard`.
  *
  * RED: `JournalBackground.js` does not exist yet.
+ *
+ * Fix round 1 additions: I1 (the label must not intercept a tap meant for the card below it) and
+ * I2 (the two retired built-in ids, and the dropped `modern`/`home` journal-type prefixes, a real
+ * account can still hold -- `foot-print-web`'s own `resolveBackground` handles exactly these).
  */
 import React from 'react';
 import { Image, Text, View } from 'react-native';
@@ -178,6 +182,58 @@ describe('nothing saved yet', () => {
 
     expect(images(tree).length).toBe(0);
     expect(tree.root.findByProps({ testID: 'fake-card' })).toBeDefined();
+    expect(listUploadedBackgrounds).not.toHaveBeenCalled();
+    expect(listKeptJournalDesigns).not.toHaveBeenCalled();
+  });
+});
+
+// Fix round 1, I1: the label sits over the top of the first card below it (per the prototype),
+// and must never steal a tap meant for that card -- its own Edit/pencil button sits in the same
+// corner.
+describe('the label never intercepts a touch meant for the card below it (I1)', () => {
+  it('has pointerEvents="none"', async () => {
+    const tree = await render({ journalType: 'classic', backgroundId: 'classic-2' });
+
+    const label = tree.root.findByProps({ testID: 'journal-background-label' });
+    expect(label.props.pointerEvents).toBe('none');
+  });
+});
+
+// Fix round 1, I2: a real account can still hold one of the two retired built-in ids, or an id
+// from a journal type (`modern`/`home`) the web dropped entirely before this feature existed --
+// both still need handling that matches `foot-print-web`'s own `resolveBackground`
+// (`JournalContext.jsx`, `origin/release/1.0`).
+describe('retired built-in ids and dropped journal-type prefixes (I2)', () => {
+  it('classic-21 (retired) resolves to Bee, the background RETIRED_BACKGROUNDS kept in its place', async () => {
+    const tree = await render({ journalType: 'classic', backgroundId: 'classic-21' });
+
+    expect(images(tree).some((img) => String(img.props.source?.uri || '').endsWith('/Bee-r4.png'))).toBe(true);
+    expect(labelTexts(tree).join(' ')).toContain('Bee');
+    expect(listUploadedBackgrounds).not.toHaveBeenCalled();
+    expect(listKeptJournalDesigns).not.toHaveBeenCalled();
+  });
+
+  it('events-22 (retired) resolves to Cupids, the background RETIRED_BACKGROUNDS kept in its place', async () => {
+    const tree = await render({ journalType: 'events', backgroundId: 'events-22' });
+
+    expect(images(tree).some((img) => String(img.props.source?.uri || '').endsWith('/Cupids.png'))).toBe(true);
+    expect(labelTexts(tree).join(' ')).toContain('Cupids');
+  });
+
+  it('a modern-N/home-N id is recognised as built-in-shaped and never reaches the Hub, even though it cannot resolve to a picture', async () => {
+    const tree = await render({ journalType: 'classic', backgroundId: 'modern-3' });
+
+    expect(images(tree).length).toBe(0);
+    expect(labelTexts(tree).join(' ')).toContain('modern-3');
+    // The whole point: no authenticated round trip wasted on an id that can never be an upload.
+    expect(listUploadedBackgrounds).not.toHaveBeenCalled();
+    expect(listKeptJournalDesigns).not.toHaveBeenCalled();
+  });
+
+  it('home-1 is likewise recognised as built-in-shaped, not sent to the Hub', async () => {
+    const tree = await render({ journalType: 'classic', backgroundId: 'home-1' });
+
+    expect(images(tree).length).toBe(0);
     expect(listUploadedBackgrounds).not.toHaveBeenCalled();
     expect(listKeptJournalDesigns).not.toHaveBeenCalled();
   });

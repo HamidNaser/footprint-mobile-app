@@ -173,3 +173,59 @@ describe('getCachedLookSync', () => {
     expect(LookService.getCachedLookSync()).toEqual(LOOK);
   });
 });
+
+// 073 T010 fix round 1 (C2): `getCachedLookSync()` on its own is a one-shot read -- a screen or
+// card that reads it once at render time never finds out a fetch resolved after that render.
+// `addListener` is what lets `JournalScreen`/`JournalEntryCard` (via `useAccountLook`) react to
+// the look changing instead of being stuck with whatever was cached (often still `DEFAULT_LOOK`)
+// at first paint -- and, looking ahead, to a future save (T013) the same way.
+describe('addListener', () => {
+  it('is called with the new look once a fetch resolves', async () => {
+    const { LookService } = load();
+    const listener = jest.fn();
+    LookService.addListener(listener);
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+
+    await LookService.getLook();
+
+    expect(listener).toHaveBeenCalledWith(LOOK);
+  });
+
+  it('the unsubscribe function stops further notifications', async () => {
+    const { LookService } = load();
+    const listener = jest.fn();
+    const unsubscribe = LookService.addListener(listener);
+    unsubscribe();
+
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('a failed fetch that falls back to an already-held cache does not fire a spurious notification', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValueOnce({ ...LOOK });
+    await LookService.getLook();
+
+    const listener = jest.fn();
+    LookService.addListener(listener);
+    mockGetAppearance.mockRejectedValueOnce(new Error('offline'));
+    await LookService.getLook();
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('one listener throwing never stops another from being notified, and never escapes getLook', async () => {
+    const { LookService } = load();
+    const bad = jest.fn(() => { throw new Error('boom'); });
+    const good = jest.fn();
+    LookService.addListener(bad);
+    LookService.addListener(good);
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+
+    await expect(LookService.getLook()).resolves.toEqual(LOOK);
+
+    expect(good).toHaveBeenCalledWith(LOOK);
+  });
+});

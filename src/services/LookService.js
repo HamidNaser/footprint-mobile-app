@@ -46,6 +46,11 @@ class LookServiceClass {
     // T008/T009's theme module) can read it synchronously-ish -- after one initial async
     // load -- without re-touching AsyncStorage or the network on every render.
     this._memoryCache = null;
+    // 073 T010 fix round 1 (C1/C2): who to tell when `_memoryCache` changes -- a successful
+    // fetch, or a future save (T013) -- so a screen or card that read the cache before the fetch
+    // landed is not stuck showing a stale (often still `DEFAULT_LOOK`) value forever. See
+    // `useAccountLook` (`src/hooks/useAccountLook.js`), the one place this is consumed from React.
+    this._listeners = new Set();
   }
 
   /**
@@ -58,7 +63,7 @@ class LookServiceClass {
   async getLook() {
     try {
       const fetched = normalize(await SettingsApi.getAppearance());
-      this._memoryCache = fetched;
+      this._setCache(fetched);
       await this._persist(fetched);
       return fetched;
     } catch (error) {
@@ -80,7 +85,7 @@ class LookServiceClass {
     try {
       const stored = await AsyncStorage.getItem(CACHE_KEY);
       if (stored) {
-        this._memoryCache = normalize(JSON.parse(stored));
+        this._setCache(normalize(JSON.parse(stored)));
         return this._memoryCache;
       }
     } catch (error) {
@@ -94,10 +99,41 @@ class LookServiceClass {
    * The already-resolved in-memory cache, for a caller that needs the look synchronously (no
    * network, no AsyncStorage round trip) after `getLook()`/`getCachedLook()` has run once.
    * Before that first load it is the documented default, never `undefined`.
+   *
+   * A one-shot read: it does not itself notice a fetch that resolves later. A caller that needs
+   * to react to that (any screen or card drawing from this look) wants `addListener` below, or
+   * the `useAccountLook` hook built on it -- not a tighter poll of this method.
    * @returns {{journalType: string|null, backgroundId: string|null, font: string|null, textSize: string|null, textColour: string|null}}
    */
   getCachedLookSync() {
     return this._memoryCache ?? DEFAULT_LOOK;
+  }
+
+  /**
+   * Subscribe to the look changing -- a successful `getLook()`/`getCachedLook()`, or a future
+   * `setLook()`-style save (T013). Fires with the new look each time it actually changes the
+   * cache, never on a failure that falls back to what was already held (nothing changed, so
+   * nothing to tell anyone). Returns an unsubscribe function.
+   *
+   * One listener throwing never stops another from being notified, and never escapes back out
+   * of whatever caused the notification (`getLook()` itself must still resolve normally).
+   * @param {(look: object) => void} callback
+   * @returns {() => void}
+   */
+  addListener(callback) {
+    this._listeners.add(callback);
+    return () => this._listeners.delete(callback);
+  }
+
+  _setCache(look) {
+    this._memoryCache = look;
+    this._listeners.forEach((callback) => {
+      try {
+        callback(look);
+      } catch (error) {
+        console.warn('[LookService] A look listener threw:', error?.message);
+      }
+    });
   }
 
   async _persist(look) {

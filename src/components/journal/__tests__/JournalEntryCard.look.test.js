@@ -21,7 +21,10 @@ jest.mock('../EngagementSection', () => ({ EngagementSection: () => null }));
 jest.mock('../../media/AudioPlayer', () => ({ AudioPlayer: () => null }));
 
 jest.mock('../../../services/LookService', () => {
-  const svc = { getCachedLookSync: jest.fn() };
+  // `addListener` (T010 fix round 1): `useAccountLook` subscribes to it on mount. A no-op
+  // unsubscribe is enough here -- this file is about the cached value turning into a style, not
+  // about a fetch resolving after mount (that is `useAccountLook.test.js`'s own file).
+  const svc = { getCachedLookSync: jest.fn(), addListener: jest.fn(() => () => {}) };
   return { LookService: svc, default: svc };
 });
 jest.mock('../../../theme/fonts', () => ({ isFontAvailable: jest.fn(() => true) }));

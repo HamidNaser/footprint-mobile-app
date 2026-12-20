@@ -7,19 +7,21 @@
  * `LookService` is read, its ids reach `JournalBackground`, and nothing else on the screen
  * (header, entries, White/Dark) changes because of it.
  *
- * The screen reads `LookService.getCachedLookSync()` alone -- a plain, synchronous, in-memory
- * read, exactly as `JournalEntryCard` (T009) already reads font/size/colour -- and never calls
- * `LookService.getLook()` itself. Nothing in this feature yet calls `getLook()` anywhere to warm
- * that cache from the server (the same gap T009's own file notes); wiring that warm-up call is
- * not this task's to add, and an earlier draft that did so broke three unrelated JournalScreen
- * test files that have no `NetworkMonitor`/`netinfo` mock of their own, by making every mount of
- * this screen reach for the real network. Reading only the cache avoids that regression and
- * matches what T009 already established.
+ * **Fix round 1 (C1/C2).** The screen seeds from `LookService.getCachedLookSync()` via
+ * `useAccountLook()` (same as `JournalEntryCard`, T009) *and* triggers the actual
+ * `LookService.getLook()` fetch once per mount -- the one thing nothing in this feature did
+ * before this fix, which meant the real look never moved past `DEFAULT_LOOK` on a device. An
+ * earlier draft that warmed the cache via a bare `LookService.getLook().then(setState)` broke
+ * three unrelated JournalScreen test files with no `NetworkMonitor`/`netinfo` mock of their own;
+ * `useAccountLook` fixes that by not reaching `ApiClient` at all in the mocked `LookService`
+ * shape this file (and those three) now share -- `getLook` here is a plain `jest.fn()`, never the
+ * real implementation.
  *
  * Mocks below are the lighter-weight empty-feed harness `JournalScreen.photosIcon.test.js` uses
- * to mount this screen; the only additions are `LookService` (so each case controls what the
- * "account's look" reads) and `JournalBackgroundsApi` (stubbed so a non-built-in id never reaches
- * a real network/token in a case that is not testing that path).
+ * to mount this screen; the additions are `LookService` (a small working fake with real
+ * `addListener`/notify semantics, so a case can prove a late-resolving fetch actually changes
+ * what is rendered) and `JournalBackgroundsApi` (stubbed so a non-built-in id never reaches a
+ * real network/token in a case that is not testing that path).
  */
 
 jest.setTimeout(30000);
@@ -228,15 +230,24 @@ jest.mock('../../services/CaptureLocation', () => {
   return { __esModule: true, ...api, default: api };
 });
 
-// 073 T010: the account's saved look, the only thing this file controls per-case. The screen
-// reads `getCachedLookSync()` alone (a plain, synchronous read, same as `JournalEntryCard`,
-// T009) -- it does not call `getLook()` itself, so there is nothing here to warm the cache from
-// the server; `getLook` is still stubbed so an unrelated accidental call never reaches a real
-// network/token.
+// 073 T010 fix round 1: the account's saved look. A small working fake rather than bare
+// `jest.fn()` stubs -- `addListener` really stores subscribers and `__notify` really calls them,
+// matching the real `LookService`'s own `addListener`/`_setCache` contract (see
+// `services/__tests__/LookService.test.js`) closely enough that `useAccountLook` (real, not
+// mocked, in this file) behaves exactly as it would against the real service. `getLook` defaults
+// to resolving whatever `getCachedLookSync()` currently returns -- each case overrides either as
+// needed.
 jest.mock('../../services/LookService', () => {
+  let listeners = [];
   const LookService = {
     getCachedLookSync: jest.fn(),
     getLook: jest.fn(async () => LookService.getCachedLookSync()),
+    addListener: jest.fn((callback) => {
+      listeners.push(callback);
+      return () => { listeners = listeners.filter((l) => l !== callback); };
+    }),
+    __notify: (look) => listeners.forEach((callback) => callback(look)),
+    __resetListeners: () => { listeners = []; },
   };
   return { __esModule: true, LookService, default: LookService };
 });
@@ -296,6 +307,10 @@ afterEach(() => {
       /* already gone */
     }
   }
+  // Unmounting above already unsubscribes every `useAccountLook` listener via its own cleanup;
+  // this is belt-and-braces so a leftover from a tree that failed to unmount cleanly can never
+  // leak a notification into the next test.
+  LookService.__resetListeners();
   jest.clearAllMocks();
 });
 
@@ -385,8 +400,8 @@ describe('offline, or a failed list call for an uploaded/made-journal id (US2 sc
   });
 });
 
-describe('the screen never calls LookService.getLook() itself (architecture note)', () => {
-  it('reads only the already-warmed cache -- nothing here triggers a live network/token round trip', async () => {
+describe('the screen triggers the actual fetch once per mount (C1 fix)', () => {
+  it('calls LookService.getLook() exactly once, warming the cache for this session', async () => {
     LookService.getCachedLookSync.mockReturnValue({
       journalType: 'classic',
       backgroundId: 'classic-2',
@@ -399,6 +414,47 @@ describe('the screen never calls LookService.getLook() itself (architecture note
     mounted.push(tree);
     await flush();
 
-    expect(LookService.getLook).not.toHaveBeenCalled();
+    expect(LookService.getLook).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a fetch resolving after mount actually updates what is rendered (C2 fix)', () => {
+  it('swaps the background picture and label once LookService.getLook() resolves with a different look', async () => {
+    // What this device already had cached, before this mount -- the never-chosen default, the
+    // realistic worst case the bug report described (nothing had ever warmed the cache).
+    LookService.getCachedLookSync.mockReturnValue({
+      journalType: null,
+      backgroundId: null,
+      font: null,
+      textSize: null,
+      textColour: null,
+    });
+    // What the server actually has saved, which only arrives once `getLook()` resolves --
+    // mirroring the real `LookService._setCache`, notification happens as part of resolving,
+    // not as some separate later event.
+    LookService.getLook.mockImplementation(async () => {
+      const fetched = {
+        journalType: 'events',
+        backgroundId: 'events-5',
+        font: null,
+        textSize: null,
+        textColour: null,
+      };
+      LookService.__notify(fetched);
+      return fetched;
+    });
+
+    const tree = await render();
+    mounted.push(tree);
+    await flush();
+
+    // What actually rendered is the server's answer (events-5 is Space, JOURNALS index 4,
+    // foot-print-web JournalCustomizationSidebar.jsx), never the cached default this device
+    // started with -- proving the update came from the fetch resolving, not from a render-time
+    // snapshot of whatever `getCachedLookSync()` happened to hold at first paint.
+    expect(byTestId(tree, 'journal-background-image')).toBeDefined();
+    expect(byTestId(tree, 'journal-background-label')).toBeDefined();
+    expect(textsAnywhere(byTestId(tree, 'journal-background-label')).join(' ')).toContain('Events');
+    expect(textsAnywhere(byTestId(tree, 'journal-background-label')).join(' ')).toContain('Space');
   });
 });

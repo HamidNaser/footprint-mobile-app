@@ -50,15 +50,18 @@ import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { inkFor } from '../../theme/palettes';
 // 073 T009 (FR-006, US2): the account's journal look -- font, size, colour -- applied to the
-// entry's text content only. `LookService.getCachedLookSync()` is the synchronous, already-
-// resolved read this render path needs (T007): no network or storage touched here, and never
-// `null`/`undefined` before the first load (it reads as `DEFAULT_LOOK`, which renders exactly
-// today's appearance). `getJournalTextStyle` (T008) turns that look, the phone's own White/Dark
+// entry's text content only. `useAccountLook()` (T010 fix round 1, C2) seeds from `LookService`'s
+// already-resolved cache -- no network or storage touched here, and never `null`/`undefined`
+// before the first load (it reads as `DEFAULT_LOOK`, which renders exactly today's appearance) --
+// and re-renders this card if that cache later changes (a fetch `JournalScreen` triggers once per
+// mount resolving after this card already drew, or a future save). It does not itself trigger a
+// fetch: many cards mount this hook at once, one per entry on screen, and must not turn into one
+// Hub round trip each. `getJournalTextStyle` (T008) turns that look, the phone's own White/Dark
 // theme and its palette into the actual style; `isFontAvailable` (T011) is handed through as
 // `fontAvailable` so Handwriting/Elegant never draw literally-named-but-unregistered fonts before
 // `loadJournalFonts` (`App.js`) has finished loading them -- the style falls back to Default until
 // then, exactly as `getJournalTextStyle`'s own `fontAvailable` contract promises.
-import { LookService } from '../../services/LookService';
+import { useAccountLook } from '../../hooks/useAccountLook';
 import { getJournalTextStyle } from '../../theme/journalLook';
 import { isFontAvailable } from '../../theme/fonts';
 
@@ -707,12 +710,13 @@ export const JournalEntryCard = memo(({
   const { look: theme, palette } = useLook();
   const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
   const primaryInk = inkFor(palette, primaryColor);
-  // 073 T009 (FR-006, FR-012): the account's look, read synchronously from the cache T007 keeps
-  // -- a card render never waits on the network or AsyncStorage. `useMemo` so a re-render that
-  // changes neither the cached look, the theme nor the palette reuses the same style object,
-  // which keeps `TextBlock`'s own `memo` from re-rendering every text block in the card for an
-  // unrelated prop change elsewhere on it.
-  const accountLook = LookService.getCachedLookSync();
+  // 073 T009 (FR-006, FR-012); T010 fix round 1 (C2): the account's look, reactive via
+  // `useAccountLook()` -- a card render never waits on the network or AsyncStorage, and this
+  // card updates itself once a fetch resolves after it has already drawn. `useMemo` so a
+  // re-render that changes neither the look, the theme nor the palette reuses the same style
+  // object, which keeps `TextBlock`'s own `memo` from re-rendering every text block in the card
+  // for an unrelated prop change elsewhere on it.
+  const accountLook = useAccountLook();
   const journalTextStyle = useMemo(
     () => getJournalTextStyle(accountLook, theme, palette, { fontAvailable: isFontAvailable }),
     [accountLook, theme, palette],

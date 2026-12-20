@@ -71,7 +71,30 @@ const BUILT_IN_BACKGROUNDS = [
   { name: 'Bee (option 1)', src: '/Bee-option1.png' },
 ];
 
-const BUILT_IN_ID_PATTERN = /^(?:classic|events)-(\d+)$/;
+// `modern` and `home` are matched too, although neither journal type exists any more (the web
+// dropped both layouts entirely) -- a real account can still hold a `modern-<n>`/`home-<n>`
+// backgroundId from before that drop, and recognising the shape here is what stops such an id
+// being mistaken for an upload and sent through two pointless, always-failing authenticated Hub
+// calls before falling back. The phone has no catalogue entries behind either prefix (the web
+// never offered a separate background list for them that survived), so one always resolves to
+// "cannot resolve" (`resolveBuiltIn` returns `null`) -- immediately, with no network at all,
+// which is the whole saving. Mirrors `resolveBackground`'s own `looksBuiltIn` test,
+// `foot-print-web/src/context/JournalContext.jsx`, `origin/release/1.0`.
+const BUILT_IN_ID_PATTERN = /^(classic|events|modern|home)-(\d+)$/;
+
+/** Prefixes `BUILT_IN_BACKGROUNDS` actually has catalogue data for. */
+const CATALOGUED_PREFIXES = new Set(['classic', 'events']);
+
+/**
+ * Positions dropped from the end of the built-in list in the owner's Keep/Drop review
+ * (2026-11-08), each mapped to the position of the background that was kept in its place --
+ * copied from `foot-print-web`'s own `RETIRED_BACKGROUNDS` (`JournalCustomizationSidebar.jsx`,
+ * `origin/release/1.0`: `{ 21: 6, 22: 19 }`, applied in `resolveBackground`/
+ * `JournalContext.jsx`). A real account's saved `backgroundId` can still be `classic-21` or
+ * `classic-22` -- without this alias those read as "the phone cannot resolve it" even though the
+ * web shows a real picture for them today.
+ */
+const RETIRED_BACKGROUND_POSITIONS = { 21: 6, 22: 19 };
 
 function displayTypeName(journalType) {
   if (!journalType) return null;
@@ -87,7 +110,12 @@ function displayTypeName(journalType) {
 function resolveBuiltIn(backgroundId) {
   const match = BUILT_IN_ID_PATTERN.exec(backgroundId || '');
   if (!match) return undefined;
-  const index = Number(match[1]) - 1;
+  const [, prefix, rawPosition] = match;
+  // `modern`/`home` match the shape (so such an id is never sent to the Hub as if it were an
+  // upload) but carry no catalogue data at all -- always "cannot resolve", never a lookup.
+  if (!CATALOGUED_PREFIXES.has(prefix)) return null;
+  const position = Number(rawPosition);
+  const index = (RETIRED_BACKGROUND_POSITIONS[position] || position) - 1;
   return BUILT_IN_BACKGROUNDS[index] || null;
 }
 
@@ -181,7 +209,11 @@ export function JournalBackground({ journalType, backgroundId, children }) {
         />
       )}
       {showLabel && (
-        <View style={styles.labelPill} testID="journal-background-label">
+        // I1 (fix round 1): purely informational, drawn over the top of the first card below it
+        // -- `pointerEvents="none"` so it never intercepts a tap meant for that card (its own
+        // Edit/pencil button sits in the same corner), letting the touch fall through to
+        // whatever is actually underneath.
+        <View style={styles.labelPill} testID="journal-background-label" pointerEvents="none">
           <Text style={styles.labelText} numberOfLines={1}>
             {`${typeName} · ${backgroundName}`}
           </Text>
