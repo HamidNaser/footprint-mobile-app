@@ -1,0 +1,175 @@
+// 073 T007: LookService reads the account's journal look (journalType/backgroundId/font/
+// textSize/textColour) from `GET /settings/appearance` via SettingsApi.getAppearance(), caches
+// the last successful answer, and never blocks the Journal on a slow or failing network
+// (FR-006). Read-only: the save side is a later task.
+//
+// NOT the phone's own White/Dark theme -- that is SettingsService's `theme` (059,
+// `@footprint/theme`), explicitly never sent to the server. This is the ACCOUNT's look, read
+// from the server -- a separate concept, covered nowhere else.
+//
+// Same mocking discipline as the navigator's "look" suites: `jest.resetModules()` + `jest.doMock`
+// + `require`, so each test gets a fresh in-memory cache while sharing (or not) a fake
+// AsyncStorage backing store, to prove persistence survives a fresh module instance (an app
+// restart) as well as a same-session failure.
+
+const mockStore = {};
+let mockGetAppearance;
+
+function load({ clearStore = true } = {}) {
+  jest.resetModules();
+  if (clearStore) {
+    Object.keys(mockStore).forEach((k) => delete mockStore[k]);
+  }
+  mockGetAppearance = jest.fn();
+
+  jest.doMock('@react-native-async-storage/async-storage', () => ({
+    __esModule: true,
+    default: {
+      getItem: jest.fn(async (key) => (key in mockStore ? mockStore[key] : null)),
+      setItem: jest.fn(async (key, value) => {
+        mockStore[key] = value;
+      }),
+    },
+  }));
+  jest.doMock('../../api/SettingsApi', () => ({
+    SettingsApi: { getAppearance: (...args) => mockGetAppearance(...args) },
+  }));
+
+  // eslint-disable-next-line global-require
+  return require('../LookService');
+}
+
+const LOOK = Object.freeze({
+  journalType: 'classic',
+  backgroundId: 'bg-sunrise',
+  font: 'serif',
+  textSize: 'large',
+  textColour: '#112233',
+});
+
+beforeEach(() => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+describe('DEFAULT_LOOK', () => {
+  it('is every field null -- "use today\'s rendering defaults"', () => {
+    const { DEFAULT_LOOK } = load();
+    expect(DEFAULT_LOOK).toEqual({
+      journalType: null,
+      backgroundId: null,
+      font: null,
+      textSize: null,
+      textColour: null,
+    });
+  });
+});
+
+describe('getLook: successful fetch', () => {
+  it('fetches via SettingsApi.getAppearance and returns it as-is', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+
+    await expect(LookService.getLook()).resolves.toEqual(LOOK);
+    expect(mockGetAppearance).toHaveBeenCalledTimes(1);
+  });
+
+  it('a null font/textSize/textColour (never chosen) passes through unchanged', async () => {
+    const { LookService } = load();
+    const neverChosen = { journalType: 'classic', backgroundId: 'bg-1', font: null, textSize: null, textColour: null };
+    mockGetAppearance.mockResolvedValue(neverChosen);
+
+    await expect(LookService.getLook()).resolves.toEqual(neverChosen);
+  });
+});
+
+describe('getLook: offline or failure', () => {
+  it('returns the last cached answer instead of throwing', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValueOnce({ ...LOOK });
+    await LookService.getLook();
+
+    mockGetAppearance.mockRejectedValueOnce(new Error('offline'));
+    await expect(LookService.getLook()).resolves.toEqual(LOOK);
+  });
+
+  it('with no cache at all, returns the documented default rather than throwing', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+    mockGetAppearance.mockRejectedValue(new Error('offline'));
+
+    await expect(LookService.getLook()).resolves.toEqual(DEFAULT_LOOK);
+  });
+
+  it('a rejected promise never propagates out of getLook', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockRejectedValue(new Error('network down'));
+
+    await expect(LookService.getLook()).resolves.toBeDefined();
+  });
+});
+
+describe('cache persists across calls', () => {
+  it('a successful fetch is persisted, and read back on the very next call even if the fetch then fails', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValueOnce({ ...LOOK });
+    const first = await LookService.getLook();
+
+    mockGetAppearance.mockRejectedValue(new Error('offline'));
+    const second = await LookService.getLook();
+
+    expect(second).toEqual(first);
+  });
+
+  it('survives a fresh module instance (e.g. an app restart) via the persisted store, not just memory', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+
+    // A brand-new in-memory instance, same backing AsyncStorage store, with the network down --
+    // nothing proves this came from storage except that it has no other way to know it.
+    const { LookService: afterRestart } = load({ clearStore: false });
+    mockGetAppearance.mockRejectedValue(new Error('offline'));
+
+    await expect(afterRestart.getLook()).resolves.toEqual(LOOK);
+  });
+});
+
+describe('getCachedLook', () => {
+  it('returns the documented default when nothing has ever been fetched or stored', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+
+    await expect(LookService.getCachedLook()).resolves.toEqual(DEFAULT_LOOK);
+    expect(mockGetAppearance).not.toHaveBeenCalled();
+  });
+
+  it('never calls the network', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+    await LookService.getLook();
+    mockGetAppearance.mockClear();
+
+    await LookService.getCachedLook();
+
+    expect(mockGetAppearance).not.toHaveBeenCalled();
+  });
+});
+
+describe('getCachedLookSync', () => {
+  it('is the documented default before any load has happened', () => {
+    const { LookService, DEFAULT_LOOK } = load();
+
+    expect(LookService.getCachedLookSync()).toEqual(DEFAULT_LOOK);
+  });
+
+  it('is the resolved value immediately after a successful getLook, with no further await needed', async () => {
+    const { LookService } = load();
+    mockGetAppearance.mockResolvedValue({ ...LOOK });
+
+    await LookService.getLook();
+
+    expect(LookService.getCachedLookSync()).toEqual(LOOK);
+  });
+});

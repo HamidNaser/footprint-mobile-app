@@ -68,6 +68,18 @@ class SettingsApiClass {
     const url = buildUrl(this.baseUrl, SETTINGS_ENDPOINTS.UPDATE_SUGGESTIONS);
     return ApiClient.put(url, settings);
   }
+
+  /**
+   * Get the current user's journal look (073): journalType, backgroundId, font, textSize,
+   * textColour. `font`/`textSize`/`textColour` are `null` when never chosen -- callers read
+   * that as "use today's rendering defaults". Read-only: the save side (PUT .../look) is a
+   * later task.
+   * @returns {Promise<{ journalType: string, backgroundId: string, font: string|null, textSize: string|null, textColour: string|null }>}
+   */
+  async getAppearance() {
+    const url = buildUrl(this.baseUrl, SETTINGS_ENDPOINTS.GET_APPEARANCE);
+    return ApiClient.get(url);
+  }
 }
 
 export const SettingsApi = new SettingsApiClass();

@@ -223,6 +223,9 @@ export const SETTINGS_ENDPOINTS = {
   UPDATE_LOCATION: '/settings/location',
   GET_SUGGESTIONS: '/settings/suggestions',
   UPDATE_SUGGESTIONS: '/settings/suggestions',
+  // Feature 073: the account's journal look (journalType/backgroundId/font/textSize/
+  // textColour). Read-only here -- T007 only reads it; the save side (PUT .../look) is T013.
+  GET_APPEARANCE: '/settings/appearance',
 };
 
 /**
