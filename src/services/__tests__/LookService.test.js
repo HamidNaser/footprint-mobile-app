@@ -1,7 +1,8 @@
 // 073 T007: LookService reads the account's journal look (journalType/backgroundId/font/
 // textSize/textColour) from `GET /settings/appearance` via SettingsApi.getAppearance(), caches
 // the last successful answer, and never blocks the Journal on a slow or failing network
-// (FR-006). Read-only: the save side is a later task.
+// (FR-006). The save side -- `saveLook`, through `PUT /settings/appearance/look` -- was added
+// in T013 and is covered by its own describe block at the end of this file.
 //
 // NOT the phone's own White/Dark theme -- that is SettingsService's `theme` (059,
 // `@footprint/theme`), explicitly never sent to the server. This is the ACCOUNT's look, read
@@ -14,6 +15,7 @@
 
 const mockStore = {};
 let mockGetAppearance;
+let mockUpdateLook;
 
 function load({ clearStore = true } = {}) {
   jest.resetModules();
@@ -21,6 +23,7 @@ function load({ clearStore = true } = {}) {
     Object.keys(mockStore).forEach((k) => delete mockStore[k]);
   }
   mockGetAppearance = jest.fn();
+  mockUpdateLook = jest.fn();
 
   jest.doMock('@react-native-async-storage/async-storage', () => ({
     __esModule: true,
@@ -32,7 +35,10 @@ function load({ clearStore = true } = {}) {
     },
   }));
   jest.doMock('../../api/SettingsApi', () => ({
-    SettingsApi: { getAppearance: (...args) => mockGetAppearance(...args) },
+    SettingsApi: {
+      getAppearance: (...args) => mockGetAppearance(...args),
+      updateLook: (...args) => mockUpdateLook(...args),
+    },
   }));
 
   // eslint-disable-next-line global-require
@@ -227,5 +233,78 @@ describe('addListener', () => {
     await expect(LookService.getLook()).resolves.toEqual(LOOK);
 
     expect(good).toHaveBeenCalledWith(LOOK);
+  });
+});
+
+// 073 T013: the save side. `PUT /settings/appearance/look` through `SettingsApi.updateLook`,
+// with the server's own answer becoming the look every open screen draws -- and nothing
+// cached, persisted or announced when the server did not accept the write (FR-010, FR-013).
+describe('saveLook', () => {
+  it('sends the whole look through SettingsApi.updateLook and answers with the saved five', async () => {
+    const { LookService } = load();
+    mockUpdateLook.mockResolvedValue({ ...LOOK });
+
+    await expect(LookService.saveLook({ ...LOOK })).resolves.toEqual(LOOK);
+
+    expect(mockUpdateLook).toHaveBeenCalledTimes(1);
+    expect(mockUpdateLook).toHaveBeenCalledWith(LOOK);
+  });
+
+  it('caches the SERVER\'s answer, not what was sent, so a normalised field is what gets drawn', async () => {
+    const { LookService } = load();
+    mockUpdateLook.mockResolvedValue({ ...LOOK, textColour: null });
+
+    await LookService.saveLook({ ...LOOK });
+
+    expect(LookService.getCachedLookSync()).toEqual({ ...LOOK, textColour: null });
+  });
+
+  it('tells every listener, so open screens repaint without refetching', async () => {
+    const { LookService } = load();
+    const listener = jest.fn();
+    LookService.addListener(listener);
+    mockUpdateLook.mockResolvedValue({ ...LOOK });
+
+    await LookService.saveLook({ ...LOOK });
+
+    expect(listener).toHaveBeenCalledWith(LOOK);
+  });
+
+  it('persists it, so the next session opens on the saved look', async () => {
+    const { LookService } = load();
+    mockUpdateLook.mockResolvedValue({ ...LOOK });
+    await LookService.saveLook({ ...LOOK });
+
+    // A fresh module instance (an app restart) sharing the same backing store.
+    const restarted = load({ clearStore: false });
+    await expect(restarted.LookService.getCachedLook()).resolves.toEqual(LOOK);
+  });
+
+  it('throws when the server refuses, and changes nothing anywhere (FR-010, FR-013)', async () => {
+    const { LookService, DEFAULT_LOOK } = load();
+    const listener = jest.fn();
+    LookService.addListener(listener);
+    const refused = Object.assign(new Error('textColour must be #RRGGBB or null.'), {
+      status: 400,
+      data: { reason: 'invalid_value' },
+    });
+    mockUpdateLook.mockRejectedValue(refused);
+
+    await expect(LookService.saveLook({ ...LOOK })).rejects.toBe(refused);
+
+    expect(LookService.getCachedLookSync()).toEqual(DEFAULT_LOOK);
+    expect(listener).not.toHaveBeenCalled();
+    expect(Object.keys(mockStore)).toHaveLength(0);
+  });
+
+  it('leaves an earlier look untouched when a later save is refused', async () => {
+    const { LookService } = load();
+    mockUpdateLook.mockResolvedValueOnce({ ...LOOK });
+    await LookService.saveLook({ ...LOOK });
+
+    mockUpdateLook.mockRejectedValueOnce(Object.assign(new Error('No internet connection'), { code: 'OFFLINE' }));
+    await expect(LookService.saveLook({ ...LOOK, font: 'elegant' })).rejects.toThrow('No internet connection');
+
+    expect(LookService.getCachedLookSync()).toEqual(LOOK);
   });
 });

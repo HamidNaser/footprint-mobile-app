@@ -224,8 +224,11 @@ export const SETTINGS_ENDPOINTS = {
   GET_SUGGESTIONS: '/settings/suggestions',
   UPDATE_SUGGESTIONS: '/settings/suggestions',
   // Feature 073: the account's journal look (journalType/backgroundId/font/textSize/
-  // textColour). Read-only here -- T007 only reads it; the save side (PUT .../look) is T013.
+  // textColour). `GET_APPEARANCE` is T007's read; `UPDATE_APPEARANCE_LOOK` is T013's save --
+  // the NEW five-field route (contracts/api.md), not the old `PUT /settings/appearance`, which
+  // writes only journalType and backgroundId and deliberately leaves the other three alone.
   GET_APPEARANCE: '/settings/appearance',
+  UPDATE_APPEARANCE_LOOK: '/settings/appearance/look',
 };
 
 /**

@@ -123,6 +123,31 @@ export const JOURNAL_FONT_FAMILIES = Object.freeze({
  */
 const AUTOMATIC = Object.freeze({ r: 0x33, g: 0x33, b: 0x33 });
 
+/**
+ * The six colours the phone offers (073 T013, FR-007, US3 scenario 2) -- exactly
+ * `foot-print-web`'s own `colorPresets` (`JournalCustomizationSidebar.jsx`,
+ * `origin/release/1.0`), ids, values and order, so one account's colour means the same thing on
+ * both. The web also offers a free colour picker beside these; the phone offers only the six,
+ * and a colour chosen on the web that is none of them is kept and shown with none ticked
+ * (FR-014) rather than snapped to the nearest.
+ *
+ * Black is first and is the "automatic" one: `#333333` is stored as `null` (see `AUTOMATIC`
+ * above and the web's `textColourForAccount`), which is why it follows the phone's own
+ * White/Dark theme instead of being drawn literally.
+ *
+ * They live in `src/theme/` rather than beside the screen because a colour literal anywhere
+ * else under `src/` is a guard failure (`theme/__tests__/noStrayColours.test.js`) -- and because
+ * this is where the rules about what a saved colour means already are.
+ */
+export const TEXT_COLOUR_SWATCHES = Object.freeze([
+  Object.freeze({ id: 'black', colour: '#333333', name: 'Black' }),
+  Object.freeze({ id: 'navy', colour: '#1a365d', name: 'Navy' }),
+  Object.freeze({ id: 'brown', colour: '#5d4037', name: 'Brown' }),
+  Object.freeze({ id: 'maroon', colour: '#800020', name: 'Maroon' }),
+  Object.freeze({ id: 'forest', colour: '#2d5a27', name: 'Forest' }),
+  Object.freeze({ id: 'purple', colour: '#4a148c', name: 'Purple' }),
+]);
+
 const HEX = /^#?(?:([0-9a-f]{3})|([0-9a-f]{6}))$/;
 
 /**
@@ -142,6 +167,47 @@ export function parseColour(value) {
     g: parseInt(six.slice(2, 4), 16),
     b: parseInt(six.slice(4, 6), 16),
   };
+}
+
+/**
+ * Whether two saved colours are the same colour, however they are spelled (`#333`, `#333333`,
+ * `#333333` in capitals, a stray space). Anything unreadable equals nothing, not even itself:
+ * a value this module cannot read is not a colour, so it can never tick a swatch.
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
+export function sameColour(a, b) {
+  const left = parseColour(a);
+  const right = parseColour(b);
+  if (!left || !right) return false;
+  return left.r === right.r && left.g === right.g && left.b === right.b;
+}
+
+/**
+ * Whether a saved colour means "automatic" -- follow the phone's own White/Dark theme. That is
+ * `null` (never chosen), the Black swatch `#333333`, and anything unreadable, which is exactly
+ * what `getJournalTextStyle` draws with the theme's own colour.
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function isAutomaticTextColour(value) {
+  const rgb = parseColour(value);
+  return !rgb || (rgb.r === AUTOMATIC.r && rgb.g === AUTOMATIC.g && rgb.b === AUTOMATIC.b);
+}
+
+/**
+ * What to SAVE for a colour shown on screen: "automatic" is stored as `null`, exactly as the
+ * web stores its own Black (`textColourForAccount` in `foot-print-web`'s `JournalContext.jsx`),
+ * so the two clients agree about what Black means. Any other colour is stored as it stands,
+ * trimmed -- including a custom colour from the web the phone's six swatches do not offer,
+ * which is how saving a font change here cannot lose it (FR-014).
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function textColourForAccount(value) {
+  if (isAutomaticTextColour(value)) return null;
+  return value.trim();
 }
 
 /**

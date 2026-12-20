@@ -554,3 +554,76 @@ describe('073 T008 getJournalTextStyle: the shape it hands back', () => {
     expect(given).toEqual(copy);
   });
 });
+
+// 073 T013: the six colours the phone offers, and the three answers the Journal look screen
+// needs about a saved colour -- is it one of them, is it "automatic", and what is stored for it.
+describe('073 T013 TEXT_COLOUR_SWATCHES', () => {
+  // eslint-disable-next-line global-require
+  const { TEXT_COLOUR_SWATCHES, isAutomaticTextColour } = require('../journalLook');
+
+  it('is exactly the web\'s own six presets, in the same order and the same values', () => {
+    // `foot-print-web/src/components/JournalCustomizationSidebar.jsx`, `colorPresets`
+    // (`origin/release/1.0`). Written out here rather than imported so a change on either side
+    // has to be made deliberately on both, which is the whole point of the two agreeing.
+    expect(TEXT_COLOUR_SWATCHES.map((s) => [s.id, s.colour, s.name])).toEqual([
+      ['black', '#333333', 'Black'],
+      ['navy', '#1a365d', 'Navy'],
+      ['brown', '#5d4037', 'Brown'],
+      ['maroon', '#800020', 'Maroon'],
+      ['forest', '#2d5a27', 'Forest'],
+      ['purple', '#4a148c', 'Purple'],
+    ]);
+  });
+
+  it('has Black first, and Black is the automatic one', () => {
+    expect(isAutomaticTextColour(TEXT_COLOUR_SWATCHES[0].colour)).toBe(true);
+    TEXT_COLOUR_SWATCHES.slice(1).forEach((swatch) => {
+      expect(isAutomaticTextColour(swatch.colour)).toBe(false);
+    });
+  });
+});
+
+describe('073 T013 sameColour', () => {
+  const { sameColour } = require('../journalLook'); // eslint-disable-line global-require
+
+  it('matches the same colour however it is spelled', () => {
+    expect(sameColour('#1A365D', '#1a365d')).toBe(true);
+    expect(sameColour(' #333333 ', '#333')).toBe(true);
+  });
+
+  it('does not match two different colours', () => {
+    expect(sameColour('#1a365d', '#800020')).toBe(false);
+  });
+
+  it('treats anything it cannot read as matching nothing, not even itself', () => {
+    expect(sameColour(null, null)).toBe(false);
+    expect(sameColour('rebeccapurple', 'rebeccapurple')).toBe(false);
+    expect(sameColour('#1a365d', undefined)).toBe(false);
+  });
+});
+
+describe('073 T013 isAutomaticTextColour / textColourForAccount', () => {
+  const { isAutomaticTextColour, textColourForAccount } = require('../journalLook'); // eslint-disable-line global-require
+
+  it('null, Black and anything unreadable are automatic', () => {
+    expect(isAutomaticTextColour(null)).toBe(true);
+    expect(isAutomaticTextColour('#333333')).toBe(true);
+    expect(isAutomaticTextColour('#333')).toBe(true);
+    expect(isAutomaticTextColour('rgb(51,51,51)')).toBe(true);
+  });
+
+  it('any other colour is not automatic', () => {
+    expect(isAutomaticTextColour('#1a365d')).toBe(false);
+    expect(isAutomaticTextColour('#7b2d8e')).toBe(false);
+  });
+
+  it('stores automatic as null, the way the web stores its own Black', () => {
+    expect(textColourForAccount(null)).toBeNull();
+    expect(textColourForAccount('#333333')).toBeNull();
+  });
+
+  it('stores any other colour as it stands, including one the six swatches do not offer (FR-014)', () => {
+    expect(textColourForAccount('#1a365d')).toBe('#1a365d');
+    expect(textColourForAccount(' #7b2d8e ')).toBe('#7b2d8e');
+  });
+});

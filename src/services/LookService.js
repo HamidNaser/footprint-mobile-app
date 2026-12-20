@@ -1,8 +1,9 @@
 /**
  * LookService (073 T007): the account's journal look -- journalType, backgroundId, font,
  * textSize, textColour -- read from `GET /settings/appearance` (`SettingsApi.getAppearance`)
- * and cached so the Journal screen is never blocked waiting on the network (FR-006). Read-only:
- * the save side (`PUT /settings/appearance/look`) belongs to a later task.
+ * and cached so the Journal screen is never blocked waiting on the network (FR-006), and saved
+ * back through `PUT /settings/appearance/look` (`SettingsApi.updateLook`) by `saveLook` (T013),
+ * which is the only writer.
  *
  * NOT the phone's own White/Dark theme -- that is `SettingsService`'s `theme` (feature 059,
  * AsyncStorage key `@footprint/theme`), explicitly never sent to the server. This is the
@@ -73,6 +74,34 @@ class LookServiceClass {
   }
 
   /**
+   * Save the whole look to the account (073 T013, FR-010) through the five-field route
+   * (`SettingsApi.updateLook`), then make it the look every open screen is drawing.
+   *
+   * Unlike `getLook`, this **does throw**: a save is a deliberate act with a Save button behind
+   * it, and swallowing its failure would leave somebody looking at their old look with no idea
+   * their choice went nowhere. The caller shows the message. Nothing is cached or persisted
+   * unless the server actually accepted the write, so a refused save (a 400 `invalid_value`, a
+   * 401, offline) changes nothing anywhere -- FR-013's "changing nothing" and FR-010's "nothing
+   * on Cancel" are the same guarantee from two directions.
+   *
+   * What is cached is the server's own answer -- the saved five it returns -- not what was sent,
+   * so a field the server normalised is what the rest of the app goes on to draw. `_setCache`
+   * notifies every `addListener` subscriber (and therefore every `useAccountLook`), which is how
+   * the Journal screen and its cards repaint the moment Save succeeds, with no refetch.
+   *
+   * @param {{ journalType: string, backgroundId: string, font: string, textSize: string, textColour: string|null }} look
+   * @returns {Promise<{journalType: string|null, backgroundId: string|null, font: string|null, textSize: string|null, textColour: string|null}>}
+   * @throws the `ApiError` from `ApiClient` -- `status` 400 with `data.reason` `'invalid_value'`
+   *   for a value the server refuses, `code` `'OFFLINE'`/`'NETWORK_ERROR'` for no connection
+   */
+  async saveLook(look) {
+    const saved = normalize(await SettingsApi.updateLook(look));
+    this._setCache(saved);
+    await this._persist(saved);
+    return saved;
+  }
+
+  /**
    * The last known-good answer, without touching the network: this session's if there is one,
    * otherwise the one persisted from the last session, otherwise the documented default.
    * @returns {Promise<{journalType: string|null, backgroundId: string|null, font: string|null, textSize: string|null, textColour: string|null}>}
@@ -110,8 +139,8 @@ class LookServiceClass {
   }
 
   /**
-   * Subscribe to the look changing -- a successful `getLook()`/`getCachedLook()`, or a future
-   * `setLook()`-style save (T013). Fires with the new look each time it actually changes the
+   * Subscribe to the look changing -- a successful `getLook()`/`getCachedLook()`, or a
+   * successful `saveLook()` (T013). Fires with the new look each time it actually changes the
    * cache, never on a failure that falls back to what was already held (nothing changed, so
    * nothing to tell anyone). Returns an unsubscribe function.
    *

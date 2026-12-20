@@ -72,13 +72,44 @@ class SettingsApiClass {
   /**
    * Get the current user's journal look (073): journalType, backgroundId, font, textSize,
    * textColour. `font`/`textSize`/`textColour` are `null` when never chosen -- callers read
-   * that as "use today's rendering defaults". Read-only: the save side (PUT .../look) is a
-   * later task.
+   * that as "use today's rendering defaults".
    * @returns {Promise<{ journalType: string, backgroundId: string, font: string|null, textSize: string|null, textColour: string|null }>}
    */
   async getAppearance() {
     const url = buildUrl(this.baseUrl, SETTINGS_ENDPOINTS.GET_APPEARANCE);
     return ApiClient.get(url);
+  }
+
+  /**
+   * Save the account's whole journal look in one write (073 T013, FR-010; `PUT
+   * /settings/appearance/look`). All five fields go together and the route replaces all five --
+   * it is not a patch, so a caller must send what it wants kept, including a custom `textColour`
+   * it did not change (FR-014).
+   *
+   * Deliberately NOT the old `PUT /settings/appearance`, which writes only journalType and
+   * backgroundId and leaves font, size and colour untouched.
+   *
+   * What the server will refuse with 400 `{reason: 'invalid_value', message}` (see
+   * `SettingsController.UpdateLookSettings`), which `ApiClient` raises as an `ApiError` whose
+   * `message` is the server's own: `journalType`/`backgroundId` missing or over 100 characters;
+   * `font` not one of `default|serif|monospace|handwriting|elegant`; `textSize` not one of
+   * `small|medium|large`; `textColour` neither `#RRGGBB` nor null. The server is the source of
+   * truth for all four -- nothing is validated twice here.
+   *
+   * @param {{ journalType: string, backgroundId: string, font: string, textSize: string, textColour: string|null }} look
+   * @returns {Promise<{ journalType: string, backgroundId: string, font: string|null, textSize: string|null, textColour: string|null }>} the saved five
+   */
+  async updateLook(look) {
+    const url = buildUrl(this.baseUrl, SETTINGS_ENDPOINTS.UPDATE_APPEARANCE_LOOK);
+    return ApiClient.put(url, {
+      journalType: look?.journalType ?? null,
+      backgroundId: look?.backgroundId ?? null,
+      font: look?.font ?? null,
+      textSize: look?.textSize ?? null,
+      // `?? null` and not `|| null`: the five fields are always sent, and an absent colour is
+      // sent as an explicit null ("automatic"), which this route accepts.
+      textColour: look?.textColour ?? null,
+    });
   }
 }
 
