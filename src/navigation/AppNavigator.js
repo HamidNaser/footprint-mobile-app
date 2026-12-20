@@ -26,6 +26,11 @@ import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
 import PeopleScreen from '../screens/PeopleScreen';
 import FacePersonScreen from '../screens/FacePersonScreen';
+// 073 T012: Settings' new "Journal look" row opens this. The real screen is T013's
+// (specs/073-journal-looks); until it lands this import resolves to T012's placeholder
+// (JournalLookScreen.js), which only exists so this file compiles and the row has somewhere
+// real to land -- T013 replaces the file's contents, not this import or the route below.
+import JournalLookScreen from '../screens/JournalLookScreen';
 // 068 T036: the closed journal's Share-photos flow -- one route, three internal steps.
 import SharePhotosScreen from '../screens/SharePhotosScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
@@ -283,6 +288,15 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="Import"
               component={ImportScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 073 (T012): Settings, Appearance group, "Journal look" -- see the import comment
+                above for why this currently points at a placeholder. */}
+            <Stack.Screen
+              name="JournalLook"
+              component={JournalLookScreen}
               options={{
                 presentation: 'card',
               }}

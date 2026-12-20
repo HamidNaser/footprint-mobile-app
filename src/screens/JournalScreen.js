@@ -74,6 +74,10 @@ import PhotosSheet from '../components/journal/PhotosSheet';
 // through it. `CalendarListHeading` draws the heading rows; `memoriesLabel` is the one home of
 // the words a count is said in, which the date bar below says about the same period (FR-007).
 import { CalendarListHeading, memoriesLabel } from '../components/journal/CalendarListHeading';
+// 073 T010 (FR-008, US2): the account's background picture behind the entry cards below, with
+// the small "Type · Background" label -- falls back to plain, silently, on anything it cannot
+// resolve or download. Never touches `JournalEntryCard` itself.
+import JournalBackground from '../components/journal/JournalBackground';
 
 // Hooks
 import { useJournalRealtime } from '../hooks/useJournalRealtime';
@@ -81,6 +85,9 @@ import { useJournal } from '../hooks/useJournal';
 // 068 T026/T030 (FR-010, US2.1): how many imported memories still wait for a story, for the
 // header icon's own badge -- `null` for "no number", never `0` (see the hook's own header).
 import { useStoryBacklogCount } from '../hooks/useStoryBacklogCount';
+// 073 T010 fix round 1 (C2): the account's journal look, reactive to a fetch that resolves after
+// this screen's first render.
+import { useAccountLook } from '../hooks/useAccountLook';
 
 // Context
 import { useRealtime, useSync } from '../context';
@@ -126,6 +133,9 @@ import { entriesNeedingStory } from '../utils/entryNarrative';
 import { adaptEntry } from '../services/SocialService';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+// Not the phone's own White/Dark `useLook()` above -- the ACCOUNT's journal look, read from the
+// server (073 T007). See `LookService.js`'s own header for the distinction.
+import { LookService } from '../services/LookService';
 
 // Mock data (dev only)
 
@@ -512,7 +522,21 @@ export default function JournalScreen({ navigation, route }) {
   const { palette } = useLook();
   // Auth context for user info
   const { user: authUser, isAuthenticated } = useAuth();
-  
+
+  // 073 T010 (FR-008, US2; fix round 1 C1/C2): the account's saved journal look
+  // (journalType/backgroundId), for the background picture behind the entry cards below.
+  // `useAccountLook()` seeds from `LookService`'s already-resolved cache (never blocks this
+  // render) and re-renders this screen if that cache later changes -- a fetch resolving, or a
+  // future save (T013). This screen is the one place in the app that triggers the actual fetch:
+  // `useAccountLook()` itself deliberately does not, so the many `JournalEntryCard`s it also
+  // feeds (via the same hook) never turn into one Hub round trip per card.
+  const accountLook = useAccountLook();
+  useEffect(() => {
+    // `getLook()` never rejects by its own contract (it catches every failure and resolves the
+    // cached answer instead) -- `.catch` is belt-and-braces only.
+    LookService.getLook().catch(() => {});
+  }, []);
+
   // State
   const [selectedDate, setSelectedDate] = useState(new Date());
   // The old composer. Nothing opens it any more -- T060 pointed its last opener, the detail
@@ -2676,58 +2700,63 @@ export default function JournalScreen({ navigation, route }) {
         hasNext={hasNextDate}
         hasPrevious={hasPreviousDate}
       >
-        {isInitializing || loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={palette.primaryText} />
-            <Text style={styles.loadingText}>Loading journal...</Text>
-          </View>
-        ) : (
-          <ViewportFlatList
-            ref={listRef}
-            /*
-              The day's memories, or a month's rows -- **the same list either way** (research
-              R8). One `ViewportFlatList`, with the props it has always had: a card's map pin
-              scrolls by row index and only a `FlatList` has `scrollToIndex` at all, so a month
-              drawn as a `SectionList` would call a function that does not exist the moment
-              somebody pressed a pin.
-            */
-            data={displayRows ? displayRows.rows : displayEntries}
-            renderItem={renderRow}
-            keyExtractor={keyExtractor}
-            /*
-              FR-006: an open month heading **stays pinned while its month scrolls**.
-              `buildRows` fills `stickyIndices` with the month heading rows and nothing else, so a
-              grey day heading never sticks (research R8) -- two labels piling up on each other
-              would cover the memory being read. A month list's is empty and a day's is nothing at
-              all, which is how neither grows a pinned anything.
-            */
-            stickyHeaderIndices={displayRows ? displayRows.stickyIndices : undefined}
-            onViewableItemsChanged={onViewableItemsChanged}
-            onScrollToIndexFailed={handleScrollToIndexFailed}
-            contentContainerStyle={styles.feedContent}
-            showsVerticalScrollIndicator={false}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={handleRefresh}
-                tintColor={palette.primaryText}
-              />
-            }
-            onEndReached={loadMore}
-            onEndReachedThreshold={0.5}
-            /*
-              "No entries yet" is withheld until the day has actually been read. The day's
-              memories now come from the database rather than from a filter over the loaded
-              feed, so there is a moment between a day being chosen and its memories arriving --
-              and telling somebody their day is empty during it would be saying the one thing
-              this task exists to stop the screen saying. `dayEntries === null` is "not read
-              yet"; `[]` is "read, and there are none", which does get the empty state. A picked
-              month answers the same question through `periodEntries`, and for the same reason:
-              a month that could not be read must not be drawn as a month with nothing in it.
-            */
-            ListEmptyComponent={listAnswered ? <EmptyFeed /> : null}
-          />
-        )}
+        {/* 073 T010 (FR-008, US2): the account's background picture around the cards below, with
+            the "Type · Background" label -- falls back to plain on its own, silently, so it never
+            changes what shows here while the journal is still loading or once it has. */}
+        <JournalBackground journalType={accountLook.journalType} backgroundId={accountLook.backgroundId}>
+          {isInitializing || loading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color={palette.primaryText} />
+              <Text style={styles.loadingText}>Loading journal...</Text>
+            </View>
+          ) : (
+            <ViewportFlatList
+              ref={listRef}
+              /*
+                The day's memories, or a month's rows -- **the same list either way** (research
+                R8). One `ViewportFlatList`, with the props it has always had: a card's map pin
+                scrolls by row index and only a `FlatList` has `scrollToIndex` at all, so a month
+                drawn as a `SectionList` would call a function that does not exist the moment
+                somebody pressed a pin.
+              */
+              data={displayRows ? displayRows.rows : displayEntries}
+              renderItem={renderRow}
+              keyExtractor={keyExtractor}
+              /*
+                FR-006: an open month heading **stays pinned while its month scrolls**.
+                `buildRows` fills `stickyIndices` with the month heading rows and nothing else, so a
+                grey day heading never sticks (research R8) -- two labels piling up on each other
+                would cover the memory being read. A month list's is empty and a day's is nothing at
+                all, which is how neither grows a pinned anything.
+              */
+              stickyHeaderIndices={displayRows ? displayRows.stickyIndices : undefined}
+              onViewableItemsChanged={onViewableItemsChanged}
+              onScrollToIndexFailed={handleScrollToIndexFailed}
+              contentContainerStyle={styles.feedContent}
+              showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={handleRefresh}
+                  tintColor={palette.primaryText}
+                />
+              }
+              onEndReached={loadMore}
+              onEndReachedThreshold={0.5}
+              /*
+                "No entries yet" is withheld until the day has actually been read. The day's
+                memories now come from the database rather than from a filter over the loaded
+                feed, so there is a moment between a day being chosen and its memories arriving --
+                and telling somebody their day is empty during it would be saying the one thing
+                this task exists to stop the screen saying. `dayEntries === null` is "not read
+                yet"; `[]` is "read, and there are none", which does get the empty state. A picked
+                month answers the same question through `periodEntries`, and for the same reason:
+                a month that could not be read must not be drawn as a month with nothing in it.
+              */
+              ListEmptyComponent={listAnswered ? <EmptyFeed /> : null}
+            />
+          )}
+        </JournalBackground>
       </DateSwipeContainer>
 
       {/*

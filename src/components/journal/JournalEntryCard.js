@@ -49,6 +49,25 @@ import { pieceIsAddedLater } from '../../utils/addedLater';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { inkFor } from '../../theme/palettes';
+// 073 T009 (FR-006, US2): the account's journal look -- font, size, colour -- applied to the
+// entry's text content only. `useAccountLook()` (T010 fix round 1, C2) seeds from `LookService`'s
+// already-resolved cache -- no network or storage touched here, and never `null`/`undefined`
+// before the first load (it reads as `DEFAULT_LOOK`, which renders exactly today's appearance) --
+// and re-renders this card if that cache later changes (a fetch `JournalScreen` triggers once per
+// mount resolving after this card already drew, or a future save). It does not itself trigger a
+// fetch: many cards mount this hook at once, one per entry on screen, and must not turn into one
+// Hub round trip each. `getJournalTextStyle` (T008) turns that look, the phone's own White/Dark
+// theme and its palette into the actual style; `isFontAvailable` (T011) is handed through as
+// `fontAvailable` so Handwriting/Elegant never draw literally-named-but-unregistered fonts before
+// `loadJournalFonts` (`App.js`) has finished loading them -- the style falls back to Default until
+// then, exactly as `getJournalTextStyle`'s own `fontAvailable` contract promises.
+import { useAccountLook } from '../../hooks/useAccountLook';
+import { getJournalTextStyle } from '../../theme/journalLook';
+// `useFontsReady` (final review, I2): Caveat and Playfair Display load at app start, fire and
+// forget, and `isFontAvailable` answers "not yet" until they land. Without a subscription this
+// card asked once, drew Default, and never asked again -- so a font that finished *after* this
+// card first drew stayed invisible for the rest of the session.
+import { isFontAvailable, useFontsReady } from '../../theme/fonts';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -322,7 +341,7 @@ const SyncStatusBadge = ({ status }) => {
 /**
  * Text block component
  */
-const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater }) => {
+const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater, textStyle }) => {
   const styles = useStyles();
   const [isExpanded, setIsExpanded] = useState(false);
   const MAX_LENGTH = 300;
@@ -338,7 +357,11 @@ const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, added
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
     >
-      <Text style={styles.textContent}>
+      {/* The account's look (FR-006), on the entry's words only -- `styles.textContent` stays the
+          base (today's size 15/22 and `p.textLabel`), and `textStyle` overrides exactly the three
+          fields `getJournalTextStyle` decides. Nothing else about this block -- its spacing, the
+          badge, "Read more" -- is touched (FR-012). */}
+      <Text style={[styles.textContent, textStyle]}>
         {displayText}
         {shouldTruncate && !isExpanded && '...'}
       </Text>
@@ -688,9 +711,24 @@ export const JournalEntryCard = memo(({
   style,
 }) => {
   const styles = useStyles();
-  const { palette } = useLook();
+  const { look: theme, palette } = useLook();
   const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
   const primaryInk = inkFor(palette, primaryColor);
+  // 073 T009 (FR-006, FR-012); T010 fix round 1 (C2): the account's look, reactive via
+  // `useAccountLook()` -- a card render never waits on the network or AsyncStorage, and this
+  // card updates itself once a fetch resolves after it has already drawn. `useMemo` so a
+  // re-render that changes neither the look, the theme nor the palette reuses the same style
+  // object, which keeps `TextBlock`'s own `memo` from re-rendering every text block in the card
+  // for an unrelated prop change elsewhere on it.
+  const accountLook = useAccountLook();
+  // Changes when a journal font finishes loading, and never otherwise. Not read -- it is in the
+  // dependency list so the style below is recomputed once `isFontAvailable`'s answer changes
+  // (final review, I2).
+  const fontsReady = useFontsReady();
+  const journalTextStyle = useMemo(
+    () => getJournalTextStyle(accountLook, theme, palette, { fontAvailable: isFontAvailable }),
+    [accountLook, theme, palette, fontsReady],
+  );
   // Determine if this is the current user's entry — the same rule `JournalScreen` applies to
   // decide whether Edit is offered and whether it is allowed (`isOwnMemory`, above).
   const isOwnEntry = isOwnMemory(entry, currentUserId);
@@ -886,6 +924,7 @@ export const JournalEntryCard = memo(({
             highlighted={isLit(blockBadge)}
             onMeasure={onPieceLayout}
             addedLater={pieceIsAddedLater(block, entry)}
+            textStyle={journalTextStyle}
           />
         );
 
