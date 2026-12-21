@@ -128,6 +128,10 @@ export const FAMILY_LINES = {
  *   unrecognised audience is a caller's bug, and the safe shape of that bug is a sheet that
  *   makes the person say what they mean, not one quietly suggesting an audience that may be
  *   wider than they wanted. Either way nothing is ever sent without a tap.
+ * @param {React.ReactNode} [props.confirmation]
+ *   (071) Shown in place of the choices while set -- `ChangeAudienceFlow`'s "will no longer see
+ *   this memory" line with its two buttons. The backdrop and the back button still call
+ *   `onDismiss`, and nothing is chosen. Callers that do not pass it are unchanged.
  */
 /**
  * 065: what the preview says about one choice, or `null` for a choice that is not a family one or
@@ -275,6 +279,7 @@ export default function SaveAudienceSheet({
   onChoose,
   onDismiss,
   preSelected = PRE_SELECTED_AUDIENCE,
+  confirmation = null,
 }) {
   const styles = useStyles();
   const { palette } = useLook();
@@ -403,7 +408,8 @@ export default function SaveAudienceSheet({
   }, [abandonPending]);
 
   // Android's back button: from the chooser it goes back to the list (as Back does), else it dismisses.
-  const requestClose = peopleView ? backFromPeople : dismiss;
+  // 071: with a confirmation showing, back leaves the sheet like the backdrop.
+  const requestClose = peopleView && !confirmation ? backFromPeople : dismiss;
 
   const savePeople = useCallback(
     (userIds) => {
@@ -498,7 +504,9 @@ export default function SaveAudienceSheet({
               <View style={styles.handle} />
             </View>
 
-            {peopleView ? (
+            {confirmation ? (
+              confirmation
+            ) : peopleView ? (
               <PeopleChooser
                 key={peopleView.opening}
                 status={peopleView.status}

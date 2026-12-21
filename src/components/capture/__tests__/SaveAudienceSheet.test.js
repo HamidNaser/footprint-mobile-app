@@ -1264,3 +1264,26 @@ describe('SaveAudienceSheet: Close family and All family show who is included (0
     expect(onChoose).toHaveBeenCalledWith({ visibility: 'custom', sharedWith: ['u1', 'u2'] });
   });
 });
+
+describe('SaveAudienceSheet: a confirmation in place of the choices (071 T006)', () => {
+  const { View: RNView } = require('react-native');
+  const slot = <RNView testID="the-confirmation" />;
+
+  it('shows the confirmation instead of the choices, and every way out only dismisses', async () => {
+    const tree = await render({ confirmation: slot });
+    expect(has(tree, 'the-confirmation')).toBe(true);
+    expect(has(tree, 'audience-option-private')).toBe(false);
+    expect(has(tree, 'audience-sheet-cancel-button')).toBe(false);
+
+    await tap(tree, 'audience-sheet-backdrop');
+    const modal = tree.root.findAll((n) => n.props?.testID === 'audience-sheet-modal')[0];
+    await act(async () => { modal.props.onRequestClose(); });
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+
+  it('without it the choices show as before', async () => {
+    const tree = await render();
+    expect(has(tree, 'audience-option-private')).toBe(true);
+  });
+});
