@@ -11,6 +11,7 @@
 
 import { API_CONFIG } from '../config/api.config';
 import { getFamilyLinks } from './ProfileService';
+import { notifyFamilyChanged } from './familyChanged';
 import { proposedWordOf, familyRelationshipName } from '../components/requests/requestsWording';
 
 const FAMILY_ENDPOINT = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/family`;
@@ -26,6 +27,8 @@ export function adaptMember(m) {
     // Omitted by the Hub when stored as 0 (living or unknown) -- absent reads as null,
     // same as every other field here (hub-family-of.md).
     deathYear: m.deathYear ?? null,
+    // 072 T015: who typed the box (the viewer's own boxes may be edited; nobody else's).
+    ownerId: m.ownerId ?? null,
     avatar: m.avatarUrl ?? null,
     gender: m.gender ?? null,
     spouseId: m.spouseId ?? null,
@@ -81,7 +84,8 @@ function childrenOf(members, parentIds) {
 function boxFacts(m) {
   return {
     ...(m.deathYear ? { deathYear: m.deathYear } : {}),
-    ...(m.addedByHand ? { addedByHand: true, hasAccount: false, birthYear: m.birthYear ?? null } : {}),
+    ...(m.hasDied ? { hasDied: true } : {}),
+    ...(m.addedByHand ? { addedByHand: true, hasAccount: false, birthYear: m.birthYear ?? null, ownerId: m.ownerId ?? null } : {}),
   };
 }
 
@@ -254,6 +258,7 @@ export function toListData(members, { signedInUserId, ownTree = true } = {}) {
     role: u.spouse ? 'Husband' : '',
     avatar: u.head.avatar,
     linkedUserId: u.head.linkedUserId ?? null,
+    ...(u.head.addedByHand ? boxFacts(u.head) : {}),
     ...(isMe(u.head) ? { isMe: true } : {}),
     spouse: u.spouse
       ? {
@@ -262,10 +267,15 @@ export function toListData(members, { signedInUserId, ownTree = true } = {}) {
           role: 'wife',
           avatar: u.spouse.avatar,
           linkedUserId: u.spouse.linkedUserId ?? null,
+          ...(u.spouse.addedByHand ? boxFacts(u.spouse) : {}),
           ...(isMe(u.spouse) ? { isMe: true } : {}),
         }
       : null,
-    children: childrenOf(list, [u.head.id, u.spouse?.id]).map((c) => (isMe(c) ? { ...c, isMe: true } : c)),
+    children: childrenOf(list, [u.head.id, u.spouse?.id]).map((c) => {
+      const full = list.find((m) => m.id === c.id);
+      const withFacts = full?.addedByHand ? { ...c, ...boxFacts(full) } : c;
+      return isMe(c) ? { ...withFacts, isMe: true } : withFacts;
+    }),
   }));
 
   return { families };
@@ -308,6 +318,7 @@ export function toMembersData(members, { signedInUserId, ownTree = true } = {}) 
       lat: m.lat ?? null,
       lng: m.lng ?? null,
       linkedUserId: m.linkedUserId ?? null,
+      ...(m.addedByHand ? boxFacts(m) : {}),
       // 072: a word and a row, no line (only when true, so older shapes are unchanged).
       ...(m.relationWord ? { generation: m.generation ?? null, relationWord: m.relationWord } : {}),
       ...(isMe(m) ? { isMe: true } : {}),
@@ -563,4 +574,46 @@ export async function getMemoryCounts(accessToken, userIds) {
     Object.assign(counts, data.counts);
   }
   return counts;
+}
+
+/**
+ * 072 T015: add a relative by hand (`POST family`, saved at once; nobody confirms). `fields` is
+ * `{ name, birthYear?, hasDied?, deathYear?, relatedToId?, relationship? }`: both of the last two or neither
+ * ("connection not known yet"). Resolves with the new member and tells the family tree to read again.
+ * Rejects with `status` and, for a 400, `reason` (the server's own words); no `status` and `offline: true`
+ * means the request never reached the server.
+ */
+export async function addRelative(accessToken, fields) {
+  const body = { hasAccount: false };
+  Object.entries(fields || {}).forEach(([k, v]) => { if (v !== undefined && v !== null) body[k] = v; });
+  const data = await sendBox(accessToken, FAMILY_ENDPOINT, 'POST', body);
+  notifyFamilyChanged();
+  return data;
+}
+
+/** 072 T015: edit one's own hand-added box (`PATCH family/{id}`; the adder only). `fields`: name, birthYear, hasDied, deathYear. */
+export async function updateRelative(accessToken, id, fields) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/${encodeURIComponent(id)}`, 'PATCH', fields);
+  notifyFamilyChanged();
+  return data;
+}
+
+async function sendBox(accessToken, url, method, body) {
+  let response;
+  try {
+    response = await fetch(url, { method, headers: authHeaders(accessToken), body: JSON.stringify(body) });
+  } catch (cause) {
+    const error = new Error('No connection');
+    error.offline = true;
+    error.cause = cause;
+    throw error;
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data?.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    error.reason = typeof data?.error === 'string' ? data.error : null;
+    throw error;
+  }
+  return data;
 }

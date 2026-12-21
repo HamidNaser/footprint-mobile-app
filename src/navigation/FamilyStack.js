@@ -25,6 +25,7 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import FamilyScreen from '../screens/FamilyScreen';
+import AddRelativeScreen from '../screens/AddRelativeScreen';
 import { FamilyViewProvider } from '../context/FamilyViewContext';
 
 const Stack = createNativeStackNavigator();
@@ -35,6 +36,8 @@ export default function FamilyStack() {
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="FamilyHome" component={FamilyScreen} />
         <Stack.Screen name="FamilyOf" component={FamilyScreen} />
+        {/* 072 T015: add (or edit) a relative by hand -- a full page, not a popup. */}
+        <Stack.Screen name="AddRelative" component={AddRelativeScreen} />
       </Stack.Navigator>
     </FamilyViewProvider>
   );

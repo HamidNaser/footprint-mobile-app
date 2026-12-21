@@ -20,6 +20,7 @@
  *   `'female'`, or absent/null for unknown.
  * @param {boolean} args.isCentre - true when `person` is the one heading the family on screen.
  * @param {boolean} args.isSignedIn - true when `person` is the viewer themselves.
+ * @param {boolean} [args.canEdit] - 072 T015: the viewer typed this box themselves (adds the `editBox` row).
  * @param {{id: string}|null} [args.link] - 039 T056: the viewer's confirmed family link to `person`, once known;
  *   Change my word and Remove from family are offered only with it (never for a person the viewer is not linked to).
  * @param {('ok'|'notFound'|'cannotCheck')|{status: string, canViewProfile?: boolean,
@@ -27,7 +28,7 @@
  *   result, or `null`/`undefined` while it is still loading.
  * @returns {{kind: 'viewProfile'|'viewDetails'|'showFamily'|'changeWord'|'removeFamily'|'block', enabled: boolean, reason: (string|null)}[]}
  */
-export function menuFor({ person, isCentre, isSignedIn, access, link }) {
+export function menuFor({ person, isCentre, isSignedIn, access, link, canEdit = false }) {
   // FR-001/research R4: the signed-in person's own card gets no ⋮ at all -- a menu with
   // nothing to offer about yourself.
   if (isSignedIn) return [];
@@ -42,6 +43,11 @@ export function menuFor({ person, isCentre, isSignedIn, access, link }) {
     rows.push(viewProfileRow(first, access));
   } else {
     rows.push({ kind: 'viewDetails', enabled: true, reason: null });
+  }
+
+  // 072 T015 (US7.5): the viewer's own hand-added box can be edited; never offered on anyone else's.
+  if (canEdit) {
+    rows.push({ kind: 'editBox', enabled: true, reason: null });
   }
 
   // FR-004: "Show First's family" for anyone other than the centre -- never drawn, not even

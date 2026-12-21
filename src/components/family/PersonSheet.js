@@ -53,6 +53,8 @@ function labelFor(kind, person) {
       return 'View profile';
     case 'viewDetails':
       return 'View details';
+    case 'editBox':
+      return 'Edit details';
     case 'block':
       return BLOCK_ACTION;
     case 'changeWord':
@@ -69,8 +71,10 @@ function labelFor(kind, person) {
 }
 
 /** Which prop callback a row's `kind` reports to, or `undefined` for `viewDetails` (T018). */
-function callbackFor(kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove }) {
+function callbackFor(kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit }) {
   switch (kind) {
+    case 'editBox':
+      return onEdit;
     case 'changeWord':
       return onChangeWord;
     case 'removeFamily':
@@ -154,6 +158,7 @@ function PersonDetails({ person, details, onClose }) {
  * @param {() => void} [props.onShowFamily] - called for an enabled `showFamily` row.
  * @param {() => void} [props.onBlock] - 039 T034: called for the `block` row.
  * @param {() => void} [props.onChangeWord] - 039 T056: called for the `changeWord` row.
+ * @param {() => void} [props.onEdit] - 072 T015: called for the `editBox` row (the viewer's own hand-added box).
  * @param {() => void} [props.onRemove] - 039 T056: called for the `removeFamily` / `removeFriend` row.
  * @param {() => void} props.onClose - Cancel, the backdrop, `onRequestClose` (Android Back), or
  *   (T018) Close on the details view. Nothing else changes on any of these routes.
@@ -168,6 +173,7 @@ export default function PersonSheet({
   onBlock,
   onChangeWord,
   onRemove,
+  onEdit,
   onClose,
 }) {
   const styles = useStyles();
@@ -223,7 +229,7 @@ export default function PersonSheet({
 
                 {rows.map((row) => {
                   const label = labelFor(row.kind, person);
-                  const callback = callbackFor(row.kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove });
+                  const callback = callbackFor(row.kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit });
                   const rowTestId = `person-sheet-row-${row.kind}`;
 
                   return (

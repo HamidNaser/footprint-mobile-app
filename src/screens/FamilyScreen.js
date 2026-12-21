@@ -1047,8 +1047,26 @@ export default function FamilyScreen({ navigation, route }) {
     const person = menuFullMember && menuPerson.gender == null
       ? { ...menuPerson, gender: menuFullMember.gender }
       : menuPerson;
-    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink });
-  }, [menuPerson, menuAccess, menuLink, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember]);
+    // 072 T015 (US7.5): only on the viewer's own family, only for a box they typed themselves.
+    const canEdit = !isFamilyOf && menuPerson.addedByHand === true && !!user?.id && menuPerson.ownerId === user.id;
+    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink, canEdit });
+  }, [menuPerson, menuAccess, menuLink, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember, user?.id]);
+
+  // 072 T015: the same page as "Add a relative", in edit mode, filled from the box.
+  const handleEditBox = useCallback(() => {
+    const person = menuPerson;
+    if (!person) return;
+    handleMenuClose();
+    navigation.navigate('AddRelative', {
+      edit: {
+        id: person.id,
+        name: person.name,
+        birthYear: person.birthYear ?? null,
+        deathYear: person.deathYear ?? null,
+        hasDied: person.hasDied === true || (person.deathYear ?? 0) > 0,
+      },
+    });
+  }, [menuPerson, navigation, handleMenuClose]);
 
   // T018 (FR-019): a no-account relative's "View details" content, carried into `PersonSheet`'s
   // `details` prop -- only for a person with no account (`menuFor` offers `viewDetails` on
@@ -1291,6 +1309,18 @@ export default function FamilyScreen({ navigation, route }) {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Family</Text>
         <View style={styles.headerRight}>
+          {/* 072 T015 (US2.1): add a relative by hand; on the viewer's own family only. */}
+          {!isFamilyOf && (
+            <TouchableOpacity
+              testID="add-relative-button"
+              style={styles.headerIcon}
+              accessibilityRole="button"
+              accessibilityLabel="Add a relative"
+              onPress={() => navigation.navigate('AddRelative')}
+            >
+              <Ionicons name="person-add-outline" size={24} color={palette.text} />
+            </TouchableOpacity>
+          )}
           <TouchableOpacity style={styles.headerIcon}>
             <Ionicons name="notifications-outline" size={24} color={palette.text} />
           </TouchableOpacity>
@@ -1461,6 +1491,7 @@ export default function FamilyScreen({ navigation, route }) {
         onBlock={handleBlock}
         onChangeWord={handleChangeWord}
         onRemove={handleRemove}
+        onEdit={handleEditBox}
         onClose={handleMenuClose}
       />
       <AddSomeoneSheet
