@@ -210,3 +210,30 @@ export async function previewFamily(accessToken) {
   }
   return { close, all, notSet };
 }
+
+/** The preview selections each of the sheet's words means (Only me means nobody: no selections). */
+const WORD_SELECTIONS = {
+  private: [],
+  immediate_family: [{ kind: 'immediate_family' }],
+  family: [{ kind: 'family' }],
+  friends: [{ kind: 'friends' }],
+  family_friends: [{ kind: 'family' }, { kind: 'friends' }],
+};
+
+/**
+ * (071) The user ids a word means right now, one `audience/preview` call: Close family is
+ * `immediate_family`, All family `family`, Family & Friends the family and friends selections
+ * together. Each person once. Only me means nobody and needs no call. An empty list is a real
+ * answer. Used to estimate who would lose a memory saved with a word (research R2); any failure
+ * or malformed answer throws, never a partial list (sharing fails closed).
+ */
+export async function wordPeople(choice, accessToken) {
+  const selections = WORD_SELECTIONS[choice];
+  if (!selections) throw fail(`Unknown audience choice: ${choice}`, 'unknown_choice');
+  if (selections.length === 0) return [];
+  const data = await request(`${BASE}/journals/audience/preview`, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ selections }),
+  });
+  return [...new Set(previewPeople(data).map((p) => p.userId))];
+}
