@@ -56,7 +56,7 @@ import { toDateKey } from '../utils/journalDate';
 import JournalApi from '../api/JournalApi';
 import MediaApi from '../api/MediaApi';
 import SettingsService from '../services/SettingsService';
-import SaveAudienceSheet, { peopleCount } from '../components/capture/SaveAudienceSheet';
+import SaveAudienceSheet, { peopleCount, AUDIENCE_OPTIONS } from '../components/capture/SaveAudienceSheet';
 import { updateMemoryQuestion } from '../services/MemoryQuestionsService';
 import { notifyWaitingChanged } from '../services/waitingChanged';
 import { useLook } from '../theme/LookProvider';
@@ -428,16 +428,13 @@ export default function PlaceMemoryScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* "Who can see it?" (research R5, contracts/screens.md): the four built-in choices,
-              plus picked people below.
-              With a locked person, every built-in choice is inert, not just Private (deferred
-              from T015's review, fixed here on T011): `pickedPeopleIds` is seeded with the
-              locked person and can never become empty while one exists, so none of these four
-              can ever be what is actually saved -- the real audience in that mode is always the
-              custom/picked list below, with the locked person unconditionally in it (T014: the
-              backend adds the asker to the resolved audience regardless). Disabling the other
-              three the same way Private already was stops them from looking tappable while
-              doing nothing. */}
+          {/* "Who can see it?" (research R5, contracts/screens.md): the four built-in chips, then
+              the row below for a group or specific people.
+              With a locked person, every built-in chip is inert: a word cannot be resolved to
+              people on the phone, and the backend REJECTS an audience that leaves the asker
+              out (`asker_not_in_audience`), so the only audience saved in that mode is a people
+              list with the asker in it, chosen through the row. Disabling the chips stops them
+              looking tappable while doing nothing. */}
           <Text style={styles.sectionTitle}>Who can see it?</Text>
           <View style={styles.visibilityRow}>
             {BUILT_IN_CHOICES.map((choice) => {
@@ -486,9 +483,14 @@ export default function PlaceMemoryScreen() {
           >
             <Ionicons name="people-circle-outline" size={18} color={palette.primaryText} />
             <Text style={styles.addPeopleText}>A group or specific people</Text>
-            {pickedPeopleIds.length > lockedIds.length && (
-              <Text style={styles.audienceChosen}>{peopleCount(pickedPeopleIds.length)}</Text>
+            {(audienceKind || pickedPeopleIds.length > lockedIds.length) && (
+              <Text style={styles.audienceChosen} testID="place-memory-audience-chosen">
+                {audienceKind
+                  ? AUDIENCE_OPTIONS.find((o) => o.value === audienceKind)?.label ?? audienceKind
+                  : peopleCount(pickedPeopleIds.length)}
+              </Text>
             )}
+            <Ionicons name="chevron-forward" size={16} color={palette.textSecondary} style={!(audienceKind || pickedPeopleIds.length > lockedIds.length) && styles.chevronPushed} />
           </TouchableOpacity>
 
           {audienceNote && (
@@ -564,6 +566,7 @@ const useStyles = makeStyles((p) => ({
   personName: { fontSize: 14, color: p.text },
   lockedNote: { fontSize: 12, color: p.textSecondary, fontStyle: 'italic' },
   audienceRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10, paddingVertical: 6 },
+  chevronPushed: { marginLeft: 'auto' },
   audienceChosen: { fontSize: 13, color: p.textSecondary, marginLeft: 'auto' },
   addPeopleText: { fontSize: 14, color: p.primaryText, fontWeight: '600' },
   audioRecorderHeader: {

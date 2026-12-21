@@ -64,6 +64,7 @@ jest.mock('../../context/AuthContext', () => ({
 let mockSheetProps = null;
 jest.mock('../../components/capture/SaveAudienceSheet', () => ({
   __esModule: true,
+  AUDIENCE_OPTIONS: [{ value: 'immediate_family', label: 'Close family' }],
   peopleCount: (n) => (n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`),
   default: (props) => { mockSheetProps = props; return null; },
 }));
@@ -322,6 +323,7 @@ describe('PlaceMemoryScreen: the row "A group or specific people" (071 T013)', (
   it('Close family from the sheet is sent as the named kind', async () => {
     const tree = await openAndFill({ place: PLACE, year: 2019 });
     await choose({ audienceKind: 'immediate_family' });
+    expect(textsOf(find(tree, 'place-memory-audience-row'))).toContain('Close family');
     await save(tree);
     expect(JournalApi.createEntry.mock.calls[0][0].pendingAudienceKind).toBe('immediate_family');
   });
