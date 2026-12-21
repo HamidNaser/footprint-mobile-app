@@ -300,11 +300,11 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
     const { label, icon } = choiceLabel(step.choice);
     body = (
       <View testID="change-audience-confirm">
-        <Text style={sheetStyles.title}>{CHANGE_LINES.title}</Text>
-        <Text style={sheetStyles.subtitle}>{CHANGE_LINES.chose(label)}</Text>
+        <Text style={styles.title}>{CHANGE_LINES.title}</Text>
+        <Text style={styles.subtitle}>{CHANGE_LINES.chose(label)}</Text>
         <View style={[sheetStyles.option, sheetStyles.optionSelected]}>
           <Ionicons name={icon} size={20} color={palette.textLabel} />
-          <Text style={sheetStyles.optionLabel}>{label}</Text>
+          <Text style={styles.optionLabel}>{label}</Text>
           <Ionicons name="checkmark" size={20} color={palette.brand} />
         </View>
         <View style={styles.warning}>
@@ -348,8 +348,27 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
   );
 }
 
-// The rows, title and type come from the sheet itself (`useSheetStyles`); only what it lacks is here.
+// The row comes from the sheet itself (`useSheetStyles`). The text styles repeat the sheet's
+// values here because the theme's colour check (noDefaultColours) reads each Text's colour from
+// this file's own styles.
 const useStyles = makeStyles((p) => ({
+  title: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: p.textLabel,
+  },
+  subtitle: {
+    marginTop: 4,
+    marginBottom: 12,
+    fontSize: 13,
+    color: p.textMuted,
+  },
+  optionLabel: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '600',
+    color: p.textLabel,
+  },
   warning: {
     flexDirection: 'row',
     alignItems: 'flex-start',
