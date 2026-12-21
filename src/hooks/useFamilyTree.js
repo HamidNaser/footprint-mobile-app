@@ -12,9 +12,13 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../context/AuthContext';
 import { getFamilyTree } from '../services/FamilyService';
+import { subscribeFamilyChanged } from '../services/familyChanged';
+
+const NOBODY = [];
 
 // v2 (027, research R2): the cache holds the built branch, and an old-shaped one must never be drawn.
-const CACHE_KEY = '@footprint/family_tree_v2';
+// v3 (072): the one-family answer (word-only rows, unplaced people, truncated) -- a v2 copy is never read.
+const CACHE_KEY = '@footprint/family_tree_v3';
 
 /**
  * 048 T025 (FR-017): forget the saved tree. Called after a removal or a block, so a box the viewer
@@ -29,6 +33,9 @@ export function useFamilyTree() {
   const [branchData, setBranchData] = useState(null);
   const [listData, setListData] = useState(null);
   const [peopleData, setPeopleData] = useState(null);
+  // 072: people the answer could not place (never drawn; T018 lists them) and whether the walk stopped early.
+  const [unplacedData, setUnplacedData] = useState(NOBODY);
+  const [truncated, setTruncated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isLive, setIsLive] = useState(false);
   const [error, setError] = useState(null);
@@ -56,6 +63,8 @@ export function useFamilyTree() {
         // than defaulted, so the view shows its loading state until the fetch below
         // arrives instead of claiming the family is empty.
         setPeopleData(parsed.people ?? null);
+        setUnplacedData(parsed.unplaced ?? NOBODY);
+        setTruncated(parsed.truncated === true);
         setIsLive(true);
       }
     } catch {
@@ -73,16 +82,18 @@ export function useFamilyTree() {
 
     // 3. Fetch fresh data from the API
     try {
-      const { branch, list, people } = await getFamilyTree(accessToken);
+      const { branch, list, people, unplaced, truncated: cut } = await getFamilyTree(accessToken);
       const hasData = (branch?.branches?.length || 0) > 0 || (list?.families?.length || 0) > 0;
 
       if (mounted.current) {
         setBranchData(branch);
         setListData(list);
         setPeopleData(people);
+        setUnplacedData(unplaced ?? NOBODY);
+        setTruncated(cut === true);
         setIsLive(true);
         if (hasData) {
-          AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ branch, list, people })).catch(() => {});
+          AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ branch, list, people, unplaced, truncated: cut })).catch(() => {});
         } else {
           // Account genuinely has no family yet → show the real empty state and
           // drop any stale cache so we don't keep showing removed members.
@@ -99,6 +110,8 @@ export function useFamilyTree() {
           setBranchData(null);
           setListData(null);
           setPeopleData(null);
+          setUnplacedData(NOBODY);
+          setTruncated(false);
           setIsLive(false);
         }
         // Any other failure keeps whatever cache we already showed; no mock data.
@@ -112,6 +125,10 @@ export function useFamilyTree() {
     load();
   }, [load]);
 
+  // 072 (US1.4): a relationship accepted, changed or removed anywhere in the app re-reads the family on
+  // screen. A failed re-read keeps what is shown (the offline rule), as any other refresh does.
+  useEffect(() => subscribeFamilyChanged(() => { load(); }), [load]);
+
   // 048 T025: forget the saved tree and the shown one (after a removal), before reading it again.
   const clearTree = useCallback(async () => {
     await clearFamilyTreeCache();
@@ -119,8 +136,10 @@ export function useFamilyTree() {
       setBranchData(null);
       setListData(null);
       setPeopleData(null);
+      setUnplacedData(NOBODY);
+      setTruncated(false);
     }
   }, []);
 
-  return { branchData, listData, peopleData, isLoading, isLive, error, refresh: load, clearTree };
+  return { branchData, listData, peopleData, unplacedData, truncated, isLoading, isLive, error, refresh: load, clearTree };
 }

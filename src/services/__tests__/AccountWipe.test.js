@@ -66,7 +66,7 @@ describe('AccountWipe.wipeLocalAccount', () => {
     mockDb.cleared = false;
     logout = jest.fn(async () => { mockStore.delete('@footprint_auth'); });
     SETTINGS.forEach((k) => mockStore.set(k, 'x'));
-    ['access_token', 'refresh_token', 'token_expiry', 'family_tree_v2', 'something_new']
+    ['access_token', 'refresh_token', 'token_expiry', 'family_tree_v3', 'something_new']
       .forEach((k) => mockStore.set(`@footprint/${k}`, 'x'));
     mockStore.set('@footprint_auth', '{}');
     mockStore.set('@other_lib/key', 'keep');

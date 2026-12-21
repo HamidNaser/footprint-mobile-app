@@ -4,6 +4,7 @@
 
 import { API_CONFIG } from '../config/api.config';
 import { notifyWaitingChanged } from './waitingChanged';
+import { notifyFamilyChanged } from './familyChanged';
 
 const USERS_API_BASE_URL = API_CONFIG.HUB_BASE_URL; // Live AWS backend (see api.config.js)
 const API_VERSION = 'v1';
@@ -210,10 +211,12 @@ export const createFamilyLink = async (accessToken, familyLink) => {
  * @param {boolean} accept 
  */
 export const respondToFamilyInvitation = async (accessToken, invitationId, accept) => {
-  return authFetch(`/users/me/family/invitations/${invitationId}/respond`, accessToken, {
+  const result = await authFetch(`/users/me/family/invitations/${invitationId}/respond`, accessToken, {
     method: 'POST',
     body: JSON.stringify({ accept }),
   });
+  if (accept) notifyFamilyChanged(); // 072: the new relationship changes the tree on screen
+  return result;
 };
 
 /**
@@ -246,6 +249,7 @@ export const deleteFamilyLink = async (accessToken, linkId, reason) => {
     method: 'DELETE',
   });
   notifyWaitingChanged(); // 039 SC-006: a waiting word change on this link is gone too
+  notifyFamilyChanged(); // 072: the tree changes without anyone typing a relative
   return result;
 };
 

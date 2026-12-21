@@ -14,7 +14,7 @@ import { getFamilyTree } from '../../services/FamilyService';
 import { useFamilyTree, clearFamilyTreeCache } from '../useFamilyTree';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
-const KEY = '@footprint/family_tree_v2';
+const KEY = '@footprint/family_tree_v3';
 const CACHED = { branch: { branches: [{ id: 'c' }] }, list: { families: [{ id: 'c' }] }, people: { people: [] } };
 let latest;
 const Probe = () => { latest = useFamilyTree(); return null; };

@@ -34,10 +34,40 @@ export function adaptMember(m) {
     // The user account this tree node is linked to (null if unclaimed). Used to
     // open that person's live journal from the Family screen.
     linkedUserId: m.linkedUserId ?? null,
+    // 072: the one family. All additive; an older answer reads as the safe values.
+    hasAccount: m.hasAccount === true,
+    addedByHand: m.addedByHand === true,
+    addedByName: m.addedByName ?? null,
+    hasDied: m.hasDied === true || (m.deathYear ?? 0) > 0,
+    // `false` only when the server says so: no placeable connection (never drawn).
+    connectionKnown: m.connectionKnown !== false,
+    probable: m.probable ?? null,
+    joinedFrom: Array.isArray(m.joinedFrom) ? m.joinedFrom : null,
+    // A person reached by a word and no line: the row (relative to the root) and the word.
+    generation: typeof m.generation === 'number' ? m.generation : null,
+    relationWord: m.relationWord ?? null,
     location: m.location?.name ?? null,
     lat: m.location?.lat ?? null,
     lng: m.location?.lng ?? null,
   };
+}
+
+/**
+ * 072: the members that belong in a drawing, each once. Someone with no placeable connection
+ * (`connectionKnown === false`) is left out; they are listed apart (`unplacedOf`).
+ */
+function placedOf(members) {
+  const seen = new Set();
+  return (members || []).filter((m) => {
+    if (m.connectionKnown === false || seen.has(m.id)) return false;
+    seen.add(m.id);
+    return true;
+  });
+}
+
+/** 072: the people the answer could not place ("Family, connection not known yet"). */
+export function unplacedOf(members) {
+  return (members || []).filter((m) => m.connectionKnown === false);
 }
 
 function childrenOf(members, parentIds) {
@@ -111,7 +141,7 @@ function isMeFor(m, { signedInUserId, ownTree }) {
  *   own-tree behaviour, byte-for-byte.
  */
 export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
-  const list = members || [];
+  const list = placedOf(members);
   const owner = list.find((m) => m.isMe);
   if (!owner) return { branches: [] };
 
@@ -188,7 +218,7 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
  *   own-tree behaviour, byte-for-byte.
  */
 export function toListData(members, { signedInUserId, ownTree = true } = {}) {
-  const list = members || [];
+  const list = placedOf(members);
   const isMe = (m) => isMeFor(m, { signedInUserId, ownTree });
   const units = orderUnits(buildUnits(list));
   const families = units.map((u) => ({
@@ -240,7 +270,7 @@ export function toListData(members, { signedInUserId, ownTree = true } = {}) {
  */
 export function toMembersData(members, { signedInUserId, ownTree = true } = {}) {
   const isMe = (m) => isMeFor(m, { signedInUserId, ownTree });
-  const people = [...(members || [])]
+  const people = [...placedOf(members)]
     .sort((a, b) => (a.birthYear ?? Infinity) - (b.birthYear ?? Infinity))
     .map((m) => ({
       id: m.id,
@@ -251,6 +281,8 @@ export function toMembersData(members, { signedInUserId, ownTree = true } = {}) 
       lat: m.lat ?? null,
       lng: m.lng ?? null,
       linkedUserId: m.linkedUserId ?? null,
+      // 072: a word and a row, no line (only when true, so older shapes are unchanged).
+      ...(m.relationWord ? { generation: m.generation ?? null, relationWord: m.relationWord } : {}),
       ...(isMe(m) ? { isMe: true } : {}),
     }));
 
@@ -276,6 +308,8 @@ export async function getFamilyTree(accessToken) {
 
   return {
     members,
+    unplaced: unplacedOf(members),
+    truncated: data.truncated === true,
     branch: toBranchData(members),
     list: toListData(members),
     people: toMembersData(members),
@@ -363,6 +397,8 @@ export async function getFamilyOf(accessToken, userId, signedInUserId) {
       ownerName: data.ownerName ?? null,
       sharedAs: data.sharedAs ?? null,
       members,
+      unplaced: unplacedOf(members),
+      truncated: data.truncated === true,
       branch: toBranchData(members, opts),
       list: toListData(members, opts),
       people: toMembersData(members, opts),
