@@ -14,6 +14,9 @@ import { SettingsService, StorageMode } from './SettingsService';
 // A static import is safe: SyncQueue reaches only the database, so it closes no cycle the way
 // SyncEngine would -- that one is still required lazily in `_syncNow`.
 import { SyncQueue, SyncOperationType } from '../sync/SyncQueue';
+// 071: a change to a sent memory goes to the server first and waits for its answer.
+import { NetworkMonitor } from '../sync/NetworkMonitor';
+import { JournalApi } from '../api/JournalApi';
 import { ContentBlockType, UploadStatus, SyncStatus } from '../database/schema';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -75,6 +78,19 @@ export function audienceOfChoice(choice, sharedWith, audienceKind) {
     );
   }
   return { visibility, sharedWith: [...list], pendingAudienceKind: null };
+}
+
+/**
+ * 071: the ids of the people a server answer's `resolvedAudience` names, or null when it names
+ * nobody back or names someone without an id -- a shorter list than the server resolved would be
+ * a partial audience (*sharing fails closed*).
+ * @param {Array<{userId: string}>|undefined} people
+ * @returns {string[]|null}
+ */
+function resolvedPeopleOf(people) {
+  if (!Array.isArray(people)) return null;
+  const ids = people.map((p) => p?.userId).filter(Boolean);
+  return ids.length === people.length ? ids : null;
 }
 
 /**
@@ -880,6 +896,95 @@ class JournalServiceClass {
     this._syncNow('reshareEntry');
 
     return updated;
+  }
+
+  /**
+   * 071: change who can see one of the person's memories (FR-002, FR-005, research R3).
+   *
+   * `choice` is exactly what `SaveAudienceSheet.onChoose` hands up -- a word,
+   * `{ visibility: 'custom', sharedWith: [ids] }` (chosen people or a group's people), or
+   * `{ audienceKind: 'immediate_family' }` -- and is checked by `audienceOfChoice` before anything
+   * is read or sent (`custom` with nobody is refused, coded `no_people_chosen`).
+   *
+   * **A memory the server holds** is changed on the server first, and only its answer is written:
+   *   - No connection: refused before any call, coded `offline`.
+   *   - Only the audience is sent (`JournalApi.updateEntry(..., {audienceOnly: true})`). The
+   *     entry handed to it is built from the NEW choice alone: its `pendingAudienceKind` is the
+   *     choice's (null unless Close family), never the memory's stale one, which would otherwise
+   *     win over the word or the people chosen.
+   *   - Any failure -- refusal, conflict, network -- writes nothing and is coded `change_failed`
+   *     (the original error as `cause`), so the old audience stays.
+   *   - On success the server's answer is stored directly, with nothing queued and the sync state
+   *     untouched: this is the server's own copy being recorded, not a change waiting to be sent
+   *     (queueing it would show a narrower audience than the server holds until it synced).
+   *     Chosen people are the people the server resolved (`resolvedAudience`), falling back to its
+   *     `sharedWith` and then to the pick; a word keeps no list. Close family answered with no
+   *     usable people writes nothing and is coded `audience_unknown` -- never a partial list.
+   *
+   * **A memory the server does not have yet** is nobody else's to see, so it takes the existing
+   * local path, `reshareEntry`, which stores the pick and queues it.
+   *
+   * @param {string} localId - Entry local ID
+   * @param {string|object} choice - The sheet's choice
+   * @returns {Promise<{entry: object, peopleCount: number|null}>} the memory as stored, and how
+   *   many people the server named for the new audience (null when it named nobody back, or the
+   *   memory was not sent yet)
+   */
+  async changeAudience(localId, choice) {
+    if (!localId) throw new Error('changeAudience requires a localId');
+    const chosen = audienceOfChoice(choice);
+    if (!chosen.visibility) {
+      throw new Error('changeAudience requires an audience: a memory is never shared without an explicit choice');
+    }
+
+    const entry = await this.repository.getByLocalId(localId);
+    if (!entry) throw new Error(`Entry not found: ${localId}`);
+
+    if (!entry.serverId) {
+      return { entry: await this.reshareEntry(localId, choice), peopleCount: null };
+    }
+
+    if (NetworkMonitor.isOffline()) {
+      throw Object.assign(
+        new Error('No connection: who can see this memory was not changed'),
+        { code: 'offline' },
+      );
+    }
+
+    let answer;
+    try {
+      const sent = await JournalApi.updateEntry(entry.serverId, chosen, null, { audienceOnly: true });
+      answer = sent?.data ?? {};
+    } catch (error) {
+      throw Object.assign(
+        new Error('The change could not be saved: who can see this memory was not changed'),
+        { code: 'change_failed', cause: error },
+      );
+    }
+
+    const resolvedIds = resolvedPeopleOf(answer.resolvedAudience);
+    const visibility = answer.visibility
+      || (chosen.pendingAudienceKind ? CUSTOM_VISIBILITY : chosen.visibility);
+    let sharedWith = null;
+    if (visibility === CUSTOM_VISIBILITY) {
+      sharedWith = (resolvedIds?.length ? resolvedIds : null)
+        ?? (Array.isArray(answer.sharedWith) ? [...answer.sharedWith] : null)
+        ?? (chosen.pendingAudienceKind ? null : chosen.sharedWith);
+      if (!sharedWith) {
+        throw Object.assign(
+          new Error('The server did not say who can see this memory now, so nothing was stored'),
+          { code: 'audience_unknown' },
+        );
+      }
+    }
+
+    const updates = { visibility, sharedWith, pendingAudienceKind: null, audienceChanged: false };
+    if (answer.updatedAt) updates.serverUpdatedAt = answer.updatedAt;
+    await this.dbService.updateEntry(localId, updates, { touchUpdatedAt: false });
+
+    const updated = await this.repository.getByLocalId(localId);
+    this._emit('entryUpdated', updated);
+    return { entry: updated, peopleCount: resolvedIds ? resolvedIds.length : null };
   }
 
   // ============================================================
