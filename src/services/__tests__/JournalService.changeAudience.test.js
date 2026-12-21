@@ -81,6 +81,7 @@ const { DatabaseService } = require('../DatabaseService');
 const { JournalRepository } = require('../../repositories');
 const { ApiClient } = require('../../api/ApiClient');
 const { NetworkMonitor } = require('../../sync/NetworkMonitor');
+const { OperationStatus } = require('../../sync/SyncQueue');
 
 const WORDS = [{ type: 'text', content: 'The lake, late on', order: 0 }];
 const AUNTS = ['user-a', 'user-b'];
@@ -118,6 +119,9 @@ const patchBody = () => {
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  ApiClient.get.mockReset();
+  ApiClient.patch.mockReset();
+  ApiClient.post.mockReset();
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   __freshDatabase();
@@ -307,16 +311,49 @@ describe('changeAudience fails closed', () => {
     expect(storedRow(held.localId).visibility).toBe('friends');
   });
 
-  it('Close family answered with no usable people: nothing written, and says the audience is unknown', async () => {
+  it('Close family answered with no usable people: reads the stored list once and keeps exactly it', async () => {
     const held = await heldOnServer({ visibility: 'friends' });
     ApiClient.patch.mockResolvedValue({ id: 'srv-1', resolvedAudience: [{ displayName: 'No id' }] });
+    ApiClient.get.mockResolvedValue(serverCopy({ visibility: 'custom', sharedWith: AUNTS }));
 
-    await expect(
-      JournalService.changeAudience(held.localId, { audienceKind: 'immediate_family' }),
-    ).rejects.toMatchObject({ code: 'audience_unknown' });
+    const result = await JournalService.changeAudience(held.localId, { audienceKind: 'immediate_family' });
 
-    expect(storedRow(held.localId).visibility).toBe('friends');
-    expect(storedList(held.localId)).toBeNull();
+    expect(ApiClient.get).toHaveBeenCalledTimes(1);
+    expect(ApiClient.get.mock.calls[0][0]).toContain('srv-1');
+    const row = storedRow(held.localId);
+    expect(row.visibility).toBe('custom');
+    expect(storedList(held.localId)).toEqual(AUNTS);
+    expect(row.pending_audience_kind).toBeNull();
+    expect(result).toMatchObject({ peopleCount: null, countUnknown: true });
+    expect(await queuedOps()).toEqual([]);
+  });
+
+  it.each([
+    ['the read fails', () => ApiClient.get.mockRejectedValue(new Error('Network request failed'))],
+    ['the read has no list', () => ApiClient.get.mockResolvedValue(serverCopy({ visibility: 'custom', sharedWith: [] }))],
+  ])('Close family with no people back and %s: stored as Close family pending, not as a failure', async (_label, arrange) => {
+    const held = await heldOnServer({ visibility: 'friends' });
+    ApiClient.patch.mockResolvedValue({ id: 'srv-1' });
+    arrange();
+
+    const result = await JournalService.changeAudience(held.localId, { audienceKind: 'immediate_family' });
+
+    const row = storedRow(held.localId);
+    expect(row.visibility).toBe('private');
+    expect(row.shared_with).toBeNull();
+    expect(row.pending_audience_kind).toBe('immediate_family');
+    expect(row.sync_status).toBe('synced');
+    expect(result).toMatchObject({ peopleCount: null, countUnknown: true });
+    expect(await queuedOps()).toEqual([]);
+  });
+
+  it("a custom answer with an empty list is not taken as the people: the pick's list is kept", async () => {
+    const held = await heldOnServer({ visibility: 'private' });
+    ApiClient.patch.mockResolvedValue(answer({ visibility: 'custom', sharedWith: [] }));
+
+    await JournalService.changeAudience(held.localId, { visibility: 'custom', sharedWith: AUNTS });
+
+    expect(storedList(held.localId)).toEqual(AUNTS);
   });
 
   it('an unknown memory is refused with no call', async () => {
@@ -325,26 +362,117 @@ describe('changeAudience fails closed', () => {
   });
 });
 
+/** Push the queue through the real engine's batch route, answering with ids; returns the body sent. */
+const pushBatch = async () => {
+  ApiClient.post.mockImplementation(async (url, body) => ({
+    created: body.creates.map((c) => ({ clientId: c.clientId, serverId: 'srv-new' })),
+    updated: body.updates.map((u) => ({ clientId: u.clientId, serverId: u.serverId })),
+    deleted: [],
+    conflicts: [],
+    unresolvedAudience: [],
+  }));
+  await SyncEngine._pushLocalChanges();
+  const [, body] = ApiClient.post.mock.calls.pop();
+  return body;
+};
+
+const createUnsent = (visibility = 'private') =>
+  JournalService.createEntry({
+    journalId: 'journal-1',
+    userId: 'user-1',
+    date: '2026-11-08',
+    contentBlocks: WORDS,
+    visibility,
+  });
+
 describe('changeAudience on a memory the server does not have yet', () => {
-  it('goes through reshareEntry: stored and queued as a create, with no server call', async () => {
-    const entry = await JournalService.createEntry({
-      journalId: 'journal-1',
-      userId: 'user-1',
-      date: '2026-11-08',
-      contentBlocks: WORDS,
-      visibility: 'private',
-    });
+  it('with its create still queued: updates the row, queues no second create, and the push sends the new audience', async () => {
+    const entry = await createUnsent('private');
+    expect((await queuedOps()).length).toBe(1);
     const reshare = jest.spyOn(JournalService, 'reshareEntry');
     NetworkMonitor.isOffline.mockReturnValue(true); // no connection needed for the local path
 
     const result = await JournalService.changeAudience(entry.localId, { visibility: 'custom', sharedWith: COUSINS });
 
-    expect(reshare).toHaveBeenCalledWith(entry.localId, { visibility: 'custom', sharedWith: COUSINS });
+    expect(reshare).not.toHaveBeenCalled();
     expect(ApiClient.patch).not.toHaveBeenCalled();
     expect(storedRow(entry.localId).visibility).toBe('custom');
     expect(storedList(entry.localId)).toEqual(COUSINS);
-    expect((await queuedOps()).some((op) => op.type === SyncOperationType.CREATE_ENTRY)).toBe(true);
+    const ops = await queuedOps();
+    expect(ops.map((op) => op.type)).toEqual([SyncOperationType.CREATE_ENTRY]);
     expect(result.entry.localId).toBe(entry.localId);
     expect(result.peopleCount).toBeNull();
+
+    NetworkMonitor.isOffline.mockReturnValue(false);
+    const body = await pushBatch();
+    expect(body.creates).toHaveLength(1);
+    expect(body.creates[0].audience).toEqual({ kind: 'people', userIds: COUSINS });
+    expect(body.creates[0]).not.toHaveProperty('visibility');
+  });
+
+  it('with its create queued and then changed to a word, the create carries the word and no list or kind', async () => {
+    const entry = await createUnsent({ audienceKind: 'immediate_family' });
+
+    await JournalService.changeAudience(entry.localId, 'friends');
+
+    expect(storedRow(entry.localId).pending_audience_kind).toBeNull();
+    const body = await pushBatch();
+    expect(body.creates).toHaveLength(1);
+    expect(body.creates[0].visibility).toBe('friends');
+    expect(body.creates[0]).not.toHaveProperty('audience');
+  });
+
+  it('while its create is being sent right now: refused, nothing written', async () => {
+    const entry = await createUnsent('private');
+    const [op] = await queuedOps();
+    await SyncQueue.markInProgress(op.id);
+
+    await expect(JournalService.changeAudience(entry.localId, 'friends')).rejects.toMatchObject({ code: 'sending' });
+
+    expect(storedRow(entry.localId).visibility).toBe('private');
+  });
+
+  it('with no create queued (a refused memory): goes through reshareEntry', async () => {
+    const entry = await createUnsent('private');
+    await SyncQueue.removeOperationsForEntity(entry.localId);
+    const reshare = jest.spyOn(JournalService, 'reshareEntry');
+
+    const result = await JournalService.changeAudience(entry.localId, { visibility: 'custom', sharedWith: COUSINS });
+
+    expect(reshare).toHaveBeenCalledWith(entry.localId, { visibility: 'custom', sharedWith: COUSINS });
+    expect(storedList(entry.localId)).toEqual(COUSINS);
+    expect((await queuedOps()).map((op) => op.type)).toEqual([SyncOperationType.CREATE_ENTRY]);
+    expect(result.peopleCount).toBeNull();
+  });
+});
+
+describe('a queued edit never puts the old audience back (batch push reads the row)', () => {
+  it('Friends memory with a queued edit, changed to Only me: the push carries private', async () => {
+    const held = await heldOnServer({ visibility: 'friends' });
+    await JournalService.updateEntry(held.localId, {
+      contentBlocks: [{ type: 'text', content: 'Later words', order: 0 }],
+    });
+    expect((await queuedOps()).map((op) => op.type)).toEqual([SyncOperationType.UPDATE_ENTRY]);
+    ApiClient.patch.mockResolvedValue(answer({ visibility: 'private' }));
+
+    await JournalService.changeAudience(held.localId, 'private');
+
+    const body = await pushBatch();
+    expect(body.updates).toHaveLength(1);
+    expect(body.updates[0].visibility).toBe('private');
+    expect(body.updates[0]).not.toHaveProperty('audience');
+  });
+
+  it('a list memory with a queued edit, changed to Family: the push sends family, never the old list', async () => {
+    const held = await heldOnServer({ visibility: 'custom', sharedWith: AUNTS });
+    // A pick made earlier on this phone, queued with its flag: the snapshot carries the old list.
+    await JournalService.updateEntry(held.localId, { visibility: 'custom', sharedWith: AUNTS, audienceChanged: true });
+    ApiClient.patch.mockResolvedValue(answer({ visibility: 'family', resolvedAudience: people(COUSINS) }));
+
+    await JournalService.changeAudience(held.localId, 'family');
+
+    const [item] = (await pushBatch()).updates;
+    expect(item.visibility).toBe('family');
+    expect(item).not.toHaveProperty('audience');
   });
 });
