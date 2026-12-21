@@ -503,6 +503,9 @@ export default function PlaceMemoryScreen() {
 
       <SaveAudienceSheet
         visible={showAudienceSheet}
+        // Opens ticked with what the chips show: the named kind or the word. Nothing is ticked
+        // for chosen people (or a locked asker's list), never the sheet's own Close family default.
+        preSelected={pickedPeopleIds.length > 0 ? null : audienceKind ?? visibility}
         onChoose={handleAudienceChosen}
         onDismiss={() => setShowAudienceSheet(false)}
         lockedIds={lockedIds}

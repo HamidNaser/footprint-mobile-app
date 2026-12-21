@@ -306,6 +306,17 @@ describe('InterviewModeScreen: the finish step\'s audience picker (053 T16, same
     expect(completeInterview).toHaveBeenCalledWith('i1', { visibility: 'family' });
   });
 
+  it('the sheet opens ticked with the current choice, nothing for ticked people', async () => {
+    const tree = await openLast();
+    expect(sheet(tree).props.preSelected).toBe('private');
+    await press(tree, 'interview-visibility-family');
+    expect(sheet(tree).props.preSelected).toBe('family');
+    await choose(tree, { audienceKind: 'immediate_family' });
+    expect(sheet(tree).props.preSelected).toBe('immediate_family');
+    await choose(tree, { visibility: 'custom', sharedWith: ['p1', 'akram-id'] });
+    expect(sheet(tree).props.preSelected).toBeNull();
+  });
+
   it('dismissing the sheet changes nothing: the default is still what is sent', async () => {
     const tree = await openLast();
     await press(tree, 'interview-audience-row');

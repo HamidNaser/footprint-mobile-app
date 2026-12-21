@@ -776,6 +776,9 @@ const InterviewModeScreen = () => {
           It saves nothing here; the narrator is locked in (FR-016). */}
       <SaveAudienceSheet
         visible={sheetOpen}
+        // Opens ticked with the finish step's current choice (every chip is a sheet word); nothing
+        // for ticked people, never the sheet's own Close family default.
+        preSelected={pickedPeopleIds.length > 0 ? null : namedKind ?? visibility}
         onChoose={handleAudienceChosen}
         onDismiss={() => setSheetOpen(false)}
         lockedIds={lockedIds}

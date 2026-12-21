@@ -329,6 +329,34 @@ describe('PlaceMemoryScreen: the row "A group or specific people" (071 T013)', (
   });
 });
 
+describe('PlaceMemoryScreen: the sheet opens ticked with what the chips show', () => {
+  it('the current word: Only me by default, then the chip tapped', async () => {
+    const { tree } = await openPlaceMemory({ place: PLACE, year: 2019 });
+    await flush();
+    expect(mockSheetProps.preSelected).toBe('private');
+    await act(async () => { pressable(tree, 'place-memory-visibility-friends').props.onPress(); });
+    expect(mockSheetProps.preSelected).toBe('friends');
+  });
+
+  it('Close family once the sheet chose it', async () => {
+    await openAndFill({ place: PLACE, year: 2019 });
+    await choose({ audienceKind: 'immediate_family' });
+    expect(mockSheetProps.preSelected).toBe('immediate_family');
+  });
+
+  it('nothing for chosen people', async () => {
+    await openAndFill({ place: PLACE, year: 2019 });
+    await choose({ visibility: 'custom', sharedWith: ['p1'] });
+    expect(mockSheetProps.preSelected).toBeNull();
+  });
+
+  it('nothing with a locked asker (the audience is a people list)', async () => {
+    await openPlaceMemory({ place: PLACE, year: 2019, lockedPerson: ASKER });
+    await flush();
+    expect(mockSheetProps.preSelected).toBeNull();
+  });
+});
+
 describe('PlaceMemoryScreen: Answer mode keeps the asker locked in (FR-016)', () => {
   it('passes the locked person to the sheet', async () => {
     await openPlaceMemory({ place: PLACE, year: 2019, lockedPerson: ASKER });
