@@ -214,3 +214,56 @@ describe('edit mode (own hand-added box)', () => {
     expect(navigation.goBack).not.toHaveBeenCalled();
   });
 });
+
+describe('place mode (072 T018, US5.2)', () => {
+  const place = { id: 'box1', name: 'Aunt Rana' };
+
+  it('asks only for the connection: word and whom, no name or years, no Not known yet', () => {
+    const r = mount({ place });
+    const text = allText(r);
+    expect(text).toContain('Place in the tree');
+    expect(text).toContain('Aunt Rana');
+    expect(byId(r, 'relative-word-Parent')).toBeTruthy();
+    expect(byId(r, 'relative-person-yusuf')).toBeTruthy();
+    expect(r.root.findAll((n) => n.props?.testID === 'relative-name')).toHaveLength(0);
+    expect(r.root.findAll((n) => n.props?.testID === 'relative-word-unknown')).toHaveLength(0);
+    expect(r.root.findAll((n) => n.props?.testID === 'relative-birth-year')).toHaveLength(0);
+  });
+
+  it('saves relatedToId and relationship by PATCH and goes back', async () => {
+    updateRelative.mockResolvedValue({ id: 'box1' });
+    const r = mount({ place });
+    expect(byId(r, 'relative-save').props.disabled).toBe(true);
+    await press(r, 'relative-word-Aunt');
+    await press(r, 'relative-person-yusuf');
+    await press(r, 'relative-save');
+    expect(updateRelative).toHaveBeenCalledWith('tok', 'box1', { relatedToId: 'yusuf', relationship: 'Aunt' });
+    expect(addRelative).not.toHaveBeenCalled();
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not offer the person as their own relative', () => {
+    const r = mount({ place: { id: 'yusuf', name: 'Yusuf Sample' } });
+    expect(r.root.findAll((n) => n.props?.testID === 'relative-person-yusuf')).toHaveLength(0);
+  });
+
+  it('a failed save keeps the choice and says it was not saved', async () => {
+    updateRelative.mockRejectedValue(new Error('x'));
+    const r = mount({ place });
+    await press(r, 'relative-word-Aunt');
+    await press(r, 'relative-person-yusuf');
+    await press(r, 'relative-save');
+    expect(allText(r)).toContain('This was not saved.');
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(r.root.findAll((n) => n.props?.testID === 'relative-word-Aunt' && n.props.accessibilityState)[0].props.accessibilityState.selected).toBe(true);
+    expect(r.root.findAll((n) => n.props?.testID === 'relative-person-yusuf' && n.props.accessibilityState)[0].props.accessibilityState.selected).toBe(true);
+  });
+
+  it('offline says a connection is needed', async () => {
+    updateRelative.mockRejectedValue(Object.assign(new Error('No connection'), { offline: true }));
+    const r = mount({ place });
+    await press(r, 'relative-word-Aunt');
+    await press(r, 'relative-save');
+    expect(allText(r)).toContain('A connection is needed');
+  });
+});

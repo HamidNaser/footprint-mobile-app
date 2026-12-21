@@ -44,6 +44,7 @@ import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
+import UnplacedCard from '../components/family/UnplacedCard';
 import ChangeWordSheet from '../components/requests/ChangeWordSheet';
 import { proposedWordOf, wordText } from '../components/requests/requestsWording';
 import { findFamilyLink } from '../services/RequestsService';
@@ -303,7 +304,7 @@ const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, 
  */
 const BranchView = memo(({
   data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner, onMenuPress,
-  readOnly,
+  readOnly, footer,
 }) => {
   const { palette } = useLook();
   const styles = useStyles();
@@ -357,6 +358,7 @@ const BranchView = memo(({
         ))}
         {ownerAlone && <Text style={styles.membersEmptyHint}>No family recorded yet.</Text>}
       </View>
+      {footer}
     </ScrollView>
   );
 });
@@ -797,7 +799,7 @@ export default function FamilyScreen({ navigation, route }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { user, accessToken } = useAuth();
-  const { branchData, listData, peopleData, truncated: ownTruncated, isLoading, error, refresh, clearTree } = useFamilyTree();
+  const { branchData, listData, peopleData, unplacedData, truncated: ownTruncated, isLoading, error, refresh, clearTree } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
   const [offerGenerations, setOfferGenerations] = useState({}); // 066: per person
   const [offersHidden, setOffersHidden] = useState({}); // 066: people whose offers are being read again
@@ -1175,6 +1177,18 @@ export default function FamilyScreen({ navigation, route }) {
   }, [menuPerson, menuLink, handleMenuClose]);
   const handleWordClose = useCallback(() => setWordTarget(null), []);
 
+  // 072 T018: "Place in the tree" on the unplaced card. A hand box opens the connection page; a person with an
+  // account has no box to PATCH, so it goes to the word sheet on their link (or says the link was not found).
+  const [linkMissing, setLinkMissing] = useState(false);
+  const handlePlaceBox = useCallback((p) => navigation.navigate('AddRelative', { place: { id: p.id, name: p.name } }), [navigation]);
+  const handlePlaceAccount = useCallback(async (p) => {
+    setLinkMissing(false);
+    let link = null;
+    try { link = await findFamilyLink(p.linkedUserId, accessToken); } catch { /* treated as not found */ }
+    if (!link?.id) { setLinkMissing(true); return; }
+    setWordTarget({ linkId: link.id, name: p.name, avatar: p.avatar, pendingWord: proposedWordOf(link) });
+  }, [accessToken]);
+
   // Remove (039 T056, 048 T025): the why sheet asks first; the other person is never told. A removal clears
   // the saved tree (FR-017) and the family is read again.
   const [removeTarget, setRemoveTarget] = useState(null);
@@ -1435,6 +1449,16 @@ export default function FamilyScreen({ navigation, route }) {
           standInOwner={isFamilyOf ? null : standInOwner}
           onMenuPress={handleMenuPress}
           readOnly={isFamilyOf}
+          footer={!isFamilyOf && (
+            <>
+              <UnplacedCard people={unplacedData} viewerId={user?.id} onPlace={handlePlaceBox} onPlaceAccount={handlePlaceAccount} />
+              {linkMissing && (
+                <Text testID="unplaced-link-missing" style={styles.membersEmptyHint}>
+                  Their connection could not be found right now. Try again later.
+                </Text>
+              )}
+            </>
+          )}
         />
       )}
       {familyOfReady && activeView === 'list' && (

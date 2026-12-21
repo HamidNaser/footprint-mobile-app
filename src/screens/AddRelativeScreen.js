@@ -84,8 +84,12 @@ export default function AddRelativeScreen({ navigation, route }) {
   const { palette } = useLook();
   const { accessToken } = useAuth();
   const edit = route?.params?.edit ?? null;
+  // 072 T018: "Place in the tree" -- only the connection is asked for, for a box already kept (US5.2).
+  const place = route?.params?.place ?? null;
   const { peopleData } = useFamilyTree();
-  const people = useMemo(() => peopleData?.people ?? [], [peopleData]);
+  const people = useMemo(
+    () => (peopleData?.people ?? []).filter((p) => p.id !== place?.id), [peopleData, place?.id],
+  );
   const me = people.find((p) => p.isMe);
 
   const [name, setName] = useState(edit?.name ?? '');
@@ -99,7 +103,7 @@ export default function AddRelativeScreen({ navigation, route }) {
   useBusyWhile(!!(name || birthYear || deathYear), 'typing');
 
   const personId = relatedToId ?? me?.id ?? null;
-  const canSave = !busy && name.trim().length > 0;
+  const canSave = !busy && (place ? word != null && word !== UNKNOWN && !!personId : name.trim().length > 0);
 
   const typeDeathYear = (text) => {
     setDeathYear(text);
@@ -115,6 +119,19 @@ export default function AddRelativeScreen({ navigation, route }) {
     setError('');
     const born = yearOf(birthYear);
     const died = hasDied ? yearOf(deathYear) : { empty: true };
+    if (place) {
+      if (word == null || !personId) { setError(CHOOSE_MESSAGE); return; }
+      setBusy(true);
+      try {
+        await updateRelative(accessToken, place.id, { relatedToId: personId, relationship: word });
+        navigation.goBack();
+      } catch (err) {
+        setError(saveFailureText(err));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (born.bad || died.bad) { setError(YEAR_MESSAGE); return; }
     if (!edit && word == null) { setError(CHOOSE_MESSAGE); return; }
     if (!edit && word !== UNKNOWN && !personId) { setError(CHOOSE_MESSAGE); return; }
@@ -140,7 +157,7 @@ export default function AddRelativeScreen({ navigation, route }) {
     } finally {
       setBusy(false);
     }
-  }, [accessToken, edit, name, word, personId, birthYear, hasDied, deathYear, navigation]);
+  }, [accessToken, edit, place, name, word, personId, birthYear, hasDied, deathYear, navigation]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -148,16 +165,20 @@ export default function AddRelativeScreen({ navigation, route }) {
         <TouchableOpacity testID="relative-back" accessibilityRole="button" accessibilityLabel="Back" onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color={palette.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{edit ? 'Edit details' : 'Add a relative'}</Text>
+        <Text style={styles.headerTitle}>{place ? 'Place in the tree' : edit ? 'Edit details' : 'Add a relative'}</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.intro}>
-          For someone who has no account, or who has died. If they join FootPrint later, they can be linked to this box.
-        </Text>
+        {place ? (
+          <Text testID="relative-place-intro" style={styles.intro}>{`How is ${place.name} related? They move into the tree once you save.`}</Text>
+        ) : (
+          <Text style={styles.intro}>
+            For someone who has no account, or who has died. If they join FootPrint later, they can be linked to this box.
+          </Text>
+        )}
 
-        <Text style={styles.label}>Name</Text>
-        <TextInput
+        {!place && <Text style={styles.label}>Name</Text>}
+        {!place && <TextInput
           testID="relative-name"
           style={styles.input}
           accessibilityLabel="Name"
@@ -165,7 +186,7 @@ export default function AddRelativeScreen({ navigation, route }) {
           value={name}
           onChangeText={setName}
           editable={!busy}
-        />
+        />}
 
         {!edit && (
           <>
@@ -175,8 +196,8 @@ export default function AddRelativeScreen({ navigation, route }) {
                 <Chip key={c.relationship} testID={`relative-word-${c.relationship}`} label={c.label}
                   selected={word === c.relationship} disabled={busy} onPress={() => setWord(c.relationship)} />
               ))}
-              <Chip testID="relative-word-unknown" label="Not known yet" selected={word === UNKNOWN}
-                disabled={busy} onPress={() => setWord(UNKNOWN)} />
+              {!place && <Chip testID="relative-word-unknown" label="Not known yet" selected={word === UNKNOWN}
+                disabled={busy} onPress={() => setWord(UNKNOWN)} />}
             </View>
 
             {word !== UNKNOWN && (
@@ -193,7 +214,7 @@ export default function AddRelativeScreen({ navigation, route }) {
           </>
         )}
 
-        <View style={styles.years}>
+        {!place && <View style={styles.years}>
           <View style={styles.yearField}>
             <Text style={styles.label}>Born (year)</Text>
             <TextInput testID="relative-birth-year" style={styles.input} accessibilityLabel="Born (year)" keyboardType="number-pad"
@@ -204,14 +225,14 @@ export default function AddRelativeScreen({ navigation, route }) {
             <TextInput testID="relative-death-year" style={styles.input} accessibilityLabel="Year of death" keyboardType="number-pad"
               maxLength={4} placeholderTextColor={palette.textFaint} value={deathYear} onChangeText={typeDeathYear} editable={!busy} />
           </View>
-        </View>
+        </View>}
 
-        <Tick testID="relative-has-died" label="Has died" checked={hasDied} onPress={toggleDied} disabled={busy} />
-        <Tick testID="relative-no-account" label="Has no account on FootPrint" checked disabled />
+        {!place && <Tick testID="relative-has-died" label="Has died" checked={hasDied} onPress={toggleDied} disabled={busy} />}
+        {!place && <Tick testID="relative-no-account" label="Has no account on FootPrint" checked disabled />}
 
-        <Text style={styles.note}>
+        {!place && <Text style={styles.note}>
           Shown in the tree as "Added by hand". Nobody else has to confirm a person with no account.
-        </Text>
+        </Text>}
 
         {!!error && <Text testID="relative-error" style={styles.error}>{error}</Text>}
       </ScrollView>
