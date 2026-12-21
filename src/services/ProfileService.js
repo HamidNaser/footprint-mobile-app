@@ -198,10 +198,12 @@ export const getFamilyInvitations = async (accessToken) => {
  * @param {Object} familyLink - { relatedUserIdentifier, relationship, customLabel, notes }
  */
 export const createFamilyLink = async (accessToken, familyLink) => {
-  return authFetch('/users/me/family', accessToken, {
+  const result = await authFetch('/users/me/family', accessToken, {
     method: 'POST',
     body: JSON.stringify(familyLink),
   });
+  notifyFamilyChanged(); // 072 US6.4: adding a removed link back changes the tree
+  return result;
 };
 
 /**
@@ -226,10 +228,12 @@ export const respondToFamilyInvitation = async (accessToken, invitationId, accep
  * @param {Object} updates - { relationship, customLabel, notes }
  */
 export const updateFamilyLink = async (accessToken, linkId, updates) => {
-  return authFetch(`/users/me/family/${linkId}`, accessToken, {
+  const result = await authFetch(`/users/me/family/${linkId}`, accessToken, {
     method: 'PATCH',
     body: JSON.stringify(updates),
   });
+  notifyFamilyChanged(); // 072: a changed word moves the person in the tree
+  return result;
 };
 
 /**
