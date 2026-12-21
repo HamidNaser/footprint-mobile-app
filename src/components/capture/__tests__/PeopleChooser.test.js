@@ -476,3 +476,59 @@ describe('PeopleChooser -- optional body wording (068 T036)', () => {
     expect(textOf(tree)).toContain(PEOPLE_LINES.failed);
   });
 });
+
+describe('PeopleChooser -- locked people (071 T012, FR-016)', () => {
+  it('shows a locked person ticked, and tapping them does nothing', async () => {
+    const tree = await render({ lockedIds: ['u-omar'] });
+
+    expect(isTicked(tree, 'u-omar')).toBe(true);
+    expect(isTicked(tree, 'u-lina')).toBe(false);
+    expect(pressable(tree, 'people-row-u-omar').props.accessibilityState.disabled).toBe(true);
+    expect(pressable(tree, 'people-row-u-lina').props.accessibilityState.disabled).toBeUndefined();
+    await tap(tree, 'people-row-u-omar');
+    expect(isTicked(tree, 'u-omar')).toBe(true);
+  });
+
+  it('hands up the locked person with whoever else is ticked, in the list order', async () => {
+    const tree = await render({ lockedIds: ['u-omar'] });
+
+    await tap(tree, 'people-row-u-sami');
+    await tap(tree, 'people-save');
+
+    expect(onSave).toHaveBeenCalledWith(['u-omar', 'u-sami']);
+  });
+
+  it('can save with only the locked person, who is already ticked', async () => {
+    const tree = await render({ lockedIds: ['u-omar'] });
+
+    expect(saveDisabled(tree)).toBe(false);
+    await tap(tree, 'people-save');
+    expect(onSave).toHaveBeenCalledWith(['u-omar']);
+  });
+
+  it('still hands up a locked id that is not among the listed people, once', async () => {
+    const tree = await render({ lockedIds: ['u-yusuf', 'u-lina'] });
+
+    await tap(tree, 'people-row-u-lina'); // locked: no-op
+    await tap(tree, 'people-save');
+
+    expect(onSave).toHaveBeenCalledWith(['u-lina', 'u-yusuf']);
+  });
+
+  it('keeps a locked person ticked while the search hides them', async () => {
+    const tree = await render({ lockedIds: ['u-omar'] });
+
+    await search(tree, 'sami');
+    await tap(tree, 'people-row-u-sami');
+    await tap(tree, 'people-save');
+
+    expect(onSave).toHaveBeenCalledWith(['u-omar', 'u-sami']);
+  });
+
+  it('without lockedIds nothing is ticked and Save is unavailable, as before', async () => {
+    const tree = await render();
+
+    expect(PEOPLE.some((p) => isTicked(tree, p.userId))).toBe(false);
+    expect(saveDisabled(tree)).toBe(true);
+  });
+});

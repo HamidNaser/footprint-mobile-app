@@ -28,7 +28,6 @@ import {
   Image,
   ScrollView,
   Animated,
-  ActivityIndicator,
   TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -47,7 +46,7 @@ import { isEntryId } from '../api/PlacesApi';
 import { createInterviewSession } from '../utils/interviewSession';
 import { INTERVIEW_QUESTIONS } from '../utils/interviewQuestions';
 import { VisibilityOptions, VISIBILITY_CONFIG } from '../components/journal/JournalComposeModal';
-import { useAskablePeople } from '../hooks/useAskablePeople';
+import SaveAudienceSheet from '../components/capture/SaveAudienceSheet';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
 
@@ -56,6 +55,7 @@ import { useLook } from '../theme/LookProvider';
 /** contracts/screens.md, "Story finish"/"Story saved"/"Nothing recorded"/"Not saved" -- same
  * wording as web's InterviewView.jsx (053 T014). */
 const WHO_ELSE_HEADING = 'Who else can see this?';
+const CLOSE_FAMILY_KIND = 'immediate_family';
 const lockedPersonNote = (name) => `${name} can always see it.`;
 const savedToText = (placeName) => `Saved to ${placeName}.`;
 const NOTHING_RECORDED_TEXT = 'Nothing was recorded, so nothing was saved.';
@@ -267,27 +267,22 @@ const PhotoAttachment = memo(({ photos, onAddPhoto }) => {
  * recorder's own memory (`appendingOwnMemory`, computed by the caller), whose audience the
  * server leaves untouched and ignores this body for regardless (046, unchanged).
  *
- * Reuses the same building blocks `PlaceMemoryScreen.js` (053 T015) already reuses for its own
- * "Who can see it?" picker -- `VisibilityOptions`/`VISIBILITY_CONFIG` and `useAskablePeople` --
- * rather than inventing a second picker. The locked person is the subject of the interview
- * (research R3: "the memory's owner, or with no memory a connected person recorded"): the
- * server adds them to the audience itself whatever is picked below, so the note sits beside the
- * picker as plain text instead of as a removable row inside it.
+ * Reuses `VisibilityOptions`/`VISIBILITY_CONFIG` for the four chips, and (071 T014) the 058
+ * `SaveAudienceSheet` for a group or specific people. The locked person is the subject of the
+ * interview (research R3: "the memory's owner, or with no memory a connected person recorded").
+ * On the people path the sheet's `lockedIds` puts them inside the people list; on the word paths
+ * the server adds them itself (only when connected). The note beside the picker is plain text.
+ * On the people path they are shared with even if not a connection, by design (FR-016, R5).
  */
 const AudienceStep = memo(({
-  subjectName, place, visibility, onVisibilityChange, pickedPeopleIds, onTogglePerson,
+  subjectName, visibility, namedKind, pickedPeopleIds, onVisibilityChange, onOpenSheet,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
-  const {
-    people: askablePeople, isLoading: askablePeopleLoading, error: askablePeopleError, retry: retryAskablePeople,
-  } = useAskablePeople(place);
-  const [showPeoplePicker, setShowPeoplePicker] = useState(false);
-
-  const addablePeople = useMemo(
-    () => (askablePeople ? [...askablePeople.hasMemoriesHere, ...askablePeople.familyAndFriends] : []),
-    [askablePeople],
-  );
+  const hasOtherChoice = pickedPeopleIds.length > 0 || namedKind !== null;
+  const summary = pickedPeopleIds.length > 0
+    ? `${pickedPeopleIds.length} ${pickedPeopleIds.length === 1 ? 'person' : 'people'} chosen`
+    : (namedKind === CLOSE_FAMILY_KIND ? 'Close family' : null);
 
   return (
     <View style={styles.audienceSection}>
@@ -298,7 +293,7 @@ const AudienceStep = memo(({
 
       <View style={styles.visibilityRow}>
         {AUDIENCE_CHOICES.map((choice) => {
-          const active = visibility === choice && pickedPeopleIds.length === 0;
+          const active = visibility === choice && !hasOtherChoice;
           return (
             <TouchableOpacity
               key={choice}
@@ -314,49 +309,21 @@ const AudienceStep = memo(({
         })}
       </View>
 
+      {/* 071 T014 (FR-015): one row replaces "Add people" and opens the 058 sheet. Choosing
+          saves nothing here; the choice is only held until Save. */}
       <TouchableOpacity
-        testID="interview-add-people-button"
+        testID="interview-audience-row"
         style={styles.addPeopleButton}
-        onPress={() => setShowPeoplePicker((v) => !v)}
+        onPress={onOpenSheet}
+        accessibilityRole="button"
       >
-        <Ionicons name="person-add-outline" size={16} color={palette.primaryText} />
-        <Text style={styles.addPeopleText}>Add people</Text>
+        <Ionicons name="people-outline" size={16} color={palette.primaryText} />
+        <Text style={styles.addPeopleText}>A group or specific people</Text>
+        <Ionicons name="chevron-forward" size={16} color={palette.textSecondary} />
       </TouchableOpacity>
-
-      {showPeoplePicker && askablePeopleLoading && (
-        <ActivityIndicator style={styles.peopleLoading} color={palette.primaryText} testID="interview-people-loading" />
+      {summary && (
+        <Text style={styles.audienceLockedNote} testID="interview-audience-summary">{summary}</Text>
       )}
-
-      {/* Fails closed (FR-003), same as PlaceMemoryScreen.js: a failed read is never shown as
-          "nobody to add", which is indistinguishable from a genuinely empty family and friends
-          list. */}
-      {showPeoplePicker && !askablePeopleLoading && askablePeopleError && (
-        <View style={styles.peopleError} testID="interview-people-error">
-          <Text style={styles.peopleErrorText}>Couldn&apos;t load your family and friends.</Text>
-          <TouchableOpacity onPress={retryAskablePeople} testID="interview-people-retry">
-            <Text style={styles.peopleRetryText}>Try again</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {showPeoplePicker && !askablePeopleLoading && !askablePeopleError && addablePeople.map((p) => {
-        const picked = pickedPeopleIds.includes(p.id);
-        return (
-          <TouchableOpacity
-            key={p.id}
-            testID={`interview-person-${p.id}`}
-            style={styles.personRow}
-            onPress={() => onTogglePerson(p.id)}
-          >
-            <Text style={styles.personName}>{p.name}</Text>
-            <Ionicons
-              name={picked ? 'checkmark-circle' : 'ellipse-outline'}
-              size={20}
-              color={picked ? palette.primaryText : palette.textSecondary}
-            />
-          </TouchableOpacity>
-        );
-      })}
     </View>
   );
 });
@@ -438,19 +405,37 @@ const InterviewModeScreen = () => {
   const [outcome, setOutcome] = useState(null);
 
   // The finish step's own audience choice (053 T016, same default as web's T014: "Only me",
-  // research R3's "nobody beyond the recorder, plus the owner always"). Never seeded with the
-  // subject the way `PlaceMemoryScreen`'s locked person is -- the server adds them regardless
-  // of what is picked here, so they are never part of the picked list.
+  // research R3's "nobody beyond the recorder, plus the owner always"). On the people path the
+  // narrator arrives inside the picked list (the sheet merges `lockedIds`, 071 T014); on the
+  // word paths the server adds them (only when connected).
   const [visibility, setVisibility] = useState(VisibilityOptions.PRIVATE);
   const [pickedPeopleIds, setPickedPeopleIds] = useState([]);
-  const togglePerson = useCallback((personId) => {
-    setPickedPeopleIds((prev) =>
-      (prev.includes(personId) ? prev.filter((id) => id !== personId) : [...prev, personId]));
+  // 071 T014: a named audience from the sheet ("Close family"), sent as such.
+  const [namedKind, setNamedKind] = useState(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  // What the sheet handed back, held until Save (US3-4: nothing is shared before then). Words
+  // replace the chips' choice; a group or ticked people arrive with the narrator already merged
+  // in by the sheet (`lockedIds`, research R5).
+  const handleAudienceChosen = useCallback((choice) => {
+    setSheetOpen(false);
+    if (typeof choice === 'string') {
+      setVisibility(choice);
+      setPickedPeopleIds([]);
+      setNamedKind(null);
+    } else if (choice?.audienceKind) {
+      setNamedKind(choice.audienceKind);
+      setPickedPeopleIds([]);
+    } else if (Array.isArray(choice?.sharedWith) && choice.sharedWith.length > 0) {
+      setPickedPeopleIds(choice.sharedWith);
+      setNamedKind(null);
+    }
   }, []);
 
   // No invented fallback (FR-012): an interview opened with neither a person nor a memory has
   // nobody to address, rather than defaulting to somebody who does not exist.
   const subject = person || memory?.author || null;
+  const subjectId = subject?.id || subject?.userId || null;
+  const lockedIds = useMemo(() => (subjectId ? [subjectId] : []), [subjectId]);
 
   // expo-audio's recorder is a hook rather than a handle you create when recording starts,
   // so it is declared up front and driven from the handlers below.
@@ -638,12 +623,14 @@ const InterviewModeScreen = () => {
     setSaveError(null);
 
     // Only ever built for a new entry (research R3): the picked individuals, or the chosen
-    // built-in visibility when nobody was hand-picked. The server adds the subject to it
-    // itself either way, so they are never sent as part of either.
+    // built-in visibility when nobody was hand-picked. On the people path the narrator is already
+    // inside `pickedPeopleIds` (sheet `lockedIds`); otherwise the server adds them (if connected).
     const audienceFields = showAudiencePicker
       ? (pickedPeopleIds.length > 0
         ? { audience: { kind: 'people', userIds: pickedPeopleIds } }
-        : { visibility })
+        : namedKind
+          ? { audience: { kind: namedKind } }
+          : { visibility })
       : undefined;
 
     const result = await sessionRef.current.complete(questions, answers, photos, audienceFields);
@@ -747,14 +734,15 @@ const InterviewModeScreen = () => {
         {isLastQuestion && showAudiencePicker && (
           <AudienceStep
             subjectName={subject.firstName || subject.name || 'They'}
-            place={place}
             visibility={visibility}
+            namedKind={namedKind}
+            pickedPeopleIds={pickedPeopleIds}
             onVisibilityChange={(choice) => {
               setVisibility(choice);
               setPickedPeopleIds([]);
+              setNamedKind(null);
             }}
-            pickedPeopleIds={pickedPeopleIds}
-            onTogglePerson={togglePerson}
+            onOpenSheet={() => setSheetOpen(true)}
           />
         )}
 
@@ -782,6 +770,18 @@ const InterviewModeScreen = () => {
         onNext={handleNext}
         onFinish={handleFinish}
         onSkip={handleSkip}
+      />
+
+      {/* 071 T014: the 058 sheet, mounted over this screen so a running recording survives.
+          It saves nothing here; the narrator is locked in (FR-016). */}
+      <SaveAudienceSheet
+        visible={sheetOpen}
+        // Opens ticked with the finish step's current choice (every chip is a sheet word); nothing
+        // for ticked people, never the sheet's own Close family default.
+        preSelected={pickedPeopleIds.length > 0 ? null : namedKind ?? visibility}
+        onChoose={handleAudienceChosen}
+        onDismiss={() => setSheetOpen(false)}
+        lockedIds={lockedIds}
       />
     </SafeAreaView>
   );
@@ -1100,20 +1100,6 @@ const useStyles = makeStyles((p) => ({
     color: p.primaryText,
     fontWeight: '700',
   },
-  personRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    backgroundColor: p.backgroundBlue,
-    borderRadius: 10,
-    marginBottom: 6,
-  },
-  personName: {
-    fontSize: 14,
-    color: p.text,
-  },
   addPeopleButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1125,23 +1111,6 @@ const useStyles = makeStyles((p) => ({
     fontSize: 14,
     color: p.primaryText,
     fontWeight: '600',
-  },
-  peopleLoading: {
-    marginVertical: 12,
-  },
-  peopleError: {
-    alignItems: 'flex-start',
-    marginBottom: 10,
-  },
-  peopleErrorText: {
-    fontSize: 13,
-    color: p.textSecondary,
-    marginBottom: 4,
-  },
-  peopleRetryText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: p.primaryText,
   },
 
   // Navigation

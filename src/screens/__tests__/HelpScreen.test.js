@@ -43,8 +43,9 @@ const QA = [
   [
     'Who can see my memories?',
     'Only the people you choose. Each memory shows who can see it. On the web, open Settings, ' +
-      'then Sharing, to change it; on the phone, you choose who sees it when you save, and it ' +
-      'stays that way afterward.',
+      'then Sharing, to change it; on the phone, tap the small icon beside the pencil on the ' +
+      "memory's card in your Journal. To make or manage groups on the phone, open Settings, " +
+      'then Sharing, then Groups.',
   ],
   [
     'How do I add my family?',

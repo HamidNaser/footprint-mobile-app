@@ -39,18 +39,67 @@ async function request(url, accessToken, options = {}) {
 
 const malformed = () => fail('Unexpected answer from the server', 'malformed_response');
 
-/** The person's groups: `[{ id, name, memberCount }]`. An empty list means "no groups". */
+/** One group of a Users answer as `{ id, name, memberIds, memberCount }`; a bad shape throws. */
+function adaptGroup(g) {
+  if (!g || typeof g.id !== 'string' || !g.id || typeof g.name !== 'string') throw malformed();
+  if (!Array.isArray(g.members)) throw malformed();
+  const memberIds = g.members.map((m) => {
+    if (!m || typeof m.id !== 'string' || !m.id) throw malformed();
+    return m.id;
+  });
+  const memberCount = Number.isInteger(g.memberCount) ? g.memberCount : memberIds.length;
+  return { id: g.id, name: g.name, memberIds, memberCount };
+}
+
+/** The person's groups: `[{ id, name, memberIds, memberCount }]`. An empty list means "no groups". */
 export async function listGroups(accessToken) {
   const data = await request(`${BASE}/users/me/groups`, accessToken);
   if (!data || !Array.isArray(data.groups)) throw malformed();
-  return data.groups.map((g) => {
-    if (!g || typeof g.id !== 'string' || !g.id || typeof g.name !== 'string') throw malformed();
-    const memberCount = Number.isInteger(g.memberCount)
-      ? g.memberCount
-      : Array.isArray(g.members) ? g.members.length : null;
-    if (memberCount === null) throw malformed();
-    return { id: g.id, name: g.name, memberCount };
+  return data.groups.map(adaptGroup);
+}
+
+const GROUPS = `${BASE}/users/me/groups`;
+
+/** (071) Makes a group. Throws with the server's message (e.g. a refused name). Returns the group. */
+export async function createGroup(name, memberIds, accessToken) {
+  const data = await request(GROUPS, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ name, memberUserIds: memberIds }),
   });
+  return adaptGroup(data);
+}
+
+/** (071) Renames a group; returns the group. */
+export async function renameGroup(groupId, name, accessToken) {
+  const data = await request(`${GROUPS}/${encodeURIComponent(groupId)}`, accessToken, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  });
+  return adaptGroup(data);
+}
+
+/** (071) Adds people to a group; returns the group. */
+export async function addGroupMembers(groupId, userIds, accessToken) {
+  const data = await request(`${GROUPS}/${encodeURIComponent(groupId)}/members`, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ memberUserIds: userIds }),
+  });
+  return adaptGroup(data);
+}
+
+/** (071) Removes one person from a group; returns the group. */
+export async function removeGroupMember(groupId, userId, accessToken) {
+  const data = await request(
+    `${GROUPS}/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+  return adaptGroup(data);
+}
+
+/** (071) Deletes a group. The server answers with nothing; a failure throws. */
+export async function deleteGroup(groupId, accessToken) {
+  await request(`${GROUPS}/${encodeURIComponent(groupId)}`, accessToken, { method: 'DELETE' });
 }
 
 /** The user ids a group means right now. Never empty: nobody throws `nobody_in_group`. */
@@ -160,4 +209,31 @@ export async function previewFamily(accessToken) {
     notSet.push({ userId: person.id, name: personName(person) });
   }
   return { close, all, notSet };
+}
+
+/** The preview selections each of the sheet's words means (Only me means nobody: no selections). */
+const WORD_SELECTIONS = {
+  private: [],
+  immediate_family: [{ kind: 'immediate_family' }],
+  family: [{ kind: 'family' }],
+  friends: [{ kind: 'friends' }],
+  family_friends: [{ kind: 'family' }, { kind: 'friends' }],
+};
+
+/**
+ * (071) The user ids a word means right now, one `audience/preview` call: Close family is
+ * `immediate_family`, All family `family`, Family & Friends the family and friends selections
+ * together. Each person once. Only me means nobody and needs no call. An empty list is a real
+ * answer. Used to estimate who would lose a memory saved with a word (research R2); any failure
+ * or malformed answer throws, never a partial list (sharing fails closed).
+ */
+export async function wordPeople(choice, accessToken) {
+  const selections = WORD_SELECTIONS[choice];
+  if (!selections) throw fail(`Unknown audience choice: ${choice}`, 'unknown_choice');
+  if (selections.length === 0) return [];
+  const data = await request(`${BASE}/journals/audience/preview`, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ selections }),
+  });
+  return [...new Set(previewPeople(data).map((p) => p.userId))];
 }

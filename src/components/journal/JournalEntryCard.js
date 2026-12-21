@@ -30,7 +30,7 @@ import { NetworkMonitor } from '../../sync/NetworkMonitor';
 import { ShareState } from '../../database/schema';
 // One copy of the words, shared with `JournalEntryDetail` -- the screen a tap on this card
 // opens, which must not say "Family" over a memory this card has just called not shared.
-import { SHARE_LINES, NOT_SHARED_YET, peopleCountLabel } from './shareLabels';
+import { SHARE_LINES, NOT_SHARED_YET, PUBLIC_AUDIENCE, peopleCountLabel } from './shareLabels';
 import MemoryRouteMap, {
   MEMORY_ROUTE_MAP_GAP,
   memoryRouteMapSlotHeight,
@@ -657,12 +657,28 @@ const formatRelativeTime = (timestamp) => {
 /**
  * Visibility config for display
  */
+// 071 T007 (FR-001): the audience button's own icons -- only lock, people or globe -- kept apart
+// from the audience line's icons above, which stay as they are.
+const AUDIENCE_BUTTON_ICON = {
+  private: 'lock-closed',
+  custom: 'people-outline',
+  immediate_family: 'people-outline',
+  family: 'people-outline',
+  friends: 'people-outline',
+  family_friends: 'globe-outline',
+  public: 'globe',
+};
+// Shown when the audience cannot be determined: the button stays, claiming nothing.
+const AUDIENCE_BUTTON_UNKNOWN_ICON = 'ellipsis-horizontal-circle-outline';
+
 const VISIBILITY_DISPLAY = {
   private: { icon: 'lock-closed', label: 'Only Me' },
   immediate_family: { icon: 'heart', label: 'Close family' },
   family: { icon: 'people', label: 'All family' },
   friends: { icon: 'person-add', label: 'Friends' },
   family_friends: { icon: 'globe-outline', label: 'Family & Friends' },
+  // Shown only (071 FR-020): never offered, so `reshareSelected` below ignores it.
+  public: PUBLIC_AUDIENCE,
 };
 
 /**
@@ -679,7 +695,9 @@ export const JournalEntryCard = memo(({
   // Alert it used to drive -- (entry) => void, called directly on a tap with no menu in
   // between (FR-001, FR-018, research R10).
   onEdit,
-  onReact,           // Callback when user reacts: (entryId, reactionKey) => void
+  // 071 T007: the audience icon's callback, (entry) => void; no icon without it.
+  onChangeAudience,
+  onReact,          // Callback when user reacts: (entryId, reactionKey) => void
   onAddResponse,     // Callback when user adds response: (entryId, text) => void
   onViewResponses,   // Callback to view all responses
   onReshare,         // The audience chosen again for a refused share: (entry, choice) => void -- a word or { visibility: 'custom', sharedWith }
@@ -783,7 +801,7 @@ export const JournalEntryCard = memo(({
   // 065: a memory waiting to be sent to Close family ticks Close family.
   const reshareSelected = entry.pendingAudienceKind === 'immediate_family'
     ? 'immediate_family'
-    : VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
+    : entry.visibility !== 'public' && VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
 
   // ---------------------------------------------------------------------------------------
   // The numbers on the pieces, and the map under them (FR-022 to FR-025)
@@ -992,6 +1010,14 @@ export const JournalEntryCard = memo(({
       ? VISIBILITY_DISPLAY.immediate_family
       : VISIBILITY_DISPLAY[entry.visibility];
 
+  // Unknown audience (the line shows nothing) gets a neutral icon, never a guess.
+  const audienceButtonIcon = !audience
+    ? AUDIENCE_BUTTON_UNKNOWN_ICON
+    : peopleLabel
+      ? AUDIENCE_BUTTON_ICON.custom
+      : AUDIENCE_BUTTON_ICON[entry.pendingAudienceKind === 'immediate_family' ? 'immediate_family' : entry.visibility]
+        || AUDIENCE_BUTTON_UNKNOWN_ICON;
+
   return (
     <View style={[styles.card, style]}>
       {/* Header */}
@@ -1041,6 +1067,20 @@ export const JournalEntryCard = memo(({
             `HomeScreen`, `PersonJournalScreen`, `FamilySummaryScreen` all render this card over
             the reader's own memories but never passed a handler, so the pencil appeared and
             `onEdit?.(entry)` quietly did nothing on tap. */}
+        {/* 071 T007 (FR-001): the audience icon, beside the pencil, on the same gate. It reuses
+            the audience line's own icon (`audience.icon`) so the two always agree; the line's
+            text is untouched (FR-006). */}
+        {isOwnEntry && entry.readOnly !== true && typeof onChangeAudience === 'function' && (
+          <TouchableOpacity
+            testID={`memory-audience-${entry.localId || entry.id}`}
+            style={styles.menuButton}
+            accessibilityRole="button"
+            accessibilityLabel="Change who can see this memory"
+            onPress={() => onChangeAudience(entry)}
+          >
+            <Ionicons name={audienceButtonIcon} size={20} color={palette.textMuted} />
+          </TouchableOpacity>
+        )}
         {isOwnEntry && entry.readOnly !== true && typeof onEdit === 'function' && (
           <TouchableOpacity
             testID={`memory-edit-${entry.localId || entry.id}`}

@@ -147,6 +147,19 @@ class JournalApiClass {
   }
 
   /**
+   * 071: the audience the server stores for a sent memory: `{visibility, sharedWith}`, with
+   * `sharedWith` null when the memory has no stored list (a word memory). A failure throws.
+   * @param {string} serverId - Entry server ID
+   */
+  async readAudience(serverId) {
+    const entry = await this.getEntry(serverId);
+    return {
+      visibility: entry?.visibility,
+      sharedWith: Array.isArray(entry?.sharedWith) ? entry.sharedWith : null,
+    };
+  }
+
+  /**
    * Get a single entry by ID
    * @param {string} entryId - Entry ID
    */
@@ -268,10 +281,24 @@ class JournalApiClass {
    * @param {string} entryId - Entry server ID
    * @param {object} entry - Updated entry data
    * @param {number} lastModifiedAt - Client's last known modification time
+   * @param {{audienceOnly?: boolean}} options - `audienceOnly` (071): send ONLY who may see the
+   *   memory, with `audienceChanged: true` -- no content blocks, no other content field. The
+   *   answer is returned as-is (`data.resolvedAudience` names the people the server chose). An
+   *   audience that cannot be sent whole (`custom` with no list) throws rather than sending
+   *   nothing or a partial one (fails closed).
    */
-  async updateEntry(entryId, entry, lastModifiedAt = null) {
+  async updateEntry(entryId, entry, lastModifiedAt = null, { audienceOnly = false } = {}) {
     const url = buildUrl(this.baseUrl, JOURNAL_ENDPOINTS.UPDATE_ENTRY, { id: entryId });
-    
+
+    if (audienceOnly) {
+      const audiencePayload = this._updateAudienceOf({ ...entry, audienceChanged: true });
+      if (!audiencePayload.audience && !audiencePayload.visibility) {
+        throw new Error('The audience could not be determined, so nothing was sent.');
+      }
+      const data = await ApiClient.patch(url, { ...audiencePayload, audienceChanged: true });
+      return { type: JournalApiResponseType.UPDATED, data };
+    }
+
     const payload = {
       ...this._formatEntryForApi(entry),
       ...this._baseUpdatedAtOf(entry),

@@ -13,7 +13,10 @@ import { SettingsService, StorageMode } from './SettingsService';
 // The queue, for the one operation `reshareEntry` has to put there itself (see its comment).
 // A static import is safe: SyncQueue reaches only the database, so it closes no cycle the way
 // SyncEngine would -- that one is still required lazily in `_syncNow`.
-import { SyncQueue, SyncOperationType } from '../sync/SyncQueue';
+import { SyncQueue, SyncOperationType, OperationStatus, MAX_QUEUE_RETRIES } from '../sync/SyncQueue';
+// 071: a change to a sent memory goes to the server first and waits for its answer.
+import { NetworkMonitor } from '../sync/NetworkMonitor';
+import { JournalApi } from '../api/JournalApi';
 import { ContentBlockType, UploadStatus, SyncStatus } from '../database/schema';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -75,6 +78,24 @@ export function audienceOfChoice(choice, sharedWith, audienceKind) {
     );
   }
   return { visibility, sharedWith: [...list], pendingAudienceKind: null };
+}
+
+/** A copy of a list with someone on it, or null: an empty list names nobody. */
+function nonEmptyList(list) {
+  return Array.isArray(list) && list.length > 0 ? [...list] : null;
+}
+
+/**
+ * 071: the ids of the people a server answer's `resolvedAudience` names, or null when it names
+ * nobody back or names someone without an id -- a shorter list than the server resolved would be
+ * a partial audience (*sharing fails closed*).
+ * @param {Array<{userId: string}>|undefined} people
+ * @returns {string[]|null}
+ */
+function resolvedPeopleOf(people) {
+  if (!Array.isArray(people)) return null;
+  const ids = people.map((p) => p?.userId).filter(Boolean);
+  return ids.length === people.length ? ids : null;
 }
 
 /**
@@ -880,6 +901,160 @@ class JournalServiceClass {
     this._syncNow('reshareEntry');
 
     return updated;
+  }
+
+  /**
+   * 071: change who can see one of the person's memories (FR-002, FR-005, research R3).
+   *
+   * `choice` is exactly what `SaveAudienceSheet.onChoose` hands up -- a word,
+   * `{ visibility: 'custom', sharedWith: [ids] }` (chosen people or a group's people), or
+   * `{ audienceKind: 'immediate_family' }` -- and is checked by `audienceOfChoice` before anything
+   * is read or sent (`custom` with nobody is refused, coded `no_people_chosen`).
+   *
+   * **A memory the server holds** is changed on the server first, and only its answer is written:
+   *   - No connection: refused before any call, coded `offline`.
+   *   - Only the audience is sent (`JournalApi.updateEntry(..., {audienceOnly: true})`). The
+   *     entry handed to it is built from the NEW choice alone: its `pendingAudienceKind` is the
+   *     choice's (null unless Close family), never the memory's stale one, which would otherwise
+   *     win over the word or the people chosen.
+   *   - Any failure -- refusal, conflict, network -- writes nothing and is coded `change_failed`
+   *     (the original error as `cause`), so the old audience stays.
+   *   - On success the server's answer is stored directly, with nothing queued and the sync state
+   *     untouched: this is the server's own copy being recorded, not a change waiting to be sent
+   *     (queueing it would show a narrower audience than the server holds until it synced).
+   *     Chosen people are the people the server resolved (`resolvedAudience`), falling back to its
+   *     `sharedWith` and then to the pick; a word keeps no list. An edit still queued for the
+   *     memory cannot put the old audience back: the batch push reads the audience from the row
+   *     (`SyncEngine._withoutHeldEntries`).
+   *   - Close family answered with no usable people: the server did change it, so it is recorded,
+   *     never reported as a failure. The stored list is read once (`JournalApi.readAudience`) and
+   *     kept when it is complete. Otherwise the memory is stored as Only me, with no list and NO
+   *     pending kind -- a kind kept on a synced row would go out again with the next ordinary edit
+   *     and be re-resolved as Close family is then, reaching people who joined since -- the
+   *     server's time is not recorded, and a sync is asked for at once so the pull overwrites the
+   *     row with the server's word and list. Either way `countUnknown` is true.
+   *
+   * **A memory the server does not have yet** is nobody else's to see:
+   *   - with its create still waiting in the queue, only the row changes -- the push reads the
+   *     audience fresh from the row, so a second create (which the Hub would drop as a duplicate,
+   *     keeping the first one's old audience) is never queued;
+   *   - with its create being sent at this moment, it is refused, coded `sending`, nothing written
+   *     (the create in flight carries the old audience and would mark the new one as sent);
+   *   - with no create queued (one refused for good), the existing `reshareEntry`.
+   *
+   * @param {string} localId - Entry local ID
+   * @param {string|object} choice - The sheet's choice
+   * @returns {Promise<{entry: object, peopleCount: number|null, countUnknown: boolean}>} the
+   *   memory as stored, how many people the server named for the new audience (null when it named
+   *   nobody back, or the memory was not sent yet), and whether the server confirmed the change
+   *   without saying who it reached
+   */
+  async changeAudience(localId, choice) {
+    if (!localId) throw new Error('changeAudience requires a localId');
+    const chosen = audienceOfChoice(choice);
+    if (!chosen.visibility) {
+      throw new Error('changeAudience requires an audience: a memory is never shared without an explicit choice');
+    }
+
+    const entry = await this.repository.getByLocalId(localId);
+    if (!entry) throw new Error(`Entry not found: ${localId}`);
+
+    if (!entry.serverId) return this._changeUnsentAudience(localId, choice, chosen);
+
+    if (NetworkMonitor.isOffline()) {
+      throw Object.assign(
+        new Error('No connection: who can see this memory was not changed'),
+        { code: 'offline' },
+      );
+    }
+
+    let answer;
+    try {
+      const sent = await JournalApi.updateEntry(entry.serverId, chosen, null, { audienceOnly: true });
+      answer = sent?.data ?? {};
+    } catch (error) {
+      throw Object.assign(
+        new Error('The change could not be saved: who can see this memory was not changed'),
+        { code: 'change_failed', cause: error },
+      );
+    }
+
+    const resolvedIds = resolvedPeopleOf(answer.resolvedAudience);
+    const visibility = answer.visibility
+      || (chosen.pendingAudienceKind ? CUSTOM_VISIBILITY : chosen.visibility);
+    let updates = { visibility, sharedWith: null, pendingAudienceKind: null, audienceChanged: false };
+    let countUnknown = false;
+    let pullNow = false;
+    if (visibility === CUSTOM_VISIBILITY) {
+      const sharedWith = nonEmptyList(resolvedIds)
+        ?? nonEmptyList(answer.sharedWith)
+        ?? (chosen.pendingAudienceKind ? null : chosen.sharedWith);
+      if (sharedWith) {
+        updates.sharedWith = sharedWith;
+      } else {
+        // Only Close family gets here: the server took it but named nobody back.
+        const stored = await this._confirmedCloseFamilyList(entry.serverId);
+        if (stored) {
+          updates.sharedWith = stored;
+        } else {
+          updates.visibility = 'private';
+          pullNow = true;
+        }
+        countUnknown = true;
+      }
+    }
+    // The server copy's time -- except over a placeholder, which the next pull must overwrite.
+    if (answer.updatedAt && !pullNow) updates.serverUpdatedAt = answer.updatedAt;
+    await this.dbService.updateEntry(localId, updates, { touchUpdatedAt: false });
+
+    const updated = await this.repository.getByLocalId(localId);
+    this._emit('entryUpdated', updated);
+    // A sync pulls after it pushes, and the change just made is newer than the last pull.
+    if (pullNow) this._syncNow('changeAudience');
+    return {
+      entry: updated,
+      peopleCount: !countUnknown && resolvedIds ? resolvedIds.length : null,
+      countUnknown,
+    };
+  }
+
+  /**
+   * 071: the people the server stored for a Close family change it confirmed without naming them,
+   * read once: the list when it is `custom` and complete, otherwise null. Never throws.
+   */
+  async _confirmedCloseFamilyList(serverId) {
+    try {
+      const stored = await JournalApi.readAudience(serverId);
+      return stored?.visibility === CUSTOM_VISIBILITY ? nonEmptyList(stored.sharedWith) : null;
+    } catch (error) {
+      console.log('[JournalService] Reading the confirmed audience failed:', error?.message);
+      return null;
+    }
+  }
+
+  /** 071: `changeAudience` for a memory the server does not have yet (see there). */
+  async _changeUnsentAudience(localId, choice, chosen) {
+    const live = (await SyncQueue.getOperationsForEntity(localId))
+      .filter((op) => op.type === SyncOperationType.CREATE_ENTRY);
+    if (live.some((op) => op.status === OperationStatus.IN_PROGRESS)) {
+      throw Object.assign(
+        new Error('This memory is being sent right now: try again in a moment'),
+        { code: 'sending' },
+      );
+    }
+    const queued = live.some((op) => op.status === OperationStatus.PENDING
+      // A failed operation past SyncQueue's retry limit is never sent again: not still waiting.
+      || (op.status === OperationStatus.FAILED && op.retryCount < MAX_QUEUE_RETRIES));
+    if (!queued) {
+      return { entry: await this.reshareEntry(localId, choice), peopleCount: null, countUnknown: false };
+    }
+
+    const { visibility, sharedWith, pendingAudienceKind } = chosen;
+    await this.dbService.updateEntry(localId, { visibility, sharedWith, pendingAudienceKind });
+    const updated = await this.repository.getByLocalId(localId);
+    this._emit('entryUpdated', updated);
+    this._syncNow('changeAudience');
+    return { entry: updated, peopleCount: null, countUnknown: false };
   }
 
   // ============================================================

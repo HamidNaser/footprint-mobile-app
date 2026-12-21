@@ -631,6 +631,18 @@ export default function SettingsScreen({ navigation }) {
           />
         </View>
 
+        {/* 071 (FR-008): one row, Groups. No list of memories and who sees them on the phone. */}
+        <SectionHeader title="SHARING" icon="people" />
+        <View style={styles.section}>
+          <SettingsRow
+            icon="people-circle-outline"
+            iconColor={palette.primaryText}
+            title="Groups"
+            subtitle="Make groups of family and friends to share with"
+            onPress={() => navigation.navigate('Groups')}
+          />
+        </View>
+
         {/* Storage & Privacy */}
         <SectionHeader title="STORAGE & PRIVACY" icon="shield-checkmark" />
         <View style={styles.section}>
