@@ -463,6 +463,22 @@ describe('SaveAudienceSheet: groups under the four choices (058 FR-001)', () => 
     expect(textIn(nodeAt(tree, 'audience-group-g-neighbours'))).toContain('5 people');
   });
 
+  it("075 T014: each group shows its picture or initials beside its name; the built-in rows keep their icons", async () => {
+    listGroups.mockResolvedValue([
+      { id: 'g-a', name: 'Close family', memberCount: 3, picture: 'emoji:house' },
+      { id: 'g-b', name: 'Book club', memberCount: 2, picture: null },
+    ]);
+    const tree = await render();
+    const pic = (id) => nodeAt(tree, id).findAll((n) => n.props?.testID === 'group-picture');
+    expect(pic('audience-group-g-a')).toHaveLength(1);
+    expect(textIn(nodeAt(tree, 'audience-group-g-a'))).toContain('\u{1F3E0}');
+    expect(pic('audience-group-g-b')).toHaveLength(1);
+    expect(textIn(nodeAt(tree, 'audience-group-g-b'))).toContain('BC');
+    ['private', 'immediate_family', 'family', 'friends', 'family_friends'].forEach((v) => {
+      expect(nodeAt(tree, `audience-option-${v}`).findAll((n) => n.props?.testID === 'group-picture')).toHaveLength(0);
+    });
+  });
+
   it('says "1 person" for a group of one', async () => {
     listGroups.mockResolvedValue([{ id: 'g-1', name: 'Gran', memberCount: 1 }]);
     const tree = await render();
