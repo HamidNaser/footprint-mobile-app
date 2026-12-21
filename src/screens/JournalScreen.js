@@ -34,6 +34,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 // written out a second time here: it decides both whether Edit is offered on a card and
 // whether `openEdit` will open one, and those two must agree (round-1 Minor 3).
 import { JournalEntryCard, isOwnMemory } from '../components/journal/JournalEntryCard';
+import ChangeAudienceFlow from '../components/journal/ChangeAudienceFlow';
 import { ViewportFlatList } from '../components/media/ViewportLists';
 import Avatar from '../components/Avatar';
 // The same viewability helper the media tiles use (007 FR-027), for the same reason: a card
@@ -2339,6 +2340,52 @@ export default function JournalScreen({ navigation, route }) {
   }, [refresh, reloadListsAndIndex]);
 
   /**
+   * 071: the icon on a saved memory's card opens `ChangeAudienceFlow` (the 058 sheet, current
+   * choice ticked). It is mounted once, below; this holds the memory it is about.
+   *
+   * A change is applied only when the server confirms it (FR-005): `onDone` is the only place it
+   * is reported as changed, and `onError` always says nothing changed. The service announces
+   * `entryUpdated`, which already reloads the lists; the explicit reload here is for the feed,
+   * which that event does not reach.
+   */
+  const [audienceEntry, setAudienceEntry] = useState(null);
+  const [showAudienceFlow, setShowAudienceFlow] = useState(false);
+
+  const handleChangeAudience = useCallback((entry) => {
+    setAudienceEntry(entry);
+    setShowAudienceFlow(true);
+  }, []);
+
+  const closeAudienceFlow = useCallback(() => setShowAudienceFlow(false), []);
+
+  const handleAudienceDone = useCallback(async ({ countUnknown } = {}) => {
+    setShowAudienceFlow(false);
+    Alert.alert(
+      'Who can see it is changed',
+      countUnknown
+        ? 'It was changed. Who can see it will show once it is confirmed.'
+        : 'Who can see this memory is changed.',
+    );
+    try {
+      await refresh();
+      await reloadListsAndIndex();
+    } catch (error) {
+      console.warn('[JournalScreen] the list could not be read after an audience change', error);
+    }
+  }, [refresh, reloadListsAndIndex]);
+
+  const handleAudienceError = useCallback((code) => {
+    setShowAudienceFlow(false);
+    const body =
+      code === 'offline'
+        ? 'Changing who can see a memory needs a connection. Nothing was changed.'
+        : code === 'sending'
+          ? 'This memory is still being sent. Please try again in a moment. Nothing was changed.'
+          : 'Could not change who can see this memory. Nothing was changed.';
+    Alert.alert("Couldn't change who can see it", body);
+  }, []);
+
+  /**
    * Key extractor -- for a day's entry, and for a month or year list's rows (research R8).
    *
    * **An entry row keeps keying by its own `localId`**, which is what a day has always keyed by,
@@ -2491,6 +2538,7 @@ export default function JournalScreen({ navigation, route }) {
         onReact={handleReact}
         onAddResponse={handleAddResponse}
         onReshare={handleReshare}
+        onChangeAudience={handleChangeAudience}
         // 067 T035: the pencil replaces the "⋯" → "Memory options" menu outright -- a direct
         // tap now does what the menu's one entry (Edit) used to, with no Alert in between.
         // `openEdit` is reused as-is: it already carries the same `isOwnMemory` refusal and the
@@ -2505,7 +2553,7 @@ export default function JournalScreen({ navigation, route }) {
         primaryColor={palette.primary}
       />
     );
-  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette]);
+  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleChangeAudience, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).
@@ -2804,6 +2852,15 @@ export default function JournalScreen({ navigation, route }) {
         onPhotoPress={handleGalleryPhotoPress}
         onVideoPress={(videos, index) => handleGalleryVideoPress(videos, index, galleryEntry)}
         primaryColor={palette.primary}
+      />
+
+      {/* 071: change who can see a saved memory */}
+      <ChangeAudienceFlow
+        visible={showAudienceFlow}
+        entry={audienceEntry}
+        onClose={closeAudienceFlow}
+        onDone={handleAudienceDone}
+        onError={handleAudienceError}
       />
 
       {/* Full Screen Media Viewer */}
