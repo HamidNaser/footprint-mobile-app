@@ -59,7 +59,7 @@ import ViewingBar from '../components/family/ViewingBar';
 import FamilyOfferCard from '../components/family/FamilyOfferCard';
 import { getFamilyOffers, refreshLocalMemories } from '../services/FamilyOfferService';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
-import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts } from '../services/FamilyService';
+import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts, answerProbable } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -299,12 +299,101 @@ const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, 
   );
 });
 
+/** 072 FR-006: how a "probably" word reads in the question ("AuntOrUncle" is the neutral pair). */
+const PROBABLE_WORDS = { AuntOrUncle: 'aunt or uncle', NieceOrNephew: 'niece or nephew' };
+const NEUTRAL_CHOICES = { AuntOrUncle: ['Aunt', 'Uncle'], NieceOrNephew: ['Niece', 'Nephew'] };
+const probableWordText = (word) => PROBABLE_WORDS[word] || wordText(word);
+
+/**
+ * 072 T021 (FR-006, screen 14): a relative worked out from others, as a dashed question with a tick and a cross.
+ * Never a fact before a tick. A tick or cross is sent to the server and the family is read again by the hook
+ * (`familyChanged`); a refused or offline answer leaves the box where it is and says so. No answer: it stays.
+ */
+const ProbableBox = memo(({ member, accessToken }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [failure, setFailure] = useState(null);
+  const { first } = shortName(member.name);
+  const { word, viaName } = member.probable;
+  const choices = NEUTRAL_CHOICES[word];
+
+  const send = async (answer, chosen) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await (answer === 'confirmed'
+        ? answerProbable(accessToken, member.id, 'confirmed', chosen)
+        : answerProbable(accessToken, member.id, 'dismissed'));
+      setChoosing(false);
+    } catch (e) {
+      setFailure(e?.offline
+        ? 'A connection is needed to answer this. Nothing was saved.'
+        : "Couldn't save your answer. Nothing was changed, try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View testID="probable-box" style={styles.probableBox}>
+      <Avatar src={member.avatar} name={member.name} size={40} />
+      <View style={styles.probableBody}>
+        <Text style={styles.memberName}>{`${first}, probably your ${probableWordText(word)}?`}</Text>
+        {viaName ? <Text style={styles.captionText}>{`worked out from ${viaName}'s family`}</Text> : null}
+        {choosing && choices ? (
+          <View style={styles.probableActions}>
+            {choices.map((c) => (
+              <TouchableOpacity
+                key={c}
+                testID={`probable-word-${c}`}
+                disabled={busy}
+                style={styles.retryButton}
+                onPress={() => send('confirmed', c)}
+                accessibilityRole="button"
+                accessibilityLabel={`${first} is my ${c.toLowerCase()}`}
+              >
+                <Text style={styles.retryText}>{c}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.probableActions}>
+            <TouchableOpacity
+              testID="probable-tick"
+              disabled={busy}
+              style={styles.probableIcon}
+              onPress={() => (choices ? setChoosing(true) : send('confirmed'))}
+              accessibilityRole="button"
+              accessibilityLabel={`Yes, ${first} is my ${probableWordText(word)}`}
+            >
+              <Ionicons name="checkmark" size={20} color={palette.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="probable-cross"
+              disabled={busy}
+              style={styles.probableIcon}
+              onPress={() => send('dismissed')}
+              accessibilityRole="button"
+              accessibilityLabel={`No, ${first} is not my ${probableWordText(word)}`}
+            >
+              <Ionicons name="close" size={20} color={palette.textGrey} />
+            </TouchableOpacity>
+          </View>
+        )}
+        {failure ? <Text testID="probable-failure" style={styles.noticeText}>{failure}</Text> : null}
+      </View>
+    </View>
+  );
+});
+
 /**
  * Branch View - Hierarchical tree view ("Me" tab)
  */
 const BranchView = memo(({
   data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner, onMenuPress,
-  readOnly, footer,
+  readOnly, footer, accessToken,
 }) => {
   const { palette } = useLook();
   const styles = useStyles();
@@ -356,6 +445,20 @@ const BranchView = memo(({
             readOnly={readOnly}
           />
         ))}
+        {/* 072: people placed by a word, no line: a question until ticked, then an ordinary row with the word. */}
+        {(data?.byWord || []).map((m) => (m.probable && !readOnly ? (
+          <ProbableBox key={m.id} member={m} accessToken={accessToken} />
+        ) : m.relationWord ? (
+          <FamilyMemberRow
+            key={m.id}
+            member={m}
+            role={wordText(m.relationWord)}
+            onPress={onMemberPress}
+            renderStar={renderStar}
+            onMenuPress={onMenuPress}
+            readOnly={readOnly}
+          />
+        ) : null))}
         {ownerAlone && <Text style={styles.membersEmptyHint}>No family recorded yet.</Text>}
       </View>
       {footer}
@@ -1449,6 +1552,7 @@ export default function FamilyScreen({ navigation, route }) {
           standInOwner={isFamilyOf ? null : standInOwner}
           onMenuPress={handleMenuPress}
           readOnly={isFamilyOf}
+          accessToken={accessToken}
           footer={!isFamilyOf && (
             <>
               <UnplacedCard people={unplacedData} viewerId={user?.id} onPlace={handlePlaceBox} onPlaceAccount={handlePlaceAccount} />
@@ -1712,6 +1816,30 @@ const useStyles = makeStyles((p) => ({
   captionText: {
     fontSize: 11,
     color: p.textGrey,
+  },
+  // 072 T021: the dashed "probably" box
+  probableBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: p.textGrey,
+  },
+  probableBody: { flex: 1 },
+  probableActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  probableIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: p.textGrey,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   handBadge: {
     alignSelf: 'flex-start',

@@ -235,7 +235,23 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
       linksDown: !!next && (p.parentIds || []).includes(next.id),
     };
   });
-  return { branches };
+  // 072 T021: people placed by a word and a row, with no line to anyone (a "probably" question, or a
+  // word already ticked). Never a fact before a tick: `probable` stays on them until answered.
+  const byWord = list
+    .filter((m) => !listed.has(m.id) && !m.isMe && (m.probable || m.relationWord))
+    .sort((a, b) => (a.generation ?? 0) - (b.generation ?? 0))
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      birthYear: m.birthYear,
+      avatar: m.avatar,
+      linkedUserId: m.linkedUserId ?? null,
+      generation: m.generation ?? null,
+      relationWord: m.relationWord ?? null,
+      probable: m.probable ?? null,
+      ...(isMe(m) ? { isMe: true } : {}),
+    }));
+  return byWord.length > 0 ? { branches, byWord } : { branches };
 }
 
 /**
@@ -615,5 +631,18 @@ async function sendBox(accessToken, url, method, body) {
     error.reason = typeof data?.error === 'string' ? data.error : null;
     throw error;
   }
+  return data;
+}
+
+/**
+ * 072 T021: tick or cross a "probably" (`POST family/answers`). `answer` is `confirmed` or `dismissed`;
+ * `word` only for a tick on a neutral question ("aunt or uncle": which one). Tells the family tree to read
+ * again once the server has taken it. Rejects with `status`, or `offline: true` when the request never arrived.
+ */
+export async function answerProbable(accessToken, personKey, answer, word) {
+  const body = { personKey, answer };
+  if (answer === 'confirmed' && word) body.word = word;
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/answers`, 'POST', body);
+  notifyFamilyChanged();
   return data;
 }
