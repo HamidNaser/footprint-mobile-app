@@ -6,10 +6,11 @@
  * current name every time and never stored. A key no longer in the list shows initials (FR-015).
  */
 
-const emoji = (name, glyph) => ({ key: `emoji:${name}`, glyph });
+const EMOJI_LABELS = {'house': 'House', 'family': 'Family', 'heart': 'Heart', 'tree': 'Tree', 'books': 'Books', 'coffee': 'Coffee', 'party': 'Party', 'soccer': 'Football', 'music': 'Music', 'plane': 'Plane', 'pizza': 'Pizza', 'dog': 'Dog', 'cat': 'Cat', 'sunflower': 'Sunflower', 'star': 'Star', 'cake': 'Cake', 'search': 'Magnifying glass', 'beach': 'Beach', 'palette': 'Paint palette', 'gamepad': 'Game controller', 'bicycle': 'Bicycle', 'graduation': 'Graduation cap', 'yarn': 'Yarn', 'globe': 'Globe', 'boot': 'Hiking boot', 'wine': 'Wine', 'film': 'Film', 'rainbow': 'Rainbow', 'fire': 'Fire', 'clover': 'Clover'};
+const emoji = (name, glyph) => ({ key: `emoji:${name}`, label: EMOJI_LABELS[name], glyph });
 
 export const EMOJI_PICTURES = [
-  emoji('house', '🏠'), emoji('family', '👪'), emoji('heart', '❤️'), emoji('tree', '🌳'), emoji('books', '📚'),
+  emoji('house', '🏠'), emoji('family', '👨‍👩‍👧'), emoji('heart', '❤️'), emoji('tree', '🌳'), emoji('books', '📚'),
   emoji('coffee', '☕'), emoji('party', '🎉'), emoji('soccer', '⚽'), emoji('music', '🎵'), emoji('plane', '✈️'),
   emoji('pizza', '🍕'), emoji('dog', '🐶'), emoji('cat', '🐱'), emoji('sunflower', '🌻'), emoji('star', '⭐'),
   emoji('cake', '🎂'), emoji('search', '🔍'), emoji('beach', '🏖️'), emoji('palette', '🎨'), emoji('gamepad', '🎮'),
@@ -17,7 +18,8 @@ export const EMOJI_PICTURES = [
   emoji('wine', '🍷'), emoji('film', '🎬'), emoji('rainbow', '🌈'), emoji('fire', '🔥'), emoji('clover', '🍀'),
 ];
 
-const icon = (name, family, glyphName) => ({ key: `icon:${name}`, family, name: glyphName });
+const ICON_LABELS = {'people': 'People', 'heart': 'Heart', 'home': 'Home', 'book': 'Book', 'paw': 'Paw', 'restaurant': 'Restaurant', 'ball': 'Ball', 'music': 'Music note', 'plane': 'Plane', 'leaf': 'Leaf', 'camera': 'Camera', 'graduation': 'Graduation cap', 'briefcase': 'Briefcase', 'cup': 'Cup', 'star': 'Star', 'sprout': 'Sprout'};
+const icon = (name, family, glyphName) => ({ key: `icon:${name}`, label: ICON_LABELS[name], family, name: glyphName });
 
 export const ICON_PICTURES = [
   icon('people', 'Ionicons', 'people'), icon('heart', 'Ionicons', 'heart'), icon('home', 'Ionicons', 'home'),

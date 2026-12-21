@@ -6,7 +6,7 @@
  * current key ('' or null = initials). It shows the 30 pictures, the 16 icons, Use initials, the
  * line that only the owner sees a group's picture, and Cancel and Save at the bottom.
  *
- * It holds no server state. Save hands the chosen key back to the Edit screen (`chosenPicture`,
+ * It holds no server state. Save hands the chosen key back to the existing Edit screen (`popTo`, so no second one is pushed; `chosenPicture`,
  * '' = initials), which sends it with the group's own Save in one call: the picture changes only
  * when the server confirms (FR-014). Cancel or back hands nothing back.
  */
@@ -43,7 +43,7 @@ export default function GroupPictureScreen({ navigation, route }) {
   // An unknown or missing key means initials, as everywhere else.
   const [chosen, setChosen] = useState(parsePicture(start) ? start : '');
 
-  const save = () => navigation.navigate({ name: 'GroupEdit', params: { chosenPicture: chosen }, merge: true });
+  const save = () => navigation.popTo('GroupEdit', { chosenPicture: chosen }, { merge: true });
   const close = () => navigation.goBack();
 
   const cell = (key, label) => (
@@ -95,10 +95,10 @@ export default function GroupPictureScreen({ navigation, route }) {
         </TouchableOpacity>
 
         <Text style={styles.sectionLabel}>{GROUP_PICTURE_LINES.pictures}</Text>
-        <View style={styles.grid}>{EMOJI_PICTURES.map((e) => cell(e.key, e.key.replace('emoji:', '')))}</View>
+        <View style={styles.grid}>{EMOJI_PICTURES.map((e) => cell(e.key, e.label))}</View>
 
         <Text style={styles.sectionLabel}>{GROUP_PICTURE_LINES.icons}</Text>
-        <View style={styles.grid}>{ICON_PICTURES.map((i) => cell(i.key, i.key.replace('icon:', '')))}</View>
+        <View style={styles.grid}>{ICON_PICTURES.map((i) => cell(i.key, i.label))}</View>
       </ScrollView>
 
       <View style={styles.footer}>

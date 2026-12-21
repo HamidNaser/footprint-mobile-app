@@ -23,7 +23,7 @@ const byId = (root, id) => root.findByProps({ testID: id });
 let tree;
 let navigation;
 const mount = (params) => {
-  navigation = { goBack: jest.fn(), navigate: jest.fn() };
+  navigation = { goBack: jest.fn(), navigate: jest.fn(), popTo: jest.fn() };
   act(() => { tree = renderer.create(<GroupPictureScreen navigation={navigation} route={{ params }} />); });
   return tree.root;
 };
@@ -58,14 +58,14 @@ describe('GroupPictureScreen', () => {
     act(() => { byId(root, 'picture-icon:paw').props.onPress(); });
     expect(byId(root, 'picture-icon:paw').props.accessibilityState.selected).toBe(true);
     act(() => { byId(root, 'picture-save').props.onPress(); });
-    expect(navigation.navigate).toHaveBeenCalledWith({ name: 'GroupEdit', params: { chosenPicture: 'icon:paw' }, merge: true });
+    expect(navigation.popTo).toHaveBeenCalledWith('GroupEdit', { chosenPicture: 'icon:paw' }, { merge: true });
   });
 
   it('Use initials then Save hands back an empty key', () => {
     const root = mount({ name: 'Close family', picture: 'emoji:house' });
     act(() => { byId(root, 'picture-use-initials').props.onPress(); });
     act(() => { byId(root, 'picture-save').props.onPress(); });
-    expect(navigation.navigate).toHaveBeenCalledWith({ name: 'GroupEdit', params: { chosenPicture: '' }, merge: true });
+    expect(navigation.popTo).toHaveBeenCalledWith('GroupEdit', { chosenPicture: '' }, { merge: true });
   });
 
   it('Cancel and back leave without handing anything back', () => {
@@ -75,6 +75,56 @@ describe('GroupPictureScreen', () => {
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
     act(() => { byId(root, 'picture-back').props.onPress(); });
     expect(navigation.goBack).toHaveBeenCalledTimes(2);
-    expect(navigation.navigate).not.toHaveBeenCalled();
+    expect(navigation.popTo).not.toHaveBeenCalled();
+  });
+
+  it('gives each choice a human label', () => {
+    const root = mount({ name: 'X', picture: '' });
+    expect(byId(root, 'picture-emoji:gamepad').props.accessibilityLabel).toBe('Game controller');
+    expect(byId(root, 'picture-emoji:search').props.accessibilityLabel).toBe('Magnifying glass');
+    expect(byId(root, 'picture-icon:music').props.accessibilityLabel).toBe('Music note');
+  });
+});
+
+/* 075 fix: the hand-back must return to the EXISTING Edit screen, never push a second one. */
+describe('GroupPictureScreen on a real stack', () => {
+  const {
+    NavigationContainer, createNavigatorFactory, useNavigationBuilder, StackRouter,
+  } = require('@react-navigation/native');
+
+  function Nav({ children, ...rest }) {
+    const { state, descriptors, NavigationContent } = useNavigationBuilder(StackRouter, { children, ...rest });
+    const route = state.routes[state.index];
+    return <NavigationContent>{descriptors[route.key].render()}</NavigationContent>;
+  }
+  const Stack = createNavigatorFactory(Nav)();
+
+  it('Save pops back to the existing GroupEdit with the picture and pushes nothing', () => {
+    const seen = {};
+    const Edit = ({ route, navigation }) => { seen.edit = { route, navigation }; return null; };
+    const Pick = (props) => { seen.pick = props; return <GroupPictureScreen {...props} />; };
+    const Groups = () => null;
+    let container;
+    const ref = React.createRef();
+    act(() => {
+      container = renderer.create(
+        <NavigationContainer ref={ref}>
+          <Stack.Navigator initialRouteName="Groups">
+            <Stack.Screen name="Groups" component={Groups} />
+            <Stack.Screen name="GroupEdit" component={Edit} />
+            <Stack.Screen name="GroupPicture" component={Pick} />
+          </Stack.Navigator>
+        </NavigationContainer>,
+      );
+    });
+    act(() => { ref.current.navigate('GroupEdit', { group: { id: 'g1', name: 'Close family' } }); });
+    act(() => { ref.current.navigate('GroupPicture', { name: 'Close family', picture: '' }); });
+    tree = container; // for afterEach
+    act(() => { container.root.findByProps({ testID: 'picture-emoji:cat' }).props.onPress(); });
+    act(() => { container.root.findByProps({ testID: 'picture-save' }).props.onPress(); });
+    const { routes } = ref.current.getRootState();
+    expect(routes.map((r) => r.name)).toEqual(['Groups', 'GroupEdit']);
+    expect(routes[1].params).toEqual({ group: { id: 'g1', name: 'Close family' }, chosenPicture: 'emoji:cat' });
+    expect(seen.edit.route.params.chosenPicture).toBe('emoji:cat');
   });
 });
