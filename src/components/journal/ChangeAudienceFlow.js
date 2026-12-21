@@ -16,14 +16,19 @@
  * - Opens the 058 `SaveAudienceSheet` with the memory's current word ticked. Nothing is ticked
  *   for Public, chosen people, or an audience it does not know (never Close family by default).
  * - A memory not yet sent (no server id): nobody else can see it yet, so a choice is saved at once.
- * - A sent memory, on a choice: reads the server's copy once (`JournalApi.getEntry`) -- never the
- *   phone's, which may be stale -- and works out who sees it now from it: its stored list for chosen
+ * - A sent memory (online): reads the server's copy once, when the flow opens (`JournalApi.getEntry`)
+ *   -- never the phone's, which may be stale. The sheet waits on that read (the small busy line),
+ *   then the narrator of a recorded story (`storyOf.id`) is locked in: ticked and not removable in
+ *   Specific people, and merged into a group or people choice (FR-016, "including when narrowing").
+ * - On a choice, the same read (one per opening) works out who sees it now: its stored list for chosen
  *   people, `wordPeople` of an older stored word, nobody for Only me. Then who the choice means
  *   (`wordPeople`, or the ids the sheet handed up for a group or ticked people). Nobody loses it -> saved at once, no extra
  *   question, also from Only me (FR-003, FR-007). Somebody does -> the sheet shows who, with
  *   **Keep as it is** and **Change it**; nothing changes until **Change it** (FR-004).
  * - The narrator of a recorded story (the same read's `storyOf.id`) is kept by the server on every
- *   audience (FR-016), so they are never named as losing it; neither is the owner.
+ *   audience (FR-016), so they are never named as losing it; neither is the owner. A read that fails
+ *   locks nobody in (the phone keeps only the narrator's name, never their id) and the choice gets
+ *   the general "Some people may no longer see this memory." line.
  * - Public, or a server copy that cannot be read or understood: always treated as narrowing, with
  *   their own line.
  * - The new people cannot be worked out, or there is no connection: nothing is saved, `onError`.
@@ -128,14 +133,23 @@ function narratorIdOf(server, entry) {
   return entry.narratorName ? undefined : null;
 }
 
+const NOBODY = [];
+
+/** The narrator to lock in the sheet, from the server's copy: `[id]`, or none. */
+function lockedOf(server) {
+  const id = server?.storyOf?.id;
+  return typeof id === 'string' && id ? [id] : NOBODY;
+}
+
 /**
  * The line to show before the change to a sent memory, or null when nobody loses it.
- * Throws `check_failed` when the new people cannot be worked out.
+ * Throws `check_failed` when the new people cannot be worked out. `readServer` gives the server's
+ * copy (the flow passes the read it made on opening); by default it reads it.
  */
-export async function narrowingLine(entry, choice, token) {
+export async function narrowingLine(entry, choice, token, readServer = () => JournalApi.getEntry(entry.serverId)) {
   let server;
   try {
-    server = await JournalApi.getEntry(entry.serverId);
+    server = await readServer();
   } catch {
     return CHANGE_LINES.unknown;
   }
@@ -190,8 +204,12 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
   const sheetStyles = useSheetStyles();
   const { palette } = useLook();
   const token = useSignedInToken();
-  // `choosing`, `checking`, `confirm` (with `choice` and `line`), or `saving`.
+  // `opening` (the server read), `choosing`, `checking`, `confirm` (with `choice` and `line`), or `saving`.
   const [step, setStep] = useState({ name: 'choosing' });
+  // The narrator, locked in the sheet once the opening read names them (FR-016).
+  const [lockedIds, setLockedIds] = useState(NOBODY);
+  // The one server read of this opening, shared by the lock and the narrowing check.
+  const readRef = useRef(null);
   // Synchronous twins: a second tap can land before React re-renders.
   const busyRef = useRef(false);
   // The change itself is on its way: closing waits for its answer, which is always reported.
@@ -202,8 +220,16 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
     generationRef.current += 1;
     busyRef.current = false;
     savingRef.current = false;
+    readRef.current = null;
+    setLockedIds(NOBODY);
     setStep({ name: 'choosing' });
   }, []);
+
+  const serverId = entry?.serverId;
+  const readServer = useCallback(() => {
+    if (!readRef.current) readRef.current = JournalApi.getEntry(serverId);
+    return readRef.current;
+  }, [serverId]);
 
   // Every way out the flow offers (Cancel, backdrop, back, Keep as it is). A check still running
   // counts for nothing from here, whether or not the caller hides the flow.
@@ -217,6 +243,20 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
     if (!visible) reset();
   }, [visible, reset]);
   useEffect(() => () => { generationRef.current += 1; }, []);
+
+  // On opening a sent memory: read the server's copy once, and lock its narrator in. Offline there
+  // is nothing to read (a choice says so); a memory not yet sent has no narrator on the server.
+  useEffect(() => {
+    if (!visible || !serverId || NetworkMonitor.isOffline()) return;
+    const generation = generationRef.current;
+    const settle = (ids) => {
+      if (generation !== generationRef.current) return;
+      setLockedIds(ids);
+      setStep((current) => (current.name === 'opening' ? { name: 'choosing' } : current));
+    };
+    setStep({ name: 'opening' });
+    readServer().then((server) => settle(lockedOf(server)), () => settle(NOBODY));
+  }, [visible, serverId, readServer]);
 
   const fail = useCallback(
     (error) => {
@@ -263,7 +303,7 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
       setStep({ name: 'checking' });
       let line;
       try {
-        line = await narrowingLine(entry, choice, token);
+        line = await narrowingLine(entry, choice, token, readServer);
       } catch (error) {
         if (generation === generationRef.current) fail(error);
         return;
@@ -276,7 +316,7 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
         setStep({ name: 'confirm', choice, line });
       }
     },
-    [entry, token, save, fail],
+    [entry, token, save, fail, readServer],
   );
 
   const confirm = useCallback(() => {
@@ -288,7 +328,7 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
   if (!visible || !entry) return null;
 
   let body = null;
-  if (step.name === 'checking' || step.name === 'saving') {
+  if (step.name === 'opening' || step.name === 'checking' || step.name === 'saving') {
     body = (
       <View testID="change-audience-busy" style={styles.busy}>
         <ActivityIndicator size="small" color={palette.textMuted} />
@@ -341,6 +381,7 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
     <SaveAudienceSheet
       visible={visible}
       preSelected={currentChoiceOf(entry)}
+      lockedIds={lockedIds}
       onChoose={choose}
       onDismiss={close}
       confirmation={body}

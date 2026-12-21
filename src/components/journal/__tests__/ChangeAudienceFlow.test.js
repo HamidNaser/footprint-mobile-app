@@ -305,6 +305,92 @@ describe('the narrator is never named (FR-016)', () => {
   });
 });
 
+describe('the narrator is locked in the sheet (FR-016, including when narrowing)', () => {
+  const NARRATED = { visibility: 'family_friends', sharedWith: null, storyOf: { id: 'yusuf', name: 'Yusuf', isMe: false } };
+  const row = (tree, id) => pressable(tree, `people-row-${id}`);
+
+  it('reads the server copy once, on opening, and waits for it with the busy line', async () => {
+    let answer;
+    JournalApi.getEntry.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const tree = await render(sent({ narratorName: 'Yusuf' }));
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(1);
+    expect(JournalApi.getEntry).toHaveBeenCalledWith('server-1');
+    expect(has(tree, 'change-audience-busy')).toBe(true);
+    expect(has(tree, 'audience-option-private')).toBe(false);
+    await act(async () => answer(NARRATED));
+    expect(has(tree, 'change-audience-busy')).toBe(false);
+    expect(ticked(tree)).toEqual(['family_friends']);
+  });
+
+  it('shows the narrator ticked and not removable in Specific people, and hands them up', async () => {
+    JournalApi.getEntry.mockResolvedValue(NARRATED);
+    const tree = await render(sent({ narratorName: 'Yusuf' }));
+    await tap(tree, 'audience-specific-people');
+    expect(row(tree, 'yusuf').props.accessibilityState).toEqual({ checked: true, disabled: true });
+    await tap(tree, 'people-row-yusuf');
+    expect(row(tree, 'yusuf').props.accessibilityState.checked).toBe(true);
+    await tap(tree, 'people-row-omar');
+    await tap(tree, 'people-save');
+    // Dana loses it; the narrator is never named and is kept.
+    expect(lineOf(tree)).toBe('1 person will no longer see this memory.');
+    await tap(tree, 'change-audience-confirm-button');
+    expect(JournalService.changeAudience).toHaveBeenCalledWith('local-1', {
+      visibility: 'custom',
+      sharedWith: ['omar', 'yusuf'],
+    });
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('is locked even when the phone has no narrator name', async () => {
+    JournalApi.getEntry.mockResolvedValue(NARRATED);
+    const tree = await render(sent({ narratorName: null }));
+    await tap(tree, 'audience-specific-people');
+    expect(row(tree, 'yusuf').props.accessibilityState).toEqual({ checked: true, disabled: true });
+  });
+
+  it('a group choice hands the narrator up with the group, from the one read', async () => {
+    JournalApi.getEntry.mockResolvedValue(NARRATED);
+    listGroups.mockResolvedValue([{ id: 'g1', name: 'Book club', memberCount: 2, memberIds: ['omar', 'leo'] }]);
+    groupPeople.mockResolvedValue(['omar', 'leo']);
+    const tree = await render(sent({ narratorName: 'Yusuf' }));
+    await tap(tree, 'audience-group-g1');
+    await tap(tree, 'change-audience-confirm-button');
+    expect(JournalService.changeAudience).toHaveBeenCalledWith('local-1', {
+      visibility: 'custom',
+      sharedWith: ['omar', 'leo', 'yusuf'],
+    });
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('no narrator on the server copy: nobody locked', async () => {
+    const tree = await render(sent());
+    await tap(tree, 'audience-specific-people');
+    expect(row(tree, 'yusuf').props.accessibilityState).toEqual({ checked: false });
+  });
+
+  it('a failed opening read locks nobody, and a choice still gets the general line, read once', async () => {
+    JournalApi.getEntry.mockRejectedValue(new Error('500'));
+    const tree = await render(sent({ narratorName: 'Yusuf' }));
+    expect(has(tree, 'change-audience-busy')).toBe(false);
+    await tap(tree, 'audience-option-private');
+    expect(lineOf(tree)).toBe(CHANGE_LINES.unknown);
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(1);
+    expect(JournalService.changeAudience).not.toHaveBeenCalled();
+  });
+
+  it('each opening reads again, once', async () => {
+    JournalApi.getEntry.mockResolvedValue(NARRATED);
+    const entry = sent({ narratorName: 'Yusuf' });
+    const tree = await render(entry);
+    const props = { entry, onClose, onDone, onError };
+    await act(async () => tree.update(<ChangeAudienceFlow visible={false} {...props} />));
+    await act(async () => tree.update(<ChangeAudienceFlow visible {...props} />));
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(2);
+    await tap(tree, 'audience-option-private');
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('nothing is saved without a clear answer (FR-005)', () => {
   it('the new people cannot be read: nothing saved, and it says so', async () => {
     wordPeople.mockImplementation(async (word) => {
@@ -346,15 +432,30 @@ describe('nothing is saved without a clear answer (FR-005)', () => {
 });
 
 describe('closing while it works', () => {
-  it('closed while checking: a late answer saves nothing, even if the caller keeps it shown', async () => {
+  it('closed while the opening read runs: a late answer saves nothing, even if the caller keeps it shown', async () => {
     let answer;
     JournalApi.getEntry.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
     const tree = await render(sent({ visibility: 'private' }));
-    await tap(tree, 'audience-option-friends');
     expect(has(tree, 'change-audience-busy')).toBe(true);
     await tap(tree, 'audience-sheet-backdrop');
     expect(onClose).toHaveBeenCalledTimes(1);
     await act(async () => answer({ visibility: 'private', storyOf: null }));
+    expect(JournalService.changeAudience).not.toHaveBeenCalled();
+    expect(has(tree, 'change-audience-confirm')).toBe(false);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('closed while checking: a late answer saves nothing, even if the caller keeps it shown', async () => {
+    let answer;
+    wordPeople.mockImplementation((word) =>
+      word === 'friends' ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(WORD_PEOPLE[word]),
+    );
+    const tree = await render(sent({ visibility: 'family' }));
+    await tap(tree, 'audience-option-friends');
+    expect(has(tree, 'change-audience-busy')).toBe(true);
+    await tap(tree, 'audience-sheet-backdrop');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => answer(WORD_PEOPLE.friends));
     expect(JournalService.changeAudience).not.toHaveBeenCalled();
     expect(has(tree, 'change-audience-confirm')).toBe(false);
     expect(onDone).not.toHaveBeenCalled();
