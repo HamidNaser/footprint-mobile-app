@@ -30,7 +30,7 @@ import { NetworkMonitor } from '../../sync/NetworkMonitor';
 import { ShareState } from '../../database/schema';
 // One copy of the words, shared with `JournalEntryDetail` -- the screen a tap on this card
 // opens, which must not say "Family" over a memory this card has just called not shared.
-import { SHARE_LINES, NOT_SHARED_YET, peopleCountLabel } from './shareLabels';
+import { SHARE_LINES, NOT_SHARED_YET, PUBLIC_AUDIENCE, peopleCountLabel } from './shareLabels';
 import MemoryRouteMap, {
   MEMORY_ROUTE_MAP_GAP,
   memoryRouteMapSlotHeight,
@@ -663,6 +663,8 @@ const VISIBILITY_DISPLAY = {
   family: { icon: 'people', label: 'All family' },
   friends: { icon: 'person-add', label: 'Friends' },
   family_friends: { icon: 'globe-outline', label: 'Family & Friends' },
+  // Shown only (071 FR-020): never offered, so `reshareSelected` below ignores it.
+  public: PUBLIC_AUDIENCE,
 };
 
 /**
@@ -783,7 +785,7 @@ export const JournalEntryCard = memo(({
   // 065: a memory waiting to be sent to Close family ticks Close family.
   const reshareSelected = entry.pendingAudienceKind === 'immediate_family'
     ? 'immediate_family'
-    : VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
+    : entry.visibility !== 'public' && VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
 
   // ---------------------------------------------------------------------------------------
   // The numbers on the pieces, and the map under them (FR-022 to FR-025)
