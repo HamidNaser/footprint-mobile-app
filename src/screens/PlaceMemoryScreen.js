@@ -19,16 +19,14 @@
  *                   unchanged; nothing here resolves or validates it (that is the Hub's job,
  *                   contracts/api.md).
  *
- * Audience, "Who can see it?" (research R5, contracts/screens.md): the four built-in choices
- * `JournalComposeModal` already offers (`VisibilityOptions`) plus hand-picked individual people.
- * ⚠ The two are not freely combinable on the wire: there is no client-side way to resolve "every
- * family connection" into user ids without the web's audience-preview service (feature 011),
- * which this app does not have. So picking even one individual person switches the saved
- * audience to a people audience (`audience: {kind:'people', userIds}`, 058 -- JournalApi sends it
- * for a `custom`/`sharedWith` memory) -- the exact hand-picked list, which
- * always includes the locked person when there is one. This never silently drops anyone
- * (sharing fails closed): a locked person is never left off an audience resolved from a built-in
- * choice that might not actually include them.
+ * Audience, "Who can see it?" (research R5, contracts/screens.md; 071 T013): the four built-in chips,
+ * plus one row, **A group or specific people**, that opens the 058 sheet (`SaveAudienceSheet`) with
+ * the locked person as `lockedIds`. The sheet's answer only sets this screen's state; nothing is
+ * shared until Save. A group or specific people become a people audience
+ * (`custom` + `sharedWith`), always including the locked person (sharing fails closed: they are
+ * merged in here too, never trusted to the sheet alone). A word from the sheet is the same as
+ * tapping its chip, except with a locked person, where a word cannot be resolved to people on the
+ * phone and so is refused with a note rather than quietly narrowing the audience.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -58,7 +56,7 @@ import { toDateKey } from '../utils/journalDate';
 import JournalApi from '../api/JournalApi';
 import MediaApi from '../api/MediaApi';
 import SettingsService from '../services/SettingsService';
-import { useAskablePeople } from '../hooks/useAskablePeople';
+import SaveAudienceSheet, { peopleCount } from '../components/capture/SaveAudienceSheet';
 import { updateMemoryQuestion } from '../services/MemoryQuestionsService';
 import { notifyWaitingChanged } from '../services/waitingChanged';
 import { useLook } from '../theme/LookProvider';
@@ -113,27 +111,41 @@ export default function PlaceMemoryScreen() {
   const [visibility, setVisibility] = useState(() =>
     (lockedPerson ? VisibilityOptions.FAMILY_FRIENDS : VisibilityOptions.PRIVATE));
 
-  // The hand-picked list (research R5, above): always seeded with the locked person, who can
-  // never come off it. Everyone else here was added by a tap on "Add people" below.
-  const [pickedPeopleIds, setPickedPeopleIds] = useState(() =>
-    (lockedPerson?.userId ? [lockedPerson.userId] : []));
-  const [showPeoplePicker, setShowPeoplePicker] = useState(false);
+  // The hand-picked list: seeded with the locked person, who can never come off it. It is set
+  // only by the 058 sheet's "group" / "specific people" answer (071 T013), merged with the locked
+  // person again here so a sheet that forgot them can never drop them.
+  const lockedIds = useMemo(() => (lockedPerson?.userId ? [lockedPerson.userId] : []), [lockedPerson]);
+  const [pickedPeopleIds, setPickedPeopleIds] = useState(lockedIds);
+  // Close family (065) is no chip here: the sheet hands it up as a named kind, sent as such.
+  const [audienceKind, setAudienceKind] = useState(null);
+  const [showAudienceSheet, setShowAudienceSheet] = useState(false);
+  const [audienceNote, setAudienceNote] = useState(null);
 
-  // isLoading/error (fails closed, FR-003): read and surfaced the same way MemoryRequestCard.js
-  // (the sibling Ask screen) already shows this same hook's failure -- a load that failed must
-  // never be shown as "nobody to add", which is indistinguishable from a genuinely empty family
-  // and friends list (deferred from T015's review, exercised for real here on T011's Answer flow).
-  const { people: askablePeople, isLoading: askablePeopleLoading, error: askablePeopleError, retry: retryAskablePeople } = useAskablePeople(place);
-  const addablePeople = useMemo(
-    () => (askablePeople ? [...askablePeople.hasMemoriesHere, ...askablePeople.familyAndFriends] : []),
-    [askablePeople],
-  );
-
-  const togglePerson = useCallback((personId) => {
-    if (lockedPerson?.userId === personId) return; // never removable
-    setPickedPeopleIds((prev) =>
-      (prev.includes(personId) ? prev.filter((id) => id !== personId) : [...prev, personId]));
-  }, [lockedPerson]);
+  // The sheet's answer only sets this screen's state: nothing is saved or shared until Save.
+  const handleAudienceChosen = useCallback((choice) => {
+    setShowAudienceSheet(false);
+    setAudienceNote(null);
+    if (typeof choice === 'string' || choice?.audienceKind) {
+      if (lockedIds.length > 0) {
+        // A word cannot be turned into people on the phone (above), so it cannot be merged with
+        // the locked person; say so rather than quietly narrowing or widening the audience.
+        setAudienceNote(`${lockedPerson?.name || 'This person'} stays in. To add others, choose a group or specific people.`);
+        return;
+      }
+      if (typeof choice === 'string') {
+        setVisibility(choice);
+        setAudienceKind(null);
+      } else {
+        setAudienceKind(choice.audienceKind);
+      }
+      setPickedPeopleIds([]);
+      return;
+    }
+    if (Array.isArray(choice?.sharedWith) && choice.sharedWith.length > 0) {
+      setAudienceKind(null);
+      setPickedPeopleIds([...new Set([...choice.sharedWith, ...lockedIds])]);
+    }
+  }, [lockedIds, lockedPerson]);
 
   const [isSaving, setIsSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -226,12 +238,14 @@ export default function PlaceMemoryScreen() {
 
       const journalId = await SettingsService.getOrCreateDefaultJournal(user?.id ?? null);
       const usingCustomAudience = pickedPeopleIds.length > 0;
+      const namedKind = !usingCustomAudience && audienceKind;
 
       const entry = {
         journalId,
         date: dateInput,
         contentBlocks,
-        visibility: usingCustomAudience ? CUSTOM_VISIBILITY : visibility,
+        visibility: usingCustomAudience ? CUSTOM_VISIBILITY : (namedKind ? VisibilityOptions.PRIVATE : visibility),
+        ...(namedKind ? { pendingAudienceKind: namedKind } : {}),
         ...(usingCustomAudience ? { sharedWith: pickedPeopleIds } : {}),
         location: blockLocation,
         ...(answersRequestId ? { answersRequestId } : {}),
@@ -274,7 +288,7 @@ export default function PlaceMemoryScreen() {
     }
   }, [
     hasContent, isSaving, text, attachedMedia, audioRecordings, blockLocation, user?.id,
-    pickedPeopleIds, dateInput, visibility, answersRequestId, navigation, accessToken,
+    pickedPeopleIds, audienceKind, dateInput, visibility, answersRequestId, navigation, accessToken,
     uploadAttachment,
   ]);
 
@@ -428,7 +442,7 @@ export default function PlaceMemoryScreen() {
           <View style={styles.visibilityRow}>
             {BUILT_IN_CHOICES.map((choice) => {
               const disabled = !!lockedPerson;
-              const active = visibility === choice && pickedPeopleIds.length === 0;
+              const active = visibility === choice && pickedPeopleIds.length === 0 && !audienceKind;
               return (
                 <TouchableOpacity
                   key={choice}
@@ -441,6 +455,8 @@ export default function PlaceMemoryScreen() {
                   disabled={disabled}
                   onPress={() => {
                     setVisibility(choice);
+                    setAudienceKind(null);
+                    setAudienceNote(null);
                     // Picking a built-in gives up the hand-picked list, except for the person
                     // who is never allowed to leave it.
                     setPickedPeopleIds(lockedPerson?.userId ? [lockedPerson.userId] : []);
@@ -461,59 +477,34 @@ export default function PlaceMemoryScreen() {
             </View>
           )}
 
+          {/* 071: one row replaces "Add people". The 058 sheet reads the person's groups and
+              connections itself; its answer only sets this screen's choice. */}
           <TouchableOpacity
-            testID="place-memory-add-people-button"
-            style={styles.addPeopleButton}
-            onPress={() => setShowPeoplePicker((v) => !v)}
+            testID="place-memory-audience-row"
+            style={styles.audienceRow}
+            onPress={() => setShowAudienceSheet(true)}
           >
-            <Ionicons name="person-add-outline" size={16} color={palette.primaryText} />
-            <Text style={styles.addPeopleText}>Add people</Text>
+            <Ionicons name="people-circle-outline" size={18} color={palette.primaryText} />
+            <Text style={styles.addPeopleText}>A group or specific people</Text>
+            {pickedPeopleIds.length > lockedIds.length && (
+              <Text style={styles.audienceChosen}>{peopleCount(pickedPeopleIds.length)}</Text>
+            )}
           </TouchableOpacity>
 
-          {showPeoplePicker && askablePeopleLoading && (
-            <ActivityIndicator style={styles.peopleLoading} color={palette.primaryText} testID="place-memory-people-loading" />
+          {audienceNote && (
+            <Text style={styles.lockedNote} testID="place-memory-audience-note">{audienceNote}</Text>
           )}
-
-          {/* Fails closed (FR-003): a failed read is never shown as "nobody to add", which is
-              indistinguishable from a genuinely empty family and friends list -- the same
-              Couldn't-load-with-Try-again MemoryRequestCard.js already shows for this hook. */}
-          {showPeoplePicker && !askablePeopleLoading && askablePeopleError && (
-            <View style={styles.peopleError} testID="place-memory-people-error">
-              <Text style={styles.peopleErrorText}>Couldn&apos;t load your family and friends.</Text>
-              <TouchableOpacity onPress={retryAskablePeople} testID="place-memory-people-retry">
-                <Text style={styles.peopleRetryText}>Try again</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {showPeoplePicker && !askablePeopleLoading && !askablePeopleError && addablePeople.map((person) => {
-            const picked = pickedPeopleIds.includes(person.id);
-            const locked = lockedPerson?.userId === person.id;
-            return (
-              <TouchableOpacity
-                key={person.id}
-                testID={`place-memory-person-${person.id}`}
-                style={styles.personRow}
-                onPress={() => togglePerson(person.id)}
-                disabled={locked}
-              >
-                <Text style={styles.personName}>{person.name}</Text>
-                {locked ? (
-                  <Text style={styles.lockedNote}>Can&apos;t be removed</Text>
-                ) : (
-                  <Ionicons
-                    name={picked ? 'checkmark-circle' : 'ellipse-outline'}
-                    size={20}
-                    color={picked ? palette.primaryText : palette.textSecondary}
-                  />
-                )}
-              </TouchableOpacity>
-            );
-          })}
 
           <View style={{ height: 40 }} />
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <SaveAudienceSheet
+        visible={showAudienceSheet}
+        onChoose={handleAudienceChosen}
+        onDismiss={() => setShowAudienceSheet(false)}
+        lockedIds={lockedIds}
+      />
     </SafeAreaView>
   );
 }
@@ -572,12 +563,9 @@ const useStyles = makeStyles((p) => ({
   },
   personName: { fontSize: 14, color: p.text },
   lockedNote: { fontSize: 12, color: p.textSecondary, fontStyle: 'italic' },
-  addPeopleButton: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10, paddingVertical: 6 },
+  audienceRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10, paddingVertical: 6 },
+  audienceChosen: { fontSize: 13, color: p.textSecondary, marginLeft: 'auto' },
   addPeopleText: { fontSize: 14, color: p.primaryText, fontWeight: '600' },
-  peopleLoading: { marginVertical: 12 },
-  peopleError: { alignItems: 'flex-start', marginBottom: 10 },
-  peopleErrorText: { fontSize: 13, color: p.textSecondary, marginBottom: 4 },
-  peopleRetryText: { fontSize: 13, fontWeight: '600', color: p.primaryText },
   audioRecorderHeader: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16,
     paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.lineGrey,
