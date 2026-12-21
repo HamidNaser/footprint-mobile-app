@@ -10,7 +10,7 @@ jest.mock('react-native-safe-area-context', () => {
 });
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
-jest.mock('../../services/AudienceService', () => ({ listGroups: jest.fn(), deleteGroup: jest.fn() }));
+jest.mock('../../services/AudienceService', () => ({ listGroups: jest.fn(), deleteGroup: jest.fn(), connections: jest.fn() }));
 jest.mock('@react-navigation/native', () => {
   const ReactForMock = require('react');
   const focused = new Map();
@@ -27,7 +27,7 @@ jest.mock('@react-navigation/native', () => {
 
 import GroupsScreen from '../GroupsScreen';
 import { useAuth } from '../../context/AuthContext';
-import { listGroups, deleteGroup } from '../../services/AudienceService';
+import { listGroups, deleteGroup, connections } from '../../services/AudienceService';
 import * as nav from '@react-navigation/native';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,6 +55,7 @@ beforeEach(() => {
   useAuth.mockReturnValue({ accessToken: 'tok' });
   listGroups.mockResolvedValue([CLOSE, SOLO]);
   deleteGroup.mockResolvedValue(undefined);
+  connections.mockResolvedValue([{ userId: 'a', name: 'Nadia' }, { userId: 'b', name: 'Omar' }]);
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(() => { act(() => tree.unmount()); });
@@ -171,5 +172,38 @@ describe('GroupsScreen', () => {
     await act(async () => { await Alert.alert.mock.calls[0][2][1].onPress(); });
     await flush();
     expect(texts(root)).toContain("You're offline. Connect to the internet and try again.");
+  });
+
+  it('shows member names under the count; ids not among the connections are left out, count stays the servers', async () => {
+    const root = await mount();
+    expect(connections).toHaveBeenCalledWith('tok');
+    expect(textOf(byId(root, 'group-names-g1'))).toBe('Nadia, Omar');
+    expect(texts(root)).toContain('3 people');
+    expect(texts(root).join('|')).not.toMatch(/c/);
+  });
+
+  it('omits the names line, but still lists the groups, when the people cannot be read', async () => {
+    connections.mockRejectedValue(new Error('x'));
+    const root = await mount();
+    expect(texts(root)).toContain('Close family');
+    expect(root.findAllByProps({ testID: 'group-names-g1' })).toHaveLength(0);
+  });
+
+  it('shows a loading indicator while the list loads', async () => {
+    listGroups.mockReturnValue(new Promise(() => {}));
+    const root = await mount();
+    expect(byId(root, 'groups-loading')).toBeTruthy();
+  });
+
+  it('clears an old delete failure when the list reloads', async () => {
+    deleteGroup.mockRejectedValue(Object.assign(new Error('x'), { status: 403 }));
+    const root = await mount();
+    act(() => { byId(root, 'group-delete-g1').props.onPress(); });
+    await act(async () => { await Alert.alert.mock.calls[0][2][1].onPress(); });
+    await flush();
+    expect(texts(root)).toContain("We couldn't delete that group. Try again.");
+    await act(async () => { nav.__refocus(); });
+    await flush();
+    expect(texts(root)).not.toContain("We couldn't delete that group. Try again.");
   });
 });

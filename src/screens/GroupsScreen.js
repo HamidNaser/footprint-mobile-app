@@ -8,12 +8,12 @@
  */
 
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
-import { listGroups, deleteGroup } from '../services/AudienceService';
+import { listGroups, deleteGroup, connections } from '../services/AudienceService';
 import { BACK_LABEL, RETRY_BUTTON } from '../components/requests/requestsWording';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -38,10 +38,16 @@ export default function GroupsScreen({ navigation }) {
   const [groups, setGroups] = useState(null); // null = loading or unreadable
   const [loadError, setLoadError] = useState(null); // null | 'offline' | 'failed'
   const [deleteError, setDeleteError] = useState(null);
+  const [nameById, setNameById] = useState(null); // null = names unavailable: the names line is omitted
   const latest = useRef(0);
 
   const load = useCallback(async () => {
     const run = ++latest.current;
+    setDeleteError(null);
+    connections(accessToken).then(
+      (people) => { if (run === latest.current) setNameById(new Map(people.map((p) => [p.userId, p.name]))); },
+      () => { if (run === latest.current) setNameById(null); },
+    );
     try {
       const list = await listGroups(accessToken);
       if (run === latest.current) { setGroups(list); setLoadError(null); }
@@ -62,6 +68,13 @@ export default function GroupsScreen({ navigation }) {
     }
     await load();
   }, [accessToken, load]);
+
+  // Names of the members we can name; ids that are not among the connections are left out, never shown raw.
+  const namesLine = (group) => {
+    if (!nameById) return null;
+    const names = group.memberIds.map((id) => nameById.get(id)).filter(Boolean);
+    return names.length ? names.join(', ') : null;
+  };
 
   const confirmDelete = (group) => {
     Alert.alert(
@@ -85,7 +98,13 @@ export default function GroupsScreen({ navigation }) {
         </View>
       );
     }
-    if (groups === null) return null;
+    if (groups === null) {
+      return (
+        <View style={styles.center} testID="groups-loading">
+          <ActivityIndicator size="large" color={palette.primary} />
+        </View>
+      );
+    }
     return (
       <>
         {groups.length === 0 && <Text style={styles.empty}>{NO_GROUPS}</Text>}
@@ -94,6 +113,7 @@ export default function GroupsScreen({ navigation }) {
             <View style={styles.rowText}>
               <Text style={styles.name}>{group.name}</Text>
               <Text style={styles.line}>{peopleLine(group.memberCount)}</Text>
+              {namesLine(group) && <Text style={styles.line} testID={`group-names-${group.id}`}>{namesLine(group)}</Text>}
             </View>
             <TouchableOpacity
               onPress={() => navigation.navigate('GroupEdit', { group })}
