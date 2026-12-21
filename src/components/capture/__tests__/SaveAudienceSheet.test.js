@@ -1338,3 +1338,32 @@ describe('SaveAudienceSheet: locked people (071 T012, FR-016)', () => {
     expect(onChoose).toHaveBeenLastCalledWith({ visibility: 'custom', sharedWith: ['u-omar'] });
   });
 });
+
+describe('SaveAudienceSheet: locked people, fix round 1 (071 T012)', () => {
+  it('uses lockedIds set after the sheet mounted when a group is tapped', async () => {
+    listGroups.mockResolvedValue(GROUPS);
+    groupPeople.mockResolvedValue(['u-1']);
+    const tree = await render();
+    await act(async () => {
+      tree.update(
+        <SaveAudienceSheet visible onChoose={onChoose} onDismiss={onDismiss} lockedIds={['u-yusuf']} />,
+      );
+    });
+
+    await tap(tree, 'audience-group-g-cousins');
+
+    expect(onChoose).toHaveBeenCalledWith({ visibility: 'custom', sharedWith: ['u-1', 'u-yusuf'] });
+  });
+
+  it('still refuses a group that means nobody, even with a locked person', async () => {
+    listGroups.mockResolvedValue([...GROUPS, { id: 'g-empty', name: 'Empty', memberCount: 0 }]);
+    groupPeople.mockRejectedValue(Object.assign(new Error('none'), { code: 'nobody_in_group' }));
+    const tree = await render({ lockedIds: ['u-yusuf'] });
+
+    await tap(tree, 'audience-group-g-empty'); // memberCount 0: does nothing
+    expect(groupPeople).not.toHaveBeenCalled();
+    await tap(tree, 'audience-group-g-cousins'); // Hub says nobody
+    expect(has(tree, 'audience-group-error')).toBe(true);
+    expect(onChoose).not.toHaveBeenCalled();
+  });
+});

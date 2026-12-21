@@ -483,6 +483,8 @@ describe('PeopleChooser -- locked people (071 T012, FR-016)', () => {
 
     expect(isTicked(tree, 'u-omar')).toBe(true);
     expect(isTicked(tree, 'u-lina')).toBe(false);
+    expect(pressable(tree, 'people-row-u-omar').props.accessibilityState.disabled).toBe(true);
+    expect(pressable(tree, 'people-row-u-lina').props.accessibilityState.disabled).toBeUndefined();
     await tap(tree, 'people-row-u-omar');
     expect(isTicked(tree, 'u-omar')).toBe(true);
   });

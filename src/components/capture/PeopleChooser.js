@@ -275,7 +275,7 @@ export default function PeopleChooser({
                   testID={`people-row-${userId}`}
                   accessibilityRole="checkbox"
                   accessibilityLabel={name}
-                  accessibilityState={{ checked: on }}
+                  accessibilityState={locked.has(userId) ? { checked: on, disabled: true } : { checked: on }}
                   style={[styles.row, on && styles.rowTicked]}
                   onPress={() => toggle(userId)}
                 >

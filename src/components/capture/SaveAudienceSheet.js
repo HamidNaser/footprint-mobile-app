@@ -392,7 +392,7 @@ export default function SaveAudienceSheet({
         setGroupError(message);
       }
     },
-    [accessToken, onChoose, online],
+    [accessToken, onChoose, online, lockedIds],
   );
 
   const openPeople = useCallback(async () => {
