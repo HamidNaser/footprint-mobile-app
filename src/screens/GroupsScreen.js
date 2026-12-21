@@ -28,8 +28,9 @@ const DELETE_FAILED = "We couldn't delete that group. Try again.";
 const OFFLINE_DELETE = "You're offline. Connect to the internet and try again.";
 
 const peopleLine = (n) => (n === 1 ? '1 person' : `${n} people`);
-// A request that never reached the server carries no HTTP status.
-const isOffline = (err) => err?.status === undefined || err?.status === null || err?.status === 0;
+// A request that never reached the server carries no HTTP status and no code of ours. An answer
+// the phone could not understand (`malformed_response`) or any other coded failure is not offline.
+const isOffline = (err) => !err?.code && !err?.status;
 
 export default function GroupsScreen({ navigation }) {
   const { palette } = useLook();
@@ -40,6 +41,8 @@ export default function GroupsScreen({ navigation }) {
   const [deleteError, setDeleteError] = useState(null);
   const [nameById, setNameById] = useState(null); // null = names unavailable: the names line is omitted
   const latest = useRef(0);
+  // A delete on its way: a second confirm (a double tap, or another group's) waits for it.
+  const deleting = useRef(false);
 
   const load = useCallback(async () => {
     const run = ++latest.current;
@@ -59,14 +62,20 @@ export default function GroupsScreen({ navigation }) {
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const remove = useCallback(async (group) => {
+    if (deleting.current) return;
+    deleting.current = true;
     setDeleteError(null);
     try {
-      await deleteGroup(group.id, accessToken);
-    } catch (err) {
-      setDeleteError(isOffline(err) ? OFFLINE_DELETE : DELETE_FAILED);
-      return;
+      try {
+        await deleteGroup(group.id, accessToken);
+      } catch (err) {
+        setDeleteError(isOffline(err) ? OFFLINE_DELETE : DELETE_FAILED);
+        return;
+      }
+      await load();
+    } finally {
+      deleting.current = false;
     }
-    await load();
   }, [accessToken, load]);
 
   // Names of the members we can name; ids that are not among the connections are left out, never shown raw.

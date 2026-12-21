@@ -165,6 +165,32 @@ describe('GroupsScreen', () => {
     expect(texts(root)).not.toContain("You haven't made any groups yet.");
   });
 
+  it('an answer it cannot understand is a failure, never "offline"', async () => {
+    listGroups.mockRejectedValue(Object.assign(new Error('Unexpected answer from the server'), { code: 'malformed_response', status: undefined }));
+    const root = await mount();
+    expect(texts(root)).toContain("We couldn't load your groups.");
+    expect(texts(root)).not.toContain("You're offline. Connect to the internet to see your groups.");
+  });
+
+  it('a delete confirmed twice while it runs deletes once', async () => {
+    let finish;
+    deleteGroup.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const root = await mount();
+    act(() => { byId(root, 'group-delete-g1').props.onPress(); });
+    const confirm = Alert.alert.mock.calls[0][2][1];
+    await act(async () => { confirm.onPress(); confirm.onPress(); });
+    expect(deleteGroup).toHaveBeenCalledTimes(1);
+    listGroups.mockResolvedValue([SOLO]);
+    await act(async () => { finish(); });
+    await flush();
+    expect(listGroups).toHaveBeenCalledTimes(2);
+    // Once it is done, another delete goes through.
+    act(() => { byId(root, 'group-delete-g2').props.onPress(); });
+    deleteGroup.mockResolvedValue(undefined);
+    await act(async () => { await Alert.alert.mock.calls[1][2][1].onPress(); });
+    expect(deleteGroup).toHaveBeenCalledTimes(2);
+  });
+
   it('offline on delete says so', async () => {
     deleteGroup.mockRejectedValue(new TypeError('Network request failed'));
     const root = await mount();
