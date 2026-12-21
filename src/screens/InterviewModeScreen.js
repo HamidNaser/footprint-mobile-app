@@ -267,12 +267,12 @@ const PhotoAttachment = memo(({ photos, onAddPhoto }) => {
  * recorder's own memory (`appendingOwnMemory`, computed by the caller), whose audience the
  * server leaves untouched and ignores this body for regardless (046, unchanged).
  *
- * Reuses the same building blocks `PlaceMemoryScreen.js` (053 T015) already reuses for its own
- * "Who can see it?" picker -- `VisibilityOptions`/`VISIBILITY_CONFIG` and `useAskablePeople` --
- * rather than inventing a second picker. The locked person is the subject of the interview
- * (research R3: "the memory's owner, or with no memory a connected person recorded"): the
- * server adds them to the audience itself whatever is picked below, so the note sits beside the
- * picker as plain text instead of as a removable row inside it.
+ * Reuses `VisibilityOptions`/`VISIBILITY_CONFIG` for the four chips, and (071 T014) the 058
+ * `SaveAudienceSheet` for a group or specific people. The locked person is the subject of the
+ * interview (research R3: "the memory's owner, or with no memory a connected person recorded").
+ * On the people path the sheet's `lockedIds` puts them inside the people list; on the word paths
+ * the server adds them itself (only when connected). The note beside the picker is plain text.
+ * On the people path they are shared with even if not a connection, by design (FR-016, R5).
  */
 const AudienceStep = memo(({
   subjectName, visibility, namedKind, pickedPeopleIds, onVisibilityChange, onOpenSheet,
@@ -405,9 +405,9 @@ const InterviewModeScreen = () => {
   const [outcome, setOutcome] = useState(null);
 
   // The finish step's own audience choice (053 T016, same default as web's T014: "Only me",
-  // research R3's "nobody beyond the recorder, plus the owner always"). Never seeded with the
-  // subject the way `PlaceMemoryScreen`'s locked person is -- the server adds them regardless
-  // of what is picked here, so they are never part of the picked list.
+  // research R3's "nobody beyond the recorder, plus the owner always"). On the people path the
+  // narrator arrives inside the picked list (the sheet merges `lockedIds`, 071 T014); on the
+  // word paths the server adds them (only when connected).
   const [visibility, setVisibility] = useState(VisibilityOptions.PRIVATE);
   const [pickedPeopleIds, setPickedPeopleIds] = useState([]);
   // 071 T014: a named audience from the sheet ("Close family"), sent as such.
@@ -623,8 +623,8 @@ const InterviewModeScreen = () => {
     setSaveError(null);
 
     // Only ever built for a new entry (research R3): the picked individuals, or the chosen
-    // built-in visibility when nobody was hand-picked. The server adds the subject to it
-    // itself either way, so they are never sent as part of either.
+    // built-in visibility when nobody was hand-picked. On the people path the narrator is already
+    // inside `pickedPeopleIds` (sheet `lockedIds`); otherwise the server adds them (if connected).
     const audienceFields = showAudiencePicker
       ? (pickedPeopleIds.length > 0
         ? { audience: { kind: 'people', userIds: pickedPeopleIds } }
