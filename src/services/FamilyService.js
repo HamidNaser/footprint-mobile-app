@@ -59,10 +59,11 @@ export function adaptMember(m) {
  * 072: the members that belong in a drawing, each once. Someone with no placeable connection
  * (`connectionKnown === false`) is left out; they are listed apart (`unplacedOf`).
  */
-function placedOf(members) {
+function placedOf(members, { withProbable = false } = {}) {
   const seen = new Set();
   return (members || []).filter((m) => {
-    if (m.connectionKnown === false || seen.has(m.id)) return false;
+    // 072 FR-006: a "probably" is a question, never a family member: only the branch's question box shows it.
+    if (m.connectionKnown === false || seen.has(m.id) || (m.probable && !withProbable)) return false;
     seen.add(m.id);
     return true;
   });
@@ -162,6 +163,7 @@ function isMeFor(m, { signedInUserId, ownTree }) {
  */
 export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
   const list = placedOf(members);
+  const questions = placedOf(members, { withProbable: true }); // the questions, and the word-placed people, in answer order
   const owner = list.find((m) => m.isMe);
   if (!owner) return { branches: [] };
 
@@ -237,8 +239,7 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
   });
   // 072 T021: people placed by a word and a row, with no line to anyone (a "probably" question, or a
   // word already ticked). Never a fact before a tick: `probable` stays on them until answered.
-  const byWord = list
-    .filter((m) => !listed.has(m.id) && !m.isMe && (m.probable || m.relationWord))
+  const byWord = questions.filter((m) => m.probable || (!listed.has(m.id) && !m.isMe && m.relationWord))
     .sort((a, b) => (a.generation ?? 0) - (b.generation ?? 0))
     .map((m) => ({
       id: m.id,
@@ -522,7 +523,7 @@ export function mergeEveryone(members, links) {
   };
 
   for (const box of members || []) {
-    if (box.isMe) continue;
+    if (box.isMe || box.probable) continue; // a question is not a person in the family (FR-006)
     const userId = box.linkedUserId ?? null;
     const key = userId || box.id;
     if (seen.has(key)) continue;

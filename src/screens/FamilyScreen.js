@@ -341,6 +341,7 @@ const ProbableBox = memo(({ member, accessToken }) => {
       <Avatar src={member.avatar} name={member.name} size={40} />
       <View style={styles.probableBody}>
         <Text style={styles.memberName}>{`${first}, probably your ${probableWordText(word)}?`}</Text>
+        {member.birthYear ? <Text style={styles.captionText}>{`Born ${member.birthYear}`}</Text> : null}
         {viaName ? <Text style={styles.captionText}>{`worked out from ${viaName}'s family`}</Text> : null}
         {choosing && choices ? (
           <View style={styles.probableActions}>
@@ -357,6 +358,16 @@ const ProbableBox = memo(({ member, accessToken }) => {
                 <Text style={styles.retryText}>{c}</Text>
               </TouchableOpacity>
             ))}
+            <TouchableOpacity
+              testID="probable-back"
+              disabled={busy}
+              style={styles.probableIcon}
+              onPress={() => { setChoosing(false); setFailure(null); }}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+            >
+              <Ionicons name="arrow-back" size={20} color={palette.textGrey} />
+            </TouchableOpacity>
           </View>
         ) : (
           <View style={styles.probableActions}>

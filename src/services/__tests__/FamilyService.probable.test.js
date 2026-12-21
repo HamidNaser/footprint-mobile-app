@@ -1,5 +1,5 @@
 /** 072 T021: the "probably your uncle?" question on the branch, and the tick / cross request. */
-import { adaptMember, toBranchData, answerProbable } from '../FamilyService';
+import { adaptMember, toBranchData, toListData, toMembersData, mergeEveryone, answerProbable } from '../FamilyService';
 import { subscribeFamilyChanged } from '../familyChanged';
 
 const ok = (status, body) => ({ ok: true, status, json: async () => body });
@@ -56,5 +56,46 @@ describe('answerProbable', () => {
     fetch.mockRejectedValue(new Error('net'));
     await expect(answerProbable('tok', 'user:idris', 'confirmed')).rejects.toMatchObject({ offline: true });
     expect(heard).not.toHaveBeenCalled();
+  });
+});
+
+describe('a probable person is never a plain family member, even married to someone', () => {
+  const me = { id: 'user:me', name: 'Mira Sample', isOwner: true, linkedUserId: 'me', hasAccount: true, parentIds: ['user:yusuf'] };
+  const yusuf = { id: 'user:yusuf', name: 'Yusuf Sample', gender: 'male', hasAccount: true };
+  const couple = [
+    { id: 'user:gf', name: 'Hamid Sample', gender: 'male', hasAccount: true, spouseId: 'user:gm', generation: -2, probable: { word: 'Grandparent', viaName: 'Yusuf Sample' } },
+    { id: 'user:gm', name: 'Hana Sample', gender: 'female', hasAccount: true, spouseId: 'user:gf', generation: -2, probable: { word: 'Grandparent', viaName: 'Yusuf Sample' } },
+  ];
+  const mixed = [
+    { ...couple[0], probable: undefined, relationWord: 'Grandparent' }, // ticked
+    couple[1],
+  ];
+  const idsOf = (rows) => rows.map((r) => r.id);
+
+  it.each([['a probable couple', couple], ['a mixed couple', mixed]])('%s: question or word row on the branch, nowhere plain', (_n, pair) => {
+    const members = [me, yusuf, ...pair].map(adaptMember);
+    const b = toBranchData(members);
+    const drawn = b.branches.flatMap((h) => [h.id, h.spouse?.id, ...h.children.map((c) => c.id)]);
+    expect(drawn).not.toContain('user:gf');
+    expect(drawn).not.toContain('user:gm');
+    expect(idsOf(b.byWord).sort()).toEqual(['user:gf', 'user:gm']);
+    const asked = pair.filter((m) => m.probable).map((m) => m.id);
+    asked.forEach((id) => expect(b.byWord.find((m) => m.id === id).probable).toBeTruthy());
+  });
+
+  it('List, Members and Everyone leave a probable person out', () => {
+    const members = [me, yusuf, ...couple].map(adaptMember);
+    const inList = toListData(members).families.flatMap((f) => [f.id, f.spouse?.id, ...f.children.map((c) => c.id)]);
+    expect(inList).not.toContain('user:gf');
+    expect(inList).not.toContain('user:gm');
+    expect(idsOf(toMembersData(members).people)).toEqual(expect.not.arrayContaining(['user:gf', 'user:gm']));
+    expect(mergeEveryone(members, []).map((r) => r.name)).not.toContain('Hamid Sample');
+  });
+
+  it('a probable spouse of a real parent is not drawn as that parent spouse', () => {
+    const members = [me, { ...yusuf, spouseId: 'user:gm' }, { ...couple[1], spouseId: 'user:yusuf' }].map(adaptMember);
+    const b = toBranchData(members);
+    expect(b.branches.every((h) => !h.spouse)).toBe(true);
+    expect(idsOf(b.byWord)).toEqual(['user:gm']);
   });
 });

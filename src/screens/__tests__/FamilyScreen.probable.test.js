@@ -47,7 +47,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const RAW = [
   { id: 'user:me', name: 'Mira Sample', isOwner: true, linkedUserId: 'u-mira', hasAccount: true, parentIds: ['user:omar'] },
   { id: 'user:omar', name: 'Omar Sample', gender: 'male', hasAccount: true, linkedUserId: 'omar' },
-  { id: 'user:idris', name: 'Idris Sample', gender: 'male', hasAccount: true, linkedUserId: 'idris', generation: -1,
+  { id: 'user:idris', name: 'Idris Sample', gender: 'male', birthYear: 1950, hasAccount: true, linkedUserId: 'idris', generation: -1,
     probable: { word: 'Uncle', viaName: 'Omar Sample' } },
 ];
 const NEUTRAL = RAW.map((m) => (m.id === 'user:idris' ? { ...m, probable: { word: 'AuntOrUncle', viaName: 'Omar Sample' } } : m));
@@ -95,6 +95,7 @@ describe('a "probably" on my own branch', () => {
     expect(root.root.findByProps({ testID: 'probable-box' })).toBeTruthy();
     expect(root.root.findByProps({ testID: 'probable-tick' })).toBeTruthy();
     expect(root.root.findByProps({ testID: 'probable-cross' })).toBeTruthy();
+    expect(t).toContain('Born 1950');
     expect(t).not.toContain('(uncle)');
   });
 
@@ -124,6 +125,9 @@ describe('a "probably" on my own branch', () => {
     expect(texts(root)).toContain('Idris, probably your aunt or uncle?');
     await press(root, 'probable-tick');
     expect(answerProbable).not.toHaveBeenCalled();
+    await press(root, 'probable-back');
+    expect(root.root.findAllByProps({ testID: 'probable-tick' }).length).toBeGreaterThan(0);
+    await press(root, 'probable-tick');
     await press(root, 'probable-word-Uncle');
     expect(answerProbable).toHaveBeenCalledWith('tok', 'user:idris', 'confirmed', 'Uncle');
   });
