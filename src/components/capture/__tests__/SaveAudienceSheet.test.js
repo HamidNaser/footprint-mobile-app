@@ -469,7 +469,7 @@ describe('SaveAudienceSheet: groups under the four choices (058 FR-001)', () => 
       { id: 'g-b', name: 'Book club', memberCount: 2, picture: null },
     ]);
     const tree = await render();
-    const pic = (id) => nodeAt(tree, id).findAll((n) => n.props?.testID === 'group-picture');
+    const pic = (id) => nodeAt(tree, id).findAll((n) => typeof n.type === 'string' && n.props?.testID === 'group-picture');
     expect(pic('audience-group-g-a')).toHaveLength(1);
     expect(textIn(nodeAt(tree, 'audience-group-g-a'))).toContain('\u{1F3E0}');
     expect(pic('audience-group-g-b')).toHaveLength(1);
