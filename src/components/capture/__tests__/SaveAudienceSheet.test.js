@@ -508,11 +508,12 @@ describe('SaveAudienceSheet: groups under the four choices (058 FR-001)', () => 
     expect(has(tree, 'audience-sheet-cancel-button')).toBe(true);
   });
 
-  it('says groups are made on the website when the person has none', async () => {
+  it('says groups can be made in Settings when the person has none', async () => {
     listGroups.mockResolvedValue([]);
     const tree = await render();
 
-    expect(textIn(nodeAt(tree, 'audience-groups-none'))).toMatch(/website/i);
+    expect(textIn(nodeAt(tree, 'audience-groups-none'))).toMatch(/^No groups yet. You can make groups in Settings./);
+    expect(textIn(nodeAt(tree, 'audience-groups-none'))).not.toMatch(/website/i);
     expect(rowIds(tree)).toEqual(EXPECTED_OPTIONS.map((o) => o.testID));
   });
 

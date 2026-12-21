@@ -5,9 +5,9 @@
  * (055 T006/T008) -- FR-009 requires both platforms to read identically, so the wording here is
  * copied verbatim rather than written fresh.
  *
- * The third answer is deliberately one sentence that names both platforms ("On the web... on
- * the phone...") rather than two separate answers -- it is written once, exactly as the contract
- * has it, including the half that describes the web. Showing only the phone half would hide the
+ * The third answer names both platforms ("On the web... on the phone...") rather than two
+ * separate answers -- the web half is as the contract has it; the phone half was rewritten by 071
+ * (the icon on the memory's card; Settings, Sharing, Groups). Showing only the phone half would hide the
  * real difference from anyone comparing the two, or reading this on the phone before looking at
  * the web.
  *
@@ -35,8 +35,9 @@ const QUESTIONS = [
     question: 'Who can see my memories?',
     answer:
       'Only the people you choose. Each memory shows who can see it. On the web, open Settings, ' +
-      'then Sharing, to change it; on the phone, you choose who sees it when you save, and it ' +
-      'stays that way afterward.',
+      'then Sharing, to change it; on the phone, tap the small icon beside the pencil on the ' +
+      "memory's card in your Journal. To make or manage groups on the phone, open Settings, " +
+      'then Sharing, then Groups.',
   },
   {
     question: 'How do I add my family?',

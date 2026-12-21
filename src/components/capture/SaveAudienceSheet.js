@@ -173,7 +173,7 @@ export const peopleCount = (n) => (n === 0 ? 'Nobody yet' : n === 1 ? '1 person'
 /** Draft wording (058): the spec does not settle it. */
 export const GROUP_LINES = {
   loading: 'Getting your groups…',
-  none: 'No groups yet. You can make groups on the website.',
+  none: 'No groups yet. You can make groups in Settings.',
   failed: 'Your groups could not be loaded. The choices above still work.',
   offline: 'Groups and specific people need a connection.',
   nobody: (name) => `Nobody is in ${name} right now. Nothing was saved.`,
