@@ -26,6 +26,9 @@ import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
 import PeopleScreen from '../screens/PeopleScreen';
 import FacePersonScreen from '../screens/FacePersonScreen';
+// 071 (T011): Settings, Sharing section, "Groups" -- the list and the one edit screen.
+import GroupsScreen from '../screens/GroupsScreen';
+import GroupEditScreen from '../screens/GroupEditScreen';
 // 073 T012: Settings' new "Journal look" row opens this. The real screen is T013's
 // (specs/073-journal-looks); until it lands this import resolves to T012's placeholder
 // (JournalLookScreen.js), which only exists so this file compiles and the row has somewhere
@@ -281,6 +284,21 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="FacePerson"
               component={FacePersonScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 071 (T011): Settings, Sharing section, "Groups" -- list, then new / edit on one screen. */}
+            <Stack.Screen
+              name="Groups"
+              component={GroupsScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="GroupEdit"
+              component={GroupEditScreen}
               options={{
                 presentation: 'card',
               }}
