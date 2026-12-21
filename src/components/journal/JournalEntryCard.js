@@ -681,7 +681,9 @@ export const JournalEntryCard = memo(({
   // Alert it used to drive -- (entry) => void, called directly on a tap with no menu in
   // between (FR-001, FR-018, research R10).
   onEdit,
-  onReact,           // Callback when user reacts: (entryId, reactionKey) => void
+  // 071 T007: the audience icon's callback, (entry) => void; no icon without it.
+  onChangeAudience,
+  onReact,          // Callback when user reacts: (entryId, reactionKey) => void
   onAddResponse,     // Callback when user adds response: (entryId, text) => void
   onViewResponses,   // Callback to view all responses
   onReshare,         // The audience chosen again for a refused share: (entry, choice) => void -- a word or { visibility: 'custom', sharedWith }
@@ -1043,6 +1045,20 @@ export const JournalEntryCard = memo(({
             `HomeScreen`, `PersonJournalScreen`, `FamilySummaryScreen` all render this card over
             the reader's own memories but never passed a handler, so the pencil appeared and
             `onEdit?.(entry)` quietly did nothing on tap. */}
+        {/* 071 T007 (FR-001): the audience icon, beside the pencil, on the same gate. It reuses
+            the audience line's own icon (`audience.icon`) so the two always agree; the line's
+            text is untouched (FR-006). */}
+        {isOwnEntry && entry.readOnly !== true && typeof onChangeAudience === 'function' && (
+          <TouchableOpacity
+            testID={`memory-audience-${entry.localId || entry.id}`}
+            style={styles.menuButton}
+            accessibilityRole="button"
+            accessibilityLabel="Change who can see this memory"
+            onPress={() => onChangeAudience(entry)}
+          >
+            <Ionicons name={audience?.icon || 'people-outline'} size={20} color={palette.textMuted} />
+          </TouchableOpacity>
+        )}
         {isOwnEntry && entry.readOnly !== true && typeof onEdit === 'function' && (
           <TouchableOpacity
             testID={`memory-edit-${entry.localId || entry.id}`}
