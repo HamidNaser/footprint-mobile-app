@@ -54,7 +54,7 @@ const CLOSE = { id: 'g1', name: 'Close family', memberIds: ['nadia', 'omar', 'yu
 let tree;
 let navigation;
 const mount = async (params = {}) => {
-  navigation = { goBack: jest.fn() };
+  navigation = { goBack: jest.fn(), setOptions: jest.fn(), addListener: jest.fn(() => () => {}) };
   act(() => {
     tree = renderer.create(<GroupEditScreen navigation={navigation} route={{ params }} />);
   });
@@ -307,12 +307,84 @@ describe('GroupEditScreen: Save', () => {
     expect(navigation.goBack).not.toHaveBeenCalled();
   });
 
-  it('a lost connection on the first call says it needs a connection', async () => {
+  it('a create with no answer that did not land: the list is read again and it says it could not be saved', async () => {
     createGroup.mockRejectedValueOnce(new TypeError('Network request failed'));
+    listGroups.mockResolvedValueOnce([{ id: 'other', name: 'Family', memberIds: [], memberCount: 0 }]);
     const root = await mount({});
     typeName(root, 'Book club');
     await save(root);
-    expect(texts(root)).toContain(GROUP_EDIT_LINES.offline);
+    expect(listGroups).toHaveBeenCalledWith('tok');
+    expect(texts(root)).toContain(GROUP_EDIT_LINES.notSent);
+    expect(texts(root)).not.toContain(GROUP_EDIT_LINES.offline);
+    expect(saveDisabled(root)).toBe(false);
+  });
+
+  it('a create with no answer that may have landed: never says nothing was saved, and Save stays unavailable', async () => {
+    createGroup.mockRejectedValueOnce(new TypeError('Network request failed'));
+    listGroups.mockResolvedValueOnce([{ id: 'new', name: 'Book club', memberIds: [], memberCount: 0 }]);
+    const root = await mount({});
+    typeName(root, 'Book club');
+    await save(root);
+    expect(texts(root)).toContain(GROUP_EDIT_LINES.maybeCreated);
+    expect(texts(root).join(' ')).not.toMatch(/nothing was saved/i);
+    expect(saveDisabled(root)).toBe(true);
+    expect(navigation.goBack).not.toHaveBeenCalled();
+  });
+
+  it('a create with no answer whose re-read fails says it may have been saved', async () => {
+    createGroup.mockRejectedValueOnce(new TypeError('Network request failed'));
+    listGroups.mockRejectedValueOnce(new TypeError('Network request failed'));
+    const root = await mount({});
+    typeName(root, 'Book club');
+    await save(root);
+    expect(texts(root)).toContain(GROUP_EDIT_LINES.maybeCreated);
+    expect(saveDisabled(root)).toBe(true);
+  });
+
+  it('an edit whose first call gets no answer reloads the group and says changes may not have been saved', async () => {
+    renameGroup.mockRejectedValueOnce(new TypeError('Network request failed'));
+    listGroups.mockResolvedValueOnce([{ id: 'g1', name: 'Family', memberIds: ['nadia', 'omar', 'yusuf'], memberCount: 3 }]);
+    const root = await mount({ group: CLOSE });
+    typeName(root, 'Family');
+    tap(root, 'dana');
+    await save(root);
+    expect(addGroupMembers).not.toHaveBeenCalled();
+    expect(texts(root)).toContain(GROUP_EDIT_LINES.maybePartial);
+    expect(byId(root, 'group-name').props.value).toBe('Family');
+    expect(ticked(root, 'dana')).toBe(false);
+  });
+
+  it('a first-call failure that is not a refusal shows the plain failed line, not the raw text', async () => {
+    createGroup.mockRejectedValueOnce(Object.assign(new Error('Request failed (500)'), { status: 500 }));
+    const root = await mount({});
+    typeName(root, 'Book club');
+    await save(root);
+    expect(texts(root)).toContain(GROUP_EDIT_LINES.failed);
+    expect(texts(root)).not.toContain('Request failed (500)');
+    expect(listGroups).not.toHaveBeenCalled();
+    expect(saveDisabled(root)).toBe(false);
+  });
+
+  it('while saving, Cancel and the back arrow are unavailable and going back is held', async () => {
+    let finish;
+    createGroup.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const root = await mount({});
+    typeName(root, 'Book club');
+    await act(async () => { byId(root, 'group-save').props.onPress(); });
+    expect(byId(root, 'group-cancel').props.disabled).toBe(true);
+    expect(byId(root, 'group-back').props.disabled).toBe(true);
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({ gestureEnabled: false });
+    const listener = navigation.addListener.mock.calls.find(([name]) => name === 'beforeRemove')[1];
+    const event = { data: { action: { type: 'GO_BACK' } }, preventDefault: jest.fn() };
+    listener(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+    await act(async () => { finish({ id: 'new', name: 'Book club', memberIds: [], memberCount: 0 }); });
+    await flush();
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({ gestureEnabled: true });
+    const after = { data: { action: { type: 'GO_BACK' } }, preventDefault: jest.fn() };
+    listener(after);
+    expect(after.preventDefault).not.toHaveBeenCalled();
   });
 
   it('a double tap on Save saves once', async () => {

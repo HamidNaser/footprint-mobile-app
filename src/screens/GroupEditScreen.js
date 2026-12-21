@@ -10,10 +10,16 @@
  * limit; a refused name shows the server's own message) and a group may have nobody in it. Save
  * sends only what changed, one call at a time and in order: a new group is one create; an edit is
  * a rename (if the name changed), then one add with everyone newly ticked, then one remove per
- * person unticked. A failure stops there. If nothing had been saved yet the reason is shown;
- * if some calls had already gone through, the group is read back from the server and shown as it
- * is now saved, with a line saying some changes were not saved -- never a guess at which half
- * landed. Cancel or back saves nothing. Saving needs a connection.
+ * person unticked. A failure stops there. A first call the server answered and refused shows the
+ * server's message for a 4xx (a refused name), the plain failed line otherwise. A call with no
+ * answer (lost connection) may still have landed, so "nothing was saved" is said only when the
+ * phone was offline before sending: an edit is then read back like a partial save; a create
+ * re-reads the list and, if a group by that name is there (or the list cannot be read), says it
+ * may have been saved and keeps Save unavailable, so a retry never makes a second group. If some
+ * calls had already gone through, the group is read back from the server and shown as it is now
+ * saved, with a line saying some changes were not saved -- never a guess at which half landed.
+ * Cancel or back saves nothing; while a save runs, Cancel, back, the swipe and the hardware Back
+ * are held.
  *
  * Changing a group never changes who sees memories already shared with it (FR-014): a memory keeps
  * the people chosen at the time, so nothing here touches memories.
@@ -50,7 +56,6 @@ import {
 } from '../services/AudienceService';
 import { getConnections } from '../services/HomeService';
 import { NetworkMonitor } from '../sync/NetworkMonitor';
-import { isOffline } from '../utils/isOffline';
 import { useBusyWhile } from '../services/busyRegistry';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -79,7 +84,17 @@ export const GROUP_EDIT_LINES = {
   partial: 'Some changes were not saved. This is the group as it is saved now.',
   partialUnknown:
     'Some changes were not saved, and the group could not be read back. Go back and open it again.',
+  maybePartial: 'Some changes may not have been saved. This is the group as it is saved now.',
+  notSent: 'The group could not be saved. Check your connection and try again.',
+  maybeCreated:
+    'The group may have been saved. Go back and check your groups before trying again.',
 };
+
+/** True when the server answered and refused (a 4xx): its own message is meant for the person. */
+const isRefusal = (err) => Number.isInteger(err?.status) && err.status >= 400 && err.status < 500;
+
+/** The navigation actions that leave the screen backwards, held while a save runs. */
+const BACK_ACTIONS = ['GO_BACK', 'POP', 'POP_TO_TOP'];
 
 const readOffline = () =>
   typeof NetworkMonitor?.isOffline === 'function' ? NetworkMonitor.isOffline() : false;
@@ -112,6 +127,21 @@ export default function GroupEditScreen({ navigation, route }) {
     ? name.trim() !== saved?.name || !sameMembers(saved?.memberIds || [], ticked)
     : !!name.trim() || ticked.size > 0;
   useBusyWhile(dirty, 'typing');
+  // While a save runs, leaving would hide how it ended: the hardware Back is held and the iOS
+  // swipe (native, which `beforeRemove` cannot stop) is turned off, as FacePersonScreen does.
+  useBusyWhile(saving, 'saving');
+  const swipeTouched = useRef(false);
+  useEffect(() => {
+    if (!saving && !swipeTouched.current) return;
+    swipeTouched.current = true;
+    navigation?.setOptions?.({ gestureEnabled: !saving });
+  }, [saving, navigation]);
+  useEffect(() => {
+    if (typeof navigation?.addListener !== 'function') return undefined;
+    return navigation.addListener('beforeRemove', (e) => {
+      if (savingRef.current && BACK_ACTIONS.includes(e?.data?.action?.type)) e.preventDefault();
+    });
+  }, [navigation]);
 
   const load = useCallback(async () => {
     setStatus('loading');
@@ -163,7 +193,7 @@ export default function GroupEditScreen({ navigation, route }) {
     return steps;
   };
 
-  const reload = async (groupId) => {
+  const reload = async (groupId, line) => {
     try {
       const groups = await listGroups(accessToken);
       const found = groups.find((g) => g.id === groupId);
@@ -172,11 +202,34 @@ export default function GroupEditScreen({ navigation, route }) {
       setSaved({ id: found.id, name: found.name, memberIds: [...found.memberIds] });
       setName(found.name);
       setTicked(new Set(found.memberIds));
-      setMessage(GROUP_EDIT_LINES.partial);
+      setMessage(line);
     } catch {
       if (!mounted.current) return;
       setUnknown(true);
       setMessage(GROUP_EDIT_LINES.partialUnknown);
+    }
+  };
+
+  /**
+   * A create that got no answer (lost connection, unreadable reply) may still have been saved.
+   * The list is read again: no group by that name means it was not; one by that name, or a list
+   * that cannot be read, means it may have been, and Save stays unavailable so a retry never
+   * makes a second group. (A group already called that before also counts: the safe side.)
+   */
+  const recheckCreated = async (groupName) => {
+    try {
+      const groups = await listGroups(accessToken);
+      if (!mounted.current) return;
+      if (groups.some((g) => g.name === groupName)) {
+        setUnknown(true);
+        setMessage(GROUP_EDIT_LINES.maybeCreated);
+      } else {
+        setMessage(GROUP_EDIT_LINES.notSent);
+      }
+    } catch {
+      if (!mounted.current) return;
+      setUnknown(true);
+      setMessage(GROUP_EDIT_LINES.maybeCreated);
     }
   };
 
@@ -196,13 +249,20 @@ export default function GroupEditScreen({ navigation, route }) {
         await step();
         done += 1;
       }
+      // Released before leaving, so the hold on going back does not stop this screen's own close.
+      savingRef.current = false;
       if (mounted.current) navigation.goBack();
     } catch (err) {
       if (!mounted.current) return;
-      if (done === 0) {
-        setMessage(isOffline(err) ? GROUP_EDIT_LINES.offline : err?.message || GROUP_EDIT_LINES.failed);
+      const answered = Number.isInteger(err?.status);
+      if (done === 0 && answered) {
+        // Refused or failed with an answer: nothing was saved.
+        setMessage(isRefusal(err) && err.message ? err.message : GROUP_EDIT_LINES.failed);
+      } else if (!saved) {
+        // No answer to the create: it may have landed. Never claim it did not.
+        await recheckCreated(trimmed);
       } else {
-        await reload(saved.id);
+        await reload(saved.id, done === 0 || !answered ? GROUP_EDIT_LINES.maybePartial : GROUP_EDIT_LINES.partial);
       }
     } finally {
       savingRef.current = false;
@@ -210,7 +270,9 @@ export default function GroupEditScreen({ navigation, route }) {
     }
   };
 
-  const close = () => navigation.goBack();
+  const close = () => {
+    if (!savingRef.current) navigation.goBack();
+  };
 
   const renderSection = (key, title, people) =>
     people.length > 0 && (
@@ -273,6 +335,7 @@ export default function GroupEditScreen({ navigation, route }) {
           accessibilityRole="button"
           accessibilityLabel="Back, without saving"
           onPress={close}
+          disabled={saving}
           style={styles.headerSide}
         >
           <Ionicons name="arrow-back" size={24} color={palette.textStrong} />
@@ -325,6 +388,7 @@ export default function GroupEditScreen({ navigation, route }) {
             accessibilityLabel={GROUP_EDIT_LINES.cancel}
             style={[styles.button, styles.cancel]}
             onPress={close}
+            disabled={saving}
           >
             <Text style={styles.cancelLabel}>{GROUP_EDIT_LINES.cancel}</Text>
           </TouchableOpacity>
