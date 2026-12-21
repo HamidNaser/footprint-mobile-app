@@ -29,6 +29,8 @@ import FacePersonScreen from '../screens/FacePersonScreen';
 // 071 (T011): Settings, Sharing section, "Groups" -- the list and the one edit screen.
 import GroupsScreen from '../screens/GroupsScreen';
 import GroupEditScreen from '../screens/GroupEditScreen';
+// 075: the full-screen picture chooser, opened by Change picture on the Edit group screen.
+import GroupPictureScreen from '../screens/GroupPictureScreen';
 // 073 T012: Settings' new "Journal look" row opens this. The real screen is T013's
 // (specs/073-journal-looks); until it lands this import resolves to T012's placeholder
 // (JournalLookScreen.js), which only exists so this file compiles and the row has somewhere
@@ -299,6 +301,13 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="GroupEdit"
               component={GroupEditScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="GroupPicture"
+              component={GroupPictureScreen}
               options={{
                 presentation: 'card',
               }}
