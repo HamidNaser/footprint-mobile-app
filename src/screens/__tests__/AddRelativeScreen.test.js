@@ -198,6 +198,14 @@ describe('edit mode (own hand-added box)', () => {
     expect(updateRelative).toHaveBeenCalledWith('tok', 'b1', { name: 'Hamza Sample', birthYear: 1921, hasDied: false });
   });
 
+  it('clearing the year while still ticked sends deathYear 0 with hasDied true', async () => {
+    updateRelative.mockResolvedValue({ id: 'b1' });
+    const r = mount({ edit });
+    type(r, 'relative-death-year', '');
+    await press(r, 'relative-save');
+    expect(updateRelative).toHaveBeenCalledWith('tok', 'b1', { name: 'Hamza Sample', birthYear: 1921, hasDied: true, deathYear: 0 });
+  });
+
   it('a 403 says it was not saved', async () => {
     updateRelative.mockRejectedValue(Object.assign(new Error('x'), { status: 403 }));
     const r = mount({ edit });

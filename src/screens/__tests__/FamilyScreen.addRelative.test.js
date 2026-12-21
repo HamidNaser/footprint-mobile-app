@@ -1,4 +1,4 @@
-/** 072 T009: the branch on screen: hand boxes, the sibling-line caption, truncated, re-read on a change. */
+/** 072 T015: the person-add icon in the Family header (own family only) and the edit row on one's own hand-added box. */
 jest.setTimeout(30000);
 
 jest.mock('react-native-safe-area-context', () => {

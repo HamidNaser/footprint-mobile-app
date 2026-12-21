@@ -123,7 +123,8 @@ export default function AddRelativeScreen({ navigation, route }) {
     try {
       if (edit) {
         const fields = { name: name.trim(), birthYear: born.empty ? 0 : born.value, hasDied };
-        if (hasDied && !died.empty) fields.deathYear = died.value;
+        // A cleared year with the tick kept: 0 tells the Hub to drop the year and keep "has died".
+        if (hasDied) fields.deathYear = died.empty ? 0 : died.value;
         await updateRelative(accessToken, edit.id, fields);
       } else {
         const fields = { name: name.trim() };
