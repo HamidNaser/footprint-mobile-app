@@ -85,12 +85,12 @@ beforeEach(() => {
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 const textOf = (n) => [].concat(n.children).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 const texts = (r) => r.root.findAllByType(Text).map(textOf);
-async function mount(name, params, handoff) {
+async function mount(name, params, handoff, view = 'me') {
   if (handoff) putFamilyOfData('u-yusuf', handoff);
   let root;
   await act(async () => {
     root = renderer.create(
-      <FamilyViewProvider initialView="me"><FamilyScreen navigation={navigation} route={{ name, params }} /></FamilyViewProvider>,
+      <FamilyViewProvider initialView={view}><FamilyScreen navigation={navigation} route={{ name, params }} /></FamilyViewProvider>,
     );
   });
   await flush();
@@ -149,5 +149,42 @@ describe('Mira\'s own family', () => {
     useFamilyTree.mockReturnValue(hookValue({ truncated: true }));
     const root = await mount('FamilyHome', undefined, null);
     expect(texts(root)).toContain("Show someone's family");
+  });
+});
+
+describe('the viewed family when a later read answers', () => {
+  it.each(['private', 'notFound'])('stops drawing the family when a re-read says %s', async (status) => {
+    const root = await mount('FamilyOf', OF, result());
+    expect(texts(root)).toContain('Nadia Sample');
+    getFamilyOf.mockResolvedValueOnce({ status });
+    await act(async () => { notifyFamilyChanged(); });
+    await flush();
+    expect(texts(root)).not.toContain('Nadia Sample');
+    expect(root.root.findAll((n) => n.props?.testID === 'family-notice').length).toBeGreaterThan(0);
+  });
+
+  it('an older answer never overwrites a newer one', async () => {
+    const root = await mount('FamilyOf', OF, result());
+    let late;
+    getFamilyOf.mockReturnValueOnce(new Promise((r) => { late = r; }));
+    await act(async () => { notifyFamilyChanged(); });
+    const newer = [...RAW, { id: 'zed', name: 'Zed Sample', parentIds: ['yusuf'] }];
+    getFamilyOf.mockResolvedValueOnce(result({}, newer));
+    await act(async () => { notifyFamilyChanged(); });
+    await flush();
+    expect(texts(root)).toContain('Zed Sample');
+    await act(async () => { late(result()); });
+    await flush();
+    expect(texts(root)).toContain('Zed Sample');
+  });
+
+  it('shows years on a hand-added child, and hides the button on the Everyone tab', async () => {
+    const hand = [...RAW, { id: 'baby', name: 'Baby Sample', birthYear: 2020, addedByHand: true, parentIds: ['yusuf'] }];
+    const root = await mount('FamilyOf', OF, result({ truncated: true }, hand));
+    expect(texts(root)).toContain('Born 2020');
+    expect(texts(root)).toContain("Show someone's family");
+    const onEveryone = await mount('FamilyOf', OF, result({ truncated: true }, hand), 'members');
+    expect(texts(onEveryone)).toContain('This family is bigger than what is shown here.');
+    expect(texts(onEveryone)).not.toContain("Show someone's family");
   });
 });

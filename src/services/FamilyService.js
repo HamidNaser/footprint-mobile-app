@@ -81,7 +81,7 @@ function childrenOf(members, parentIds) {
 function boxFacts(m) {
   return {
     ...(m.deathYear ? { deathYear: m.deathYear } : {}),
-    ...(m.addedByHand ? { addedByHand: true, hasAccount: false } : {}),
+    ...(m.addedByHand ? { addedByHand: true, hasAccount: false, birthYear: m.birthYear ?? null } : {}),
   };
 }
 

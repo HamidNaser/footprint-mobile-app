@@ -142,11 +142,6 @@ const PersonMenuButton = memo(({ person, onPress, style }) => {
   );
 });
 
-/**
- * Family Member Row - Used in spouse/children list
- *
- * `readOnly` (038 T013, FR-013): somebody else's family carries no add button.
- */
 /** 072 FR-004: the years a box shows ("Born 1921, died 2019"), or null when it has none. */
 function yearsLine({ birthYear, deathYear }) {
   if (birthYear && deathYear) return `Born ${birthYear}, died ${deathYear}`;
@@ -166,6 +161,11 @@ const HandBadge = ({ person }) => {
   );
 };
 
+/**
+ * Family Member Row - Used in spouse/children list
+ *
+ * `readOnly` (038 T013, FR-013): somebody else's family carries no add button.
+ */
 const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, readOnly }) => {
   const styles = useStyles();
   const { first, rest } = shortName(member.name);
@@ -180,6 +180,7 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, 
         <Text style={styles.memberName} numberOfLines={1}>{[first, rest].filter(Boolean).join(' ')}</Text>
         {role ? <Text style={styles.roleLabel}>({role})</Text> : null}
         {member.with ? <Text testID="branch-caption" style={styles.captionText} numberOfLines={1}>with {member.with}</Text> : null}
+        {member.addedByHand && yearsLine(member) ? <Text style={styles.captionText}>{yearsLine(member)}</Text> : null}
         <HandBadge person={member} />
       </View>
       {renderStar?.(member)}
@@ -856,6 +857,8 @@ export default function FamilyScreen({ navigation, route }) {
   const [familyOfTree, setFamilyOfTree] = useState(null);
   const [familyOfLoading, setFamilyOfLoading] = useState(isFamilyOf);
   const familyOfTreeRef = useRef(null);
+  // 072: one counter for every read of the viewed family (cold mount and re-reads): only the newest answer counts.
+  const familyOfReadSeq = useRef(0);
 
   useEffect(() => {
     if (!isFamilyOf) return undefined;
@@ -878,9 +881,10 @@ export default function FamilyScreen({ navigation, route }) {
     // A cold mount (nothing handed over) -- ask for it here instead. Fails closed exactly as
     // T012 does: the notice, and nothing of the person (FR-024, FR-025).
     let alive = true;
+    const seq = ++familyOfReadSeq.current;
     setFamilyOfLoading(true);
     const failed = (status) => {
-      if (!alive) return;
+      if (!alive || seq !== familyOfReadSeq.current) return;
       setFamilyOfLoading(false);
       // No full member is in hand on a cold mount, so there is no gender to pass -- the
       // pronoun rule's own "their" fallback (research R4) applies exactly as it does when
@@ -889,7 +893,7 @@ export default function FamilyScreen({ navigation, route }) {
     };
     getFamilyOf(accessToken, familyOfUserId, user?.id)
       .then((result) => {
-        if (!alive) return;
+        if (!alive || seq !== familyOfReadSeq.current) return;
         if (result?.status === 'ok') {
           familyOfTreeRef.current = result;
           setFamilyOfTree(result);
@@ -909,16 +913,35 @@ export default function FamilyScreen({ navigation, route }) {
     if (!isFamilyOf) return undefined;
     let alive = true;
     const unsubscribe = subscribeFamilyChanged(() => {
+      const seq = ++familyOfReadSeq.current;
       getFamilyOf(accessToken, familyOfUserId, user?.id)
         .then((result) => {
-          if (!alive || result?.status !== 'ok') return;
-          familyOfTreeRef.current = result;
-          setFamilyOfTree(result);
+          if (!alive || seq !== familyOfReadSeq.current) return;
+          if (result?.status === 'ok') {
+            familyOfTreeRef.current = result;
+            setFamilyOfTree(result);
+            setFamilyOfLoading(false);
+            setFamilyNotice(null);
+            return;
+          }
+          if (result?.status === 'private' || result?.status === 'notFound') {
+            // Sharing fails closed: the viewer may no longer see this family, so stop drawing it.
+            familyOfTreeRef.current = null;
+            setFamilyOfTree(null);
+            setFamilyOfLoading(false);
+            setFamilyNotice({ name: firstNameOf(route?.params?.firstName), status: result.status });
+            return;
+          }
+          // Could not check (offline): keep the tree shown last; with none in hand, say so.
+          if (!familyOfTreeRef.current) {
+            setFamilyOfLoading(false);
+            setFamilyNotice({ name: firstNameOf(route?.params?.firstName), status: 'cannotCheck' });
+          }
         })
         .catch(() => {});
     });
     return () => { alive = false; unsubscribe(); };
-  }, [isFamilyOf, familyOfUserId, accessToken, user?.id]);
+  }, [isFamilyOf, familyOfUserId, accessToken, user?.id, route?.params?.firstName]);
 
   // Whose family this is, for the bar and for the notice: the name the server gave, else the one
   // the push carried.
@@ -1333,6 +1356,7 @@ export default function FamilyScreen({ navigation, route }) {
       {(isFamilyOf ? familyOfTree?.truncated === true : ownTruncated === true) && (
         <View testID="family-truncated" style={styles.notice}>
           <Text style={styles.noticeText}>This family is bigger than what is shown here.</Text>
+          {activeView !== 'members' && (
           <TouchableOpacity
             testID="family-truncated-show"
             style={styles.retryButton}
@@ -1342,6 +1366,7 @@ export default function FamilyScreen({ navigation, route }) {
           >
             <Text style={styles.retryText}>Show someone's family</Text>
           </TouchableOpacity>
+          )}
         </View>
       )}
 
