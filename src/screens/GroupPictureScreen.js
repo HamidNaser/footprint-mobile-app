@@ -147,7 +147,7 @@ const useStyles = makeStyles((p) => ({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   cell: {
     width: CELL, height: CELL, borderRadius: CELL / 2, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: 'transparent',
+    borderWidth: 2, borderColor: p.background,
   },
   cellOn: { borderColor: p.brand, backgroundColor: p.selectedTint },
   footer: {
