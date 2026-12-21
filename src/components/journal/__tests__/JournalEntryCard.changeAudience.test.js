@@ -69,6 +69,9 @@ const texts = (tree) =>
 describe('JournalEntryCard audience icon (071 T007)', () => {
   it.each([
     ['private', 'lock-closed'],
+    ['immediate_family', 'people-outline'],
+    ['family', 'people-outline'],
+    ['friends', 'people-outline'],
     ['family_friends', 'globe-outline'],
     ['public', 'globe'],
   ])('shows the %s icon on an own memory', async (visibility, icon) => {
@@ -88,6 +91,21 @@ describe('JournalEntryCard audience icon (071 T007)', () => {
     expect(iconOf(btn)).toBe('people-outline');
     expect(texts(tree)).toContain('3 people');
     expect(find(tree, 'memory-edit-local-1').length).toBeGreaterThan(0);
+  });
+
+  it('shows people for a memory waiting to go to Close family', async () => {
+    const tree = await render(entryWith({ visibility: 'private', pendingAudienceKind: 'immediate_family' }), { onChangeAudience: jest.fn() });
+    expect(iconOf(find(tree, 'memory-audience-local-1')[0])).toBe('people-outline');
+  });
+
+  it.each([
+    ['an unmapped visibility', { visibility: 'mystery' }],
+    ['custom with no list', { visibility: 'custom', sharedWith: null }],
+  ])('keeps a neutral button for %s', async (_n, over) => {
+    const tree = await render(entryWith(over), { onChangeAudience: jest.fn() });
+    const [btn] = find(tree, 'memory-audience-local-1');
+    expect(iconOf(btn)).toBe('ellipsis-horizontal-circle-outline');
+    expect(btn.props.accessibilityLabel).toBe('Change who can see this memory');
   });
 
   it('calls onChangeAudience with the entry on tap', async () => {

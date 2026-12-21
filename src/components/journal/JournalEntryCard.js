@@ -657,6 +657,20 @@ const formatRelativeTime = (timestamp) => {
 /**
  * Visibility config for display
  */
+// 071 T007 (FR-001): the audience button's own icons -- only lock, people or globe -- kept apart
+// from the audience line's icons above, which stay as they are.
+const AUDIENCE_BUTTON_ICON = {
+  private: 'lock-closed',
+  custom: 'people-outline',
+  immediate_family: 'people-outline',
+  family: 'people-outline',
+  friends: 'people-outline',
+  family_friends: 'globe-outline',
+  public: 'globe',
+};
+// Shown when the audience cannot be determined: the button stays, claiming nothing.
+const AUDIENCE_BUTTON_UNKNOWN_ICON = 'ellipsis-horizontal-circle-outline';
+
 const VISIBILITY_DISPLAY = {
   private: { icon: 'lock-closed', label: 'Only Me' },
   immediate_family: { icon: 'heart', label: 'Close family' },
@@ -996,6 +1010,14 @@ export const JournalEntryCard = memo(({
       ? VISIBILITY_DISPLAY.immediate_family
       : VISIBILITY_DISPLAY[entry.visibility];
 
+  // Unknown audience (the line shows nothing) gets a neutral icon, never a guess.
+  const audienceButtonIcon = !audience
+    ? AUDIENCE_BUTTON_UNKNOWN_ICON
+    : peopleLabel
+      ? AUDIENCE_BUTTON_ICON.custom
+      : AUDIENCE_BUTTON_ICON[entry.pendingAudienceKind === 'immediate_family' ? 'immediate_family' : entry.visibility]
+        || AUDIENCE_BUTTON_UNKNOWN_ICON;
+
   return (
     <View style={[styles.card, style]}>
       {/* Header */}
@@ -1056,7 +1078,7 @@ export const JournalEntryCard = memo(({
             accessibilityLabel="Change who can see this memory"
             onPress={() => onChangeAudience(entry)}
           >
-            <Ionicons name={audience?.icon || 'people-outline'} size={20} color={palette.textMuted} />
+            <Ionicons name={audienceButtonIcon} size={20} color={palette.textMuted} />
           </TouchableOpacity>
         )}
         {isOwnEntry && entry.readOnly !== true && typeof onEdit === 'function' && (
