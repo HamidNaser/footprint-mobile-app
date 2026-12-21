@@ -77,6 +77,14 @@ describe('useFamilyTree cache key', () => {
     expect(AsyncStorage.getItem).not.toHaveBeenCalledWith(V2_KEY);
   });
 
+  it('072 T009: drops the orphaned v2 entry once', async () => {
+    AsyncStorage.getItem.mockResolvedValue(null);
+    getFamilyTree.mockReturnValue(new Promise(() => {}));
+    await act(async () => { renderer.create(<Probe />); });
+    await flush();
+    expect(AsyncStorage.removeItem.mock.calls.filter(([k]) => k === V2_KEY)).toHaveLength(1);
+  });
+
   it('writes the fetched family under the new key', async () => {
     AsyncStorage.getItem.mockResolvedValue(null);
     getFamilyTree.mockResolvedValue(FRESH);

@@ -55,6 +55,6 @@ it('any other failure still keeps the saved tree', async () => {
   getFamilyTree.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }));
   await act(async () => { renderer.create(<Probe />); });
   await flush();
-  expect(AsyncStorage.removeItem).not.toHaveBeenCalled();
+  expect(AsyncStorage.removeItem).not.toHaveBeenCalledWith('@footprint/family_tree_v3');
   expect(latest.branchData).toEqual(CACHED.branch);
 });

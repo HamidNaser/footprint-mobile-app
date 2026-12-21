@@ -77,6 +77,22 @@ function childrenOf(members, parentIds) {
     .map((c) => ({ id: c.id, name: c.name, avatar: c.avatar, linkedUserId: c.linkedUserId ?? null }));
 }
 
+/** 072 T009: what a box says about itself beyond the name: years, "Added by hand, no account". Only set when true. */
+function boxFacts(m) {
+  return {
+    ...(m.deathYear ? { deathYear: m.deathYear } : {}),
+    ...(m.addedByHand ? { addedByHand: true, hasAccount: false } : {}),
+  };
+}
+
+/** 072 T009: "Omar, Sami, Lina" -- a sibling's own spouse and children, for the caption on someone else's branch. */
+function withNamesOf(list, p) {
+  const spouse = (p.spouseId && list.find((m) => m.id === p.spouseId)) || list.find((m) => m.spouseId === p.id) || null;
+  const kids = childrenOf(list, [p.id, spouse?.id]);
+  return [spouse?.name, ...kids.map((k) => k.name)]
+    .filter(Boolean).map((n) => String(n).trim().split(/\s+/)[0]).join(', ');
+}
+
 /**
  * Build "family units" from the flat list: a couple (male first) or a single
  * person. Each member is processed once.
@@ -189,6 +205,7 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
       birthYear: p.birthYear,
       avatar: p.avatar,
       linkedUserId: p.linkedUserId ?? null,
+      ...boxFacts(p),
       ...(isMe(p) ? { isMe: true } : {}),
       spouse: spouse
         ? {
@@ -197,10 +214,20 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
             avatar: spouse.avatar,
             linkedUserId: spouse.linkedUserId ?? null,
             gender: spouse.gender ?? null,
+            ...boxFacts(spouse),
             ...(isMe(spouse) ? { isMe: true } : {}),
           }
         : null,
-      children: children.map((c) => (isMe(c) ? { ...c, isMe: true } : c)),
+      children: children.map((c) => {
+        const full = byId.get(c.id);
+        const withNames = ownTree ? '' : withNamesOf(list, full);
+        return {
+          ...c,
+          ...boxFacts(full),
+          ...(withNames ? { with: withNames } : {}),
+          ...(isMe(c) ? { isMe: true } : {}),
+        };
+      }),
       linksDown: !!next && (p.parentIds || []).includes(next.id),
     };
   });

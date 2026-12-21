@@ -19,6 +19,8 @@ const NOBODY = [];
 // v2 (027, research R2): the cache holds the built branch, and an old-shaped one must never be drawn.
 // v3 (072): the one-family answer (word-only rows, unplaced people, truncated) -- a v2 copy is never read.
 const CACHE_KEY = '@footprint/family_tree_v3';
+// The v2 entry is never read again; drop it once so it does not sit on the phone.
+const OLD_CACHE_KEY = '@footprint/family_tree_v2';
 
 /**
  * 048 T025 (FR-017): forget the saved tree. Called after a removal or a block, so a box the viewer
@@ -120,6 +122,10 @@ export function useFamilyTree() {
       if (mounted.current) setIsLoading(false);
     }
   }, [accessToken]);
+
+  useEffect(() => {
+    AsyncStorage.removeItem(OLD_CACHE_KEY).catch(() => {});
+  }, []);
 
   useEffect(() => {
     load();

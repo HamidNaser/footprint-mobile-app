@@ -37,6 +37,7 @@ import {
   ownJournalRouteParams,
 } from './familyTapRouting';
 import { useFamilyTree } from '../hooks/useFamilyTree';
+import { subscribeFamilyChanged } from '../services/familyChanged';
 import { useFamilyView } from '../context/FamilyViewContext';
 import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
@@ -146,6 +147,25 @@ const PersonMenuButton = memo(({ person, onPress, style }) => {
  *
  * `readOnly` (038 T013, FR-013): somebody else's family carries no add button.
  */
+/** 072 FR-004: the years a box shows ("Born 1921, died 2019"), or null when it has none. */
+function yearsLine({ birthYear, deathYear }) {
+  if (birthYear && deathYear) return `Born ${birthYear}, died ${deathYear}`;
+  if (birthYear) return `Born ${birthYear}`;
+  if (deathYear) return `Died ${deathYear}`;
+  return null;
+}
+
+/** 072 FR-004: a relative typed in by hand, with no account of their own. */
+const HandBadge = ({ person }) => {
+  const styles = useStyles();
+  if (!person?.addedByHand) return null;
+  return (
+    <View testID="added-by-hand" style={styles.handBadge}>
+      <Text style={styles.handBadgeText}>Added by hand, no account</Text>
+    </View>
+  );
+};
+
 const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, readOnly }) => {
   const styles = useStyles();
   const { first, rest } = shortName(member.name);
@@ -159,6 +179,8 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, 
       <View style={styles.memberNameColumn}>
         <Text style={styles.memberName} numberOfLines={1}>{[first, rest].filter(Boolean).join(' ')}</Text>
         {role ? <Text style={styles.roleLabel}>({role})</Text> : null}
+        {member.with ? <Text testID="branch-caption" style={styles.captionText} numberOfLines={1}>with {member.with}</Text> : null}
+        <HandBadge person={member} />
       </View>
       {renderStar?.(member)}
       <PersonMenuButton person={member} onPress={onMenuPress} />
@@ -189,7 +211,8 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress, rea
         <Avatar src={head.avatar} name={head.name} size={50} style={styles.headAvatar} />
         <Text style={styles.headFirstName}>{firstName}</Text>
         {lastName ? <Text style={styles.headLastName}>{lastName}</Text> : null}
-        {head.birthYear ? <Text style={styles.headBirthYear}>Born {head.birthYear}</Text> : null}
+        {yearsLine(head) ? <Text style={styles.headBirthYear}>{yearsLine(head)}</Text> : null}
+        <HandBadge person={head} />
 
         <PersonMenuButton person={head} onPress={onMenuPress} style={styles.headMenuButton} />
       </TouchableOpacity>
@@ -773,7 +796,7 @@ export default function FamilyScreen({ navigation, route }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { user, accessToken } = useAuth();
-  const { branchData, listData, peopleData, isLoading, error, refresh, clearTree } = useFamilyTree();
+  const { branchData, listData, peopleData, truncated: ownTruncated, isLoading, error, refresh, clearTree } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
   const [offerGenerations, setOfferGenerations] = useState({}); // 066: per person
   const [offersHidden, setOffersHidden] = useState({}); // 066: people whose offers are being read again
@@ -879,6 +902,23 @@ export default function FamilyScreen({ navigation, route }) {
 
     return () => { alive = false; };
   }, [isFamilyOf, familyOfUserId, accessToken, user?.id, route?.params?.firstName]);
+
+  // 072 (US1.4): a relationship accepted or removed re-reads the family being viewed too. A failed
+  // read keeps what is shown (the offline rule).
+  useEffect(() => {
+    if (!isFamilyOf) return undefined;
+    let alive = true;
+    const unsubscribe = subscribeFamilyChanged(() => {
+      getFamilyOf(accessToken, familyOfUserId, user?.id)
+        .then((result) => {
+          if (!alive || result?.status !== 'ok') return;
+          familyOfTreeRef.current = result;
+          setFamilyOfTree(result);
+        })
+        .catch(() => {});
+    });
+    return () => { alive = false; unsubscribe(); };
+  }, [isFamilyOf, familyOfUserId, accessToken, user?.id]);
 
   // Whose family this is, for the bar and for the notice: the name the server gave, else the one
   // the push carried.
@@ -1289,6 +1329,22 @@ export default function FamilyScreen({ navigation, route }) {
         </View>
       )}
 
+      {/* 072 R8: the walk stopped early; the rest is reached by choosing someone and showing their family. */}
+      {(isFamilyOf ? familyOfTree?.truncated === true : ownTruncated === true) && (
+        <View testID="family-truncated" style={styles.notice}>
+          <Text style={styles.noticeText}>This family is bigger than what is shown here.</Text>
+          <TouchableOpacity
+            testID="family-truncated-show"
+            style={styles.retryButton}
+            onPress={() => setActiveView('members')}
+            accessibilityRole="button"
+            accessibilityLabel="Show someone's family"
+          >
+            <Text style={styles.retryText}>Show someone's family</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Whose family this is, under the tabs (038 T013, T010, T015, FR-009). One step in, Back
           is plain "← Back"; naming the family it returns to, after two or more steps, is
           `backLabel` above. */}
@@ -1572,6 +1628,22 @@ const useStyles = makeStyles((p) => ({
     color: p.text,
     textAlign: 'center',
     marginBottom: 4,
+  },
+  captionText: {
+    fontSize: 11,
+    color: p.textGrey,
+  },
+  handBadge: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: p.fillOnPanel,
+  },
+  handBadgeText: {
+    fontSize: 11,
+    color: p.textGrey,
   },
   headBirthYear: {
     fontSize: 11,
