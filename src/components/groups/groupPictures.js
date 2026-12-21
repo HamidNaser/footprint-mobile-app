@@ -42,7 +42,8 @@ export function parsePicture(key) {
 }
 
 // What can be drawn as a name's first mark: a letter, a digit, or an emoji.
-const DRAWABLE = /^(?:[\p{L}\p{N}]|\p{Extended_Pictographic}\uFE0F?)/u;
+// An emoji is taken whole: a modifier or FE0F, ZWJ sequences (family), flags (two regional indicators).
+const DRAWABLE = /^(?:[\p{L}\p{N}]|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)/u;
 
 function firstMark(word) {
   for (let i = 0; i < word.length; ) {

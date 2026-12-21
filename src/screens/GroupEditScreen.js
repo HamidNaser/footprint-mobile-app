@@ -285,10 +285,9 @@ export default function GroupEditScreen({ navigation, route }) {
       if (mounted.current) navigation.goBack();
     } catch (err) {
       if (!mounted.current) return;
-      // The old picture stays on screen until the server has answered yes (FR-014); a partial
-      // save is read back below and shows what the server now has.
-      // (A failed create has no old picture: the person's choice stays for the retry.)
-      if (done === 0 && saved) setPicture(saved.picture || '');
+      // A failed save writes nothing (FR-014: the stored picture stays) and the person is told below;
+      // their choice stays on screen like the typed name, so a retry sends it. Only a read-back of the
+      // group (a partial save, `reload`) replaces it with what the server now has.
       const answered = Number.isInteger(err?.status);
       if (done === 0 && answered) {
         // Refused or failed with an answer: nothing was saved.

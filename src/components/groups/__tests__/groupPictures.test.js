@@ -41,6 +41,8 @@ describe('the list equals the contract', () => {
 describe('initials', () => {
   it.each([
     ['Close family', 'CF'], ['book club night', 'BN'], ['Family', 'F'], ['  spaced   out  ', 'SO'],
+    ['\u{1F468}\u200D\u{1F469}\u200D\u{1F467} Fam', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}F'],
+    ['\u{1F44D}\u{1F3FD} Thumbs', '\u{1F44D}\u{1F3FD}T'], ['\u{1F1EF}\u{1F1F4} Jordan', '\u{1F1EF}\u{1F1F4}J'],
     ['😀 Fun crew', '😀C'], ['★ Stars', 'S'], ['&&& ???', null], ['', null], [null, null], ['   ', null],
   ])('%j -> %j', (name, expected) => expect(initials(name)).toBe(expected));
 });

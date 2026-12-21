@@ -145,8 +145,8 @@ describe('GroupEditScreen: the picture (075 T017)', () => {
     const root = await mountP({ group: { ...CLOSE, picture: 'emoji:house' } });
     choose(root, 'emoji:cat');
     expect(navigation.setParams).toHaveBeenCalledWith({ chosenPicture: undefined });
-    await save(root); // fails: the old picture comes back
-    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F3E0}');
+    await save(root); // fails: nothing stored; the choice stays
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F431}');
     // the param was cleared (as navigation does), then the chooser hands back the same key
     act(() => { tree.update(<GroupEditScreen navigation={navigation} route={{ params: routeParams }} />); });
     choose(root, 'emoji:cat');
@@ -172,15 +172,17 @@ describe('GroupEditScreen: the picture (075 T017)', () => {
     expect(createGroup).toHaveBeenCalledWith('Book club', [], 'tok', 'icon:book');
   });
 
-  it('a failed save keeps the old picture and tells the person', async () => {
+  it('a refused save changes nothing on the server, tells the person, keeps their choice, and a retry sends it', async () => {
     renameGroup.mockRejectedValueOnce(Object.assign(new Error('Unknown picture'), { status: 400 }));
     const root = await mountP({ group: { ...CLOSE, picture: 'emoji:house' } });
     choose(root, 'emoji:cat');
     await save(root);
     expect(texts(root)).toContain('Unknown picture');
-    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F3E0}');
-    expect(texts(byId(root, 'group-edit-picture'))).not.toContain('\u{1F431}');
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F431}'); // their choice is kept, like the typed name
     expect(navigation.goBack).not.toHaveBeenCalled();
+    renameGroup.mockClear();
+    await save(root);
+    expect(renameGroup).toHaveBeenCalledWith('g1', 'Close family', 'tok', 'emoji:cat');
   });
 });
 
