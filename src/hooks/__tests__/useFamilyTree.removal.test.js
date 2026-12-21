@@ -10,7 +10,8 @@ jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ accessToken: '
 jest.mock('../../services/FamilyService', () => ({ getFamilyTree: jest.fn() }));
 
 import { getFamilyTree } from '../../services/FamilyService';
-import { deleteFamilyLink, createFamilyLink } from '../../services/ProfileService';
+import { deleteFamilyLink } from '../../services/ProfileService';
+import { sendFamily } from '../../services/RequestsService';
 import { useFamilyTree } from '../useFamilyTree';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -45,11 +46,11 @@ it('the person stays when another link still connects them', async () => {
   expect(names()).toEqual(['Idris', 'Sami']);
 });
 
-it('adding the link back brings the person back', async () => {
+it('sending the request again (add back) re-reads and brings the person back', async () => {
   getFamilyTree.mockResolvedValueOnce(WITHOUT).mockResolvedValue(WITH);
   await mount();
   expect(names()).toEqual(['Sami']);
-  await act(async () => { await createFamilyLink('t', { relatedUserIdentifier: 'u2', relationship: 'Uncle' }); });
+  await act(async () => { await sendFamily({ relatedUserIdentifier: 'u2', relationship: 'Uncle' }, 't'); });
   await flush();
   expect(names()).toEqual(['Idris', 'Sami']);
 });

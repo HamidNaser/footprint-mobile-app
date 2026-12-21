@@ -202,7 +202,7 @@ export const createFamilyLink = async (accessToken, familyLink) => {
     method: 'POST',
     body: JSON.stringify(familyLink),
   });
-  notifyFamilyChanged(); // 072 US6.4: adding a removed link back changes the tree
+  notifyFamilyChanged(); // 072: no screen calls this yet (the add flow is RequestsService.sendFamily); kept consistent
   return result;
 };
 
@@ -232,7 +232,7 @@ export const updateFamilyLink = async (accessToken, linkId, updates) => {
     method: 'PATCH',
     body: JSON.stringify(updates),
   });
-  notifyFamilyChanged(); // 072: a changed word moves the person in the tree
+  notifyFamilyChanged(); // 072: no screen calls this yet (words change through RequestsService.changeMyWord); kept consistent
   return result;
 };
 

@@ -161,8 +161,10 @@ export const getBlocks = (accessToken) => list(`${USERS}/blocks`, accessToken);
  * email address or FootPrint ID. Resolves `{ status: 'sent', invitation? }` (an invitation only for an email);
  * rejects with `code` self, already_connected, too_many_waiting, too_many_requests or relationships_unavailable.
  */
-export function sendFamily(body, accessToken) {
-  return post(`${USERS}/family`, body, accessToken);
+export async function sendFamily(body, accessToken) {
+  const result = await post(`${USERS}/family`, body, accessToken);
+  notifyFamilyChanged(); // 072 US6.4: adding a removed link back; the tree reads the server's answer again
+  return result;
 }
 
 /** Sends a friend request. `body` is `{ friendIdentifier, category?, customCategory?, nickname?, notes? }`. Same answers as `sendFamily`. */
