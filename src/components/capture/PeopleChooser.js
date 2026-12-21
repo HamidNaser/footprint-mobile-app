@@ -63,6 +63,13 @@
  * prop, `backPosition` (`'top'|'footer'`, default `'footer'`), rather than an unconditional move,
  * so a future caller that needs the old top placement can ask for it; today's two callers
  * (`SharePhotosScreen` and `SaveAudienceSheet`) both take the new default.
+ *
+ * 071 T012 (FR-016) -- an optional `lockedIds`: people the screen has locked in (Places Answer
+ * mode; Interview "can always see it"). They show ticked from the first frame, tapping them does
+ * nothing, and Save hands them up -- the listed ones in the list's order, then any locked id that
+ * is not among the listed people (the screen's person need not be one of the connections read) --
+ * so they can never be left out. With a locked person Save is available straight away. Without
+ * `lockedIds` (every earlier caller) nothing changes.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -130,6 +137,7 @@ const KIND_LABELS = { family: 'Family', friend: 'Friend' };
  *   A partial override of the body wording, merged over `PEOPLE_LINES`: any key left out keeps
  *   this component's own default, so an omitted prop (every caller but 068's Share-photos step 2)
  *   is unaffected. `title` is not read from here -- it has its own prop above.
+ * @param {string[]} [props.lockedIds]  (071) Ticked, not removable, always handed up by `onSave`.
  * @param {'top'|'footer'} [props.backPosition]  Where the Back control renders (default
  *   `'footer'`, alongside Save -- matching the web and the prototype). `'top'`, above the title,
  *   is this component's own pre-fix placement, kept for a caller that needs it.
@@ -137,7 +145,7 @@ const KIND_LABELS = { family: 'Family', friend: 'Friend' };
 export default function PeopleChooser({
   status, people = [], onSave, onBack, showChips = false,
   title = PEOPLE_LINES.title, searchPlaceholder = 'Search', saveLabel = 'Save', showChosenCount = false,
-  lines, backPosition = 'footer',
+  lines, backPosition = 'footer', lockedIds,
 }) {
   const styles = useStyles();
   const { palette } = useLook();
@@ -148,11 +156,15 @@ export default function PeopleChooser({
   const [activeChips, setActiveChips] = useState(() => new Set());
 
   const ready = status === 'ready';
+  const locked = useMemo(() => new Set(lockedIds || []), [lockedIds]);
   // Only ids still in the list count -- a list that changed under the ticks never saves a stranger.
-  const chosen = useMemo(
-    () => (ready ? people.filter((p) => ticked.has(p.userId)).map((p) => p.userId) : []),
-    [ready, people, ticked],
-  );
+  // The one exception is a locked id: it is always handed up, listed or not (071 FR-016).
+  const chosen = useMemo(() => {
+    if (!ready) return [];
+    const listed = people.filter((p) => ticked.has(p.userId) || locked.has(p.userId)).map((p) => p.userId);
+    const unlisted = [...locked].filter((id) => !listed.includes(id));
+    return [...listed, ...unlisted];
+  }, [ready, people, ticked, locked]);
   const shown = useMemo(() => {
     const q = query.trim().toLocaleLowerCase();
     return people.filter((p) => {
@@ -163,13 +175,15 @@ export default function PeopleChooser({
     });
   }, [people, query, showChips, activeChips]);
 
-  const toggle = (userId) =>
+  const toggle = (userId) => {
+    if (locked.has(userId)) return; // locked in by the screen: stays ticked
     setTicked((prev) => {
       const next = new Set(prev);
       if (next.has(userId)) next.delete(userId);
       else next.add(userId);
       return next;
     });
+  };
 
   const toggleChip = (key) =>
     setActiveChips((prev) => {
@@ -251,7 +265,7 @@ export default function PeopleChooser({
             </Text>
           ) : (
             shown.map(({ userId, name, kind }) => {
-              const on = ticked.has(userId);
+              const on = ticked.has(userId) || locked.has(userId);
               // Whole-branch review fix (Important 2): only read when the chips themselves are,
               // same gate -- a caller not opting into showChips never sees this either.
               const kindLabel = showChips && kind ? KIND_LABELS[kind] : null;

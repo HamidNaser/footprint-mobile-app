@@ -1287,3 +1287,54 @@ describe('SaveAudienceSheet: a confirmation in place of the choices (071 T006)',
     expect(has(tree, 'audience-option-private')).toBe(true);
   });
 });
+
+describe('SaveAudienceSheet: locked people (071 T012, FR-016)', () => {
+  it('hands up a group\'s people with the locked ones merged in, without repeats', async () => {
+    listGroups.mockResolvedValue(GROUPS);
+    groupPeople.mockResolvedValue(['u-1', 'u-2']);
+    const tree = await render({ lockedIds: ['u-2', 'u-yusuf'] });
+
+    await tap(tree, 'audience-group-g-cousins');
+
+    expect(onChoose).toHaveBeenCalledWith({ visibility: 'custom', sharedWith: ['u-1', 'u-2', 'u-yusuf'] });
+  });
+
+  it('shows the locked person ticked in Specific people, unremovable, and hands them up', async () => {
+    connections.mockResolvedValue(PEOPLE);
+    const tree = await render({ lockedIds: ['u-omar'] });
+
+    await openPeople(tree);
+    const row = () => pressable(tree, 'people-row-u-omar');
+    expect(row().props.accessibilityState.checked).toBe(true);
+    await tap(tree, 'people-row-u-omar');
+    expect(row().props.accessibilityState.checked).toBe(true);
+
+    await tap(tree, 'people-row-u-lina');
+    await tap(tree, 'people-save');
+    expect(onChoose).toHaveBeenCalledWith({ visibility: 'custom', sharedWith: ['u-lina', 'u-omar'] });
+  });
+
+  it('hands up a word choice as the word, locked or not (the screen keeps its locked person)', async () => {
+    const tree = await render({ lockedIds: ['u-omar'] });
+
+    await tap(tree, 'audience-option-friends');
+
+    expect(onChoose).toHaveBeenCalledWith('friends');
+  });
+
+  it('without lockedIds a group and people hand up exactly what they did', async () => {
+    listGroups.mockResolvedValue(GROUPS);
+    groupPeople.mockResolvedValue(['u-1', 'u-2']);
+    connections.mockResolvedValue(PEOPLE);
+    const tree = await render();
+
+    await tap(tree, 'audience-group-g-cousins');
+    expect(onChoose).toHaveBeenLastCalledWith({ visibility: 'custom', sharedWith: ['u-1', 'u-2'] });
+
+    await openPeople(tree);
+    expect(pressable(tree, 'people-row-u-omar').props.accessibilityState.checked).toBe(false);
+    await tap(tree, 'people-row-u-omar');
+    await tap(tree, 'people-save');
+    expect(onChoose).toHaveBeenLastCalledWith({ visibility: 'custom', sharedWith: ['u-omar'] });
+  });
+});

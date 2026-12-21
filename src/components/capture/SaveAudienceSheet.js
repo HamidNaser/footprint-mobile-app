@@ -52,6 +52,14 @@
  * that answers after Back or after the sheet closed is dropped by the same generation number.
  * Closing the sheet also forgets the groups and the chooser, so a reopening never shows the
  * last opening's rows while its own read is waiting.
+ *
+ * **071 T012 -- `lockedIds` (FR-016).** An optional list of people the screen has locked in
+ * (Places Answer mode; Interview "can always see it"); default none, so every existing caller is
+ * unchanged. The chooser shows them ticked and unremovable. When the sheet hands up a group or
+ * specific people, the locked ids are merged in without repeats: a group's people, then the locked
+ * ones; the ticked people, then the locked ones not listed. A word choice (Only me, Close family,
+ * All family, Friends, Family & Friends) is handed up as the word, exactly as before: the screen
+ * keeps its locked person separately, as it does today, and merges them itself (research R5).
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -128,6 +136,9 @@ export const FAMILY_LINES = {
  *   unrecognised audience is a caller's bug, and the safe shape of that bug is a sheet that
  *   makes the person say what they mean, not one quietly suggesting an audience that may be
  *   wider than they wanted. Either way nothing is ever sent without a tap.
+ * @param {string[]} [props.lockedIds]
+ *   (071) People locked in by the screen: ticked and not removable in Specific people, and merged
+ *   into what a group or Specific people hands up. Words are handed up unchanged. Default none.
  * @param {React.ReactNode} [props.confirmation]
  *   (071) Shown in place of the choices while set -- `ChangeAudienceFlow`'s "will no longer see
  *   this memory" line with its two buttons. The backdrop and the back button still call
@@ -274,12 +285,18 @@ function useGroups(visible, accessToken, online) {
   return state;
 }
 
+const NO_LOCKED = [];
+
+/** The ids, then any locked id not already among them -- no repeats, the given order kept. */
+const withLocked = (ids, lockedIds) => [...new Set([...ids, ...lockedIds])];
+
 export default function SaveAudienceSheet({
   visible,
   onChoose,
   onDismiss,
   preSelected = PRE_SELECTED_AUDIENCE,
   confirmation = null,
+  lockedIds = NO_LOCKED,
 }) {
   const styles = useStyles();
   const { palette } = useLook();
@@ -370,7 +387,7 @@ export default function SaveAudienceSheet({
       pendingRef.current = null;
       setPendingGroupId(null);
       if (people) {
-        onChoose?.({ visibility: 'custom', sharedWith: people });
+        onChoose?.({ visibility: 'custom', sharedWith: withLocked(people, lockedIds) });
       } else {
         setGroupError(message);
       }
@@ -415,9 +432,9 @@ export default function SaveAudienceSheet({
     (userIds) => {
       if (!Array.isArray(userIds) || userIds.length === 0) return; // never an empty audience
       abandonPending();
-      onChoose?.({ visibility: 'custom', sharedWith: userIds });
+      onChoose?.({ visibility: 'custom', sharedWith: withLocked(userIds, lockedIds) });
     },
-    [abandonPending, onChoose],
+    [abandonPending, onChoose, lockedIds],
   );
 
   // Closed means nothing of it exists -- not a hidden `Modal` still holding its subtree, and
@@ -511,6 +528,7 @@ export default function SaveAudienceSheet({
                 key={peopleView.opening}
                 status={peopleView.status}
                 people={peopleView.people}
+                lockedIds={lockedIds}
                 onSave={savePeople}
                 onBack={backFromPeople}
               />
