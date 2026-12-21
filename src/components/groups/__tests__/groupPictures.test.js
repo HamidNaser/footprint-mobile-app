@@ -32,6 +32,8 @@ describe('the list equals the contract', () => {
     const g = Object.fromEntries(EMOJI_PICTURES.map((e) => [e.key, e.glyph]));
     expect(g['emoji:house']).toBe('🏠');
     expect(g['emoji:coffee']).toBe('☕');
+    expect(g['emoji:family']).toBe('\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'); // as the web
+    EMOJI_PICTURES.concat(ICON_PICTURES).forEach((p) => expect(p.label).toBeTruthy());
     expect(g['emoji:clover']).toBe('🍀');
   });
 });
