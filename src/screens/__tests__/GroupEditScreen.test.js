@@ -54,7 +54,7 @@ const CLOSE = { id: 'g1', name: 'Close family', memberIds: ['nadia', 'omar', 'yu
 let tree;
 let navigation;
 const mount = async (params = {}) => {
-  navigation = { goBack: jest.fn(), navigate: jest.fn(), setOptions: jest.fn(), addListener: jest.fn(() => () => {}) };
+  navigation = { goBack: jest.fn(), navigate: jest.fn(), setParams: jest.fn(), setOptions: jest.fn(), addListener: jest.fn(() => () => {}) };
   act(() => {
     tree = renderer.create(<GroupEditScreen navigation={navigation} route={{ params }} />);
   });
@@ -138,6 +138,30 @@ describe('GroupEditScreen: the picture (075 T017)', () => {
     typeName(root, 'Renamed');
     await save(root);
     expect(renameGroup).toHaveBeenCalledWith('g1', 'Renamed', 'tok');
+  });
+
+  it('applies a chosen picture once and clears the param, so choosing the same one again after a failure works', async () => {
+    renameGroup.mockRejectedValueOnce(Object.assign(new Error('nope'), { status: 500 }));
+    const root = await mountP({ group: { ...CLOSE, picture: 'emoji:house' } });
+    choose(root, 'emoji:cat');
+    expect(navigation.setParams).toHaveBeenCalledWith({ chosenPicture: undefined });
+    await save(root); // fails: the old picture comes back
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F3E0}');
+    // the param was cleared (as navigation does), then the chooser hands back the same key
+    act(() => { tree.update(<GroupEditScreen navigation={navigation} route={{ params: routeParams }} />); });
+    choose(root, 'emoji:cat');
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F431}');
+  });
+
+  it('a failed create keeps the chosen picture for the retry', async () => {
+    createGroup.mockRejectedValueOnce(Object.assign(new Error('nope'), { status: 400 }));
+    const root = await mountP({});
+    typeName(root, 'Book club');
+    choose(root, 'icon:book');
+    await save(root);
+    createGroup.mockClear();
+    await save(root);
+    expect(createGroup).toHaveBeenCalledWith('Book club', [], 'tok', 'icon:book');
   });
 
   it('a new group is created with the picture chosen before it exists', async () => {

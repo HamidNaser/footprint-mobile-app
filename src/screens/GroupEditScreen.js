@@ -126,7 +126,12 @@ export default function GroupEditScreen({ navigation, route }) {
     [initial],
   );
   const chosen = route?.params?.chosenPicture;
-  useEffect(() => { if (typeof chosen === 'string') setPicture(chosen); }, [chosen]);
+  useEffect(() => {
+    if (typeof chosen !== 'string') return;
+    setPicture(chosen);
+    // Used once: cleared so the same choice made again later (after a failed save) is seen as new.
+    navigation?.setParams?.({ chosenPicture: undefined });
+  }, [chosen, navigation]);
   const [name, setName] = useState(initial?.name || '');
   const [ticked, setTicked] = useState(() => new Set(initial?.memberIds || []));
 
@@ -282,7 +287,8 @@ export default function GroupEditScreen({ navigation, route }) {
       if (!mounted.current) return;
       // The old picture stays on screen until the server has answered yes (FR-014); a partial
       // save is read back below and shows what the server now has.
-      if (done === 0) setPicture(saved?.picture || '');
+      // (A failed create has no old picture: the person's choice stays for the retry.)
+      if (done === 0 && saved) setPicture(saved.picture || '');
       const answered = Number.isInteger(err?.status);
       if (done === 0 && answered) {
         // Refused or failed with an answer: nothing was saved.
