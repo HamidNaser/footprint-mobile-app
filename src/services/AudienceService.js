@@ -39,18 +39,67 @@ async function request(url, accessToken, options = {}) {
 
 const malformed = () => fail('Unexpected answer from the server', 'malformed_response');
 
-/** The person's groups: `[{ id, name, memberCount }]`. An empty list means "no groups". */
+/** One group of a Users answer as `{ id, name, memberIds, memberCount }`; a bad shape throws. */
+function adaptGroup(g) {
+  if (!g || typeof g.id !== 'string' || !g.id || typeof g.name !== 'string') throw malformed();
+  if (!Array.isArray(g.members)) throw malformed();
+  const memberIds = g.members.map((m) => {
+    if (!m || typeof m.id !== 'string' || !m.id) throw malformed();
+    return m.id;
+  });
+  const memberCount = Number.isInteger(g.memberCount) ? g.memberCount : memberIds.length;
+  return { id: g.id, name: g.name, memberIds, memberCount };
+}
+
+/** The person's groups: `[{ id, name, memberIds, memberCount }]`. An empty list means "no groups". */
 export async function listGroups(accessToken) {
   const data = await request(`${BASE}/users/me/groups`, accessToken);
   if (!data || !Array.isArray(data.groups)) throw malformed();
-  return data.groups.map((g) => {
-    if (!g || typeof g.id !== 'string' || !g.id || typeof g.name !== 'string') throw malformed();
-    const memberCount = Number.isInteger(g.memberCount)
-      ? g.memberCount
-      : Array.isArray(g.members) ? g.members.length : null;
-    if (memberCount === null) throw malformed();
-    return { id: g.id, name: g.name, memberCount };
+  return data.groups.map(adaptGroup);
+}
+
+const GROUPS = `${BASE}/users/me/groups`;
+
+/** (071) Makes a group. Throws with the server's message (e.g. a refused name). Returns the group. */
+export async function createGroup(name, memberIds, accessToken) {
+  const data = await request(GROUPS, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ name, memberUserIds: memberIds }),
   });
+  return adaptGroup(data);
+}
+
+/** (071) Renames a group; returns the group. */
+export async function renameGroup(groupId, name, accessToken) {
+  const data = await request(`${GROUPS}/${encodeURIComponent(groupId)}`, accessToken, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  });
+  return adaptGroup(data);
+}
+
+/** (071) Adds people to a group; returns the group. */
+export async function addGroupMembers(groupId, userIds, accessToken) {
+  const data = await request(`${GROUPS}/${encodeURIComponent(groupId)}/members`, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ memberUserIds: userIds }),
+  });
+  return adaptGroup(data);
+}
+
+/** (071) Removes one person from a group; returns the group. */
+export async function removeGroupMember(groupId, userId, accessToken) {
+  const data = await request(
+    `${GROUPS}/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+  return adaptGroup(data);
+}
+
+/** (071) Deletes a group. The server answers with nothing; a failure throws. */
+export async function deleteGroup(groupId, accessToken) {
+  await request(`${GROUPS}/${encodeURIComponent(groupId)}`, accessToken, { method: 'DELETE' });
 }
 
 /** The user ids a group means right now. Never empty: nobody throws `nobody_in_group`. */
