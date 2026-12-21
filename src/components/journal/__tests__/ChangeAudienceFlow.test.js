@@ -29,7 +29,7 @@ jest.mock('../../../services/AudienceService', () => ({
   wordPeople: jest.fn(),
 }));
 jest.mock('../../../api/JournalApi', () => ({
-  JournalApi: { readAudience: jest.fn(), getEntry: jest.fn() },
+  JournalApi: { getEntry: jest.fn() },
 }));
 jest.mock('../../../services/JournalService', () => ({
   __esModule: true,
@@ -78,7 +78,15 @@ let onClose;
 let onDone;
 let onError;
 
+/** The server's copy mirrors the phone's unless a test says otherwise. */
 const render = async (entry) => {
+  if (!JournalApi.getEntry.getMockImplementation()) {
+    JournalApi.getEntry.mockResolvedValue({
+      visibility: entry.pendingAudienceKind ? 'custom' : entry.visibility,
+      sharedWith: entry.pendingAudienceKind ? WORD_PEOPLE.immediate_family : entry.sharedWith,
+      storyOf: null,
+    });
+  }
   let tree;
   await act(async () => {
     tree = renderer.create(
@@ -119,7 +127,6 @@ beforeEach(() => {
     { userId: 'yusuf', name: 'Yusuf' },
     { userId: 'leo', name: 'Leo' },
   ]);
-  JournalApi.readAudience.mockReset();
   JournalApi.getEntry.mockReset();
   JournalService.changeAudience.mockReset().mockResolvedValue(RESULT);
 });
@@ -217,11 +224,12 @@ describe('narrowing shows who loses it (FR-004, SC-004, US1-4, US1-5)', () => {
     });
   });
 
-  it('a chosen-people memory reads its stored list', async () => {
-    JournalApi.readAudience.mockResolvedValue({ visibility: 'custom', sharedWith: ['omar', 'leo'] });
+  it('a chosen-people memory reads its stored list, once', async () => {
+    JournalApi.getEntry.mockResolvedValue({ visibility: 'custom', sharedWith: ['omar', 'leo'], storyOf: null });
     const tree = await render(sent({ visibility: 'custom', sharedWith: ['omar', 'leo'] }));
     await tap(tree, 'audience-option-friends');
-    expect(JournalApi.readAudience).toHaveBeenCalledWith('server-1');
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(1);
+    expect(JournalApi.getEntry).toHaveBeenCalledWith('server-1');
     expect(lineOf(tree)).toBe('Omar and Leo will no longer see this memory.');
   });
 
@@ -234,33 +242,63 @@ describe('narrowing shows who loses it (FR-004, SC-004, US1-4, US1-5)', () => {
     expect(JournalService.changeAudience).toHaveBeenCalledWith('local-1', 'family_friends');
   });
 
-  it('a stored list that cannot be read: "Some people may no longer see this memory."', async () => {
-    JournalApi.readAudience.mockRejectedValue(new Error('500'));
+  it('the server copy cannot be read: "Some people may no longer see this memory."', async () => {
+    JournalApi.getEntry.mockRejectedValue(new Error('500'));
     const tree = await render(sent({ visibility: 'custom', sharedWith: ['omar'] }));
     await tap(tree, 'audience-option-family_friends');
     expect(lineOf(tree)).toBe(CHANGE_LINES.unknown);
     expect(JournalService.changeAudience).not.toHaveBeenCalled();
   });
+
+  it('a chosen-people copy with no list is unknown, never "nobody"', async () => {
+    JournalApi.getEntry.mockResolvedValue({ visibility: 'custom', sharedWith: [], storyOf: null });
+    const tree = await render(sent({ visibility: 'custom', sharedWith: ['omar'] }));
+    await tap(tree, 'audience-option-private');
+    expect(lineOf(tree)).toBe(CHANGE_LINES.unknown);
+  });
+
+  it('judges from the server, not a stale phone copy: phone Only me, server Family & Friends', async () => {
+    JournalApi.getEntry.mockResolvedValue({ visibility: 'family_friends', sharedWith: null, storyOf: null });
+    const tree = await render(sent({ visibility: 'private' }));
+    await tap(tree, 'audience-option-friends');
+    expect(lineOf(tree)).toBe('Omar and Yusuf will no longer see this memory.');
+    expect(JournalService.changeAudience).not.toHaveBeenCalled();
+  });
+
+  it('judges from the server for a pending Close family the server still holds wider', async () => {
+    JournalApi.getEntry.mockResolvedValue({ visibility: 'custom', sharedWith: ['omar', 'yusuf', 'leo'], storyOf: null });
+    const tree = await render(sent({ visibility: 'private', pendingAudienceKind: 'immediate_family' }));
+    await tap(tree, 'audience-option-immediate_family');
+    expect(lineOf(tree)).toBe('Yusuf and Leo will no longer see this memory.');
+  });
 });
 
 describe('the narrator is never named (FR-016)', () => {
-  it('is left out of the line', async () => {
-    JournalApi.getEntry.mockResolvedValue({ storyOf: { id: 'yusuf', name: 'Yusuf', isMe: false } });
+  it('is left out of the line, from the same single read', async () => {
+    JournalApi.getEntry.mockResolvedValue({ visibility: 'family', storyOf: { id: 'yusuf', name: 'Yusuf', isMe: false } });
     const tree = await render(sent({ visibility: 'family', narratorName: 'Yusuf' }));
+    await tap(tree, 'audience-option-private');
+    expect(lineOf(tree)).toBe('Omar will no longer see this memory.');
+    expect(JournalApi.getEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('is left out even when the phone has no narrator name', async () => {
+    JournalApi.getEntry.mockResolvedValue({ visibility: 'family', storyOf: { id: 'yusuf', name: 'Yusuf', isMe: false } });
+    const tree = await render(sent({ visibility: 'family', narratorName: null }));
     await tap(tree, 'audience-option-private');
     expect(lineOf(tree)).toBe('Omar will no longer see this memory.');
   });
 
   it('a narrator as the only one "losing" it is no narrowing: saved at once', async () => {
-    JournalApi.getEntry.mockResolvedValue({ storyOf: { id: 'yusuf', name: 'Yusuf', isMe: false } });
+    JournalApi.getEntry.mockResolvedValue({ visibility: 'family', storyOf: { id: 'yusuf', name: 'Yusuf', isMe: false } });
     const tree = await render(sent({ visibility: 'family', narratorName: 'Yusuf' }));
     await tap(tree, 'audience-option-immediate_family');
     expect(has(tree, 'change-audience-confirm')).toBe(false);
     expect(JournalService.changeAudience).toHaveBeenCalledWith('local-1', { audienceKind: 'immediate_family' });
   });
 
-  it('a narrator who cannot be read gives the general line, never names', async () => {
-    JournalApi.getEntry.mockRejectedValue(new Error('500'));
+  it('a narrator the server copy does not name gives the general line, never names', async () => {
+    JournalApi.getEntry.mockResolvedValue({ visibility: 'family', storyOf: null });
     const tree = await render(sent({ visibility: 'family', narratorName: 'Yusuf' }));
     await tap(tree, 'audience-option-private');
     expect(lineOf(tree)).toBe(CHANGE_LINES.unknown);
@@ -307,12 +345,40 @@ describe('nothing is saved without a clear answer (FR-005)', () => {
   });
 });
 
+describe('closing while it works', () => {
+  it('closed while checking: a late answer saves nothing, even if the caller keeps it shown', async () => {
+    let answer;
+    JournalApi.getEntry.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const tree = await render(sent({ visibility: 'private' }));
+    await tap(tree, 'audience-option-friends');
+    expect(has(tree, 'change-audience-busy')).toBe(true);
+    await tap(tree, 'audience-sheet-backdrop');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => answer({ visibility: 'private', storyOf: null }));
+    expect(JournalService.changeAudience).not.toHaveBeenCalled();
+    expect(has(tree, 'change-audience-confirm')).toBe(false);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it('closing while the change is sent is ignored, and its answer is reported', async () => {
+    let finish;
+    JournalService.changeAudience.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const tree = await render(sent({ visibility: 'private' }));
+    await tap(tree, 'audience-option-friends');
+    await tap(tree, 'audience-sheet-backdrop');
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => finish(RESULT));
+    expect(onDone).toHaveBeenCalledWith(RESULT);
+  });
+});
+
 describe('a memory not yet sent (research R3)', () => {
   it('has no line: narrowing is saved at once, nothing read', async () => {
     const tree = await render(sent({ serverId: null }));
     await tap(tree, 'audience-option-private');
     expect(has(tree, 'change-audience-confirm')).toBe(false);
     expect(wordPeople).not.toHaveBeenCalled();
+    expect(JournalApi.getEntry).not.toHaveBeenCalled();
     expect(JournalService.changeAudience).toHaveBeenCalledWith('local-1', 'private');
   });
 });

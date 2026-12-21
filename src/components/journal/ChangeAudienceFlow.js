@@ -16,23 +16,31 @@
  * - Opens the 058 `SaveAudienceSheet` with the memory's current word ticked. Nothing is ticked
  *   for Public, chosen people, or an audience it does not know (never Close family by default).
  * - A memory not yet sent (no server id): nobody else can see it yet, so a choice is saved at once.
- * - A sent memory, on a choice: works out who sees it now (the stored list for chosen people,
- *   `wordPeople` of its word otherwise) and who the choice means (`wordPeople`, or the ids the
- *   sheet handed up for a group or ticked people). Nobody loses it -> saved at once, no extra
+ * - A sent memory, on a choice: reads the server's copy once (`JournalApi.getEntry`) -- never the
+ *   phone's, which may be stale -- and works out who sees it now from it: its stored list for chosen
+ *   people, `wordPeople` of an older stored word, nobody for Only me. Then who the choice means
+ *   (`wordPeople`, or the ids the sheet handed up for a group or ticked people). Nobody loses it -> saved at once, no extra
  *   question, also from Only me (FR-003, FR-007). Somebody does -> the sheet shows who, with
  *   **Keep as it is** and **Change it**; nothing changes until **Change it** (FR-004).
- * - The narrator of a recorded story is kept by the server on every audience (FR-016), so they
- *   are never named as losing it; neither is the owner.
- * - Public, or a stored list that cannot be read: always treated as narrowing, with their own line.
+ * - The narrator of a recorded story (the same read's `storyOf.id`) is kept by the server on every
+ *   audience (FR-016), so they are never named as losing it; neither is the owner.
+ * - Public, or a server copy that cannot be read or understood: always treated as narrowing, with
+ *   their own line.
  * - The new people cannot be worked out, or there is no connection: nothing is saved, `onError`.
  * - A second tap (a choice while checking, a double tap on Change it) saves nothing more.
  * - Closing, by any route, saves nothing; an answer that arrives after it counts for nothing.
+ *   While the change itself is being sent, closing is ignored, so its answer is always reported.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import SaveAudienceSheet, { AUDIENCE_OPTIONS, useSignedInToken, peopleCount } from '../capture/SaveAudienceSheet';
+import SaveAudienceSheet, {
+  AUDIENCE_OPTIONS,
+  useSignedInToken,
+  peopleCount,
+  useSheetStyles,
+} from '../capture/SaveAudienceSheet';
 import { wordPeople, connections } from '../../services/AudienceService';
 import { JournalApi } from '../../api/JournalApi';
 import JournalService from '../../services/JournalService';
@@ -74,22 +82,32 @@ export function losingLine(names, total) {
   return `${shown.join(', ')} and ${others} ${others === 1 ? 'other' : 'others'}${tail}`;
 }
 
-/** Who sees the memory now: `{kind:'people', ids}`, `{kind:'public'}` or `{kind:'unknown'}`. Never throws. */
-async function oldAudience(entry, token) {
-  if (entry.visibility === 'public') return { kind: 'public' };
-  const word = currentChoiceOf(entry);
-  try {
-    if (word) return { kind: 'people', ids: await wordPeople(word, token) };
-    if (entry.visibility !== 'custom') return { kind: 'unknown' };
-    const stored = await JournalApi.readAudience(entry.serverId);
-    if (stored?.visibility === 'public') return { kind: 'public' };
-    if (Array.isArray(stored?.sharedWith) && stored.sharedWith.length > 0) {
-      return { kind: 'people', ids: stored.sharedWith };
-    }
-    return { kind: 'unknown' };
-  } catch {
-    return { kind: 'unknown' };
+/** The words a server row may still hold from before 2026 (VisibilityLevels.Retiring), as the sheet says them. */
+const STORED_WORDS = ['family', 'friends', 'family_friends'];
+
+/**
+ * Who sees the memory now, from the server's copy: `{kind:'people', ids}`, `{kind:'public'}` or
+ * `{kind:'unknown'}`. A server row holds `private`, `custom` (Close family is stored as its people)
+ * or `public`, or one of the older words. Never throws.
+ */
+async function oldAudience(server, token) {
+  const visibility = server?.visibility;
+  if (visibility === 'public') return { kind: 'public' };
+  if (visibility === 'private') return { kind: 'people', ids: [] };
+  if (visibility === 'custom') {
+    const list = server?.sharedWith;
+    return Array.isArray(list) && list.length > 0 && list.every((id) => typeof id === 'string' && id)
+      ? { kind: 'people', ids: list }
+      : { kind: 'unknown' };
   }
+  if (STORED_WORDS.includes(visibility)) {
+    try {
+      return { kind: 'people', ids: await wordPeople(visibility, token) };
+    } catch {
+      return { kind: 'unknown' };
+    }
+  }
+  return { kind: 'unknown' };
 }
 
 /** Who the choice means. Throws when that cannot be worked out. */
@@ -100,21 +118,28 @@ async function newPeople(choice, token) {
   throw new Error('Unknown audience choice');
 }
 
-/** The narrator's user id, `null` for a memory with no narrator; throws when it cannot be read. */
-async function narratorIdOf(entry) {
-  if (!entry.narratorName) return null;
-  const server = await JournalApi.getEntry(entry.serverId);
+/**
+ * The narrator's user id from the server's copy, `null` for no narrator, `undefined` when the phone
+ * knows there is one (`narratorName`) but the copy does not say who.
+ */
+function narratorIdOf(server, entry) {
   const id = server?.storyOf?.id;
-  if (typeof id !== 'string' || !id) throw new Error('Narrator unknown');
-  return id;
+  if (typeof id === 'string' && id) return id;
+  return entry.narratorName ? undefined : null;
 }
 
 /**
- * The line to show before the change, or null when nobody loses the memory.
+ * The line to show before the change to a sent memory, or null when nobody loses it.
  * Throws `check_failed` when the new people cannot be worked out.
  */
 export async function narrowingLine(entry, choice, token) {
-  const old = await oldAudience(entry, token);
+  let server;
+  try {
+    server = await JournalApi.getEntry(entry.serverId);
+  } catch {
+    return CHANGE_LINES.unknown;
+  }
+  const old = await oldAudience(server, token);
   if (old.kind === 'public') return CHANGE_LINES.public;
   if (old.kind === 'unknown') return CHANGE_LINES.unknown;
   if (old.ids.length === 0) return null;
@@ -130,12 +155,8 @@ export async function narrowingLine(entry, choice, token) {
 
   // The server always keeps the narrator (FR-016): never name them. Not knowing who they are
   // means not knowing who loses it.
-  let narratorId;
-  try {
-    narratorId = await narratorIdOf(entry);
-  } catch {
-    return CHANGE_LINES.unknown;
-  }
+  const narratorId = narratorIdOf(server, entry);
+  if (narratorId === undefined) return CHANGE_LINES.unknown;
   losing = losing.filter((id) => id !== narratorId);
   if (losing.length === 0) return null;
 
@@ -166,19 +187,31 @@ const messageOf = (error) => {
 
 export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, onError }) {
   const styles = useStyles();
+  const sheetStyles = useSheetStyles();
   const { palette } = useLook();
   const token = useSignedInToken();
   // `choosing`, `checking`, `confirm` (with `choice` and `line`), or `saving`.
   const [step, setStep] = useState({ name: 'choosing' });
   // Synchronous twins: a second tap can land before React re-renders.
   const busyRef = useRef(false);
+  // The change itself is on its way: closing waits for its answer, which is always reported.
+  const savingRef = useRef(false);
   const generationRef = useRef(0);
 
   const reset = useCallback(() => {
     generationRef.current += 1;
     busyRef.current = false;
+    savingRef.current = false;
     setStep({ name: 'choosing' });
   }, []);
+
+  // Every way out the flow offers (Cancel, backdrop, back, Keep as it is). A check still running
+  // counts for nothing from here, whether or not the caller hides the flow.
+  const close = useCallback(() => {
+    if (savingRef.current) return;
+    reset();
+    onClose?.();
+  }, [reset, onClose]);
 
   useEffect(() => {
     if (!visible) reset();
@@ -188,6 +221,7 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
   const fail = useCallback(
     (error) => {
       busyRef.current = false;
+      savingRef.current = false;
       setStep({ name: 'choosing' });
       onError?.(error?.code ?? 'change_failed', messageOf(error));
     },
@@ -196,10 +230,12 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
 
   const save = useCallback(
     async (choice, generation) => {
+      savingRef.current = true;
       setStep({ name: 'saving' });
       try {
         const result = await JournalService.changeAudience(entry.localId, choice);
         if (generation !== generationRef.current) return;
+        savingRef.current = false;
         onDone?.(result);
       } catch (error) {
         if (generation !== generationRef.current) return;
@@ -264,11 +300,11 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
     const { label, icon } = choiceLabel(step.choice);
     body = (
       <View testID="change-audience-confirm">
-        <Text style={styles.title}>{CHANGE_LINES.title}</Text>
-        <Text style={styles.subtitle}>{CHANGE_LINES.chose(label)}</Text>
-        <View style={[styles.option, styles.optionSelected]}>
+        <Text style={sheetStyles.title}>{CHANGE_LINES.title}</Text>
+        <Text style={sheetStyles.subtitle}>{CHANGE_LINES.chose(label)}</Text>
+        <View style={[sheetStyles.option, sheetStyles.optionSelected]}>
           <Ionicons name={icon} size={20} color={palette.textLabel} />
-          <Text style={styles.optionLabel}>{label}</Text>
+          <Text style={sheetStyles.optionLabel}>{label}</Text>
           <Ionicons name="checkmark" size={20} color={palette.brand} />
         </View>
         <View style={styles.warning}>
@@ -283,7 +319,7 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
             accessibilityRole="button"
             accessibilityLabel="Keep as it is"
             style={styles.keep}
-            onPress={onClose}
+            onPress={close}
           >
             <Text style={styles.keepLabel}>Keep as it is</Text>
           </TouchableOpacity>
@@ -306,47 +342,14 @@ export default function ChangeAudienceFlow({ visible, entry, onClose, onDone, on
       visible={visible}
       preSelected={currentChoiceOf(entry)}
       onChoose={choose}
-      onDismiss={onClose}
+      onDismiss={close}
       confirmation={body}
     />
   );
 }
 
-// The sheet's own look (SaveAudienceSheet / PeopleChooser): rows, ticks, colours and type sizes.
+// The rows, title and type come from the sheet itself (`useSheetStyles`); only what it lacks is here.
 const useStyles = makeStyles((p) => ({
-  title: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: p.textLabel,
-  },
-  subtitle: {
-    marginTop: 4,
-    marginBottom: 12,
-    fontSize: 13,
-    color: p.textMuted,
-  },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    marginBottom: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: p.line,
-    backgroundColor: p.card,
-  },
-  optionSelected: {
-    borderColor: p.brand,
-    backgroundColor: p.selectedTint,
-  },
-  optionLabel: {
-    flex: 1,
-    fontSize: 16,
-    fontWeight: '600',
-    color: p.textLabel,
-  },
   warning: {
     flexDirection: 'row',
     alignItems: 'flex-start',

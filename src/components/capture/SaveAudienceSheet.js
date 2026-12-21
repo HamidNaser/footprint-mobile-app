@@ -752,4 +752,7 @@ const useStyles = makeStyles((p) => ({
   },
 }));
 
+/** (071) The sheet's styles, for a view shown inside it (`confirmation`) to look like its rows. */
+export const useSheetStyles = useStyles;
+
 export { SaveAudienceSheet };
