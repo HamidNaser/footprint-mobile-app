@@ -59,7 +59,10 @@ jest.mock('../../api/PlacesApi', () => ({
   isEntryId: (value) => typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value),
 }));
 
-jest.mock('../../hooks/useAskablePeople', () => ({ useAskablePeople: jest.fn() }));
+jest.mock('../../components/capture/SaveAudienceSheet', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
@@ -69,7 +72,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import InterviewModeScreen from '../InterviewModeScreen';
 import { startInterview, updateInterview, completeInterview } from '../../api/PlacesApi';
-import { useAskablePeople } from '../../hooks/useAskablePeople';
+import SaveAudienceSheet from '../../components/capture/SaveAudienceSheet';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -134,13 +137,6 @@ afterEach(() => {
 });
 
 beforeEach(() => {
-  useAskablePeople.mockReturnValue({
-    people: { hasMemoriesHere: [], familyAndFriends: [{ id: 'p1', name: 'Dana' }] },
-    isEmpty: false,
-    isLoading: false,
-    error: null,
-    retry: jest.fn(),
-  });
   startInterview.mockResolvedValue({ id: 'i1' });
   updateInterview.mockResolvedValue({ id: 'i1' });
   completeInterview.mockResolvedValue({ journalEntryId: null });
@@ -232,19 +228,79 @@ describe('InterviewModeScreen: the finish step\'s audience picker (053 T16, same
     expect(find(tree, 'interview-visibility-private')).toBeTruthy();
   });
 
-  it('picking an individual person is what is actually sent, not the default built-in', async () => {
-    const memory = { entryId: REAL_ENTRY_ID, isCurrentUser: false, author: { firstName: 'Akram', name: 'Akram Naser' } };
+  const sheet = (tree) => tree.root.findByType(SaveAudienceSheet);
+  const choose = (tree, choice) => act(async () => { sheet(tree).props.onChoose(choice); });
+  const AKRAM = { id: 'akram-id', firstName: 'Akram', name: 'Akram Naser' };
+  const openLast = async (extra = {}) => {
+    const memory = { entryId: REAL_ENTRY_ID, isCurrentUser: false, author: AKRAM, ...extra };
     completeInterview.mockResolvedValue({ journalEntryId: 'e1' });
     const { tree } = await openInterview({ place: PLACE, memory, questionCategory: 'landmark' });
     await flush();
     await skipToLastQuestion(tree);
+    return tree;
+  };
 
-    await press(tree, 'interview-add-people-button');
-    await press(tree, 'interview-person-p1');
+  it('shows the four chips and the row "A group or specific people"; "Add people" is gone', async () => {
+    const tree = await openLast();
+    ['private', 'family', 'friends', 'family_friends'].forEach((c) =>
+      expect(find(tree, `interview-visibility-${c}`)).toBeTruthy());
+    expect(find(tree, 'interview-audience-row')).toBeTruthy();
+    expect(find(tree, 'interview-add-people-button')).toBeUndefined();
+    expect(find(tree, 'interview-locked-person-note').props.children).toBe('Akram can always see it.');
+  });
+
+  it('the row opens the sheet with the narrator locked, and the sheet is closed until then', async () => {
+    const tree = await openLast();
+    expect(sheet(tree).props.visible).toBe(false);
+    await press(tree, 'interview-audience-row');
+    expect(sheet(tree).props.visible).toBe(true);
+    expect(sheet(tree).props.lockedIds).toEqual(['akram-id']);
+  });
+
+  it('ticked people are shown and sent exactly, narrator included, only on Finish', async () => {
+    const tree = await openLast();
+    await press(tree, 'interview-audience-row');
+    await choose(tree, { visibility: 'custom', sharedWith: ['p1', 'p2', 'akram-id'] });
+
+    expect(sheet(tree).props.visible).toBe(false);
+    expect(find(tree, 'interview-audience-summary').props.children).toBe('3 people chosen');
+    expect(completeInterview).not.toHaveBeenCalled();
+
     await press(tree, 'interview-next-button');
     await flush();
+    expect(completeInterview).toHaveBeenCalledWith(
+      'i1', { audience: { kind: 'people', userIds: ['p1', 'p2', 'akram-id'] } },
+    );
+  });
 
-    expect(completeInterview).toHaveBeenCalledWith('i1', { audience: { kind: 'people', userIds: ['p1'] } });
+  it('a word from the sheet becomes that visibility and clears earlier people', async () => {
+    const tree = await openLast();
+    await choose(tree, { visibility: 'custom', sharedWith: ['p1', 'akram-id'] });
+    await choose(tree, 'friends');
+    expect(find(tree, 'interview-audience-summary')).toBeUndefined();
+
+    await press(tree, 'interview-next-button');
+    await flush();
+    expect(completeInterview).toHaveBeenCalledWith('i1', { visibility: 'friends' });
+  });
+
+  it('Close family is sent as the named audience', async () => {
+    const tree = await openLast();
+    await choose(tree, { audienceKind: 'immediate_family' });
+    expect(find(tree, 'interview-audience-summary').props.children).toBe('Close family');
+    await press(tree, 'interview-next-button');
+    await flush();
+    expect(completeInterview).toHaveBeenCalledWith('i1', { audience: { kind: 'immediate_family' } });
+  });
+
+  it('dismissing the sheet changes nothing: the default is still what is sent', async () => {
+    const tree = await openLast();
+    await press(tree, 'interview-audience-row');
+    await act(async () => { sheet(tree).props.onDismiss(); });
+    expect(sheet(tree).props.visible).toBe(false);
+    await press(tree, 'interview-next-button');
+    await flush();
+    expect(completeInterview).toHaveBeenCalledWith('i1', { visibility: 'private' });
   });
 
   it('picking a built-in visibility sends that, with no picked people', async () => {
@@ -335,25 +391,5 @@ describe('InterviewModeScreen: finish outcome lines (contracts/screens.md)', () 
     await press(tree, 'interview-next-button');
     await flush();
     expect(find(tree, 'interview-outcome').props.children).toBe('Saved to Swansea.');
-  });
-});
-
-describe('InterviewModeScreen: family/friends fail closed (FR-003), same as PlaceMemoryScreen', () => {
-  it('a failed read shows Couldn\'t load... with Try again, never an empty-looking picker', async () => {
-    const retry = jest.fn();
-    useAskablePeople.mockReturnValue({
-      people: null, isEmpty: false, isLoading: false, error: { message: 'offline' }, retry,
-    });
-    const memory = { entryId: REAL_ENTRY_ID, isCurrentUser: false, author: { firstName: 'Akram', name: 'Akram Naser' } };
-    const { tree } = await openInterview({ place: PLACE, memory, questionCategory: 'landmark' });
-    await flush();
-    await skipToLastQuestion(tree);
-
-    await press(tree, 'interview-add-people-button');
-    expect(find(tree, 'interview-people-error')).toBeTruthy();
-    expect(find(tree, 'interview-person-p1')).toBeUndefined();
-
-    await press(tree, 'interview-people-retry');
-    expect(retry).toHaveBeenCalledTimes(1);
   });
 });
