@@ -13,7 +13,7 @@ import { SettingsService, StorageMode } from './SettingsService';
 // The queue, for the one operation `reshareEntry` has to put there itself (see its comment).
 // A static import is safe: SyncQueue reaches only the database, so it closes no cycle the way
 // SyncEngine would -- that one is still required lazily in `_syncNow`.
-import { SyncQueue, SyncOperationType, OperationStatus } from '../sync/SyncQueue';
+import { SyncQueue, SyncOperationType, OperationStatus, MAX_QUEUE_RETRIES } from '../sync/SyncQueue';
 // 071: a change to a sent memory goes to the server first and waits for its answer.
 import { NetworkMonitor } from '../sync/NetworkMonitor';
 import { JournalApi } from '../api/JournalApi';
@@ -84,12 +84,6 @@ export function audienceOfChoice(choice, sharedWith, audienceKind) {
 function nonEmptyList(list) {
   return Array.isArray(list) && list.length > 0 ? [...list] : null;
 }
-
-/**
- * The retry limit `SyncQueue.getPendingOperations` stops at: a failed operation past it is never
- * sent again, so it does not count as a create still waiting.
- */
-const MAX_QUEUE_RETRIES = 3;
 
 /**
  * 071: the ids of the people a server answer's `resolvedAudience` names, or null when it names
@@ -1049,6 +1043,7 @@ class JournalServiceClass {
       );
     }
     const queued = live.some((op) => op.status === OperationStatus.PENDING
+      // A failed operation past SyncQueue's retry limit is never sent again: not still waiting.
       || (op.status === OperationStatus.FAILED && op.retryCount < MAX_QUEUE_RETRIES));
     if (!queued) {
       return { entry: await this.reshareEntry(localId, choice), peopleCount: null, countUnknown: false };
