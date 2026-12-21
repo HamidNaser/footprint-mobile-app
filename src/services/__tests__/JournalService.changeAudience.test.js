@@ -331,9 +331,9 @@ describe('changeAudience fails closed', () => {
   it.each([
     ['the read fails', () => ApiClient.get.mockRejectedValue(new Error('Network request failed'))],
     ['the read has no list', () => ApiClient.get.mockResolvedValue(serverCopy({ visibility: 'custom', sharedWith: [] }))],
-  ])('Close family with no people back and %s: stored as Close family pending, not as a failure', async (_label, arrange) => {
+  ])('Close family with no people back and %s: stored as Only me with no kind, and a sync asked for', async (_label, arrange) => {
     const held = await heldOnServer({ visibility: 'friends' });
-    ApiClient.patch.mockResolvedValue({ id: 'srv-1' });
+    ApiClient.patch.mockResolvedValue({ id: 'srv-1', updatedAt: '2026-12-21T10:00:00.000Z' });
     arrange();
 
     const result = await JournalService.changeAudience(held.localId, { audienceKind: 'immediate_family' });
@@ -341,10 +341,28 @@ describe('changeAudience fails closed', () => {
     const row = storedRow(held.localId);
     expect(row.visibility).toBe('private');
     expect(row.shared_with).toBeNull();
-    expect(row.pending_audience_kind).toBe('immediate_family');
+    expect(row.pending_audience_kind).toBeNull();
     expect(row.sync_status).toBe('synced');
+    // Not recorded, so the next pull overwrites the row with the server's word and list.
+    expect(row.server_updated_at).toBe('2026-11-08T17:42:09.123Z');
+    expect(SyncEngine.sync).toHaveBeenCalled();
     expect(result).toMatchObject({ peopleCount: null, countUnknown: true });
     expect(await queuedOps()).toEqual([]);
+  });
+
+  it('after that fallback, a later content-only edit sends no named kind and nothing wider than private', async () => {
+    const held = await heldOnServer({ visibility: 'friends' });
+    ApiClient.patch.mockResolvedValue({ id: 'srv-1' });
+    ApiClient.get.mockRejectedValue(new Error('Network request failed'));
+    await JournalService.changeAudience(held.localId, { audienceKind: 'immediate_family' });
+
+    await JournalService.updateEntry(held.localId, {
+      contentBlocks: [{ type: 'text', content: 'Later words', order: 0 }],
+    });
+    const [item] = (await pushBatch()).updates;
+
+    expect(item).not.toHaveProperty('audience');
+    expect(item.visibility).toBe('private');
   });
 
   it("a custom answer with an empty list is not taken as the people: the pick's list is kept", async () => {

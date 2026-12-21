@@ -934,8 +934,11 @@ class JournalServiceClass {
    *     (`SyncEngine._withoutHeldEntries`).
    *   - Close family answered with no usable people: the server did change it, so it is recorded,
    *     never reported as a failure. The stored list is read once (`JournalApi.readAudience`) and
-   *     kept when it is complete; otherwise the memory takes 065's pending form (private, no list,
-   *     the kind kept) until the next pull brings the people. Either way `countUnknown` is true.
+   *     kept when it is complete. Otherwise the memory is stored as Only me, with no list and NO
+   *     pending kind -- a kind kept on a synced row would go out again with the next ordinary edit
+   *     and be re-resolved as Close family is then, reaching people who joined since -- the
+   *     server's time is not recorded, and a sync is asked for at once so the pull overwrites the
+   *     row with the server's word and list. Either way `countUnknown` is true.
    *
    * **A memory the server does not have yet** is nobody else's to see:
    *   - with its create still waiting in the queue, only the row changes -- the push reads the
@@ -987,6 +990,7 @@ class JournalServiceClass {
       || (chosen.pendingAudienceKind ? CUSTOM_VISIBILITY : chosen.visibility);
     let updates = { visibility, sharedWith: null, pendingAudienceKind: null, audienceChanged: false };
     let countUnknown = false;
+    let pullNow = false;
     if (visibility === CUSTOM_VISIBILITY) {
       const sharedWith = nonEmptyList(resolvedIds)
         ?? nonEmptyList(answer.sharedWith)
@@ -995,16 +999,24 @@ class JournalServiceClass {
         updates.sharedWith = sharedWith;
       } else {
         // Only Close family gets here: the server took it but named nobody back.
-        updates = await this._confirmedCloseFamily(entry.serverId, chosen.pendingAudienceKind);
+        const stored = await this._confirmedCloseFamilyList(entry.serverId);
+        if (stored) {
+          updates.sharedWith = stored;
+        } else {
+          updates.visibility = 'private';
+          pullNow = true;
+        }
         countUnknown = true;
       }
     }
-    // The server copy's time, except over the pending form: that must be replaced by the next pull.
-    if (answer.updatedAt && !updates.pendingAudienceKind) updates.serverUpdatedAt = answer.updatedAt;
+    // The server copy's time -- except over a placeholder, which the next pull must overwrite.
+    if (answer.updatedAt && !pullNow) updates.serverUpdatedAt = answer.updatedAt;
     await this.dbService.updateEntry(localId, updates, { touchUpdatedAt: false });
 
     const updated = await this.repository.getByLocalId(localId);
     this._emit('entryUpdated', updated);
+    // A sync pulls after it pushes, and the change just made is newer than the last pull.
+    if (pullNow) this._syncNow('changeAudience');
     return {
       entry: updated,
       peopleCount: !countUnknown && resolvedIds ? resolvedIds.length : null,
@@ -1013,18 +1025,17 @@ class JournalServiceClass {
   }
 
   /**
-   * 071: what to store for a Close family change the server confirmed without naming the people:
-   * its stored list, read once, when that is complete; otherwise 065's pending form. Never throws.
+   * 071: the people the server stored for a Close family change it confirmed without naming them,
+   * read once: the list when it is `custom` and complete, otherwise null. Never throws.
    */
-  async _confirmedCloseFamily(serverId, kind) {
+  async _confirmedCloseFamilyList(serverId) {
     try {
       const stored = await JournalApi.readAudience(serverId);
-      const list = stored?.visibility === CUSTOM_VISIBILITY ? nonEmptyList(stored.sharedWith) : null;
-      if (list) return { visibility: CUSTOM_VISIBILITY, sharedWith: list, pendingAudienceKind: null, audienceChanged: false };
+      return stored?.visibility === CUSTOM_VISIBILITY ? nonEmptyList(stored.sharedWith) : null;
     } catch (error) {
       console.log('[JournalService] Reading the confirmed audience failed:', error?.message);
+      return null;
     }
-    return { visibility: 'private', sharedWith: null, pendingAudienceKind: kind, audienceChanged: false };
   }
 
   /** 071: `changeAudience` for a memory the server does not have yet (see there). */
