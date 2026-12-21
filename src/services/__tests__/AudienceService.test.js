@@ -127,6 +127,29 @@ describe('group changes', () => {
   });
 });
 
+describe('group picture on create and rename (075 T017)', () => {
+  it('createGroup sends picture only when one is given', async () => {
+    fetch.mockResolvedValue(ok(groupBody));
+    await createGroup('Close', ['u1'], 'tok', 'emoji:house');
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ name: 'Close', memberUserIds: ['u1'], picture: 'emoji:house' });
+    await createGroup('Close', ['u1'], 'tok');
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ name: 'Close', memberUserIds: ['u1'] });
+  });
+  it('renameGroup sends name and picture in one PATCH; "" means initials; missing means unchanged', async () => {
+    fetch.mockResolvedValue(ok(groupBody));
+    await renameGroup('g1', 'Close', 't', 'icon:paw');
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ name: 'Close', picture: 'icon:paw' });
+    await renameGroup('g1', 'Close', 't', '');
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ name: 'Close', picture: '' });
+    await renameGroup('g1', 'Close', 't');
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ name: 'Close' });
+  });
+  it('a refused picture (400) throws with the server message', async () => {
+    fetch.mockResolvedValue(fail(400, { message: 'Unknown picture' }));
+    await expect(renameGroup('g1', 'Close', 't', 'emoji:nope')).rejects.toMatchObject({ status: 400, message: 'Unknown picture' });
+  });
+});
+
 describe('groupPeople', () => {
   it('POSTs the group selection to the Hub preview and returns the user ids', async () => {
     fetch.mockResolvedValue(ok({ people: [{ userId: 'a', displayName: 'A' }, { userId: 'b' }] }));

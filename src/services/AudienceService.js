@@ -64,19 +64,23 @@ export async function listGroups(accessToken) {
 const GROUPS = `${BASE}/users/me/groups`;
 
 /** (071) Makes a group. Throws with the server's message (e.g. a refused name). Returns the group. */
-export async function createGroup(name, memberIds, accessToken) {
+export async function createGroup(name, memberIds, accessToken, picture) {
   const data = await request(GROUPS, accessToken, {
     method: 'POST',
-    body: JSON.stringify({ name, memberUserIds: memberIds }),
+    // (075) `picture` is sent only when one is chosen; a new group otherwise starts on initials.
+    body: JSON.stringify({ name, memberUserIds: memberIds, ...(picture ? { picture } : {}) }),
   });
   return adaptGroup(data);
 }
 
-/** (071) Renames a group; returns the group. */
-export async function renameGroup(groupId, name, accessToken) {
+/**
+ * (071) Renames a group; returns the group. (075) `picture` rides in the same PATCH, so name and
+ * picture are written together: missing = unchanged, '' = back to initials, a key = that picture.
+ */
+export async function renameGroup(groupId, name, accessToken, picture) {
   const data = await request(`${GROUPS}/${encodeURIComponent(groupId)}`, accessToken, {
     method: 'PATCH',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(picture === undefined ? { name } : { name, picture }),
   });
   return adaptGroup(data);
 }
