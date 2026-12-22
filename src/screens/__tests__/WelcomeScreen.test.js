@@ -487,3 +487,93 @@ describe('step 2 "Choose photos" leaves for the real Capture screen and resumes 
     expect(() => byId(r, 'welcome-start')).not.toThrow();
   });
 });
+
+/**
+ * 074 T069a (US6, FR-018, SC-008, R17): `replay` was accepted by `WelcomeScreen.js` from the
+ * start (T062, this file's own header, "`replay` (R17) is accepted from the start for a later
+ * task (T069) to reuse from Help") but -- per that same header -- "Neither test file exercises
+ * `replay` (grep confirms no RED test names it)". These cases close that gap: a real mount with
+ * `replay` passed, exercised the same way every other behaviour in this file already is (`mount`,
+ * `press`, `texts`, `byId`), not merely read off the source.
+ *
+ * **Expected to already be GREEN.** T062's own implementation (read directly, `WelcomeScreen.js`)
+ * already does everything these cases check: `status` initialises to `'shown'` when `replay` is
+ * true (never `'checking'`, so nothing is gated on a read that never happens), the status-reading
+ * effect returns immediately when `replay` is true (before it would even look at `accessToken`),
+ * and `finish()` skips `markDone()` entirely when `replay` is true, calling `onFinish?.()`
+ * unconditionally in both modes. This task's own new behaviour is Help's side of the trigger
+ * (`HelpScreen.test.js`'s own new "Getting started" describe block, RED there), not this.
+ *
+ * The step-2 case below is this task's own explicit request (see `HelpScreen.test.js`'s matching
+ * describe block header for the full reasoning): proving that "Choose photos" during a *replay*
+ * still resumes at step 3 once `Capture` is left, the same way the ordinary non-replay path two
+ * describe blocks above already does. The resume mechanism (`navigationRef.addListener('state',
+ * ...)`) reads only `requestedPhotosRef`/`reachedCaptureRef` and the current route name -- never
+ * `replay` -- so this is expected to already hold, not a new mechanism being pinned.
+ */
+describe('replay mode (074 T069a, US6, FR-018, SC-008, R17): exercises `replay` end-to-end for the first time', () => {
+  it('shows step 1 immediately with replay, with no getStatus call at all (client-only, FR-018)', async () => {
+    const { r } = await mount({ replay: true });
+
+    expect(() => byId(r, 'welcome-overlay')).not.toThrow();
+    expect(texts(r)).toContain('Welcome to FootPrint');
+    expect(texts(r)).toContain('1 of 3');
+    expect(mockGetStatus).not.toHaveBeenCalled();
+  });
+
+  it('shows even with no accessToken at all -- replay never reads the real session to decide whether to show', async () => {
+    mockUseAuth.mockReturnValue({ accessToken: null });
+    const { r } = await mount({ replay: true });
+
+    expect(() => byId(r, 'welcome-overlay')).not.toThrow();
+    expect(mockGetStatus).not.toHaveBeenCalled();
+  });
+
+  it('Skip ends the replay (calls onFinish) without ever marking the welcome done', async () => {
+    const onFinish = jest.fn();
+    const { r } = await mount({ replay: true, onFinish });
+
+    await press(r, 'welcome-skip');
+    await flush();
+
+    expect(mockMarkDone).not.toHaveBeenCalled();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(tryById(r, 'welcome-overlay')).toBeNull();
+  });
+
+  it('finishing all three steps (Start, email box left empty) also ends without marking done', async () => {
+    const onFinish = jest.fn();
+    const { r } = await mount({ replay: true, onFinish });
+    await toStep3(r);
+    await press(r, 'welcome-start');
+    await flush();
+
+    expect(sendFamily).not.toHaveBeenCalled();
+    expect(mockMarkDone).not.toHaveBeenCalled();
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(tryById(r, 'welcome-overlay')).toBeNull();
+  });
+
+  it('step 2 "Choose photos" during a replay still resumes at step 3 on return -- the resume mechanism does not care whether this is a replay', async () => {
+    const { r, navigationRef } = await mount({ replay: true });
+    await toStep2(r);
+    await press(r, 'welcome-choose-photos');
+
+    expect(navigationRef.current.navigate).toHaveBeenCalledWith('Capture', { mode: 'new' });
+    expect(tryById(r, 'welcome-overlay')).toBeNull();
+
+    // Still away: nothing resumes while still on Capture.
+    navigationRef.__setRoute({ name: 'Capture' });
+    await act(async () => { navigationRef.__fireState(); });
+    expect(tryById(r, 'welcome-overlay')).toBeNull();
+
+    // Capture's own goBack() close path reports the stack's current route as whatever was below
+    // it again -- the same real signal the non-replay case above relies on.
+    navigationRef.__setRoute({ name: 'MainTabs' });
+    await act(async () => { navigationRef.__fireState(); });
+
+    expect(() => byId(r, 'welcome-overlay')).not.toThrow();
+    expect(texts(r)).toContain('3 of 3');
+    expect(mockGetStatus).not.toHaveBeenCalled();
+  });
+});
