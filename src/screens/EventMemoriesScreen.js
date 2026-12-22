@@ -14,12 +14,13 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { JournalEntryCard } from '../components/journal/JournalEntryCard';
 import { EntryGalleryModal, FullScreenMediaViewer } from '../components/journal';
+import { openMemoryToWrite } from '../services/openMemoryToWrite';
 import { useOpenMemoryEdit } from '../hooks/useOpenMemoryEdit';
 import { useViewableKeys } from '../hooks/mediaVisibility';
 import { useAuth } from '../context/AuthContext';
@@ -61,7 +62,20 @@ export default function EventMemoriesScreen() {
   const [galleryEntry, setGalleryEntry] = useState(null);
   const [viewer, setViewer] = useState({ media: [], type: 'photo', index: 0, visible: false });
 
-  const openEdit = useOpenMemoryEdit(navigation, meId);
+  const openLocalEdit = useOpenMemoryEdit(navigation, meId);
+  // A memory made online here, written on the web or not yet synced has no local row, and the edit
+  // page edits local rows: store it on the phone first, the way the story backlog does.
+  const openEdit = useCallback(async (entry) => {
+    let stored;
+    try {
+      stored = await openMemoryToWrite(entry?.serverId);
+    } catch (error) {
+      console.warn('[EventMemoriesScreen] could not store the memory to edit', error?.message);
+      Alert.alert('Could not open that edit', 'The memory could not be loaded to this phone, so nothing has been opened. Please try again.');
+      return;
+    }
+    await openLocalEdit(stored);
+  }, [openLocalEdit]);
   const { onViewableItemsChanged, viewabilityConfig, isViewable } = useViewableKeys(keyExtractor);
 
   const loadFirst = useCallback(async () => {
@@ -120,7 +134,7 @@ export default function EventMemoriesScreen() {
     return mine ? [mine, ...items.filter((m) => m !== mine)] : items;
   }, [items, highlightEntryId]);
 
-  const canAdd = state !== 'hidden' && event?.status !== 'cancelled' && event?.status !== 'draft';
+  const canAdd = state === 'ready' && event?.status !== 'cancelled' && event?.status !== 'draft';
 
   const openGallery = useCallback((entry) => setGalleryEntry(entry), []);
   const openPhotos = useCallback((media, index) => setViewer({ media, type: 'photo', index, visible: true }), []);

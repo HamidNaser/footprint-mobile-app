@@ -8,7 +8,8 @@
 
 import React from 'react';
 import { create, act } from 'react-test-renderer';
-import { Text, FlatList, TouchableOpacity } from 'react-native';
+import { Text, FlatList, TouchableOpacity, Alert } from 'react-native';
+import { openMemoryToWrite } from '../../services/openMemoryToWrite';
 import EventMemoriesScreen from '../EventMemoriesScreen';
 import { JournalEntryCard } from '../../components/journal/JournalEntryCard';
 import { EventsApi } from '../../api';
@@ -40,6 +41,7 @@ jest.mock('../../components/journal/JournalEntryCard', () => {
 jest.mock('../../components/journal', () => ({ EntryGalleryModal: () => null, FullScreenMediaViewer: () => null }));
 const mockOpenEdit = jest.fn();
 jest.mock('../../hooks/useOpenMemoryEdit', () => ({ useOpenMemoryEdit: () => mockOpenEdit }));
+jest.mock('../../services/openMemoryToWrite', () => ({ openMemoryToWrite: jest.fn() }));
 jest.mock('../../hooks/mediaVisibility', () => ({
   useViewableKeys: () => ({ isViewable: () => true, onViewableItemsChanged: () => {}, viewabilityConfig: {} }),
 }));
@@ -113,7 +115,7 @@ describe('the list (US3-AS3, FR-011)', () => {
     EventsApi.getEventMemories.mockResolvedValue(page([mem('a')]));
     const props = cards(await render())[0].props;
     expect(props.currentUserId).toBe('me');
-    expect(props.onEdit).toBe(mockOpenEdit);
+    expect(typeof props.onEdit).toBe('function');
     expect(typeof props.onGalleryPress).toBe('function');
     expect(typeof props.onPhotoPress).toBe('function');
     expect(typeof props.onVideoPress).toBe('function');
@@ -169,6 +171,13 @@ describe('"+ Add a memory" (FR-014, FR-017)', () => {
     expect(buttonWith(await render(), '+ Add a memory')).toBeDefined();
   });
 
+  it('is not offered while loading or after a failed load (fail closed)', async () => {
+    EventsApi.getEventMemories.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }));
+    expect(buttonWith(await render(), '+ Add a memory')).toBeUndefined();
+    EventsApi.getEventMemories.mockReturnValue(new Promise(() => {}));
+    expect(buttonWith(await render(), '+ Add a memory')).toBeUndefined();
+  });
+
   it('is not offered for a cancelled event, whose memories are still listed', async () => {
     EventsApi.getEventMemories.mockResolvedValue(page([mem('a')]));
     const tree = await render({ event: { ...EVENT, status: 'cancelled' } });
@@ -197,6 +206,31 @@ describe('the author\'s own memory (FR-012, US3-AS4)', () => {
     EventsApi.getEventMemories.mockResolvedValue(page([mem('m1', { isMine: true, userId: 'me', eventAudience: null })]));
     const tree = await render();
     expect(tree.root.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('event-memory-audience-'))).toHaveLength(0);
+  });
+});
+
+describe('the pencil on a memory with no local copy (FR-012 fix)', () => {
+  it('stores the memory on the phone first, then opens the edit page with the stored row', async () => {
+    const own = mem('m1', { isMine: true, userId: 'me' });
+    EventsApi.getEventMemories.mockResolvedValue(page([own]));
+    const stored = { localId: 'local-1', serverId: 'm1', userId: 'me' };
+    openMemoryToWrite.mockResolvedValue(stored);
+    const tree = await render();
+    await act(async () => { await cards(tree)[0].props.onEdit(own); });
+    expect(openMemoryToWrite).toHaveBeenCalledWith('m1');
+    expect(mockOpenEdit).toHaveBeenCalledWith(stored);
+  });
+
+  it('says so and opens nothing when the memory cannot be fetched', async () => {
+    const own = mem('m1', { isMine: true, userId: 'me' });
+    EventsApi.getEventMemories.mockResolvedValue(page([own]));
+    openMemoryToWrite.mockRejectedValue(new Error('offline'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = await render();
+    await act(async () => { await cards(tree)[0].props.onEdit(own); });
+    expect(mockOpenEdit).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalled();
+    alert.mockRestore();
   });
 });
 
