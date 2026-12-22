@@ -310,3 +310,24 @@ describe('"Take off this event" (FR-012, FR-013, US4-AS5, US4-AS6)', () => {
     expect(cards(tree)[0].props.extraAction.label).toBe('Take off this event');
   });
 });
+
+describe("ownership from the author id when the Hub sends no isMine (070 review C1)", () => {
+  const hub = (id, userId, eventAudience) => {
+    const { isMine, ...rest } = mem(id, { userId, eventAudience, author: { id: userId, name: 'A' } });
+    return rest; // the Hub's real shape: no isMine field
+  };
+
+  it('shows take-off and the audience line when the author is the signed-in user', async () => {
+    EventsApi.getEventMemories.mockResolvedValue(page([hub('m1', 'me', 'only_me')]));
+    const tree = await render();
+    expect(cards(tree)[0].props.extraAction).toEqual(expect.objectContaining({ label: 'Take off this event' }));
+    expect(tree.root.findAll((n) => n.props.testID === 'event-memory-audience-m1').length).toBeGreaterThan(0);
+  });
+
+  it('shows neither when the author is someone else', async () => {
+    EventsApi.getEventMemories.mockResolvedValue(page([hub('o1', 'u-other', 'everyone_invited')]));
+    const tree = await render();
+    expect(cards(tree)[0].props.extraAction).toBeUndefined();
+    expect(tree.root.findAll((n) => n.props.testID === 'event-memory-audience-o1')).toHaveLength(0);
+  });
+});

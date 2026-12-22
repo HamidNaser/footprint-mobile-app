@@ -158,7 +158,9 @@ export default function EventMemoriesScreen() {
 
   const renderItem = useCallback(({ item }) => {
     const id = keyExtractor(item);
-    const audienceLine = item.isMine && EVENT_AUDIENCE_LINES[item.eventAudience];
+    // The Hub may not send isMine: the author id against the signed-in user decides too.
+    const mine = item.isMine === true || (!!meId && (item.userId === meId || item.authorId === meId));
+    const audienceLine = mine && EVENT_AUDIENCE_LINES[item.eventAudience];
     const highlighted = id === highlightEntryId;
     return (
       <View
@@ -174,7 +176,7 @@ export default function EventMemoriesScreen() {
           onVideoPress={openVideos}
           isVisible={isViewable(id)}
           onEdit={openEdit}
-          extraAction={item.isMine ? takeOffAction : undefined}
+          extraAction={mine ? takeOffAction : undefined}
           primaryColor={palette.primary}
         />
         {!!audienceLine && (

@@ -281,8 +281,8 @@ export default function EventDetailScreen() {
     [navigation, event]
   );
 
-  // 070: the memories page and the Add page open from the block. Their routes ('EventMemories',
-  // 'AddEventMemory') are registered by later tasks (T050, T052); until then a tap does nothing.
+  // 070: the memories page and the Add page open from the block (routes 'EventMemories',
+  // 'AddEventMemory'). The routeNames guard keeps a tap a no-op if a route is ever unregistered.
   const openMemoryRoute = useCallback(
     (name) => {
       if (!event || !navigation.getState?.()?.routeNames?.includes(name)) return;

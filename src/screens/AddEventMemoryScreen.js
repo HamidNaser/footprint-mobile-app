@@ -17,7 +17,7 @@
  * connections; removed guests and the author are left out.
  *
  * After a successful add: navigation.replace('EventMemories', { eventId, event, highlightEntryId })
- * when that route is registered (T050/T052 register it), otherwise goBack.
+ * when that route is registered, otherwise goBack.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -70,8 +70,9 @@ export default function AddEventMemoryScreen() {
   const { eventId, event } = route.params || {};
   const meId = user?.id ?? null;
 
-  // The event's calendar day (a civil date), in the device's local calendar like the event screens.
-  const day = useMemo(() => toDateKey(new Date(event?.date)), [event?.date]);
+  // The event's calendar day. The Hub sends a civil `yyyy-MM-dd`, which toDateKey keeps verbatim
+  // (never `new Date(...)`: that reads it as UTC midnight and shifts the day west of Greenwich).
+  const day = useMemo(() => toDateKey(event?.date), [event?.date]);
 
   // Host and guests, in that order; never the author, never a removed guest.
   const people = useMemo(() => {

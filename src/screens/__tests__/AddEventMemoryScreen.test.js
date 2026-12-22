@@ -155,6 +155,14 @@ describe('adding a typed memory (US1-AS3, FR-003, R6)', () => {
     expect(mockNavigation.replace).toHaveBeenCalledWith('EventMemories', { eventId: 'ev1', event: EVENT, highlightEntryId: 'new1' });
   });
 
+  it("dates the memory and the saved-that-day list by the Hub's civil event date (C2), in any zone", async () => {
+    const tree = await render({ eventId: 'ev1', event: { ...EVENT, date: '2026-12-06' } });
+    expect(getPeriod).toHaveBeenCalledWith('tok', expect.objectContaining({ from: '2026-12-06', to: '2026-12-06' }));
+    await typeText(tree, 'The cake');
+    await press(tree, 'Add to this event');
+    expect(JournalApi.createEntry.mock.calls[0][0].date).toBe('2026-12-06');
+  });
+
   it('sends the chosen audience: "Only me" with no names', async () => {
     const tree = await render();
     await typeText(tree, 'x');
