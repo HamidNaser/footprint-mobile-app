@@ -34,16 +34,44 @@
  *      `CaptureScreen.js`'s own real behaviour: every one of its own close paths --
  *      `handleClose` (closing with no edit, `CaptureScreen.js:1768`), after a save
  *      (`:2023`), `handleDiscardConfirmed` (`:1814`), `handleDeleteConfirmed` (`:1735`) -- ends in
- *      exactly `navigation?.goBack?.()` and nothing else: no `navigate()` call of any kind, unlike
- *      the web composer whose web-T044 review found it needed a purpose-built close signal
- *      (`notifyComposerClosed`) precisely because it is an overlay with no navigation event of its
- *      own. The phone has no such gap, so the stand-in below calls `navigation.goBack()` on its own
- *      close button and nothing else -- not a `navigate()` to any route -- matching the real
- *      screen, not a convenient invention (the exact mistake 074 T044's web review caught).
+ *      exactly `navigation?.goBack?.()` and nothing else, unlike the web composer whose web-T044
+ *      review found it needed a purpose-built close signal (`notifyComposerClosed`) precisely
+ *      because it is an overlay with no navigation event of its own. The phone has no such gap, so
+ *      the stand-in below calls `navigation.goBack()` on its own close button and nothing else --
+ *      not a `navigate()` to any route -- matching the real screen's close behaviour, not a
+ *      convenient invention (the exact mistake 074 T044's web review caught). (Correction:
+ *      `CaptureScreen.js` does have one other `navigate()` call, `:2322`'s
+ *      `navigation.navigate(STORY_BACKLOG_ROUTE)` fallback in `handleBackToList`, gated behind
+ *      `isWriteMode` -- unreachable from this feature's own `{ mode: 'new' }` entry path, so it
+ *      does not contradict the close-path claim above, which is about the four close paths named,
+ *      not the whole file.)
+ *      **The resume mechanism's own precedent, flagged as a judgement call for T062 to confirm or
+ *      adjust:** `navigationRef.addListener('state', ...)` has no exact precedent anywhere else in
+ *      this app -- nothing else subscribes to it. `useStaleLinkRefresh.js` (used two lines above
+ *      this gate's own wiring point, `AppNavigator.js:200`) reads the same `navigationRef` from
+ *      outside the tree, but only as a one-off `navigationRef.getRootState()` poll inside an
+ *      `AppState` `'change'` listener -- similar in spirit, not the same primitive. Treat this as a
+ *      specific choice among a few plausible ones, the same hedge
+ *      `screens/__tests__/WelcomeScreen.test.js`'s own header gives.
  *   3. **The underlying app is never swallowed.** Because the gate is a sibling, not a wrapper, the
  *      routed app underneath stays mounted and interactive the entire time -- checked here the
  *      same way `PrivacyQuestionsGate.test.js`'s own "keeps the app... mounted underneath" test
  *      does, by looking for the current tab's own stand-in text alongside the welcome overlay's.
+ *   4. **The saved event-link destination is not swallowed either.** `navigation/eventLink.js`'s
+ *      `useSavedEventLink` (069 T061, wired at `AppNavigator.js:206`, just above this gate's own
+ *      wiring point) opens a saved `footprint://events/<id>` link once sign-in completes, by calling
+ *      `navigationRef.navigate('EventDetail', { eventId })` directly on the Stack's own state --
+ *      an imperative call on the ref, entirely independent of whatever this gate renders. Read
+ *      together with point 1 above (the gate is a sibling overlay, never a wrapper around the
+ *      routed app), the two mechanisms cannot conflict: the destination navigation is a real state
+ *      change on the Stack underneath, and the welcome -- when due -- is drawn over whatever the
+ *      Stack is currently showing, not instead of it. So the saved destination is not swallowed: it
+ *      is still the current route once the welcome is skipped or finished, exactly as it would be
+ *      if the welcome were not due at all. This reading is grounded in the code, not assumed --
+ *      see the dedicated describe block below, and compare
+ *      `AppNavigator.linking.test.js`'s own "signed out and started by the link: shows sign-in,
+ *      then opens the event after sign-in" test, which already pins the destination-navigates-on-
+ *      sign-in half of this mechanism with no welcome gate in the picture at all.
  *
  * `welcome-next`/`welcome-back`/`welcome-start`/`welcome-skip`/`welcome-choose-photos`/
  * `welcome-overlay` are the exact testIDs `WelcomeScreen.test.js`'s own header pins for T062 --
@@ -255,6 +283,33 @@ describe('the welcome gate wired into AppNavigator.js (074 T061)', () => {
       expect(texts(tree)).toContain('3 of 3');
       expect(() => byId(tree, 'welcome-start')).not.toThrow();
       expect(tryById(tree, 'welcome-next')).toBeNull();
+    });
+  });
+
+  describe('the saved event-link destination is not swallowed by the welcome gate (tasks.md\'s own named scenario)', () => {
+    it('a brand-new, signed-out visitor who followed an event link is taken to it once signed in, with the welcome still showing on top', async () => {
+      // `useSavedEventLink` (069 T061, `navigation/eventLink.js`) reads `Linking.getInitialURL()`
+      // itself, outside anything this gate renders -- see this file's header, point 4.
+      const { Linking } = require('react-native');
+      jest.spyOn(Linking, 'getInitialURL').mockResolvedValue('footprint://events/ev123');
+      jest.spyOn(Linking, 'addEventListener').mockReturnValue({ remove: () => {} });
+
+      auth.isAuthenticated = false;
+      const tree = await render();
+      expect(texts(tree)).toContain('LoginScreen');
+
+      // Sign in: `useSavedEventLink`'s own second effect calls
+      // `navigationRef.navigate('EventDetail', { eventId })` directly on the Stack's own state,
+      // independently of whatever this gate does.
+      auth.isAuthenticated = true;
+      await act(async () => { tree.update(React.createElement(AppNavigator)); });
+      await flush();
+
+      // The saved destination is honoured -- it is the real current route, not lost -- and the
+      // welcome (pending, nothing due on privacy) is drawn over it, not instead of it: the two
+      // mechanisms coexist rather than competing for the same screen.
+      expect(texts(tree)).toContain('EventDetailScreen');
+      expect(texts(tree)).toContain('Welcome to FootPrint');
     });
   });
 });

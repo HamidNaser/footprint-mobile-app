@@ -22,12 +22,20 @@
  *     `PrivacyQuestionsGate.js` owns both "read what is due" and "show the right question" in one
  *     component. `WelcomeScreen` reads its own pending status on mount (`WelcomeApi.getStatus()`)
  *     and renders nothing at all until it knows the answer -- never a guessed default.
+ *   - **Fails open (shows nothing) when the status cannot be read at all** (`getStatus()` rejects) --
+ *     not in spec.md, which says nothing about this failure mode; a judgement call for consistency
+ *     with the general principle of never showing a guessed default: an unreadable status is
+ *     withheld, the same as an unresolved one, rather than risking a welcome shown to someone it was
+ *     already marked done for. Flagged here alongside the other assumptions for T062 to confirm or
+ *     adjust.
  *   - It is rendered unconditionally authenticated-only, as a sibling overlay beside
  *     `PrivacyQuestionsGate` (`plan.md`: "welcome gate beside PrivacyQuestionsGate"), never a
  *     registered `Stack.Screen` and never wrapping the app's own routes -- the same reason
- *     `PrivacyQuestionsGate.js`'s own doc comment gives ("Over the app, not instead of it"). It
- *     therefore needs no `navigation` prop for itself (it never calls `goBack`/pushes itself
- *     anywhere) -- see below for the one thing it *does* need navigation for.
+ *     `AppNavigator.js`'s own comment gives, immediately above where `PrivacyQuestionsGate` is
+ *     rendered (`:506`): "Over the app, not instead of it". (Not `PrivacyQuestionsGate.js`'s own
+ *     doc comment -- corrected here; the claim itself still holds.) It therefore needs no
+ *     `navigation` prop for itself (it never calls `goBack`/pushes itself anywhere) -- see below for
+ *     the one thing it *does* need navigation for.
  *   - It takes a `navigationRef` prop: the same ref `useNavigationContainerRef()` already produces
  *     in `AppNavigator.js` (passed to `NavigationContainer`'s own `ref` and already threaded into
  *     `useStaleLinkRefresh` for an unrelated reason -- see that hook's own JSDoc for the existing
@@ -45,19 +53,31 @@
  *           its own close paths (closing with no edit, closing after a save, discarding, deleting
  *           -- read directly at `CaptureScreen.js:1768`, `:2023`, `:1814`, `:1735`), so popping it
  *           off the stack is a real, observable navigation-state change, not a convention this
- *           component has to invent.
+ *           component has to invent. (Correction: `CaptureScreen.js:2322` also has a
+ *           `navigation.navigate(STORY_BACKLOG_ROUTE)` fallback inside `handleBackToList` -- gated
+ *           behind `isWriteMode`, which requires `route.params.writeMode === true`. This feature's
+ *           own entry path, `{ mode: 'new' }`, is never write mode, so that call is unreachable from
+ *           here; it does not contradict the close-path finding above.)
  *       (b) **Resuming at step 3** subscribes once, in an effect, via
  *           `navigationRef.current.addListener('state', handler)` (a real, documented
- *           `NavigationContainerRef` event -- fires on every navigation-state change, the same
- *           primitive `useStaleLinkRefresh.js` already reads `navigationRef.getRootState()`
- *           through). The handler checks `navigationRef.current.getCurrentRoute()?.name`: once
- *           "Choose photos" has been pressed (so this component knows it sent the person to
- *           `Capture`) and the current route is no longer `Capture`, it resumes directly at step 3
- *           -- never step 1 or step 2 -- mirroring web's own two-stage
- *           `requestedPhotos`/`reachedJournal` flags (`WelcomeSteps.jsx`) rather than a single
- *           boolean, for the same reason given there: the away flag is set by the press itself
- *           (optimistic), and the return is only recognised once the state has actually reported
- *           leaving `Capture`.
+ *           `NavigationContainerRef` event -- fires on every navigation-state change). The handler
+ *           checks `navigationRef.current.getCurrentRoute()?.name`: once "Choose photos" has been
+ *           pressed (so this component knows it sent the person to `Capture`) and the current route
+ *           is no longer `Capture`, it resumes directly at step 3 -- never step 1 or step 2 --
+ *           mirroring web's own two-stage `requestedPhotos`/`reachedJournal` flags
+ *           (`WelcomeSteps.jsx`) rather than a single boolean, for the same reason given there: the
+ *           away flag is set by the press itself (optimistic), and the return is only recognised
+ *           once the state has actually reported leaving `Capture`.
+ *           **Flagged explicitly as a judgement call, for T062 to confirm or adjust:**
+ *           `navigationRef.addListener('state', ...)` -- a persistent subscription to every
+ *           navigation-state change -- has **no exact precedent anywhere else in this app** (checked
+ *           directly: nothing else calls `addListener('state', ...)` on this ref). The closest
+ *           existing use of the same ref from outside the tree, `useStaleLinkRefresh.js`, is similar
+ *           in spirit -- it also reads `navigationRef` imperatively from a non-screen component --
+ *           but not identical: it is a one-off poll, calling `navigationRef.getRootState()` once
+ *           inside an `AppState` `'change'` listener, not a persistent `navigationRef` event
+ *           subscription. Treat this as a specific choice among a few plausible ones, not as the
+ *           same primitive this app already uses elsewhere.
  *     This file exercises (a) and (b) directly against a lightweight `navigationRef` stand-in built
  *     from exactly this documented shape (`navigate`, `addListener`, `getCurrentRoute`);
  *     `AppNavigator.welcome.test.js` exercises the same resume with the real navigator and a
