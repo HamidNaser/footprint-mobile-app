@@ -28,6 +28,9 @@ import {
 import { shareInvitation, senderNameOf } from '../components/requests/invitationShare';
 import RequestCard from '../components/requests/RequestCard';
 import MemoryQuestionCard from '../components/requests/MemoryQuestionCard';
+import BoxSuggestionCard from '../components/requests/BoxSuggestionCard';
+import { acceptSuggestion, declineSuggestion } from '../services/FamilyService';
+import { useBoxSuggestions } from '../hooks/useBoxSuggestions';
 import { useMemoryQuestionsSummary } from '../hooks/useMemoryQuestionsSummary';
 import { useSentMemoryQuestions } from '../hooks/useSentMemoryQuestions';
 import { clearFamilyTreeCache } from '../hooks/useFamilyTree';
@@ -58,6 +61,8 @@ import {
   segmentSent,
   sentLine,
   sentMemoryLine,
+  sentSuggestionLine,
+  suggestionErrorText,
   sentTitle,
   INVITATION_ALREADY_OPENED_TEXT,
   willBeAskedToAgree,
@@ -95,6 +100,27 @@ export default function RequestsScreen({ navigation }) {
   // The asker's own sent Hub questions (053 T011 fix, US2 5, R9) -- read on its own, independent
   // of both `hub` above (the recipient side) and the Users-side `sent` list below.
   const sentMemory = useSentMemoryQuestions(accessToken);
+
+  // 072 T027 (R10): suggested corrections to a hand-added box -- to answer as the adder, and the ones I sent.
+  const suggestions = useBoxSuggestions(accessToken);
+  const [suggestionBusy, setSuggestionBusy] = useState(null);
+  const [suggestionNotes, setSuggestionNotes] = useState({}); // id -> plain sentence for a failed answer
+  const answerSuggestion = useCallback(async (item, accept) => {
+    if (suggestionBusy) return;
+    setSuggestionBusy(item.id);
+    setSuggestionNotes((prev) => ({ ...prev, [item.id]: null }));
+    try {
+      await (accept ? acceptSuggestion : declineSuggestion)(accessToken, item.id);
+      if (mounted.current) suggestions.refresh();
+    } catch (err) {
+      if (!mounted.current) return;
+      setSuggestionNotes((prev) => ({ ...prev, [item.id]: suggestionErrorText(err) }));
+      // Answered elsewhere, or the box is gone: what is listed is out of date.
+      if (err?.status === 404 || (err?.status === 409 && err.reason !== 'no_longer_fits')) suggestions.refresh();
+    } finally {
+      if (mounted.current) setSuggestionBusy(null);
+    }
+  }, [accessToken, suggestionBusy, suggestions]);
 
   // Answer (053 T011): this screen already has its own `navigation`, so it opens PlaceMemory
   // itself rather than waiting on a caller-supplied prop -- nothing registers this screen with
@@ -262,10 +288,12 @@ export default function RequestsScreen({ navigation }) {
   // 053 T011 fix (R9): the Sent segment folds in the asker's own sent Hub questions only once
   // that source itself is readable -- `sentMemory.items.length` is 0 while it is still loading
   // or has failed, the same "only once ready" rule "For you"/"Declined" already follow above.
+  const suggestionsToAnswer = suggestions.toAnswer;
+  const suggestionsSent = suggestions.sent;
   const sentMemoryCount = sentMemory.status === 'ready' ? sentMemory.items.length : 0;
   const segments = [
-    ['forYou', segmentForYou(cards.length + hub.pendingCount)],
-    ['sent', sent ? segmentSent(sent.length + sentMemoryCount) : SEGMENT_SENT],
+    ['forYou', segmentForYou(cards.length + hub.pendingCount + suggestionsToAnswer.length)],
+    ['sent', sent ? segmentSent(sent.length + sentMemoryCount + suggestionsSent.length) : SEGMENT_SENT],
     ['declined', declined ? segmentDeclined(declined.length + hub.notNow.length) : SEGMENT_DECLINED],
   ];
 
@@ -329,8 +357,29 @@ export default function RequestsScreen({ navigation }) {
       </View>
     )));
 
+  // 072 T027: suggested corrections. Its own failure (Try again) never blocks the lists beside it.
+  const suggestionsForYouSection = () => (suggestions.status === 'failed'
+    ? [renderFailed(suggestions.refresh, 'requests-suggestions-retry', 'suggestions-failed')]
+    : suggestionsToAnswer.map((item) => (
+      <BoxSuggestionCard
+        key={`sug-${item.id}`}
+        item={item}
+        busy={suggestionBusy === item.id}
+        message={suggestionNotes[item.id]}
+        onAccept={() => answerSuggestion(item, true)}
+        onDecline={() => answerSuggestion(item, false)}
+      />
+    )));
+  const suggestionsSentSection = () => (suggestions.status === 'failed'
+    ? [renderFailed(suggestions.refresh, 'requests-suggestions-retry', 'suggestions-sent-failed')]
+    : suggestionsSent.map((item) => (
+      <View key={`sug-${item.id}`} style={styles.sentRow} testID={`sent-suggestion-row-${item.id}`}>
+        <Text style={styles.sentTitle}>{sentSuggestionLine(item)}</Text>
+      </View>
+    )));
+
   const renderSent = () => {
-    const memSection = sentMemorySection();
+    const memSection = [...sentMemorySection(), ...suggestionsSentSection()];
     if (sentFailed) return [renderFailed(loadSent, 'requests-retry', 'users-sent-failed'), ...memSection];
     if (sent === null) return memSection.length ? memSection : null;
     if (sent.length === 0 && memSection.length === 0) {
@@ -398,15 +447,15 @@ export default function RequestsScreen({ navigation }) {
   };
 
   const renderForYou = () => {
-    if (failed) return [renderFailed(load, 'requests-retry', 'users-failed'), ...hubForYouSection()];
+    if (failed) return [renderFailed(load, 'requests-retry', 'users-failed'), ...hubForYouSection(), ...suggestionsForYouSection()];
     if (items === null) {
-      const hubSection = hubForYouSection();
-      return (hub.status === 'failed' || hub.pending.length > 0) ? hubSection : null;
+      const hubSection = [...hubForYouSection(), ...suggestionsForYouSection()];
+      return (hub.status === 'failed' || hub.pending.length > 0 || suggestions.status === 'failed' || suggestionsToAnswer.length > 0) ? hubSection : null;
     }
     const notes = agreeNotes.map((n) => (
       <Text key={n.id} style={styles.muted} testID={`request-agree-${n.id}`}>{willBeAskedToAgree(n.name)}</Text>
     ));
-    if (cards.length === 0 && hub.status !== 'failed' && hub.pending.length === 0) {
+    if (cards.length === 0 && hub.status !== 'failed' && hub.pending.length === 0 && suggestions.status !== 'failed' && suggestionsToAnswer.length === 0) {
       return <>{notes}<Text style={styles.empty}>{NOTHING_WAITING_TEXT}</Text></>;
     }
     return [
@@ -425,6 +474,7 @@ export default function RequestsScreen({ navigation }) {
         />
       )),
       ...hubForYouSection(),
+      ...suggestionsForYouSection(),
     ];
   };
 

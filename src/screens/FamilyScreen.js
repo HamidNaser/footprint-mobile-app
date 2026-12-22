@@ -1188,8 +1188,27 @@ export default function FamilyScreen({ navigation, route }) {
       : menuPerson;
     // 072 T015 (US7.5): only on the viewer's own family, only for a box they typed themselves.
     const canEdit = !isFamilyOf && menuPerson.addedByHand === true && !!user?.id && menuPerson.ownerId === user.id;
-    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink, canEdit, joined: !!menuJoin });
+    // 072 T027 (US7.1): a box someone else typed -- a suggestion, never an edit.
+    const canSuggest = !isFamilyOf && menuPerson.addedByHand === true && !!menuPerson.ownerId && menuPerson.ownerId !== user?.id;
+    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink, canEdit, canSuggest, joined: !!menuJoin });
   }, [menuPerson, menuAccess, menuLink, menuJoin, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember, user?.id]);
+
+  // 072 T027: "Suggest a correction" -- its own page, with the box's values now.
+  const handleSuggestBox = useCallback(() => {
+    const person = menuPerson;
+    if (!person) return;
+    handleMenuClose();
+    navigation.navigate('SuggestCorrection', {
+      box: {
+        id: person.id,
+        name: person.name,
+        birthYear: person.birthYear ?? null,
+        deathYear: person.deathYear ?? null,
+        hasDied: person.hasDied === true || (person.deathYear ?? 0) > 0,
+        addedByName: person.addedByName ?? null,
+      },
+    });
+  }, [menuPerson, navigation, handleMenuClose]);
 
   // 072 T015: the same page as "Add a relative", in edit mode, filled from the box.
   const handleEditBox = useCallback(() => {
@@ -1676,6 +1695,7 @@ export default function FamilyScreen({ navigation, route }) {
         onChangeWord={handleChangeWord}
         onRemove={handleRemove}
         onEdit={handleEditBox}
+        onSuggest={handleSuggestBox}
         onJoined={handleOpenJoined}
         onClose={handleMenuClose}
       />

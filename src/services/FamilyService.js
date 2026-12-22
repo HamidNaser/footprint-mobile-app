@@ -86,7 +86,7 @@ function boxFacts(m) {
   return {
     ...(m.deathYear ? { deathYear: m.deathYear } : {}),
     ...(m.hasDied ? { hasDied: true } : {}),
-    ...(m.addedByHand ? { addedByHand: true, hasAccount: false, birthYear: m.birthYear ?? null, ownerId: m.ownerId ?? null } : {}),
+    ...(m.addedByHand ? { addedByHand: true, hasAccount: false, birthYear: m.birthYear ?? null, ownerId: m.ownerId ?? null, addedByName: m.addedByName ?? null } : {}),
   };
 }
 
@@ -631,6 +631,7 @@ async function sendBox(accessToken, url, method, body) {
     error.status = response.status;
     error.reason = typeof data?.error === 'string' ? data.error : null;
     error.joinId = typeof data?.joinId === 'string' ? data.joinId : null; // 072 T024: 409 "joined"
+    error.detail = typeof data?.message === 'string' ? data.message : null; // 072 T027: a 400 / 409 sentence
     throw error;
   }
   return data;
@@ -677,4 +678,36 @@ export async function keepJoin(accessToken, joinId) {
   settledJoins.set(joinId, 'kept');
   notifyFamilyChanged();
   return data;
+}
+
+/**
+ * 072 T027 (US7): suggest a correction to a box someone else added (`POST family/{id}/suggestions`).
+ * `{ changes: { name?, birthYear?, deathYear?, hasDied? }, reason? }`. The box is unchanged until the adder accepts, so
+ * nothing tells the family tree. Rejects with `status` (400 `detail`; 409 `reason: 'pending'`), or `offline: true`.
+ */
+export async function suggestCorrection(accessToken, boxId, { changes, reason } = {}) {
+  const body = { changes };
+  if (typeof reason === 'string' && reason.trim()) body.reason = reason.trim();
+  return sendBox(accessToken, `${FAMILY_ENDPOINT}/${encodeURIComponent(boxId)}/suggestions`, 'POST', body);
+}
+
+/** 072 T027: the suggestions to answer (as the adder) and the ones sent (with their answer): `{ toAnswer, sent }`. */
+export async function getSuggestions(accessToken) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/suggestions`, 'GET');
+  return {
+    toAnswer: Array.isArray(data?.toAnswer) ? data.toAnswer : [],
+    sent: Array.isArray(data?.sent) ? data.sent : [],
+  };
+}
+
+/** 072 T027: the adder accepts: the suggested fields are applied, so the family tree reads again. 409 `reason`: answered, no_longer_fits, box_gone. */
+export async function acceptSuggestion(accessToken, suggestionId) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/suggestions/${encodeURIComponent(suggestionId)}/accept`, 'POST');
+  notifyFamilyChanged();
+  return data;
+}
+
+/** 072 T027: the adder declines: the box is unchanged. */
+export async function declineSuggestion(accessToken, suggestionId) {
+  return sendBox(accessToken, `${FAMILY_ENDPOINT}/suggestions/${encodeURIComponent(suggestionId)}/decline`, 'POST');
 }

@@ -55,6 +55,8 @@ function labelFor(kind, person) {
       return 'View details';
     case 'editBox':
       return 'Edit details';
+    case 'suggestBox':
+      return 'Suggest a correction';
     case 'joinedInto':
       return 'Joined into one person';
     case 'block':
@@ -73,10 +75,12 @@ function labelFor(kind, person) {
 }
 
 /** Which prop callback a row's `kind` reports to, or `undefined` for `viewDetails` (T018). */
-function callbackFor(kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit, onJoined }) {
+function callbackFor(kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit, onSuggest, onJoined }) {
   switch (kind) {
     case 'editBox':
       return onEdit;
+    case 'suggestBox':
+      return onSuggest;
     case 'joinedInto':
       return onJoined;
     case 'changeWord':
@@ -163,6 +167,7 @@ function PersonDetails({ person, details, onClose }) {
  * @param {() => void} [props.onBlock] - 039 T034: called for the `block` row.
  * @param {() => void} [props.onChangeWord] - 039 T056: called for the `changeWord` row.
  * @param {() => void} [props.onJoined] - 072 T024: called for the `joinedInto` row.
+ * @param {() => void} [props.onSuggest] - 072 T027: called for the `suggestBox` row (a box someone else added).
  * @param {() => void} [props.onEdit] - 072 T015: called for the `editBox` row (the viewer's own hand-added box).
  * @param {() => void} [props.onRemove] - 039 T056: called for the `removeFamily` / `removeFriend` row.
  * @param {() => void} props.onClose - Cancel, the backdrop, `onRequestClose` (Android Back), or
@@ -179,6 +184,7 @@ export default function PersonSheet({
   onChangeWord,
   onRemove,
   onEdit,
+  onSuggest,
   onJoined,
   onClose,
 }) {
@@ -235,7 +241,7 @@ export default function PersonSheet({
 
                 {rows.map((row) => {
                   const label = labelFor(row.kind, person);
-                  const callback = callbackFor(row.kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit, onJoined });
+                  const callback = callbackFor(row.kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit, onSuggest, onJoined });
                   const rowTestId = `person-sheet-row-${row.kind}`;
 
                   return (

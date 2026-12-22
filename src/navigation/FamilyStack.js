@@ -26,6 +26,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import FamilyScreen from '../screens/FamilyScreen';
 import AddRelativeScreen from '../screens/AddRelativeScreen';
+import SuggestCorrectionScreen from '../screens/SuggestCorrectionScreen';
 import JoinedIntoOneScreen from '../screens/JoinedIntoOneScreen';
 import { FamilyViewProvider } from '../context/FamilyViewContext';
 
@@ -41,6 +42,8 @@ export default function FamilyStack() {
         <Stack.Screen name="AddRelative" component={AddRelativeScreen} />
         {/* 072 T024: two boxes joined into one person: Undo the join / Keep it (screen 17). */}
         <Stack.Screen name="JoinedIntoOne" component={JoinedIntoOneScreen} />
+        {/* 072 T027: suggest a correction to a box someone else added (screen 19). */}
+        <Stack.Screen name="SuggestCorrection" component={SuggestCorrectionScreen} />
       </Stack.Navigator>
     </FamilyViewProvider>
   );

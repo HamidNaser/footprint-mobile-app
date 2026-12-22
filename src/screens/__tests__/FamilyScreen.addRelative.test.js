@@ -128,3 +128,24 @@ describe('editing own hand-added box (US7.5)', () => {
     expect(find(r, 'person-sheet-row-editBox')).toHaveLength(0);
   });
 });
+
+describe('suggesting a correction on a box someone else added (US7.1)', () => {
+  it('offers Suggest a correction instead of edit, and opens the page with the box values', async () => {
+    const r = await mount('FamilyHome', undefined, null);
+    await openMenuOf(r, 'Rana Sample');
+    expect(find(r, 'person-sheet-row-editBox')).toHaveLength(0);
+    const [row] = find(r, 'person-sheet-row-suggestBox');
+    expect(row).toBeTruthy();
+    act(() => { row.props.onPress(); });
+    expect(navigation.navigate).toHaveBeenCalledWith('SuggestCorrection', {
+      box: { id: 'rana', name: 'Rana Sample', birthYear: null, deathYear: null, hasDied: false, addedByName: null },
+    });
+  });
+
+  it('is not offered on the viewer own box (they edit) or on an account person', async () => {
+    const r = await mount('FamilyHome', undefined, null);
+    await openMenuOf(r, 'Hamza Sample');
+    expect(find(r, 'person-sheet-row-suggestBox')).toHaveLength(0);
+    expect(find(r, 'person-sheet-row-editBox').length).toBeGreaterThan(0);
+  });
+});
