@@ -213,6 +213,14 @@ describe('HelpScreen: "Getting started" row and "Show the welcome" replay (074 T
 
     expect(text).toContain('Show the three first steps again');
     expect(() => r.root.findByProps({ testID: 'help-show-welcome' })).not.toThrow();
+    // FR-018 names the button's own visible wording ("Show the welcome"), not just its
+    // testID -- read the found element's own subtree text (the same `leaves` walk `allText`
+    // above uses, applied to one TestInstance's `.children` instead of the whole tree's
+    // `.toJSON()`) so a button that exists under this testID but reads something else, or
+    // nothing, still fails here rather than only at GREEN time against the web equivalent
+    // (`HelpPage.test.jsx:161`'s `getByRole('button', { name: 'Show the welcome' })`).
+    const showWelcomeButton = r.root.findByProps({ testID: 'help-show-welcome' });
+    expect(leaves(showWelcomeButton.children).join('')).toContain('Show the welcome');
     // Unconditional per FR-018: showing the row never itself asks whether the welcome is
     // pending -- that question belongs only to the real WelcomeScreen gate, not to this row.
     expect(mockGetStatus).not.toHaveBeenCalled();
