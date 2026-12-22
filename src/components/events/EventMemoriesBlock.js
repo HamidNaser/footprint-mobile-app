@@ -9,7 +9,7 @@
  * The two buttons are callbacks; the screens they open belong to the caller.
  */
 
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { View, Text, Image, TouchableOpacity } from 'react-native';
 import { EventsApi } from '../../api';
 import { blockPictures, memoryPhotos, EVENT_BLOCK_PICTURES } from '../../data/eventsData';
@@ -40,23 +40,25 @@ async function loadBlock(eventId) {
   return { total, pictures: blockPictures(memories) };
 }
 
-const EventMemoriesBlock = memo(({ eventId, status, onSeeAll, onAdd }) => {
+const EventMemoriesBlock = memo(({ eventId, status, onSeeAll, onAdd, refreshKey = 0 }) => {
   const styles = useStyles();
   const { palette } = useLook();
   // null = not known yet; { total, pictures } = shown; 'failed' = say so; 'hidden' = say nothing.
   const [state, setState] = useState(null);
   const isDraft = status === 'draft';
+  // Another event (not a refresh) starts from blank, so one event's count is never shown over another's.
+  const shownFor = useRef(eventId);
+  if (shownFor.current !== eventId) { shownFor.current = eventId; if (state !== null) setState(null); }
 
   useEffect(() => {
     if (!eventId || isDraft) return undefined;
     let cancelled = false;
-    setState(null);
     loadBlock(eventId).then(
       (block) => { if (!cancelled) setState(block); },
       (err) => { if (!cancelled) setState(err?.status === 404 ? 'hidden' : 'failed'); },
     );
     return () => { cancelled = true; };
-  }, [eventId, isDraft]);
+  }, [eventId, isDraft, refreshKey]);
 
   if (isDraft || state === null || state === 'hidden') return null;
   if (state === 'failed') {

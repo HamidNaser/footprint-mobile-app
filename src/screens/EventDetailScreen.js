@@ -165,6 +165,20 @@ export default function EventDetailScreen() {
     return unsub;
   }, [navigation, loadEvent, initialEvent]);
 
+  // 070: coming back from the memories or add pages (blur, then focus) asks the block to read again.
+  // The very first focus does not: the block has just fetched.
+  const [memoriesRefresh, setMemoriesRefresh] = useState(0);
+  useEffect(() => {
+    let blurred = false;
+    const offBlur = navigation.addListener('blur', () => { blurred = true; });
+    const offFocus = navigation.addListener('focus', () => {
+      if (!blurred) return;
+      blurred = false;
+      setMemoriesRefresh((n) => n + 1);
+    });
+    return () => { offBlur?.(); offFocus?.(); };
+  }, [navigation]);
+
   const isHost = event && (event.tab === 'my' || event.tab === 'drafts');
 
   // A guest opening the event tells the Hub once, whatever its status: a guest who was taken
@@ -467,6 +481,7 @@ export default function EventDetailScreen() {
           <EventMemoriesBlock
             eventId={event.id}
             status={event.status}
+            refreshKey={memoriesRefresh}
             onSeeAll={openMemories}
             onAdd={openAddMemory}
           />
