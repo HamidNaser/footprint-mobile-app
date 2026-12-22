@@ -20,7 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useAuth } from '../context/AuthContext';
 import { useFamilyTree } from '../hooks/useFamilyTree';
-import { addRelative, updateRelative } from '../services/FamilyService';
+import { addRelative, updateRelative, getJoins } from '../services/FamilyService';
 import { FAMILY_WORD_CHOICES } from '../components/requests/requestsWording';
 import { useBusyWhile } from '../services/busyRegistry';
 import { makeStyles } from '../theme/makeStyles';
@@ -30,6 +30,7 @@ const NOT_SAVED = 'This was not saved.';
 const OFFLINE_MESSAGE = `${NOT_SAVED} A connection is needed to save. Nothing you typed is lost.`;
 const FAILED_MESSAGE = `${NOT_SAVED} Try again; nothing you typed is lost.`;
 const CHOOSE_MESSAGE = 'Choose how they are related, or Not known yet.';
+const JOINED_MESSAGE = 'This box is joined; undo the join to edit it.';
 const YEAR_MESSAGE = 'Years are four digits, like 1952.';
 const UNKNOWN = 'unknown';
 
@@ -100,6 +101,7 @@ export default function AddRelativeScreen({ navigation, route }) {
   const [deathYear, setDeathYear] = useState(edit?.deathYear ? String(edit.deathYear) : '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [joinId, setJoinId] = useState(null); // 072 T024: set when the Hub refused an edit of a joined box
   useBusyWhile(!!(name || birthYear || deathYear), 'typing');
 
   const personId = relatedToId ?? me?.id ?? null;
@@ -117,6 +119,7 @@ export default function AddRelativeScreen({ navigation, route }) {
 
   const handleSave = useCallback(async () => {
     setError('');
+    setJoinId(null);
     const born = yearOf(birthYear);
     const died = hasDied ? yearOf(deathYear) : { empty: true };
     if (place) {
@@ -153,11 +156,27 @@ export default function AddRelativeScreen({ navigation, route }) {
       }
       navigation.goBack();
     } catch (err) {
-      setError(saveFailureText(err));
+      if (edit && err?.status === 409 && err.reason === 'joined') {
+        setJoinId(err.joinId ?? '');
+        setError(JOINED_MESSAGE);
+      } else setError(saveFailureText(err));
     } finally {
       setBusy(false);
     }
   }, [accessToken, edit, place, name, word, personId, birthYear, hasDied, deathYear, navigation]);
+
+  // 072 T024: the way to the joined screen, where "Undo the join" lives.
+  const openJoined = useCallback(async () => {
+    try {
+      const joins = await getJoins(accessToken);
+      const join = joins.find((j) => j.id === joinId)
+        ?? joins.find((j) => [j.keep?.id, j.absorbed?.id, j.result?.id].includes(edit?.id));
+      if (!join) { setError('That join could not be found. Go back and look at the Family screen.'); return; }
+      navigation.navigate('JoinedIntoOne', { join });
+    } catch (err) {
+      setError(err?.offline ? 'A connection is needed to open the joined screen.' : 'The joined screen could not be opened. Try again.');
+    }
+  }, [accessToken, joinId, edit?.id, navigation]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -235,6 +254,11 @@ export default function AddRelativeScreen({ navigation, route }) {
         </Text>}
 
         {!!error && <Text testID="relative-error" style={styles.error}>{error}</Text>}
+        {joinId !== null && (
+          <TouchableOpacity testID="relative-open-joined" accessibilityRole="button" accessibilityLabel="Open the joined screen" onPress={openJoined}>
+            <Text style={styles.link}>Open the joined screen</Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -279,6 +303,7 @@ const useStyles = makeStyles((p) => ({
   tickText: { fontSize: 16, color: p.textStrong },
   note: { fontSize: 13, color: p.textMuted, marginTop: 20, lineHeight: 18 },
   error: { fontSize: 14, color: p.danger, marginTop: 14 },
+  link: { fontSize: 15, fontWeight: '600', color: p.primaryText, marginTop: 10 },
   footer: {
     flexDirection: 'row', gap: 12, padding: 16, backgroundColor: p.surface,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line,

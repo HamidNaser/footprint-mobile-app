@@ -327,7 +327,7 @@ describe('FamilyHome is today\'s Family screen, unchanged (FR-027)', () => {
     const tree = await mountStack();
     const state = navOf(tree, 'FamilyHome').getState();
 
-    expect(state.routeNames).toEqual(['FamilyHome', 'FamilyOf', 'AddRelative']);
+    expect(state.routeNames).toEqual(['FamilyHome', 'FamilyOf', 'AddRelative', 'JoinedIntoOne']);
     expect(state.routes.map((r) => r.name)).toEqual(['FamilyHome']);
     expect(state.index).toBe(0);
     // Nothing to pop, so the phone's Back does here exactly what it did before this task.

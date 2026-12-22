@@ -59,7 +59,7 @@ import ViewingBar from '../components/family/ViewingBar';
 import FamilyOfferCard from '../components/family/FamilyOfferCard';
 import { getFamilyOffers, refreshLocalMemories } from '../services/FamilyOfferService';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
-import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts, answerProbable } from '../services/FamilyService';
+import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts, answerProbable, getJoins } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -915,6 +915,9 @@ export default function FamilyScreen({ navigation, route }) {
   const { user, accessToken } = useAuth();
   const { branchData, listData, peopleData, unplacedData, truncated: ownTruncated, isLoading, error, refresh, clearTree } = useFamilyTree();
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
+  // 072 T024: the joins of the viewer's own family, for the notice and the person's menu row.
+  // Never on somebody else's family; a failed read keeps what was shown last.
+  const [joins, setJoins] = useState([]);
   const [offerGenerations, setOfferGenerations] = useState({}); // 066: per person
   const [offersHidden, setOffersHidden] = useState({}); // 066: people whose offers are being read again
   const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
@@ -1097,6 +1100,21 @@ export default function FamilyScreen({ navigation, route }) {
   // The ⋮ sheet (038 T011, FR-001/FR-006): who it is open for, and the advisory access check
   // for an account holder, fed into `menuFor` once it resolves.
   const [menuPerson, setMenuPerson] = useState(null);
+  useEffect(() => {
+    if (route?.name === 'FamilyOf') return undefined;
+    let alive = true;
+    const read = () => {
+      Promise.resolve().then(() => getJoins(accessToken)).then((list) => { if (alive) setJoins(list); }).catch(() => {});
+    };
+    read();
+    const unsubscribe = subscribeFamilyChanged(read);
+    return () => { alive = false; unsubscribe(); };
+  }, [route?.name, accessToken]);
+  const joinOf = useCallback((person) => (!person ? null : joins.find((j) => (
+    j.result?.id === person.id
+    || (Array.isArray(person.joinedFrom) && person.joinedFrom.some((id) => id === j.keep?.id || id === j.absorbed?.id))
+  )) ?? null), [joins]);
+  const menuJoin = !isFamilyOf ? joinOf(menuPerson) : null;
   const [menuAccess, setMenuAccess] = useState(null);
   // 039 T056: the viewer's confirmed family link to the person, once found -- Change my word and Remove from family wait for it.
   const [menuLink, setMenuLink] = useState(null);
@@ -1165,8 +1183,8 @@ export default function FamilyScreen({ navigation, route }) {
       : menuPerson;
     // 072 T015 (US7.5): only on the viewer's own family, only for a box they typed themselves.
     const canEdit = !isFamilyOf && menuPerson.addedByHand === true && !!user?.id && menuPerson.ownerId === user.id;
-    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink, canEdit });
-  }, [menuPerson, menuAccess, menuLink, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember, user?.id]);
+    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink, canEdit, joined: !!menuJoin });
+  }, [menuPerson, menuAccess, menuLink, menuJoin, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember, user?.id]);
 
   // 072 T015: the same page as "Add a relative", in edit mode, filled from the box.
   const handleEditBox = useCallback(() => {
@@ -1183,6 +1201,13 @@ export default function FamilyScreen({ navigation, route }) {
       },
     });
   }, [menuPerson, navigation, handleMenuClose]);
+
+  // 072 T024 (US4.6): the person's way to "Joined into one person", for a kept join too.
+  const handleOpenJoined = useCallback(() => {
+    const join = menuJoin;
+    handleMenuClose();
+    if (join) navigation.navigate('JoinedIntoOne', { join });
+  }, [menuJoin, navigation, handleMenuClose]);
 
   // T018 (FR-019): a no-account relative's "View details" content, carried into `PersonSheet`'s
   // `details` prop -- only for a person with no account (`menuFor` offers `viewDetails` on
@@ -1502,6 +1527,21 @@ export default function FamilyScreen({ navigation, route }) {
         />
       )}
 
+      {/* 072 T024 (US4.3): one slim notice per join not yet kept; Look opens "Joined into one person". */}
+      {!isFamilyOf && joins.filter((j) => j.kept === false).map((j) => (
+        <View key={j.id} testID={`join-notice-${j.id}`} style={styles.notice}>
+          <Text style={styles.noticeText}>{`We joined 2 boxes for ${firstNameOf(j.result?.name ?? j.keep?.name)}.`}</Text>
+          <TouchableOpacity
+            testID={`join-notice-look-${j.id}`}
+            accessibilityRole="button"
+            accessibilityLabel="Look"
+            onPress={() => navigation.navigate('JoinedIntoOne', { join: j })}
+          >
+            <Text style={styles.retryText}>Look</Text>
+          </TouchableOpacity>
+        </View>
+      ))}
+
       {/* "Show X's family" couldn't be done (038 T012, FR-025, prototype cannot-check): the
           family below is unchanged -- this is the only thing that appears or disappears. */}
       {familyNotice && (
@@ -1631,6 +1671,7 @@ export default function FamilyScreen({ navigation, route }) {
         onChangeWord={handleChangeWord}
         onRemove={handleRemove}
         onEdit={handleEditBox}
+        onJoined={handleOpenJoined}
         onClose={handleMenuClose}
       />
       <AddSomeoneSheet

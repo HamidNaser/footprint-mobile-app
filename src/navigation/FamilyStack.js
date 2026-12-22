@@ -26,6 +26,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import FamilyScreen from '../screens/FamilyScreen';
 import AddRelativeScreen from '../screens/AddRelativeScreen';
+import JoinedIntoOneScreen from '../screens/JoinedIntoOneScreen';
 import { FamilyViewProvider } from '../context/FamilyViewContext';
 
 const Stack = createNativeStackNavigator();
@@ -38,6 +39,8 @@ export default function FamilyStack() {
         <Stack.Screen name="FamilyOf" component={FamilyScreen} />
         {/* 072 T015: add (or edit) a relative by hand -- a full page, not a popup. */}
         <Stack.Screen name="AddRelative" component={AddRelativeScreen} />
+        {/* 072 T024: two boxes joined into one person: Undo the join / Keep it (screen 17). */}
+        <Stack.Screen name="JoinedIntoOne" component={JoinedIntoOneScreen} />
       </Stack.Navigator>
     </FamilyViewProvider>
   );

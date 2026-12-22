@@ -618,7 +618,7 @@ export async function updateRelative(accessToken, id, fields) {
 async function sendBox(accessToken, url, method, body) {
   let response;
   try {
-    response = await fetch(url, { method, headers: authHeaders(accessToken), body: JSON.stringify(body) });
+    response = await fetch(url, { method, headers: authHeaders(accessToken), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   } catch (cause) {
     const error = new Error('No connection');
     error.offline = true;
@@ -630,6 +630,7 @@ async function sendBox(accessToken, url, method, body) {
     const error = new Error(data?.error || `Request failed (${response.status})`);
     error.status = response.status;
     error.reason = typeof data?.error === 'string' ? data.error : null;
+    error.joinId = typeof data?.joinId === 'string' ? data.joinId : null; // 072 T024: 409 "joined"
     throw error;
   }
   return data;
@@ -644,6 +645,30 @@ export async function answerProbable(accessToken, personKey, answer, word) {
   const body = { personKey, answer };
   if (answer === 'confirmed' && word) body.word = word;
   const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/answers`, 'POST', body);
+  notifyFamilyChanged();
+  return data;
+}
+
+/**
+ * 072 T024: the joins in the viewer's own family (`GET family/joins`, newest first). Each is
+ * `{ id, keep, absorbed, result, joinedAt, kept }`; the notice shows those with `kept: false`, the person's
+ * page offers the screen for any. Rejects with `status`, or `offline: true` when nothing arrived.
+ */
+export async function getJoins(accessToken) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/joins`, 'GET');
+  return Array.isArray(data?.joins) ? data.joins : [];
+}
+
+/** 072 T024: "Undo the join": both boxes show again. Tells the family tree to read again once done. */
+export async function undoJoin(accessToken, joinId) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/joins/${encodeURIComponent(joinId)}/undo`, 'POST');
+  notifyFamilyChanged();
+  return data;
+}
+
+/** 072 T024: "Keep it": the notice goes, the join stays. A 409 means the join was already undone. */
+export async function keepJoin(accessToken, joinId) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/joins/${encodeURIComponent(joinId)}/keep`, 'POST');
   notifyFamilyChanged();
   return data;
 }

@@ -55,6 +55,8 @@ function labelFor(kind, person) {
       return 'View details';
     case 'editBox':
       return 'Edit details';
+    case 'joinedInto':
+      return 'Joined into one person';
     case 'block':
       return BLOCK_ACTION;
     case 'changeWord':
@@ -71,10 +73,12 @@ function labelFor(kind, person) {
 }
 
 /** Which prop callback a row's `kind` reports to, or `undefined` for `viewDetails` (T018). */
-function callbackFor(kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit }) {
+function callbackFor(kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit, onJoined }) {
   switch (kind) {
     case 'editBox':
       return onEdit;
+    case 'joinedInto':
+      return onJoined;
     case 'changeWord':
       return onChangeWord;
     case 'removeFamily':
@@ -158,6 +162,7 @@ function PersonDetails({ person, details, onClose }) {
  * @param {() => void} [props.onShowFamily] - called for an enabled `showFamily` row.
  * @param {() => void} [props.onBlock] - 039 T034: called for the `block` row.
  * @param {() => void} [props.onChangeWord] - 039 T056: called for the `changeWord` row.
+ * @param {() => void} [props.onJoined] - 072 T024: called for the `joinedInto` row.
  * @param {() => void} [props.onEdit] - 072 T015: called for the `editBox` row (the viewer's own hand-added box).
  * @param {() => void} [props.onRemove] - 039 T056: called for the `removeFamily` / `removeFriend` row.
  * @param {() => void} props.onClose - Cancel, the backdrop, `onRequestClose` (Android Back), or
@@ -174,6 +179,7 @@ export default function PersonSheet({
   onChangeWord,
   onRemove,
   onEdit,
+  onJoined,
   onClose,
 }) {
   const styles = useStyles();
@@ -229,7 +235,7 @@ export default function PersonSheet({
 
                 {rows.map((row) => {
                   const label = labelFor(row.kind, person);
-                  const callback = callbackFor(row.kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit });
+                  const callback = callbackFor(row.kind, { onViewProfile, onShowFamily, onBlock, onChangeWord, onRemove, onEdit, onJoined });
                   const rowTestId = `person-sheet-row-${row.kind}`;
 
                   return (

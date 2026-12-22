@@ -143,3 +143,11 @@ describe('Block row (039 T034, FR-022)', () => {
     expect(menuFor({ person: { linkedUserId: 'u1' }, isCentre: false, isSignedIn: true, access: null })).toEqual([]);
   });
 });
+
+describe('072 T024: joined row', () => {
+  const person = { name: 'Yusuf Sample', linkedUserId: 'u-y' };
+  it('is offered only for a joined person', () => {
+    expect(menuFor({ person, isCentre: false, isSignedIn: false, access: 'ok', joined: true }).map((r) => r.kind)).toContain('joinedInto');
+    expect(menuFor({ person, isCentre: false, isSignedIn: false, access: 'ok' }).map((r) => r.kind)).not.toContain('joinedInto');
+  });
+});
