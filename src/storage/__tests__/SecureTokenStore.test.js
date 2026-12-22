@@ -38,9 +38,30 @@
  * `migrate()`'s own shape, as this suite exercises it (my reading of the task line, written down
  * because none of this is spelled out verbatim -- see "Assumptions" below each is first tested):
  *
- *   1. If MIGRATION_KEYS.DONE already exists: do nothing. (clause: "repeated... safe to repeat")
+ *   1. If MIGRATION_KEYS.DONE already exists: no migration work (no reads of the old sources, no
+ *      writes, no removals -- clause: "repeated... safe to repeat"). It does still check
+ *      `SecureStore.isAvailableAsync()` once, purely to keep `isMemoryOnly()` current for this
+ *      process -- without this, a process that starts with DONE already true would have no way
+ *      to know, before the first sign-in attempt, whether to tell the screens "protected storage
+ *      cannot be used" (Acceptance Scenario US5.3: the sign-in screen has to say *why* it is
+ *      asking again, and it has to know that before the person does anything).
  *   2. Otherwise read, once: the old `@footprint_auth` blob, the three old `@footprint/*` keys,
  *      and whichever of the three secure keys already exist.
+ *
+ *      **Per-field precedence between the two old sources.** `AuthContext.js`'s
+ *      `@footprint_auth` blob and `ApiClient.js`'s three separate `@footprint/*` keys are two
+ *      independent copies of the same values, and the existing code does not keep them
+ *      perfectly in lockstep: `ApiClient.setTokens` only persists `@footprint/refresh_token`
+ *      `if (this._refreshToken)`, while `AuthContext.saveAuth` always persists `refreshToken` in
+ *      the blob, and `AuthContext`'s `onTokensChanged` bridge keeps the blob's old refresh token
+ *      when a refresh response omits one (`freshRefresh ?? parsed.refreshToken`). So a real phone
+ *      can have a refresh token in one source and not the other, or two different values. For
+ *      each field (access token, refresh token, expiry) independently: take the separate
+ *      `@footprint/*` key's value if that key is present; otherwise fall back to the blob's
+ *      matching field. When both are present and disagree, **the separate key wins** -- it is the
+ *      one `ApiClient`'s own refresh cycle keeps live. A field present in the blob alone (the
+ *      separate key absent) must still be migrated; dropping it would sign someone out, which
+ *      SC-006 forbids ("nobody already signed in is signed out by it").
  *   3. Nothing old at all, and no secure leftovers either: write DONE, done. ("nothing to
  *      migrate" clause)
  *   4. Nothing old at all, but one or more secure keys already hold a value, and neither mark
@@ -49,23 +70,43 @@
  *   5. Something old exists, or MIGRATION_KEYS.STARTED already exists (a migration in progress):
  *      run / resume the migration --
  *        a. if a secure key already holds a value, leave it alone (do not re-derive it from a
- *           possibly-rotated old value) -- else write it from the old value (access token, then
- *           its expiry, then the refresh token, in that order);
+ *           possibly-rotated old value) -- else write it from the old value (per the precedence
+ *           rule in step 2), access token, then its expiry, then the refresh token, in that
+ *           order;
  *        b. write MIGRATION_KEYS.STARTED (once, if not already there);
  *        c. remove the three old `@footprint/*` keys;
  *        d. rewrite `@footprint_auth` with its `accessToken`/`refreshToken` fields stripped,
  *           everything else intact;
  *        e. write MIGRATION_KEYS.DONE.
  *      Any step in 5 throwing: keep serving the just-read token pair from memory for this
- *      process (the person stays signed in), bump MIGRATION_KEYS.TRIES, and stop -- the next
- *      start retries from step 2, and 5a/5c/5d each check what is already true before acting, so
- *      a retry never repeats a step that already landed. At TRIES >= 3, additionally delete the
- *      old tokens outright (3c/3d) even though the migration itself did not complete.
+ *      process (the person stays signed in; `isMemoryOnly()` stays **false** -- this is a
+ *      transient hiccup with a retry already scheduled for the next start, not "protected
+ *      storage cannot be used", and the screens must not say the latter), bump
+ *      MIGRATION_KEYS.TRIES, and stop -- the next start retries from step 2, and 5a/5c/5d each
+ *      check what is already true before acting, so a retry never repeats a step that already
+ *      landed. **At TRIES >= 3**: additionally delete the old tokens outright (5c/5d) even though
+ *      the migration itself did not complete, and -- to close a gap where a fourth start could
+ *      otherwise land in step 4 and wipe a secure key that *did* make it through before the third
+ *      failure -- also write MIGRATION_KEYS.DONE, making this a deliberate terminal state. A
+ *      future start that reaches step 1 and finds DONE already there never reaches step 4 at
+ *      all, so a partially-migrated secure key from before the escalation is never mistaken for a
+ *      Keychain survivor. **`isMemoryOnly()`'s value after this escalation is deliberately left
+ *      open** -- unlike step 6, nothing here proved secure storage itself is unusable (the
+ *      failure was one specific key's write always rejecting; a later `setTokens()` elsewhere on
+ *      the same device might succeed fine), so asserting the flag either way here would be
+ *      guessing at a product decision the task line does not make. Not tested either way; a note
+ *      for whoever builds T049 to settle.
  *   6. If, in step 5, secure storage reports itself unavailable: never write to secure storage,
  *      and never fall back to writing the tokens into ordinary storage either (FR-012). Still
  *      delete the old tokens (SC-006), still write DONE (there is nothing left to migrate to),
  *      and keep the just-read pair in memory for this process only -- `isMemoryOnly()` reports
  *      true, and the pair does not survive a restart.
+ *
+ * **AsyncStorage access is individual, sequential `getItem`/`setItem`/`removeItem` calls, never
+ * `multiGet`/`multiSet`/`multiRemove`** -- matching the existing `AuthContext.js`/`ApiClient.js`
+ * convention. This suite's mock only exposes the three single-key methods, and several tests
+ * (the ordering assertions, the "did not re-write an already-secured key" checks) depend on each
+ * key's read/write being individually observable.
  *
  * ## Why `jest.resetModules()` appears so often
  *
@@ -227,19 +268,29 @@ describe('tokens live only in secure storage once set', () => {
 
     expect(secureData.get(SECURE_KEYS.ACCESS_TOKEN)).toBe('a1');
     expect(secureData.get(SECURE_KEYS.REFRESH_TOKEN)).toBe('r1');
-    expect(mockAsyncStorage.setItem).not.toHaveBeenCalledWith(expect.anything(), expect.stringContaining('a1'));
+    // The stronger, full-sweep form (not just "not called with a1"): nothing that signs this
+    // person in landed under *any* ordinary-storage key, expected or not.
+    for (const value of ordinaryData.values()) {
+      expect(value).not.toContain('a1');
+      expect(value).not.toContain('r1');
+    }
     expect(await SecureTokenStore.getAccessToken()).toBe('a1');
     expect(await SecureTokenStore.getRefreshToken()).toBe('r1');
   });
 
   it('a fresh process with nothing to migrate reads tokens straight from secure storage', async () => {
+    // migrate() first, as the real app bootstrap does ("before anything reads a token") --
+    // this is also what plants MIGRATION_KEYS.DONE before setTokens runs, so the second start
+    // below finds a completed migration rather than the "nothing old, secure keys present, no
+    // marks" shape that means a Keychain survivor (see the dedicated describe block below).
     let mod = freshStart();
+    await mod.SecureTokenStore.migrate(); // nothing to migrate; writes MIGRATION_KEYS.DONE
     await mod.SecureTokenStore.setTokens({ accessToken: 'a1', refreshToken: 'r1', expiresIn: 3600 });
 
     // A real restart: SecureTokenStore's own module state (any in-memory cache) is gone, only
-    // what is actually in `secureData` remains.
+    // what is actually in `secureData` / `ordinaryData` remains.
     mod = freshStart();
-    await mod.SecureTokenStore.migrate(); // nothing to migrate; still the required first call
+    await mod.SecureTokenStore.migrate(); // DONE already exists; no-op
     mockSecureStore.getItemAsync.mockClear();
 
     expect(await mod.SecureTokenStore.getAccessToken()).toBe('a1');
@@ -255,14 +306,16 @@ describe('tokens live only in secure storage once set', () => {
 describe('the first start after the update', () => {
   it('reads the old sources, writes the secure copies, marks it started, then removes the old keys, in that order', async () => {
     seedSignedInUnderOldScheme({ accessToken: 'old-access', refreshToken: 'old-refresh' });
+    const expectedExpiry = ordinaryData.get(OLD_EXPIRY_KEY); // captured before migrate() removes it
     const { SecureTokenStore, SECURE_KEYS, MIGRATION_KEYS } = freshStart();
 
     await SecureTokenStore.migrate();
 
-    // The values actually moved.
+    // The values actually moved -- the expiry is the exact value that was migrated, not just
+    // "something truthy".
     expect(secureData.get(SECURE_KEYS.ACCESS_TOKEN)).toBe('old-access');
     expect(secureData.get(SECURE_KEYS.REFRESH_TOKEN)).toBe('old-refresh');
-    expect(secureData.get(SECURE_KEYS.TOKEN_EXPIRY)).toBeTruthy();
+    expect(secureData.get(SECURE_KEYS.TOKEN_EXPIRY)).toBe(expectedExpiry);
 
     // The old copies are gone: the three separate keys outright, the blob's token fields only.
     expect(ordinaryData.has(OLD_ACCESS_KEY)).toBe(false);
@@ -275,6 +328,19 @@ describe('the first start after the update', () => {
     expect(strippedBlob.profileFetchedAt).toBe(1700000000000);
 
     expect(ordinaryData.get(MIGRATION_KEYS.DONE)).toBeTruthy();
+
+    // A normal, fully secure-backed migration is not "memory only" -- a constant
+    // `isMemoryOnly() => true` implementation must not pass this suite (it would tell every
+    // signed-in person on every screen that they have to sign in every time).
+    expect(SecureTokenStore.isMemoryOnly()).toBe(false);
+
+    // Nothing that signs this person in is left anywhere in ordinary storage (SC-006), not just
+    // under the three known old keys -- a full sweep, the same strength used in the
+    // memory-only-mode tests below.
+    for (const value of ordinaryData.values()) {
+      expect(value).not.toContain('old-access');
+      expect(value).not.toContain('old-refresh');
+    }
 
     // Order: both secure writes, then STARTED, then the old-key removals, then the blob
     // rewrite, then DONE.
@@ -302,6 +368,50 @@ describe('the first start after the update', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Important finding from review: the fixture above always keeps `@footprint_auth`'s token
+// fields and the three separate `@footprint/*` keys in agreement, so which source migration
+// actually reads from -- or how it reconciles them when they disagree -- was untested. See the
+// per-field precedence rule written into the contract header (step 2): the separate key wins
+// when both exist; the blob is the only source for a field whose separate key is missing.
+// ---------------------------------------------------------------------------
+
+describe('the two old sources can disagree', () => {
+  it('migrates a refresh token that exists only in the @footprint_auth blob', async () => {
+    // ApiClient.setTokens only persists the separate refresh-token key `if (this._refreshToken)`
+    // -- a real phone can reach a state where the blob has a refresh token the separate key
+    // never got. Losing it here would be an SC-006 violation (signing someone out who was
+    // signed in).
+    seedOldAuthBlob({ user: { id: 'u1' }, accessToken: 'old-access', refreshToken: 'blob-only-refresh' });
+    seedOldTokenKeys({ accessToken: 'old-access', tokenExpiry: 1800000000000 }); // no refresh key at all
+    const { SecureTokenStore, SECURE_KEYS } = freshStart();
+
+    await SecureTokenStore.migrate();
+
+    expect(secureData.get(SECURE_KEYS.REFRESH_TOKEN)).toBe('blob-only-refresh');
+    expect(await SecureTokenStore.getRefreshToken()).toBe('blob-only-refresh');
+  });
+
+  it('prefers the separate @footprint/refresh_token key over a stale value in the blob', async () => {
+    // The reverse disagreement: AuthContext's onTokensChanged bridge keeps the blob's *old*
+    // refresh token when a refresh response did not return a new one (`freshRefresh ??
+    // parsed.refreshToken`), while ApiClient's own copy under the separate key is the one that
+    // actually moved on. The separate key is the live one and must win.
+    seedOldAuthBlob({ user: { id: 'u1' }, accessToken: 'old-access', refreshToken: 'stale-blob-refresh' });
+    seedOldTokenKeys({
+      accessToken: 'old-access',
+      refreshToken: 'fresh-key-refresh',
+      tokenExpiry: 1800000000000,
+    });
+    const { SecureTokenStore, SECURE_KEYS } = freshStart();
+
+    await SecureTokenStore.migrate();
+
+    expect(secureData.get(SECURE_KEYS.REFRESH_TOKEN)).toBe('fresh-key-refresh');
+    expect(await SecureTokenStore.getRefreshToken()).toBe('fresh-key-refresh');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Clause: "each step failing in turn ... leaves the person signed in and the next start finishes
 // the job" -- one sub-test per named step.
 // ---------------------------------------------------------------------------
@@ -323,6 +433,12 @@ describe('a step failing partway leaves the person signed in, and the next start
     // But the person is still signed in this session.
     expect(await mod.SecureTokenStore.getAccessToken()).toBe('old-access');
     expect(await mod.SecureTokenStore.getRefreshToken()).toBe('old-refresh');
+
+    // A transient write failure with a retry already scheduled for the next start is not the
+    // same thing as "protected storage cannot be used" -- the screens must not say the latter
+    // over a hiccup. Contrast with the dedicated "secure storage unavailable" tests below, where
+    // this is true.
+    expect(mod.SecureTokenStore.isMemoryOnly()).toBe(false);
 
     // The next start (secure storage behaving again) finishes the job.
     mod = freshStart();
@@ -500,9 +616,13 @@ describe('secure storage unavailable at migration time', () => {
     }
 
     // A real restart: the memory-only pair does not survive it (Acceptance Scenario US5.3 --
-    // "it asks the person to sign in each time").
+    // "it asks the person to sign in each time"), and the flag is still set -- secure storage is
+    // still unavailable, so the screens must still say why a fresh sign-in is being asked for,
+    // not merely show a plain "you're signed out".
     mod = freshStart();
+    await mod.SecureTokenStore.migrate();
     expect(await mod.SecureTokenStore.getAccessToken()).toBeNull();
+    expect(mod.SecureTokenStore.isMemoryOnly()).toBe(true);
   });
 });
 
@@ -572,8 +692,13 @@ describe('a genuinely fresh install (nothing old, nothing secure, no marks)', ()
 
     expect(ordinaryData.get(mod.MIGRATION_KEYS.DONE)).toBeTruthy();
     expect(await mod.SecureTokenStore.getAccessToken()).toBeNull();
+    // Nothing is written, because there is nothing to migrate. Deliberately not asserting
+    // deleteItemAsync was never called: an implementation that always clears the three secure
+    // keys idempotently (read-then-delete, or an unconditional delete-if-exists) before checking
+    // whether there was anything to migrate is equally legitimate here, since there is nothing
+    // in secureData for a delete to disturb either way.
     expect(mockSecureStore.setItemAsync).not.toHaveBeenCalled();
-    expect(mockSecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    expect(secureData.size).toBe(0);
   });
 });
 
@@ -623,6 +748,29 @@ describe('three consecutive failed starts', () => {
 
     // The person was still signed in for each of the three failed starts.
     expect(await mod.SecureTokenStore.getAccessToken()).toBe('old-access');
+
+    // The escalation is a deliberate terminal state, written here on purpose (see the contract
+    // note under step 5 above): without MIGRATION_KEYS.DONE, a fourth start would fall through
+    // to step 1 finding no marker, see no old keys (just deleted) and no secure keys (the write
+    // that kept failing never landed one), and could be mistaken for the "nothing to migrate"
+    // case -- harmless here since no secure key landed before the escalation, but the same shape
+    // as the Keychain-survivor branch in step 4 if even one secure key *had* landed first. DONE
+    // being already true closes that off a fourth start would otherwise have to get right.
+    expect(ordinaryData.get(mod.MIGRATION_KEYS.DONE)).toBeTruthy();
+
+    // `isMemoryOnly()`'s value from here on is deliberately NOT asserted: unlike the
+    // "secure storage unavailable" tests (where `isAvailableAsync()` itself reports false, a
+    // device-wide, presumably durable fact), this escalation was forced by one specific key's
+    // write always failing -- which could be a corrupted single Keychain item rather than a
+    // broken device, so a later `setTokens()` (a fresh sign-in) might succeed perfectly well.
+    // Whether the screens should still say "protected storage could not be used" at this exact
+    // moment is a genuine product call the task line does not settle; left to T049 /
+    // whoever reconciles this contract, rather than asserted here on a guess.
+
+    // A fourth start: DONE already exists, so it is the plain no-op path (step 1), not a
+    // Keychain-survivor check -- nothing left to wipe, nothing left to migrate.
+    mod = freshStart();
+    await expect(mod.SecureTokenStore.migrate()).resolves.toBeUndefined();
   });
 });
 
