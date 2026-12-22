@@ -88,6 +88,7 @@ async function removeOldTokenSources(oldBlob) {
     const stripped = { ...oldBlob };
     delete stripped.accessToken;
     delete stripped.refreshToken;
+    delete stripped.tokenExpiry;
     await AsyncStorage.setItem(OLD_AUTH_KEY, JSON.stringify(stripped));
   }
 }
@@ -109,7 +110,16 @@ async function migrate() {
   }
 
   const oldBlobRaw = await AsyncStorage.getItem(OLD_AUTH_KEY);
-  const oldBlob = oldBlobRaw != null ? JSON.parse(oldBlobRaw) : null;
+  let oldBlob = null;
+  if (oldBlobRaw != null) {
+    try {
+      oldBlob = JSON.parse(oldBlobRaw);
+    } catch {
+      // A blob that cannot be parsed (corrupt/truncated on a years-old install) holds no
+      // migratable tokens -- treat it as absent rather than letting migrate() reject forever.
+      oldBlob = null;
+    }
+  }
   const oldAccessSeparate = await AsyncStorage.getItem(OLD_ACCESS_KEY);
   const oldRefreshSeparate = await AsyncStorage.getItem(OLD_REFRESH_KEY);
   const oldExpirySeparate = await AsyncStorage.getItem(OLD_EXPIRY_KEY);
@@ -182,16 +192,20 @@ async function migrate() {
     // 5e
     await AsyncStorage.setItem(MIGRATION_KEYS.DONE, 'true');
   } catch {
-    const tries = await bumpMigrationTries();
-    if (tries >= 3) {
-      // Escalate: a deliberate terminal state, so a fourth start cannot land in step 4 and wipe
-      // a secure key that did make it through before these failures.
-      try {
+    // Best-effort from here down: the same storage failure that triggered this catch (full
+    // disk, corrupt SQLite -- not necessarily key-specific) could also make the tries-bump or
+    // the escalation write fail, and none of that may propagate out of migrate() either --
+    // the whole point of the retry-then-escalate design is that it never rejects.
+    try {
+      const tries = await bumpMigrationTries();
+      if (tries >= 3) {
+        // Escalate: a deliberate terminal state, so a fourth start cannot land in step 4 and
+        // wipe a secure key that did make it through before these failures.
         await removeOldTokenSources(oldBlob);
         await AsyncStorage.setItem(MIGRATION_KEYS.DONE, 'true');
-      } catch {
-        // Best-effort; the next start retries from step 2 either way.
       }
+    } catch {
+      // Best-effort; the next start retries from step 2 either way.
     }
   }
 }
@@ -202,8 +216,12 @@ async function getAccessToken() {
     const value = await SecureStore.getItemAsync(SECURE_KEYS.ACCESS_TOKEN);
     if (value != null) return value;
   } catch {
-    // A secure key that cannot be read means signed out, not a crash.
-    return null;
+    // A throw here is not necessarily "signed out" -- on a platform where secure storage is
+    // genuinely unavailable, expo-secure-store's getItemAsync throws rather than resolving
+    // null (the native method does not exist at all), and that must still fall through to the
+    // in-memory session cache (FR-012's memory-only fallback), not sign the person out within
+    // the same process.
+    return sessionAccessToken ?? null;
   }
   return sessionAccessToken ?? null;
 }
@@ -214,7 +232,7 @@ async function getRefreshToken() {
     const value = await SecureStore.getItemAsync(SECURE_KEYS.REFRESH_TOKEN);
     if (value != null) return value;
   } catch {
-    return null;
+    return sessionRefreshToken ?? null;
   }
   return sessionRefreshToken ?? null;
 }
@@ -237,7 +255,12 @@ async function setTokens({ accessToken, refreshToken, expiresIn }) {
   try {
     await SecureStore.setItemAsync(SECURE_KEYS.ACCESS_TOKEN, accessToken);
     await SecureStore.setItemAsync(SECURE_KEYS.REFRESH_TOKEN, refreshToken);
-    const expiryTime = Date.now() + (Number(expiresIn) || 0) * 1000;
+    // A missing/non-numeric `expiresIn` is treated as a zero-TTL expiry below, same as before --
+    // but explicitly, via Number.isFinite, rather than via `|| 0`, which would silently coerce
+    // NaN/undefined into the same "already expired" value as a genuine zero-TTL response.
+    const numericExpiresIn = Number(expiresIn);
+    const expirySeconds = Number.isFinite(numericExpiresIn) ? numericExpiresIn : 0;
+    const expiryTime = Date.now() + expirySeconds * 1000;
     await SecureStore.setItemAsync(SECURE_KEYS.TOKEN_EXPIRY, String(expiryTime));
     memoryOnly = false;
   } catch {
