@@ -24,6 +24,8 @@ import ChangePasswordScreen from '../screens/ChangePasswordScreen';
 import SecondStepSetupScreen from '../screens/SecondStepSetupScreen';
 import SecondStepManageScreen from '../screens/SecondStepManageScreen';
 import SpareCodesScreen from '../screens/SpareCodesScreen';
+// 074 T059/T060: Settings, Account group, "Download my memories" (US3).
+import DownloadMemoriesScreen from '../screens/DownloadMemoriesScreen';
 import HelpScreen from '../screens/HelpScreen';
 import RequestsScreen from '../screens/RequestsScreen';
 import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
@@ -300,6 +302,15 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="SpareCodes"
               component={SpareCodesScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 074 (T059/T060): Settings, Account group, "Download my memories" (US3) -- a real
+                registered screen reached from a plain SettingsRow, like every sibling above. */}
+            <Stack.Screen
+              name="DownloadMemories"
+              component={DownloadMemoriesScreen}
               options={{
                 presentation: 'card',
               }}

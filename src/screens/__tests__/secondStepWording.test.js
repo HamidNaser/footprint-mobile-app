@@ -159,11 +159,13 @@ describe('074 constitution I -- two-step sign-in and the memories download carry
     // exist, so their own entries above flip from `it.skip` to a real scan -- updated here per
     // this test's own instruction ("Update the expected list below as each task above adds its
     // file"), not a loosening of the guard itself.
+    // 074 T060: DownloadMemoriesScreen.js now exists too, so its own entry flips the same way.
     expect(existing).toEqual([
       'SecondStepSignInScreen.js',
       'SecondStepSetupScreen.js',
       'SpareCodesScreen.js',
       'SecondStepManageScreen.js',
+      'DownloadMemoriesScreen.js',
       'HelpScreen.js',
     ]);
   });

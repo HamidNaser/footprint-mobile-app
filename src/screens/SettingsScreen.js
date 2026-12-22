@@ -845,6 +845,16 @@ export default function SettingsScreen({ navigation }) {
                   />
                 )
               )}
+              {/* 074 T059/T060: Settings, Account group, "Download my memories" (US3,
+                  a-p-dl-row) -- a static row, never reading anything itself; only pressing it
+                  opens the registered DownloadMemories screen, which does the reading. */}
+              <SettingsRow
+                icon="download-outline"
+                iconColor={palette.textMuted}
+                title="Download my memories"
+                subtitle="Get a copy of everything you saved"
+                onPress={() => navigation.navigate('DownloadMemories')}
+              />
               <SettingsRow
                 icon="log-out-outline"
                 iconColor={palette.danger}
