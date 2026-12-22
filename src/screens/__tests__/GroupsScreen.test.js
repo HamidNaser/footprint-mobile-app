@@ -61,6 +61,20 @@ beforeEach(() => {
 afterEach(() => { act(() => tree.unmount()); });
 
 describe('GroupsScreen', () => {
+  it('075 T016: shows each group\'s round picture beside its name (emoji, or initials) and never offers to change it', async () => {
+    listGroups.mockResolvedValue([{ ...CLOSE, picture: 'emoji:house' }, SOLO]);
+    const root = await mount();
+    const pic = (id) => byId(root, `group-row-${id}`).findAll((n) => typeof n.type === 'string' && n.props.testID === 'group-picture');
+    expect(pic('g1')).toHaveLength(1);
+    expect(pic('g2')).toHaveLength(1);
+    expect(texts(byId(root, 'group-row-g1'))).toContain('\u{1F3E0}');
+    expect(texts(byId(root, 'group-row-g2'))).toContain('BC');
+    expect(texts(root).join('|')).not.toMatch(/change picture/i);
+    // the pencil still opens the Edit screen with the whole group
+    act(() => { byId(root, 'group-edit-g1').props.onPress(); });
+    expect(navigation.navigate).toHaveBeenCalledWith('GroupEdit', { group: expect.objectContaining({ id: 'g1', picture: 'emoji:house' }) });
+  });
+
   it('lists the groups the server returns with their number of people, a pencil, a bin and New group', async () => {
     const root = await mount();
     expect(listGroups).toHaveBeenCalledWith('tok');

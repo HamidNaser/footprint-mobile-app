@@ -79,6 +79,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
+import GroupPicture from '../groups/GroupPicture';
 import { listGroups, groupPeople, connections, previewFamily } from '../../services/AudienceService';
 import PeopleChooser from './PeopleChooser';
 import { NetworkMonitor } from '../../sync/NetworkMonitor';
@@ -480,6 +481,7 @@ export default function SaveAudienceSheet({
           style={[styles.option, empty && styles.optionDisabled]}
           onPress={() => chooseGroup(group)}
         >
+          <GroupPicture picture={group.picture} name={group.name} size={28} />
           <Text style={[styles.optionLabel, empty && styles.labelDisabled]}>{group.name}</Text>
           {waiting ? (
             <ActivityIndicator size="small" color={palette.textMuted} />

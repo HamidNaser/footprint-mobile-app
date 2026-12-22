@@ -13,7 +13,7 @@ describe('listGroups', () => {
     const out = await listGroups('tok');
     expect(fetch.mock.calls[0][0]).toMatch(/\/api\/v1\/users\/me\/groups$/);
     expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer tok');
-    expect(out).toEqual([{ id: 'g1', name: 'Close', memberIds: ['u1', 'u2'], memberCount: 3 }]);
+    expect(out).toEqual([{ id: 'g1', name: 'Close', memberIds: ['u1', 'u2'], memberCount: 3, picture: null, members: [{ id: 'u1', avatarUrl: null }, { id: 'u2', avatarUrl: null }] }]);
   });
   it('returns an empty list when the person has no groups', async () => {
     fetch.mockResolvedValue(ok({ groups: [] }));
@@ -33,10 +33,27 @@ describe('listGroups', () => {
   });
 });
 
+describe('listGroups picture and faces (075 T013)', () => {
+  it('keeps the picture key and each member avatarUrl, beside memberIds and memberCount', async () => {
+    fetch.mockResolvedValue(ok({ groups: [{ id: 'g', name: 'N', picture: 'emoji:house', memberCount: 2,
+      members: [{ id: 'a', avatarUrl: 'https://x/a.jpg' }, { id: 'b' }] }] }));
+    const [g] = await listGroups('t');
+    expect(g.picture).toBe('emoji:house');
+    expect(g.memberIds).toEqual(['a', 'b']);
+    expect(g.memberCount).toBe(2);
+    expect(g.members).toEqual([{ id: 'a', avatarUrl: 'https://x/a.jpg' }, { id: 'b', avatarUrl: null }]);
+  });
+  it('gives picture null when the server sends none or a non-text value', async () => {
+    fetch.mockResolvedValue(ok({ groups: [{ id: 'g', name: 'N', picture: 7, members: [] }, { id: 'h', name: 'M', picture: null, members: [] }] }));
+    const out = await listGroups('t');
+    expect(out.map((g) => g.picture)).toEqual([null, null]);
+  });
+});
+
 describe('listGroups member ids', () => {
   it('derives memberCount from the members when the server omits it', async () => {
     fetch.mockResolvedValue(ok({ groups: [{ id: 'g', name: 'N', members: [{ id: 'a' }] }] }));
-    expect(await listGroups('t')).toEqual([{ id: 'g', name: 'N', memberIds: ['a'], memberCount: 1 }]);
+    expect(await listGroups('t')).toEqual([{ id: 'g', name: 'N', memberIds: ['a'], memberCount: 1, picture: null, members: [{ id: 'a', avatarUrl: null }] }]);
   });
   it('throws when a group has no members list or a member has no id', async () => {
     fetch.mockResolvedValue(ok({ groups: [{ id: 'g', name: 'N', memberCount: 1 }] }));
@@ -47,7 +64,7 @@ describe('listGroups member ids', () => {
 });
 
 const groupBody = { id: 'g1', name: 'Close', members: [{ id: 'u1' }], memberCount: 1 };
-const groupOut = { id: 'g1', name: 'Close', memberIds: ['u1'], memberCount: 1 };
+const groupOut = { id: 'g1', name: 'Close', memberIds: ['u1'], memberCount: 1, picture: null, members: [{ id: 'u1', avatarUrl: null }] };
 
 describe('group changes', () => {
   it('createGroup POSTs name and memberUserIds', async () => {
@@ -107,6 +124,29 @@ describe('group changes', () => {
   ])('%s throws on a malformed answer', async (_n, call) => {
     fetch.mockResolvedValue(ok({ nope: 1 }));
     await expect(call()).rejects.toMatchObject({ code: 'malformed_response' });
+  });
+});
+
+describe('group picture on create and rename (075 T017)', () => {
+  it('createGroup sends picture only when one is given', async () => {
+    fetch.mockResolvedValue(ok(groupBody));
+    await createGroup('Close', ['u1'], 'tok', 'emoji:house');
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ name: 'Close', memberUserIds: ['u1'], picture: 'emoji:house' });
+    await createGroup('Close', ['u1'], 'tok');
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ name: 'Close', memberUserIds: ['u1'] });
+  });
+  it('renameGroup sends name and picture in one PATCH; "" means initials; missing means unchanged', async () => {
+    fetch.mockResolvedValue(ok(groupBody));
+    await renameGroup('g1', 'Close', 't', 'icon:paw');
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ name: 'Close', picture: 'icon:paw' });
+    await renameGroup('g1', 'Close', 't', '');
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ name: 'Close', picture: '' });
+    await renameGroup('g1', 'Close', 't');
+    expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({ name: 'Close' });
+  });
+  it('a refused picture (400) throws with the server message', async () => {
+    fetch.mockResolvedValue(fail(400, { message: 'Unknown picture' }));
+    await expect(renameGroup('g1', 'Close', 't', 'emoji:nope')).rejects.toMatchObject({ status: 400, message: 'Unknown picture' });
   });
 });
 

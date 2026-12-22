@@ -39,19 +39,22 @@ async function request(url, accessToken, options = {}) {
 
 const malformed = () => fail('Unexpected answer from the server', 'malformed_response');
 
-/** One group of a Users answer as `{ id, name, memberIds, memberCount }`; a bad shape throws. */
+/** One group of a Users answer as `{ id, name, memberIds, memberCount, picture, members }`; a bad shape throws. */
 function adaptGroup(g) {
   if (!g || typeof g.id !== 'string' || !g.id || typeof g.name !== 'string') throw malformed();
   if (!Array.isArray(g.members)) throw malformed();
-  const memberIds = g.members.map((m) => {
+  const members = g.members.map((m) => {
     if (!m || typeof m.id !== 'string' || !m.id) throw malformed();
-    return m.id;
+    return { id: m.id, avatarUrl: typeof m.avatarUrl === 'string' && m.avatarUrl ? m.avatarUrl : null };
   });
+  const memberIds = members.map((m) => m.id);
   const memberCount = Number.isInteger(g.memberCount) ? g.memberCount : memberIds.length;
-  return { id: g.id, name: g.name, memberIds, memberCount };
+  // (075) `picture` is a key (text) or null; `members` keep each person's photo (null = initials).
+  const picture = typeof g.picture === 'string' && g.picture ? g.picture : null;
+  return { id: g.id, name: g.name, memberIds, memberCount, picture, members };
 }
 
-/** The person's groups: `[{ id, name, memberIds, memberCount }]`. An empty list means "no groups". */
+/** The person's groups: `[{ id, name, memberIds, memberCount, picture, members: [{ id, avatarUrl }] }]`. An empty list means "no groups". */
 export async function listGroups(accessToken) {
   const data = await request(`${BASE}/users/me/groups`, accessToken);
   if (!data || !Array.isArray(data.groups)) throw malformed();
@@ -61,19 +64,23 @@ export async function listGroups(accessToken) {
 const GROUPS = `${BASE}/users/me/groups`;
 
 /** (071) Makes a group. Throws with the server's message (e.g. a refused name). Returns the group. */
-export async function createGroup(name, memberIds, accessToken) {
+export async function createGroup(name, memberIds, accessToken, picture) {
   const data = await request(GROUPS, accessToken, {
     method: 'POST',
-    body: JSON.stringify({ name, memberUserIds: memberIds }),
+    // (075) `picture` is sent only when one is chosen; a new group otherwise starts on initials.
+    body: JSON.stringify({ name, memberUserIds: memberIds, ...(picture ? { picture } : {}) }),
   });
   return adaptGroup(data);
 }
 
-/** (071) Renames a group; returns the group. */
-export async function renameGroup(groupId, name, accessToken) {
+/**
+ * (071) Renames a group; returns the group. (075) `picture` rides in the same PATCH, so name and
+ * picture are written together: missing = unchanged, '' = back to initials, a key = that picture.
+ */
+export async function renameGroup(groupId, name, accessToken, picture) {
   const data = await request(`${GROUPS}/${encodeURIComponent(groupId)}`, accessToken, {
     method: 'PATCH',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(picture === undefined ? { name } : { name, picture }),
   });
   return adaptGroup(data);
 }

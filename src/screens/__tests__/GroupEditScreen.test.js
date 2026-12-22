@@ -1,6 +1,6 @@
 /** 071 T010 -- one full screen to make or edit a group (FR-010, FR-011, FR-014, FR-018; screens 08, 09). */
 import React from 'react';
-import { Text, TextInput } from 'react-native';
+import { Text, TextInput, Image } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 jest.mock('react-native-safe-area-context', () => {
@@ -8,7 +8,7 @@ jest.mock('react-native-safe-area-context', () => {
   const { View } = require('react-native');
   return { SafeAreaView: ({ children, ...rest }) => ReactLib.createElement(View, rest, children) };
 });
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null, MaterialCommunityIcons: () => null }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/AudienceService', () => ({
   connections: jest.fn(),
@@ -54,7 +54,7 @@ const CLOSE = { id: 'g1', name: 'Close family', memberIds: ['nadia', 'omar', 'yu
 let tree;
 let navigation;
 const mount = async (params = {}) => {
-  navigation = { goBack: jest.fn(), setOptions: jest.fn(), addListener: jest.fn(() => () => {}) };
+  navigation = { goBack: jest.fn(), navigate: jest.fn(), setParams: jest.fn(), setOptions: jest.fn(), addListener: jest.fn(() => () => {}) };
   act(() => {
     tree = renderer.create(<GroupEditScreen navigation={navigation} route={{ params }} />);
   });
@@ -81,6 +81,110 @@ beforeEach(() => {
   removeGroupMember.mockResolvedValue({});
 });
 afterEach(() => { act(() => tree.unmount()); });
+
+describe('GroupEditScreen: the picture (075 T017)', () => {
+  const picNode = (root) => root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'group-picture');
+  const choose = (root, key) => {
+    // what the chooser's Save does: navigate back to GroupEdit with merge -> new route params
+    act(() => { tree.update(<GroupEditScreen navigation={navigation} route={{ params: { ...routeParams, chosenPicture: key } }} />); });
+  };
+  let routeParams;
+  const mountP = async (params) => { routeParams = params; return mount(params); };
+
+  it('shows the picture at the top with Change picture under it; members show Avatar (photo or initials)', async () => {
+    const root = await mountP({ group: { ...CLOSE, picture: 'emoji:house', members: [{ id: 'nadia', avatarUrl: 'https://x/n.jpg' }, { id: 'omar', avatarUrl: null }, { id: 'yusuf', avatarUrl: null }] } });
+    expect(picNode(root)).toHaveLength(1);
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F3E0}');
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('Change picture');
+    expect(byId(root, 'group-person-nadia').findAllByType(Image).map((i) => i.props.source.uri)).toEqual(['https://x/n.jpg']);
+    expect(texts(byId(root, 'group-person-omar'))).toContain('OS');
+  });
+
+  it('Change picture opens the chooser with the name and current picture', async () => {
+    const root = await mountP({ group: { ...CLOSE, picture: 'icon:paw' } });
+    act(() => { byId(root, 'group-change-picture').props.onPress(); });
+    expect(navigation.navigate).toHaveBeenCalledWith('GroupPicture', { name: 'Close family', picture: 'icon:paw' });
+  });
+
+  it('offline: Change picture says it needs a connection and changes nothing', async () => {
+    NetworkMonitor.isOffline.mockReturnValue(true);
+    const root = await mountP({ group: CLOSE });
+    act(() => { byId(root, 'group-change-picture').props.onPress(); });
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    expect(texts(root)).toContain(GROUP_EDIT_LINES.pictureOffline);
+  });
+
+  it('a chosen picture is held, shown, and saved with the name in ONE PATCH', async () => {
+    const root = await mountP({ group: CLOSE });
+    typeName(root, 'Close crew');
+    choose(root, 'emoji:cat');
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F431}');
+    expect(renameGroup).not.toHaveBeenCalled();
+    await save(root);
+    expect(renameGroup).toHaveBeenCalledTimes(1);
+    expect(renameGroup).toHaveBeenCalledWith('g1', 'Close crew', 'tok', 'emoji:cat');
+    expect(navigation.goBack).toHaveBeenCalled();
+  });
+
+  it('a picture change alone is one PATCH with the unchanged name; "" goes back to initials', async () => {
+    const root = await mountP({ group: { ...CLOSE, picture: 'emoji:house' } });
+    choose(root, '');
+    await save(root);
+    expect(renameGroup).toHaveBeenCalledWith('g1', 'Close family', 'tok', '');
+  });
+
+  it('no picture change: the PATCH carries no picture (unchanged)', async () => {
+    const root = await mountP({ group: CLOSE });
+    typeName(root, 'Renamed');
+    await save(root);
+    expect(renameGroup).toHaveBeenCalledWith('g1', 'Renamed', 'tok');
+  });
+
+  it('applies a chosen picture once and clears the param, so choosing the same one again after a failure works', async () => {
+    renameGroup.mockRejectedValueOnce(Object.assign(new Error('nope'), { status: 500 }));
+    const root = await mountP({ group: { ...CLOSE, picture: 'emoji:house' } });
+    choose(root, 'emoji:cat');
+    expect(navigation.setParams).toHaveBeenCalledWith({ chosenPicture: undefined });
+    await save(root); // fails: nothing stored; the choice stays
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F431}');
+    // the param was cleared (as navigation does), then the chooser hands back the same key
+    act(() => { tree.update(<GroupEditScreen navigation={navigation} route={{ params: routeParams }} />); });
+    choose(root, 'emoji:cat');
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F431}');
+  });
+
+  it('a failed create keeps the chosen picture for the retry', async () => {
+    createGroup.mockRejectedValueOnce(Object.assign(new Error('nope'), { status: 400 }));
+    const root = await mountP({});
+    typeName(root, 'Book club');
+    choose(root, 'icon:book');
+    await save(root);
+    createGroup.mockClear();
+    await save(root);
+    expect(createGroup).toHaveBeenCalledWith('Book club', [], 'tok', 'icon:book');
+  });
+
+  it('a new group is created with the picture chosen before it exists', async () => {
+    const root = await mountP({});
+    typeName(root, 'Book club');
+    choose(root, 'icon:book');
+    await save(root);
+    expect(createGroup).toHaveBeenCalledWith('Book club', [], 'tok', 'icon:book');
+  });
+
+  it('a refused save changes nothing on the server, tells the person, keeps their choice, and a retry sends it', async () => {
+    renameGroup.mockRejectedValueOnce(Object.assign(new Error('Unknown picture'), { status: 400 }));
+    const root = await mountP({ group: { ...CLOSE, picture: 'emoji:house' } });
+    choose(root, 'emoji:cat');
+    await save(root);
+    expect(texts(root)).toContain('Unknown picture');
+    expect(texts(byId(root, 'group-edit-picture'))).toContain('\u{1F431}'); // their choice is kept, like the typed name
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    renameGroup.mockClear();
+    await save(root);
+    expect(renameGroup).toHaveBeenCalledWith('g1', 'Close family', 'tok', 'emoji:cat');
+  });
+});
 
 describe('GroupEditScreen: the screen', () => {
   it('a new group: one screen with the name, family and friends to tick, the from-then-on line, Cancel and Save', async () => {

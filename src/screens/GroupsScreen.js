@@ -1,7 +1,7 @@
 /**
  * GroupsScreen (071 T009, FR-009, FR-012, FR-013) -- Settings -> Sharing -> Groups.
  *
- * Lists the person's own groups (whatever `GET users/me/groups` returns) with the number of people, a pencil
+ * Lists the person's own groups (whatever `GET users/me/groups` returns) with each group's round picture (075: never changed from here), the number of people, a pencil
  * (edit) and a bin (delete), and a New group button. Deleting asks first and changes no memory: memories
  * already shared with the group stay shared. Fails closed: a list that cannot be read says so and is never
  * shown as "no groups". Reloads whenever the screen comes back into focus (after editing).
@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { listGroups, deleteGroup, connections } from '../services/AudienceService';
+import GroupPicture from '../components/groups/GroupPicture';
 import { BACK_LABEL, RETRY_BUTTON } from '../components/requests/requestsWording';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -119,6 +120,7 @@ export default function GroupsScreen({ navigation }) {
         {groups.length === 0 && <Text style={styles.empty}>{NO_GROUPS}</Text>}
         {groups.map((group) => (
           <View key={group.id} style={styles.row} testID={`group-row-${group.id}`}>
+            <GroupPicture picture={group.picture} name={group.name} size={44} style={styles.picture} />
             <View style={styles.rowText}>
               <Text style={styles.name}>{group.name}</Text>
               <Text style={styles.line}>{peopleLine(group.memberCount)}</Text>
@@ -183,6 +185,7 @@ const useStyles = makeStyles((p) => ({
   empty: { fontSize: 15, color: p.textSlateMuted, textAlign: 'center', marginVertical: 24 },
   center: { alignItems: 'center', marginVertical: 24 },
   row: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, padding: 16, borderRadius: 16, backgroundColor: p.surface },
+  picture: { marginRight: 12 },
   rowText: { flex: 1 },
   name: { fontSize: 16, fontWeight: '600', color: p.textInk },
   line: { fontSize: 14, color: p.textSlateMuted, marginTop: 2 },

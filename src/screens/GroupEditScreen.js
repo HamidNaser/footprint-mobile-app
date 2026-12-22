@@ -4,7 +4,9 @@
  * added sees only what is shared from then on, and Cancel and Save at the bottom.
  *
  * Route params: `{ group }` to edit (`{ id, name, memberIds, memberCount }` from `listGroups`), or
- * `{}` for a new group.
+ * `{}` for a new group. (075) The group also carries `picture` and `members: [{ id, avatarUrl }]`; the
+ * picture chooser hands its choice back as `chosenPicture` ('' = initials), held here and sent by Save in the
+ * same call as the name (one create, or one PATCH): saved together or neither.
  *
  * The rules are the website's (research R4): a name is required (up to 60 characters, the server's
  * limit; a refused name shows the server's own message) and a group may have nobody in it. Save
@@ -54,6 +56,8 @@ import {
   addGroupMembers,
   removeGroupMember,
 } from '../services/AudienceService';
+import GroupPicture from '../components/groups/GroupPicture';
+import Avatar from '../components/Avatar';
 import { getConnections } from '../services/HomeService';
 import { NetworkMonitor } from '../sync/NetworkMonitor';
 import { useBusyWhile } from '../services/busyRegistry';
@@ -77,6 +81,8 @@ export const GROUP_EDIT_LINES = {
   loadFailed: 'Your family and friends could not be loaded.',
   retry: 'Try again',
   nobody: 'There is nobody to add yet. Friends and family you connect with will appear here.',
+  changePicture: 'Change picture',
+  pictureOffline: 'Changing the picture needs a connection. Nothing was changed.',
   cancel: 'Cancel',
   save: 'Save',
   offline: 'Saving a group needs a connection. Nothing was saved.',
@@ -108,7 +114,24 @@ export default function GroupEditScreen({ navigation, route }) {
 
   // What the server has saved: the starting point every Save compares against.
   const [saved, setSaved] = useState(() =>
-    initial ? { id: initial.id, name: initial.name, memberIds: [...initial.memberIds] } : null);
+    initial
+      ? { id: initial.id, name: initial.name, memberIds: [...initial.memberIds], picture: initial.picture || '' }
+      : null);
+  // (075) The picture the person has chosen ('' = initials). It is only sent with Save, in the one call
+  // that also carries the name, and shown as chosen until the server answers: on a failure it goes back.
+  const [picture, setPicture] = useState(initial?.picture || '');
+  // Photos of the members the server named (a listed person who is not a member has none: initials).
+  const avatarById = useMemo(
+    () => new Map((initial?.members || []).map((m) => [m.id, m.avatarUrl])),
+    [initial],
+  );
+  const chosen = route?.params?.chosenPicture;
+  useEffect(() => {
+    if (typeof chosen !== 'string') return;
+    setPicture(chosen);
+    // Used once: cleared so the same choice made again later (after a failed save) is seen as new.
+    navigation?.setParams?.({ chosenPicture: undefined });
+  }, [chosen, navigation]);
   const [name, setName] = useState(initial?.name || '');
   const [ticked, setTicked] = useState(() => new Set(initial?.memberIds || []));
 
@@ -124,8 +147,8 @@ export default function GroupEditScreen({ navigation, route }) {
   useEffect(() => () => { mounted.current = false; }, []);
 
   const dirty = isEdit
-    ? name.trim() !== saved?.name || !sameMembers(saved?.memberIds || [], ticked)
-    : !!name.trim() || ticked.size > 0;
+    ? name.trim() !== saved?.name || !sameMembers(saved?.memberIds || [], ticked) || picture !== saved?.picture
+    : !!name.trim() || ticked.size > 0 || !!picture;
   useBusyWhile(dirty, 'typing');
   // While a save runs, leaving would hide how it ended: the hardware Back is held and the iOS
   // swipe (native, which `beforeRemove` cannot stop) is turned off, as FacePersonScreen does.
@@ -180,10 +203,17 @@ export default function GroupEditScreen({ navigation, route }) {
   const plan = () => {
     if (!saved) {
       const ids = listed.filter((p) => ticked.has(p.userId)).map((p) => p.userId);
-      return [() => createGroup(trimmed, ids, accessToken)];
+      return [() => (picture
+        ? createGroup(trimmed, ids, accessToken, picture)
+        : createGroup(trimmed, ids, accessToken))];
     }
     const steps = [];
-    if (trimmed !== saved.name) steps.push(() => renameGroup(saved.id, trimmed, accessToken));
+    // One PATCH carries the name and the picture together; the picture rides only when it changed.
+    if (trimmed !== saved.name || picture !== saved.picture) {
+      steps.push(() => (picture !== saved.picture
+        ? renameGroup(saved.id, trimmed, accessToken, picture)
+        : renameGroup(saved.id, trimmed, accessToken)));
+    }
     const before = new Set(saved.memberIds);
     const adds = listed.filter((p) => ticked.has(p.userId) && !before.has(p.userId)).map((p) => p.userId);
     if (adds.length) steps.push(() => addGroupMembers(saved.id, adds, accessToken));
@@ -199,8 +229,9 @@ export default function GroupEditScreen({ navigation, route }) {
       const found = groups.find((g) => g.id === groupId);
       if (!found) throw new Error('group not found');
       if (!mounted.current) return;
-      setSaved({ id: found.id, name: found.name, memberIds: [...found.memberIds] });
+      setSaved({ id: found.id, name: found.name, memberIds: [...found.memberIds], picture: found.picture || '' });
       setName(found.name);
+      setPicture(found.picture || '');
       setTicked(new Set(found.memberIds));
       setMessage(line);
     } catch {
@@ -254,6 +285,9 @@ export default function GroupEditScreen({ navigation, route }) {
       if (mounted.current) navigation.goBack();
     } catch (err) {
       if (!mounted.current) return;
+      // A failed save writes nothing (FR-014: the stored picture stays) and the person is told below;
+      // their choice stays on screen like the typed name, so a retry sends it. Only a read-back of the
+      // group (a partial save, `reload`) replaces it with what the server now has.
       const answered = Number.isInteger(err?.status);
       if (done === 0 && answered) {
         // Refused or failed with an answer: nothing was saved.
@@ -268,6 +302,15 @@ export default function GroupEditScreen({ navigation, route }) {
       savingRef.current = false;
       if (mounted.current) setSaving(false);
     }
+  };
+
+  const changePicture = () => {
+    setMessage('');
+    if (readOffline()) {
+      setMessage(GROUP_EDIT_LINES.pictureOffline);
+      return;
+    }
+    navigation.navigate('GroupPicture', { name: trimmed || name, picture });
   };
 
   const close = () => {
@@ -291,6 +334,7 @@ export default function GroupEditScreen({ navigation, route }) {
               onPress={() => toggle(userId)}
               disabled={saving}
             >
+              <Avatar src={avatarById.get(userId) || null} name={personName} size={32} style={styles.face} />
               <Text style={styles.rowLabel}>{personName}</Text>
               {on && <Ionicons name="checkmark" size={20} color={palette.brand} />}
             </TouchableOpacity>
@@ -356,6 +400,19 @@ export default function GroupEditScreen({ navigation, route }) {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
+          <View style={styles.pictureBlock} testID="group-edit-picture">
+            <GroupPicture picture={picture} name={trimmed || name} size={88} />
+            <TouchableOpacity
+              testID="group-change-picture"
+              accessibilityRole="button"
+              accessibilityLabel={GROUP_EDIT_LINES.changePicture}
+              onPress={changePicture}
+              disabled={saving}
+            >
+              <Text style={styles.link}>{GROUP_EDIT_LINES.changePicture}</Text>
+            </TouchableOpacity>
+          </View>
+
           <Text style={styles.sectionLabel}>{GROUP_EDIT_LINES.nameLabel}</Text>
           <TextInput
             testID="group-name"
@@ -437,7 +494,9 @@ const useStyles = makeStyles((p) => ({
     borderWidth: 1, borderColor: p.line, backgroundColor: p.card,
   },
   rowTicked: { borderColor: p.brand, backgroundColor: p.selectedTint },
-  rowLabel: { fontSize: 16, fontWeight: '600', color: p.textStrong },
+  pictureBlock: { alignItems: 'center', gap: 8, marginBottom: 8 },
+  face: { marginRight: 12 },
+  rowLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: p.textStrong },
   noteRow: { alignItems: 'flex-start', gap: 8, marginVertical: 8 },
   note: { fontSize: 13, color: p.textMuted, lineHeight: 18, marginTop: 8 },
   error: { fontSize: 14, color: p.danger, marginTop: 12 },
