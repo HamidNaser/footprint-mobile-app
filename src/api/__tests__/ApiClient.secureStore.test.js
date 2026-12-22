@@ -25,26 +25,35 @@ jest.mock('../../sync/NetworkMonitor', () => ({
   NetworkMonitor: { isOffline: () => false, initialize: jest.fn(async () => {}) },
 }));
 
-const mockSecureTokenStore = {
-  migrate: jest.fn(async () => {}),
-  getAccessToken: jest.fn(async () => null),
-  getRefreshToken: jest.fn(async () => null),
-  setTokens: jest.fn(async () => {}),
-  clearTokens: jest.fn(async () => {}),
-  isMemoryOnly: jest.fn(() => false),
-};
-// Named with the `mock` prefix per jest's hoisting rule for factories closing over an
-// out-of-scope variable (same convention as SecureTokenStore.test.js).
-jest.mock('../../storage/SecureTokenStore', () => ({
-  __esModule: true,
-  SecureTokenStore: mockSecureTokenStore,
-  default: mockSecureTokenStore,
-  SECURE_KEYS: {
-    ACCESS_TOKEN: 'footprint_access_token',
-    REFRESH_TOKEN: 'footprint_refresh_token',
-    TOKEN_EXPIRY: 'footprint_token_expiry',
-  },
-}));
+// Self-contained (the mock object is built *inside* the factory, not closed over an
+// out-of-scope variable): `ApiClient.js` itself now imports `SecureTokenStore` statically, and a
+// static `import` is hoisted above every other top-level statement in this file -- including a
+// `const mockSecureTokenStore = {...}` declared textually above it. Closing over such a variable
+// would have the factory run (triggered by `import { ApiClient } from '../ApiClient'` pulling in
+// `SecureTokenStore` transitively) before that const is ever assigned, capturing `undefined`.
+// Defining the mock entirely within the factory sidesteps the ordering question: the factory
+// runs once (jest caches the module after first access), yielding the same object to every
+// importer, this file's own `require()` below included.
+jest.mock('../../storage/SecureTokenStore', () => {
+  const store = {
+    migrate: jest.fn(async () => {}),
+    getAccessToken: jest.fn(async () => null),
+    getRefreshToken: jest.fn(async () => null),
+    setTokens: jest.fn(async () => {}),
+    clearTokens: jest.fn(async () => {}),
+    isMemoryOnly: jest.fn(() => false),
+  };
+  return {
+    __esModule: true,
+    SecureTokenStore: store,
+    default: store,
+    SECURE_KEYS: {
+      ACCESS_TOKEN: 'footprint_access_token',
+      REFRESH_TOKEN: 'footprint_refresh_token',
+      TOKEN_EXPIRY: 'footprint_token_expiry',
+    },
+  };
+});
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClient } from '../ApiClient';

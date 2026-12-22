@@ -18,9 +18,25 @@ jest.mock('../../api/ApiClient', () => ({
 }));
 jest.mock('../../sync/SyncBootstrap', () => ({ startSync: jest.fn(), teardownLocalData: jest.fn(async () => {}) }));
 jest.mock('../../services/HomeService', () => ({ clearHomeCaches: jest.fn() }));
+// Self-contained (the mock object is built *inside* the factory, not closed over an
+// out-of-scope variable), per the ordering note in ApiClient.secureStore.test.js: AuthContext.js
+// itself imports SecureTokenStore statically, and a static `import` below is hoisted above any
+// `const mockXxx = {...}` declared textually above it.
+jest.mock('../../storage/SecureTokenStore', () => {
+  const store = {
+    migrate: jest.fn(async () => {}),
+    getAccessToken: jest.fn(async () => null),
+    getRefreshToken: jest.fn(async () => null),
+    setTokens: jest.fn(async () => {}),
+    clearTokens: jest.fn(async () => {}),
+    isMemoryOnly: jest.fn(() => false),
+  };
+  return { __esModule: true, SecureTokenStore: store, default: store };
+});
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClient } from '../../api/ApiClient';
+import { SecureTokenStore } from '../../storage/SecureTokenStore';
 import { AuthProvider, useAuth } from '../AuthContext';
 
 const reply = (status, body) => {
@@ -39,12 +55,14 @@ async function getAuth() {
 }
 
 // Pre-load a signed-in session (the device already has a sign-in before changing its password).
+// FR-012 (feature 074 US5): the profile blob carries no token fields any more -- the pair comes
+// back from SecureTokenStore, mocked here, not out of the stored blob.
 async function signedInAuth() {
   AsyncStorage.getItem.mockImplementationOnce(async () => JSON.stringify({
     user: { id: 'u1', email: 'a@b.co' },
-    accessToken: 'old-access',
-    refreshToken: 'old-refresh',
   }));
+  SecureTokenStore.getAccessToken.mockResolvedValueOnce('old-access');
+  SecureTokenStore.getRefreshToken.mockResolvedValueOnce('old-refresh');
   return getAuth();
 }
 
@@ -80,6 +98,7 @@ describe('changePassword', () => {
     AsyncStorage.setItem.mockClear();
     AsyncStorage.removeItem.mockClear();
     ApiClient.setTokens.mockClear();
+    SecureTokenStore.setTokens.mockClear();
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -112,9 +131,15 @@ describe('changePassword', () => {
       accessToken: 'new-access',
       refreshToken: 'new-refresh',
     }));
+    // FR-012 (feature 074 US5): the new pair goes to SecureTokenStore directly from saveAuth,
+    // not into the `@footprint_auth` blob -- which carries only the profile now.
+    expect(SecureTokenStore.setTokens).toHaveBeenCalledWith(expect.objectContaining({
+      accessToken: 'new-access',
+      refreshToken: 'new-refresh',
+    }));
     const stored = JSON.parse(AsyncStorage.setItem.mock.calls.find(([k]) => k === '@footprint_auth').at(-1));
-    expect(stored.accessToken).toBe('new-access');
-    expect(stored.refreshToken).toBe('new-refresh');
+    expect(stored.accessToken).toBeUndefined();
+    expect(stored.refreshToken).toBeUndefined();
   });
 
   it.each([
@@ -128,11 +153,13 @@ describe('changePassword', () => {
     reply(status, body);
     AsyncStorage.setItem.mockClear();
     ApiClient.setTokens.mockClear();
+    SecureTokenStore.setTokens.mockClear();
 
     await expect(auth().changePassword('wrong', 'newpw5678')).rejects.toMatchObject({ status });
 
     expect(ApiClient.setTokens).not.toHaveBeenCalled();
     expect(ApiClient.clearTokens).not.toHaveBeenCalled();
+    expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
     expect(AsyncStorage.removeItem).not.toHaveBeenCalled();
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
     expect(auth().accessToken).toBe('old-access');

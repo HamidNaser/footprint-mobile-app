@@ -9,6 +9,7 @@ import { clearPendingAnswers, setAnswerOwner } from '../data/pendingAnswers';
 import { storyBacklogSession } from '../services/storyBacklogSession';
 import { wipeLocalAccount } from '../services/AccountWipe';
 import { STALE_AFTER_MS } from '../hooks/useStaleLinkRefresh';
+import { SecureTokenStore } from '../storage/SecureTokenStore';
 
 const AuthContext = createContext(null);
 
@@ -106,30 +107,17 @@ export function AuthProvider({ children }) {
    * carried on working, which made it look like anything but an auth problem.
    */
   useEffect(() => {
-    return ApiClient.onTokensChanged(async ({ accessToken: freshAccess, refreshToken: freshRefresh }) => {
-      // State first, and not contingent on the storage write below: a consumer holding a
-      // stale token is the exact failure this exists to prevent.
+    return ApiClient.onTokensChanged(({ accessToken: freshAccess, refreshToken: freshRefresh }) => {
+      // State only. Persisting a refresh is ApiClient's own job -- its setTokens() already
+      // wrote the pair to SecureTokenStore before this listener runs (FR-012, feature 074 US5;
+      // pinned in api/__tests__/ApiClient.secureStore.test.js). Keeping this bridge to a state
+      // update, with no storage write of its own, is also what keeps it honest about FR-012:
+      // there is nowhere left here that could put a token back into ordinary storage. A
+      // consumer holding a stale token is the exact failure this bridge exists to prevent, so
+      // the update must not wait on anything.
       if (freshAccess) {
         setAccessToken(freshAccess);
         if (freshRefresh) setRefreshToken(freshRefresh);
-      }
-
-      try {
-        const storedData = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
-        // Cleared tokens are a sign-out, and sign-out removes this key itself. Writing a
-        // half-empty record back here would resurrect it.
-        if (!storedData || !freshAccess) return;
-
-        const parsed = JSON.parse(storedData);
-        if (parsed.accessToken === freshAccess && parsed.refreshToken === freshRefresh) return;
-
-        await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
-          ...parsed,
-          accessToken: freshAccess,
-          refreshToken: freshRefresh ?? parsed.refreshToken,
-        }));
-      } catch (error) {
-        console.warn('[AuthContext] Failed to persist refreshed tokens:', error?.message);
       }
     });
   }, []);
@@ -184,14 +172,19 @@ export function AuthProvider({ children }) {
   const loadStoredAuth = async () => {
     let restored = false;
     try {
+      // FR-012 (feature 074 US5): the sign-in itself never lives in this blob any more -- only
+      // the profile does. migrate() runs before any read, idempotently, so a phone already
+      // signed in under the old scheme (tokens still in this blob, or under ApiClient's old
+      // separate keys) has its pair moved into secure storage transparently, and is never asked
+      // to sign in again (SC-006).
+      await SecureTokenStore.migrate();
       const storedData = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
       if (storedData) {
-        const {
-          user: storedUser,
-          accessToken: storedAccessToken,
-          refreshToken: storedRefreshToken,
-          profileFetchedAt,
-        } = JSON.parse(storedData);
+        const { user: storedUser, profileFetchedAt } = JSON.parse(storedData);
+        const [storedAccessToken, storedRefreshToken] = await Promise.all([
+          SecureTokenStore.getAccessToken(),
+          SecureTokenStore.getRefreshToken(),
+        ]);
         setUser(storedUser);
         setAccessToken(storedAccessToken);
         setRefreshToken(storedRefreshToken);
@@ -272,12 +265,19 @@ export function AuthProvider({ children }) {
     signedInRef.current = true;
     profileFetchedAtRef.current = null;
     try {
-      const authData = {
-        user: userData,
+      // FR-012 (feature 074 US5): the sign-in itself goes only to SecureTokenStore -- the
+      // profile blob never carries a token value again. Called directly here (not only through
+      // bridgeTokensToApiClient/ApiClient.setTokens below), because this is the one choke point
+      // every sign-in path -- login, register, social, and changePassword's own 200-is-a-new-
+      // sign-in branch -- already funnels through (pinned in
+      // context/__tests__/AuthContext.secureStore.test.js).
+      const authData = { user: userData };
+      await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(authData));
+      await SecureTokenStore.setTokens({
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
-      };
-      await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(authData));
+        expiresIn: getExpiresInSeconds(tokens.accessToken),
+      });
       setUser(userData);
       setAccessToken(tokens.accessToken);
       setRefreshToken(tokens.refreshToken);
@@ -635,6 +635,9 @@ export function AuthProvider({ children }) {
       clearHomeCaches(); // favourites are per person: the next sign-in must not see these
       clearPendingAnswers(); // unsent invitation answers belong to this person only
       await ApiClient.clearTokens().catch(() => {});
+      // FR-012 (US5.4): the sign-in is removed from protected storage on logout, called
+      // directly rather than only through ApiClient.clearTokens() above.
+      await SecureTokenStore.clearTokens().catch(() => {});
       // Clear local storage
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
       setUser(null);
@@ -659,6 +662,7 @@ export function AuthProvider({ children }) {
       stopSync();
       clearHomeCaches(); // in memory only, and per person: the next sign-in may be someone else
       await ApiClient.clearTokens().catch(() => {});
+      await SecureTokenStore.clearTokens().catch(() => {});
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
     } finally {
       setUser(null);
@@ -692,9 +696,10 @@ export function AuthProvider({ children }) {
       const mergedUser = { ...(user || {}), ...data, ...(etag ? { _etag: etag } : {}) };
       setUser(mergedUser);
       profileFetchedAtRef.current = Date.now(); // a fresh read: its picture link is new too
+      // FR-012: the profile blob never carries a token value -- only the profile moves here.
       await AsyncStorage.setItem(
         AUTH_STORAGE_KEY,
-        JSON.stringify({ user: mergedUser, accessToken, refreshToken, profileFetchedAt: profileFetchedAtRef.current }),
+        JSON.stringify({ user: mergedUser, profileFetchedAt: profileFetchedAtRef.current }),
       );
       return mergedUser;
     } catch (error) {
@@ -741,12 +746,11 @@ export function AuthProvider({ children }) {
     const newEtag = response.headers.get('ETag');
     const mergedUser = { ...(current || {}), ...data, ...(newEtag ? { _etag: newEtag } : {}) };
     setUser(mergedUser);
+    // FR-012: the profile blob never carries a token value -- only the profile moves here.
     await AsyncStorage.setItem(
       AUTH_STORAGE_KEY,
       JSON.stringify({
         user: mergedUser,
-        accessToken,
-        refreshToken,
         // Kept, not dropped: 049 T020 reads it to decide when the picture link is old.
         ...(profileFetchedAtRef.current != null ? { profileFetchedAt: profileFetchedAtRef.current } : {}),
       }),

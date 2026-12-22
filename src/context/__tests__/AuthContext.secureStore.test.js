@@ -42,19 +42,26 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   multiRemove: jest.fn(async () => {}),
 }));
 
-const mockSecureTokenStore = {
-  migrate: jest.fn(async () => {}),
-  getAccessToken: jest.fn(async () => null),
-  getRefreshToken: jest.fn(async () => null),
-  setTokens: jest.fn(async () => {}),
-  clearTokens: jest.fn(async () => {}),
-  isMemoryOnly: jest.fn(() => false),
-};
-jest.mock('../../storage/SecureTokenStore', () => ({
-  __esModule: true,
-  SecureTokenStore: mockSecureTokenStore,
-  default: mockSecureTokenStore,
-}));
+// Self-contained (the mock object is built *inside* the factory, not closed over an
+// out-of-scope variable): `AuthContext.js` itself now imports `SecureTokenStore` statically, and
+// a static `import` is hoisted above every other top-level statement in this file -- including a
+// `const mockSecureTokenStore = {...}` declared textually above it. Closing over such a variable
+// would have the factory run (triggered by `import { AuthProvider, useAuth } from '../AuthContext'`
+// pulling in `SecureTokenStore` transitively) before that const is ever assigned, capturing
+// `undefined`. Defining the mock entirely within the factory sidesteps the ordering question: the
+// factory runs once (jest caches the module after first access), yielding the same object to
+// every importer, this file's own `require()` below included.
+jest.mock('../../storage/SecureTokenStore', () => {
+  const store = {
+    migrate: jest.fn(async () => {}),
+    getAccessToken: jest.fn(async () => null),
+    getRefreshToken: jest.fn(async () => null),
+    setTokens: jest.fn(async () => {}),
+    clearTokens: jest.fn(async () => {}),
+    isMemoryOnly: jest.fn(() => false),
+  };
+  return { __esModule: true, SecureTokenStore: store, default: store };
+});
 
 jest.mock('../../api/ApiClient', () => ({
   ApiClient: {

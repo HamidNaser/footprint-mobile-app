@@ -26,8 +26,25 @@ jest.mock('../../sync/NetworkMonitor', () => ({
   NetworkMonitor: { isOffline: () => false, initialize: jest.fn(async () => {}) },
 }));
 
+// Self-contained, per the ordering note in ApiClient.secureStore.test.js: ApiClient.js itself
+// imports SecureTokenStore statically, and a static `import` below is hoisted above any
+// `const mockXxx = {...}` declared textually above it, so the mock object is built *inside* the
+// factory rather than closed over an out-of-scope variable.
+jest.mock('../../storage/SecureTokenStore', () => {
+  const store = {
+    migrate: jest.fn(async () => {}),
+    getAccessToken: jest.fn(async () => null),
+    getRefreshToken: jest.fn(async () => null),
+    setTokens: jest.fn(async () => {}),
+    clearTokens: jest.fn(async () => {}),
+    isMemoryOnly: jest.fn(() => false),
+  };
+  return { __esModule: true, SecureTokenStore: store, default: store };
+});
+
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClient } from '../ApiClient';
+const { SecureTokenStore } = require('../../storage/SecureTokenStore');
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -104,11 +121,13 @@ describe('setTokens', () => {
   });
 
   it('still persists the access token and expiry when there is no refresh token', async () => {
+    // Feature 074 US5 (FR-012): persistence moved from AsyncStorage to SecureTokenStore, so this
+    // now pins the call into that store rather than the AsyncStorage keys it used to write.
     await ApiClient.setTokens({ accessToken: 'access-new', expiresIn: 3600 });
 
-    const keys = AsyncStorage.setItem.mock.calls.map(([key]) => key);
-    expect(keys).toContain('@footprint/access_token');
-    expect(keys).toContain('@footprint/token_expiry');
+    expect(SecureTokenStore.setTokens).toHaveBeenCalledWith(
+      expect.objectContaining({ accessToken: 'access-new', expiresIn: 3600 }),
+    );
   });
 
   it('replaces the refresh token when a new one is supplied', async () => {
