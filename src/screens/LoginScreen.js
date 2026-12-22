@@ -31,6 +31,12 @@ import {
 } from './googleSignInMessages';
 import ForgotPasswordModal from '../components/auth/ForgotPasswordModal';
 import { privacyPolicyUrl, termsUrl } from '../config/web.config';
+// 074 (T055, US2, fix round 1): the code step of a two-step sign-in, rendered in this screen's
+// own place -- the same pattern `ForgotPasswordModal` already uses here (held in local state,
+// shown instead of/over the ordinary form) rather than a separate navigator route. Mirrors the
+// web's `LoginPage.jsx`, which holds `challenge` in its own state and renders `SecondStepForm` in
+// place of the password form while it is set.
+import SecondStepSignInScreen from './SecondStepSignInScreen';
 
 // Complete auth session for web browser redirect
 WebBrowser.maybeCompleteAuthSession();
@@ -87,6 +93,11 @@ export default function LoginScreen() {
   const [notice, setNotice] = useState('');
   const [forgotVisible, setForgotVisible] = useState(false);
   const [error, setError] = useState('');
+  // 074 (T055, US2, fix round 1): set when `login()` returns `{ twoStepRequired, challenge }` --
+  // a correct password on a two-step account, FR-003 -- and cleared on a successful second step
+  // or on "Back to log in". While set, this screen renders `SecondStepSignInScreen` in its place
+  // (see the early return below) instead of the password form.
+  const [challenge, setChallenge] = useState(null);
 
   const { login, register, loginWithGoogle, loginWithApple, loginWithFacebook } = useAuth();
 
@@ -313,6 +324,14 @@ export default function LoginScreen() {
         await register(cleanEmail, password, cleanName);
       } else {
         const result = await login(cleanEmail, password);
+        // FR-003: a correct password on a two-step account is a challenge, not a session --
+        // show the code step in this screen's place rather than treating it as either a
+        // success or a failure. `notifyIfDeletionCancelled` only looks at `deletionCancelled`,
+        // which a challenge response never carries, so it is skipped here deliberately.
+        if (result?.twoStepRequired) {
+          setChallenge(result.challenge);
+          return;
+        }
         notifyIfDeletionCancelled(result);
       }
     } catch (err) {
@@ -352,9 +371,27 @@ export default function LoginScreen() {
     }
   };
 
+  // 074 (T055, US2, fix round 1): the code step takes over the whole screen while a challenge is
+  // outstanding -- an early return, not a conditional inside the form below, so none of the
+  // password form's own state (isSignUp, forgotVisible, etc.) has to account for it. A successful
+  // second step flips `isAuthenticated` (via `loginSecondStep`'s own `saveAuth` call), which is
+  // what actually swaps the navigator's stack over to `MainTabs` -- verified against
+  // `AuthContext.js`'s `saveAuth`, which calls `setIsAuthenticated(true)` synchronously with the
+  // rest of the session state. `onSuccess` and `onBack` both clear the local challenge as well, as
+  // a defensive reset for this screen's own state rather than reliance on the unmount.
+  if (challenge) {
+    return (
+      <SecondStepSignInScreen
+        challenge={challenge}
+        onSuccess={() => setChallenge(null)}
+        onBack={() => setChallenge(null)}
+      />
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView 
+      <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >

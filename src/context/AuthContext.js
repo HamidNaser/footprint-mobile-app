@@ -420,9 +420,9 @@ export function AuthProvider({ children }) {
 
       // FR-003: a correct password on a two-step account is a challenge, not a session. Store
       // nothing -- not SecureTokenStore, not ApiClient, not the AsyncStorage blob -- and hand the
-      // challenge back to the caller (LoginScreen's future wiring, T055a) to run through
-      // `loginSecondStep` below. `saveAuth` is the one place anything could be stored, so this
-      // returns before ever calling it.
+      // challenge back to the caller -- `LoginScreen.js` (T055) holds it and renders
+      // `SecondStepSignInScreen` in its place -- to run through `loginSecondStep` below. `saveAuth`
+      // is the one place anything could be stored, so this returns before ever calling it.
       if (data.twoStepRequired) {
         return { twoStepRequired: true, challenge: data.challenge };
       }
