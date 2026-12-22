@@ -47,25 +47,45 @@
  * kind) are present -- no second-step change can be attempted with an incomplete pair, per the
  * task line.
  *
- * ## Where the new ten spare codes are shown -- an assumption flagged for T058
+ * ## Where the new ten spare codes are shown -- revised in fix round 1 (Critical 1 + 2)
  *
- * No `SpareCodesScreen.js` exists anywhere in this repo yet (checked: no file, no test, no
- * reference), unlike the web, where `SpareCodes.jsx` is already built as its own sibling
- * component (`foot-print-web/src/components/Security/SpareCodes.test.jsx`, 074 T037/T038).
- * Rather than invent a second new screen/route this task was not asked to build, this screen is
- * assumed to show the finished ten codes **inline, in a further step of its own local state
- * machine** -- the same "one screen, several named steps" shape `DeleteAccountScreen.js` already
- * uses (`step === 'warning' | 'proof' | 'done'`) for its own confirm-then-proof-then-result flow,
- * rather than a `SettingsPage`-style sibling swap (which has no phone equivalent to swap into: a
- * phone screen is reached by navigating, not by a parent conditionally rendering a different
- * child). Concretely: on a successful `newSpareCodes` submit, the screen moves to a `codes` step
- * that lists all ten new codes and offers a "Done" button, which is the only thing that calls
- * `navigation.goBack()` for that mode -- the codes step is deliberately not dismissed
- * automatically, so the person has to act to leave (and, as with the web's `SpareCodes`, there is
- * no way to see them again afterwards -- not re-tested here, since that is this screen's whole
- * reason to stay up rather than going straight back). `turnOff` has no equivalent final step: on
- * success there is nothing further to show, so it goes back immediately, the same as a successful
- * `ChangePasswordScreen` submit already does.
+ * The first version of this file assumed the finished ten codes were shown **inline**, in a
+ * further step of this screen's own local state machine. Review (two independent sources) found
+ * that wrong:
+ *
+ * 1. `specs/074-settings-rest/tasks.md`'s T057/T058 lines name `SpareCodesScreen.js` as its own
+ *    separate file (not a sub-part of `SecondStepManageScreen.js` or `SecondStepSetupScreen.js`),
+ *    with its own dedicated test file (`SpareCodesScreen.test.js`, a sibling task, not yet built)
+ *    that pins "ten codes once with Copy and Download (share sheet or file), the tick and Done
+ *    disabled until ticked" -- that Done/tick-gating behavior belongs there, not here.
+ * 2. The already-built, reviewed-clean web equivalent confirms the shape directly:
+ *    `foot-print-web/src/components/Security/SpareCodes.jsx` is a single, reusable, **stateless**
+ *    component (`{ spareCodes, onDone }` props). Neither `SecondStepSetup.jsx` (initial setup) nor
+ *    `SecondStepBlock.jsx` (turn off / refresh codes) renders it inline -- both hand the new codes
+ *    **up** via a callback (`onEnabled(spareCodes)`, `onNewSpareCodes(spareCodes)`,
+ *    `SecondStepBlock.jsx`'s own doc comment explains why: only the page-level component could
+ *    actually replace the *whole* Security tab, `SecurityPanel` included, to match the design) to
+ *    `SettingsPage.jsx`, the only thing that ever mounts `<SpareCodes spareCodes={...}
+ *    onDone={...} />` -- reused identically for both the first-set and the refreshed-set flows
+ *    (`foot-print-web/src/pages/Settings/SettingsPage.jsx`, around the `secondStepView ===
+ *    'spare-codes'` branch).
+ *
+ * The phone has no parent that conditionally swaps a sibling in and out the way `SettingsPage.jsx`
+ * does, but it does have the exact equivalent of "hand the result to the thing that owns the
+ * shared display": navigate to it. tasks.md's T058 builds `SpareCodesScreen.js` as its own
+ * registered route, so on a successful `newSpareCodes` submit, this screen is assumed to call
+ * `navigation.navigate('SpareCodes', { spareCodes })` exactly once -- `'SpareCodes'`, following
+ * this very file's own `navigate('SecondStepManage', { action })` convention (`SecondStepSetup` /
+ * `SecondStepManage`, T056/this file: drop the trailing `Screen`), and plain data params, the same
+ * shape every other data-carrying `navigate` call in this codebase uses
+ * (`EventDetailScreen.js` -> `navigate('EventGuests', { eventId, guests })`,
+ * `EventsScreen.js` -> `navigate('EventDetail', { eventId, event })`) -- never a function, which
+ * this codebase never passes through `navigate`. This screen does nothing else for that path: no
+ * inline rendering of the codes, no screen-local Done/tick-gated button, and no `goBack()` of its
+ * own (it is handing off forward to a new screen, not returning) -- all three remain
+ * `SpareCodesScreen.js`'s own job, pinned by T057's test file, not re-pinned here. `turnOff` is
+ * unaffected by this fix: on success there is nothing further to show, so it still goes back
+ * immediately, the same as a successful `ChangePasswordScreen` submit already does.
  *
  * ## Wrong password / wrong code wording -- assumed, not specified
  *
@@ -85,7 +105,8 @@
  * unambiguous against `SecondStepSignInScreen`'s own `second-step-*` ids, should both ever be
  * mounted in the same tree (they are not today, but the prefixes cost nothing and remove the
  * risk): `second-step-manage-confirm-yes`, `-confirm-cancel`, `-password`, `-code`,
- * `-spare-code`, `-use-spare`, `-submit`, `-cancel`, `-done`.
+ * `-spare-code`, `-use-spare`, `-submit`, `-cancel`. (No `-done`: that button is
+ * `SpareCodesScreen.js`'s own, per the fix above.)
  */
 jest.setTimeout(30000);
 
@@ -278,8 +299,8 @@ describe('turnOff: submitting turns two-step off (FR-005)', () => {
   });
 });
 
-describe('newSpareCodes: submitting replaces the whole set (FR-004)', () => {
-  it('calls second-step/spare-codes with the password and the 6-digit code, and shows the new ten codes once', async () => {
+describe('newSpareCodes: submitting replaces the whole set and hands off to SpareCodesScreen (FR-004)', () => {
+  it('calls second-step/spare-codes with the password and the 6-digit code, then navigates to SpareCodes with the new ten codes -- once, and does not render them itself or go back', async () => {
     mockRefreshSpareCodes.mockResolvedValue({ spareCodes: CODES });
     const r = await mount('newSpareCodes');
     await typeInto(r, 'second-step-manage-password', 'hunter2');
@@ -289,21 +310,16 @@ describe('newSpareCodes: submitting replaces the whole set (FR-004)', () => {
 
     expect(mockRefreshSpareCodes).toHaveBeenCalledTimes(1);
     expect(mockRefreshSpareCodes).toHaveBeenCalledWith({ password: 'hunter2', code: '123456' });
-    CODES.forEach((code) => expect(texts(r)).toContain(code));
-    // Stays up to show the codes -- does not go back on its own (see file header's assumption).
+    // Hands off to the shared SpareCodesScreen (see file header's fix-round-1 rework) -- plain
+    // data params, the same `navigate('Route', { ...data })` shape used everywhere else in this
+    // codebase, never a function.
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('SpareCodes', { spareCodes: CODES });
+    // Does not also render the codes inline, and does not go back itself -- it is handing off
+    // forward to a new screen, not returning. Done/tick-gating is SpareCodesScreen's own job.
+    CODES.forEach((code) => expect(texts(r)).not.toContain(code));
+    expect(tryById(r, 'second-step-manage-done')).toBeNull();
     expect(mockGoBack).not.toHaveBeenCalled();
-  });
-
-  it('"Done" after seeing the new codes is what finally goes back', async () => {
-    mockRefreshSpareCodes.mockResolvedValue({ spareCodes: CODES });
-    const r = await mount('newSpareCodes');
-    await typeInto(r, 'second-step-manage-password', 'hunter2');
-    await typeInto(r, 'second-step-manage-code', '123456');
-    await press(r, 'second-step-manage-submit');
-
-    await press(r, 'second-step-manage-done');
-
-    expect(mockGoBack).toHaveBeenCalledTimes(1);
   });
 
   it('"Use a spare code" swaps the field and submits spareCode instead of code', async () => {
