@@ -22,6 +22,8 @@ export const memoriesCountText = (n) => {
 // ---- Actions on one memory (FR-003, FR-013) --------------------------------
 export const MEMORY_ADD_TO_EVENT = 'Add to this event';
 export const MEMORY_TAKE_OFF = 'Take off this event';
+export const MEMORY_TAKE_OFF_FAILED_TITLE = 'Not taken off';
+export const MEMORY_TAKE_OFF_FAILED_TEXT = 'The memory is still on this event. Please try again.';
 
 // ---- The "Add a memory" page (FR-001 to FR-003, FR-006, FR-008) ------------
 export const ADD_PAGE_TITLE = 'Add a memory';

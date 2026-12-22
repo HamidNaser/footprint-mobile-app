@@ -284,7 +284,7 @@ describe('"Take off this event" (FR-012, FR-013, US4-AS5, US4-AS6)', () => {
     EventsApi.takeOffEventMemory.mockResolvedValue(true);
     const tree = await render();
     expect(texts(tree)).toContain('2 memories');
-    await act(async () => { await cards(tree)[0].props.extraAction.onPress(); });
+    await act(async () => { await cards(tree)[0].props.extraAction.onPress(cards(tree)[0].props.entry); });
     expect(EventsApi.takeOffEventMemory).toHaveBeenCalledWith('ev1', 'm1');
     expect(cardIds(tree)).toEqual(['b']);
     expect(texts(tree)).toContain('1 memory');
@@ -295,7 +295,7 @@ describe('"Take off this event" (FR-012, FR-013, US4-AS5, US4-AS6)', () => {
     EventsApi.takeOffEventMemory.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }));
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const tree = await render();
-    await act(async () => { await cards(tree)[0].props.extraAction.onPress(); });
+    await act(async () => { await cards(tree)[0].props.extraAction.onPress(cards(tree)[0].props.entry); });
     expect(cardIds(tree)).toEqual(['m1']);
     expect(texts(tree)).toContain('1 memory');
     expect(alert).toHaveBeenCalledWith('Not taken off', expect.stringContaining('still on this event'));

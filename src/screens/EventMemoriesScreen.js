@@ -28,6 +28,7 @@ import { EventsApi } from '../api';
 import {
   MEMORIES_PAGE_TITLE, MEMORIES_ADD, MEMORIES_NONE_TEXT, MEMORIES_LOAD_FAILED_TEXT,
   MEMORIES_PAGE_LOAD_MORE_FAILED_TEXT, EVENT_AUDIENCE_LINES, memoriesCountText,
+  MEMORY_TAKE_OFF, MEMORY_TAKE_OFF_FAILED_TITLE, MEMORY_TAKE_OFF_FAILED_TEXT,
 } from '../components/events/eventMemoryWording';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -134,6 +135,21 @@ export default function EventMemoriesScreen() {
     return mine ? [mine, ...items.filter((m) => m !== mine)] : items;
   }, [items, highlightEntryId]);
 
+  // FR-013: the author's own memories only. The memory leaves this event alone; it stays in the
+  // author's journal. No confirmation: it can be put back with "Add to this event".
+  const takeOff = useCallback(async (entry) => {
+    try {
+      await EventsApi.takeOffEventMemory(eventId, entry.serverId);
+    } catch (error) {
+      console.warn('[EventMemoriesScreen] take off failed', error?.status, error?.message);
+      Alert.alert(MEMORY_TAKE_OFF_FAILED_TITLE, MEMORY_TAKE_OFF_FAILED_TEXT);
+      return;
+    }
+    setItems((prev) => prev.filter((m) => keyExtractor(m) !== keyExtractor(entry)));
+    setTotal((t) => Math.max(0, t - 1));
+  }, [eventId]);
+  const takeOffAction = useMemo(() => ({ label: MEMORY_TAKE_OFF, onPress: takeOff, icon: 'remove-circle-outline' }), [takeOff]);
+
   const canAdd = state === 'ready' && event?.status !== 'cancelled' && event?.status !== 'draft';
 
   const openGallery = useCallback((entry) => setGalleryEntry(entry), []);
@@ -158,6 +174,7 @@ export default function EventMemoriesScreen() {
           onVideoPress={openVideos}
           isVisible={isViewable(id)}
           onEdit={openEdit}
+          extraAction={item.isMine ? takeOffAction : undefined}
           primaryColor={palette.primary}
         />
         {!!audienceLine && (
@@ -165,7 +182,7 @@ export default function EventMemoriesScreen() {
         )}
       </View>
     );
-  }, [highlightEntryId, meId, openGallery, openPhotos, openVideos, isViewable, openEdit, palette, styles]);
+  }, [highlightEntryId, meId, openGallery, openPhotos, openVideos, isViewable, openEdit, takeOffAction, palette, styles]);
 
   const goAdd = useCallback(
     () => navigation.navigate('AddEventMemory', { eventId, event }),
