@@ -2,17 +2,30 @@
  * SecondStepApi — the signed-in two-step settings routes (contracts/api.md): read status, turn
  * it on (setup+enable), refresh the spare codes, turn it off (074 T053).
  *
- * `getStatus` goes straight through `ApiClient.get`, the same as every other simple Hub/Auth
- * read in this app (LifelineApi, SettingsApi) — no response-header access needed, so no reason
- * to go around it.
+ * All five calls go around `ApiClient` with a raw `fetch`. `setup`/`enable`/`refreshSpareCodes`/
+ * `disable` do it deliberately for their own reason: `ApiClient._handleResponse` (ApiClient.js)
+ * only ever reads the parsed JSON body into the `ApiError` it throws and never looks at response
+ * headers, so a call that must forward the `Retry-After` header on a 429 cannot use
+ * `ApiClient.post` and still see it.
  *
- * `setup`/`enable`/`refreshSpareCodes`/`disable` go around `ApiClient` with a raw `fetch`,
- * deliberately: `ApiClient._handleResponse` (ApiClient.js) only ever reads the parsed JSON body
- * into the `ApiError` it throws and never looks at response headers, so a call that must forward
- * the `Retry-After` header on a 429 cannot use `ApiClient.post` and still see it. The bearer
- * token is read from `ApiClient.getAccessToken()`, the same live copy AccountApi.js's raw-fetch
- * calls use. These four do not pre-emptively refresh an expired token or retry on 401 — that is
- * session bookkeeping, orthogonal to this module, which is only "call the right route and
+ * `getStatus` originally went through `ApiClient.get`, "the same as every other simple Hub/Auth
+ * read in this app" — until 074 T058 wired it into `SettingsScreen.js`, which many existing
+ * suites across this repo mount without anticipating a second-step call and so never mock
+ * `ApiClient` or `@react-native-community/netinfo` at all. `ApiClient.request()` awaits
+ * `this.initialize()` on first use, which calls `NetworkMonitor.initialize()` -> a real
+ * `NetInfo` event registration — exactly the trap `MemoryQuestionsService.js` already documents
+ * for the identical symptom on `useWaitingCount`/`useMemoryQuestionsSummary` (Home, Family,
+ * Requests). Measured here: eight `SettingsScreen.*.test.js` suites that never mocked
+ * `SecondStepApi` crashed with `TypeError: Cannot read properties of undefined (reading
+ * 'isInternetReachable')` the moment `getStatus` went through `ApiClient.get`. Moving it onto the
+ * same raw-`fetch` shape as its four siblings below removes the dependency on `ApiClient`/
+ * `NetworkMonitor` entirely, the same fix `MemoryQuestionsService.js` already applied for the
+ * same reason.
+ *
+ * The bearer token for all five is read from `ApiClient.getAccessToken()`, the same live copy
+ * AccountApi.js's raw-fetch calls use — a plain synchronous getter, never `ApiClient.request()`'s
+ * `initialize()` path. None of the five pre-emptively refresh an expired token or retry on 401 —
+ * that is session bookkeeping, orthogonal to this module, which is only "call the right route and
  * forward whatever comes back".
  *
  * A 204 (disable's success case) carries no body — its result is reported as `true` rather than
@@ -68,10 +81,19 @@ async function post(path, body) {
 /**
  * Current status: whether two-step is on, how many spare codes are left, and whether this
  * account has a password at all (a no-password account cannot turn it on).
+ *
+ * A plain GET with the bearer token — see the file header for why this went around `ApiClient`.
  * @returns {Promise<{ enabled: boolean, sparesLeft: number, hasPassword: boolean }>}
  */
 export async function getStatus() {
-  return ApiClient.get(SECOND_STEP_URL);
+  const token = ApiClient.getAccessToken();
+  const response = await fetch(SECOND_STEP_URL, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  const data = await readJson(response);
+  if (!response.ok) throwForFailure(response, data);
+  return data;
 }
 
 /**

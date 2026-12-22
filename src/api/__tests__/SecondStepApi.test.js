@@ -4,17 +4,22 @@
  * `SecondStepApi.js` (next task) to these calls, bodies and error-forwarding behaviour. The
  * module does not exist yet — every test here is expected to fail with "Cannot find module".
  *
- * `getStatus` goes through `ApiClient.get`, same as every other simple read in this app
- * (LifelineApi, SettingsApi) — no response-header access needed, so no reason to go around it.
+ * `getStatus`/`setup`/`enable`/`refreshSpareCodes`/`disable` all go around `ApiClient` with a raw
+ * `fetch`. `setup`/`enable`/`refreshSpareCodes`/`disable` do it deliberately for their own
+ * reason: `ApiClient._handleResponse` (ApiClient.js) only ever reads the parsed JSON body into
+ * the `ApiError` it throws and never looks at response headers, so a call that must forward the
+ * `Retry-After` header on a 429 cannot use `ApiClient.post` and still see it. Confirmed against
+ * the backend (`SecondStepController.cs`'s shared `MapError`): `Retry-After` is header-only — an
+ * integer-seconds string — and is never duplicated in the JSON body, on any of these four routes.
  *
- * `setup`/`enable`/`refreshSpareCodes`/`disable` go around `ApiClient` with a raw `fetch`,
- * deliberately: `ApiClient._handleResponse` (ApiClient.js) only ever reads the parsed JSON body
- * into the `ApiError` it throws and never looks at response headers, so a call that must forward
- * the `Retry-After` header on a 429 cannot use `ApiClient.post` and still see it. Confirmed
- * against the backend (`SecondStepController.cs`'s shared `MapError`): `Retry-After` is
- * header-only — an integer-seconds string — and is never duplicated in the JSON body, on any of
- * these four routes. The bearer token is read from `ApiClient.getAccessToken()`, the one live
- * copy (see AccountApi.js for the same convention). These four do not pre-emptively refresh an
+ * `getStatus` moved off `ApiClient.get` in 074 T058, after it was wired into `SettingsScreen.js`
+ * and crashed eight pre-existing suites that never mock `ApiClient`/`NetInfo`
+ * (`ApiClient.request()`'s `initialize()` touches `NetworkMonitor` -> a real `NetInfo` call) —
+ * see `SecondStepApi.js`'s own file header for the full account, and
+ * `MemoryQuestionsService.js`'s for the identical earlier incident this one repeats.
+ *
+ * The bearer token for all five is read from `ApiClient.getAccessToken()`, the one live copy
+ * (see AccountApi.js for the same convention). None of the five pre-emptively refresh an
  * expired token or retry on 401 — that is session bookkeeping, orthogonal to this task, which is
  * only "call the right route and forward whatever comes back".
  *
@@ -27,7 +32,7 @@ import { API_CONFIG } from '../../config/api.config';
 import { getStatus, setup, enable, refreshSpareCodes, disable } from '../SecondStepApi';
 
 jest.mock('../ApiClient', () => ({
-  ApiClient: { get: jest.fn(), getAccessToken: jest.fn() },
+  ApiClient: { getAccessToken: jest.fn() },
 }));
 
 const AUTH = `${API_CONFIG.AUTH_BASE_URL}${API_CONFIG.API_VERSION}/auth`;
@@ -55,24 +60,27 @@ beforeEach(() => {
 });
 
 describe('getStatus', () => {
-  it('GETs second-step and hands back enabled/sparesLeft/hasPassword as they came', async () => {
-    ApiClient.get.mockResolvedValue({ enabled: true, sparesLeft: 4, hasPassword: true });
+  it('GETs second-step with the bearer token and hands back enabled/sparesLeft/hasPassword as they came', async () => {
+    global.fetch.mockReturnValue(reply(200, { enabled: true, sparesLeft: 4, hasPassword: true }));
 
     await expect(getStatus()).resolves.toEqual({ enabled: true, sparesLeft: 4, hasPassword: true });
-    expect(ApiClient.get).toHaveBeenCalledWith(`${AUTH}/second-step`);
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = global.fetch.mock.calls[0];
+    expect(url).toBe(`${AUTH}/second-step`);
+    expect(init.headers.Authorization).toBe('Bearer tok');
   });
 
   it('answers enabled:false for an account with no two-step, rather than treating it as a failure', async () => {
-    ApiClient.get.mockResolvedValue({ enabled: false, sparesLeft: 0, hasPassword: true });
+    global.fetch.mockReturnValue(reply(200, { enabled: false, sparesLeft: 0, hasPassword: true }));
 
     await expect(getStatus()).resolves.toEqual({ enabled: false, sparesLeft: 0, hasPassword: true });
   });
 
   it('forwards a failure rather than swallowing it into a default status', async () => {
-    const err = Object.assign(new Error('down'), { status: 503 });
-    ApiClient.get.mockRejectedValue(err);
+    global.fetch.mockReturnValue(reply(503, { message: 'down' }));
 
-    await expect(getStatus()).rejects.toBe(err);
+    await expect(getStatus()).rejects.toMatchObject({ status: 503 });
   });
 });
 

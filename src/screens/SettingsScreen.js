@@ -27,6 +27,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 import SettingsService, { StorageMode } from '../services/SettingsService';
 import { SettingsApi, LOCATION_PRECISION_OPTIONS } from '../api';
+// 074 T056/T058: the Account group's "Two-step sign-in" row reads its state from here.
+import SecondStepApi from '../api/SecondStepApi';
 import { useAuth } from '../context/AuthContext';
 import { privacyPolicyUrl, termsUrl } from '../config/web.config';
 import { useSync } from '../context';
@@ -353,6 +355,10 @@ export default function SettingsScreen({ navigation }) {
   const [defaultLocationSharing, setDefaultLocationSharing] = useState('private');
   const [precisionAudience, setPrecisionAudience] = useState(null); // 'family' | 'friends' | null
 
+  // 074 T056/T058: the Account group's "Two-step sign-in" row. `null` until the first read
+  // resolves -- the row stays hidden rather than guess a state while it is unknown.
+  const [secondStepStatus, setSecondStepStatus] = useState(null);
+
   /**
    * Load settings on mount
    */
@@ -404,6 +410,15 @@ export default function SettingsScreen({ navigation }) {
       }
     } catch (error) {
       console.warn('[SettingsScreen] Could not load suggestion settings:', error?.message);
+    }
+
+    // 074 T056/T058: the two-step sign-in state, loaded the same separately-failing way -- a
+    // failed read here leaves the row hidden rather than shown with a guessed state.
+    try {
+      const status = await SecondStepApi.getStatus();
+      setSecondStepStatus(status ?? null);
+    } catch (error) {
+      console.warn('[SettingsScreen] Could not load two-step sign-in status:', error?.message);
     }
   };
 
@@ -790,6 +805,46 @@ export default function SettingsScreen({ navigation }) {
                 title="Change password"
                 onPress={() => navigation.navigate('ChangePassword')}
               />
+              {/* 074 T056/T058: hidden entirely for an account with no password (hasPassword:
+                  false) -- there is nothing left to protect with a second factor. */}
+              {secondStepStatus?.hasPassword && (
+                secondStepStatus.enabled ? (
+                  <>
+                    <SettingsRow
+                      icon="shield-checkmark-outline"
+                      iconColor={palette.textMuted}
+                      title="Two-step sign-in"
+                      subtitle="On"
+                      showChevron={false}
+                    />
+                    <SettingsRow
+                      icon="refresh-outline"
+                      iconColor={palette.textMuted}
+                      title="Make new spare codes"
+                      onPress={() => navigation.navigate('SecondStepManage', { action: 'newSpareCodes' })}
+                    />
+                    <SettingsRow
+                      icon="shield-outline"
+                      iconColor={palette.textMuted}
+                      title="Turn off"
+                      onPress={() => navigation.navigate('SecondStepManage', { action: 'turnOff' })}
+                    />
+                  </>
+                ) : (
+                  <SettingsRow
+                    icon="shield-outline"
+                    iconColor={palette.textMuted}
+                    title="Two-step sign-in"
+                    subtitle="Off"
+                    showChevron={false}
+                    rightComponent={(
+                      <TouchableOpacity onPress={() => navigation.navigate('SecondStepSetup')}>
+                        <Text style={styles.settingsValue}>Turn on</Text>
+                      </TouchableOpacity>
+                    )}
+                  />
+                )
+              )}
               <SettingsRow
                 icon="log-out-outline"
                 iconColor={palette.danger}

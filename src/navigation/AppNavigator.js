@@ -19,6 +19,11 @@ import TimelineScreen from '../screens/TimelineScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import ChangePasswordScreen from '../screens/ChangePasswordScreen';
+// 074 T056/T058: Settings, Account group, "Two-step sign-in" -- turn on, manage (turn off / new
+// spare codes), and the shared spare-codes display both flows hand off to.
+import SecondStepSetupScreen from '../screens/SecondStepSetupScreen';
+import SecondStepManageScreen from '../screens/SecondStepManageScreen';
+import SpareCodesScreen from '../screens/SpareCodesScreen';
 import HelpScreen from '../screens/HelpScreen';
 import RequestsScreen from '../screens/RequestsScreen';
 import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
@@ -271,6 +276,30 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="Help"
               component={HelpScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 074 (T056/T058): Settings, Account group, "Two-step sign-in" -- "Turn on" opens
+                SecondStepSetup; "Make new spare codes"/"Turn off" both open SecondStepManage with
+                {action}; both successful flows hand off to the shared SpareCodes. */}
+            <Stack.Screen
+              name="SecondStepSetup"
+              component={SecondStepSetupScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="SecondStepManage"
+              component={SecondStepManageScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="SpareCodes"
+              component={SpareCodesScreen}
               options={{
                 presentation: 'card',
               }}
