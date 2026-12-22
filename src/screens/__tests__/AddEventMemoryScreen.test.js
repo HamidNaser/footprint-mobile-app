@@ -241,3 +241,179 @@ describe('a failed add keeps the text and the created memory (R6)', () => {
     expect(EventsApi.addEventMemories).toHaveBeenCalledTimes(1);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 070 T048 -- keeping memories already saved that day (US2, FR-003, FR-005, FR-006, SC-002, R5, R18).
+//
+// T012b finding: the server's period response carries NO sealed mark, so the phone cannot filter a
+// sealed memory out of the list; nothing is filtered as sealed. The guard is the server's 400
+// `sealed_memory` on add, and the page then says "That memory cannot be kept with an event." and stays.
+// ---------------------------------------------------------------------------------------------
+
+const memory = (id, text, hour, minute, extra = {}) => ({
+  serverId: id,
+  date: '2026-08-15',
+  createdAt: new Date(2026, 7, 15, hour, minute).getTime(),
+  contentBlocks: [
+    ...(extra.photo ? [{ id: `${id}p`, type: 'photos', media: [{ id: `${id}m`, serverUrl: extra.photo, thumbnailUrl: null }] }] : []),
+    { id: `${id}t`, type: 'text', content: text, media: [] },
+  ],
+});
+const SAVED = [
+  memory('s1', 'Cake time', 14, 10, { photo: 'https://cdn/cake.jpg' }),
+  memory('s2', 'Grandpa and the cousins', 15, 5),
+  memory('s3', 'Table by the window', 13, 20),
+];
+const preview = (rows) => rows.map(([entryId, newlySeeing, alreadyKept = false]) => ({ entryId, newlySeeing, alreadyKept }));
+const tickLabels = (tree) => tree.root.findAll((n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('event-memory-saved-'));
+
+describe('the list of memories saved that day (US2-AS1, AS2, R18)', () => {
+  it('asks the server period call for my memories on the event day only', async () => {
+    await render();
+    expect(getPeriod).toHaveBeenCalledWith('tok', expect.objectContaining({ authorIds: ['me'], from: '2026-08-15', to: '2026-08-15' }));
+  });
+
+  it('lists each with its first words and its time, and leaves out the heading when none', async () => {
+    getPeriod.mockResolvedValue(SAVED);
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0], ['s2', 0], ['s3', 0]]));
+    const tree = await render();
+    const t = texts(tree);
+    expect(t).toEqual(expect.arrayContaining(['Or add ones you already saved that day', 'Cake time', 'Grandpa and the cousins', 'Table by the window']));
+    expect(t.some((v) => /2:10\s?PM/.test(v))).toBe(true);
+    expect(t.some((v) => /3:05\s?PM/.test(v))).toBe(true);
+
+    getPeriod.mockResolvedValue([]);
+    const empty = await render();
+    expect(texts(empty)).not.toContain('Or add ones you already saved that day');
+    expect(texts(empty)).toContain('Add to this event');
+  });
+
+  it('does not offer a memory the period call dates another day (a month-dated one)', async () => {
+    getPeriod.mockResolvedValue([{ ...SAVED[1], date: '2026-08-01' }, SAVED[0]]);
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0]]));
+    const t = texts(await render());
+    expect(t).toContain('Cake time');
+    expect(t).not.toContain('Grandpa and the cousins');
+  });
+
+  it('calls the preview on opening with everyone invited, and does not offer one already kept with this event', async () => {
+    getPeriod.mockResolvedValue(SAVED);
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0, true], ['s2', 0], ['s3', 0]]));
+    const t = texts(await render());
+    expect(EventsApi.previewEventMemories).toHaveBeenCalledWith('ev1', { entryIds: ['s1', 's2', 's3'], audience: 'everyone_invited', chosenIds: [] });
+    expect(t).not.toContain('Cake time');
+    expect(t).toEqual(expect.arrayContaining(['Grandpa and the cousins', 'Table by the window']));
+  });
+
+  it('a memory already in ANOTHER event is still offered (it is not marked kept here)', async () => {
+    getPeriod.mockResolvedValue([SAVED[1]]);
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s2', 3, false]]));
+    expect(texts(await render())).toContain('Grandpa and the cousins');
+  });
+
+  it('when the list cannot be checked it offers nothing and says so, never a guess', async () => {
+    getPeriod.mockResolvedValue(SAVED);
+    EventsApi.previewEventMemories.mockRejectedValue(new Error('503'));
+    const t = texts(await render());
+    expect(t).not.toContain('Cake time');
+    expect(t).toContain('Saved memories could not be loaded.');
+  });
+});
+
+describe('ticking and adding saved memories (US2-AS3, SC-002)', () => {
+  beforeEach(() => {
+    getPeriod.mockResolvedValue(SAVED);
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0], ['s2', 2], ['s3', 1]]));
+  });
+
+  it('keeps every ticked memory, and the typed words as one more', async () => {
+    EventsApi.addEventMemories.mockResolvedValue(['new1', 's2', 's3']);
+    const tree = await render();
+    await press(tree, 'Grandpa and the cousins');
+    await press(tree, 'Table by the window');
+    await typeText(tree, 'The cake');
+    await press(tree, 'Add to this event');
+    expect(EventsApi.addEventMemories).toHaveBeenCalledWith('ev1', { entryIds: ['new1', 's2', 's3'], audience: 'everyone_invited', chosenIds: [] });
+  });
+
+  it('adds only ticked memories without creating a new one when nothing is typed', async () => {
+    const tree = await render();
+    await press(tree, 'Cake time');
+    await press(tree, 'Add to this event');
+    expect(JournalApi.createEntry).not.toHaveBeenCalled();
+    expect(EventsApi.addEventMemories).toHaveBeenCalledWith('ev1', { entryIds: ['s1'], audience: 'everyone_invited', chosenIds: [] });
+    expect(mockNavigation.replace).toHaveBeenCalledWith('EventMemories', { eventId: 'ev1', event: EVENT, highlightEntryId: 's1' });
+  });
+
+  it('unticking takes a memory out of the add', async () => {
+    const tree = await render();
+    await press(tree, 'Cake time');
+    await press(tree, 'Cake time');
+    expect(buttonWith(tree, 'Add to this event').props.disabled).toBe(true);
+  });
+});
+
+describe('"N more people will see it" (US2-AS4, FR-006)', () => {
+  beforeEach(() => {
+    getPeriod.mockResolvedValue(SAVED);
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0], ['s2', 3], ['s3', 2]]));
+  });
+  const moreLine = (tree) => texts(tree).find((v) => /will see it/.test(v));
+
+  it('is left out when nothing is ticked and when the ticked ones add nobody (zero)', async () => {
+    const tree = await render();
+    expect(moreLine(tree)).toBeUndefined();
+    await press(tree, 'Cake time');
+    expect(moreLine(tree)).toBeUndefined();
+  });
+
+  it('says how many more will see the ticked memories', async () => {
+    const tree = await render();
+    await press(tree, 'Grandpa and the cousins');
+    expect(moreLine(tree)).toBe('3 more people will see it');
+    await press(tree, 'Table by the window');
+    expect(moreLine(tree)).toBe('5 more people will see it');
+  });
+
+  it('says "1 more person will see it" for one', async () => {
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0], ['s2', 1], ['s3', 0]]));
+    const tree = await render();
+    await press(tree, 'Grandpa and the cousins');
+    expect(moreLine(tree)).toBe('1 more person will see it');
+  });
+
+  it('asks again when the choice changes to people, and not for "Only me" (nobody newly sees it)', async () => {
+    const tree = await render();
+    await press(tree, 'Grandpa and the cousins');
+    EventsApi.previewEventMemories.mockClear();
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0], ['s2', 1], ['s3', 0]]));
+    await press(tree, 'Choose people');
+    expect(EventsApi.previewEventMemories).not.toHaveBeenCalled(); // no names yet: not a real choice
+    await press(tree, 'Sami');
+    expect(EventsApi.previewEventMemories).toHaveBeenCalledWith('ev1', { entryIds: ['s1', 's2', 's3'], audience: 'chosen', chosenIds: ['g1'] });
+    expect(moreLine(tree)).toBe('1 more person will see it');
+    EventsApi.previewEventMemories.mockClear();
+    await press(tree, 'Only me');
+    expect(EventsApi.previewEventMemories).not.toHaveBeenCalled();
+    expect(moreLine(tree)).toBeUndefined();
+  });
+});
+
+describe('a sealed memory (T012b: the period response has no sealed mark)', () => {
+  it('a 400 sealed_memory on add says so and the page stays with everything ticked and typed', async () => {
+    getPeriod.mockResolvedValue(SAVED);
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0], ['s2', 0], ['s3', 0]]));
+    const err = Object.assign(new Error('sealed'), { status: 400, code: 'sealed_memory' });
+    EventsApi.addEventMemories.mockRejectedValueOnce(err);
+    const tree = await render();
+    await press(tree, 'Cake time');
+    await typeText(tree, 'The cake');
+    await press(tree, 'Add to this event');
+
+    expect(texts(tree)).toContain('That memory cannot be kept with an event.');
+    expect(mockNavigation.replace).not.toHaveBeenCalled();
+    expect(mockNavigation.goBack).not.toHaveBeenCalled();
+    expect(tree.root.findAllByType(TextInput)[0].props.value).toBe('The cake');
+    expect(buttonWith(tree, 'Add to this event').props.disabled).toBe(false);
+  });
+});
