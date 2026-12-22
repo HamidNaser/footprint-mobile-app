@@ -111,13 +111,24 @@ describe('setTokens', () => {
     expect(ApiClient._refreshToken).toBe('refresh-existing');
   });
 
-  it('does not write undefined to storage, which would reject the whole batch', async () => {
-    await ApiClient.setTokens({ accessToken: 'access-new', expiresIn: 3600 });
+  it('forwards exactly the refresh token it has (null), rather than a crash-inducing substitute, when it has none to give', async () => {
+    // Was: "does not write undefined to storage" (checked AsyncStorage.setItem's calls), which
+    // went vacuous once ApiClient stopped calling AsyncStorage for tokens at all (feature 074
+    // US5, FR-012) -- the array it checked was always empty, so the assertion could never fail.
+    // Guarding a non-string refresh token so it never reaches `SecureStore.setItemAsync` is
+    // SecureTokenStore's job now, pinned directly at that layer in SecureTokenStore.test.js
+    // ("writes the access token and expiry even when there is no ... refresh token to give").
+    // This instead pins the real thing at this layer: ApiClient must not throw, and must not
+    // substitute something else (an empty string, say) for the refresh token it genuinely does
+    // not have -- it passes along exactly what `this._refreshToken` is (null, from the
+    // `beforeEach` reset below), leaving SecureTokenStore to decide what to do with it.
+    await expect(
+      ApiClient.setTokens({ accessToken: 'access-new', expiresIn: 3600 }),
+    ).resolves.toBeUndefined();
 
-    const wroteUndefined = AsyncStorage.setItem.mock.calls.some(
-      ([, value]) => typeof value !== 'string'
+    expect(SecureTokenStore.setTokens).toHaveBeenCalledWith(
+      expect.objectContaining({ accessToken: 'access-new', expiresIn: 3600, refreshToken: null }),
     );
-    expect(wroteUndefined).toBe(false);
   });
 
   it('still persists the access token and expiry when there is no refresh token', async () => {

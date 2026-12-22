@@ -252,22 +252,49 @@ async function setTokens({ accessToken, refreshToken, expiresIn }) {
     return;
   }
 
+  // Each field writes independently: expo-secure-store throws on a non-string value, and a
+  // caller that has no refresh token to give (or anything else that isn't a non-empty string)
+  // must not have that also block the access token or expiry from being written -- the old
+  // `if (this._refreshToken)` guard (pre-FR-012, in ApiClient.js) existed for exactly this
+  // reason: "a missing refresh token would otherwise reject the whole batch and leave the keys
+  // inconsistent."
+  let wroteSomething = false;
   try {
     await SecureStore.setItemAsync(SECURE_KEYS.ACCESS_TOKEN, accessToken);
-    await SecureStore.setItemAsync(SECURE_KEYS.REFRESH_TOKEN, refreshToken);
-    // A missing/non-numeric `expiresIn` is treated as a zero-TTL expiry below, same as before --
-    // but explicitly, via Number.isFinite, rather than via `|| 0`, which would silently coerce
-    // NaN/undefined into the same "already expired" value as a genuine zero-TTL response.
-    const numericExpiresIn = Number(expiresIn);
-    const expirySeconds = Number.isFinite(numericExpiresIn) ? numericExpiresIn : 0;
-    const expiryTime = Date.now() + expirySeconds * 1000;
-    await SecureStore.setItemAsync(SECURE_KEYS.TOKEN_EXPIRY, String(expiryTime));
-    memoryOnly = false;
+    wroteSomething = true;
   } catch {
     // A transient per-key write failure, not a reflection of availability -- the pair already
-    // lives in the session cache above, so the caller stays signed in for this process;
-    // isMemoryOnly() is left as it was.
+    // lives in the session cache above, so the caller stays signed in for this process.
   }
+
+  // Treat a non-string refresh token (null/undefined/anything else) the same way the old guard
+  // treated a missing one: leave whatever refresh token is already in secure storage alone,
+  // rather than attempt a write that can only throw.
+  if (typeof refreshToken === 'string' && refreshToken.length > 0) {
+    try {
+      await SecureStore.setItemAsync(SECURE_KEYS.REFRESH_TOKEN, refreshToken);
+      wroteSomething = true;
+    } catch {
+      // A transient per-key write failure; see above.
+    }
+  }
+
+  // A missing/non-numeric `expiresIn` is treated as a zero-TTL expiry below, same as before --
+  // but explicitly, via Number.isFinite, rather than via `|| 0`, which would silently coerce
+  // NaN/undefined into the same "already expired" value as a genuine zero-TTL response.
+  const numericExpiresIn = Number(expiresIn);
+  const expirySeconds = Number.isFinite(numericExpiresIn) ? numericExpiresIn : 0;
+  const expiryTime = Date.now() + expirySeconds * 1000;
+  try {
+    await SecureStore.setItemAsync(SECURE_KEYS.TOKEN_EXPIRY, String(expiryTime));
+    wroteSomething = true;
+  } catch {
+    // A transient per-key write failure; see above.
+  }
+
+  // isMemoryOnly() is left as it was on a total failure (nothing wrote); a successful write of
+  // at least one field means secure storage is, in fact, usable right now.
+  if (wroteSomething) memoryOnly = false;
 }
 
 /** Logout: clears secure storage (if that is where the session lives) and the memory cache. */

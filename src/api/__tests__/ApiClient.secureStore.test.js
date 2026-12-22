@@ -57,11 +57,13 @@ jest.mock('../../storage/SecureTokenStore', () => {
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClient } from '../ApiClient';
-// A plain require, not a static `import`: babel hoists `import` declarations (and the
-// `jest.mock()` calls above) above every other top-level statement, including the
-// `const mockSecureTokenStore = {...}` above -- so a static import here would resolve this
-// module (running its factory) before that const exists, capturing `undefined`. A plain
-// `require()` is left exactly where it is written, after the const has already run.
+// A plain require, not a static `import`: babel hoists every `import` declaration (and the
+// `jest.mock()` calls above) above all other top-level statements, so a static import here
+// would resolve `SecureTokenStore` -- running the mock factory above -- before the engine has
+// even reached the lines above it in source order. The factory itself has no ordering problem
+// any more (the mock object is built entirely inside it, not closed over an outer `const`), but
+// a plain `require()`, left exactly where it is written, keeps this line unaffected by Babel's
+// import hoisting either way.
 const { SecureTokenStore } = require('../../storage/SecureTokenStore');
 
 /** No AsyncStorage.setItem call's value carries this literal token string, under any key. */

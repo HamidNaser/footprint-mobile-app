@@ -185,14 +185,25 @@ export function AuthProvider({ children }) {
           SecureTokenStore.getAccessToken(),
           SecureTokenStore.getRefreshToken(),
         ]);
-        setUser(storedUser);
-        setAccessToken(storedAccessToken);
-        setRefreshToken(storedRefreshToken);
-        setIsAuthenticated(true);
-        signedInRef.current = true;
-        profileFetchedAtRef.current = typeof profileFetchedAt === 'number' ? profileFetchedAt : null;
-        await bridgeTokensToApiClient(storedAccessToken, storedRefreshToken);
-        restored = true;
+        if (!storedAccessToken) {
+          // The profile blob existing is not "signed in" -- the token is the credential, and it
+          // is genuinely gone: secure storage unavailable, an incomplete migration, or a partial
+          // AccountWipe can all leave this blob behind with no token in SecureTokenStore.
+          // Rendering as signed in here would be a stuck state -- every authenticated request
+          // would fail forever with no path back to the sign-in screen. Clear the now-orphaned
+          // blob so a future restore does not repeat this, and leave the person signed out,
+          // exactly as if storedData had never existed.
+          await AsyncStorage.removeItem(AUTH_STORAGE_KEY).catch(() => {});
+        } else {
+          setUser(storedUser);
+          setAccessToken(storedAccessToken);
+          setRefreshToken(storedRefreshToken);
+          setIsAuthenticated(true);
+          signedInRef.current = true;
+          profileFetchedAtRef.current = typeof profileFetchedAt === 'number' ? profileFetchedAt : null;
+          await bridgeTokensToApiClient(storedAccessToken, storedRefreshToken);
+          restored = true;
+        }
       }
     } catch (error) {
       console.error('Error loading stored auth:', error);
@@ -207,11 +218,13 @@ export function AuthProvider({ children }) {
    * 049 T020 (FR-007): read the own profile again so `user.avatarUrl` carries a live link.
    *
    * Through ApiClient, so an expired access token is refreshed and the call retried. Merges the
-   * fields the server returned into the stored user, stamps `profileFetchedAt`, and persists --
-   * on top of the tokens as stored *now* (a refresh during the call has already written new
-   * ones). Offline or failed: the stored copy and `profileFetchedAt` stay, so the next
-   * activation tries again. An answer arriving after a sign-out or a different sign-in is
-   * dropped. One request at a time.
+   * fields the server returned into the stored user, stamps `profileFetchedAt`, and persists.
+   * FR-012 (feature 074 US5): the `@footprint_auth` blob never carries a token field any more --
+   * the pair lives only in SecureTokenStore, which a refresh during the call already updated on
+   * its own (ApiClient.setTokens). This write only ever touches `user`/`profileFetchedAt`, so
+   * there is nothing here to preserve across that refresh. Offline or failed: the stored copy and
+   * `profileFetchedAt` stay, so the next activation tries again. An answer arriving after a
+   * sign-out or a different sign-in is dropped. One request at a time.
    */
   const refreshOwnProfile = async () => {
     if (!signedInRef.current || profileRefreshInFlightRef.current) return;
@@ -231,9 +244,11 @@ export function AuthProvider({ children }) {
       const mergedUser = { ...storedUser, ...data };
       // Issued with no await after the generation check, so a sign-out or sign-in that starts
       // later writes (or removes) the key after this does.
+      // FR-012: no `...parsed` spread -- this blob carries only `user`/`profileFetchedAt` now,
+      // never a token field, matching fetchProfile/updateProfile below.
       const write = AsyncStorage.setItem(
         AUTH_STORAGE_KEY,
-        JSON.stringify({ ...parsed, user: mergedUser, profileFetchedAt: fetchedAt }),
+        JSON.stringify({ user: mergedUser, profileFetchedAt: fetchedAt }),
       );
       profileFetchedAtRef.current = fetchedAt;
       setUser(mergedUser);

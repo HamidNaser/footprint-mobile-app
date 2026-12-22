@@ -160,6 +160,7 @@ describe('changePassword', () => {
     expect(ApiClient.setTokens).not.toHaveBeenCalled();
     expect(ApiClient.clearTokens).not.toHaveBeenCalled();
     expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
+    expect(SecureTokenStore.clearTokens).not.toHaveBeenCalled();
     expect(AsyncStorage.removeItem).not.toHaveBeenCalled();
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
     expect(auth().accessToken).toBe('old-access');

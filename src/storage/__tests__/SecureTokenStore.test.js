@@ -278,6 +278,35 @@ describe('tokens live only in secure storage once set', () => {
     expect(await SecureTokenStore.getRefreshToken()).toBe('r1');
   });
 
+  // Review finding (T051 fix round 1, Important 2): `setTokens` used to write the access
+  // token, then the refresh token, then the expiry in one unguarded sequence -- a non-string
+  // refresh token (`ApiClient.js` passes whatever `this._refreshToken` currently is, including
+  // null/undefined when there is none to give) made `SecureStore.setItemAsync` throw, and
+  // because that throw was caught by a single try/catch wrapping all three writes, the expiry
+  // write after it never ran either, even though nothing was wrong with the access token or the
+  // expiry themselves.
+  it('writes the access token and expiry even when there is no (or a non-string) refresh token to give, and leaves an existing one alone', async () => {
+    const { SecureTokenStore, SECURE_KEYS } = freshStart();
+    await SecureTokenStore.migrate(); // nothing to migrate; required bootstrap call
+    await SecureTokenStore.setTokens({ accessToken: 'a0', refreshToken: 'r0', expiresIn: 3600 });
+    mockSecureStore.setItemAsync.mockClear();
+
+    await expect(
+      SecureTokenStore.setTokens({ accessToken: 'a1', refreshToken: null, expiresIn: 3600 }),
+    ).resolves.toBeUndefined();
+
+    expect(secureData.get(SECURE_KEYS.ACCESS_TOKEN)).toBe('a1');
+    expect(secureData.get(SECURE_KEYS.TOKEN_EXPIRY)).toBeTruthy();
+    // The refresh-token write was skipped outright: never attempted (no call with that key at
+    // all), and the value already there survives untouched -- not overwritten with null/"null".
+    expect(mockSecureStore.setItemAsync).not.toHaveBeenCalledWith(SECURE_KEYS.REFRESH_TOKEN, expect.anything());
+    expect(secureData.get(SECURE_KEYS.REFRESH_TOKEN)).toBe('r0');
+    expect(await SecureTokenStore.getAccessToken()).toBe('a1');
+    expect(await SecureTokenStore.getRefreshToken()).toBe('r0');
+    // A successful write of at least one field means secure storage is genuinely usable now.
+    expect(SecureTokenStore.isMemoryOnly()).toBe(false);
+  });
+
   it('a fresh process with nothing to migrate reads tokens straight from secure storage', async () => {
     // migrate() first, as the real app bootstrap does ("before anything reads a token") --
     // this is also what plants MIGRATION_KEYS.DONE before setTokens runs, so the second start
