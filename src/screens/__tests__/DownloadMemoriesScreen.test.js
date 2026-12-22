@@ -2,43 +2,63 @@
  * DownloadMemoriesScreen (feature 074, specs/074-settings-rest, User Story 3: "Download my
  * memories").
  *
- * 074 T059 (RED). `DownloadMemoriesScreen.js` does not exist yet -- it is built in T060. Every
- * test below is expected to fail with "Cannot find module" until then.
+ * 074 T059 (RED), fix round 1. `DownloadMemoriesScreen.js` does not exist yet -- it is built in
+ * T060. Every test below is expected to fail with "Cannot find module" until then.
  *
  * Covers FR-007 ("...prepare a zip of the person's own memories...inside the app, with no email,
  * kept for one day, one at a time"), FR-009 ("A person MUST be able to leave the download page
  * while it is prepared and find its state when they return"), FR-016 (the password gate, with its
- * no-password/15-minute carve-out) and SC-003 (`a-p-dl-row`, `a-p-dl-page`, `a-p-dl-preparing`,
- * `a-p-dl-ready`).
+ * no-password/15-minute carve-out) and SC-003 (`a-p-dl-page`, `a-p-dl-preparing`, `a-p-dl-ready` --
+ * `a-p-dl-row` now belongs to `SettingsScreen.downloadMemories.test.js`, see below).
  *
- * ## This is the exact phone mirror of the already-built, reviewed-clean web pair
+ * ## Fix round 1: a registered screen, like every sibling T058 already built -- not a
+ *    self-contained row+page toggle
  *
- * `foot-print-web/src/components/privacy/DownloadMemoriesPanel.jsx` (074 T042) resolved the same
- * spec/prototype shape question this screen has, and its own test file
- * (`DownloadMemoriesPanel.test.jsx`, T041) is the closest model for this one's coverage. This file
- * follows its resolved shape rather than inventing a new one:
+ * The original version of this file modelled `DownloadMemoriesScreen` as one component owning its
+ * own open/closed state -- rendering the Settings row AND the full page internally, mounted with
+ * no `navigation` prop, closing via internal state -- following the web-only inline-panel shape of
+ * `DownloadMemoriesPanel.jsx`. Independent review (Critical finding) found this contradicts
+ * `tasks.md`'s own T060 line ("Create `DownloadMemoriesScreen.js`, the Settings row and its
+ * registration" -- "its registration" meaning a `Stack.Screen` entry in `AppNavigator.js`, exactly
+ * parallel to T058's "...add the rows to `SettingsScreen.js` (add lines only) and register the
+ * screens in `AppNavigator.js`"), and contradicts every sibling screen this feature has already
+ * built: `SecondStepSetupScreen.js`, `SpareCodesScreen.js` and `SecondStepManageScreen.js` are all
+ * real, registered `Stack.Screen`s, each taking a `navigation` prop, each with a "‹ Settings"
+ * header wired to `navigation.goBack()`, each reached from a plain `SettingsRow` in
+ * `SettingsScreen.js` via `navigation.navigate(...)` -- none of them render their own Settings row
+ * internally. The web panel's inline shape is a web-specific pattern that does not transfer to
+ * phone: `SecondStepSetupScreen.js`/`SpareCodesScreen.js` are real registered screens despite their
+ * own web counterparts (`SecondStepSetup.jsx`/`SpareCodes.jsx`) being inline panels --
+ * "inline-on-web becomes a registered separate screen on phone" has been this feature's own rule
+ * throughout.
  *
- * - **One self-contained component, no navigation prop.** `tasks.md` assigns this feature exactly
- *   one phone file (`DownloadMemoriesScreen.js`), and the task line names "the row in the Account
- *   group" as part of *this* task's own coverage -- not `SettingsScreen.secondStep.test.js`
- *   territory, and this task must not modify `SettingsScreen.js` or its own already-reviewed test
- *   files. So, like the web panel, this component owns an internal row<->page toggle itself
- *   (`SettingsScreen.js`'s other Settings screens -- `SecondStepSetupScreen`, `SpareCodesScreen` --
- *   are separate full-screen routes reached by `navigation.navigate`; this one is not, the same
- *   deliberate departure the web panel already made from `SecondStepSetup`/`SpareCodes` there).
- *   T060 is expected to mount it inline in `SettingsScreen.js`'s Account group, after "Two-step
- *   sign-in" and before "Log Out" (a-p-dl-row.jpg) -- but proving that exact DOM order against the
- *   real neighbouring rows means rendering inside `SettingsScreen.js`, which this task does not
- *   touch. That ordering is therefore left for T060 to satisfy and a future `SettingsScreen` test
- *   to confirm; this file only pins the row's own content and behaviour in isolation.
- * - **The row never reads anything on mount** -- static text and a press target -- matching
- *   `a-p-dl-row.jpg` exactly. Only pressing it triggers a read, and nothing renders (never a
- *   guessed default) until both `getCurrent()` (FR-009 -- is one already prepared or preparing?)
- *   and `getPasswordState()` (FR-016's gate) resolve.
- * - **FR-016's password gate is read via `useAuth().getPasswordState()`** (`{ hasPassword,
- *   signInWith }`) -- this platform's own existing convention for the identical question
- *   (`ChangePasswordScreen.js`, `SecondStepManageScreen.js`), not `authService.getPasswordState()`
- *   the way the web panel reads it, and not a second way of asking invented for this screen.
+ * This file is rewritten to that conventional shape:
+ * - `DownloadMemoriesScreen` takes a `navigation` prop and renders ONLY the full "Download my
+ *   memories" page (the offer page, preparing/ready/failed states, the password-first flow) -- it
+ *   does not render the Settings row itself. It needs no `route` params: unlike
+ *   `SecondStepManageScreen.js`, it has no variant modes.
+ * - A "‹ Settings" header/back-link (testID `back`) wired to `navigation.goBack()`, matching
+ *   `SecondStepSetupScreen.test.js`'s own `back` convention (itself matching
+ *   `ChangePasswordScreen.js`/`SpareCodesScreen.js`).
+ * - The row's own content/position tests move to the new, separate
+ *   `SettingsScreen.downloadMemories.test.js`, mirroring `SettingsScreen.secondStep.test.js`'s own
+ *   pattern: it tests that `SettingsScreen.js` shows the row (after "Two-step sign-in", before
+ *   "Log Out", per `a-p-dl-row.jpg`) and that tapping it calls
+ *   `navigation.navigate('DownloadMemories')` -- the same "drop the trailing `Screen`"
+ *   route-naming convention `AppNavigator.js` already uses for `SecondStepSetupScreen.js` ->
+ *   `'SecondStepSetup'`.
+ * - Everything else below -- the password gate, `DownloadsApi`'s plain-`Error` shape,
+ *   `Linking.openURL`, no live polling, the exact wording -- carries over unchanged from the
+ *   original RED file; only the mount mechanics (a `navigation` prop instead of an internal row
+ *   press) and the "leave and return" test changed, the latter now a real unmount/remount of the
+ *   screen instance, since a registered screen's state is not preserved locally -- it must
+ *   re-fetch via `getCurrent` on every mount, never a cache carried between instances.
+ *
+ * ## FR-016's password gate is read via `useAuth().getPasswordState()`
+ *
+ * (`{ hasPassword, signInWith }`) -- this platform's own existing convention for the identical
+ * question (`ChangePasswordScreen.js`, `SecondStepManageScreen.js`), not `authService.getPasswordState()`
+ * the way the web panel reads it, and not a second way of asking invented for this screen.
  *
  * ## Resolving "Before You Begin": no client-side 15-minute check
  *
@@ -75,10 +95,11 @@
  * FR-009 only requires finding the *real* state again on return, not an auto-refreshing timer
  * while the page stays open in the foreground (the web panel adds one anyway, as a UX nicety, but
  * tasks.md's own line for this task does not ask for it on the phone, and nothing in FR-009's text
- * requires it). The "leave and return" tests below cover FR-009 directly: close the page (the back
- * link), change what `getCurrent` would now report, reopen, and check the new real state is what
- * shows -- never a timer. T060 remains free to add a poll; this suite neither requires nor forbids
- * one.
+ * requires it). The "leave and return" test below covers FR-009 directly: unmount the screen (the
+ * back link, then the stack discarding this instance), change what `getCurrent` would now report,
+ * mount a fresh instance (as a fresh navigation to the same route would) and check the new real
+ * state is what shows -- never a timer. T060 remains free to add a poll; this suite neither
+ * requires nor forbids one.
  *
  * ## Wording
  *
@@ -97,14 +118,16 @@
  *
  * ## TestIDs pinned here (for T060)
  *
- * `download-memories-row` (the closed row, press to open), `back` (the open page's "‹ Settings"
- * link, matching `ChangePasswordScreen.js`/`SpareCodesScreen.js`'s own `back` convention),
- * `download-memories-prepare` (the one "Prepare my download" call-to-action -- opens the password
- * form for an account with a password, or calls `requestDownload` directly for one without),
- * `download-memories-password` (the password `TextInput`, shown only for an account with a
- * password), `download-memories-submit` (the password form's own "Prepare my download" button),
- * `download-memories-cancel`, `download-memories-download` (the ready state's Download button),
- * `download-memories-prepare-again` (the failed state's retry button).
+ * `back` (the page's "‹ Settings" link, matching `SecondStepSetupScreen.js`/`ChangePasswordScreen.js`/
+ * `SpareCodesScreen.js`'s own `back` convention), `download-memories-prepare` (the one "Prepare my
+ * download" call-to-action -- opens the password form for an account with a password, or calls
+ * `requestDownload` directly for one without), `download-memories-password` (the password
+ * `TextInput`, shown only for an account with a password), `download-memories-submit` (the
+ * password form's own "Prepare my download" button), `download-memories-cancel`,
+ * `download-memories-download` (the ready state's Download button), `download-memories-prepare-again`
+ * (the failed state's retry button). `download-memories-row` is dropped from this file -- it is now
+ * `SettingsScreen.downloadMemories.test.js`'s own concern, asserted by text, not testID, matching
+ * `SettingsScreen.secondStep.test.js`'s own convention for its Settings rows.
  */
 jest.setTimeout(30000);
 
@@ -144,11 +167,19 @@ const progressBars = (r) => r.root.findAll((node) => node.props?.accessibilityRo
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
+const mockGoBack = jest.fn();
+const mockNavigate = jest.fn();
+
+/** Mounts the screen as the navigator would, with a real `navigation` prop, and settles the two
+ *  reads mount kicks off (`getCurrent` for FR-009, `getPasswordState` for FR-016's gate). */
 async function mount() {
   let r;
   await act(async () => {
-    r = TestRenderer.create(<DownloadMemoriesScreen />);
+    r = TestRenderer.create(
+      <DownloadMemoriesScreen navigation={{ goBack: mockGoBack, navigate: mockNavigate }} />,
+    );
   });
+  await flush();
   return r;
 }
 
@@ -159,23 +190,10 @@ const press = async (r, id) => {
   await act(async () => { await byId(r, id).props.onPress(); });
 };
 
-/** Opens the page from the closed row and settles the two reads `handleOpen` kicks off. */
-async function openPage(r) {
-  await press(r, 'download-memories-row');
-  await flush();
-}
-
-/** `mount()` then `openPage()`, the common starting point for most describe blocks below. */
-async function mountOpen() {
-  const r = await mount();
-  await openPage(r);
-  return r;
-}
-
-/** Opens the page, then (for an account with a password) presses "Prepare my download" to reveal
- *  the password form -- mirrors `DownloadMemoriesPanel.test.jsx`'s own `openPrepareForm`. */
+/** Mounts, then (for an account with a password) presses "Prepare my download" to reveal the
+ *  password form -- mirrors `DownloadMemoriesPanel.test.jsx`'s own `openPrepareForm`. */
 async function openPrepareForm() {
-  const r = await mountOpen();
+  const r = await mount();
   await press(r, 'download-memories-prepare');
   return r;
 }
@@ -213,22 +231,21 @@ beforeEach(() => {
   mockGetCurrent.mockResolvedValue(null);
 });
 
-describe('the row (a-p-dl-row): the Account group entry, Acceptance Scenario 1', () => {
-  it('shows "Download my memories" and what it is for, without reading anything', async () => {
+describe('the back link (a-p-dl-page)', () => {
+  it('shows "‹ Settings" and calls navigation.goBack()', async () => {
     const r = await mount();
 
-    expect(texts(r)).toMatch(/download my memories/i);
-    expect(texts(r)).toMatch(/get a copy of everything you saved/i);
-    expect(() => byId(r, 'download-memories-row')).not.toThrow();
-    expect(mockGetCurrent).not.toHaveBeenCalled();
-    expect(mockGetPasswordState).not.toHaveBeenCalled();
-  });
+    expect(texts(r)).toContain('‹ Settings');
+    await press(r, 'back');
 
-  it('pressing it reads the account state before showing anything (never guesses a default)', async () => {
+    expect(mockGoBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('mounting: reads the account state before showing anything (never guesses a default)', () => {
+  it('shows nothing conclusive while getCurrent is still in flight', async () => {
     mockGetCurrent.mockReturnValue(new Promise(() => {})); // never resolves
     const r = await mount();
-
-    await press(r, 'download-memories-row');
 
     expect(texts(r)).not.toMatch(/what is included/i);
     expect(tryById(r, 'download-memories-prepare')).toBeNull();
@@ -238,7 +255,7 @@ describe('the row (a-p-dl-row): the Account group entry, Acceptance Scenario 1',
 
 describe('the page, nothing prepared yet (a-p-dl-page, Acceptance Scenario 1)', () => {
   it('says what is included (all three facts) and offers "Prepare my download"', async () => {
-    const r = await mountOpen();
+    const r = await mount();
 
     expect(texts(r)).toMatch(/what is included/i);
     expect(texts(r)).toMatch(/your memories, with their words/i);
@@ -247,8 +264,8 @@ describe('the page, nothing prepared yet (a-p-dl-page, Acceptance Scenario 1)', 
     expect(() => byId(r, 'download-memories-prepare')).not.toThrow();
   });
 
-  it('calls getCurrent exactly once per Open', async () => {
-    await mountOpen();
+  it('calls getCurrent exactly once per mount', async () => {
+    await mount();
     expect(mockGetCurrent).toHaveBeenCalledTimes(1);
   });
 });
@@ -306,7 +323,7 @@ describe('no password on the account (FR-016 -- skips the password box, server d
 
   it('"Prepare my download" asks for the download directly -- no password field at all', async () => {
     mockRequestDownload.mockResolvedValue({ id: 'dl-1', state: 'preparing' });
-    const r = await mountOpen();
+    const r = await mount();
 
     expect(tryById(r, 'download-memories-password')).toBeNull();
     await press(r, 'download-memories-prepare');
@@ -317,7 +334,7 @@ describe('no password on the account (FR-016 -- skips the password box, server d
 
   it('a stale sign-in (403 recent_sign_in_required) tells the person to sign in again', async () => {
     mockRequestDownload.mockRejectedValue(apiError(403, 'recent_sign_in_required'));
-    const r = await mountOpen();
+    const r = await mount();
 
     await press(r, 'download-memories-prepare');
 
@@ -345,24 +362,24 @@ describe('preparing (a-p-dl-preparing, Acceptance Scenario 2): no progress figur
 
   it('no way to start a second download while one is already preparing', async () => {
     mockGetCurrent.mockResolvedValue(PREPARING_STATE);
-    const r = await mountOpen();
+    const r = await mount();
 
     expect(texts(r)).toMatch(/we.?re getting it ready/i);
     expect(tryById(r, 'download-memories-prepare')).toBeNull();
   });
 
   it('leaving the page and coming back shows "We\'re getting it ready" straight away (FR-009)', async () => {
-    const r = await mountOpen(); // offer view first -- nothing prepared yet
-    expect(() => byId(r, 'download-memories-prepare')).not.toThrow();
+    const r1 = await mount(); // navigated to -- offer view first, nothing prepared yet
+    expect(() => byId(r1, 'download-memories-prepare')).not.toThrow();
 
-    await press(r, 'back'); // "leaves" the page
-    expect(tryById(r, 'download-memories-prepare')).toBeNull();
-    expect(() => byId(r, 'download-memories-row')).not.toThrow();
+    await press(r1, 'back'); // "leaves" the page
+    expect(mockGoBack).toHaveBeenCalledTimes(1);
+    await act(async () => { r1.unmount(); }); // the stack discards this screen instance
 
     mockGetCurrent.mockResolvedValue(PREPARING_STATE); // the real state by the time they return
-    await openPage(r);
+    const r2 = await mount(); // navigated to again -- a fresh instance, nothing cached locally
 
-    expect(texts(r)).toMatch(/we.?re getting it ready/i);
+    expect(texts(r2)).toMatch(/we.?re getting it ready/i);
     expect(mockGetCurrent).toHaveBeenCalledTimes(2); // read again on return, never cached
   });
 
@@ -423,7 +440,7 @@ describe('ready (a-p-dl-ready, Acceptance Scenario 3)', () => {
   });
 
   it('shows "Your download is ready", its size, that it is kept for one day, and a Download button', async () => {
-    const r = await mountOpen();
+    const r = await mount();
 
     expect(texts(r)).toMatch(/your download is ready/i);
     expect(texts(r)).toMatch(/500\s*mb/i);
@@ -432,7 +449,7 @@ describe('ready (a-p-dl-ready, Acceptance Scenario 3)', () => {
   });
 
   it('offers no way to start a second download while one is ready', async () => {
-    const r = await mountOpen();
+    const r = await mount();
 
     expect(tryById(r, 'download-memories-prepare')).toBeNull();
     expect(tryById(r, 'download-memories-prepare-again')).toBeNull();
@@ -441,7 +458,7 @@ describe('ready (a-p-dl-ready, Acceptance Scenario 3)', () => {
   it('Download asks for a fresh link every press -- never a cached one -- and opens it', async () => {
     jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     mockGetDownloadLink.mockResolvedValueOnce({ url: 'https://cdn.test/signed-1', validMinutes: 15 });
-    const r = await mountOpen();
+    const r = await mount();
 
     await press(r, 'download-memories-download');
     expect(mockGetDownloadLink).toHaveBeenCalledTimes(1);
@@ -462,14 +479,14 @@ describe('failed (Acceptance Scenario 5 -- "a failed one says so and can be star
   });
 
   it('says clearly that it failed and offers to prepare again', async () => {
-    const r = await mountOpen();
+    const r = await mount();
 
     expect(texts(r)).toMatch(/couldn.?t prepare|could not prepare|failed/i);
     expect(() => byId(r, 'download-memories-prepare-again')).not.toThrow();
   });
 
   it('"Prepare again" returns to the offer view, asking for proof afresh like the first attempt', async () => {
-    const r = await mountOpen();
+    const r = await mount();
 
     await press(r, 'download-memories-prepare-again');
 
