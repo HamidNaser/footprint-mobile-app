@@ -138,14 +138,6 @@ describe('submitting the 6-digit code', () => {
     expect(texts(r)).toContain('This code has expired. Please log in again.');
   });
 
-  it('the three failure messages shown above are all different from one another', () => {
-    const messages = new Set([
-      'That code was not accepted. Please try again.',
-      'Too many attempts. Try again later.',
-      'This code has expired. Please log in again.',
-    ]);
-    expect(messages.size).toBe(3);
-  });
 });
 
 describe('"Use a spare code"', () => {

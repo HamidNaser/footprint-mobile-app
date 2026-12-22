@@ -131,8 +131,12 @@ afterEach(() => jest.restoreAllMocks());
 // ---------------------------------------------------------------------------
 // Every password-credential call carries the capability header (contracts/api.md: "new apps
 // send X-Client-Capabilities: second-step on every password-credential call (login,
-// reset-password)"). T055a (not this task) wires reset-password's own header; only `login`'s
-// is pinned here.
+// reset-password)"). Both `login` and `resetPasswordWithCode` are pinned here -- this is the
+// underlying fetch call's own header, independent of T055a, which only wires the
+// `ForgotPasswordModal` *screen's* reset-password call into the challenge/token flow after a
+// reset succeeds. Without this, a reset-password call on a two-step account gets 426
+// `update_required` per the contract, with nothing here to catch it if the header is never
+// added.
 // ---------------------------------------------------------------------------
 
 describe('login sends the second-step capability header', () => {
@@ -141,6 +145,18 @@ describe('login sends the second-step capability header', () => {
     reply(200, { user: { id: 'u1', email: 'a@b.com' }, accessToken: 'at', refreshToken: 'rt' });
 
     await act(async () => { await auth().login('a@b.com', 'pw'); });
+
+    const [, options] = global.fetch.mock.calls[0];
+    expect(options.headers['X-Client-Capabilities']).toBe('second-step');
+  });
+});
+
+describe('resetPasswordWithCode sends the second-step capability header', () => {
+  it('sends X-Client-Capabilities: second-step on every reset-password call', async () => {
+    const auth = await getAuth();
+    reply(200, { message: 'Password reset successfully' });
+
+    await act(async () => { await auth().resetPasswordWithCode('a@b.com', '123456', 'new-pw'); });
 
     const [, options] = global.fetch.mock.calls[0];
     expect(options.headers['X-Client-Capabilities']).toBe('second-step');
