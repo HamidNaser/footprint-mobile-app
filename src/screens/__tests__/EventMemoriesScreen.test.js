@@ -46,7 +46,7 @@ jest.mock('../../hooks/mediaVisibility', () => ({
   useViewableKeys: () => ({ isViewable: () => true, onViewableItemsChanged: () => {}, viewabilityConfig: {} }),
 }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'me' }, accessToken: 'tok' }) }));
-jest.mock('../../api', () => ({ EventsApi: { getEventMemories: jest.fn() } }));
+jest.mock('../../api', () => ({ EventsApi: { getEventMemories: jest.fn(), takeOffEventMemory: jest.fn() } }));
 
 const listeners = {};
 const mockNavigation = {
@@ -257,5 +257,56 @@ describe('going back', () => {
     const tree = await render();
     await act(async () => { tree.root.findByProps({ testID: 'event-memories-back' }).props.onPress(); });
     expect(mockNavigation.goBack).toHaveBeenCalled();
+  });
+});
+
+describe('"Take off this event" (FR-012, FR-013, US4-AS5, US4-AS6)', () => {
+  const MINE = () => mem('m1', { isMine: true, userId: 'me' });
+
+  it("is handed to the card for the author's own memories only, never for anyone else's", async () => {
+    EventsApi.getEventMemories.mockResolvedValue(page([MINE(), mem('o1'), mem('o2', { userId: 'host' })]));
+    const tree = await render();
+    const byId = Object.fromEntries(cards(tree).map((c) => [c.props.entry.serverId, c.props.extraAction]));
+    expect(byId.m1).toEqual(expect.objectContaining({ label: 'Take off this event', onPress: expect.any(Function) }));
+    expect(byId.o1).toBeUndefined();
+    expect(byId.o2).toBeUndefined();
+  });
+
+  it("even the host sees no take-off on other people's memories", async () => {
+    EventsApi.getEventMemories.mockResolvedValue(page([mem('o1', { isMine: false, userId: 'u-other' })]));
+    const tree = await render({ event: { ...EVENT, host: { id: 'me' } } });
+    expect(cardIds(tree)).toEqual(['o1']);
+    expect(cards(tree)[0].props.extraAction).toBeUndefined();
+  });
+
+  it('removes the memory from the list and lowers the count after it works (no confirmation)', async () => {
+    EventsApi.getEventMemories.mockResolvedValue(page([MINE(), mem('b')], 2));
+    EventsApi.takeOffEventMemory.mockResolvedValue(true);
+    const tree = await render();
+    expect(texts(tree)).toContain('2 memories');
+    await act(async () => { await cards(tree)[0].props.extraAction.onPress(); });
+    expect(EventsApi.takeOffEventMemory).toHaveBeenCalledWith('ev1', 'm1');
+    expect(cardIds(tree)).toEqual(['b']);
+    expect(texts(tree)).toContain('1 memory');
+  });
+
+  it('on failure says so plainly and the memory stays', async () => {
+    EventsApi.getEventMemories.mockResolvedValue(page([MINE()], 1));
+    EventsApi.takeOffEventMemory.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = await render();
+    await act(async () => { await cards(tree)[0].props.extraAction.onPress(); });
+    expect(cardIds(tree)).toEqual(['m1']);
+    expect(texts(tree)).toContain('1 memory');
+    expect(alert).toHaveBeenCalledWith('Not taken off', expect.stringContaining('still on this event'));
+    alert.mockRestore();
+  });
+
+  it('is offered on a cancelled event too, which keeps its memories (FR-014)', async () => {
+    EventsApi.getEventMemories.mockResolvedValue(page([MINE()]));
+    const tree = await render({ event: { ...EVENT, status: 'cancelled' } });
+    expect(cardIds(tree)).toEqual(['m1']);
+    expect(buttonWith(tree, '+ Add a memory')).toBeUndefined();
+    expect(cards(tree)[0].props.extraAction.label).toBe('Take off this event');
   });
 });
