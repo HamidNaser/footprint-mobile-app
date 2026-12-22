@@ -330,7 +330,10 @@ export function AuthProvider({ children }) {
   const resetPasswordWithCode = async (email, code, newPassword) => {
     const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/reset-password`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // Feature 074 (US2, FR-003/FR-017): same capability header as `login`'s own call below --
+      // this is a password-credential call too, and on a two-step account the server answers
+      // 426 `update_required` to any caller that never declared it can handle a challenge.
+      headers: { 'Content-Type': 'application/json', 'X-Client-Capabilities': 'second-step' },
       body: JSON.stringify({ email, code, newPassword }),
     });
 
@@ -347,6 +350,10 @@ export function AuthProvider({ children }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          // Feature 074 (US2, FR-003/FR-017): tells the server this app can be given a
+          // two-step challenge instead of tokens, and can show its own "update the app"
+          // message on a 426 -- an app that never sends this is assumed too old for either.
+          'X-Client-Capabilities': 'second-step',
         },
         body: JSON.stringify({ email, password }),
       });
@@ -365,6 +372,22 @@ export function AuthProvider({ children }) {
       }
 
       if (!response.ok) {
+        // FR-017: fail closed. An app too old to send the capability header above is told
+        // to update, never let in and never given a broken, partial sign-in. Handled before
+        // the generic reason table below: 426's own message is the server's exact wording,
+        // never wrapped in "Login failed (...)" the way an ordinary rejection is, so a
+        // caller can tell this apart from every other sign-in failure.
+        if (response.status === 426) {
+          console.error(
+            '[AuthContext] Login rejected: HTTP 426 (app capability gap)',
+            data.message ?? '(no message from server)'
+          );
+          const updateError = new Error(data.message || 'Update the app to sign in');
+          updateError.status = 426;
+          updateError.code = data.errorCode || 'update_required';
+          throw updateError;
+        }
+
         // Say what actually happened. "Login failed" covered 400, 401, 429 and 500
         // identically, so a rejected password, a malformed request and a backend having a
         // bad minute were indistinguishable -- from the screen and from the logs. The
@@ -395,12 +418,66 @@ export function AuthProvider({ children }) {
         throw error;
       }
 
+      // FR-003: a correct password on a two-step account is a challenge, not a session. Store
+      // nothing -- not SecureTokenStore, not ApiClient, not the AsyncStorage blob -- and hand the
+      // challenge back to the caller (LoginScreen's future wiring, T055a) to run through
+      // `loginSecondStep` below. `saveAuth` is the one place anything could be stored, so this
+      // returns before ever calling it.
+      if (data.twoStepRequired) {
+        return { twoStepRequired: true, challenge: data.challenge };
+      }
+
       await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
       return data;
     } catch (error) {
       console.error('Login error:', error);
       throw error;
     }
+  };
+
+  /**
+   * Feature 074 (US2, FR-003/FR-017): the second step of a two-step sign-in -- exchanges the
+   * challenge `login` (or, once T055a wires it in, `resetPasswordWithCode`) returned for a real
+   * session, by posting a 6-digit `code` or an unused `spareCode` alongside it.
+   *
+   * A standalone raw `fetch`, exactly like `login` above and deliberately not routed through
+   * `ApiClient` or any shared helper: nobody is signed in yet when this runs, so a wrong code
+   * (401 `invalid_code`), a locked account (429 `too_many_attempts`) or an expired challenge (401
+   * `challenge_expired`) is a sign-in failure, never a session failure -- it must never clear a
+   * token, sign anyone out, or retry. The three are kept distinguishable by `error.code` (and
+   * `error.retryAfter` for the 429) so the screen can show its own wording for each.
+   *
+   * A success reuses `saveAuth` -- the same one choke point every other sign-in path in this file
+   * funnels through -- so it inherits the SecureTokenStore-only storage already built there.
+   */
+  const loginSecondStep = async (challenge, proof) => {
+    const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/login/second-step`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challenge, ...proof }),
+    });
+
+    const text = await response.text();
+    let data = {};
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch (e) {
+        throw new Error(`Invalid server response: ${text.substring(0, 100)}`);
+      }
+    }
+
+    if (!response.ok) {
+      const error = new Error(data.message || 'That code was not accepted. Please try again.');
+      error.status = response.status;
+      error.code = data.errorCode;
+      const retryAfter = response.headers?.get ? response.headers.get('Retry-After') : null;
+      if (retryAfter != null) error.retryAfter = retryAfter;
+      throw error;
+    }
+
+    await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
+    return data;
   };
 
   const register = async (email, password, name) => {
@@ -782,6 +859,7 @@ export function AuthProvider({ children }) {
     noteDeletionScheduled,
     dismissDeletionScheduled,
     login,
+    loginSecondStep,
     requestPasswordReset,
     resetPasswordWithCode,
     getPasswordState,

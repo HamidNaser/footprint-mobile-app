@@ -155,6 +155,6 @@ describe('074 constitution I -- two-step sign-in and the memories download carry
     // WATCHED_FILES.
     const existing = WATCHED_FILES.filter(({ file }) => fs.existsSync(file)).map(({ file }) => path.basename(file));
 
-    expect(existing).toEqual(['HelpScreen.js']);
+    expect(existing).toEqual(['SecondStepSignInScreen.js', 'HelpScreen.js']);
   });
 });

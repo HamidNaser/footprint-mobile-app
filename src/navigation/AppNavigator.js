@@ -41,6 +41,11 @@ import SharePhotosScreen from '../screens/SharePhotosScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
 import StoryBacklogScreen from '../screens/StoryBacklogScreen';
 import LoginScreen from '../screens/LoginScreen';
+// 074 (T055, US2): the code step of a two-step sign-in. Registered beside Login so a future
+// wiring task (T055a) can navigate here with `{ challenge }` once `login()`/`resetPasswordWithCode()`
+// returns one; `isAuthenticated` flipping true (below) already swaps this whole stack out for
+// `MainTabs` once `loginSecondStep` succeeds, so `onSuccess` needs no navigation action of its own.
+import SecondStepSignInScreen from '../screens/SecondStepSignInScreen';
 import AccountDeletionDoneScreen from '../screens/AccountDeletionDoneScreen';
 import InterviewModeScreen from '../screens/InterviewModeScreen';
 import EventsScreen from '../screens/EventsScreen';
@@ -450,13 +455,26 @@ function AppNavigatorBody() {
           />
         ) : (
           // Not authenticated: Show login
-          <Stack.Screen 
-            name="Login" 
-            component={LoginScreen}
-            options={{
-              animationTypeForReplace: 'pop',
-            }}
-          />
+          <>
+            <Stack.Screen
+              name="Login"
+              component={LoginScreen}
+              options={{
+                animationTypeForReplace: 'pop',
+              }}
+            />
+            {/* 074 (T055, US2): the code step, reached with `{ challenge }` once a future task
+                wires `LoginScreen`'s own challenge handling into a navigation call here. */}
+            <Stack.Screen name="SecondStepSignIn">
+              {({ navigation, route }) => (
+                <SecondStepSignInScreen
+                  challenge={route.params?.challenge}
+                  onSuccess={() => {}}
+                  onBack={() => navigation.goBack()}
+                />
+              )}
+            </Stack.Screen>
+          </>
         )}
       </Stack.Navigator>
     </NavigationContainer>
