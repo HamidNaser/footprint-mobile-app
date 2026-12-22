@@ -12,7 +12,7 @@ const SCREENS = [
   'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen', 'ChangePasswordScreen',
   'HelpScreen', 'RequestsScreen', 'BlockedPeopleScreen', 'DeleteAccountScreen', 'ImportScreen',
   'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'AccountDeletionDoneScreen',
-  'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen', 'EventFormScreen', 'EventGuestsScreen',
+  'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen', 'EventFormScreen', 'EventMemoriesScreen', 'AddEventMemoryScreen', 'EventGuestsScreen',
   'capture/CaptureScreen', 'PersonProfileScreen', 'MyPrivacyScreen', 'PlaceMemoryScreen',
 ];
 

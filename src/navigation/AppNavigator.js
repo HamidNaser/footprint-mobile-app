@@ -47,6 +47,8 @@ import EventsScreen from '../screens/EventsScreen';
 import EventDetailScreen from '../screens/EventDetailScreen';
 import EventFormScreen from '../screens/EventFormScreen';
 import EventGuestsScreen from '../screens/EventGuestsScreen';
+import EventMemoriesScreen from '../screens/EventMemoriesScreen';
+import AddEventMemoryScreen from '../screens/AddEventMemoryScreen';
 import CaptureScreen from '../screens/capture/CaptureScreen';
 import PersonProfileScreen from '../screens/PersonProfileScreen';
 import MyPrivacyScreen from '../screens/MyPrivacyScreen';
@@ -420,6 +422,9 @@ function AppNavigatorBody() {
             />
             {/* 069 T065: the full Invite guests page; the details screen opens it with `{ eventId, guests }`. */}
             <Stack.Screen name="EventGuests" component={EventGuestsScreen} options={{ presentation: 'card' }} />
+            {/* 070 T050: the event's memories page and the full Add a memory page. */}
+            <Stack.Screen name="EventMemories" component={EventMemoriesScreen} options={{ presentation: 'card' }} />
+            <Stack.Screen name="AddEventMemory" component={AddEventMemoryScreen} options={{ presentation: 'card' }} />
             {/* 046: Memories still to write. Registered beside Capture so Capture's "Back to the
                 list" finds it in its own navigator's route names. */}
             <Stack.Screen name="StoryBacklog" component={StoryBacklogScreen} />

@@ -697,6 +697,10 @@ export const JournalEntryCard = memo(({
   onEdit,
   // 071 T007: the audience icon's callback, (entry) => void; no icon without it.
   onChangeAudience,
+  // 070 T054: an optional extra small icon button beside the author's own actions,
+  // { label, onPress, icon? }. Given only by a screen that wants it ("Take off this event" on an
+  // event's memories page); without it the card is drawn exactly as before.
+  extraAction,
   onReact,          // Callback when user reacts: (entryId, reactionKey) => void
   onAddResponse,     // Callback when user adds response: (entryId, text) => void
   onViewResponses,   // Callback to view all responses
@@ -1079,6 +1083,17 @@ export const JournalEntryCard = memo(({
             onPress={() => onChangeAudience(entry)}
           >
             <Ionicons name={audienceButtonIcon} size={20} color={palette.textMuted} />
+          </TouchableOpacity>
+        )}
+        {isOwnEntry && entry.readOnly !== true && extraAction && typeof extraAction.onPress === 'function' && (
+          <TouchableOpacity
+            testID={`memory-extra-action-${entry.localId || entry.id}`}
+            style={styles.menuButton}
+            accessibilityRole="button"
+            accessibilityLabel={extraAction.label}
+            onPress={() => extraAction.onPress(entry)}
+          >
+            <Ionicons name={extraAction.icon || 'remove-circle-outline'} size={20} color={palette.textMuted} />
           </TouchableOpacity>
         )}
         {isOwnEntry && entry.readOnly !== true && typeof onEdit === 'function' && (
