@@ -49,13 +49,31 @@ it('an answer with neither reads as not truncated and nobody unplaced', async ()
   expect(latest.unplacedData).toEqual([]);
 });
 
-it('reads the family again when a relationship is accepted or removed', async () => {
-  getFamilyTree.mockResolvedValue(ANSWER);
-  await mount();
-  expect(getFamilyTree).toHaveBeenCalledTimes(1);
-  await act(async () => { notifyFamilyChanged(); });
-  await flush();
-  expect(getFamilyTree).toHaveBeenCalledTimes(2);
+it('reads the family again when a relationship is accepted or removed, once for a burst of signals', async () => {
+  jest.useFakeTimers();
+  try {
+    getFamilyTree.mockResolvedValue(ANSWER);
+    await mount();
+    expect(getFamilyTree).toHaveBeenCalledTimes(1);
+    await act(async () => { notifyFamilyChanged(); notifyFamilyChanged(); notifyFamilyChanged(); });
+    expect(getFamilyTree).toHaveBeenCalledTimes(1); // nothing yet: the burst is still settling
+    await act(async () => { jest.advanceTimersByTime(400); });
+    await flush();
+    expect(getFamilyTree).toHaveBeenCalledTimes(2);
+  } finally { jest.useRealTimers(); }
+});
+
+it('followChanges: false (somebody else family on screen) leaves the own tree alone on a signal', async () => {
+  jest.useFakeTimers();
+  try {
+    getFamilyTree.mockResolvedValue(ANSWER);
+    const Quiet = () => { latest = useFamilyTree({ followChanges: false }); return null; };
+    await act(async () => { tree = renderer.create(<Quiet />); });
+    await flush();
+    await act(async () => { notifyFamilyChanged(); jest.advanceTimersByTime(1000); });
+    await flush();
+    expect(getFamilyTree).toHaveBeenCalledTimes(1);
+  } finally { jest.useRealTimers(); }
 });
 
 it('stops listening when the screen goes away', async () => {
@@ -64,6 +82,7 @@ it('stops listening when the screen goes away', async () => {
   await act(async () => { tree.unmount(); });
   tree = undefined;
   await act(async () => { notifyFamilyChanged(); });
+  await new Promise((r) => setTimeout(r, 400));
   expect(getFamilyTree).toHaveBeenCalledTimes(1);
 });
 

@@ -53,6 +53,8 @@ export default function SuggestCorrectionScreen({ navigation, route }) {
   if (born.value !== undefined && born.value !== (box.birthYear || 0)) changes.birthYear = born.value;
   if (died.value !== undefined && died.value !== (box.deathYear || 0)) changes.deathYear = died.value;
   const canSend = !busy && Object.keys(changes).length > 0;
+  // A year that is not four digits says so as it is typed, rather than leaving Send quietly doing nothing.
+  const yearProblem = born.bad || died.bad;
 
   const handleSend = useCallback(async () => {
     setError('');
@@ -107,6 +109,7 @@ export default function SuggestCorrectionScreen({ navigation, route }) {
           <Text style={styles.note}>{`Nothing changes on the box until ${adder} accepts. You will see their answer in Requests.`}</Text>
         </View>
 
+        {yearProblem && !error ? <Text testID="suggest-year-message" style={styles.error}>{YEAR_MESSAGE}</Text> : null}
         {!!error && <Text testID="suggest-error" style={styles.error}>{error}</Text>}
       </ScrollView>
 

@@ -53,7 +53,8 @@ beforeEach(() => {
   navigation = { navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), popToTop: jest.fn() };
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
-const flush = () => act(async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); });
+// Signals are coalesced, so a flush waits out the debounce.
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); for (let i = 0; i < 12; i++) await Promise.resolve(); });
 const find = (r, id) => r.root.findAll((n) => n.props?.testID === id);
 const yusufMenus = (r) => r.root.findAll((n) => typeof n.type === 'string' && n.props?.testID === 'person-menu-button' && n.props.accessibilityLabel === 'More options for Yusuf Sample');
 

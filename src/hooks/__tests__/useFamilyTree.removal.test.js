@@ -20,7 +20,8 @@ const WITH = answer([{ id: 'user:u2', name: 'Idris' }, { id: 'user:u3', name: 'S
 const WITHOUT = answer([{ id: 'user:u3', name: 'Sami' }]);
 let latest; let tree;
 const Probe = () => { latest = useFamilyTree(); return null; };
-const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+// The change signal is coalesced (one read per burst), so a flush waits out the debounce.
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 350)); for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const names = () => (latest.peopleData.people || []).map((p) => p.name);
 const mount = async () => { await act(async () => { tree = renderer.create(<Probe />); }); await flush(); };
 

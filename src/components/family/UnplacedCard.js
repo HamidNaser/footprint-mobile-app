@@ -9,6 +9,7 @@
  */
 import React, { memo } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
+import Avatar from '../Avatar';
 import { makeStyles } from '../../theme/makeStyles';
 
 const TITLE = 'Family, connection not known yet';
@@ -27,7 +28,7 @@ const UnplacedCard = memo(({ people, viewerId, readOnly, onPlace, onPlaceAccount
         const canPlace = !readOnly && (account || mine);
         return (
           <View key={p.id} style={styles.row}>
-            <View style={styles.avatar}><Text style={styles.avatarText}>{(p.name || '?').trim().charAt(0).toUpperCase()}</Text></View>
+            <Avatar src={p.avatar} name={p.name} size={36} />
             <View style={styles.rowBody}>
               <Text style={styles.name}>{p.name}</Text>
               {p.addedByHand === true && <Text style={styles.sub}>Added by hand, no account</Text>}
@@ -60,8 +61,6 @@ const useStyles = makeStyles((p) => ({
   title: { fontSize: 16, fontWeight: '700', color: p.textStrong },
   hint: { fontSize: 13, color: p.textMuted, marginTop: 4, lineHeight: 18 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 14 },
-  avatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: p.primary, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: p.onPrimary, fontWeight: '700' },
   rowBody: { flex: 1 },
   name: { fontSize: 15, fontWeight: '600', color: p.textStrong },
   sub: { fontSize: 12, color: p.textMuted, marginTop: 2 },

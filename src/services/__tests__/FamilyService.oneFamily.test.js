@@ -132,3 +132,30 @@ describe('getFamilyTree / getFamilyOf on the one-family answer', () => {
     expect(r.members[0].name).toBe('Yusuf Ali');
   });
 });
+
+describe('final review: word rows and joins', () => {
+  const { adaptMember: adapt, toBranchData: branchOf, toListData: listOf, toMembersData: peopleOf } = require('../FamilyService');
+  const raw = [
+    { id: 'me', name: 'Me', isOwner: true, parentIds: [] },
+    { id: 'gp', name: 'Hamza', addedByHand: true, ownerId: 'o1', addedByName: 'Yusuf', birthYear: 1921, deathYear: 2019, hasDied: true, generation: -2, relationWord: 'Grandparent', parentIds: [], joinedFrom: ['b1', 'b2'] },
+    { id: 'sib', name: 'Sib', addedByHand: true, ownerId: 'o1', generation: 0, parentIds: [] },
+  ];
+  const members = raw.map(adapt);
+
+  it('a word row carries the box facts (hand-added, years, owner, adder)', () => {
+    const row = branchOf(members).byWord.find((m) => m.id === 'gp');
+    expect(row).toMatchObject({ addedByHand: true, hasAccount: false, deathYear: 2019, hasDied: true, ownerId: 'o1', addedByName: 'Yusuf', birthYear: 1921, relationWord: 'Grandparent' });
+  });
+
+  it('a placed person with no line and no word is still listed, with their generation', () => {
+    const row = branchOf(members).byWord.find((m) => m.id === 'sib');
+    expect(row).toMatchObject({ id: 'sib', generation: 0, relationWord: null });
+  });
+
+  it('rows carry joinedFrom in the branch, list and members views', () => {
+    expect(branchOf(members).byWord.find((m) => m.id === 'gp').joinedFrom).toEqual(['b1', 'b2']);
+    expect(peopleOf(members).people.find((m) => m.id === 'gp').joinedFrom).toEqual(['b1', 'b2']);
+    const fam = listOf(members).families.find((f) => f.id === 'gp');
+    expect(fam.joinedFrom).toEqual(['b1', 'b2']);
+  });
+});

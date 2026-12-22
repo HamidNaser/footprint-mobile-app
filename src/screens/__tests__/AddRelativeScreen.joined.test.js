@@ -11,6 +11,7 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon };
 });
 jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
+jest.mock('../../services/familyTreeCache', () => ({ readCachedFamilyPeople: jest.fn(async () => []) }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/FamilyService', () => ({ addRelative: jest.fn(), updateRelative: jest.fn(), getJoins: jest.fn() }));
 

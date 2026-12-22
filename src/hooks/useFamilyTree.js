@@ -12,13 +12,14 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '../context/AuthContext';
 import { getFamilyTree } from '../services/FamilyService';
-import { subscribeFamilyChanged } from '../services/familyChanged';
+import { subscribeFamilyChangedDebounced } from '../services/familyChanged';
+import { FAMILY_TREE_CACHE_KEY } from '../services/familyTreeCache';
 
 const NOBODY = [];
 
 // v2 (027, research R2): the cache holds the built branch, and an old-shaped one must never be drawn.
 // v3 (072): the one-family answer (word-only rows, unplaced people, truncated) -- a v2 copy is never read.
-const CACHE_KEY = '@footprint/family_tree_v3';
+const CACHE_KEY = FAMILY_TREE_CACHE_KEY;
 // The v2 entry is never read again; drop it once so it does not sit on the phone.
 const OLD_CACHE_KEY = '@footprint/family_tree_v2';
 
@@ -30,7 +31,11 @@ export function clearFamilyTreeCache() {
   return AsyncStorage.removeItem(CACHE_KEY).catch(() => {});
 }
 
-export function useFamilyTree() {
+/**
+ * `followChanges: false` (somebody else's family on screen): the signal re-reads the family being viewed,
+ * not this one, so the own tree is left alone until the screen is asked to refresh.
+ */
+export function useFamilyTree({ followChanges = true } = {}) {
   const { accessToken } = useAuth();
   const [branchData, setBranchData] = useState(null);
   const [listData, setListData] = useState(null);
@@ -133,7 +138,8 @@ export function useFamilyTree() {
 
   // 072 (US1.4): a relationship accepted, changed or removed anywhere in the app re-reads the family on
   // screen. A failed re-read keeps what is shown (the offline rule), as any other refresh does.
-  useEffect(() => subscribeFamilyChanged(() => { load(); }), [load]);
+  // Signals close together are one re-read (the family can be 250 people).
+  useEffect(() => (followChanges ? subscribeFamilyChangedDebounced(() => { load(); }) : undefined), [load, followChanges]);
 
   // 048 T025: forget the saved tree and the shown one (after a removal), before reading it again.
   const clearTree = useCallback(async () => {

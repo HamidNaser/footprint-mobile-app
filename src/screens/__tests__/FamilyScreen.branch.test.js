@@ -46,6 +46,8 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 
 import { notifyFamilyChanged } from '../../services/familyChanged';
+// The change signal is coalesced (one read for a burst), so wait out the debounce.
+const signal = () => act(async () => { notifyFamilyChanged(); await new Promise((r) => setTimeout(r, 350)); });
 
 const RAW = [
   { id: 'hamza', name: 'Hamza Sample', gender: 'male', birthYear: 1921, deathYear: 2019, addedByHand: true, hasAccount: false },
@@ -120,13 +122,13 @@ describe('Yusuf\'s family, seen by Mira', () => {
     const root = await mount('FamilyOf', OF, result());
     const more = [...RAW, { id: 'zed', name: 'Zed Sample', parentIds: ['yusuf'] }];
     getFamilyOf.mockResolvedValueOnce(result({}, more));
-    await act(async () => { notifyFamilyChanged(); });
+    await signal();
     await flush();
     expect(getFamilyOf).toHaveBeenCalledWith('tok', 'u-yusuf', 'u-mira');
     expect(texts(root)).toContain('Zed Sample');
 
     getFamilyOf.mockResolvedValueOnce({ status: 'cannotCheck' });
-    await act(async () => { notifyFamilyChanged(); });
+    await signal();
     await flush();
     expect(texts(root)).toContain('Zed Sample');
   });
@@ -157,7 +159,7 @@ describe('the viewed family when a later read answers', () => {
     const root = await mount('FamilyOf', OF, result());
     expect(texts(root)).toContain('Nadia Sample');
     getFamilyOf.mockResolvedValueOnce({ status });
-    await act(async () => { notifyFamilyChanged(); });
+    await signal();
     await flush();
     expect(texts(root)).not.toContain('Nadia Sample');
     expect(root.root.findAll((n) => n.props?.testID === 'family-notice').length).toBeGreaterThan(0);
@@ -167,10 +169,10 @@ describe('the viewed family when a later read answers', () => {
     const root = await mount('FamilyOf', OF, result());
     let late;
     getFamilyOf.mockReturnValueOnce(new Promise((r) => { late = r; }));
-    await act(async () => { notifyFamilyChanged(); });
+    await signal();
     const newer = [...RAW, { id: 'zed', name: 'Zed Sample', parentIds: ['yusuf'] }];
     getFamilyOf.mockResolvedValueOnce(result({}, newer));
-    await act(async () => { notifyFamilyChanged(); });
+    await signal();
     await flush();
     expect(texts(root)).toContain('Zed Sample');
     await act(async () => { late(result()); });

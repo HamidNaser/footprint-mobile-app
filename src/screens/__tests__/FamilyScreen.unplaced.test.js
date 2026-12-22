@@ -124,7 +124,7 @@ describe('Family, connection not known yet (US5)', () => {
   it('Place in the tree on a hand box opens the connection page for it', async () => {
     const r = await mount('FamilyHome', undefined, null);
     act(() => { find(r, 'unplaced-place-rana-box')[0].props.onPress(); });
-    expect(navigation.navigate).toHaveBeenCalledWith('AddRelative', { place: { id: 'rana-box', name: 'Aunt Rana' } });
+    expect(navigation.navigate).toHaveBeenCalledWith('AddRelative', { place: { id: 'rana-box', name: 'Aunt Rana' }, people: expect.any(Array) });
   });
 
   it('for a person with an account it opens the change-word sheet on their link, with no PATCH', async () => {

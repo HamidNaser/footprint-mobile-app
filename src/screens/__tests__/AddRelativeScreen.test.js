@@ -17,6 +17,7 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
+jest.mock('../../services/familyTreeCache', () => ({ readCachedFamilyPeople: jest.fn(async () => []) }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../services/FamilyService', () => ({ addRelative: jest.fn(), updateRelative: jest.fn() }));
 
@@ -26,6 +27,7 @@ import renderer, { act } from 'react-test-renderer';
 
 import AddRelativeScreen from '../AddRelativeScreen';
 import { useFamilyTree } from '../../hooks/useFamilyTree';
+import { readCachedFamilyPeople } from '../../services/familyTreeCache';
 import { useAuth } from '../../context/AuthContext';
 import { addRelative, updateRelative } from '../../services/FamilyService';
 
@@ -43,12 +45,12 @@ beforeEach(() => {
   jest.clearAllMocks();
   navigation = { goBack: jest.fn(), navigate: jest.fn() };
   useAuth.mockReturnValue({ user: { id: 'u-mira' }, accessToken: 'tok' });
-  useFamilyTree.mockReturnValue({ peopleData: { people: PEOPLE } });
+  useFamilyTree.mockReturnValue({ peopleData: { people: [] } });
 });
 
 const mount = (params) => {
   let r;
-  act(() => { r = renderer.create(<AddRelativeScreen navigation={navigation} route={{ params }} />); });
+  act(() => { r = renderer.create(<AddRelativeScreen navigation={navigation} route={{ params: { people: PEOPLE, ...params } }} />); });
   mounted.push(r);
   return r;
 };
@@ -265,5 +267,23 @@ describe('place mode (072 T018, US5.2)', () => {
     await press(r, 'relative-word-Aunt');
     await press(r, 'relative-save');
     expect(allText(r)).toContain('A connection is needed');
+  });
+});
+
+describe('"Of whom?" makes no family read of its own (final review)', () => {
+  it('never mounts the family hook, and fills the chips from the route', () => {
+    const r = mount();
+    expect(useFamilyTree).not.toHaveBeenCalled();
+    expect(readCachedFamilyPeople).not.toHaveBeenCalled();
+    expect(byId(r, 'relative-person-yusuf')).toBeTruthy();
+  });
+
+  it('without people in the route it reads the saved copy, still with no network read', async () => {
+    readCachedFamilyPeople.mockResolvedValueOnce(PEOPLE);
+    let r;
+    await act(async () => { r = renderer.create(<AddRelativeScreen navigation={navigation} route={{ params: {} }} />); });
+    mounted.push(r);
+    expect(useFamilyTree).not.toHaveBeenCalled();
+    expect(byId(r, 'relative-person-yusuf')).toBeTruthy();
   });
 });

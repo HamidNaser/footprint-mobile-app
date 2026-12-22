@@ -33,6 +33,8 @@ import { useAuth } from '../../context/AuthContext';
 import { getFamilyAccess, getFamilyOf, getEveryone, getJoins } from '../../services/FamilyService';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
 import { notifyFamilyChanged } from '../../services/familyChanged';
+// The change signal is coalesced (one read for a burst), so wait out the debounce.
+const signal = () => act(async () => { notifyFamilyChanged(); await new Promise((r) => setTimeout(r, 350)); });
 
 const { adaptMember, toBranchData, toListData, toMembersData } = jest.requireActual('../../services/FamilyService');
 
@@ -109,11 +111,11 @@ describe('the join notice', () => {
     const r = await mount();
     expect(find(r, 'join-notice-j1')).toHaveLength(0);
     getJoins.mockResolvedValue([JOIN]);
-    await act(async () => { notifyFamilyChanged(); });
+    await signal();
     await flush();
     expect(find(r, 'join-notice-j1').length).toBeGreaterThan(0);
     getJoins.mockRejectedValue(Object.assign(new Error('x'), { offline: true }));
-    await act(async () => { notifyFamilyChanged(); });
+    await signal();
     await flush();
     expect(find(r, 'join-notice-j1').length).toBeGreaterThan(0); // what was shown last stays
   });

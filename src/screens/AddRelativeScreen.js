@@ -13,13 +13,13 @@
  * A failed save keeps everything typed and says it was not saved (FR-017); a 400 shows the server's reason;
  * no connection says one is needed.
  */
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useAuth } from '../context/AuthContext';
-import { useFamilyTree } from '../hooks/useFamilyTree';
+import { readCachedFamilyPeople } from '../services/familyTreeCache';
 import { addRelative, updateRelative, getJoins } from '../services/FamilyService';
 import { FAMILY_WORD_CHOICES } from '../components/requests/requestsWording';
 import { useBusyWhile } from '../services/busyRegistry';
@@ -87,10 +87,18 @@ export default function AddRelativeScreen({ navigation, route }) {
   const edit = route?.params?.edit ?? null;
   // 072 T018: "Place in the tree" -- only the connection is asked for, for a box already kept (US5.2).
   const place = route?.params?.place ?? null;
-  const { peopleData } = useFamilyTree();
-  const people = useMemo(
-    () => (peopleData?.people ?? []).filter((p) => p.id !== place?.id), [peopleData, place?.id],
-  );
+  // 072: the people to relate to come from the Family screen (route params) or the saved copy -- this page makes
+  // no read of the family itself and never listens for its changes (each read is seconds of server time).
+  const [cachedPeople, setCachedPeople] = useState([]);
+  const givenPeople = route?.params?.people ?? null;
+  useEffect(() => {
+    if (givenPeople) return undefined;
+    let alive = true;
+    readCachedFamilyPeople().then((list) => { if (alive) setCachedPeople(list); });
+    return () => { alive = false; };
+  }, [givenPeople]);
+  const allPeople = givenPeople ?? cachedPeople;
+  const people = useMemo(() => allPeople.filter((p) => p.id !== place?.id), [allPeople, place?.id]);
   const me = people.find((p) => p.isMe);
 
   const [name, setName] = useState(edit?.name ?? '');

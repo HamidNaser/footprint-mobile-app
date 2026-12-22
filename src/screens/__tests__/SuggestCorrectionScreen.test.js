@@ -109,3 +109,12 @@ describe('when it fails, what was typed stays', () => {
   it('400: the server\'s own words', () => fail({ status: 400, detail: 'Nothing would change.' }, 'Nothing would change.'));
   it('anything else: try again', () => fail({ status: 503 }, 'Try again'));
 });
+
+it('says so at once when a year is not four digits, and not when it is', () => {
+  const r = mount();
+  expect(texts(r)).not.toContain('Years are four digits');
+  type(r, 'suggest-birth-year', '19x');
+  expect(texts(r)).toContain('Years are four digits, like 1952.');
+  type(r, 'suggest-birth-year', '1923');
+  expect(texts(r)).not.toContain('Years are four digits');
+});

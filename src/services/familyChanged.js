@@ -19,3 +19,23 @@ export function notifyFamilyChanged() {
     try { fn(); } catch { /* one listener's failure never stops the others */ }
   });
 }
+
+/** Signals that arrive close together are one change to read for (a flow often notifies more than once). */
+export const FAMILY_CHANGED_DEBOUNCE_MS = 300;
+
+/**
+ * Like `subscribeFamilyChanged`, but `fn` runs once, `ms` after the last of a burst of signals.
+ * The returned unsubscribe also cancels a run still waiting.
+ */
+export function subscribeFamilyChangedDebounced(fn, ms = FAMILY_CHANGED_DEBOUNCE_MS) {
+  let timer = null;
+  const unsubscribe = subscribeFamilyChanged(() => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; fn(); }, ms);
+  });
+  return () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    unsubscribe();
+  };
+}

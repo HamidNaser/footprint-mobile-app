@@ -97,7 +97,7 @@ describe('the person-add icon (US2.1)', () => {
     const [btn] = find(r, 'add-relative-button');
     expect(btn).toBeTruthy();
     act(() => { btn.props.onPress(); });
-    expect(navigation.navigate).toHaveBeenCalledWith('AddRelative');
+    expect(navigation.navigate).toHaveBeenCalledWith('AddRelative', { people: expect.any(Array) });
   });
 
   it('is not on another family', async () => {
@@ -117,6 +117,7 @@ describe('editing own hand-added box (US7.5)', () => {
     expect(row).toBeTruthy();
     act(() => { row.props.onPress(); });
     expect(navigation.navigate).toHaveBeenCalledWith('AddRelative', {
+      people: expect.any(Array),
       edit: { id: 'hamza', name: 'Hamza Sample', birthYear: 1921, deathYear: 2019, hasDied: true },
     });
   });
@@ -147,5 +148,47 @@ describe('suggesting a correction on a box someone else added (US7.1)', () => {
     await openMenuOf(r, 'Hamza Sample');
     expect(find(r, 'person-sheet-row-suggestBox')).toHaveLength(0);
     expect(find(r, 'person-sheet-row-editBox').length).toBeGreaterThan(0);
+  });
+});
+
+describe('people placed by a word only (final review)', () => {
+  const WORD_RAW = [
+    { id: 'yusuf', name: 'Yusuf Sample', gender: 'male', isOwner: true, linkedUserId: 'u-mira', ownerId: 'u-mira', parentIds: [] },
+    { id: 'gp1', name: 'Hamza Elder', addedByHand: true, ownerId: 'u-mira', birthYear: 1921, deathYear: 2019, hasDied: true, generation: -2, relationWord: 'Grandparent', parentIds: [] },
+    { id: 'gp2', name: 'Bashir Elder', addedByHand: true, ownerId: 'u-other', hasDied: true, generation: -2, relationWord: 'Grandparent', parentIds: [] },
+    { id: 'sib', name: 'Sibling Alone', addedByHand: true, ownerId: 'u-mira', generation: 0, parentIds: [] },
+  ];
+  const wm = WORD_RAW.map(adaptMember);
+  const setWord = () => useFamilyTree.mockReturnValue({
+    branchData: toBranchData(wm, opts), listData: toListData(wm, opts), peopleData: toMembersData(wm, opts), unplacedData: [], truncated: false,
+    isLoading: false, isLive: true, error: null, refresh: jest.fn(),
+  });
+  const textOf = (r) => r.root.findAllByType(require('react-native').Text).map((t) => [].concat(t.props.children).join('')).join(' | ');
+
+  it('a hand-added word relative shows the badge, the years, and Edit on the viewer own box', async () => {
+    setWord();
+    const r = await mount('FamilyHome', undefined, null);
+    const text = textOf(r);
+    expect(text).toContain('Added by hand, no account');
+    expect(text).toContain('Born 1921, died 2019');
+    await openMenuOf(r, 'Hamza Elder');
+    expect(find(r, 'person-sheet-row-editBox').length).toBeGreaterThan(0);
+  });
+
+  it("offers Suggest a correction on another owner's word relative, and 'died' with no year", async () => {
+    setWord();
+    const r = await mount('FamilyHome', undefined, null);
+    expect(textOf(r)).toContain('Died');
+    await openMenuOf(r, 'Bashir Elder');
+    expect(find(r, 'person-sheet-row-suggestBox').length).toBeGreaterThan(0);
+    expect(find(r, 'person-sheet-row-editBox')).toHaveLength(0);
+  });
+
+  it('a placed person with neither a line nor a word is still on the tab, and no "No family recorded yet" under word rows', async () => {
+    setWord();
+    const r = await mount('FamilyHome', undefined, null);
+    const text = textOf(r);
+    expect(text).toContain('Sibling Alone');
+    expect(text).not.toContain('No family recorded yet.');
   });
 });

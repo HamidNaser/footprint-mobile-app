@@ -37,7 +37,7 @@ import {
   ownJournalRouteParams,
 } from './familyTapRouting';
 import { useFamilyTree } from '../hooks/useFamilyTree';
-import { subscribeFamilyChanged } from '../services/familyChanged';
+import { subscribeFamilyChanged, subscribeFamilyChangedDebounced } from '../services/familyChanged';
 import { useFamilyView } from '../context/FamilyViewContext';
 import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
@@ -144,7 +144,8 @@ const PersonMenuButton = memo(({ person, onPress, style }) => {
 });
 
 /** 072 FR-004: the years a box shows ("Born 1921, died 2019"), or null when it has none. */
-function yearsLine({ birthYear, deathYear }) {
+function yearsLine({ birthYear, deathYear, hasDied }) {
+  if (hasDied && !deathYear) return birthYear ? `Born ${birthYear}, died` : 'Died';
   if (birthYear && deathYear) return `Born ${birthYear}, died ${deathYear}`;
   if (birthYear) return `Born ${birthYear}`;
   if (deathYear) return `Died ${deathYear}`;
@@ -440,7 +441,7 @@ const BranchView = memo(({
   // drawing the viewer's own card inside somebody else's family would be a lie about whose
   // family is on screen. Nothing is shown there instead.
   const branches = fromTree.length > 0 ? fromTree : standInOwner ? [standInOwner] : [];
-  const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]);
+  const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]) && !(data?.byWord || []).length;
 
   return (
     <ScrollView style={styles.branchScrollView} showsVerticalScrollIndicator={false}>
@@ -459,17 +460,17 @@ const BranchView = memo(({
         {/* 072: people placed by a word, no line: a question until ticked, then an ordinary row with the word. */}
         {(data?.byWord || []).map((m) => (m.probable && !readOnly ? (
           <ProbableBox key={m.id} member={m} accessToken={accessToken} />
-        ) : m.relationWord ? (
+        ) : (
           <FamilyMemberRow
             key={m.id}
             member={m}
-            role={wordText(m.relationWord)}
+            role={m.relationWord ? wordText(m.relationWord) : null}
             onPress={onMemberPress}
             renderStar={renderStar}
             onMenuPress={onMenuPress}
             readOnly={readOnly}
           />
-        ) : null))}
+        )))}
         {ownerAlone && <Text style={styles.membersEmptyHint}>No family recorded yet.</Text>}
       </View>
       {footer}
@@ -913,7 +914,7 @@ export default function FamilyScreen({ navigation, route }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { user, accessToken } = useAuth();
-  const { branchData, listData, peopleData, unplacedData, truncated: ownTruncated, isLoading, error, refresh, clearTree } = useFamilyTree();
+  const { branchData, listData, peopleData, unplacedData, truncated: ownTruncated, isLoading, error, refresh, clearTree } = useFamilyTree({ followChanges: route?.name !== 'FamilyOf' || route?.params?.userId == null });
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
   // 072 T024: the joins of the viewer's own family, for the notice and the person's menu row.
   // Never on somebody else's family; a failed read keeps what was shown last.
@@ -1031,7 +1032,7 @@ export default function FamilyScreen({ navigation, route }) {
   useEffect(() => {
     if (!isFamilyOf) return undefined;
     let alive = true;
-    const unsubscribe = subscribeFamilyChanged(() => {
+    const unsubscribe = subscribeFamilyChangedDebounced(() => {
       const seq = ++familyOfReadSeq.current;
       getFamilyOf(accessToken, familyOfUserId, user?.id)
         .then((result) => {
@@ -1096,6 +1097,10 @@ export default function FamilyScreen({ navigation, route }) {
   const branchSource = isFamilyOf ? familyOfTree?.branch : branchData;
   const listSource = isFamilyOf ? familyOfTree?.list : listData;
   const peopleSource = isFamilyOf ? familyOfTree?.people : peopleData;
+  // 072: "Of whom?" on the add page is filled from what is already in hand, never from a read of its own.
+  const peopleForAdd = useMemo(
+    () => (peopleData?.people ?? []).map((p) => ({ id: p.id, name: p.name, isMe: p.isMe === true })), [peopleData],
+  );
 
   // The ⋮ sheet (038 T011, FR-001/FR-006): who it is open for, and the advisory access check
   // for an account holder, fed into `menuFor` once it resolves.
@@ -1103,17 +1108,19 @@ export default function FamilyScreen({ navigation, route }) {
   useEffect(() => {
     if (route?.name === 'FamilyOf') return undefined;
     let alive = true;
-    const read = () => {
+    const settle = () => {
       // A join the person just undid or kept goes at once, even if this re-read cannot reach the server.
       const settled = settledJoinIds();
       setJoins((list) => list
         .filter((j) => settled.get(j.id) !== 'undone')
         .map((j) => (settled.get(j.id) === 'kept' && !j.kept ? { ...j, kept: true } : j)));
-      getJoins(accessToken).then((list) => { if (alive) setJoins(list); }).catch(() => {});
     };
-    read();
-    const unsubscribe = subscribeFamilyChanged(read);
-    return () => { alive = false; unsubscribe(); };
+    const fetchJoins = () => { getJoins(accessToken).then((list) => { if (alive) setJoins(list); }).catch(() => {}); };
+    settle();
+    fetchJoins();
+    const stopSettle = subscribeFamilyChanged(settle);
+    const stopFetch = subscribeFamilyChangedDebounced(fetchJoins); // one read for a burst of signals
+    return () => { alive = false; stopSettle(); stopFetch(); };
   }, [route?.name, accessToken]);
   const joinOf = useCallback((person) => (!person ? null : joins.find((j) => (
     j.result?.id === person.id
@@ -1216,6 +1223,7 @@ export default function FamilyScreen({ navigation, route }) {
     if (!person) return;
     handleMenuClose();
     navigation.navigate('AddRelative', {
+      people: peopleForAdd,
       edit: {
         id: person.id,
         name: person.name,
@@ -1224,7 +1232,7 @@ export default function FamilyScreen({ navigation, route }) {
         hasDied: person.hasDied === true || (person.deathYear ?? 0) > 0,
       },
     });
-  }, [menuPerson, navigation, handleMenuClose]);
+  }, [menuPerson, navigation, handleMenuClose, peopleForAdd]);
 
   // 072 T024 (US4.6): the person's way to "Joined into one person", for a kept join too.
   const handleOpenJoined = useCallback(() => {
@@ -1343,7 +1351,7 @@ export default function FamilyScreen({ navigation, route }) {
   // 072 T018: "Place in the tree" on the unplaced card. A hand box opens the connection page; a person with an
   // account has no box to PATCH, so it goes to the word sheet on their link (or says the link was not found).
   const [linkMissing, setLinkMissing] = useState(false);
-  const handlePlaceBox = useCallback((p) => navigation.navigate('AddRelative', { place: { id: p.id, name: p.name } }), [navigation]);
+  const handlePlaceBox = useCallback((p) => navigation.navigate('AddRelative', { place: { id: p.id, name: p.name }, people: peopleForAdd }), [navigation, peopleForAdd]);
   const handlePlaceAccount = useCallback(async (p) => {
     setLinkMissing(false);
     let link = null;
@@ -1493,7 +1501,7 @@ export default function FamilyScreen({ navigation, route }) {
               style={styles.headerIcon}
               accessibilityRole="button"
               accessibilityLabel="Add a relative"
-              onPress={() => navigation.navigate('AddRelative')}
+              onPress={() => navigation.navigate('AddRelative', { people: peopleForAdd })}
             >
               <Ionicons name="person-add-outline" size={24} color={palette.text} />
             </TouchableOpacity>

@@ -56,3 +56,11 @@ describe('UnplacedCard', () => {
     expect(find(r, 'unplaced-place-user:u-sami')).toHaveLength(0);
   });
 });
+
+describe('UnplacedCard avatar (final review)', () => {
+  it('draws each person with the app Avatar, not its own initial', () => {
+    const Avatar = require('../../Avatar').default;
+    const r = mount({ people: [rana, sami] });
+    expect(r.root.findAll((n) => n.type === (Avatar.type || Avatar))).toHaveLength(2);
+  });
+});

@@ -84,10 +84,21 @@ function childrenOf(members, parentIds) {
 /** 072 T009: what a box says about itself beyond the name: years, "Added by hand, no account". Only set when true. */
 function boxFacts(m) {
   return {
+    ...joinFact(m),
     ...(m.deathYear ? { deathYear: m.deathYear } : {}),
     ...(m.hasDied ? { hasDied: true } : {}),
     ...(m.addedByHand ? { addedByHand: true, hasAccount: false, birthYear: m.birthYear ?? null, ownerId: m.ownerId ?? null, addedByName: m.addedByName ?? null } : {}),
   };
+}
+
+/** 072 T024: the boxes this one was joined from, so the person's menu can find its join. Only set when there are some. */
+function joinFact(m) {
+  return Array.isArray(m?.joinedFrom) && m.joinedFrom.length > 0 ? { joinedFrom: m.joinedFrom } : {};
+}
+
+/** The facts a list or members row carries: the hand-added ones only when true, and the join, if any. */
+function rowFacts(m) {
+  return { ...(m?.addedByHand ? boxFacts(m) : {}), ...joinFact(m) };
 }
 
 /** 072 T009: "Omar, Sami, Lina" -- a sibling's own spouse and children, for the caption on someone else's branch. */
@@ -239,7 +250,9 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
   });
   // 072 T021: people placed by a word and a row, with no line to anyone (a "probably" question, or a
   // word already ticked). Never a fact before a tick: `probable` stays on them until answered.
-  const byWord = questions.filter((m) => m.probable || (!listed.has(m.id) && !m.isMe && m.relationWord))
+  // Everybody placed and not drawn above is here, with a word or without (a hand-added sibling with no shared
+  // parents), so nobody the web draws is missing from the tab.
+  const byWord = questions.filter((m) => m.probable || (!listed.has(m.id) && !m.isMe))
     .sort((a, b) => (a.generation ?? 0) - (b.generation ?? 0))
     .map((m) => ({
       id: m.id,
@@ -250,6 +263,7 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
       generation: m.generation ?? null,
       relationWord: m.relationWord ?? null,
       probable: m.probable ?? null,
+      ...boxFacts(m),
       ...(isMe(m) ? { isMe: true } : {}),
     }));
   return byWord.length > 0 ? { branches, byWord } : { branches };
@@ -275,7 +289,7 @@ export function toListData(members, { signedInUserId, ownTree = true } = {}) {
     role: u.spouse ? 'Husband' : '',
     avatar: u.head.avatar,
     linkedUserId: u.head.linkedUserId ?? null,
-    ...(u.head.addedByHand ? boxFacts(u.head) : {}),
+    ...rowFacts(u.head),
     ...(isMe(u.head) ? { isMe: true } : {}),
     spouse: u.spouse
       ? {
@@ -284,13 +298,13 @@ export function toListData(members, { signedInUserId, ownTree = true } = {}) {
           role: 'wife',
           avatar: u.spouse.avatar,
           linkedUserId: u.spouse.linkedUserId ?? null,
-          ...(u.spouse.addedByHand ? boxFacts(u.spouse) : {}),
+          ...rowFacts(u.spouse),
           ...(isMe(u.spouse) ? { isMe: true } : {}),
         }
       : null,
     children: childrenOf(list, [u.head.id, u.spouse?.id]).map((c) => {
       const full = list.find((m) => m.id === c.id);
-      const withFacts = full?.addedByHand ? { ...c, ...boxFacts(full) } : c;
+      const withFacts = { ...c, ...rowFacts(full) };
       return isMe(c) ? { ...withFacts, isMe: true } : withFacts;
     }),
   }));
@@ -335,7 +349,7 @@ export function toMembersData(members, { signedInUserId, ownTree = true } = {}) 
       lat: m.lat ?? null,
       lng: m.lng ?? null,
       linkedUserId: m.linkedUserId ?? null,
-      ...(m.addedByHand ? boxFacts(m) : {}),
+      ...rowFacts(m),
       // 072: a word and a row, no line (only when true, so older shapes are unchanged).
       ...(m.relationWord ? { generation: m.generation ?? null, relationWord: m.relationWord } : {}),
       ...(isMe(m) ? { isMe: true } : {}),

@@ -175,7 +175,7 @@ describe('038 recentre ("Show X\'s family") and the person menu on the new ids',
     expect(navigation.push).not.toHaveBeenCalled();
   });
 
-  it('menuFor never offers edit, change-word, remove or block on a hand box; it offers View details only', () => {
+  it('menuFor on another owner hand box, signed out, offers View details and a disabled Show family only', () => {
     const kid = members.find((m) => m.id === 'box-kid1');
     const rows = menuFor({ person: kid, isCentre: false, isSignedIn: false, access: null, link: null });
     expect(rows.map((r) => r.kind)).toEqual(['viewDetails', 'showFamily']);
