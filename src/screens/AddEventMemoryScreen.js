@@ -30,6 +30,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { pickMedia, MediaPickerType } from '../components/media/MediaPicker';
+import { AudioRecorder } from '../components/media/AudioRecorder';
 import { VideoThumbnail } from '../components/media/VideoThumbnail';
 import { buildContentBlocks } from '../utils/journalBlocks';
 import { toDateKey } from '../utils/journalDate';
@@ -42,7 +43,8 @@ import { getPeriod } from '../services/JournalCalendarService';
 import {
   ADD_PAGE_TITLE, ADD_PLACEHOLDER, ADD_MEDIA_BUTTON, ADD_SAVED_HEADING, ADD_WHO_CAN_SEE,
   AUDIENCE_EVERYONE_INVITED, AUDIENCE_ONLY_ME, AUDIENCE_CHOOSE_PEOPLE, ADD_FAILED_TEXT,
-  ADD_SEALED_TEXT, ADD_SAVED_LOAD_FAILED_TEXT, ADD_PREVIEW_FAILED_TEXT, MEMORY_ADD_TO_EVENT,
+  ADD_SEALED_TEXT, ADD_SAVED_LOAD_FAILED_TEXT, ADD_PREVIEW_FAILED_TEXT, MEMORY_ADD_TO_EVENT, ADD_RECORD_BUTTON, ADD_VOICE_LABEL,
+  ADD_FAILED_SHORT_TEXT, ADD_NOT_A_GUEST_TEXT, ADD_GUESTS_UNAVAILABLE_TEXT,
   moreWillSeeText,
 } from '../components/events/eventMemoryWording';
 import { useLook } from '../theme/LookProvider';
@@ -87,6 +89,8 @@ export default function AddEventMemoryScreen() {
 
   const [text, setText] = useState('');
   const [attachedMedia, setAttachedMedia] = useState([]);
+  const [audioRecordings, setAudioRecordings] = useState([]);
+  const [showRecorder, setShowRecorder] = useState(false);
   const [audience, setAudience] = useState('everyone_invited');
   const [chosenIds, setChosenIds] = useState([]);
   const [saved, setSaved] = useState([]);           // offered saved memories
@@ -171,12 +175,12 @@ export default function AddEventMemoryScreen() {
     setAttachedMedia((prev) => prev.filter((m) => m.uri !== media.uri));
   }, []);
 
-  const hasTyped = text.trim().length > 0 || attachedMedia.length > 0;
+  const hasTyped = text.trim().length > 0 || attachedMedia.length > 0 || audioRecordings.length > 0;
   const tickedNow = ticked.filter((id) => saved.some((m) => m.serverId === id));
   const moreCount = audience === 'only_me' ? 0 : tickedNow.reduce((sum, id) => sum + (newly[id] || 0), 0);
   const choiceReady = audience !== 'chosen' || chosenIds.length > 0;
   const previewBlocks = previewFailed && tickedNow.length > 0;
-  const canAdd = (hasTyped || tickedNow.length > 0) && choiceReady && !previewBlocks && !isSaving;
+  const canAdd = (hasTyped || tickedNow.length > 0 || Boolean(createdIdRef.current)) && choiceReady && !previewBlocks && !isSaving;
 
   const handleAdd = useCallback(async () => {
     if (!canAdd) return;
@@ -184,27 +188,28 @@ export default function AddEventMemoryScreen() {
     setMessage(null);
     try {
       if (hasTyped && !createdIdRef.current) {
-        const uploaded = [];
-        for (const m of attachedMedia) {
+        const upload = async (m, type) => {
           if (!uploadedRef.current[m.uri]) {
             const r = await MediaApi.uploadMedia({
-              localUri: m.uri,
-              type: m.type === 'video' ? 'video' : 'image',
-              width: m.width, height: m.height, duration: m.duration, photoMetadata: m.photoMetadata,
+              localUri: m.uri, type, width: m.width, height: m.height, duration: m.duration, photoMetadata: m.photoMetadata,
             });
             uploadedRef.current[m.uri] = { ...m, id: r.mediaId, url: r.url };
           }
-          uploaded.push(uploadedRef.current[m.uri]);
-        }
+          return uploadedRef.current[m.uri];
+        };
+        const uploaded = [];
+        for (const m of attachedMedia) uploaded.push(await upload(m, m.type === 'video' ? 'video' : 'image'));
+        const uploadedAudio = [];
+        for (const a of audioRecordings) uploadedAudio.push(await upload(a, 'audio'));
         const contentBlocks = buildContentBlocks({
-          text, attachedMedia: uploaded, audioRecordings: [], textNotes: [],
+          text, attachedMedia: uploaded, audioRecordings: uploadedAudio, textNotes: [],
         });
         const journalId = await SettingsService.getOrCreateDefaultJournal(user?.id ?? null);
         // Private, dated the event's day: nothing is shared except through the event.
         const result = await JournalApi.createEntry({ journalId, date: day, contentBlocks, visibility: 'private' });
         createdIdRef.current = result?.serverId ?? result?.data?.id ?? null;
       }
-      const entryIds = [...(hasTyped && createdIdRef.current ? [createdIdRef.current] : []), ...tickedNow];
+      const entryIds = [...(createdIdRef.current ? [createdIdRef.current] : []), ...tickedNow];
       await EventsApi.addEventMemories(eventId, {
         entryIds, audience, chosenIds: audience === 'chosen' ? chosenIds : [],
       });
@@ -214,11 +219,28 @@ export default function AddEventMemoryScreen() {
       else navigation.goBack();
     } catch (error) {
       console.warn('[AddEventMemoryScreen] add failed', error?.message);
-      setMessage(error?.status === 400 && error?.code === 'sealed_memory' ? ADD_SEALED_TEXT : ADD_FAILED_TEXT);
+      let line;
+      if (error?.status === 400 && error?.code === 'sealed_memory') line = ADD_SEALED_TEXT;
+      else if (error?.status === 400 && error?.code === 'not_a_guest') line = ADD_NOT_A_GUEST_TEXT;
+      else if (error?.status === 503 && error?.code === 'relationships_unavailable') line = ADD_GUESTS_UNAVAILABLE_TEXT;
+      else line = hasTyped || createdIdRef.current ? ADD_FAILED_TEXT : ADD_FAILED_SHORT_TEXT;
+      setMessage(line);
     } finally {
       setIsSaving(false);
     }
-  }, [canAdd, hasTyped, attachedMedia, text, user?.id, day, tickedNow, eventId, event, audience, chosenIds, navigation]);
+  }, [canAdd, hasTyped, attachedMedia, audioRecordings, text, user?.id, day, tickedNow, eventId, event, audience, chosenIds, navigation]);
+
+  if (showRecorder) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <AudioRecorder
+          onRecordingComplete={(rec) => { setAudioRecordings((prev) => [...prev, rec]); setShowRecorder(false); }}
+          onCancel={() => setShowRecorder(false)}
+          primaryColor={palette.primary}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -262,8 +284,21 @@ export default function AddEventMemoryScreen() {
             </ScrollView>
           )}
 
+          {audioRecordings.map((rec, index) => (
+            <View key={rec.uri || index} style={styles.savedRow}>
+              <Ionicons name="mic" size={18} color={palette.primaryText} />
+              <Text style={styles.savedTitle}>{ADD_VOICE_LABEL}</Text>
+              <TouchableOpacity onPress={() => setAudioRecordings((prev) => prev.filter((_, i) => i !== index))} testID={`add-event-memory-remove-audio-${index}`}>
+                <Ionicons name="close-circle" size={20} color={palette.danger} />
+              </TouchableOpacity>
+            </View>
+          ))}
+
           <TouchableOpacity style={styles.mediaButton} onPress={handlePickMedia} testID="add-event-memory-media">
             <Text style={styles.mediaButtonText}>{ADD_MEDIA_BUTTON}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.mediaButton} onPress={() => setShowRecorder(true)} testID="add-event-memory-record">
+            <Text style={styles.mediaButtonText}>{ADD_RECORD_BUTTON}</Text>
           </TouchableOpacity>
 
           {savedFailed && <Text style={styles.noteText}>{ADD_SAVED_LOAD_FAILED_TEXT}</Text>}

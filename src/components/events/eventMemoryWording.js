@@ -42,3 +42,8 @@ export const moreWillSeeText = (n) => {
   const c = count(n);
   return `${c} more ${c === 1 ? 'person' : 'people'} will see it`;
 };
+export const ADD_RECORD_BUTTON = 'Record a voice note';
+export const ADD_VOICE_LABEL = 'Voice recording';
+export const ADD_FAILED_SHORT_TEXT = 'Not added.';
+export const ADD_NOT_A_GUEST_TEXT = 'Someone you chose is no longer on the guest list.';
+export const ADD_GUESTS_UNAVAILABLE_TEXT = 'Could not check the guest list. Nothing was shared.';

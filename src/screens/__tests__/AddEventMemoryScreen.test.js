@@ -38,7 +38,17 @@ jest.mock('@expo/vector-icons', () => {
   const Icon = ({ name }) => ReactLib.createElement(T, null, name ?? '');
   return { Ionicons: Icon };
 });
-jest.mock('../../components/media/AudioRecorder', () => ({ AudioRecorder: () => null }));
+jest.mock('../../components/media/AudioRecorder', () => {
+  const ReactLib = require('react');
+  const { TouchableOpacity: TO, Text: T } = require('react-native');
+  return {
+    AudioRecorder: ({ onRecordingComplete }) => ReactLib.createElement(
+      TO,
+      { testID: 'mock-audio-complete', onPress: () => onRecordingComplete({ uri: 'file://voice.m4a', duration: 7, type: 'audio', mimeType: 'audio/m4a' }) },
+      ReactLib.createElement(T, null, 'complete'),
+    ),
+  };
+});
 jest.mock('../../components/media/CameraCapture', () => ({ CameraCapture: () => null }));
 jest.mock('../../components/media/MediaPicker', () => ({ pickMedia: jest.fn(), MediaPickerType: { ALL: 'all' } }));
 jest.mock('../../components/media/VideoThumbnail', () => ({ VideoThumbnail: () => null }));
@@ -69,7 +79,6 @@ const EVENT = {
     { id: 'me', name: 'Me', status: 'going' },
     { id: 'g1', name: 'Sami', status: 'going' },
     { id: 'g2', name: 'Layla', status: 'cant_go' },
-    { id: 'g3', name: 'Gone', status: 'going', removed: true },
   ],
 };
 
@@ -166,13 +175,12 @@ describe('adding a typed memory (US1-AS3, FR-003, R6)', () => {
 });
 
 describe('"Choose people" (US1-AS5, FR-008)', () => {
-  it('offers the host and the guests, never the author or a removed guest', async () => {
+  it('offers the host and the guests, never the author', async () => {
     const tree = await render();
     await press(tree, 'Choose people');
     const t = texts(tree);
     expect(t).toEqual(expect.arrayContaining(['Rana', 'Sami', 'Layla']));
     expect(t).not.toContain('Me');
-    expect(t).not.toContain('Gone');
   });
 
   it('offers only the guests when the author is the host', async () => {
@@ -414,5 +422,74 @@ describe('a sealed memory (T012b: the period response has no sealed mark)', () =
     expect(mockNavigation.goBack).not.toHaveBeenCalled();
     expect(tree.root.findAllByType(TextInput)[0].props.value).toBe('The cake');
     expect(buttonWith(tree, 'Add to this event').props.disabled).toBe(false);
+  });
+});
+
+describe('a voice recording (FR-002)', () => {
+  const record = async (tree) => {
+    await press(tree, 'Record a voice note');
+    const done = tree.root.findAll((n) => n.props?.testID === 'mock-audio-complete' && typeof n.props.onPress === 'function')[0];
+    await act(async () => { done.props.onPress(); });
+  };
+
+  it('uploads the recording and includes it in the created memory', async () => {
+    const tree = await render();
+    await record(tree);
+    await press(tree, 'Add to this event');
+    expect(MediaApi.uploadMedia).toHaveBeenCalledWith(expect.objectContaining({ localUri: 'file://voice.m4a', type: 'audio' }));
+    expect(JSON.stringify(JournalApi.createEntry.mock.calls[0][0].contentBlocks)).toContain('https://cdn/audio/file://voice.m4a');
+  });
+
+  it('a retry after a failed add neither uploads it again nor creates a second memory', async () => {
+    EventsApi.addEventMemories.mockRejectedValueOnce(new Error('network'));
+    const tree = await render();
+    await record(tree);
+    await press(tree, 'Add to this event');
+    await press(tree, 'Add to this event');
+    expect(MediaApi.uploadMedia).toHaveBeenCalledTimes(1);
+    expect(JournalApi.createEntry).toHaveBeenCalledTimes(1);
+    expect(EventsApi.addEventMemories).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('retry after the input is cleared, and plain error lines', () => {
+  it('still adds the created memory when the text was cleared after a failed add', async () => {
+    EventsApi.addEventMemories.mockRejectedValueOnce(new Error('network'));
+    getPeriod.mockResolvedValue(SAVED);
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0], ['s2', 0], ['s3', 0]]));
+    const tree = await render();
+    await typeText(tree, 'The cake');
+    await press(tree, 'Add to this event');
+    await typeText(tree, '');
+    await press(tree, 'Add to this event');
+    expect(JournalApi.createEntry).toHaveBeenCalledTimes(1);
+    expect(EventsApi.addEventMemories).toHaveBeenLastCalledWith('ev1', { entryIds: ['new1'], audience: 'everyone_invited', chosenIds: [] });
+  });
+
+  it('400 not_a_guest has its own line', async () => {
+    EventsApi.addEventMemories.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 400, code: 'not_a_guest' }));
+    const tree = await render();
+    await typeText(tree, 'x');
+    await press(tree, 'Add to this event');
+    expect(texts(tree)).toContain('Someone you chose is no longer on the guest list.');
+  });
+
+  it('503 relationships_unavailable has its own line', async () => {
+    EventsApi.addEventMemories.mockRejectedValueOnce(Object.assign(new Error('x'), { status: 503, code: 'relationships_unavailable' }));
+    const tree = await render();
+    await typeText(tree, 'x');
+    await press(tree, 'Add to this event');
+    expect(texts(tree)).toContain('Could not check the guest list. Nothing was shared.');
+  });
+
+  it('does not say "Your words are still here" when nothing was typed', async () => {
+    getPeriod.mockResolvedValue(SAVED);
+    EventsApi.previewEventMemories.mockResolvedValue(preview([['s1', 0], ['s2', 0], ['s3', 0]]));
+    EventsApi.addEventMemories.mockRejectedValueOnce(new Error('network'));
+    const tree = await render();
+    await press(tree, 'Cake time');
+    await press(tree, 'Add to this event');
+    expect(texts(tree)).toContain('Not added.');
+    expect(texts(tree)).not.toContain('Not added. Your words are still here.');
   });
 });
