@@ -61,7 +61,7 @@ jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => u
  * `FamilyOf` is a real screen since 038 T013, so it reaches for a family: the one T012 handed
  * over, else the server. Both requests are stood in -- a real one would leave the machine.
  */
-jest.mock('../../services/FamilyService', () => ({
+jest.mock('../../services/FamilyService', () => ({ getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(),
   getFamilyAccess: jest.fn(),
   getFamilyOf: jest.fn(),
   getEveryone: jest.fn(),

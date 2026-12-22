@@ -136,3 +136,16 @@ describe('from the person', () => {
     expect(find(r, 'person-sheet-row-joinedInto')).toHaveLength(0);
   });
 });
+
+describe('a join settled on the other screen', () => {
+  it('drops its notice at once even when the re-read cannot reach the server', async () => {
+    const { undoJoin } = jest.requireActual('../../services/FamilyService');
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    const r = await mount();
+    expect(find(r, 'join-notice-j1').length).toBeGreaterThan(0);
+    getJoins.mockRejectedValue(Object.assign(new Error('x'), { offline: true }));
+    await act(async () => { await undoJoin('tok', 'j1'); });
+    await flush();
+    expect(find(r, 'join-notice-j1')).toHaveLength(0);
+  });
+});

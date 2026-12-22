@@ -59,7 +59,7 @@ import ViewingBar from '../components/family/ViewingBar';
 import FamilyOfferCard from '../components/family/FamilyOfferCard';
 import { getFamilyOffers, refreshLocalMemories } from '../services/FamilyOfferService';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
-import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts, answerProbable, getJoins } from '../services/FamilyService';
+import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts, answerProbable, getJoins, settledJoinIds } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -1104,7 +1104,12 @@ export default function FamilyScreen({ navigation, route }) {
     if (route?.name === 'FamilyOf') return undefined;
     let alive = true;
     const read = () => {
-      Promise.resolve().then(() => getJoins(accessToken)).then((list) => { if (alive) setJoins(list); }).catch(() => {});
+      // A join the person just undid or kept goes at once, even if this re-read cannot reach the server.
+      const settled = settledJoinIds();
+      setJoins((list) => list
+        .filter((j) => settled.get(j.id) !== 'undone')
+        .map((j) => (settled.get(j.id) === 'kept' && !j.kept ? { ...j, kept: true } : j)));
+      getJoins(accessToken).then((list) => { if (alive) setJoins(list); }).catch(() => {});
     };
     read();
     const unsubscribe = subscribeFamilyChanged(read);
@@ -1529,7 +1534,7 @@ export default function FamilyScreen({ navigation, route }) {
 
       {/* 072 T024 (US4.3): one slim notice per join not yet kept; Look opens "Joined into one person". */}
       {!isFamilyOf && joins.filter((j) => j.kept === false).map((j) => (
-        <View key={j.id} testID={`join-notice-${j.id}`} style={styles.notice}>
+        <View key={j.id} testID={`join-notice-${j.id}`} style={styles.joinNotice}>
           <Text style={styles.noticeText}>{`We joined 2 boxes for ${firstNameOf(j.result?.name ?? j.keep?.name)}.`}</Text>
           <TouchableOpacity
             testID={`join-notice-look-${j.id}`}
@@ -1750,6 +1755,16 @@ const useStyles = makeStyles((p) => ({
     backgroundColor: p.dangerTint,
     borderWidth: 1,
     borderColor: p.dangerEdgeSoft,
+    borderRadius: 12,
+    padding: 10,
+  },
+  // 072 T024: good news, not a failure: the informational tint.
+  joinNotice: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+    backgroundColor: p.primaryTint,
+    borderWidth: 1,
+    borderColor: p.primaryTint,
     borderRadius: 12,
     padding: 10,
   },

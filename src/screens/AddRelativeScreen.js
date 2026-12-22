@@ -157,7 +157,7 @@ export default function AddRelativeScreen({ navigation, route }) {
       navigation.goBack();
     } catch (err) {
       if (edit && err?.status === 409 && err.reason === 'joined') {
-        setJoinId(err.joinId ?? '');
+        setJoinId(err.joinId ?? null);
         setError(JOINED_MESSAGE);
       } else setError(saveFailureText(err));
     } finally {
@@ -254,7 +254,7 @@ export default function AddRelativeScreen({ navigation, route }) {
         </Text>}
 
         {!!error && <Text testID="relative-error" style={styles.error}>{error}</Text>}
-        {joinId !== null && (
+        {joinId && (
           <TouchableOpacity testID="relative-open-joined" accessibilityRole="button" accessibilityLabel="Open the joined screen" onPress={openJoined}>
             <Text style={styles.link}>Open the joined screen</Text>
           </TouchableOpacity>

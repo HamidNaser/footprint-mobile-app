@@ -659,9 +659,14 @@ export async function getJoins(accessToken) {
   return Array.isArray(data?.joins) ? data.joins : [];
 }
 
+const settledJoins = new Map(); // joinId -> 'undone' | 'kept'
+/** 072 T024: the joins this session has undone or kept (their notice is gone, even if the next read fails). */
+export function settledJoinIds() { return settledJoins; }
+
 /** 072 T024: "Undo the join": both boxes show again. Tells the family tree to read again once done. */
 export async function undoJoin(accessToken, joinId) {
   const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/joins/${encodeURIComponent(joinId)}/undo`, 'POST');
+  settledJoins.set(joinId, 'undone');
   notifyFamilyChanged();
   return data;
 }
@@ -669,6 +674,7 @@ export async function undoJoin(accessToken, joinId) {
 /** 072 T024: "Keep it": the notice goes, the join stays. A 409 means the join was already undone. */
 export async function keepJoin(accessToken, joinId) {
   const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/joins/${encodeURIComponent(joinId)}/keep`, 'POST');
+  settledJoins.set(joinId, 'kept');
   notifyFamilyChanged();
   return data;
 }
