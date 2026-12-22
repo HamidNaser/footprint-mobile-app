@@ -70,27 +70,27 @@ describe('requestDownload', () => {
   });
 
   it('forwards 403 wrong_password', async () => {
-    global.fetch.mockReturnValue(reply(403, { code: 'wrong_password' }));
+    global.fetch.mockReturnValue(reply(403, { reason: 'wrong_password' }));
     await expect(call()).rejects.toMatchObject({ status: 403, code: 'wrong_password' });
   });
 
   it('forwards 403 recent_sign_in_required for a no-password account with no recent sign-in', async () => {
-    global.fetch.mockReturnValue(reply(403, { code: 'recent_sign_in_required' }));
+    global.fetch.mockReturnValue(reply(403, { reason: 'recent_sign_in_required' }));
     await expect(call()).rejects.toMatchObject({ status: 403, code: 'recent_sign_in_required' });
   });
 
   it('forwards 409 download_in_progress together with the in-progress state, not just the code', async () => {
-    global.fetch.mockReturnValue(reply(409, { code: 'download_in_progress', state: 'ready' }));
+    global.fetch.mockReturnValue(reply(409, { reason: 'download_in_progress', state: 'ready' }));
     await expect(call()).rejects.toMatchObject({ status: 409, code: 'download_in_progress', data: { state: 'ready' } });
   });
 
   it('forwards 429 try_later — within 10 minutes of a failed download', async () => {
-    global.fetch.mockReturnValue(reply(429, { code: 'try_later' }));
+    global.fetch.mockReturnValue(reply(429, { reason: 'try_later' }));
     await expect(call()).rejects.toMatchObject({ status: 429, code: 'try_later' });
   });
 
   it('forwards 429 too_many_attempts with the Retry-After header passed through as-is', async () => {
-    global.fetch.mockReturnValue(reply(429, { code: 'too_many_attempts' }, { 'Retry-After': '45' }));
+    global.fetch.mockReturnValue(reply(429, { reason: 'too_many_attempts' }, { 'Retry-After': '45' }));
     await expect(call()).rejects.toMatchObject({ status: 429, code: 'too_many_attempts', retryAfter: '45' });
   });
 
