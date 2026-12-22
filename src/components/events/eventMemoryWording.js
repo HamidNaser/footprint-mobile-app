@@ -47,3 +47,13 @@ export const ADD_VOICE_LABEL = 'Voice recording';
 export const ADD_FAILED_SHORT_TEXT = 'Not added.';
 export const ADD_NOT_A_GUEST_TEXT = 'Someone you chose is no longer on the guest list.';
 export const ADD_GUESTS_UNAVAILABLE_TEXT = 'Could not check the guest list. Nothing was shared.';
+
+// ---- The "Memories from this day" page (FR-011, FR-012) --------------------
+export const MEMORIES_PAGE_TITLE = 'Memories from this day';
+export const MEMORIES_PAGE_LOAD_MORE_FAILED_TEXT = 'More memories could not be loaded.';
+/** The author's small line: who sees this memory through the event. */
+export const EVENT_AUDIENCE_LINES = {
+  everyone_invited: 'Everyone invited',
+  only_me: 'Only me',
+  chosen: 'Chosen people',
+};
