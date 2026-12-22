@@ -24,7 +24,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import PlaceMapPreview from '../components/map/PlaceMapPreview';
 import Avatar from '../components/Avatar';
-import { GuestAvatarRow, RsvpBar, RsvpPill } from '../components/events';
+import { GuestAvatarRow, RsvpBar, RsvpPill, EventMemoriesBlock } from '../components/events';
 import { EventsApi } from '../api';
 import {
   getTemplate,
@@ -267,6 +267,18 @@ export default function EventDetailScreen() {
     [navigation, event]
   );
 
+  // 070: the memories page and the Add page open from the block. Their routes ('EventMemories',
+  // 'AddEventMemory') are registered by later tasks (T050, T052); until then a tap does nothing.
+  const openMemoryRoute = useCallback(
+    (name) => {
+      if (!event || !navigation.getState?.()?.routeNames?.includes(name)) return;
+      navigation.navigate(name, { eventId: event.id, event });
+    },
+    [navigation, event]
+  );
+  const openMemories = useCallback(() => openMemoryRoute('EventMemories'), [openMemoryRoute]);
+  const openAddMemory = useCallback(() => openMemoryRoute('AddEventMemory'), [openMemoryRoute]);
+
   const handleDelete = useCallback(() => {
     if (!event) return;
     Alert.alert('Delete event?', `"${event.title}" will be permanently removed.`, [
@@ -450,6 +462,14 @@ export default function EventDetailScreen() {
               <Text style={styles.description}>{event.description}</Text>
             </View>
           )}
+
+          {/* 070: Memories from this day. Shows itself only when the Hub answers the memories call. */}
+          <EventMemoriesBlock
+            eventId={event.id}
+            status={event.status}
+            onSeeAll={openMemories}
+            onAdd={openAddMemory}
+          />
 
           {isCancelled && (
             <View style={styles.cancelledBanner}>
