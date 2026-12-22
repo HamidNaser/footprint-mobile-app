@@ -22,3 +22,23 @@ export const memoriesCountText = (n) => {
 // ---- Actions on one memory (FR-003, FR-013) --------------------------------
 export const MEMORY_ADD_TO_EVENT = 'Add to this event';
 export const MEMORY_TAKE_OFF = 'Take off this event';
+
+// ---- The "Add a memory" page (FR-001 to FR-003, FR-006, FR-008) ------------
+export const ADD_PAGE_TITLE = 'Add a memory';
+export const ADD_PLACEHOLDER = 'What do you remember?';
+export const ADD_MEDIA_BUTTON = 'Photos, video or recording';
+export const ADD_SAVED_HEADING = 'Or add ones you already saved that day';
+export const ADD_WHO_CAN_SEE = 'Who can see it';
+export const AUDIENCE_EVERYONE_INVITED = 'Everyone invited';
+export const AUDIENCE_ONLY_ME = 'Only me';
+export const AUDIENCE_CHOOSE_PEOPLE = 'Choose people';
+export const ADD_FAILED_TEXT = 'Not added. Your words are still here.';
+export const ADD_SEALED_TEXT = 'That memory cannot be kept with an event.';
+export const ADD_SAVED_LOAD_FAILED_TEXT = 'Saved memories could not be loaded.';
+export const ADD_PREVIEW_FAILED_TEXT = 'Who would newly see it could not be checked.';
+
+/** "3 more people will see it", "1 more person will see it". */
+export const moreWillSeeText = (n) => {
+  const c = count(n);
+  return `${c} more ${c === 1 ? 'person' : 'people'} will see it`;
+};

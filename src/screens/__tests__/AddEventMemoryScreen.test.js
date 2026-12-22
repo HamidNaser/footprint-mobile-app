@@ -265,7 +265,6 @@ const SAVED = [
   memory('s3', 'Table by the window', 13, 20),
 ];
 const preview = (rows) => rows.map(([entryId, newlySeeing, alreadyKept = false]) => ({ entryId, newlySeeing, alreadyKept }));
-const tickLabels = (tree) => tree.root.findAll((n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('event-memory-saved-'));
 
 describe('the list of memories saved that day (US2-AS1, AS2, R18)', () => {
   it('asks the server period call for my memories on the event day only', async () => {
