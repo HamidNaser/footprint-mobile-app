@@ -15,7 +15,7 @@ const SCREEN_NAMES = [
   'DeleteAccountScreen', 'ChangePasswordScreen', 'HelpScreen', 'PeopleScreen', 'FacePersonScreen',
   'ImportScreen', 'SharePhotosScreen', 'UndatedPhotosScreen', 'JournalLookScreen',
   'StoryBacklogScreen', 'LoginScreen', 'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen',
-  'EventFormScreen', 'capture/CaptureScreen', 'PlaceMemoryScreen',
+  'EventFormScreen', 'EventMemoriesScreen', 'AddEventMemoryScreen', 'capture/CaptureScreen', 'PlaceMemoryScreen',
 ];
 
 function mockLeafScreens() {

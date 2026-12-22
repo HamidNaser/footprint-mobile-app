@@ -40,7 +40,7 @@ const SCREEN_NAMES = [
   'InterviewModeScreen',
   'EventsScreen',
   'EventDetailScreen',
-  'EventFormScreen',
+  'EventFormScreen', 'EventMemoriesScreen', 'AddEventMemoryScreen',
   'capture/CaptureScreen',
   'PlaceMemoryScreen',
 ];
