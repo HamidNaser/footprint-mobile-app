@@ -37,12 +37,14 @@ import {
   ownJournalRouteParams,
 } from './familyTapRouting';
 import { useFamilyTree } from '../hooks/useFamilyTree';
+import { subscribeFamilyChanged, subscribeFamilyChangedDebounced } from '../services/familyChanged';
 import { useFamilyView } from '../context/FamilyViewContext';
 import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
 import BlockPersonSheet from '../components/requests/BlockPersonSheet';
+import UnplacedCard from '../components/family/UnplacedCard';
 import ChangeWordSheet from '../components/requests/ChangeWordSheet';
 import { proposedWordOf, wordText } from '../components/requests/requestsWording';
 import { findFamilyLink } from '../services/RequestsService';
@@ -57,7 +59,7 @@ import ViewingBar from '../components/family/ViewingBar';
 import FamilyOfferCard from '../components/family/FamilyOfferCard';
 import { getFamilyOffers, refreshLocalMemories } from '../services/FamilyOfferService';
 import { menuFor, familyPrivateReason, notOnFootPrintReason } from './personMenuRules';
-import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts } from '../services/FamilyService';
+import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts, answerProbable, getJoins, settledJoinIds } from '../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -141,6 +143,26 @@ const PersonMenuButton = memo(({ person, onPress, style }) => {
   );
 });
 
+/** 072 FR-004: the years a box shows ("Born 1921, died 2019"), or null when it has none. */
+function yearsLine({ birthYear, deathYear, hasDied }) {
+  if (hasDied && !deathYear) return birthYear ? `Born ${birthYear}, died` : 'Died';
+  if (birthYear && deathYear) return `Born ${birthYear}, died ${deathYear}`;
+  if (birthYear) return `Born ${birthYear}`;
+  if (deathYear) return `Died ${deathYear}`;
+  return null;
+}
+
+/** 072 FR-004: a relative typed in by hand, with no account of their own. */
+const HandBadge = ({ person }) => {
+  const styles = useStyles();
+  if (!person?.addedByHand) return null;
+  return (
+    <View testID="added-by-hand" style={styles.handBadge}>
+      <Text style={styles.handBadgeText}>Added by hand, no account</Text>
+    </View>
+  );
+};
+
 /**
  * Family Member Row - Used in spouse/children list
  *
@@ -159,6 +181,9 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, 
       <View style={styles.memberNameColumn}>
         <Text style={styles.memberName} numberOfLines={1}>{[first, rest].filter(Boolean).join(' ')}</Text>
         {role ? <Text style={styles.roleLabel}>({role})</Text> : null}
+        {member.with ? <Text testID="branch-caption" style={styles.captionText} numberOfLines={1}>with {member.with}</Text> : null}
+        {member.addedByHand && yearsLine(member) ? <Text style={styles.captionText}>{yearsLine(member)}</Text> : null}
+        <HandBadge person={member} />
       </View>
       {renderStar?.(member)}
       <PersonMenuButton person={member} onPress={onMenuPress} />
@@ -189,7 +214,8 @@ const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress, rea
         <Avatar src={head.avatar} name={head.name} size={50} style={styles.headAvatar} />
         <Text style={styles.headFirstName}>{firstName}</Text>
         {lastName ? <Text style={styles.headLastName}>{lastName}</Text> : null}
-        {head.birthYear ? <Text style={styles.headBirthYear}>Born {head.birthYear}</Text> : null}
+        {yearsLine(head) ? <Text style={styles.headBirthYear}>{yearsLine(head)}</Text> : null}
+        <HandBadge person={head} />
 
         <PersonMenuButton person={head} onPress={onMenuPress} style={styles.headMenuButton} />
       </TouchableOpacity>
@@ -274,12 +300,112 @@ const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, 
   );
 });
 
+/** 072 FR-006: how a "probably" word reads in the question ("AuntOrUncle" is the neutral pair). */
+const PROBABLE_WORDS = { AuntOrUncle: 'aunt or uncle', NieceOrNephew: 'niece or nephew' };
+const NEUTRAL_CHOICES = { AuntOrUncle: ['Aunt', 'Uncle'], NieceOrNephew: ['Niece', 'Nephew'] };
+const probableWordText = (word) => PROBABLE_WORDS[word] || wordText(word);
+
+/**
+ * 072 T021 (FR-006, screen 14): a relative worked out from others, as a dashed question with a tick and a cross.
+ * Never a fact before a tick. A tick or cross is sent to the server and the family is read again by the hook
+ * (`familyChanged`); a refused or offline answer leaves the box where it is and says so. No answer: it stays.
+ */
+const ProbableBox = memo(({ member, accessToken }) => {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [failure, setFailure] = useState(null);
+  const { first } = shortName(member.name);
+  const { word, viaName } = member.probable;
+  const choices = NEUTRAL_CHOICES[word];
+
+  const send = async (answer, chosen) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await (answer === 'confirmed'
+        ? answerProbable(accessToken, member.id, 'confirmed', chosen)
+        : answerProbable(accessToken, member.id, 'dismissed'));
+      setChoosing(false);
+    } catch (e) {
+      setFailure(e?.offline
+        ? 'A connection is needed to answer this. Nothing was saved.'
+        : "Couldn't save your answer. Nothing was changed, try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View testID="probable-box" style={styles.probableBox}>
+      <Avatar src={member.avatar} name={member.name} size={40} />
+      <View style={styles.probableBody}>
+        <Text style={styles.memberName}>{`${first}, probably your ${probableWordText(word)}?`}</Text>
+        {member.birthYear ? <Text style={styles.captionText}>{`Born ${member.birthYear}`}</Text> : null}
+        {viaName ? <Text style={styles.captionText}>{`worked out from ${viaName}'s family`}</Text> : null}
+        {choosing && choices ? (
+          <View style={styles.probableActions}>
+            {choices.map((c) => (
+              <TouchableOpacity
+                key={c}
+                testID={`probable-word-${c}`}
+                disabled={busy}
+                style={styles.retryButton}
+                onPress={() => send('confirmed', c)}
+                accessibilityRole="button"
+                accessibilityLabel={`${first} is my ${c.toLowerCase()}`}
+              >
+                <Text style={styles.retryText}>{c}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity
+              testID="probable-back"
+              disabled={busy}
+              style={styles.probableIcon}
+              onPress={() => { setChoosing(false); setFailure(null); }}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+            >
+              <Ionicons name="arrow-back" size={20} color={palette.textGrey} />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.probableActions}>
+            <TouchableOpacity
+              testID="probable-tick"
+              disabled={busy}
+              style={styles.probableIcon}
+              onPress={() => (choices ? setChoosing(true) : send('confirmed'))}
+              accessibilityRole="button"
+              accessibilityLabel={`Yes, ${first} is my ${probableWordText(word)}`}
+            >
+              <Ionicons name="checkmark" size={20} color={palette.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="probable-cross"
+              disabled={busy}
+              style={styles.probableIcon}
+              onPress={() => send('dismissed')}
+              accessibilityRole="button"
+              accessibilityLabel={`No, ${first} is not my ${probableWordText(word)}`}
+            >
+              <Ionicons name="close" size={20} color={palette.textGrey} />
+            </TouchableOpacity>
+          </View>
+        )}
+        {failure ? <Text testID="probable-failure" style={styles.noticeText}>{failure}</Text> : null}
+      </View>
+    </View>
+  );
+});
+
 /**
  * Branch View - Hierarchical tree view ("Me" tab)
  */
 const BranchView = memo(({
   data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner, onMenuPress,
-  readOnly,
+  readOnly, footer, accessToken,
 }) => {
   const { palette } = useLook();
   const styles = useStyles();
@@ -315,7 +441,7 @@ const BranchView = memo(({
   // drawing the viewer's own card inside somebody else's family would be a lie about whose
   // family is on screen. Nothing is shown there instead.
   const branches = fromTree.length > 0 ? fromTree : standInOwner ? [standInOwner] : [];
-  const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]);
+  const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]) && !(data?.byWord || []).length;
 
   return (
     <ScrollView style={styles.branchScrollView} showsVerticalScrollIndicator={false}>
@@ -331,8 +457,23 @@ const BranchView = memo(({
             readOnly={readOnly}
           />
         ))}
+        {/* 072: people placed by a word, no line: a question until ticked, then an ordinary row with the word. */}
+        {(data?.byWord || []).map((m) => (m.probable && !readOnly ? (
+          <ProbableBox key={m.id} member={m} accessToken={accessToken} />
+        ) : (
+          <FamilyMemberRow
+            key={m.id}
+            member={m}
+            role={m.relationWord ? wordText(m.relationWord) : null}
+            onPress={onMemberPress}
+            renderStar={renderStar}
+            onMenuPress={onMenuPress}
+            readOnly={readOnly}
+          />
+        )))}
         {ownerAlone && <Text style={styles.membersEmptyHint}>No family recorded yet.</Text>}
       </View>
+      {footer}
     </ScrollView>
   );
 });
@@ -773,8 +914,11 @@ export default function FamilyScreen({ navigation, route }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { user, accessToken } = useAuth();
-  const { branchData, listData, peopleData, isLoading, error, refresh, clearTree } = useFamilyTree();
+  const { branchData, listData, peopleData, unplacedData, truncated: ownTruncated, isLoading, error, refresh, clearTree } = useFamilyTree({ followChanges: route?.name !== 'FamilyOf' || route?.params?.userId == null });
   const waitingCount = useWaitingCount(accessToken, navigation); // 039 T041
+  // 072 T024: the joins of the viewer's own family, for the notice and the person's menu row.
+  // Never on somebody else's family; a failed read keeps what was shown last.
+  const [joins, setJoins] = useState([]);
   const [offerGenerations, setOfferGenerations] = useState({}); // 066: per person
   const [offersHidden, setOffersHidden] = useState({}); // 066: people whose offers are being read again
   const [inviteOpen, setInviteOpen] = useState(false); // 039 T048
@@ -833,6 +977,8 @@ export default function FamilyScreen({ navigation, route }) {
   const [familyOfTree, setFamilyOfTree] = useState(null);
   const [familyOfLoading, setFamilyOfLoading] = useState(isFamilyOf);
   const familyOfTreeRef = useRef(null);
+  // 072: one counter for every read of the viewed family (cold mount and re-reads): only the newest answer counts.
+  const familyOfReadSeq = useRef(0);
 
   useEffect(() => {
     if (!isFamilyOf) return undefined;
@@ -855,9 +1001,10 @@ export default function FamilyScreen({ navigation, route }) {
     // A cold mount (nothing handed over) -- ask for it here instead. Fails closed exactly as
     // T012 does: the notice, and nothing of the person (FR-024, FR-025).
     let alive = true;
+    const seq = ++familyOfReadSeq.current;
     setFamilyOfLoading(true);
     const failed = (status) => {
-      if (!alive) return;
+      if (!alive || seq !== familyOfReadSeq.current) return;
       setFamilyOfLoading(false);
       // No full member is in hand on a cold mount, so there is no gender to pass -- the
       // pronoun rule's own "their" fallback (research R4) applies exactly as it does when
@@ -866,7 +1013,7 @@ export default function FamilyScreen({ navigation, route }) {
     };
     getFamilyOf(accessToken, familyOfUserId, user?.id)
       .then((result) => {
-        if (!alive) return;
+        if (!alive || seq !== familyOfReadSeq.current) return;
         if (result?.status === 'ok') {
           familyOfTreeRef.current = result;
           setFamilyOfTree(result);
@@ -878,6 +1025,42 @@ export default function FamilyScreen({ navigation, route }) {
       .catch(() => failed('cannotCheck'));
 
     return () => { alive = false; };
+  }, [isFamilyOf, familyOfUserId, accessToken, user?.id, route?.params?.firstName]);
+
+  // 072 (US1.4): a relationship accepted or removed re-reads the family being viewed too. A failed
+  // read keeps what is shown (the offline rule).
+  useEffect(() => {
+    if (!isFamilyOf) return undefined;
+    let alive = true;
+    const unsubscribe = subscribeFamilyChangedDebounced(() => {
+      const seq = ++familyOfReadSeq.current;
+      getFamilyOf(accessToken, familyOfUserId, user?.id)
+        .then((result) => {
+          if (!alive || seq !== familyOfReadSeq.current) return;
+          if (result?.status === 'ok') {
+            familyOfTreeRef.current = result;
+            setFamilyOfTree(result);
+            setFamilyOfLoading(false);
+            setFamilyNotice(null);
+            return;
+          }
+          if (result?.status === 'private' || result?.status === 'notFound') {
+            // Sharing fails closed: the viewer may no longer see this family, so stop drawing it.
+            familyOfTreeRef.current = null;
+            setFamilyOfTree(null);
+            setFamilyOfLoading(false);
+            setFamilyNotice({ name: firstNameOf(route?.params?.firstName), status: result.status });
+            return;
+          }
+          // Could not check (offline): keep the tree shown last; with none in hand, say so.
+          if (!familyOfTreeRef.current) {
+            setFamilyOfLoading(false);
+            setFamilyNotice({ name: firstNameOf(route?.params?.firstName), status: 'cannotCheck' });
+          }
+        })
+        .catch(() => {});
+    });
+    return () => { alive = false; unsubscribe(); };
   }, [isFamilyOf, familyOfUserId, accessToken, user?.id, route?.params?.firstName]);
 
   // Whose family this is, for the bar and for the notice: the name the server gave, else the one
@@ -914,10 +1097,36 @@ export default function FamilyScreen({ navigation, route }) {
   const branchSource = isFamilyOf ? familyOfTree?.branch : branchData;
   const listSource = isFamilyOf ? familyOfTree?.list : listData;
   const peopleSource = isFamilyOf ? familyOfTree?.people : peopleData;
+  // 072: "Of whom?" on the add page is filled from what is already in hand, never from a read of its own.
+  const peopleForAdd = useMemo(
+    () => (peopleData?.people ?? []).map((p) => ({ id: p.id, name: p.name, isMe: p.isMe === true })), [peopleData],
+  );
 
   // The ⋮ sheet (038 T011, FR-001/FR-006): who it is open for, and the advisory access check
   // for an account holder, fed into `menuFor` once it resolves.
   const [menuPerson, setMenuPerson] = useState(null);
+  useEffect(() => {
+    if (route?.name === 'FamilyOf') return undefined;
+    let alive = true;
+    const settle = () => {
+      // A join the person just undid or kept goes at once, even if this re-read cannot reach the server.
+      const settled = settledJoinIds();
+      setJoins((list) => list
+        .filter((j) => settled.get(j.id) !== 'undone')
+        .map((j) => (settled.get(j.id) === 'kept' && !j.kept ? { ...j, kept: true } : j)));
+    };
+    const fetchJoins = () => { getJoins(accessToken).then((list) => { if (alive) setJoins(list); }).catch(() => {}); };
+    settle();
+    fetchJoins();
+    const stopSettle = subscribeFamilyChanged(settle);
+    const stopFetch = subscribeFamilyChangedDebounced(fetchJoins); // one read for a burst of signals
+    return () => { alive = false; stopSettle(); stopFetch(); };
+  }, [route?.name, accessToken]);
+  const joinOf = useCallback((person) => (!person ? null : joins.find((j) => (
+    j.result?.id === person.id
+    || (Array.isArray(person.joinedFrom) && person.joinedFrom.some((id) => id === j.keep?.id || id === j.absorbed?.id))
+  )) ?? null), [joins]);
+  const menuJoin = !isFamilyOf ? joinOf(menuPerson) : null;
   const [menuAccess, setMenuAccess] = useState(null);
   // 039 T056: the viewer's confirmed family link to the person, once found -- Change my word and Remove from family wait for it.
   const [menuLink, setMenuLink] = useState(null);
@@ -984,8 +1193,53 @@ export default function FamilyScreen({ navigation, route }) {
     const person = menuFullMember && menuPerson.gender == null
       ? { ...menuPerson, gender: menuFullMember.gender }
       : menuPerson;
-    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink });
-  }, [menuPerson, menuAccess, menuLink, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember]);
+    // 072 T015 (US7.5): only on the viewer's own family, only for a box they typed themselves.
+    const canEdit = !isFamilyOf && menuPerson.addedByHand === true && !!user?.id && menuPerson.ownerId === user.id;
+    // 072 T027 (US7.1): a box someone else typed -- a suggestion, never an edit.
+    const canSuggest = !isFamilyOf && menuPerson.addedByHand === true && !!menuPerson.ownerId && menuPerson.ownerId !== user?.id;
+    return menuFor({ person, isCentre, isSignedIn, access: menuAccess, link: menuLink, canEdit, canSuggest, joined: !!menuJoin });
+  }, [menuPerson, menuAccess, menuLink, menuJoin, isFamilyOf, familyOfTree?.ownerUserId, menuFullMember, user?.id]);
+
+  // 072 T027: "Suggest a correction" -- its own page, with the box's values now.
+  const handleSuggestBox = useCallback(() => {
+    const person = menuPerson;
+    if (!person) return;
+    handleMenuClose();
+    navigation.navigate('SuggestCorrection', {
+      box: {
+        id: person.id,
+        name: person.name,
+        birthYear: person.birthYear ?? null,
+        deathYear: person.deathYear ?? null,
+        hasDied: person.hasDied === true || (person.deathYear ?? 0) > 0,
+        addedByName: person.addedByName ?? null,
+      },
+    });
+  }, [menuPerson, navigation, handleMenuClose]);
+
+  // 072 T015: the same page as "Add a relative", in edit mode, filled from the box.
+  const handleEditBox = useCallback(() => {
+    const person = menuPerson;
+    if (!person) return;
+    handleMenuClose();
+    navigation.navigate('AddRelative', {
+      people: peopleForAdd,
+      edit: {
+        id: person.id,
+        name: person.name,
+        birthYear: person.birthYear ?? null,
+        deathYear: person.deathYear ?? null,
+        hasDied: person.hasDied === true || (person.deathYear ?? 0) > 0,
+      },
+    });
+  }, [menuPerson, navigation, handleMenuClose, peopleForAdd]);
+
+  // 072 T024 (US4.6): the person's way to "Joined into one person", for a kept join too.
+  const handleOpenJoined = useCallback(() => {
+    const join = menuJoin;
+    handleMenuClose();
+    if (join) navigation.navigate('JoinedIntoOne', { join });
+  }, [menuJoin, navigation, handleMenuClose]);
 
   // T018 (FR-019): a no-account relative's "View details" content, carried into `PersonSheet`'s
   // `details` prop -- only for a person with no account (`menuFor` offers `viewDetails` on
@@ -1093,6 +1347,18 @@ export default function FamilyScreen({ navigation, route }) {
     });
   }, [menuPerson, menuLink, handleMenuClose]);
   const handleWordClose = useCallback(() => setWordTarget(null), []);
+
+  // 072 T018: "Place in the tree" on the unplaced card. A hand box opens the connection page; a person with an
+  // account has no box to PATCH, so it goes to the word sheet on their link (or says the link was not found).
+  const [linkMissing, setLinkMissing] = useState(false);
+  const handlePlaceBox = useCallback((p) => navigation.navigate('AddRelative', { place: { id: p.id, name: p.name }, people: peopleForAdd }), [navigation, peopleForAdd]);
+  const handlePlaceAccount = useCallback(async (p) => {
+    setLinkMissing(false);
+    let link = null;
+    try { link = await findFamilyLink(p.linkedUserId, accessToken); } catch { /* treated as not found */ }
+    if (!link?.id) { setLinkMissing(true); return; }
+    setWordTarget({ linkId: link.id, name: p.name, avatar: p.avatar, pendingWord: proposedWordOf(link) });
+  }, [accessToken]);
 
   // Remove (039 T056, 048 T025): the why sheet asks first; the other person is never told. A removal clears
   // the saved tree (FR-017) and the family is read again.
@@ -1228,6 +1494,18 @@ export default function FamilyScreen({ navigation, route }) {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Family</Text>
         <View style={styles.headerRight}>
+          {/* 072 T015 (US2.1): add a relative by hand; on the viewer's own family only. */}
+          {!isFamilyOf && (
+            <TouchableOpacity
+              testID="add-relative-button"
+              style={styles.headerIcon}
+              accessibilityRole="button"
+              accessibilityLabel="Add a relative"
+              onPress={() => navigation.navigate('AddRelative', { people: peopleForAdd })}
+            >
+              <Ionicons name="person-add-outline" size={24} color={palette.text} />
+            </TouchableOpacity>
+          )}
           <TouchableOpacity style={styles.headerIcon}>
             <Ionicons name="notifications-outline" size={24} color={palette.text} />
           </TouchableOpacity>
@@ -1281,11 +1559,44 @@ export default function FamilyScreen({ navigation, route }) {
         />
       )}
 
+      {/* 072 T024 (US4.3): one slim notice per join not yet kept; Look opens "Joined into one person". */}
+      {!isFamilyOf && joins.filter((j) => j.kept === false).map((j) => (
+        <View key={j.id} testID={`join-notice-${j.id}`} style={styles.joinNotice}>
+          <Text style={styles.noticeText}>{`We joined 2 boxes for ${firstNameOf(j.result?.name ?? j.keep?.name)}.`}</Text>
+          <TouchableOpacity
+            testID={`join-notice-look-${j.id}`}
+            accessibilityRole="button"
+            accessibilityLabel="Look"
+            onPress={() => navigation.navigate('JoinedIntoOne', { join: j })}
+          >
+            <Text style={styles.retryText}>Look</Text>
+          </TouchableOpacity>
+        </View>
+      ))}
+
       {/* "Show X's family" couldn't be done (038 T012, FR-025, prototype cannot-check): the
           family below is unchanged -- this is the only thing that appears or disappears. */}
       {familyNotice && (
         <View testID="family-notice" style={styles.notice}>
           <Text style={styles.noticeText}>{familyNoticeText(familyNotice)}</Text>
+        </View>
+      )}
+
+      {/* 072 R8: the walk stopped early; the rest is reached by choosing someone and showing their family. */}
+      {(isFamilyOf ? familyOfTree?.truncated === true : ownTruncated === true) && (
+        <View testID="family-truncated" style={styles.notice}>
+          <Text style={styles.noticeText}>This family is bigger than what is shown here.</Text>
+          {activeView !== 'members' && (
+          <TouchableOpacity
+            testID="family-truncated-show"
+            style={styles.retryButton}
+            onPress={() => setActiveView('members')}
+            accessibilityRole="button"
+            accessibilityLabel="Show someone's family"
+          >
+            <Text style={styles.retryText}>Show someone's family</Text>
+          </TouchableOpacity>
+          )}
         </View>
       )}
 
@@ -1324,6 +1635,17 @@ export default function FamilyScreen({ navigation, route }) {
           standInOwner={isFamilyOf ? null : standInOwner}
           onMenuPress={handleMenuPress}
           readOnly={isFamilyOf}
+          accessToken={accessToken}
+          footer={!isFamilyOf && (
+            <>
+              <UnplacedCard people={unplacedData} viewerId={user?.id} onPlace={handlePlaceBox} onPlaceAccount={handlePlaceAccount} />
+              {linkMissing && (
+                <Text testID="unplaced-link-missing" style={styles.membersEmptyHint}>
+                  Their connection could not be found right now. Try again later.
+                </Text>
+              )}
+            </>
+          )}
         />
       )}
       {familyOfReady && activeView === 'list' && (
@@ -1380,6 +1702,9 @@ export default function FamilyScreen({ navigation, route }) {
         onBlock={handleBlock}
         onChangeWord={handleChangeWord}
         onRemove={handleRemove}
+        onEdit={handleEditBox}
+        onSuggest={handleSuggestBox}
+        onJoined={handleOpenJoined}
         onClose={handleMenuClose}
       />
       <AddSomeoneSheet
@@ -1458,6 +1783,16 @@ const useStyles = makeStyles((p) => ({
     backgroundColor: p.dangerTint,
     borderWidth: 1,
     borderColor: p.dangerEdgeSoft,
+    borderRadius: 12,
+    padding: 10,
+  },
+  // 072 T024: good news, not a failure: the informational tint.
+  joinNotice: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+    backgroundColor: p.primaryTint,
+    borderWidth: 1,
+    borderColor: p.primaryTint,
     borderRadius: 12,
     padding: 10,
   },
@@ -1572,6 +1907,46 @@ const useStyles = makeStyles((p) => ({
     color: p.text,
     textAlign: 'center',
     marginBottom: 4,
+  },
+  captionText: {
+    fontSize: 11,
+    color: p.textGrey,
+  },
+  // 072 T021: the dashed "probably" box
+  probableBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: p.textGrey,
+  },
+  probableBody: { flex: 1 },
+  probableActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  probableIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: p.textGrey,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  handBadge: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: p.fillOnPanel,
+  },
+  handBadgeText: {
+    fontSize: 11,
+    color: p.textGrey,
   },
   headBirthYear: {
     fontSize: 11,

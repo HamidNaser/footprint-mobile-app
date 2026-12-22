@@ -14,7 +14,7 @@ import { getFamilyTree } from '../../services/FamilyService';
 import { useFamilyTree, clearFamilyTreeCache } from '../useFamilyTree';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
-const KEY = '@footprint/family_tree_v2';
+const KEY = '@footprint/family_tree_v3';
 const CACHED = { branch: { branches: [{ id: 'c' }] }, list: { families: [{ id: 'c' }] }, people: { people: [] } };
 let latest;
 const Probe = () => { latest = useFamilyTree(); return null; };
@@ -55,6 +55,6 @@ it('any other failure still keeps the saved tree', async () => {
   getFamilyTree.mockRejectedValue(Object.assign(new Error('x'), { status: 500 }));
   await act(async () => { renderer.create(<Probe />); });
   await flush();
-  expect(AsyncStorage.removeItem).not.toHaveBeenCalled();
+  expect(AsyncStorage.removeItem).not.toHaveBeenCalledWith('@footprint/family_tree_v3');
   expect(latest.branchData).toEqual(CACHED.branch);
 });

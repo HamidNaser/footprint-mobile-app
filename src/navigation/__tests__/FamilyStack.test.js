@@ -61,7 +61,7 @@ jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => u
  * `FamilyOf` is a real screen since 038 T013, so it reaches for a family: the one T012 handed
  * over, else the server. Both requests are stood in -- a real one would leave the machine.
  */
-jest.mock('../../services/FamilyService', () => ({
+jest.mock('../../services/FamilyService', () => ({ getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(),
   getFamilyAccess: jest.fn(),
   getFamilyOf: jest.fn(),
   getEveryone: jest.fn(),
@@ -327,7 +327,7 @@ describe('FamilyHome is today\'s Family screen, unchanged (FR-027)', () => {
     const tree = await mountStack();
     const state = navOf(tree, 'FamilyHome').getState();
 
-    expect(state.routeNames).toEqual(['FamilyHome', 'FamilyOf']);
+    expect(state.routeNames).toEqual(['FamilyHome', 'FamilyOf', 'AddRelative', 'JoinedIntoOne', 'SuggestCorrection']);
     expect(state.routes.map((r) => r.name)).toEqual(['FamilyHome']);
     expect(state.index).toBe(0);
     // Nothing to pop, so the phone's Back does here exactly what it did before this task.

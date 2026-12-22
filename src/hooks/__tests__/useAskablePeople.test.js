@@ -146,3 +146,19 @@ describe('useAskablePeople', () => {
     expect(h.ref.current.people.familyAndFriends.map((p) => p.id)).toEqual(['omar']);
   });
 });
+
+describe('useAskablePeople (final review)', () => {
+  it('never offers a "probably" person under Family and friends (SC-003)', async () => {
+    getFamilyTree.mockResolvedValue({
+      members: [
+        member({ id: 'me', name: 'Me', isMe: true }),
+        member({ id: 'layla', name: 'Layla' }),
+        { ...member({ id: 'idris', name: 'Idris' }), probable: { word: 'Uncle' } },
+      ],
+    });
+    getFriends.mockResolvedValue([]);
+    const h = mount(null);
+    await flush();
+    expect(h.ref.current.people.familyAndFriends.map((p) => p.id)).toEqual(['layla']);
+  });
+});
