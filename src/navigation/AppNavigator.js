@@ -72,6 +72,10 @@ import { useStaleLinkRefresh } from '../hooks/useStaleLinkRefresh';
 import { PrivacyStatusProvider } from '../context/PrivacyStatusContext';
 import { usePlaceRuleCheck } from '../hooks/usePlaceRuleCheck';
 import PrivacyQuestionsGate from '../screens/PrivacyQuestions/PrivacyQuestionsGate';
+// 074 (T061/T062, US4): the three-step welcome, held over the app once after a new account's
+// first sign-in. Sits beside PrivacyQuestionsGate, gated behind it (plan.md: "welcome gate beside
+// PrivacyQuestionsGate").
+import WelcomeScreen from '../screens/WelcomeScreen';
 // 059: the look (White or Dark) and its palette.
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -506,6 +510,10 @@ function AppNavigatorBody() {
     {/* Over the app, not instead of it: navigation state underneath is kept, so after the last
         answer the person lands where they were going. Only when signed in and something is due. */}
     {isAuthenticated ? <PrivacyQuestionsGate /> : null}
+    {/* 074 (T061/T062, US4): same "over the app" pattern, one line below -- WelcomeScreen itself
+        reads usePrivacyStatus() and renders nothing while PrivacyQuestionsGate has something due,
+        so the two never compete for the same frame. */}
+    {isAuthenticated ? <WelcomeScreen navigationRef={navigationRef} /> : null}
     </View>
   );
 }
