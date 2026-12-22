@@ -1,0 +1,308 @@
+/**
+ * 074 T054 (US2, RED phase). Pins the future wiring (T055) of `AuthContext.js`'s two-step
+ * sign-in challenge-handling: `login`'s capability header and its 200-challenge/426 branches,
+ * plus a brand-new `loginSecondStep(challenge, proof)` export that exchanges the challenge for
+ * a real session (contracts/api.md: `POST login` / `POST login/second-step`).
+ *
+ * Mirrors the web equivalent of this same task (T034,
+ * `foot-print-web/src/services/__tests__/authService.test.js`) wherever the two platforms'
+ * architecture agrees, and departs from it once where it does not -- see the two notes below.
+ *
+ * ## Where `POST login/second-step` lives: `AuthContext.js`'s own raw fetch, not `SecondStepApi.js`
+ *
+ * `SecondStepApi.js` (T053, already built) is explicitly scoped to "the signed-in two-step
+ * **settings** routes" (`/auth/second-step/{setup,enable,spare-codes,disable}`) -- every one of
+ * its four calls reads a bearer token from `ApiClient.getAccessToken()` and is posted by someone
+ * already signed in. `login/second-step` is the opposite: it is posted by someone who is NOT
+ * signed in yet (the challenge stands in for a token, exactly as `contracts/api.md` describes
+ * it), on the unauthenticated login path. That is exactly the shape `AuthContext.js`'s own
+ * `login`, `register`, `requestPasswordReset` and `resetPasswordWithCode` already have -- each a
+ * raw, unauthenticated `fetch` against `${API_BASE_URL}/api/${API_VERSION}/auth/...`, with no
+ * `Authorization` header and no `ApiClient` involved. `login/second-step` is placed there too, as
+ * a new `loginSecondStep` export beside `login`, for the same reason `loginSecondStep` sits
+ * beside `login` in the web's own `authService.js` rather than in a separate module.
+ *
+ * ## Why the success path reuses `saveAuth` rather than inventing a second one
+ *
+ * On the web, `login` and `getCurrentUser` are two separate calls, so `AuthContext.jsx`'s `login`
+ * calls `authService.getCurrentUser()` itself after a plain sign-in, and `loginSecondStep`'s
+ * caller (`LoginPage`) calls `checkAuth()` once the code step's own session is stored. On the
+ * phone, `login`'s single response already carries both `user` and the token pair together --
+ * there is no second profile fetch -- so every existing sign-in path (`login`, `register`, the
+ * three social logins, `changePassword`'s own 200-is-a-new-session branch) funnels through this
+ * file's one choke point, `saveAuth(userData, tokens)` (pinned for every one of those paths by
+ * `AuthContext.secureStore.test.js`, T050). `loginSecondStep`'s own success path is pinned here
+ * to call that exact same choke point -- not a second, parallel "set user/set tokens" path -- so
+ * it inherits the SecureTokenStore-only storage T051 already built, rather than needing its own
+ * copy that could drift from it.
+ *
+ * ## `AuthContext.js` has no `apiRequest`-style 401-refresh wrapper to accidentally trigger
+ *
+ * The web's sibling test has to prove a 401 from `login/second-step` never falls into
+ * `apiRequest`'s generic "401 means an authenticated call's token went stale, refresh and retry"
+ * branch, because `authService.login`/`loginSecondStep` are both routed through that same shared
+ * `apiRequest` helper. `AuthContext.js` has no such shared wrapper for its raw-fetch calls --
+ * `login`, `register` and `loginSecondStep` each call `fetch` directly and only ever inspect
+ * `response.ok`/`response.status` once, never re-issuing the request themselves. The same FR-017
+ * fail-closed outcome -- a wrong code never signs anyone out, clears a token, or causes a second
+ * network call -- is still asserted explicitly below (`fetch` called exactly once; neither
+ * `SecureTokenStore.clearTokens` nor `ApiClient.clearTokens` touched), because the fact that
+ * nothing in this file currently does that is exactly the invariant a future refactor could
+ * break without a dedicated test ever noticing.
+ *
+ * Every mock here is built the same way `AuthContext.secureStore.test.js` builds its
+ * `SecureTokenStore` mock -- entirely *inside* the `jest.mock` factory, never closing over an
+ * out-of-scope `const` -- for the same reason that file documents: `import` and `jest.mock()`
+ * are hoisted above every other top-level statement, so a factory that closed over such a
+ * `const` would capture `undefined`.
+ */
+
+import React from 'react';
+import { act, create } from 'react-test-renderer';
+
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(async () => null),
+  setItem: jest.fn(async () => {}),
+  removeItem: jest.fn(async () => {}),
+}));
+
+jest.mock('../../storage/SecureTokenStore', () => {
+  const store = {
+    migrate: jest.fn(async () => {}),
+    getAccessToken: jest.fn(async () => null),
+    getRefreshToken: jest.fn(async () => null),
+    setTokens: jest.fn(async () => {}),
+    clearTokens: jest.fn(async () => {}),
+    isMemoryOnly: jest.fn(() => false),
+  };
+  return { __esModule: true, SecureTokenStore: store, default: store };
+});
+
+jest.mock('../../api/ApiClient', () => ({
+  ApiClient: {
+    setTokens: jest.fn(async () => {}),
+    clearTokens: jest.fn(async () => {}),
+    onTokensChanged: jest.fn(() => () => {}),
+    onSessionRevoked: jest.fn(() => () => {}),
+  },
+}));
+jest.mock('../../sync/SyncBootstrap', () => ({
+  startSync: jest.fn(),
+  stopSync: jest.fn(),
+  teardownLocalData: jest.fn(async () => {}),
+}));
+jest.mock('../../services/HomeService', () => ({ clearHomeCaches: jest.fn() }));
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ApiClient } from '../../api/ApiClient';
+// Plain require, not a static import -- see the file header: a static import would resolve
+// (and run) the mock factory before this file's own top-level code, which is fine here since
+// nothing above closes over it, but kept as a `require()` for consistency with
+// AuthContext.secureStore.test.js's documented reasoning.
+const { SecureTokenStore } = require('../../storage/SecureTokenStore');
+import { AuthProvider, useAuth } from '../AuthContext';
+
+/** A JSON `fetch` reply, with optional response headers (for `Retry-After`). */
+const reply = (status, body, headers = {}) => {
+  global.fetch = jest.fn(async () => ({
+    ok: status < 400,
+    status,
+    text: async () => JSON.stringify(body),
+    json: async () => body,
+    headers: { get: (name) => (name in headers ? headers[name] : null) },
+  }));
+};
+
+async function getAuth() {
+  let auth;
+  const Probe = () => { auth = useAuth(); return null; };
+  await act(async () => { create(<AuthProvider><Probe /></AuthProvider>); });
+  return () => auth;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+afterEach(() => jest.restoreAllMocks());
+
+// ---------------------------------------------------------------------------
+// Every password-credential call carries the capability header (contracts/api.md: "new apps
+// send X-Client-Capabilities: second-step on every password-credential call (login,
+// reset-password)"). T055a (not this task) wires reset-password's own header; only `login`'s
+// is pinned here.
+// ---------------------------------------------------------------------------
+
+describe('login sends the second-step capability header', () => {
+  it('sends X-Client-Capabilities: second-step on an ordinary (non-two-step) login', async () => {
+    const auth = await getAuth();
+    reply(200, { user: { id: 'u1', email: 'a@b.com' }, accessToken: 'at', refreshToken: 'rt' });
+
+    await act(async () => { await auth().login('a@b.com', 'pw'); });
+
+    const [, options] = global.fetch.mock.calls[0];
+    expect(options.headers['X-Client-Capabilities']).toBe('second-step');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A correct password with two-step on: a challenge, not a session (FR-003). No token is stored
+// anywhere, by any path -- not SecureTokenStore, not an ordinary AsyncStorage write either.
+// ---------------------------------------------------------------------------
+
+describe('login returning a two-step challenge', () => {
+  it('resolves { twoStepRequired: true, challenge }, storing nothing and never signing in', async () => {
+    const auth = await getAuth();
+    reply(200, { twoStepRequired: true, challenge: 'chal-abc' });
+
+    let result;
+    await act(async () => { result = await auth().login('mira@example.com', 'correct-horse'); });
+
+    expect(result).toEqual({ twoStepRequired: true, challenge: 'chal-abc' });
+    expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
+    expect(ApiClient.setTokens).not.toHaveBeenCalled();
+    // The only AsyncStorage writes a sign-in could make are saveAuth's -- none happened.
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+    expect(auth().isAuthenticated).toBe(false);
+    expect(auth().user).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// FR-017 fail closed: an old app asking for a two-step account is told to update, not let in
+// and not given a broken sign-in. Distinguishable from every ordinary login failure so the
+// screen can show its own words rather than a generic "Login failed".
+// ---------------------------------------------------------------------------
+
+describe('login against an old-app capability gap (426 update_required)', () => {
+  it('throws, carrying the update_required code and the exact update message', async () => {
+    const auth = await getAuth();
+    reply(426, { errorCode: 'update_required', message: 'Update the app to sign in' });
+
+    const err = await act(async () => auth().login('mira@example.com', 'correct-horse').catch((e) => e));
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err.status).toBe(426);
+    expect(err.code).toBe('update_required');
+    expect(err.message).toContain('Update the app to sign in');
+    // Never the generic reason an ordinary 400/401/500 gets -- a caller must be able to tell
+    // "the app is too old" apart from every other sign-in failure.
+    expect(err.message).not.toBe('Login failed');
+    expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
+    expect(auth().isAuthenticated).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// loginSecondStep: the code step itself.
+// ---------------------------------------------------------------------------
+
+describe('loginSecondStep posts the challenge and the proof', () => {
+  it('sends { challenge, code } to auth/login/second-step', async () => {
+    const auth = await getAuth();
+    reply(200, { user: { id: 'u1', email: 'a@b.com' }, accessToken: 'at', refreshToken: 'rt' });
+
+    await act(async () => { await auth().loginSecondStep('chal-abc', { code: '123456' }); });
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/auth\/login\/second-step$/);
+    expect(options.method).toBe('POST');
+    expect(JSON.parse(options.body)).toEqual({ challenge: 'chal-abc', code: '123456' });
+  });
+
+  it('sends { challenge, spareCode } instead, when given a spare code', async () => {
+    const auth = await getAuth();
+    reply(200, { user: { id: 'u1', email: 'a@b.com' }, accessToken: 'at', refreshToken: 'rt' });
+
+    await act(async () => { await auth().loginSecondStep('chal-abc', { spareCode: 'ab12-cd34' }); });
+
+    const [, options] = global.fetch.mock.calls[0];
+    expect(JSON.parse(options.body)).toEqual({ challenge: 'chal-abc', spareCode: 'ab12-cd34' });
+  });
+});
+
+describe('a right code signs in exactly like an ordinary login', () => {
+  it('calls saveAuth: SecureTokenStore.setTokens, user set, isAuthenticated true', async () => {
+    const auth = await getAuth();
+    reply(200, {
+      user: { id: 'u9', email: 'mira@example.com' },
+      accessToken: 'second-step-access',
+      refreshToken: 'second-step-refresh',
+    });
+
+    let result;
+    await act(async () => { result = await auth().loginSecondStep('chal-abc', { code: '123456' }); });
+
+    expect(SecureTokenStore.setTokens).toHaveBeenCalledWith(
+      expect.objectContaining({ accessToken: 'second-step-access', refreshToken: 'second-step-refresh' }),
+    );
+    expect(auth().isAuthenticated).toBe(true);
+    expect(auth().user).toEqual({ id: 'u9', email: 'mira@example.com' });
+    expect(result.accessToken).toBe('second-step-access');
+    // Never written into the plaintext blob -- FR-012, the same choke point T050/T051 pinned.
+    for (const [, written] of AsyncStorage.setItem.mock.calls) {
+      expect(String(written)).not.toContain('second-step-access');
+      expect(String(written)).not.toContain('second-step-refresh');
+    }
+  });
+});
+
+describe('FR-017: a wrong code on the code step is a sign-in failure, never a session failure', () => {
+  it('a 401 invalid_code never clears a token, never signs anyone out, and never retries', async () => {
+    const auth = await getAuth();
+    reply(401, { errorCode: 'invalid_code', message: 'That code was not accepted. Please try again.' });
+
+    const err = await act(async () => auth().loginSecondStep('chal-abc', { code: '000000' }).catch((e) => e));
+
+    expect(err.code).toBe('invalid_code');
+    expect(err.message).toBe('That code was not accepted. Please try again.');
+    // There was no session to end: nobody signed in yet, so nothing here may act as if there
+    // was one.
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(SecureTokenStore.clearTokens).not.toHaveBeenCalled();
+    expect(ApiClient.clearTokens).not.toHaveBeenCalled();
+    expect(auth().isAuthenticated).toBe(false);
+  });
+
+  it('a locked account (429 too_many_attempts) carries Retry-After and a distinct message', async () => {
+    const auth = await getAuth();
+    reply(429, { errorCode: 'too_many_attempts', message: 'Too many attempts. Try again later.' }, { 'Retry-After': '900' });
+
+    const err = await act(async () => auth().loginSecondStep('chal-abc', { code: '000000' }).catch((e) => e));
+
+    expect(err.code).toBe('too_many_attempts');
+    expect(err.message).toBe('Too many attempts. Try again later.');
+    expect(err.retryAfter).toBe('900');
+    expect(SecureTokenStore.clearTokens).not.toHaveBeenCalled();
+  });
+
+  it('an expired or forged challenge (401 challenge_expired) carries its own distinct message', async () => {
+    const auth = await getAuth();
+    reply(401, { errorCode: 'challenge_expired', message: 'This code has expired. Please log in again.' });
+
+    const err = await act(async () => auth().loginSecondStep('chal-abc', { code: '000000' }).catch((e) => e));
+
+    expect(err.code).toBe('challenge_expired');
+    expect(err.message).toBe('This code has expired. Please log in again.');
+    expect(SecureTokenStore.clearTokens).not.toHaveBeenCalled();
+  });
+
+  it('the three failure messages are all distinct from one another', async () => {
+    const auth = await getAuth();
+    const messages = new Set();
+
+    reply(401, { errorCode: 'invalid_code', message: 'That code was not accepted. Please try again.' });
+    messages.add((await act(async () => auth().loginSecondStep('c', { code: '0' }).catch((e) => e))).message);
+
+    reply(429, { errorCode: 'too_many_attempts', message: 'Too many attempts. Try again later.' }, { 'Retry-After': '60' });
+    messages.add((await act(async () => auth().loginSecondStep('c', { code: '0' }).catch((e) => e))).message);
+
+    reply(401, { errorCode: 'challenge_expired', message: 'This code has expired. Please log in again.' });
+    messages.add((await act(async () => auth().loginSecondStep('c', { code: '0' }).catch((e) => e))).message);
+
+    expect(messages.size).toBe(3);
+  });
+});
