@@ -22,10 +22,11 @@
  * The tick follows `AddRelativeScreen.js`'s own `Tick` convention (`accessibilityRole="checkbox"`,
  * `accessibilityState={{ checked, disabled }}`), and Done's handler is a no-op while disabled, not
  * relying on the `disabled` prop alone (this screen's own second line of defence for a gated
- * button). Done ends the flow with `navigation.popToTop?.()` -- `FamilyScreen.js`'s own convention
- * for returning all the way to the screen that started a completed flow, which matters here
- * because this screen is reached from two different places and a plain `goBack()` would return to
- * whichever password/code form sent it here, not to Settings.
+ * button). Done ends the flow with `navigation.navigate('Settings')`: this screen is reached from
+ * two different places, so a plain `goBack()` would return to whichever password/code form sent it
+ * here rather than to Settings. (Whole-branch review fix, Important 5: it was `popToTop?.()`,
+ * borrowed from `FamilyScreen.js`'s `onHome`, which lands on Home -- `Settings` is a pushed screen
+ * on the same root stack, so the top of the stack is `MainTabs`, not Settings. See `handleDone`.)
  */
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Share } from 'react-native';
@@ -58,7 +59,21 @@ export default function SpareCodesScreen({ navigation, route }) {
   // an un-ticked box, however it got pressed.
   const handleDone = () => {
     if (!saved) return;
-    navigation.popToTop?.();
+    // Whole-branch review fix (Important 5), reproduced live: this was `navigation.popToTop?.()`,
+    // on the reasoning that `goBack()` would return to whichever password/code form sent this
+    // screen here. That half was right; the destination was wrong. `Settings` is itself a pushed
+    // `Stack.Screen` on the same root stack as the two-step screens (`AppNavigator.js`:
+    // `MainTabs` first, then `Settings`, then `SecondStepSetup` / `SecondStepManage` /
+    // `SpareCodes`), so popping to the *top* pops Settings off as well and lands on Home --
+    // not where someone who just turned two-step on from Settings expects to be. `FamilyScreen.js`'s
+    // `onHome` precedent was about going Home, which is exactly what it does here, and exactly
+    // what is not wanted.
+    //
+    // Named instead: `navigate('Settings')` goes back to the `Settings` entry already in the
+    // stack's history (React Navigation pops to an existing route of that name rather than
+    // pushing a second copy), unwinding the two-step screens on the way, with no dependence on
+    // how many of them are stacked up.
+    navigation.navigate('Settings');
   };
 
   return (

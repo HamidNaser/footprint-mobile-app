@@ -263,17 +263,32 @@ describe('"I have saved these" and Done (FR-002)', () => {
     expect(isDisabled(byId(r, 'spare-codes-done'))).toBe(true);
   });
 
-  it('tapping Done (once ticked) navigates back/away, ending the flow', async () => {
+  it('tapping Done (once ticked) ends the flow at Settings', async () => {
     const r = await mount();
 
     await press(r, 'spare-codes-tick');
     await press(r, 'spare-codes-done');
 
-    // Assumed destination: `navigation.popToTop?.()`, this app's own existing convention for
-    // ending a completed flow by returning to the screen that started it (`FamilyScreen.js`'s
-    // `onHome`) -- see file header. What matters regardless of the exact call: the flow ends,
-    // it is not a no-op.
-    expect(mockPopToTop).toHaveBeenCalledTimes(1);
+    // Whole-branch review fix (Important 5), reproduced live. T058's assumed destination was
+    // `navigation.popToTop?.()`, borrowed from `FamilyScreen.js`'s `onHome` -- but `Settings`
+    // is itself a pushed `Stack.Screen` on the same root stack as the two-step screens
+    // (`AppNavigator.js`: `MainTabs` first, then `Settings`, `SecondStepSetup`,
+    // `SecondStepManage`, `SpareCodes`), so popping to the *top* pops Settings off too and
+    // lands on Home. The destination must be named.
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledWith('Settings');
+  });
+
+  it('Done never pops to the top of the stack -- that would land on Home, not Settings (review fix)', async () => {
+    const r = await mount();
+
+    await press(r, 'spare-codes-tick');
+    await press(r, 'spare-codes-done');
+
+    expect(mockPopToTop).not.toHaveBeenCalled();
+    // Nor one step back: that is whichever password/code form sent this screen here, which is
+    // the whole reason a plain `goBack()` was rejected in the first place.
+    expect(mockGoBack).not.toHaveBeenCalled();
   });
 
   it('Done does nothing while disabled (un-ticked) -- its own handler is a no-op, not relied on only the disabled prop (mirrors SecondStepManageScreen.test.js\'s own "second line of defence" convention for a gated submit)', async () => {
@@ -281,6 +296,7 @@ describe('"I have saved these" and Done (FR-002)', () => {
 
     await press(r, 'spare-codes-done');
 
+    expect(mockNavigate).not.toHaveBeenCalled();
     expect(mockPopToTop).not.toHaveBeenCalled();
     expect(mockGoBack).not.toHaveBeenCalled();
   });
