@@ -188,6 +188,25 @@ describe('077 group rows (FR-003, FR-017, FR-018, FR-018a, FR-024)', () => {
     expect(iconNames(r)).toContain('chevron-forward');
   });
 
+  // 077 final-review fix (look): the arrow used to sit straight on the faded banner and was hard to
+  // see on an open city row. It now sits on a plate of the row's own tint, drawn over the banner.
+  it("the arrow sits on a plate of the row's own tint over the faded banner, at every level", () => {
+    const { StyleSheet } = require('react-native');
+    for (const props of [country, { ...city, expanded: true }, { ...state, pictures: { ...state.pictures, right: pic('https://cdn.test/ks-banner.jpg') } }]) {
+      const r = renderRow(props);
+      const row = r.root.findAll((n) => n.props.testID === 'hdr' && n.props.accessibilityRole)[0];
+      const rowBg = StyleSheet.flatten(row.props.style).backgroundColor;
+      const marker = r.root.findAll((n) => n.props.testID === 'hdr-marker' && typeof n.type !== 'string').pop();
+      expect(marker).toBeTruthy();
+      const plate = StyleSheet.flatten(marker.props.style);
+      expect(rowBg).toBeTruthy();
+      expect(plate.backgroundColor).toBe(rowBg);
+      expect(plate.borderRadius).toBeGreaterThan(0);
+      // The plate holds the arrow.
+      expect(marker.findAll((n) => n.props.name === (props.expanded ? 'chevron-down' : 'chevron-forward')).length).toBeGreaterThan(0);
+    }
+  });
+
   it('keeps the spoken label "Name, N memories"', () => {
     const r = renderRow(country);
     const node = r.root.findAll((n) => n.props.testID === 'hdr' && n.props.accessibilityRole)[0];

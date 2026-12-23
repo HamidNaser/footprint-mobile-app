@@ -72,7 +72,8 @@ export default function PlaceGroupHeader({
         </Text>
         <Text style={styles.countLine}>{groupCountLine({ type, count, placeCount, cityCount })}</Text>
       </View>
-      <View style={styles.marker}>
+      {/* The arrow sits on a plate of the row's own tint, so it stays legible over the faded banner. */}
+      <View testID={testID ? `${testID}-marker` : undefined} style={[styles.marker, styles[`level${lvIndex}`]]}>
         <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={18} color={PRIMARY_TEXT} />
       </View>
     </>
@@ -130,6 +131,6 @@ const useStyles = makeStyles((p) => {
   textColumn: { flex: 1 },
   name: { color: TEXT_COLOR },
   countLine: { fontSize: 12, color: TEXT_MUTED, marginTop: 2 },
-  marker: { width: 28, alignItems: 'center' },
+  marker: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   };
 });
