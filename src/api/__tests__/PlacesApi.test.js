@@ -8,6 +8,7 @@
 import { ApiClient } from '../ApiClient';
 import {
   getPlaces,
+  getPlacesWithPictures,
   getPlace,
   getPlaceYearMemories,
   getPlaceMemories,
@@ -612,5 +613,103 @@ describe('memory request endpoints', () => {
     const [url, body] = ApiClient.put.mock.calls[0];
     expect(url).toContain('/api/v1/memory-requests/r1');
     expect(body).toEqual({ status: 'fulfilled', memoryId: 'entry_1' });
+  });
+});
+
+// 077 T029: covers, person names and the approved-picture list (contracts/places-api.md).
+describe('getPlaces: 077 covers, names, pictures', () => {
+  const picture = {
+    kind: 'city',
+    key: 'US/KS/Lenexa',
+    role: 'banner',
+    imageUrl: 'https://cdn/pp/lenexa.webp',
+    thumbnailUrl: 'https://cdn/pp/lenexa-t.webp',
+    creator: 'Kelseyneth',
+    licenseName: 'CC BY-SA 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Lenexa.jpg',
+  };
+
+  it('maps covers for each audience', async () => {
+    ApiClient.get.mockResolvedValue(
+      listFixture({
+        image: 'https://cdn/e.jpg',
+        covers: { everyone: 'https://cdn/e.jpg', family: 'https://cdn/f.jpg', friends: null },
+      })
+    );
+    const [place] = await getPlaces();
+    expect(place.covers).toEqual({
+      everyone: 'https://cdn/e.jpg',
+      family: 'https://cdn/f.jpg',
+      friends: null,
+    });
+  });
+
+  it('defaults covers to image for everyone and null for the rest when absent', async () => {
+    ApiClient.get.mockResolvedValue(listFixture({ image: 'https://cdn/e.jpg' }));
+    const [place] = await getPlaces();
+    expect(place.covers).toEqual({ everyone: 'https://cdn/e.jpg', family: null, friends: null });
+    expect(place.image).toBe('https://cdn/e.jpg');
+  });
+
+  it('defaults covers to all null when there is no image and no covers', async () => {
+    ApiClient.get.mockResolvedValue(listFixture({ image: null }));
+    const [place] = await getPlaces();
+    expect(place.covers).toEqual({ everyone: null, family: null, friends: null });
+  });
+
+  it('fills missing cover keys with safe defaults', async () => {
+    ApiClient.get.mockResolvedValue(
+      listFixture({ image: 'https://cdn/e.jpg', covers: { family: 'https://cdn/f.jpg' } })
+    );
+    const [place] = await getPlaces();
+    expect(place.covers).toEqual({
+      everyone: 'https://cdn/e.jpg',
+      family: 'https://cdn/f.jpg',
+      friends: null,
+    });
+  });
+
+  it('maps a person name and defaults a missing name to null', async () => {
+    ApiClient.get.mockResolvedValue(
+      listFixture({
+        years: [
+          {
+            year: 2024,
+            people: [
+              { userId: 'u1', avatar: null, name: 'Sami Khan', relations: ['family'], memoryCount: 6 },
+              { userId: 'u2', avatar: null, relations: [], memoryCount: 1 },
+              { userId: 'u3', avatar: null, name: null, relations: [], memoryCount: 1 },
+            ],
+          },
+        ],
+      })
+    );
+    const [place] = await getPlaces();
+    const people = place.years[0].people;
+    expect(people[0]).toMatchObject({ userId: 'u1', name: 'Sami Khan', memoryCount: 6 });
+    expect(people[1].name).toBeNull();
+    expect(people[2].name).toBeNull();
+  });
+
+  it('getPlacesWithPictures returns places and the pictures list', async () => {
+    ApiClient.get.mockResolvedValue({ ...listFixture(), pictures: [picture] });
+    const { places, pictures } = await getPlacesWithPictures();
+    expect(places).toHaveLength(1);
+    expect(pictures).toEqual([picture]);
+  });
+
+  it('defaults pictures to an empty list when absent or not a list', async () => {
+    ApiClient.get.mockResolvedValue(listFixture());
+    expect((await getPlacesWithPictures()).pictures).toEqual([]);
+    ApiClient.get.mockResolvedValue({ ...listFixture(), pictures: null });
+    expect((await getPlacesWithPictures()).pictures).toEqual([]);
+  });
+
+  it('keeps getPlaces returning the plain list of places', async () => {
+    ApiClient.get.mockResolvedValue({ ...listFixture(), pictures: [picture] });
+    const result = await getPlaces();
+    expect(Array.isArray(result)).toBe(true);
+    expect(result).toHaveLength(1);
   });
 });
