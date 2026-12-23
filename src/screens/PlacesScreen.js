@@ -83,9 +83,13 @@ const SortButton = memo(({ sort, onChange, testID, accessibilityLabel }) => {
   );
 });
 
-// A Wikimedia source page: https://commons.wikimedia.org/..., or any other *.wikimedia.org host.
-const WIKIMEDIA = /^https?:\/\/([^/]+\.)?wikimedia\.org\//i;
-/** The Wikimedia pictures (FR-022) the drawn rows show first: left picture, faded banner, place photo. */
+// A Wikimedia source page: commons.wikimedia.org, any other *.wikimedia.org or *.wikipedia.org host.
+const WIKIMEDIA = /^https?:\/\/([^/]+\.)?(wikimedia|wikipedia)\.org\//i;
+/**
+ * The Wikimedia pictures (FR-022) of the drawn rows. Every candidate of each row's lists is
+ * credited (left picture, faded banner, place photo), so a picture drawn after a fallback is
+ * credited too.
+ */
 const shownCredits = (rows) => {
   const seen = new Set();
   const credits = [];
@@ -100,10 +104,10 @@ const shownCredits = (rows) => {
   };
   for (const row of rows) {
     if (row.kind === 'group') {
-      add(row.node.pictures?.left?.[0]);
+      (row.node.pictures?.left || []).forEach(add);
       add(row.node.pictures?.right);
     } else {
-      add(row.node.photos?.[0]);
+      (row.node.photos || []).forEach(add);
     }
   }
   return credits;

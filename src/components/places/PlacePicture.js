@@ -8,7 +8,8 @@
  * has failed draws nothing (the faded banner: the row keeps its plain tint, FR-018a).
  *
  * Item types: `flag` (an emoji flag, never a letter), `picture` / `cover` with a `url` (a URL
- * string, or an older Hub's media item, which DerivativeImage draws), `drawing` (placeDrawing).
+ * string, or a media item -- the covers are media items -- which DerivativeImage draws, reporting
+ * an unavailable or failed photo through onStateChange), `drawing` (placeDrawing).
  * Sizes are fixed by the caller's style, so the list never reflows while a thumbnail loads (FR-025).
  */
 import React, { memo, useCallback, useState } from 'react';
@@ -20,8 +21,14 @@ import { makeStyles } from '../../theme/makeStyles';
 const keyOf = (item, i) => {
   if (item.type === 'drawing') return `d:${item.drawing}`;
   if (item.type === 'flag') return `f:${item.countryCode}`;
-  return typeof item.url === 'string' ? `u:${item.url}` : `m:${i}`;
+  if (typeof item.url === 'string') return `u:${item.url}`;
+  // A media item (the covers the Hub sends): keyed by its id, so a failure sticks to that photo.
+  const m = item.url || {};
+  return `m:${m.id || m.mediaId || m.thumbnailUrl || m.displayUrl || m.uri || i}`;
 };
+
+// DerivativeImage statuses after which the photo will not appear: draw the next picture (FR-024).
+const MEDIA_FAILED = new Set(['unavailable', 'loadFailed', 'failed', 'uploadFailed']);
 
 // An item with nothing to draw is skipped, as if it had failed.
 const usable = (item) => {
@@ -67,8 +74,15 @@ function PlacePicture({ items, style, testID, optional = false, flagSize = 22, f
   } else if (typeof item.url === 'string') {
     content = <Image key={key} source={{ uri: item.url }} style={fill} resizeMode="cover" onError={() => fail(key)} />;
   } else {
-    // An older Hub's cover is a media item; DerivativeImage draws its own unavailable state.
-    content = <DerivativeImage media={item.url} style={fill} />;
+    // A cover is a media item (as `image` is); when it cannot be shown, fall to the next picture.
+    content = (
+      <DerivativeImage
+        key={key}
+        media={item.url}
+        style={fill}
+        onStateChange={(status) => { if (MEDIA_FAILED.has(status)) fail(key); }}
+      />
+    );
   }
 
   return (

@@ -51,7 +51,11 @@ jest.mock('../../components/map/PlaceMapPreview', () => {
 jest.mock('../../components/media/DerivativeImage', () => {
   const ReactLib = require('react');
   const { View } = require('react-native');
-  return { __esModule: true, default: (props) => ReactLib.createElement(View, { style: props.style }) };
+  // The media item's id, so a test can tell which cover is drawn.
+  return {
+    __esModule: true,
+    default: (props) => ReactLib.createElement(View, { testID: `media-${props.media?.id}`, style: props.style }),
+  };
 });
 
 const mockNavigate = jest.fn();
@@ -90,7 +94,9 @@ const US_KS = (city) => ({ country: 'United States', countryCode: 'US', region: 
 
 const places = [
   place('p-house', 'Willow house', US_KS('Lenexa'), [year(2025, [me(3), sami(2)]), year(2024, [omar(1)])],
-    { everyone: 'https://cdn.test/house-everyone.jpg', family: 'https://cdn.test/house-family.jpg', friends: null }),
+    // Covers are media items, as `image` is (contracts/media-item.md).
+    { everyone: { id: 'house-everyone', thumbnailUrl: 'https://cdn.test/house-everyone-t.jpg' },
+      family: { id: 'house-family', thumbnailUrl: 'https://cdn.test/house-family-t.jpg' }, friends: null }),
   place('p-shops', 'Shopping and activities', US_KS('Lenexa'), [year(2023, [me(1), sami(1)])]),
   place('p-zoo', 'Aardvark Zoo', US_KS('Olathe'), [year(2022, [sami(9)])]),
   place('p-cafe', 'Café Roma', { country: 'Italy', countryCode: 'IT', region: 'Lazio', city: 'Rome' }, [year(2019, [omar(2)])]),
@@ -102,6 +108,8 @@ const wiki = (kind, key, role, creator) => ({
 });
 const pictures = [
   wiki('country', 'US', 'banner', 'Liberty'),
+  // A Wikipedia-hosted source page is credited too.
+  { ...wiki('country', 'IT', 'banner', 'Colosseo'), sourceUrl: 'https://en.wikipedia.org/wiki/File:Colosseo.jpg' },
   wiki('city', 'US/Kansas/Lenexa', 'banner', 'Kelseyneth'),
   // Not from Wikimedia: shown, but not listed in the credits.
   { kind: 'state', key: 'US/Kansas', role: 'seal', imageUrl: 'https://cdn.test/ks-seal.png', thumbnailUrl: null, creator: 'State of Kansas', licenseName: 'Public domain', licenseUrl: null, sourceUrl: 'https://kansas.example/seal' },
@@ -269,12 +277,15 @@ describe('PlacesScreen cards and chips (077 FR-005, FR-011, FR-014)', () => {
   it('a chip recomputes counts, faces and the photo from what is loaded, with no request', async () => {
     const tree = await render();
     await openLenexa(tree);
-    const photo = () => nodeById(tree, 'place-card-photo-p-house').findAllByType(Image).map((i) => i.props.source.uri);
-    expect(photo()).toEqual(['https://cdn.test/house-everyone.jpg']);
+    const photo = () => nodeById(tree, 'place-card-photo-p-house')
+      .findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('media-'))
+      .map((n) => n.props.testID)
+      .filter((id, i, all) => all.indexOf(id) === i);
+    expect(photo()).toEqual(['media-house-everyone']);
     expect(nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf)).toContain('3 people');
     await tap(tree, 'places-filter-family');
     expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
-    expect(photo()).toEqual(['https://cdn.test/house-family.jpg']);
+    expect(photo()).toEqual(['media-house-family']);
     expect(nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf)).toContain('2 people');
     expect(nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf)).toContain('5 memories');
     expect(getPlacesWithPictures).toHaveBeenCalledTimes(1);
@@ -303,11 +314,23 @@ describe('PlacesScreen credits (077 FR-022)', () => {
     expect(list).toBeTruthy();
     const t = list.findAllByType(Text).map(textOf);
     expect(t.some((x) => x.includes('Liberty'))).toBe(true);
+    expect(t.some((x) => x.includes('Colosseo'))).toBe(true);
     expect(t.some((x) => x.includes('CC BY-SA 4.0'))).toBe(true);
     // Only Wikimedia pictures are credited; the seal is not from Wikimedia.
     expect(t.some((x) => x.includes('State of Kansas'))).toBe(false);
     await tap(tree, 'places-credit-source-0');
     expect(open).toHaveBeenCalledWith(expect.stringContaining('commons.wikimedia.org'));
     open.mockRestore();
+  });
+
+  it('credits a picture a card falls back to, not only its first choice', async () => {
+    getPlacesWithPictures.mockImplementation(async () => ({
+      places, pictures: [...pictures, wiki('venue', 'p-house', 'venue', 'VenueMaker')],
+    }));
+    const tree = await render();
+    await openLenexa(tree);
+    await tap(tree, 'places-credits-link');
+    const t = nodeById(tree, 'places-credits').findAllByType(Text).map(textOf);
+    expect(t.some((x) => x.includes('VenueMaker'))).toBe(true);
   });
 });

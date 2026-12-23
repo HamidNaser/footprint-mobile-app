@@ -13,7 +13,12 @@ jest.mock('@expo/vector-icons', () => {
 jest.mock('../../media/DerivativeImage', () => {
   const ReactLib = require('react');
   const { View } = require('react-native');
-  return { __esModule: true, default: (props) => ReactLib.createElement(View, { testID: 'derivative-image', style: props.style }) };
+  return {
+    __esModule: true,
+    default: (props) => ReactLib.createElement(View, {
+      testID: 'derivative-image', style: props.style, media: props.media, onStateChange: props.onStateChange,
+    }),
+  };
 });
 
 import React from 'react';
@@ -142,10 +147,35 @@ describe('PlaceCard (077)', () => {
     expect(photo.findAllByType(Text).some((t) => /[A-Za-z]/.test(textOf(t)))).toBe(false);
   });
 
-  it('an older Hub cover (a media item) is drawn with DerivativeImage', () => {
+  it('a cover is a media item (the Hub shape) and is drawn with DerivativeImage', () => {
     const r = render({ node: node({ photos: [{ type: 'cover', url: { id: 'm1', thumbnailUrl: 'x' } }, { type: 'drawing', drawing: 'generic' }] }) });
     expect(byId(r, 'place-card-photo-p1').findAll((n) => n.props.testID === 'derivative-image').length).toBeGreaterThan(0);
   });
+
+  it.each(['unavailable', 'loadFailed', 'failed', 'uploadFailed'])(
+    'a media cover that reports %s falls to the venue picture, then the drawing (FR-024)',
+    (status) => {
+      const r = render({
+        node: node({
+          photos: [
+            { type: 'cover', url: { id: 'm1', thumbnailUrl: 'https://cdn.test/m1-t.jpg' } },
+            { type: 'picture', role: 'venue', url: 'https://cdn.test/venue.jpg', picture: {} },
+            { type: 'drawing', drawing: 'house' },
+          ],
+        }),
+      });
+      const photo = () => byId(r, 'place-card-photo-p1');
+      const media = () => photo().findAll((n) => typeof n.type !== 'string' && n.props.testID === 'derivative-image' && typeof n.props.onStateChange === 'function');
+      expect(media()).toHaveLength(1);
+      act(() => media()[0].props.onStateChange('loading'));
+      expect(media()).toHaveLength(1);
+      act(() => media()[0].props.onStateChange(status));
+      expect(media()).toHaveLength(0);
+      expect(photo().findAllByType(Image).map((i) => i.props.source.uri)).toEqual(['https://cdn.test/venue.jpg']);
+      act(() => photo().findAllByType(Image)[0].props.onError());
+      expect(photo().findAllByType(Image)[0].props.source).toBe(placeDrawing('house'));
+    },
+  );
 
   it('shows a selection indicator only when selected', () => {
     const sel = (isSelected) => pressable(render({ isSelected }), 'place-card-p1').props.accessibilityState;
