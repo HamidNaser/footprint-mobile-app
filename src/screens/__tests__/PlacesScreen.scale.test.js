@@ -141,21 +141,29 @@ const cards = (tree) => count(tree, 'place-card-');
 const groups = (tree) => count(tree, 'places-group-');
 
 describe('PlacesScreen with 2,000 places (077 SC-005, FR-025, FR-014)', () => {
-  it('opens fast and draws only the countries, not the 2,000 places', async () => {
+  // 077 final-review fix (US1 scenario 1, prototype phone-v2-full, web PlacesPage.openPathTo):
+  // the screen now opens with the path to the first place open, so the first draw is the 20
+  // countries, that country's 5 states, that state's 5 cities, and that one city's cards only.
+  // It still proves FR-025: only open branches are drawn, never the 2,000 places.
+  it('opens fast and draws only the open path to the first place, not the 2,000 places', async () => {
     expect(places).toHaveLength(2000);
     const start = Date.now();
     const tree = await render();
     expect(Date.now() - start).toBeLessThan(5000);
-    expect(groups(tree)).toBe(COUNTRIES);
-    expect(cards(tree)).toBe(0);
+    expect(groups(tree)).toBe(COUNTRIES + STATES + CITIES);
+    expect(cards(tree)).toBe(PER_CITY);
     expect(getPlacesWithPictures).toHaveBeenCalledTimes(1);
   });
 
-  it('opening one branch draws only that branch; scrolling does not draw the rest', async () => {
+  it('closing the first path leaves only the countries; opening another branch draws only that branch; scrolling does not draw the rest', async () => {
     const tree = await render();
+    // The first place in tree order is in Country 0 (code AX); close it again.
     await tap(tree, 'places-group-c:AX');
-    await tap(tree, 'places-group-c:AX/r:State 0');
-    await tap(tree, 'places-group-c:AX/r:State 0/t:City 0');
+    expect(groups(tree)).toBe(COUNTRIES);
+    expect(cards(tree)).toBe(0);
+    await tap(tree, 'places-group-c:BX');
+    await tap(tree, 'places-group-c:BX/r:State 0');
+    await tap(tree, 'places-group-c:BX/r:State 0/t:City 0');
     expect(cards(tree)).toBe(PER_CITY);
     expect(groups(tree)).toBe(COUNTRIES + STATES + CITIES);
 
@@ -172,6 +180,19 @@ describe('PlacesScreen with 2,000 places (077 SC-005, FR-025, FR-014)', () => {
     expect(Date.now() - start).toBeLessThan(5000);
     expect(cards(tree)).toBe(PER_CITY);
     expect(cards(tree)).toBeLessThan(places.length);
+  });
+
+  it('a group the person closed stays closed after a refocus refetch (only the first load opens the path)', async () => {
+    const tree = await render();
+    await tap(tree, 'places-group-c:AX');
+    expect(groups(tree)).toBe(COUNTRIES);
+    // A second load (as on refocus or pull-to-refresh) must not reopen it.
+    const scroller = tree.root.findByType(ViewportScrollView).findByType(ScrollView);
+    await act(async () => { scroller.props.refreshControl.props.onRefresh(); });
+    await flush();
+    expect(getPlacesWithPictures).toHaveBeenCalledTimes(2);
+    expect(groups(tree)).toBe(COUNTRIES);
+    expect(cards(tree)).toBe(0);
   });
 
   it('a chip tap re-counts at once with no request', async () => {

@@ -603,6 +603,8 @@ const TABLE = {
   mediaDisabled: ['#666666', '#666666'],
   // White #e0e0e0 — a placeholder plate or track drawn ON a panel or card (failed or missing media tile, video poster, audio progress track); Dark is lifted so it shows against the panel
   fillPlateOnPanel: ['#e0e0e0', '#2a4163'],
+  // White #ece7df (same as fillPaper) — the paper behind a place card's picture, drawn ON the card (077); Dark is lifted as fillOnPanel, since fillPaper is 1.04:1 on the card
+  fillPaperOnPanel: ['#ece7df', '#2a4163'],
   // White rgba(255,255,255,0.85) — the strip of actions at the foot of a failed or missing media tile (a control, so it follows the look); `mediaGlassSoft` stays white over photos
   plateGlass: ['rgba(255,255,255,0.85)', 'rgba(22,38,63,0.85)'],
   // Dark #7a8ea8 — the placeholder of a TextInput that set no placeholderTextColor. On Dark the platform's

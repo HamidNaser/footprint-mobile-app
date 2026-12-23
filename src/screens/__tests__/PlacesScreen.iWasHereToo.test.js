@@ -142,7 +142,7 @@ describe('PlacesScreen: "I was here too" opens PlaceMemoryScreen', () => {
   it('navigates to PlaceMemory with the place and year it was opened from', async () => {
     const tree = await render();
 
-    await act(async () => { pressable(tree, 'places-group-c:CA').props.onPress(); });
+    /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
     await act(async () => { pressable(tree, 'place-year-niagara-1994').props.onPress(); });
 
     await act(async () => { pressable(tree, 'year-i-was-here-too-banner').props.onPress(); });

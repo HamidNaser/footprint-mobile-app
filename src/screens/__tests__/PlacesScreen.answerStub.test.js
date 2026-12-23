@@ -146,7 +146,7 @@ describe('PlacesScreen: Answer on a real Hub question', () => {
   it('navigates to PlaceMemory locked to the asker, carrying the request id (memoryAnswerParams)', async () => {
     const tree = await render();
 
-    await act(async () => { pressable(tree, 'places-group-c:CA').props.onPress(); });
+    /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
     await act(async () => { pressable(tree, 'place-card-niagara').props.onPress(); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 

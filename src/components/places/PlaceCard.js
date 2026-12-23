@@ -159,7 +159,8 @@ const useStyles = makeStyles((p) => {
   // 077 T044 (FR-030): the selected place has an outline in the primary colour, on its own surface.
   cardSelected: { borderColor: PRIMARY_COLOR },
   photoWrap: { marginRight: 12 },
-  photo: { width: 72, height: 72, borderRadius: 10 },
+  // The picture's paper sits on the card, so it takes the on-panel fill (visible on Dark).
+  photo: { width: 72, height: 72, borderRadius: 10, backgroundColor: p.fillPaperOnPanel },
   iWasHere: { position: 'absolute', bottom: -4, right: -6 },
   textColumn: { flex: 1 },
   name: { fontSize: 15, fontWeight: '600', color: TEXT_COLOR },

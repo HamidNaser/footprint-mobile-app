@@ -152,7 +152,7 @@ const pressable = (tree, testID) =>
   tree.root.findAll((n) => n.props?.testID === testID && typeof n.props?.onPress === 'function')[0];
 
 const openMemoryFromYearView = async (tree) => {
-  act(() => { pressable(tree, 'places-group-c:CA').props.onPress(); });
+  /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
   act(() => { pressable(tree, 'place-year-niagara-2019').props.onPress(); });
   await flush();
 

@@ -171,7 +171,7 @@ it('a put-off ("Not now") place-level question still shows on the place, with An
   getReceivedMemoryQuestions.mockResolvedValue([Q_PLACE_NOT_NOW]);
   const tree = await render();
 
-  act(() => { pressable(tree, 'places-group-c:CA').props.onPress(); });
+  /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
   act(() => { pressable(tree, 'place-card-niagara').props.onPress(); });
   await flush();
 
@@ -188,7 +188,7 @@ it('a put-off ("Not now") memory-level question still shows at the place, not va
   getReceivedMemoryQuestions.mockResolvedValue([Q_MEMORY_NOT_NOW]);
   const tree = await render();
 
-  act(() => { pressable(tree, 'places-group-c:CA').props.onPress(); });
+  /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
   act(() => { pressable(tree, 'place-year-niagara-2019').props.onPress(); });
   await flush();
 

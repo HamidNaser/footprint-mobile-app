@@ -136,9 +136,7 @@ describe('PlacesScreen: Ask for a memory (place header)', () => {
   it('opens the real picker about the place, with no memory in particular', async () => {
     const tree = await render();
 
-    act(() => {
-      pressable(tree, 'places-group-c:CA').props.onPress();
-    });
+    /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
     act(() => {
       pressable(tree, 'place-card-niagara').props.onPress();
     });
@@ -154,9 +152,7 @@ describe('PlacesScreen: Ask for a memory (place header)', () => {
   it('closing it clears it, with nothing else left showing', async () => {
     const tree = await render();
 
-    act(() => {
-      pressable(tree, 'places-group-c:CA').props.onPress();
-    });
+    /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
     act(() => {
       pressable(tree, 'place-card-niagara').props.onPress();
     });

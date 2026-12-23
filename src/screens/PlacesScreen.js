@@ -34,7 +34,7 @@ import { useAuth } from '../context/AuthContext';
 import { getPlacesWithPictures, getPlace } from '../api/PlacesApi';
 import { YearMemoriesModal, ThenNowComparison, PlaceGroupHeader, PlaceCard } from '../components/places';
 import { placesColours, usePlacesColours } from '../components/places/placesTheme';
-import { buildPlacesTree, visibleRows, pruneOpenKeys, SORTS } from '../utils/placesTree';
+import { buildPlacesTree, visibleRows, pruneOpenKeys, firstPlacePath, SORTS } from '../utils/placesTree';
 import { placeDrawing } from '../assets/places';
 import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
 import PlacesAudienceSwitch from '../components/places/PlacesAudienceSwitch';
@@ -422,8 +422,9 @@ export default function PlacesScreen() {
   
   const [button, setButton] = useState('everyone');
   const [searchQuery, setSearchQuery] = useState('');
-  // Which country / state / city headings are open. Every heading starts closed (FR-005);
-  // kept while the screen stays mounted, so a refetch or refresh does not close them (FR-006).
+  // Which country / state / city headings are open. The first successful load opens the path to
+  // the first place (077 US1 scenario 1, as the web's openPathTo); after that only the person
+  // opens or closes them, and a refetch or refresh never reopens or closes one (FR-006).
   const [openKeys, setOpenKeys] = useState(() => new Set());
   // 077 (FR-016): the panel's order (countries, states, cities) and each city's own order.
   const [sort, setSort] = useState(SORTS[0]);
@@ -528,7 +529,13 @@ export default function PlacesScreen() {
       setPictures(pics || []);
       // Forget headings that no longer exist, against the full Everyone tree with no
       // search, so a search never makes the viewer lose what they had open (R6).
-      setOpenKeys((prev) => pruneOpenKeys(prev, buildPlacesTree(data, { button: 'everyone' })));
+      const everyone = buildPlacesTree(data, { button: 'everyone' });
+      const firstLoad = !hasLoadedRef.current;
+      setOpenKeys((prev) => {
+        const kept = pruneOpenKeys(prev, everyone);
+        // Only on the first load: a group the person closed later is never reopened.
+        return firstLoad ? new Set([...kept, ...firstPlacePath(everyone)]) : kept;
+      });
       hasLoadedRef.current = true;
     } catch (err) {
       console.warn('[PlacesScreen] Failed to load places:', err?.status, err?.code, err?.message);

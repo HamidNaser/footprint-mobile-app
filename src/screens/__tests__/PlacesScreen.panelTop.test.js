@@ -169,10 +169,18 @@ const cardIds = (tree) => {
 const US = 'c:US';
 const KANSAS = 'c:US/r:Kansas';
 const LENEXA = 'c:US/r:Kansas/t:Lenexa';
+// 077 final-review fix (US1 sc.1): the first load opens the path to the first place, which here is
+// United States > Kansas > Olathe (Aardvark Zoo, 9 memories, sorts first), so a heading is tapped
+// only when it is still closed, and openLenexa closes Olathe so only Lenexa's cards are drawn.
+const OLATHE = 'c:US/r:Kansas/t:Olathe';
+const ensureOpen = async (tree, key) => {
+  if (!byTestID(tree, `places-group-${key}`).props.accessibilityState?.expanded) await tap(tree, `places-group-${key}`);
+};
 const openLenexa = async (tree) => {
-  await tap(tree, `places-group-${US}`);
-  await tap(tree, `places-group-${KANSAS}`);
-  await tap(tree, `places-group-${LENEXA}`);
+  await ensureOpen(tree, US);
+  await ensureOpen(tree, KANSAS);
+  await ensureOpen(tree, LENEXA);
+  if (byTestID(tree, `places-group-${OLATHE}`).props.accessibilityState?.expanded) await tap(tree, `places-group-${OLATHE}`);
 };
 
 describe('PlacesScreen panel top (077 FR-001)', () => {
@@ -214,8 +222,8 @@ describe('PlacesScreen group rows (077 FR-003, FR-004)', () => {
 
   it('a state row reads "• N cities" with its seal; a city shows a small crop of its photo', async () => {
     const tree = await render();
-    await tap(tree, `places-group-${US}`);
-    await tap(tree, `places-group-${KANSAS}`);
+    await ensureOpen(tree, US);
+    await ensureOpen(tree, KANSAS);
     const ks = byTestID(tree, `places-group-${KANSAS}`);
     expect(ks.findAllByType(Text).map(textOf)).toContain('17 memories • 2 cities');
     expect(ks.findAllByType(Image).map((i) => i.props.source.uri)).toContain('https://cdn.test/ks-seal.png');
@@ -239,16 +247,17 @@ describe('PlacesScreen group rows (077 FR-003, FR-004)', () => {
 
   it('the city sort orders only that city; the panel sort orders countries, states and cities', async () => {
     const tree = await render();
-    expect(groupKeys(tree)).toEqual([US, 'c:IT']);
+    // The first load opens the path to the first place (United States > Kansas > Olathe).
+    expect(groupKeys(tree)).toEqual([US, KANSAS, OLATHE, LENEXA, 'c:IT']);
     // Most memories -> Recently visited -> A to Z (the web's wording, FR-026).
     expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('Most memories');
     await tap(tree, 'places-sort');
     expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('Recently visited');
     await tap(tree, 'places-sort');
     expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('A to Z');
-    expect(groupKeys(tree)).toEqual(['c:IT', US]);
-    await tap(tree, `places-group-${US}`);
-    await tap(tree, `places-group-${KANSAS}`);
+    expect(groupKeys(tree)).toEqual(['c:IT', US, KANSAS, LENEXA, OLATHE]);
+    await ensureOpen(tree, US);
+    await ensureOpen(tree, KANSAS);
     expect(groupKeys(tree)).toEqual(['c:IT', US, KANSAS, LENEXA, 'c:US/r:Kansas/t:Olathe']);
   });
 
@@ -300,7 +309,8 @@ describe('PlacesScreen cards and chips (077 FR-005, FR-011, FR-014)', () => {
     await tap(tree, 'places-group-c:IT/r:Lazio/t:Rome');
     await tap(tree, 'place-card-p-cafe');
     await tap(tree, 'places-filter-family');
-    expect(groupKeys(tree)).toEqual([US]);
+    // Only the United States is left; its first-load path (Kansas, Olathe) is still open.
+    expect(groupKeys(tree).filter((k) => !k.includes('/'))).toEqual([US]);
     await tap(tree, 'places-filter-everyone');
     expect(cardIds(tree)).toContain('p-cafe');
   });

@@ -789,6 +789,7 @@
     ],
     "src/components/places/PlaceCard.js": [
       "#e0e0e0",
+      "#ece7df",
       "#ffffff",
       "rgba(67,97,238,0.2)"
     ],

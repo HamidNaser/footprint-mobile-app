@@ -3,6 +3,7 @@ import {
   buildPlacesTree,
   visibleRows,
   pruneOpenKeys,
+  firstPlacePath,
   contributorsOf,
   placePhotos,
   SORTS,
@@ -816,5 +817,43 @@ describe('077 sort', () => {
   });
   it('tail groups stay unchanged: pending then none, last, under every sort', () => {
     SORTS.forEach((sort) => expect(top({ sort }).slice(-2)).toEqual(['Still being placed', 'No location']));
+  });
+});
+
+describe('firstPlacePath (077 US1 scenario 1: open the path to the first place on first load)', () => {
+  const geo = (country, code, region, city) => ({ country, countryCode: code, region, city });
+  const mk = (id, g, n = 1) => ({
+    id, name: id, geography: g, status: null,
+    years: [{ year: 2020, people: [{ userId: 'me', relations: ['self'], memoryCount: n }], memoryCount: n }],
+  });
+
+  it('returns country > state > city of the first place in tree order', () => {
+    const t = tree([
+      mk('a', geo('Italy', 'IT', 'Lazio', 'Rome'), 1),
+      mk('b', geo('United States', 'US', 'Kansas', 'Lenexa'), 5),
+      mk('c', geo('United States', 'US', 'Kansas', 'Olathe'), 1),
+    ]);
+    expect(firstPlacePath(t)).toEqual(['c:US', 'c:US/r:Kansas', 'c:US/r:Kansas/t:Lenexa']);
+  });
+
+  it('stops where the first place sits when a level is missing', () => {
+    expect(firstPlacePath(tree([mk('a', geo('Jordan', 'JO', null, 'Amman'))]))).toEqual(['c:JO', 'c:JO/t:Amman']);
+    expect(firstPlacePath(tree([mk('a', { country: 'Jordan', countryCode: 'JO' })]))).toEqual(['c:JO']);
+  });
+
+  it('is empty when there are no places', () => {
+    expect(firstPlacePath(tree([]))).toEqual([]);
+  });
+
+  it('opening its keys draws exactly that path', () => {
+    const t = tree([
+      mk('a', geo('Italy', 'IT', 'Lazio', 'Rome'), 3),
+      mk('b', geo('Italy', 'IT', 'Lazio', 'Tivoli'), 1),
+      mk('c', geo('Jordan', 'JO', 'Amman', 'Amman'), 1),
+    ]);
+    const rows = visibleRows(t, new Set(firstPlacePath(t)));
+    expect(rows.map((r) => r.key)).toEqual([
+      'c:IT', 'c:IT/r:Lazio', 'c:IT/r:Lazio/t:Rome', 'p:a', 'c:IT/r:Lazio/t:Tivoli', 'c:JO',
+    ]);
   });
 });

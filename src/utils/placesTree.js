@@ -320,6 +320,23 @@ export const visibleRows = (tree, openKeys, { searching = false } = {}) => {
 };
 
 /**
+ * The keys of the headings above the first place in tree order (country > state > city, or as
+ * many levels as that place has), so the screen can open that path on its first load (077 US1
+ * scenario 1; the web's PlacesPage.openPathTo). Empty when the tree holds no place.
+ */
+export const firstPlacePath = (tree) => {
+  const walk = (nodes, path) => {
+    for (const node of nodes) {
+      if (node.kind === 'place') return path;
+      const found = walk(node.children, [...path, node.key]);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(tree.children, []) || [];
+};
+
+/**
  * The subset of `openKeys` whose heading still exists anywhere in `tree`. Returns the SAME Set
  * instance when nothing was dropped, so setting it as React state causes no re-render.
  * Prune against the full (unsearched) tree, or a search would forget what the viewer had open.
