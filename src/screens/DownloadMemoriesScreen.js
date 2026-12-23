@@ -49,7 +49,7 @@
  * `too_many_attempts` are fixed, distinguishable phrases by the task line itself ("try again in 10
  * minutes" / "Try again in a few minutes") and must never collapse into one generic string.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity, ActivityIndicator, Linking,
 } from 'react-native';
@@ -66,6 +66,11 @@ const TOO_MANY_ATTEMPTS_MESSAGE = 'Too many tries. Try again in a few minutes.';
 const TRY_LATER_MESSAGE = 'Try again in 10 minutes.';
 const GENERIC_MESSAGE = "We couldn't reach FootPrint just now. Try again.";
 const FAILED_MESSAGE = "We couldn't prepare your download. Nothing was kept. Try again.";
+// Whole-branch review fix (Important 6): the mount read itself failing -- a different thing from
+// a *download* that failed (`FAILED_MESSAGE` above), which is a real state the server reported.
+// Wording follows `ChangePasswordScreen.js`'s own `UNREADABLE_MESSAGE` for the identical case one
+// row up in the same Settings group: this screen could not find out, and nothing has changed.
+const UNREADABLE_MESSAGE = "We couldn't check just now. Try again.";
 
 // contracts/api.md's `downloads` `reason` tokens, mapped to the account's own words -- the same
 // convention `DownloadMemoriesPanel.jsx`'s own `REQUEST_MESSAGES` uses one platform over.
@@ -106,27 +111,73 @@ export default function DownloadMemoriesScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [download, setDownload] = useState(null); // null | { id, state, size?, expiresAt?, error? }
   const [passwordState, setPasswordState] = useState(null);
+  // Whole-branch review fix (Important 6): the mount read failed and could not be retried.
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [requestError, setRequestError] = useState('');
 
+  /**
+   * `getPasswordState` comes off `useAuth()` and is rebuilt on every provider render, capturing
+   * whatever `accessToken` was current then. `load` must stay referentially stable (or the mount
+   * effect would re-fire, and the screen would flick back to its loading state, on every
+   * unrelated provider render), yet must not be frozen on the closure captured at mount either,
+   * or "Try again" -- which a person can only reach after noticing the failure, so real time has
+   * passed -- would keep sending a token that has since rotated away. A ref kept current every
+   * render gives both. This is `ChangePasswordScreen.js`'s own `getPasswordStateRef`, for the
+   * same reason, documented at length there.
+   */
+  const getPasswordStateRef = useRef(getPasswordState);
+  useEffect(() => { getPasswordStateRef.current = getPasswordState; });
+
+  const cancelledRef = useRef(false);
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const [current, pwState] = await Promise.all([getCurrent(), getPasswordState()]);
-      if (cancelled) return;
+    cancelledRef.current = false;
+    return () => { cancelledRef.current = true; };
+  }, []);
+
+  /**
+   * Whole-branch review fix (Important 6), reproduced live: this read had no `try`/`catch` at
+   * all, so a rejection from either call (offline, a 5xx) skipped `setLoading(false)` and left
+   * the screen in its loading branch for ever -- the header and nothing else: no message, no
+   * spinner, no way to try again, and indistinguishable from a read still in flight. Only
+   * leaving the route and coming back could clear it.
+   *
+   * Now `try`/`catch`/`finally`, with the loading flag cleared in `finally` whatever happened,
+   * and a named failed state the render shows as a message plus "Try again" -- the same shape
+   * `ChangePasswordScreen.js` already uses for its own failed mount read, down to its
+   * `testID="retry"`.
+   *
+   * Still both reads together: neither half is useful without the other (FR-016's password gate
+   * decides what "Prepare my download" even does), so a half-read screen would be a screen that
+   * guesses, which this one deliberately never does.
+   */
+  const load = useCallback(async () => {
+    setLoadFailed(false);
+    setLoading(true);
+    try {
+      const [current, pwState] = await Promise.all([getCurrent(), getPasswordStateRef.current()]);
+      if (cancelledRef.current) return;
       setDownload(current);
       setPasswordState(pwState);
-      setLoading(false);
-    })();
-    return () => { cancelled = true; };
+    } catch (error) {
+      if (cancelledRef.current) return;
+      console.warn('[DownloadMemoriesScreen] Could not read the download state:', error?.message);
+      setLoadFailed(true);
+    } finally {
+      if (!cancelledRef.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
     // Runs exactly once per mount -- a fresh navigation to this route is always a fresh instance,
     // which is how FR-009's "find its state when they return" is met, never a cache carried
-    // between instances.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    // between instances. `load` is stable (an empty-dep `useCallback` reading `getPasswordState`
+    // through a ref), so listing it here does not change that.
+  }, [load]);
 
   const handleBack = () => {
     navigation.goBack();
@@ -209,6 +260,27 @@ export default function DownloadMemoriesScreen({ navigation }) {
     return (
       <SafeAreaView style={stylesHook.container}>
         {header}
+      </SafeAreaView>
+    );
+  }
+
+  // Whole-branch review fix (Important 6): the mount read failed. Says so and offers the way
+  // back, rather than the blank page this used to be.
+  if (loadFailed) {
+    return (
+      <SafeAreaView style={stylesHook.container}>
+        {header}
+        <View style={stylesHook.content}>
+          <Text style={stylesHook.error}>{UNREADABLE_MESSAGE}</Text>
+          <TouchableOpacity
+            testID="retry"
+            style={stylesHook.smallButton}
+            onPress={load}
+            accessibilityRole="button"
+          >
+            <Text style={stylesHook.smallButtonText}>Try again</Text>
+          </TouchableOpacity>
+        </View>
       </SafeAreaView>
     );
   }

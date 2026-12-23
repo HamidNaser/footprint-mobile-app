@@ -494,3 +494,84 @@ describe('failed (Acceptance Scenario 5 -- "a failed one says so and can be star
     expect(mockRequestDownload).not.toHaveBeenCalled();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Whole-branch review fix (Important 6), reproduced live: a failed mount read left a
+// permanently blank page. The mount effect awaited `Promise.all([getCurrent(),
+// getPasswordState()])` with no `try`/`catch`, so a rejection (offline, a 5xx) skipped
+// `setLoading(false)` entirely -- the screen stayed in its loading branch for ever, which
+// renders the header and nothing else: no message, no spinner, no way to try again, and no way
+// to tell it apart from a read still in flight. Only leaving the screen and coming back could
+// clear it.
+//
+// Handled the way `ChangePasswordScreen.js` already handles its own failed mount read (the
+// sibling screen one row up in the same Settings group): its exact `testID="retry"` /
+// "Try again" button and the same "couldn't ... just now. Try again." wording shape.
+// ---------------------------------------------------------------------------
+
+describe('a failed mount read says so and can be tried again (review fix, Important 6)', () => {
+  it('shows a message and a "Try again" button when getCurrent rejects, never a blank page', async () => {
+    mockGetCurrent.mockRejectedValue(new Error('offline'));
+    const r = await mount();
+
+    expect(texts(r)).toMatch(/couldn't|could not/i);
+    expect(texts(r)).toContain('Try again');
+    expect(tryById(r, 'retry')).not.toBeNull();
+    // Not stuck in the loading branch, which renders the header and nothing else.
+    expect(texts(r)).not.toMatch(/what is included/i);
+  });
+
+  it('shows the same when getPasswordState rejects -- either read failing is a failed read', async () => {
+    mockGetPasswordState.mockRejectedValue(new Error('500'));
+    const r = await mount();
+
+    expect(texts(r)).toContain('Try again');
+    expect(tryById(r, 'retry')).not.toBeNull();
+  });
+
+  it('"Try again" re-reads both, and shows the real page once they succeed', async () => {
+    mockGetCurrent.mockRejectedValueOnce(new Error('offline'));
+    const r = await mount();
+    expect(tryById(r, 'retry')).not.toBeNull();
+
+    mockGetCurrent.mockResolvedValue(null);
+    mockGetPasswordState.mockResolvedValue(WITH_PASSWORD);
+    await press(r, 'retry');
+
+    expect(mockGetCurrent).toHaveBeenCalledTimes(2);
+    expect(mockGetPasswordState).toHaveBeenCalledTimes(2);
+    expect(tryById(r, 'retry')).toBeNull();
+    expect(texts(r)).toMatch(/what is included/i);
+    expect(tryById(r, 'download-memories-prepare')).not.toBeNull();
+  });
+
+  it('"Try again" on a still-failing read shows the message again, not a blank page', async () => {
+    mockGetCurrent.mockRejectedValue(new Error('offline'));
+    const r = await mount();
+
+    await press(r, 'retry');
+
+    expect(mockGetCurrent).toHaveBeenCalledTimes(2);
+    expect(texts(r)).toContain('Try again');
+    expect(tryById(r, 'retry')).not.toBeNull();
+  });
+
+  it('"Try again" finds a download that was already prepared while the read was failing', async () => {
+    mockGetCurrent.mockRejectedValueOnce(new Error('offline'));
+    const r = await mount();
+
+    mockGetCurrent.mockResolvedValue(READY_STATE);
+    await press(r, 'retry');
+
+    expect(texts(r)).toMatch(/your download is ready/i);
+    expect(tryById(r, 'download-memories-download')).not.toBeNull();
+  });
+
+  it('still shows nothing conclusive, and no error, while the reads are merely slow', async () => {
+    mockGetCurrent.mockReturnValue(new Promise(() => {}));
+    const r = await mount();
+
+    expect(texts(r)).not.toContain('Try again');
+    expect(tryById(r, 'retry')).toBeNull();
+  });
+});
