@@ -1,51 +1,82 @@
 /**
  * PlaceGroupHeader -- a country / state / city heading row in the Places tree.
- * Shows an open/closed marker, the name and the memory count; tapping toggles it.
+ *
+ * 077 (FR-003, FR-004, FR-017, FR-018, FR-018a): a picture on the left (country: its round flag;
+ * state: its round seal or the state drawing; city: a small rectangular photo or the city
+ * drawing; the tail groups a neutral drawing -- never a letter), the name, a labelled count
+ * ("N memories • N places" for a country, "• N cities" for a state), the approved landmark faded
+ * on the right when there is one, and the open/close arrow. Each level is tinted and indented
+ * under its parent. Tapping the row only opens or closes it; it never selects a place (FR-006).
+ *
+ * `pictures` is the tree node's `{ left, right }` (placesTree). Without it, a known `countryCode`
+ * still draws the flag, as before 077.
  */
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { makeStyles } from '../../theme/makeStyles';
 import { countryFlag } from '../../utils/countryFlag';
-import { usePlacesColours, usePlacesStyles, placesColours } from './placesTheme';
+import { usePlacesColours, placesColours } from './placesTheme';
+import PlacePicture from './PlacePicture';
 
 const LEVEL_STYLES = [
-  { fontSize: 18, fontWeight: '700', inset: 0 }, // country
-  { fontSize: 16, fontWeight: '600', inset: 6 }, // state
-  { fontSize: 15, fontWeight: '500', inset: 12 }, // city
+  { fontSize: 17, fontWeight: '700', inset: 0 }, // country
+  { fontSize: 16, fontWeight: '600', inset: 10 }, // state
+  { fontSize: 15, fontWeight: '600', inset: 20 }, // city
 ];
 
-export default function PlaceGroupHeader({ name, count, level = 0, expanded = false, onPress, testID, countryCode }) {
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** "N memories", plus "• N places" on a country and "• N cities" on a state (FR-003). */
+export const groupCountLine = ({ type, count, placeCount, cityCount }) => {
+  let line = plural(count, 'memory', 'memories');
+  if (type === 'country' && placeCount != null) line += ` • ${plural(placeCount, 'place', 'places')}`;
+  if (type === 'state' && cityCount > 0) line += ` • ${plural(cityCount, 'city', 'cities')}`;
+  return line;
+};
+
+export default function PlaceGroupHeader({
+  name, count, level = 0, expanded = false, onPress, testID, countryCode,
+  type, pictures, placeCount, cityCount,
+}) {
   const { PRIMARY_TEXT } = usePlacesColours();
   const styles = useStyles();
-  const placesStyles = usePlacesStyles();
-  const lv = LEVEL_STYLES[Math.min(Math.max(level, 0), LEVEL_STYLES.length - 1)];
+  const lvIndex = Math.min(Math.max(level, 0), LEVEL_STYLES.length - 1);
+  const lv = LEVEL_STYLES[lvIndex];
   const label = `${name}, ${count} ${count === 1 ? 'memory' : 'memories'}`;
-  const flag = countryFlag(countryCode);
+
+  let left = pictures?.left;
+  if (!pictures) {
+    const flag = countryFlag(countryCode);
+    left = flag ? [{ type: 'flag', countryCode, flag }] : null;
+  }
+  const right = pictures?.right || null;
+  const leftShape = type === 'city' ? styles.leftCity : styles.leftRound;
+
   const body = (
     <>
-      <View style={styles.marker}>
-        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={16} color={PRIMARY_TEXT} />
-      </View>
-      {flag ? (
-        <Text
-          style={[styles.flag, { fontSize: lv.fontSize }]}
-          accessible={false}
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-        >
-          {flag}
-        </Text>
+      {right ? (
+        <View testID={testID ? `${testID}-right` : undefined} style={styles.right} pointerEvents="none">
+          <PlacePicture items={[right]} style={styles.rightPicture} optional faded />
+        </View>
       ) : null}
-      <Text style={[styles.name, { fontSize: lv.fontSize, fontWeight: lv.fontWeight }]} numberOfLines={1}>
-        {name}
-      </Text>
-      <View style={placesStyles.memoryBadge}>
-        <Text style={placesStyles.memoryBadgeText}>{count}</Text>
+      {left && left.length ? (
+        <View testID={testID ? `${testID}-left` : undefined} style={styles.left}>
+          <PlacePicture items={left} style={leftShape} flagSize={38} />
+        </View>
+      ) : null}
+      <View style={styles.textColumn}>
+        <Text style={[styles.name, { fontSize: lv.fontSize, fontWeight: lv.fontWeight }]} numberOfLines={1}>
+          {name}
+        </Text>
+        <Text style={styles.countLine}>{groupCountLine({ type, count, placeCount, cityCount })}</Text>
+      </View>
+      <View style={styles.marker}>
+        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={18} color={PRIMARY_TEXT} />
       </View>
     </>
   );
-  const rowStyle = [styles.row, { paddingLeft: lv.inset }];
+  const rowStyle = [styles.row, styles[`level${lvIndex}`], { marginLeft: lv.inset }];
 
   // Nothing listens (a search is active): a plain header, as CalendarListHeading's day rows are --
   // no button role and no expanded state, since there is nothing to open or close.
@@ -73,18 +104,32 @@ export default function PlaceGroupHeader({ name, count, level = 0, expanded = fa
 }
 
 const useStyles = makeStyles((p) => {
-  const { TEXT_COLOR, BORDER_COLOR } = placesColours(p);
+  const { TEXT_COLOR, TEXT_MUTED, BORDER_COLOR, SURFACE_COLOR } = placesColours(p);
   return {
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    minHeight: 64,
+    paddingVertical: 8,
+    paddingLeft: 8,
     paddingRight: 4,
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER_COLOR,
+    overflow: 'hidden',
   },
-  marker: { width: 22 },
-  flag: { marginRight: 6, color: TEXT_COLOR },
-  name: { flex: 1, color: TEXT_COLOR },
+  // Each level is tinted under its parent (FR-004).
+  level0: { backgroundColor: SURFACE_COLOR },
+  level1: { backgroundColor: p.placesTint },
+  level2: { backgroundColor: p.primaryTintSoft },
+  left: { marginRight: 10 },
+  leftRound: { width: 44, height: 44, borderRadius: 22 },
+  leftCity: { width: 56, height: 40, borderRadius: 8 },
+  right: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '38%' },
+  rightPicture: { width: '100%', height: '100%' },
+  textColumn: { flex: 1 },
+  name: { color: TEXT_COLOR },
+  countLine: { fontSize: 12, color: TEXT_MUTED, marginTop: 2 },
+  marker: { width: 28, alignItems: 'center' },
   };
 });

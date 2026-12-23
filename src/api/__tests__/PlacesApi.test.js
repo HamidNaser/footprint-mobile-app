@@ -696,7 +696,7 @@ describe('getPlaces: 077 covers, names, pictures', () => {
   it('keeps lastVisited, null when the Hub sends none', async () => {
     ApiClient.get.mockResolvedValue(listFixture({ lastVisited: '2025-06-01T10:00:00Z' }));
     expect((await getPlaces())[0].lastVisited).toBe('2025-06-01T10:00:00Z');
-    ApiClient.get.mockResolvedValue(listFixture({}));
+    ApiClient.get.mockResolvedValue(listFixture({ lastVisited: undefined }));
     expect((await getPlaces())[0].lastVisited).toBeNull();
   });
 

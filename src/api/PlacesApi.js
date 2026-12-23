@@ -79,6 +79,8 @@ const adaptPlace = (place) => {
     // Lat/Lng *are* on PlaceResponse; 0/0 means unknown. Same rule as
     // adaptPlaceDetail, so the list and detail views agree.
     location: place.lat || place.lng ? { lat: place.lat, lng: place.lng } : null,
+    // 077: when the latest visible memory here was made; the Everyone "Most recent" tie-break.
+    lastVisited: place.lastVisited ?? null,
     years,
   };
 };
