@@ -336,3 +336,26 @@ describe('PlacesScreen credits (077 FR-022)', () => {
     expect(t.some((x) => x.includes('VenueMaker'))).toBe(true);
   });
 });
+
+describe('PlacesScreen empty states (077 US4 scenario 3, FR-015, FR-026)', () => {
+  const search = async (tree, text) => {
+    await act(async () => { tree.root.findByType(TextInput).props.onChangeText(text); });
+  };
+
+  it('a search with no match says "Nothing matches your search" with a hint, not "No places yet"', async () => {
+    const tree = await render();
+    await search(tree, 'zzzz-no-such-place');
+    const t = allText(tree);
+    expect(t).toContain('Nothing matches your search');
+    expect(t).not.toContain('No places yet');
+    expect(t).toContain('Try a different search');
+  });
+
+  it('an account with no places still says "No places yet"', async () => {
+    getPlacesWithPictures.mockImplementation(async () => ({ places: [], pictures: [] }));
+    const tree = await render();
+    const t = allText(tree);
+    expect(t).toContain('No places yet');
+    expect(t).not.toContain('Nothing matches your search');
+  });
+});

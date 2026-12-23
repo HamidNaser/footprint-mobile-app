@@ -831,9 +831,10 @@ export default function PlacesScreen() {
         ) : (
           <View style={styles.emptyState}>
             <Ionicons name="location-outline" size={48} color={TEXT_MUTED} />
-            <Text style={styles.emptyStateText}>No places yet</Text>
+            {/* A search with no match is not an empty account (US4 scenario 3, FR-015): the web's words. */}
+            <Text style={styles.emptyStateText}>{searching ? 'Nothing matches your search' : 'No places yet'}</Text>
             <Text style={styles.emptyStateSubtext}>
-              {searchQuery
+              {searching
                 ? 'Try a different search'
                 : // Places are derived server-side from entries that carry
                   // coordinates, so an entry saved without a location never
