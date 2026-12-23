@@ -28,10 +28,15 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
-jest.mock('../../api/PlacesApi', () => ({
-  getPlaces: jest.fn(),
-  getPlace: jest.fn(),
-}));
+// 077: the screen reads places and pictures in one call; here it answers with whatever getPlaces does.
+jest.mock('../../api/PlacesApi', () => {
+  const getPlaces = jest.fn();
+  return {
+    getPlaces,
+    getPlace: jest.fn(),
+    getPlacesWithPictures: jest.fn(async () => ({ places: await getPlaces(), pictures: [] })),
+  };
+});
 
 jest.mock('../../services/MemoryQuestionsService', () => ({
   getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
@@ -149,7 +154,7 @@ describe('PlacesScreen: reloading the place after a story is deleted', () => {
   it('calls getPlace again once MemoryDetailModal reports onDeleted', async () => {
     const tree = await render();
 
-    act(() => { pressable(tree, 'places-group-c:CA').props.onPress(); });
+    /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
     act(() => { pressable(tree, 'place-year-niagara-2019').props.onPress(); });
     await flush();
 

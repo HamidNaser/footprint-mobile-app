@@ -4,7 +4,8 @@
  * Shows places with:
  * - Filter tabs (Everyone, Family, Friends) -- re-count the loaded places, no new request
  * - Search box
- * - Place cards with years and visitor avatars
+ * - 077: "Your Places" panel top, a sort control, group rows with pictures, place cards
+ *   (components/places/PlaceCard) with one row per year, and a picture credits link
  * - Detail view with image carousel and map
  * - YearMemoriesModal showing memories from specific years
  * - "I was here" indicators
@@ -24,16 +25,19 @@ import {
   FlatList,
   ActivityIndicator,
   RefreshControl,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
-import { getPlaces, getPlace } from '../api/PlacesApi';
-import { YearMemoriesModal, IWasHereIndicator, ThenNowComparison, PlaceGroupHeader } from '../components/places';
-import { placesColours, usePlacesColours, usePlacesStyles } from '../components/places/placesTheme';
-import { buildPlacesTree, visibleRows, pruneOpenKeys } from '../utils/placesTree';
+import { getPlacesWithPictures, getPlace } from '../api/PlacesApi';
+import { YearMemoriesModal, ThenNowComparison, PlaceGroupHeader, PlaceCard } from '../components/places';
+import { placesColours, usePlacesColours } from '../components/places/placesTheme';
+import { buildPlacesTree, visibleRows, pruneOpenKeys, firstPlacePath, SORTS } from '../utils/placesTree';
+import { placeDrawing } from '../assets/places';
 import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
+import PlacesAudienceSwitch from '../components/places/PlacesAudienceSwitch';
 import MemoryDetailModal from '../components/places/MemoryDetailModal';
 import { pickThenNow } from '../utils/thenNow';
 import MemoryRequestCard from '../components/places/MemoryRequestCard';
@@ -49,26 +53,74 @@ import { makeStyles } from '../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-// The filter tabs themselves (Everyone / Family / Friends) -- real UI configuration, not
-// invented data. Used to live in data/placesData.js alongside the mock people/memories; moved
-// in here with that file's deletion (053 T018, research R11) since nothing else reads it.
-const PLACE_FILTERS = [
-  { id: 'everyone', label: 'Everyone', icon: 'globe-outline' },
-  { id: 'family', label: 'Family', icon: 'heart-outline' },
-  { id: 'friends', label: 'Friends', icon: 'people-outline' },
-];
+// 077 (FR-016): the three orders, in the order a tap on a sort control steps through them.
+const SORT_LABELS = { memories: 'Most memories', recent: 'Recently visited', name: 'A to Z' };
+const nextSort = (sort) => SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length];
+
+/** A sort control: "Sort by: <order>", a tap moves to the next order. */
+const SortButton = memo(({ sort, onChange, testID, accessibilityLabel }) => {
+  const { TEXT_MUTED } = usePlacesColours();
+  const styles = useStyles();
+  return (
+    <TouchableOpacity
+      testID={testID}
+      style={styles.sortButton}
+      onPress={() => onChange(nextSort(sort))}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || `Sort by ${SORT_LABELS[sort]}`}
+    >
+      <Text style={styles.sortText}>Sort by: {SORT_LABELS[sort]}</Text>
+      <Ionicons name="chevron-down" size={14} color={TEXT_MUTED} />
+    </TouchableOpacity>
+  );
+});
+
+// A Wikimedia source page: commons.wikimedia.org, any other *.wikimedia.org or *.wikipedia.org host.
+const WIKIMEDIA = /^https?:\/\/([^/]+\.)?(wikimedia|wikipedia)\.org\//i;
+// A licence page is opened only when it is a plain web address (FR-022), as the source link is.
+const WEB_URL = /^https?:\/\//i;
+/**
+ * The Wikimedia pictures (FR-022) of the drawn rows. Every candidate of each row's lists is
+ * credited (left picture, faded banner, place photo), so a picture drawn after a fallback is
+ * credited too.
+ */
+const shownCredits = (rows) => {
+  const seen = new Set();
+  const credits = [];
+  const add = (item) => {
+    const picture = item && item.picture;
+    if (!picture || !picture.sourceUrl) return;
+    if (!WIKIMEDIA.test(String(picture.sourceUrl))) return;
+    const key = picture.sourceUrl;
+    if (seen.has(key)) return;
+    seen.add(key);
+    credits.push(picture);
+  };
+  for (const row of rows) {
+    if (row.kind === 'group') {
+      (row.node.pictures?.left || []).forEach(add);
+      add(row.node.pictures?.right);
+    } else {
+      (row.node.photos || []).forEach(add);
+    }
+  }
+  return credits;
+};
 
 /**
  * Header with search and avatar
  */
 const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
   const { palette } = useLook();
-  const { TEXT_MUTED } = usePlacesColours();
+  const { TEXT_MUTED, PRIMARY_TEXT } = usePlacesColours();
   const styles = useStyles();
   return (
     <View style={styles.header}>
       <View style={styles.headerTop}>
-        <Text style={styles.headerTitle}>Places</Text>
+        <View style={styles.headerTitleRow}>
+          <Ionicons name="location" size={22} color={PRIMARY_TEXT} />
+          <Text style={styles.headerTitle}>Your Places</Text>
+        </View>
         <View style={styles.headerRight}>
           <TouchableOpacity style={styles.headerIcon}>
             <Ionicons name="notifications-outline" size={24} color={palette.text} />
@@ -80,62 +132,31 @@ const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
           </TouchableOpacity>
         </View>
       </View>
-      
+
+      {/* 077 FR-001: the line under the title and a small decorative picture. */}
+      <View style={styles.taglineRow}>
+        <Text style={styles.tagline}>Every place has a story. Explore the memories you've made.</Text>
+        <Image
+          testID="places-decor"
+          source={placeDrawing('city')}
+          style={styles.decor}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+        />
+      </View>
+
       {/* Search Box */}
       <View style={styles.searchContainer}>
         <Ionicons name="search" size={18} color={TEXT_MUTED} style={styles.searchIcon} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search for a place..."
+          placeholder="Search countries, cities or places..."
           placeholderTextColor={TEXT_MUTED}
           value={searchQuery}
           onChangeText={onSearchChange}
         />
       </View>
-    </View>
-  );
-});
-
-/**
- * Filter tab bar
- */
-const FilterTabs = memo(({ button, onButtonChange }) => {
-  const { palette } = useLook();
-  const { TEXT_MUTED } = usePlacesColours();
-  const styles = useStyles();
-  return (
-    <View style={styles.filterContainer}>
-      <ScrollView 
-        horizontal 
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterScroll}
-      >
-        {PLACE_FILTERS.map((filter) => (
-          <TouchableOpacity
-            key={filter.id}
-            style={[
-              styles.filterTab,
-              button === filter.id && styles.filterTabActive,
-            ]}
-            onPress={() => onButtonChange(filter.id)}
-            testID={`places-filter-${filter.id}`}
-          >
-            <Ionicons 
-              name={filter.icon} 
-              size={16} 
-              color={button === filter.id ? palette.onPrimary : TEXT_MUTED} 
-            />
-            <Text 
-              style={[
-                styles.filterTabText,
-                button === filter.id && styles.filterTabTextActive,
-              ]}
-            >
-              {filter.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
     </View>
   );
 });
@@ -165,97 +186,6 @@ const AvatarGroup = memo(({ avatars, maxVisible = 4 }) => {
           <Text style={styles.avatarExtraText}>+{extraCount}</Text>
         </View>
       )}
-    </View>
-  );
-});
-
-/**
- * Year row showing year and visitors. Takes a year view from placesTree's yearView
- * (`faces`, `count`), never the adapted year's `avatars`/`memoryCount`.
- */
-const YearRow = memo(({ year, faces, count, hasUntoldStory, onPress, testID }) => {
-  const { palette } = useLook();
-  const placesStyles = usePlacesStyles();
-  const styles = useStyles();
-  return (
-    <TouchableOpacity style={styles.yearRow} onPress={onPress} testID={testID}>
-      <View style={styles.yearLabelContainer}>
-        <Text style={styles.yearLabel}>{year}</Text>
-        {hasUntoldStory && (
-          <View style={styles.storyIndicator}>
-            <Ionicons name="mic" size={10} color={palette.onPrimary} />
-          </View>
-        )}
-      </View>
-      <AvatarGroup avatars={faces} />
-      <View style={placesStyles.memoryBadge}>
-        <Text style={placesStyles.memoryBadgeText} numberOfLines={1}>{count} {count === 1 ? 'memory' : 'memories'}</Text>
-      </View>
-    </TouchableOpacity>
-  );
-});
-
-/**
- * Place card with image, name, and years panel.
- * `place` is the adapted place (what the tap handlers receive); `years` are the tree
- * node's year views, which are what the years panel shows.
- */
-const PlaceCard = memo(({ place, years, isSelected, onPress, onYearPress }) => {
-  const { palette } = useLook();
-  const styles = useStyles();
-  return (
-    <View style={styles.placeCardContainer}>
-      {/* Place Info Card */}
-      <TouchableOpacity 
-        style={[styles.placeCard, isSelected && styles.placeCardSelected]}
-        onPress={() => onPress(place)}
-        testID={`place-card-${place.id}`}
-      >
-        <View style={styles.placeImageWrapper}>
-          {place.image ? (
-            <DerivativeImage media={place.image} style={styles.placeImage} />
-          ) : (
-            // Nobody has photographed this place yet. A monogram from its own name,
-            // so a list of unphotographed places still reads as distinct places
-            // rather than a column of identical grey squares.
-            <View style={[styles.placeImage, styles.placeImageEmpty]}>
-              <Text style={styles.placeImageEmptyText}>
-                {(place.name || '').trim().charAt(0).toUpperCase() || '·'}
-              </Text>
-            </View>
-          )}
-          <View style={styles.placeBadge}>
-            <Ionicons name="location" size={12} color={palette.onPrimary} />
-          </View>
-          {/* I was here indicator */}
-          {place.iWasHere && (
-            <View style={styles.iWasHerePosition}>
-              <IWasHereIndicator iWasHere={true} size="small" />
-            </View>
-          )}
-        </View>
-        <Text style={styles.placeName} numberOfLines={1}>{place.name}</Text>
-        <Text style={styles.placeSubtitle} numberOfLines={1}>{place.subtitle}</Text>
-      </TouchableOpacity>
-
-      {/* Horizontal Connector */}
-      <View style={styles.horizontalConnector} />
-
-      {/* Years Panel */}
-      <View style={[styles.yearsPanel, isSelected && styles.yearsPanelSelected]}>
-        {years.map((yearView) => (
-          <YearRow
-            key={yearView.year}
-            testID={`place-year-${place.id}-${yearView.year}`}
-            year={yearView.year}
-            faces={yearView.faces}
-            count={yearView.count}
-            // A year view carries no untold-story flag (the website's year rows have none).
-            hasUntoldStory={false}
-            onPress={() => onYearPress(place, yearView.year)}
-          />
-        ))}
-      </View>
     </View>
   );
 });
@@ -492,9 +422,14 @@ export default function PlacesScreen() {
   
   const [button, setButton] = useState('everyone');
   const [searchQuery, setSearchQuery] = useState('');
-  // Which country / state / city headings are open. Every heading starts closed (FR-005);
-  // kept while the screen stays mounted, so a refetch or refresh does not close them (FR-006).
+  // Which country / state / city headings are open. The first successful load opens the path to
+  // the first place (077 US1 scenario 1, as the web's openPathTo); after that only the person
+  // opens or closes them, and a refetch or refresh never reopens or closes one (FR-006).
   const [openKeys, setOpenKeys] = useState(() => new Set());
+  // 077 (FR-016): the panel's order (countries, states, cities) and each city's own order.
+  const [sort, setSort] = useState(SORTS[0]);
+  const [citySorts, setCitySorts] = useState(() => ({}));
+  const [showCredits, setShowCredits] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [showDetail, setShowDetail] = useState(false);
   
@@ -555,6 +490,8 @@ export default function PlacesScreen() {
 
   // Live places from the Hub API (no mock fallback)
   const [places, setPlaces] = useState([]);
+  // 077: the approved place pictures that came with the list (FR-021: no request while browsing).
+  const [pictures, setPictures] = useState([]);
   const [isLoadingPlaces, setIsLoadingPlaces] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   // A failed request used to be swallowed into an empty list, so "the request
@@ -585,13 +522,20 @@ export default function PlacesScreen() {
     try {
       // loadError is not cleared here: after an "unavailable" answer the message must stay
       // while the next request is pending, never fall through to "No places yet" (FR-019).
-      const data = await getPlaces();
+      const { places: data, pictures: pics } = await getPlacesWithPictures();
       if (!mountedRef.current || seq !== loadSeqRef.current) return;
       setLoadError(null);
       setPlaces(data);
+      setPictures(pics || []);
       // Forget headings that no longer exist, against the full Everyone tree with no
       // search, so a search never makes the viewer lose what they had open (R6).
-      setOpenKeys((prev) => pruneOpenKeys(prev, buildPlacesTree(data, { button: 'everyone' })));
+      const everyone = buildPlacesTree(data, { button: 'everyone' });
+      const firstLoad = !hasLoadedRef.current;
+      setOpenKeys((prev) => {
+        const kept = pruneOpenKeys(prev, everyone);
+        // Only on the first load: a group the person closed later is never reopened.
+        return firstLoad ? new Set([...kept, ...firstPlacePath(everyone)]) : kept;
+      });
       hasLoadedRef.current = true;
     } catch (err) {
       console.warn('[PlacesScreen] Failed to load places:', err?.status, err?.code, err?.message);
@@ -601,6 +545,7 @@ export default function PlacesScreen() {
         // determined, never keep a list that may be partial or stale -- clear it, on a
         // refresh as much as on a first load.
         setPlaces([]);
+        setPictures([]);
         setLoadError({ unavailable: true });
         return;
       }
@@ -641,16 +586,22 @@ export default function PlacesScreen() {
     loadPlaces({ showSpinner: false });
   }, [loadPlaces]);
 
-  // The tree: country > state > city > place (FR-001). The button only re-counts the loaded places (FR-014).
+  // The tree: country > state > city > place (FR-001). The button only re-counts the loaded places
+  // (FR-014); 077 adds the pictures and the orders, still from what is already loaded.
   const tree = useMemo(
-    () => buildPlacesTree(places, { button, search: searchQuery }),
-    [places, button, searchQuery],
+    () => buildPlacesTree(places, { button, search: searchQuery, pictures, sort, citySorts }),
+    [places, button, searchQuery, pictures, sort, citySorts],
   );
   const searching = searchQuery.trim().length > 0;
   const rows = useMemo(
     () => visibleRows(tree, openKeys, { searching }),
     [tree, openKeys, searching],
   );
+  const credits = useMemo(() => shownCredits(rows), [rows]);
+
+  const setCitySort = useCallback((cityKey, next) => {
+    setCitySorts((prev) => ({ ...prev, [cityKey]: next }));
+  }, []);
 
   // While search text is present the tree is shown opened to the matches and
   // heading taps do nothing, so the viewer's own openKeys are never touched (FR-017).
@@ -769,11 +720,13 @@ export default function PlacesScreen() {
         onAvatarPress={handleAvatarPress} 
       />
 
-      {/* Filter Tabs */}
-      <FilterTabs 
-        button={button} 
-        onButtonChange={setButton} 
-      />
+      {/* Filter Tabs: 077 T044, a soft segmented switch of the Places screen's own (FR-030) */}
+      <PlacesAudienceSwitch value={button} onChange={setButton} />
+
+      {/* 077 FR-016: the panel's own order (countries, states, cities). */}
+      <View style={styles.sortBar}>
+        <SortButton testID="places-sort" sort={sort} onChange={setSort} />
+      </View>
 
       {/* Places List */}
       <ViewportScrollView 
@@ -804,30 +757,71 @@ export default function PlacesScreen() {
             </TouchableOpacity>
           </View>
         ) : rows.length > 0 ? (
-          rows.map((row) =>
-            row.kind === 'group' ? (
-              <PlaceGroupHeader
-                key={row.key}
-                testID={`places-group-${row.key}`}
-                name={row.node.name}
-                countryCode={row.node.countryCode}
-                count={row.node.count}
-                level={row.node.level}
-                expanded={searching || openKeys.has(row.key)}
-                onPress={searching ? undefined : () => toggleGroup(row.key)}
-              />
-            ) : (
-              <ViewportTile key={row.key}>
-                <PlaceCard
-                  place={row.node.place}
-                  years={row.node.years}
-                  isSelected={selectedPlace?.id === row.node.place.id}
-                  onPress={handlePlacePress}
-                  onYearPress={handleYearPress}
+          <>
+            {rows.map((row) => {
+              if (row.kind !== 'group') {
+                // Only open branches are drawn (FR-025); a card's photos load as it scrolls in.
+                return (
+                  <ViewportTile key={row.key}>
+                    <PlaceCard
+                      node={row.node}
+                      inset={Math.min(row.depth, 2) * 10}
+                      isSelected={selectedPlace?.id === row.node.place.id}
+                      onPress={handlePlacePress}
+                      onYearPress={handleYearPress}
+                    />
+                  </ViewportTile>
+                );
+              }
+              const expanded = searching || openKeys.has(row.key);
+              const header = (
+                <PlaceGroupHeader
+                  key={row.key}
+                  testID={`places-group-${row.key}`}
+                  name={row.node.name}
+                  countryCode={row.node.countryCode}
+                  count={row.node.count}
+                  level={row.node.level}
+                  type={row.node.type}
+                  pictures={row.node.pictures}
+                  placeCount={row.node.placeCount}
+                  cityCount={row.node.cityCount}
+                  expanded={expanded}
+                  onPress={searching ? undefined : () => toggleGroup(row.key)}
                 />
-              </ViewportTile>
-            ),
-          )
+              );
+              // An open city lists its places under "Places in <city>", with its own order (FR-004).
+              if (row.node.type !== 'city' || !expanded || !row.node.children.some((c) => c.kind === 'place')) {
+                return header;
+              }
+              return (
+                <React.Fragment key={row.key}>
+                  {header}
+                  <View testID={`places-in-${row.key}`} style={styles.placesInHeading}>
+                    <View style={styles.placesInTitleRow}>
+                      <Ionicons name="location" size={15} color={PRIMARY_TEXT} />
+                      <Text style={styles.placesInTitle}>Places in {row.node.name}</Text>
+                    </View>
+                    <SortButton
+                      testID={`places-city-sort-${row.key}`}
+                      sort={citySorts[row.key] || SORTS[0]}
+                      onChange={(next) => setCitySort(row.key, next)}
+                      accessibilityLabel={`Sort places in ${row.node.name} by ${SORT_LABELS[citySorts[row.key] || SORTS[0]]}`}
+                    />
+                  </View>
+                </React.Fragment>
+              );
+            })}
+            {/* FR-022: the credits for the Wikimedia pictures on screen. */}
+            <TouchableOpacity
+              testID="places-credits-link"
+              style={styles.creditsLink}
+              onPress={() => setShowCredits(true)}
+              accessibilityRole="link"
+            >
+              <Text style={styles.creditsLinkText}>Place pictures: credits</Text>
+            </TouchableOpacity>
+          </>
         ) : loadError ? (
           <View style={styles.emptyState}>
             <Ionicons name="cloud-offline-outline" size={48} color={palette.danger} />
@@ -846,9 +840,10 @@ export default function PlacesScreen() {
         ) : (
           <View style={styles.emptyState}>
             <Ionicons name="location-outline" size={48} color={TEXT_MUTED} />
-            <Text style={styles.emptyStateText}>No places yet</Text>
+            {/* A search with no match is not an empty account (US4 scenario 3, FR-015): the web's words. */}
+            <Text style={styles.emptyStateText}>{searching ? 'Nothing matches your search' : 'No places yet'}</Text>
             <Text style={styles.emptyStateSubtext}>
-              {searchQuery
+              {searching
                 ? 'Try a different search'
                 : // Places are derived server-side from entries that carry
                   // coordinates, so an entry saved without a location never
@@ -934,6 +929,55 @@ export default function PlacesScreen() {
           onClose={closeAsk}
         />
       )}
+
+      {/* 077 FR-022: who made each Wikimedia picture on screen, its licence and its source page. */}
+      <Modal visible={showCredits} transparent animationType="fade" onRequestClose={() => setShowCredits(false)}>
+        <View style={styles.creditsBackdrop}>
+          <View testID="places-credits" style={styles.creditsPanel}>
+            <View style={styles.creditsHeader}>
+              <Text style={styles.creditsTitle}>Place pictures</Text>
+              <TouchableOpacity
+                testID="places-credits-close"
+                onPress={() => setShowCredits(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+              >
+                <Ionicons name="close" size={22} color={palette.text} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.creditsList}>
+              {credits.length === 0 ? (
+                <Text style={styles.creditsEmpty}>No Wikimedia pictures are shown right now.</Text>
+              ) : (
+                credits.map((c, i) => (
+                  <View key={c.sourceUrl} style={styles.creditRow}>
+                    <Text style={styles.creditCreator}>{c.creator || 'Unknown creator'}</Text>
+                    {/* CC BY / BY-SA ask for a link to the licence: the name links to it when the URL is a web address. */}
+                    {c.licenseName && WEB_URL.test(String(c.licenseUrl || '')) ? (
+                      <TouchableOpacity
+                        testID={`places-credit-licence-${i}`}
+                        onPress={() => Linking.openURL(c.licenseUrl).catch(() => {})}
+                        accessibilityRole="link"
+                      >
+                        <Text style={[styles.creditLicence, styles.creditLicenceLink]}>{c.licenseName}</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={styles.creditLicence}>{c.licenseName || 'Licence not recorded'}</Text>
+                    )}
+                    <TouchableOpacity
+                      testID={`places-credit-source-${i}`}
+                      onPress={() => Linking.openURL(c.sourceUrl).catch(() => {})}
+                      accessibilityRole="link"
+                    >
+                      <Text style={styles.creditSource}>Source page</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -999,36 +1043,6 @@ const useStyles = makeStyles((p) => {
     color: TEXT_COLOR,
   },
 
-  // Filter Tabs
-  filterContainer: {
-    backgroundColor: SURFACE_COLOR,
-    paddingVertical: 8,
-  },
-  filterScroll: {
-    paddingHorizontal: 16,
-    gap: 8,
-  },
-  filterTab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: p.fillOnPanel,
-    gap: 6,
-  },
-  filterTabActive: {
-    backgroundColor: PRIMARY_COLOR,
-  },
-  filterTabText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: TEXT_MUTED,
-  },
-  filterTabTextActive: {
-    color: p.onPrimary,
-  },
-
   // Places List
   placesList: {
     flex: 1,
@@ -1036,111 +1050,6 @@ const useStyles = makeStyles((p) => {
   placesListContent: {
     padding: 16,
     gap: 12,
-  },
-
-  // Place Card Container
-  placeCardContainer: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-
-  // Place Card
-  placeCard: {
-    width: 90,
-    backgroundColor: SURFACE_COLOR,
-    borderRadius: 12,
-    padding: 10,
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: BORDER_COLOR,
-  },
-  placeCardSelected: {
-    borderColor: PRIMARY_COLOR,
-    backgroundColor: p.backgroundPlaces,
-  },
-  placeImageWrapper: {
-    position: 'relative',
-    marginBottom: 6,
-  },
-  placeImage: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    borderWidth: 2,
-    borderColor: BORDER_COLOR,
-  },
-  // Worn by a View rather than an Image when the place has no photograph.
-  placeImageEmpty: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: p.fillPaper,
-  },
-  placeImageEmptyText: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: p.textPaperOlive,
-  },
-  placeBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    width: 20,
-    height: 20,
-    backgroundColor: PRIMARY_COLOR,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: p.surfaceEdge,
-  },
-  placeName: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: TEXT_COLOR,
-    textAlign: 'center',
-  },
-  placeSubtitle: {
-    fontSize: 10,
-    color: TEXT_MUTED,
-    textAlign: 'center',
-  },
-
-  // Horizontal Connector
-  horizontalConnector: {
-    width: 16,
-    height: 2,
-    backgroundColor: BORDER_COLOR,
-    marginTop: 35,
-  },
-
-  // Years Panel
-  yearsPanel: {
-    flex: 1,
-    backgroundColor: SURFACE_COLOR,
-    borderRadius: 10,
-    padding: 8,
-    borderWidth: 1,
-    borderColor: BORDER_COLOR,
-  },
-  yearsPanelSelected: {
-    borderColor: p.selectedEdge,
-    backgroundColor: p.backgroundPlaces,
-  },
-
-  // Year Row
-  yearRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-    borderRadius: 6,
-    gap: 8,
-  },
-  yearLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: PRIMARY_TEXT,
-    minWidth: 36,
   },
 
   // Avatar Group
@@ -1382,27 +1291,129 @@ const useStyles = makeStyles((p) => {
     color: TEXT_MUTED,
   },
 
-  // Year label with story indicator
-  yearLabelContainer: {
+  // 077: the panel top, the sort controls, "Places in <city>" and the picture credits.
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  taglineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 12,
+  },
+  tagline: {
+    flex: 1,
+    fontSize: 13,
+    fontStyle: 'italic',
+    color: TEXT_MUTED,
+  },
+  decor: {
+    width: 52,
+    height: 52,
+    borderRadius: 8,
+  },
+  sortBar: {
+    backgroundColor: SURFACE_COLOR,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    alignItems: 'flex-end',
+    borderBottomWidth: 1,
+    borderBottomColor: BORDER_COLOR,
+  },
+  sortButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    minWidth: 50,
+    paddingVertical: 4,
   },
-  storyIndicator: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: p.orange,
+  sortText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: TEXT_MUTED,
+  },
+  placesInHeading: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    marginLeft: 20,
+    paddingHorizontal: 4,
   },
-
-  // I was here position
-  iWasHerePosition: {
-    position: 'absolute',
-    bottom: -4,
-    right: -8,
+  placesInTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
+  },
+  placesInTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: TEXT_COLOR,
+  },
+  creditsLink: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+  },
+  creditsLinkText: {
+    fontSize: 11,
+    color: TEXT_MUTED,
+    textDecorationLine: 'underline',
+  },
+  creditsBackdrop: {
+    flex: 1,
+    backgroundColor: p.overlay,
+    justifyContent: 'center',
+    padding: 24,
+  },
+  creditsPanel: {
+    backgroundColor: SURFACE_COLOR,
+    borderRadius: 14,
+    padding: 16,
+    maxHeight: '80%',
+  },
+  creditsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  creditsTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: TEXT_COLOR,
+  },
+  creditsList: {
+    flexGrow: 0,
+  },
+  creditsEmpty: {
+    fontSize: 13,
+    color: TEXT_MUTED,
+    paddingVertical: 8,
+  },
+  creditRow: {
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: BORDER_COLOR,
+  },
+  creditCreator: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: TEXT_COLOR,
+  },
+  creditLicence: {
+    fontSize: 12,
+    color: TEXT_MUTED,
+    marginTop: 2,
+  },
+  creditLicenceLink: {
+    color: PRIMARY_TEXT,
+    textDecorationLine: 'underline',
+  },
+  creditSource: {
+    fontSize: 12,
+    color: PRIMARY_TEXT,
+    marginTop: 4,
   },
   };
 });
