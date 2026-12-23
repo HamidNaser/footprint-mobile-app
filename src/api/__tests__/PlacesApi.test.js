@@ -692,6 +692,14 @@ describe('getPlaces: 077 covers, names, pictures', () => {
     expect(people[2].name).toBeNull();
   });
 
+  // 077 T034 (review finding from T032): the Everyone "Most recent" tie-break reads lastVisited.
+  it('keeps lastVisited, null when the Hub sends none', async () => {
+    ApiClient.get.mockResolvedValue(listFixture({ lastVisited: '2025-06-01T10:00:00Z' }));
+    expect((await getPlaces())[0].lastVisited).toBe('2025-06-01T10:00:00Z');
+    ApiClient.get.mockResolvedValue(listFixture({}));
+    expect((await getPlaces())[0].lastVisited).toBeNull();
+  });
+
   it('getPlacesWithPictures returns places and the pictures list', async () => {
     ApiClient.get.mockResolvedValue({ ...listFixture(), pictures: [picture] });
     const { places, pictures } = await getPlacesWithPictures();

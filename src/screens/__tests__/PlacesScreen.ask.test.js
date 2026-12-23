@@ -23,10 +23,15 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
-jest.mock('../../api/PlacesApi', () => ({
-  getPlaces: jest.fn(),
-  getPlace: jest.fn(),
-}));
+// 077: the screen reads places and pictures in one call; here it answers with whatever getPlaces does.
+jest.mock('../../api/PlacesApi', () => {
+  const getPlaces = jest.fn();
+  return {
+    getPlaces,
+    getPlace: jest.fn(),
+    getPlacesWithPictures: jest.fn(async () => ({ places: await getPlaces(), pictures: [] })),
+  };
+});
 
 // 053 T010: the Hub's own pending questions -- not this test's concern, kept empty and settled.
 jest.mock('../../services/MemoryQuestionsService', () => ({

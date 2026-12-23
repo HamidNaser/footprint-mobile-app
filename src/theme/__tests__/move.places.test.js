@@ -56,8 +56,9 @@ jest.mock('@react-navigation/native', () => {
 jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me', name: 'Nadia', avatarUrl: null }, accessToken: 't' }),
 }));
-jest.mock('../../api/PlacesApi', () => ({
-  getPlaces: jest.fn(async () => [{
+// 077: the screen reads places and pictures in one call (getPlacesWithPictures).
+jest.mock('../../api/PlacesApi', () => {
+  const getPlaces = jest.fn(async () => [{
     id: 'niagara',
     name: 'Niagara Falls',
     subtitle: 'Canada',
@@ -74,10 +75,14 @@ jest.mock('../../api/PlacesApi', () => ({
       memoryCount: 1,
       hasUntoldStory: true,
     }],
-  }]),
-  getPlace: jest.fn(async () => null),
-  createMemoryRequest: jest.fn(),
-}));
+  }]);
+  return {
+    getPlaces,
+    getPlacesWithPictures: jest.fn(async () => ({ places: await getPlaces(), pictures: [] })),
+    getPlace: jest.fn(async () => null),
+    createMemoryRequest: jest.fn(),
+  };
+});
 jest.mock('../../services/MemoryQuestionsService', () => ({
   getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
   updateMemoryQuestion: jest.fn(),

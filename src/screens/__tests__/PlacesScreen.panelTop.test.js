@@ -1,0 +1,313 @@
+/**
+ * 077 T034 -- the Places screen on the phone after the redesign (US6, FR-026).
+ *
+ * The panel top (title, line, decorative picture, search, chips, panel sort), group rows fed with
+ * the approved pictures from getPlacesWithPictures, "Places in <city>" with its own sort, the
+ * arrow that toggles without selecting, chips that recompute without a request, the credits link,
+ * and a selected place hidden by a chip.
+ */
+
+jest.mock('react-native-safe-area-context', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return {
+    SafeAreaView: ({ children, ...rest }) => ReactLib.createElement(View, rest, children),
+    SafeAreaProvider: ({ children }) => children,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  };
+});
+
+jest.mock('@expo/vector-icons', () => {
+  const ReactLib = require('react');
+  const { Text } = require('react-native');
+  const Icon = ({ name }) => ReactLib.createElement(Text, null, name ?? '');
+  return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
+});
+
+jest.mock('../../api/PlacesApi', () => {
+  const getPlaces = jest.fn();
+  return {
+    getPlaces,
+    getPlace: jest.fn(),
+    getPlacesWithPictures: jest.fn(),
+  };
+});
+
+jest.mock('../../services/MemoryQuestionsService', () => ({
+  getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
+  updateMemoryQuestion: jest.fn(),
+}));
+
+jest.mock('../../context/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'me', name: 'Nadia', avatarUrl: null } }),
+}));
+
+jest.mock('../../components/map/PlaceMapPreview', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return { __esModule: true, default: () => ReactLib.createElement(View, { testID: 'map-preview' }) };
+});
+
+jest.mock('../../components/media/DerivativeImage', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return { __esModule: true, default: (props) => ReactLib.createElement(View, { style: props.style }) };
+});
+
+const mockNavigate = jest.fn();
+jest.mock('@react-navigation/native', () => {
+  const ReactForMock = require('react');
+  return {
+    useNavigation: () => ({ navigate: mockNavigate }),
+    useFocusEffect: (effect) => {
+      ReactForMock.useEffect(() => effect(), [effect]);
+    },
+  };
+});
+
+import React from 'react';
+import renderer, { act } from 'react-test-renderer';
+import { ActivityIndicator, Image, Linking, Modal, Text, TextInput } from 'react-native';
+
+import PlacesScreen from '../PlacesScreen';
+import { getPlaces, getPlace, getPlacesWithPictures } from '../../api/PlacesApi';
+import { YearMemoriesModal } from '../../components/places';
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const me = (n) => ({ userId: 'me', name: 'Nadia', avatar: 'https://example.test/me.jpg', relations: ['self'], memoryCount: n });
+const sami = (n) => ({ userId: 'sami', name: 'Sami', avatar: null, relations: ['family'], memoryCount: n });
+const omar = (n) => ({ userId: 'omar', name: 'Omar', avatar: 'https://example.test/omar.jpg', relations: ['friend'], memoryCount: n });
+const year = (y, people) => ({
+  year: y, people, avatars: people.map((p) => p.avatar).filter(Boolean),
+  memoryCount: people.reduce((s, p) => s + p.memoryCount, 0), hasUntoldStory: false,
+});
+const place = (id, name, geography, years, covers = { everyone: null, family: null, friends: null }) => ({
+  id, name, subtitle: [geography?.city, geography?.region].filter(Boolean).join(', '), image: null,
+  covers, geography, status: null, iWasHere: false, photos: [], location: null, years,
+});
+const US_KS = (city) => ({ country: 'United States', countryCode: 'US', region: 'Kansas', city });
+
+const places = [
+  place('p-house', 'Willow house', US_KS('Lenexa'), [year(2025, [me(3), sami(2)]), year(2024, [omar(1)])],
+    { everyone: 'https://cdn.test/house-everyone.jpg', family: 'https://cdn.test/house-family.jpg', friends: null }),
+  place('p-shops', 'Shopping and activities', US_KS('Lenexa'), [year(2023, [me(1), sami(1)])]),
+  place('p-zoo', 'Aardvark Zoo', US_KS('Olathe'), [year(2022, [sami(9)])]),
+  place('p-cafe', 'Café Roma', { country: 'Italy', countryCode: 'IT', region: 'Lazio', city: 'Rome' }, [year(2019, [omar(2)])]),
+];
+const wiki = (kind, key, role, creator) => ({
+  kind, key, role, imageUrl: `https://cdn.test/${key}-${role}.jpg`, thumbnailUrl: `https://cdn.test/${key}-${role}-t.jpg`,
+  creator, licenseName: 'CC BY-SA 4.0', licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
+  sourceUrl: `https://commons.wikimedia.org/wiki/File:${creator}.jpg`,
+});
+const pictures = [
+  wiki('country', 'US', 'banner', 'Liberty'),
+  wiki('city', 'US/Kansas/Lenexa', 'banner', 'Kelseyneth'),
+  // Not from Wikimedia: shown, but not listed in the credits.
+  { kind: 'state', key: 'US/Kansas', role: 'seal', imageUrl: 'https://cdn.test/ks-seal.png', thumbnailUrl: null, creator: 'State of Kansas', licenseName: 'Public domain', licenseUrl: null, sourceUrl: 'https://kansas.example/seal' },
+];
+
+const flush = async () => {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+};
+let mounted = [];
+const render = async () => {
+  let tree;
+  await act(async () => {
+    tree = renderer.create(<PlacesScreen />);
+  });
+  mounted.push(tree);
+  await flush();
+  return tree;
+};
+afterEach(() => {
+  act(() => mounted.forEach((t) => t.unmount()));
+  mounted = [];
+});
+beforeEach(() => {
+  jest.clearAllMocks();
+  getPlacesWithPictures.mockImplementation(async () => ({ places, pictures }));
+  getPlace.mockImplementation(() => new Promise(() => {}));
+});
+
+const textOf = (t) => [].concat(t.props.children).join('');
+const allText = (tree) => tree.root.findAllByType(Text).map(textOf);
+const byTestID = (tree, id) =>
+  tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id && typeof n.props.onPress === 'function').pop();
+const nodeById = (tree, id) => tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id).pop();
+const tap = async (tree, id) => {
+  await act(async () => { byTestID(tree, id).props.onPress(); });
+};
+const groupKeys = (tree) => {
+  const seen = [];
+  tree.root
+    .findAll((n) => typeof n.type !== 'string' && typeof n.props.testID === 'string'
+      && n.props.testID.startsWith('places-group-') && n.props.accessibilityRole)
+    .forEach((n) => { if (!seen.includes(n.props.testID)) seen.push(n.props.testID); });
+  return seen.map((id) => id.slice('places-group-'.length));
+};
+const cardIds = (tree) => {
+  const seen = [];
+  tree.root
+    .findAll((n) => typeof n.type !== 'string' && typeof n.props.testID === 'string'
+      && n.props.testID.startsWith('place-card-') && typeof n.props.onPress === 'function')
+    .forEach((n) => { const id = n.props.testID.slice('place-card-'.length); if (!seen.includes(id)) seen.push(id); });
+  return seen;
+};
+
+const US = 'c:US';
+const KANSAS = 'c:US/r:Kansas';
+const LENEXA = 'c:US/r:Kansas/t:Lenexa';
+const openLenexa = async (tree) => {
+  await tap(tree, `places-group-${US}`);
+  await tap(tree, `places-group-${KANSAS}`);
+  await tap(tree, `places-group-${LENEXA}`);
+};
+
+describe('PlacesScreen panel top (077 FR-001)', () => {
+  it('shows "Your Places", the line and a small decorative picture', async () => {
+    const tree = await render();
+    const t = allText(tree);
+    expect(t).toContain('Your Places');
+    expect(t).toContain("Every place has a story. Explore the memories you've made.");
+    const decor = nodeById(tree, 'places-decor');
+    expect(decor).toBeTruthy();
+    expect(decor.findAllByType(Image).length + (decor.type === Image ? 1 : 0)).toBeGreaterThan(0);
+  });
+
+  it('keeps the search box, the three chips and the panel sort control', async () => {
+    const tree = await render();
+    expect(tree.root.findAllByType(TextInput)).toHaveLength(1);
+    for (const chip of ['everyone', 'family', 'friends']) expect(byTestID(tree, `places-filter-${chip}`)).toBeTruthy();
+    expect(byTestID(tree, 'places-sort')).toBeTruthy();
+    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('Most memories');
+  });
+
+  it('reads the places and the approved pictures in one request (FR-021)', async () => {
+    await render();
+    expect(getPlacesWithPictures).toHaveBeenCalledTimes(1);
+    expect(getPlaces).not.toHaveBeenCalled();
+  });
+});
+
+describe('PlacesScreen group rows (077 FR-003, FR-004)', () => {
+  it('a country row reads "N memories • N places" with its flag and the approved faded landmark', async () => {
+    const tree = await render();
+    const us = byTestID(tree, `places-group-${US}`);
+    const t = us.findAllByType(Text).map(textOf);
+    expect(t).toContain('United States');
+    expect(t).toContain('17 memories • 3 places');
+    expect(t).toContain(String.fromCodePoint(0x1f1fa, 0x1f1f8));
+    expect(us.findAllByType(Image).map((i) => i.props.source.uri)).toContain('https://cdn.test/US-banner.jpg');
+  });
+
+  it('a state row reads "• N cities" with its seal; a city shows a small crop of its photo', async () => {
+    const tree = await render();
+    await tap(tree, `places-group-${US}`);
+    await tap(tree, `places-group-${KANSAS}`);
+    const ks = byTestID(tree, `places-group-${KANSAS}`);
+    expect(ks.findAllByType(Text).map(textOf)).toContain('17 memories • 2 cities');
+    expect(ks.findAllByType(Image).map((i) => i.props.source.uri)).toContain('https://cdn.test/ks-seal.png');
+    const lenexa = byTestID(tree, `places-group-${LENEXA}`);
+    expect(lenexa.findAllByType(Image).map((i) => i.props.source.uri)).toContain('https://cdn.test/US/Kansas/Lenexa-banner-t.jpg');
+  });
+
+  it('an open city lists its places under "Places in <city>" with its own sort control', async () => {
+    const tree = await render();
+    await openLenexa(tree);
+    expect(allText(tree)).toContain('Places in Lenexa');
+    expect(cardIds(tree)).toEqual(['p-house', 'p-shops']);
+    const citySort = byTestID(tree, `places-city-sort-${LENEXA}`);
+    expect(citySort).toBeTruthy();
+    // Most memories -> Most recent -> A to Z.
+    await tap(tree, `places-city-sort-${LENEXA}`);
+    await tap(tree, `places-city-sort-${LENEXA}`);
+    expect(byTestID(tree, `places-city-sort-${LENEXA}`).findAllByType(Text).map(textOf).join(' ')).toContain('A to Z');
+    expect(cardIds(tree)).toEqual(['p-shops', 'p-house']);
+  });
+
+  it('the city sort orders only that city; the panel sort orders countries, states and cities', async () => {
+    const tree = await render();
+    expect(groupKeys(tree)).toEqual([US, 'c:IT']);
+    // Most memories -> Most recent -> A to Z.
+    await tap(tree, 'places-sort');
+    await tap(tree, 'places-sort');
+    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('A to Z');
+    expect(groupKeys(tree)).toEqual(['c:IT', US]);
+    await tap(tree, `places-group-${US}`);
+    await tap(tree, `places-group-${KANSAS}`);
+    expect(groupKeys(tree)).toEqual(['c:IT', US, KANSAS, LENEXA, 'c:US/r:Kansas/t:Olathe']);
+  });
+
+  it('tapping a row arrow opens and closes, and never selects a place (FR-006)', async () => {
+    const tree = await render();
+    await openLenexa(tree);
+    expect(getPlace).not.toHaveBeenCalled();
+    const sheet = tree.root.findAllByType(Modal).find((m) => m.props.presentationStyle === 'pageSheet');
+    expect(sheet?.props.visible ?? false).toBe(false);
+    expect(nodeById(tree, 'place-card-selected-p-house')).toBeFalsy();
+  });
+});
+
+describe('PlacesScreen cards and chips (077 FR-005, FR-011, FR-014)', () => {
+  it('a card tap selects the place and opens all its memories; a year row opens that year', async () => {
+    const tree = await render();
+    await openLenexa(tree);
+    await tap(tree, 'place-card-p-house');
+    expect(getPlace).toHaveBeenCalledWith('p-house');
+    expect(nodeById(tree, 'place-card-selected-p-house')).toBeTruthy();
+    await tap(tree, 'place-year-p-house-2024');
+    const modal = tree.root.findByType(YearMemoriesModal);
+    expect(modal.props.visible).toBe(true);
+    expect(modal.props.year).toBe(2024);
+    expect(modal.props.place).toBe(places[0]);
+  });
+
+  it('a chip recomputes counts, faces and the photo from what is loaded, with no request', async () => {
+    const tree = await render();
+    await openLenexa(tree);
+    const photo = () => nodeById(tree, 'place-card-photo-p-house').findAllByType(Image).map((i) => i.props.source.uri);
+    expect(photo()).toEqual(['https://cdn.test/house-everyone.jpg']);
+    expect(nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf)).toContain('3 people');
+    await tap(tree, 'places-filter-family');
+    expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(photo()).toEqual(['https://cdn.test/house-family.jpg']);
+    expect(nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf)).toContain('2 people');
+    expect(nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf)).toContain('5 memories');
+    expect(getPlacesWithPictures).toHaveBeenCalledTimes(1);
+  });
+
+  it('a selected place hidden by a chip does not break the screen', async () => {
+    const tree = await render();
+    await tap(tree, `places-group-c:IT`);
+    await tap(tree, 'places-group-c:IT/r:Lazio');
+    await tap(tree, 'places-group-c:IT/r:Lazio/t:Rome');
+    await tap(tree, 'place-card-p-cafe');
+    await tap(tree, 'places-filter-family');
+    expect(groupKeys(tree)).toEqual([US]);
+    await tap(tree, 'places-filter-everyone');
+    expect(cardIds(tree)).toContain('p-cafe');
+  });
+});
+
+describe('PlacesScreen credits (077 FR-022)', () => {
+  it('a small "Place pictures: credits" link lists creator, licence and source of each shown Wikimedia picture', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const tree = await render();
+    expect(allText(tree)).toContain('Place pictures: credits');
+    await tap(tree, 'places-credits-link');
+    const list = nodeById(tree, 'places-credits');
+    expect(list).toBeTruthy();
+    const t = list.findAllByType(Text).map(textOf);
+    expect(t.some((x) => x.includes('Liberty'))).toBe(true);
+    expect(t.some((x) => x.includes('CC BY-SA 4.0'))).toBe(true);
+    // Only Wikimedia pictures are credited; the seal is not from Wikimedia.
+    expect(t.some((x) => x.includes('State of Kansas'))).toBe(false);
+    await tap(tree, 'places-credit-source-0');
+    expect(open).toHaveBeenCalledWith(expect.stringContaining('commons.wikimedia.org'));
+    open.mockRestore();
+  });
+});

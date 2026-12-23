@@ -17,10 +17,11 @@ const iconNames = (r) =>
 const texts = (r) => r.root.findAllByType(Text).map((t) => [].concat(t.props.children).join(''));
 
 describe('PlaceGroupHeader', () => {
-  it('renders name and count', () => {
+  // 077 replaced the bare number badge with a labelled count (FR-003).
+  it('renders name and a labelled count', () => {
     const t = texts(render());
     expect(t).toContain('Italy');
-    expect(t).toContain('37');
+    expect(t.some((x) => x.startsWith('37 memories'))).toBe(true);
   });
 
   it('reads aloud as N memories (FR-003)', () => {
@@ -107,5 +108,89 @@ describe('PlaceGroupHeader', () => {
     it('shows the flag in the plain header too', () => {
       expect(flagNode(render({ countryCode: 'IT', onPress: undefined }))).toBeTruthy();
     });
+  });
+});
+
+describe('077 group rows (FR-003, FR-017, FR-018, FR-018a, FR-024)', () => {
+  const { Image } = require('react-native');
+  const { placeDrawing } = require('../../../assets/places');
+  const US_FLAG = String.fromCodePoint(0x1f1fa, 0x1f1f8);
+  const pic = (url, role = 'banner') => ({ type: 'picture', role, url, picture: { role, imageUrl: url } });
+  const drawingOf = (name) => ({ type: 'drawing', drawing: name });
+  const country = {
+    type: 'country', name: 'United States', count: 70, placeCount: 9, cityCount: 0,
+    pictures: { left: [{ type: 'flag', countryCode: 'US', flag: US_FLAG }], right: pic('https://cdn.test/us-banner.jpg') },
+  };
+  const state = {
+    type: 'state', name: 'Kansas', count: 54, placeCount: 7, cityCount: 2, level: 1,
+    pictures: { left: [pic('https://cdn.test/ks-seal.png', 'seal'), drawingOf('state')], right: null },
+  };
+  const city = {
+    type: 'city', name: 'Lenexa', count: 39, placeCount: 4, cityCount: 0, level: 2,
+    pictures: { left: [pic('https://cdn.test/lenexa-crop.jpg', 'crop'), drawingOf('city')], right: pic('https://cdn.test/lenexa-banner.jpg') },
+  };
+  const renderRow = (props) => render({ countryCode: undefined, ...props });
+  const leftOf = (r) => r.root.findAll((n) => n.props.testID === 'hdr-left' && typeof n.type !== 'string').pop();
+  const rightOf = (r) => r.root.findAll((n) => n.props.testID === 'hdr-right' && typeof n.type !== 'string');
+  const imagesIn = (node) => (node ? node.findAllByType(Image) : []);
+
+  it('a country shows its round flag on the left, "N memories • N places" and a faded landmark on the right', () => {
+    const r = renderRow(country);
+    const left = leftOf(r);
+    expect(left.findAllByType(Text).map((t) => t.props.children)).toContain(US_FLAG);
+    expect(texts(r)).toContain('70 memories • 9 places');
+    const right = rightOf(r);
+    expect(right).toHaveLength(1);
+    expect(imagesIn(right[0]).map((i) => i.props.source.uri)).toEqual(['https://cdn.test/us-banner.jpg']);
+  });
+
+  it('a state shows its seal and "N memories • N cities"; no right picture when none is approved', () => {
+    const r = renderRow(state);
+    expect(imagesIn(leftOf(r)).map((i) => i.props.source.uri)).toEqual(['https://cdn.test/ks-seal.png']);
+    expect(texts(r)).toContain('54 memories • 2 cities');
+    expect(rightOf(r)).toHaveLength(0);
+  });
+
+  it('a city shows a small photo on the left and only its memory count', () => {
+    const r = renderRow(city);
+    expect(imagesIn(leftOf(r)).map((i) => i.props.source.uri)).toEqual(['https://cdn.test/lenexa-crop.jpg']);
+    expect(texts(r)).toContain('39 memories');
+    expect(texts(r).some((t) => /places|cities/.test(t))).toBe(false);
+  });
+
+  it('a failed left picture falls back to the next (the drawing), never a broken image (FR-024)', () => {
+    const r = renderRow(state);
+    act(() => imagesIn(leftOf(r))[0].props.onError());
+    const imgs = imagesIn(leftOf(r));
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].props.source).toBe(placeDrawing('state'));
+  });
+
+  it('a failed faded banner leaves the plain row, no broken image', () => {
+    const r = renderRow(city);
+    act(() => imagesIn(rightOf(r)[0])[0].props.onError());
+    expect(rightOf(r).flatMap(imagesIn)).toHaveLength(0);
+  });
+
+  it('no letter stands in for a geographic picture, at any level (FR-018)', () => {
+    const none = { type: 'none', name: 'No location', count: 3, pictures: { left: [drawingOf('generic')], right: null } };
+    for (const props of [country, state, city, none]) {
+      const left = leftOf(renderRow(props));
+      expect(left.findAllByType(Text).some((t) => /[A-Za-z]/.test([].concat(t.props.children).join('')))).toBe(false);
+    }
+  });
+
+  it('the arrow toggles: it is inside the one row pressable and selects nothing (FR-006)', () => {
+    const onPress = jest.fn();
+    const r = renderRow({ ...city, onPress });
+    act(() => r.root.findAll((n) => n.props.testID === 'hdr' && typeof n.props.onPress === 'function').pop().props.onPress());
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(iconNames(r)).toContain('chevron-forward');
+  });
+
+  it('keeps the spoken label "Name, N memories"', () => {
+    const r = renderRow(country);
+    const node = r.root.findAll((n) => n.props.testID === 'hdr' && n.props.accessibilityRole)[0];
+    expect(node.props.accessibilityLabel).toBe('United States, 70 memories');
   });
 });
