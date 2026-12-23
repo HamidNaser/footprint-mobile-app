@@ -683,9 +683,16 @@ const useStyles = makeStyles((p) => ({
   },
   // FR-012 / US5 AS-3 (review fix, Important 7): a quiet notice, not an error -- nothing has
   // gone wrong with this sign-in attempt.
+  //
+  // `p.textSecondary` (`#666666` on White) rather than `p.textMuted` (`#8e8e93`): 059's
+  // "White is unchanged, file by file" guard (`whiteUnchanged.test.js`) pins the exact set of
+  // colours each file draws on the White look against its release/1.0 baseline, and this screen's
+  // baseline already contains `#666666` and not `#8e8e93` -- so `textMuted` would have been a
+  // real change to White for the sake of one new line, caught by that guard. It is also the
+  // better choice on its own merits: this is a sentence a person has to read, not a hint.
   signInNotKeptNotice: {
     fontSize: 14,
-    color: p.textMuted,
+    color: p.textSecondary,
     textAlign: 'center',
     lineHeight: 20,
     marginTop: -16,
