@@ -145,8 +145,8 @@ export default function DownloadMemoriesScreen({ navigation }) {
    * spinner, no way to try again, and indistinguishable from a read still in flight. Only
    * leaving the route and coming back could clear it.
    *
-   * Now `try`/`catch`/`finally`, with the loading flag cleared in `finally` whatever happened,
-   * and a named failed state the render shows as a message plus "Try again" -- the same shape
+   * Now `try`/`catch`/`finally`, with the loading flag cleared in `finally` either way, and a
+   * named failed state the render shows as a message plus "Try again" -- the same shape
    * `ChangePasswordScreen.js` already uses for its own failed mount read, down to its
    * `testID="retry"`.
    *
