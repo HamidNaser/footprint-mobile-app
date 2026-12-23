@@ -326,6 +326,19 @@ export function AuthProvider({ children }) {
 
   /**
    * Exchange the code for a new password.
+   *
+   * 074 T055a (FR-019, owner decision 074-Q1 option A; contracts/api.md: "Other routes that sign
+   * a person in from a password credential while they are NOT signed in -- reset-password... --
+   * return the same { twoStepRequired, challenge } ... instead of tokens when two-step is on").
+   * Mirrors `login`'s own challenge handling above: a correct code on a two-step account is a
+   * challenge, not a session -- store nothing and hand the challenge back to the caller
+   * (`ForgotPasswordModal`), which shows `SecondStepSignInScreen` in its place, the same way
+   * `LoginScreen` does for `login`'s own challenge. Two-step off is itself a sign-in -- the
+   * response already carries `user`/`accessToken`/`refreshToken` (and `deletionCancelled` when a
+   * pending account erase was cancelled by this reset, exactly the field `login`'s response
+   * carries) -- so this calls `saveAuth` before returning, the same single choke point every
+   * other sign-in path in this file funnels through, instead of leaving the caller to send the
+   * person back to the ordinary sign-in form to type their new password by hand.
    */
   const resetPasswordWithCode = async (email, code, newPassword) => {
     const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/reset-password`, {
@@ -341,6 +354,14 @@ export function AuthProvider({ children }) {
     if (!response.ok) {
       throw new Error(data.message || 'That code was not accepted. It may have expired.');
     }
+
+    // FR-003/FR-019: a correct code on a two-step account is a challenge, not a session --
+    // store nothing, exactly like `login`'s own challenge branch above.
+    if (data.twoStepRequired) {
+      return { twoStepRequired: true, challenge: data.challenge };
+    }
+
+    await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
     return data;
   };
 

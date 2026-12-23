@@ -9,12 +9,16 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { placeholderColour } from '../../theme/placeholderColour';
+// 074 T055a (US2, FR-019): the code step of a two-step reset, reused unmodified -- the same
+// component `LoginScreen.js` already shows in its own place for an ordinary sign-in (T055).
+import SecondStepSignInScreen from '../../screens/SecondStepSignInScreen';
 
 /**
  * Setting a new password from a code sent by email.
@@ -25,6 +29,17 @@ import { placeholderColour } from '../../theme/placeholderColour';
  *
  * Two steps, because the code arrives by email: somebody has to leave the app and come
  * back, and a single form would sit half-filled while they went looking for it.
+ *
+ * 074 T055a (FR-019, owner decision 074-Q1 option A): a successful reset now signs the person
+ * in automatically -- asking for the 6-digit two-step code first when it is on -- the same way
+ * signing in does, instead of sending them back to the ordinary sign-in form to type their new
+ * password by hand. It reuses the exact mechanism T055 built for `LoginScreen`:
+ * `resetPasswordWithCode` (`AuthContext.js`) now stores the session itself (via `saveAuth`) when
+ * two-step is off, and answers `{ twoStepRequired, challenge }` -- never tokens -- when it is
+ * on. `SecondStepSignInScreen` -- the same component, unmodified, that `LoginScreen` already
+ * shows for an ordinary sign-in's code step -- is shown here in its place; a successful code
+ * has already stored the session by the time `onSuccess` runs, exactly as it has for
+ * `LoginScreen`'s own second step.
  */
 export default function ForgotPasswordModal({ visible, initialEmail = '', onClose, onDone }) {
   const { requestPasswordReset, resetPasswordWithCode } = useAuth();
@@ -38,6 +53,10 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // 074 T055a: set when a reset answers a two-step challenge instead of a session -- mirrors
+  // `LoginScreen`'s own `challenge` state (T055). While this holds, the modal shows
+  // `SecondStepSignInScreen` for the code step in place of the reset form.
+  const [challenge, setChallenge] = useState(null);
 
   const close = () => {
     setStep('request');
@@ -45,6 +64,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
     setPassword('');
     setConfirm('');
     setError('');
+    setChallenge(null);
     onClose?.();
   };
 
@@ -58,6 +78,27 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
       setError(err.message || 'Could not send the code. Please try again.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Cross-platform alert, matching LoginScreen.js's own helper of the same name/shape --
+  // duplicated rather than shared, following this repo's existing convention of each
+  // screen/modal keeping its own copy.
+  const showAlert = (title, message) => {
+    if (Platform.OS === 'web') {
+      window.alert(`${title}\n\n${message}`);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
+  // Feature 042, mirrored here the way LoginScreen's own notifyIfDeletionCancelled is for an
+  // ordinary sign-in: a reset can cancel a pending account deletion exactly like signing in
+  // with the password directly can, and `resetPasswordWithCode`'s response carries the same
+  // `deletionCancelled` field `login`'s does -- read here the same way, not dropped.
+  const notifyIfDeletionCancelled = (result) => {
+    if (result?.deletionCancelled === true) {
+      showAlert('Your account deletion was cancelled', 'Everything is back as it was.');
     }
   };
 
@@ -77,8 +118,19 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
 
     setBusy(true);
     try {
-      await resetPasswordWithCode(email.trim(), code.trim(), password);
-      onDone?.(email.trim());
+      const result = await resetPasswordWithCode(email.trim(), code.trim(), password);
+      // FR-019: a reset with two-step on is not a sign-in yet -- show the code step instead
+      // of closing, the same way LoginScreen shows SecondStepSignInScreen for an ordinary
+      // sign-in (T055).
+      if (result?.twoStepRequired) {
+        setChallenge(result.challenge);
+        return;
+      }
+      // Two-step off: resetPasswordWithCode has already stored the session (saveAuth) -- the
+      // person is signed in already. Close so the navigator's own isAuthenticated swap takes
+      // them to the main app, exactly as an ordinary sign-in does; no more "sign in with your
+      // new password" message, because there is nothing left to sign in to.
+      notifyIfDeletionCancelled(result);
       close();
     } catch (err) {
       setError(err.message || 'That code was not accepted. It may have expired.');
@@ -87,6 +139,37 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
     }
   };
 
+  // `loginSecondStep` (called inside SecondStepSignInScreen) has already stored the session via
+  // `saveAuth` by the time this runs -- just close, so the navigator's own isAuthenticated swap
+  // sends the person to the main app, exactly as `LoginScreen`'s own second step does.
+  const handleChallengeSuccess = () => {
+    close();
+  };
+
+  // 074 T055a fix (mirrors the web's T035a fix round 1, Important 2): by the time the code step
+  // appears on a reset, the backend has ALREADY written the new password, spent the reset code
+  // and revoked every refresh token -- unlike login's own "back", which undoes nothing
+  // server-side. Returning to the "enter the code" form here would be a dead end: re-entering a
+  // code gets "That code was not accepted" (it is already spent), and "Send a new code" would
+  // burn a fresh code for a reset that already succeeded. Closing the modal instead returns the
+  // person to the ordinary sign-in form, where their new password genuinely works -- which is
+  // what `SecondStepSignInScreen`'s own "Back to log in" label actually promises.
+  const handleChallengeBack = () => {
+    close();
+  };
+
+  if (challenge) {
+    return (
+      <Modal visible={visible} animationType="slide" transparent onRequestClose={handleChallengeBack}>
+        <SecondStepSignInScreen
+          challenge={challenge}
+          onSuccess={handleChallengeSuccess}
+          onBack={handleChallengeBack}
+        />
+      </Modal>
+    );
+  }
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={close}>
       <KeyboardAvoidingView
@@ -94,7 +177,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.panel}>
-          <TouchableOpacity style={styles.close} onPress={close} accessibilityLabel="Close">
+          <TouchableOpacity testID="forgot-close" style={styles.close} onPress={close} accessibilityLabel="Close">
             <Ionicons name="close" size={24} color={palette.textGrey} />
           </TouchableOpacity>
 
@@ -108,6 +191,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
 
                 <Text style={styles.label}>Email</Text>
                 <TextInput
+                  testID="forgot-email"
                   style={styles.input}
                   value={email}
                   onChangeText={setEmail}
@@ -121,6 +205,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                 {!!error && <Text style={styles.error}>{error}</Text>}
 
                 <TouchableOpacity
+                  testID="forgot-send-code"
                   style={[styles.submit, (busy || !email.trim()) && styles.submitDisabled]}
                   onPress={sendCode}
                   disabled={busy || !email.trim()}
@@ -145,6 +230,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
 
                 <Text style={styles.label}>Code</Text>
                 <TextInput
+                  testID="forgot-code"
                   style={[styles.input, styles.codeInput]}
                   value={code}
                   onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
@@ -156,6 +242,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
 
                 <Text style={styles.label}>New password</Text>
                 <TextInput
+                  testID="forgot-password"
                   style={styles.input}
                   value={password}
                   onChangeText={setPassword}
@@ -166,6 +253,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
 
                 <Text style={styles.label}>Confirm password</Text>
                 <TextInput
+                  testID="forgot-confirm"
                   style={styles.input}
                   value={confirm}
                   onChangeText={setConfirm}
@@ -177,6 +265,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                 {!!error && <Text style={styles.error}>{error}</Text>}
 
                 <TouchableOpacity
+                  testID="forgot-submit"
                   style={[styles.submit, (busy || code.length !== 6 || !password) && styles.submitDisabled]}
                   onPress={savePassword}
                   disabled={busy || code.length !== 6 || !password}
@@ -193,7 +282,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                   your other devices.
                 </Text>
 
-                <TouchableOpacity style={styles.secondary} onPress={() => setStep('request')}>
+                <TouchableOpacity testID="forgot-send-new-code" style={styles.secondary} onPress={() => setStep('request')}>
                   <Text style={styles.secondaryText}>Send a new code</Text>
                 </TouchableOpacity>
               </>

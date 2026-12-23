@@ -164,6 +164,89 @@ describe('resetPasswordWithCode sends the second-step capability header', () => 
 });
 
 // ---------------------------------------------------------------------------
+// 074 T055a (FR-019, owner decision 074-Q1 option A). `resetPasswordWithCode`'s own
+// challenge/sign-in wiring -- the same shape `login` already has above, reached from a
+// different password-credential route (contracts/api.md: "Other routes that sign a person in
+// from a password credential while they are NOT signed in -- reset-password... -- return the
+// same { twoStepRequired, challenge } ... instead of tokens when two-step is on"). Before this
+// task, a successful reset-password call returned the raw response and stored nothing, however
+// the two-step gate answered -- leaving the caller (`ForgotPasswordModal`) to send the person
+// back to the ordinary sign-in form to type their new password by hand even when two-step was
+// off and real tokens had already been issued.
+// ---------------------------------------------------------------------------
+
+describe('resetPasswordWithCode returning a two-step challenge', () => {
+  it('resolves { twoStepRequired: true, challenge }, storing nothing and never signing in', async () => {
+    const auth = await getAuth();
+    reply(200, { twoStepRequired: true, challenge: 'chal-reset-1' });
+
+    let result;
+    await act(async () => {
+      result = await auth().resetPasswordWithCode('mira@example.com', '123456', 'new-pw-12345');
+    });
+
+    expect(result).toEqual({ twoStepRequired: true, challenge: 'chal-reset-1' });
+    expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
+    expect(ApiClient.setTokens).not.toHaveBeenCalled();
+    // The only AsyncStorage writes a sign-in could make are saveAuth's -- none happened.
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+    expect(auth().isAuthenticated).toBe(false);
+    expect(auth().user).toBeNull();
+  });
+});
+
+describe('resetPasswordWithCode with two-step off signs in automatically (FR-019)', () => {
+  it('calls saveAuth: SecureTokenStore.setTokens, user set, isAuthenticated true', async () => {
+    const auth = await getAuth();
+    reply(200, {
+      user: { id: 'u9', email: 'mira@example.com' },
+      accessToken: 'reset-access',
+      refreshToken: 'reset-refresh',
+    });
+
+    let result;
+    await act(async () => {
+      result = await auth().resetPasswordWithCode('mira@example.com', '123456', 'new-pw-12345');
+    });
+
+    expect(SecureTokenStore.setTokens).toHaveBeenCalledWith(
+      expect.objectContaining({ accessToken: 'reset-access', refreshToken: 'reset-refresh' }),
+    );
+    expect(auth().isAuthenticated).toBe(true);
+    expect(auth().user).toEqual({ id: 'u9', email: 'mira@example.com' });
+    expect(result.accessToken).toBe('reset-access');
+    // Never written into the plaintext blob -- FR-012, the same choke point T050/T051 pinned.
+    for (const [, written] of AsyncStorage.setItem.mock.calls) {
+      expect(String(written)).not.toContain('reset-access');
+      expect(String(written)).not.toContain('reset-refresh');
+    }
+  });
+
+  // Lesson carried over from the web's T035a review (fix round 1): `login`'s response can carry
+  // `deletionCancelled` when a sign-in cancels a pending account erase, and the caller
+  // (`LoginScreen`) reads it to raise its own notice. A reset that signs someone in the exact
+  // same way must carry the same field through unchanged, not drop it, so the caller can give
+  // the same notice.
+  it('passes deletionCancelled through unchanged, the same field login\'s own response carries', async () => {
+    const auth = await getAuth();
+    reply(200, {
+      user: { id: 'u9', email: 'mira@example.com' },
+      accessToken: 'reset-access',
+      refreshToken: 'reset-refresh',
+      deletionCancelled: true,
+    });
+
+    let result;
+    await act(async () => {
+      result = await auth().resetPasswordWithCode('mira@example.com', '123456', 'new-pw-12345');
+    });
+
+    expect(result.deletionCancelled).toBe(true);
+    expect(auth().isAuthenticated).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // A correct password with two-step on: a challenge, not a session (FR-003). No token is stored
 // anywhere, by any path -- not SecureTokenStore, not an ordinary AsyncStorage write either.
 // ---------------------------------------------------------------------------
