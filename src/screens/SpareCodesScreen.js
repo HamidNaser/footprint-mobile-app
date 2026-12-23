@@ -67,7 +67,7 @@ export default function SpareCodesScreen({ navigation, route }) {
         <TouchableOpacity onPress={() => navigation.goBack()} testID="back">
           <Text style={styles.link}>‹ Settings</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Spare codes</Text>
+        <Text style={styles.headerTitle}>Your spare codes</Text>
         <View style={styles.headerSpacer} />
       </View>
 
@@ -105,7 +105,7 @@ export default function SpareCodesScreen({ navigation, route }) {
             size={24}
             color={saved ? palette.primaryText : palette.textMuted}
           />
-          <Text style={styles.tickText}>I have saved these codes</Text>
+          <Text style={styles.tickText}>I have saved these</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
