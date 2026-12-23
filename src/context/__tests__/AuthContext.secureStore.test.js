@@ -261,3 +261,52 @@ describe('AccountWipe clears SecureTokenStore via the real logout it runs', () =
     expect(SecureTokenStore.clearTokens).toHaveBeenCalled();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Whole-branch review fix (Important 7, FR-012 / US5 Acceptance Scenario 3): "Given the
+// protected storage cannot be used (the phone refuses it), Then the app does not fall back to
+// ordinary storage: it asks the person to sign in each time **and says why**."
+//
+// `SecureTokenStore.js`'s own header already said `isMemoryOnly()` "tells the screens why a
+// fresh sign-in is being asked for", and `isMemoryOnly()` reported it correctly -- but nothing
+// outside the store's own tests ever read it (`git grep isMemoryOnly -- src` found only test
+// mocks and JSDoc). So the "does not fall back" half of FR-012 was built and the "says why" half
+// was not: a person on a phone whose Keychain/Keystore is refused was signed out on every launch
+// with no explanation at all.
+//
+// Surfaced through the auth context rather than read straight from the store in the screen: the
+// flag is only meaningful once `migrate()` has run (its own step 1 re-checks
+// `isAvailableAsync()` purely to keep this accurate for the process), and `loadStoredAuth` is
+// where that happens. Screens get a plain boolean that is already settled, and every suite that
+// mocks `useAuth` keeps working untouched.
+// ---------------------------------------------------------------------------
+
+describe('FR-012 / US5 AS-3: the context says when protected storage could not be used', () => {
+  it('reports protectedStorageUnavailable false on a phone whose secure storage works', async () => {
+    SecureTokenStore.isMemoryOnly.mockReturnValue(false);
+
+    const auth = await getAuth();
+
+    expect(auth().protectedStorageUnavailable).toBe(false);
+  });
+
+  it('reports protectedStorageUnavailable true once migrate() has found secure storage refused', async () => {
+    SecureTokenStore.isMemoryOnly.mockReturnValue(true);
+
+    const auth = await getAuth();
+
+    expect(auth().protectedStorageUnavailable).toBe(true);
+    // Read after migrate(), never before: migrate()'s own step 1 re-checks availability purely
+    // to keep this flag accurate for the process.
+    expect(SecureTokenStore.migrate).toHaveBeenCalled();
+  });
+
+  it('reports it even when the stored-auth read itself throws -- the flag is not collateral of a failed restore', async () => {
+    SecureTokenStore.isMemoryOnly.mockReturnValue(true);
+    AsyncStorage.getItem.mockRejectedValue(new Error('unreadable'));
+
+    const auth = await getAuth();
+
+    expect(auth().protectedStorageUnavailable).toBe(true);
+  });
+});

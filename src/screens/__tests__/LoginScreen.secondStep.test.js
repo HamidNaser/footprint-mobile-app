@@ -137,3 +137,62 @@ describe('LoginScreen: wiring a two-step challenge to SecondStepSignInScreen (07
     expect(tree.root.findAllByType(TextInput).some((i) => /email/i.test(i.props.placeholder || ''))).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Whole-branch review fix (Important 7, FR-012 / US5 Acceptance Scenario 3): "it asks the person
+// to sign in each time **and says why**." The "does not fall back to ordinary storage" half was
+// built (`SecureTokenStore.js`); the "says why" half was not -- `isMemoryOnly()` had no consumer
+// anywhere in `src/` outside test mocks, so the person was simply signed out on every launch
+// with no explanation.
+//
+// Said here, on the sign-in screen, because that is the only place the consequence is actually
+// met: this is the screen they are sent back to each time, and the explanation belongs next to
+// the thing it explains. Read off `useAuth()` as `protectedStorageUnavailable`, settled by
+// `AuthContext`'s own `loadStoredAuth` after `SecureTokenStore.migrate()` (see
+// `AuthContext.secureStore.test.js`'s own block for that half).
+// ---------------------------------------------------------------------------
+
+describe('LoginScreen: says why a fresh sign-in is being asked for each time (review fix, FR-012)', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const baseAuth = { login: jest.fn(), register: jest.fn(), loginSecondStep: jest.fn() };
+
+  it('explains, in plain words, when protected storage could not be used', async () => {
+    const tree = await setup({ ...baseAuth, protectedStorageUnavailable: true });
+
+    const notice = tryFindByTestId(tree, 'sign-in-not-kept-notice');
+    expect(notice).not.toBeNull();
+    const text = textOf(tree);
+    // Says both halves: that sign-in will be asked for each time, and why.
+    expect(text).toMatch(/sign in each time/i);
+    expect(text).toMatch(/would not let|cannot|could not/i);
+    // Never the mechanism -- no "Keychain", "Keystore", "secure storage", "token".
+    expect(text).not.toMatch(/keychain|keystore|token|SecureStore/i);
+  });
+
+  it('says nothing of the sort on a phone whose protected storage works', async () => {
+    const tree = await setup({ ...baseAuth, protectedStorageUnavailable: false });
+
+    expect(tryFindByTestId(tree, 'sign-in-not-kept-notice')).toBeNull();
+    expect(textOf(tree)).not.toMatch(/sign in each time/i);
+  });
+
+  it('says nothing when the context does not carry the flag at all', async () => {
+    const tree = await setup({ ...baseAuth });
+
+    expect(tryFindByTestId(tree, 'sign-in-not-kept-notice')).toBeNull();
+  });
+
+  it('shows it on the sign-in side of the same screen too -- the same phone, the same consequence', async () => {
+    // This screen opens on "Create an account" (`isSignUp` starts true), so the tests above
+    // cover the sign-up side; "Log in" is the switch to the sign-in side, the same one the
+    // two-step tests above use.
+    const tree = await setup({ ...baseAuth, protectedStorageUnavailable: true });
+    expect(tryFindByTestId(tree, 'sign-in-not-kept-notice')).not.toBeNull();
+
+    await press(tree, 'Log in');
+
+    expect(textOf(tree)).toContain('Welcome back');
+    expect(tryFindByTestId(tree, 'sign-in-not-kept-notice')).not.toBeNull();
+  });
+});

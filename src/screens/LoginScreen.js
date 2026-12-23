@@ -49,6 +49,25 @@ const FACEBOOK_SCOPES = ['public_profile', 'email'];
 // without a client id, so it gets an obviously fake one; promptAsync is never called then.
 const FACEBOOK_PLACEHOLDER_APP_ID = 'facebook-not-configured';
 
+/**
+ * 074 FR-012 / US5 Acceptance Scenario 3 (whole-branch review fix, Important 7): "Given the
+ * protected storage cannot be used (the phone refuses it), Then the app does not fall back to
+ * ordinary storage: it asks the person to sign in each time **and says why**."
+ *
+ * The not-falling-back half was built in `SecureTokenStore.js`, which keeps the pair in memory
+ * for the process and nothing else, and reports that through `isMemoryOnly()` -- but nothing
+ * read it, so the person was simply signed out on every launch with no explanation. Said here
+ * because the sign-in screen is where the consequence is met: this is the screen they are sent
+ * back to each time.
+ *
+ * Deliberately says what happens and why in the person's own terms, and never the mechanism --
+ * no Keychain, no Keystore, no "secure storage", no "token". It is shown on both the sign-in and
+ * the sign-up side: the phone is the same phone either way.
+ */
+const SIGN_IN_NOT_KEPT_NOTICE =
+  'This phone would not let FootPrint keep your sign-in, so you will need to sign in each time '
+  + 'you open the app.';
+
 const FACEBOOK_MESSAGES = {
   notAvailable: 'Facebook sign-in is not available yet.',
   emailRequired: 'FootPrint needs an email address. Please use email and password, or Google, instead.',
@@ -99,7 +118,11 @@ export default function LoginScreen() {
   // (see the early return below) instead of the password form.
   const [challenge, setChallenge] = useState(null);
 
-  const { login, register, loginWithGoogle, loginWithApple, loginWithFacebook } = useAuth();
+  const {
+    login, register, loginWithGoogle, loginWithApple, loginWithFacebook,
+    // FR-012 / US5 AS-3 (whole-branch review fix, Important 7): see `SIGN_IN_NOT_KEPT_NOTICE`.
+    protectedStorageUnavailable,
+  } = useAuth();
 
   // Google Auth Request setup
   const [request, response, promptAsync] = Google.useAuthRequest({
@@ -418,6 +441,15 @@ export default function LoginScreen() {
             {isSignUp ? 'Create an account' : 'Welcome back'}
           </Text>
 
+          {/* FR-012 / US5 AS-3 (review fix, Important 7): why a fresh sign-in is being asked
+              for every time. Shown on both sides of this screen -- same phone, same
+              consequence. */}
+          {protectedStorageUnavailable === true && (
+            <Text testID="sign-in-not-kept-notice" style={styles.signInNotKeptNotice}>
+              {SIGN_IN_NOT_KEPT_NOTICE}
+            </Text>
+          )}
+
           {/* Name Input (Sign Up only) */}
           {isSignUp && (
             <View style={styles.inputContainer}>
@@ -648,6 +680,16 @@ const useStyles = makeStyles((p) => ({
     color: p.textStrong,
     textAlign: 'center',
     marginBottom: 32,
+  },
+  // FR-012 / US5 AS-3 (review fix, Important 7): a quiet notice, not an error -- nothing has
+  // gone wrong with this sign-in attempt.
+  signInNotKeptNotice: {
+    fontSize: 14,
+    color: p.textMuted,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginTop: -16,
+    marginBottom: 24,
   },
   inputContainer: {
     marginBottom: 16,

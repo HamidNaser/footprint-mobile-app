@@ -60,6 +60,22 @@ export function AuthProvider({ children }) {
   const [refreshToken, setRefreshToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  /**
+   * FR-012 / US5 Acceptance Scenario 3, whole-branch review fix (Important 7): this phone would
+   * not let the sign-in be kept in protected storage, so it is held for this run only and a
+   * fresh sign-in is asked for every time the app is opened.
+   *
+   * `SecureTokenStore.isMemoryOnly()` has reported this correctly since T050 and its own header
+   * says it exists so that the screens can "say why a fresh sign-in is being asked for" -- but
+   * nothing outside the store's own tests ever read it, so the "does not fall back to ordinary
+   * storage" half of FR-012 was built and the "says why" half was not. Surfaced here rather than
+   * read straight from the store by a screen because the flag is only meaningful once
+   * `migrate()` has run (its step 1 re-checks `isAvailableAsync()` purely to keep it accurate
+   * for this process), and `loadStoredAuth` below is where that happens: a screen gets a plain
+   * boolean that is already settled by the time anything renders. `LoginScreen.js` is its one
+   * consumer.
+   */
+  const [protectedStorageUnavailable, setProtectedStorageUnavailable] = useState(false);
   // Feature 042 (FR-010): the erase date shown after a deletion request. Held here, above the
   // navigator's signed-in/signed-out swap, so a sign-out underneath the done screen (a
   // session-revoked refresh, say) cannot take the date away: the signed-out side shows it until
@@ -178,6 +194,10 @@ export function AuthProvider({ children }) {
       // separate keys) has its pair moved into secure storage transparently, and is never asked
       // to sign in again (SC-006).
       await SecureTokenStore.migrate();
+      // FR-012 / US5 AS-3 (review fix, Important 7): read immediately after migrate() and before
+      // anything that can fail, so a phone that refuses protected storage still says so even
+      // when the stored-profile read below throws.
+      setProtectedStorageUnavailable(SecureTokenStore.isMemoryOnly() === true);
       const storedData = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
       if (storedData) {
         const { user: storedUser, profileFetchedAt } = JSON.parse(storedData);
@@ -927,6 +947,8 @@ export function AuthProvider({ children }) {
     accessToken,
     isLoading,
     isAuthenticated,
+    // FR-012 / US5 AS-3 (review fix, Important 7) -- read by `LoginScreen.js`.
+    protectedStorageUnavailable,
     deletionScheduled,
     noteDeletionScheduled,
     dismissDeletionScheduled,
