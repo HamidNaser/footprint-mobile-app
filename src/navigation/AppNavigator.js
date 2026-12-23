@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { DefaultTheme, NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -76,6 +76,9 @@ import PrivacyQuestionsGate from '../screens/PrivacyQuestions/PrivacyQuestionsGa
 // first sign-in. Sits beside PrivacyQuestionsGate, gated behind it (plan.md: "welcome gate beside
 // PrivacyQuestionsGate").
 import WelcomeScreen from '../screens/WelcomeScreen';
+// 074 T069 (US6, FR-018, SC-008): the "Show the welcome" replay Help asks for -- see
+// welcomeReplayBridge.js's own doc comment, and WelcomeReplayGate below.
+import { onWelcomeReplayRequested } from '../services/welcomeReplayBridge';
 // 059: the look (White or Dark) and its palette.
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -101,6 +104,27 @@ function withCaptureFab(ScreenComponent) {
   }
   TabScreenWithCaptureFab.displayName = `withCaptureFab(${ScreenComponent.displayName || ScreenComponent.name || 'Screen'})`;
   return TabScreenWithCaptureFab;
+}
+
+/**
+ * 074 T069 (US6, FR-018, SC-008): the actual mount point for Help's "Show the welcome" replay --
+ * the exact mirror of web's `WelcomeReplayHost.jsx` (074 T068). Renders nothing until
+ * `HelpScreen.js` asks for it via `requestWelcomeReplay()` (`welcomeReplayBridge.js`); once asked,
+ * mounts a second `WelcomeScreen` instance with `replay` set, beside the real one this file
+ * already renders unconditionally while signed in. `replay` makes that instance skip `getStatus()`
+ * and never call `welcome/done` (R17, built into `WelcomeScreen.js` itself since T062) -- this
+ * gate only decides *when* a replay instance exists at all, never what it does once shown.
+ * `onFinish` simply closes this gate again (Skip, or reaching the end of Start), the same contract
+ * the real instance's own internal `status` state uses to hide itself.
+ */
+function WelcomeReplayGate({ navigationRef }) {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => onWelcomeReplayRequested(() => setOpen(true)), []);
+
+  if (!open) return null;
+
+  return <WelcomeScreen navigationRef={navigationRef} replay onFinish={() => setOpen(false)} />;
 }
 
 const HomeTab = withCaptureFab(HomeScreen);
@@ -514,6 +538,10 @@ function AppNavigatorBody() {
         reads usePrivacyStatus() and renders nothing while PrivacyQuestionsGate has something due,
         so the two never compete for the same frame. */}
     {isAuthenticated ? <WelcomeScreen navigationRef={navigationRef} /> : null}
+    {/* 074 T069 (US6, FR-018, SC-008): Help's "Show the welcome" replay -- a second instance,
+        gated on the bridge rather than on authentication alone, so it only ever exists once
+        actually asked for. See WelcomeReplayGate's own doc comment above. */}
+    {isAuthenticated ? <WelcomeReplayGate navigationRef={navigationRef} /> : null}
     </View>
   );
 }
