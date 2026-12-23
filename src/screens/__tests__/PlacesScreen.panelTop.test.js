@@ -359,3 +359,37 @@ describe('PlacesScreen empty states (077 US4 scenario 3, FR-015, FR-026)', () =>
     expect(t).not.toContain('Nothing matches your search');
   });
 });
+
+describe('PlacesScreen credits licence link (077 FR-022, CC BY / BY-SA attribution)', () => {
+  it('the licence name links to its licence page', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    const tree = await render();
+    await tap(tree, 'places-credits-link');
+    const link = byTestID(tree, 'places-credit-licence-0');
+    expect(link).toBeTruthy();
+    expect(link.props.accessibilityRole).toBe('link');
+    expect(link.findAllByType(Text).map(textOf)).toContain('CC BY-SA 4.0');
+    await tap(tree, 'places-credit-licence-0');
+    expect(open).toHaveBeenCalledWith('https://creativecommons.org/licenses/by-sa/4.0/');
+    open.mockRestore();
+  });
+
+  it('the licence name is plain text when its URL is missing or not http(s)', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    getPlacesWithPictures.mockImplementation(async () => ({
+      places,
+      pictures: [
+        { ...wiki('country', 'US', 'banner', 'Liberty'), licenseUrl: 'javascript:alert(1)' },
+        { ...wiki('country', 'IT', 'banner', 'Colosseo'), licenseUrl: null },
+      ],
+    }));
+    const tree = await render();
+    await tap(tree, 'places-credits-link');
+    expect(byTestID(tree, 'places-credit-licence-0')).toBeFalsy();
+    expect(byTestID(tree, 'places-credit-licence-1')).toBeFalsy();
+    const t = nodeById(tree, 'places-credits').findAllByType(Text).map(textOf);
+    expect(t.filter((x) => x === 'CC BY-SA 4.0')).toHaveLength(2);
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+});

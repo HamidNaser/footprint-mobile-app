@@ -77,6 +77,8 @@ const SortButton = memo(({ sort, onChange, testID, accessibilityLabel }) => {
 
 // A Wikimedia source page: commons.wikimedia.org, any other *.wikimedia.org or *.wikipedia.org host.
 const WIKIMEDIA = /^https?:\/\/([^/]+\.)?(wikimedia|wikipedia)\.org\//i;
+// A licence page is opened only when it is a plain web address (FR-022), as the source link is.
+const WEB_URL = /^https?:\/\//i;
 /**
  * The Wikimedia pictures (FR-022) of the drawn rows. Every candidate of each row's lists is
  * credited (left picture, faded banner, place photo), so a picture drawn after a fallback is
@@ -943,7 +945,18 @@ export default function PlacesScreen() {
                 credits.map((c, i) => (
                   <View key={c.sourceUrl} style={styles.creditRow}>
                     <Text style={styles.creditCreator}>{c.creator || 'Unknown creator'}</Text>
-                    <Text style={styles.creditLicence}>{c.licenseName || 'Licence not recorded'}</Text>
+                    {/* CC BY / BY-SA ask for a link to the licence: the name links to it when the URL is a web address. */}
+                    {c.licenseName && WEB_URL.test(String(c.licenseUrl || '')) ? (
+                      <TouchableOpacity
+                        testID={`places-credit-licence-${i}`}
+                        onPress={() => Linking.openURL(c.licenseUrl).catch(() => {})}
+                        accessibilityRole="link"
+                      >
+                        <Text style={[styles.creditLicence, styles.creditLicenceLink]}>{c.licenseName}</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={styles.creditLicence}>{c.licenseName || 'Licence not recorded'}</Text>
+                    )}
                     <TouchableOpacity
                       testID={`places-credit-source-${i}`}
                       onPress={() => Linking.openURL(c.sourceUrl).catch(() => {})}
@@ -1385,6 +1398,10 @@ const useStyles = makeStyles((p) => {
     fontSize: 12,
     color: TEXT_MUTED,
     marginTop: 2,
+  },
+  creditLicenceLink: {
+    color: PRIMARY_TEXT,
+    textDecorationLine: 'underline',
   },
   creditSource: {
     fontSize: 12,
