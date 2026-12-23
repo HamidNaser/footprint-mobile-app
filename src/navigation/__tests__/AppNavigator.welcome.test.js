@@ -150,6 +150,24 @@ describe('the welcome gate wired into AppNavigator.js (074 T061)', () => {
   const texts = (tree) => leaves(tree.toJSON()).join('');
   const byId = (tree, id) => tree.root.findByProps({ testID: id });
   const tryById = (tree, id) => { try { return byId(tree, id); } catch { return null; } };
+  /**
+   * Whole-branch review fix (Critical 1): the rendered *text* under a testID, not its instance's
+   * `children`. `byId` resolves the outermost match, which for `<Text testID=...>{string}</Text>`
+   * is the composite `Text` element whose single child is the inner host element -- so
+   * `.children.join('')` stringifies a React test instance and always reads `"[object Object]"`,
+   * whatever the real string is. Walking the rendered JSON instead reaches the string leaves,
+   * reusing `leaves` above (the same thing `texts` does, narrowed to one subtree).
+   */
+  const jsonById = (node, id) => {
+    if (node == null || typeof node === 'string') return null;
+    if (Array.isArray(node)) {
+      for (const child of node) { const hit = jsonById(child, id); if (hit) return hit; }
+      return null;
+    }
+    if (node.props?.testID === id) return node;
+    return jsonById(node.children, id);
+  };
+  const textById = (tree, id) => leaves(jsonById(tree.toJSON(), id)).join('');
   const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
   const render = async () => {
@@ -262,7 +280,7 @@ describe('the welcome gate wired into AppNavigator.js (074 T061)', () => {
       await press(tree, 'welcome-choose-photos');
 
       expect(texts(tree)).toContain('capture/CaptureScreen');
-      expect(byId(tree, 'capture-stub-params').children.join('')).toBe(JSON.stringify({ mode: 'new' }));
+      expect(textById(tree, 'capture-stub-params')).toBe(JSON.stringify({ mode: 'new' }));
       expect(texts(tree)).not.toContain('2 of 3');
       expect(tryById(tree, 'welcome-overlay')).toBeNull();
     });
