@@ -37,6 +37,7 @@ import { placesColours, usePlacesColours } from '../components/places/placesThem
 import { buildPlacesTree, visibleRows, pruneOpenKeys, SORTS } from '../utils/placesTree';
 import { placeDrawing } from '../assets/places';
 import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
+import PlacesAudienceSwitch from '../components/places/PlacesAudienceSwitch';
 import MemoryDetailModal from '../components/places/MemoryDetailModal';
 import { pickThenNow } from '../utils/thenNow';
 import MemoryRequestCard from '../components/places/MemoryRequestCard';
@@ -51,15 +52,6 @@ import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-// The filter tabs themselves (Everyone / Family / Friends) -- real UI configuration, not
-// invented data. Used to live in data/placesData.js alongside the mock people/memories; moved
-// in here with that file's deletion (053 T018, research R11) since nothing else reads it.
-const PLACE_FILTERS = [
-  { id: 'everyone', label: 'Everyone', icon: 'globe-outline' },
-  { id: 'family', label: 'Family', icon: 'heart-outline' },
-  { id: 'friends', label: 'Friends', icon: 'people-outline' },
-];
 
 // 077 (FR-016): the three orders, in the order a tap on a sort control steps through them.
 const SORT_LABELS = { memories: 'Most memories', recent: 'Most recent', name: 'A to Z' };
@@ -163,50 +155,6 @@ const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
           onChangeText={onSearchChange}
         />
       </View>
-    </View>
-  );
-});
-
-/**
- * Filter tab bar
- */
-const FilterTabs = memo(({ button, onButtonChange }) => {
-  const { palette } = useLook();
-  const { TEXT_MUTED } = usePlacesColours();
-  const styles = useStyles();
-  return (
-    <View style={styles.filterContainer}>
-      <ScrollView 
-        horizontal 
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterScroll}
-      >
-        {PLACE_FILTERS.map((filter) => (
-          <TouchableOpacity
-            key={filter.id}
-            style={[
-              styles.filterTab,
-              button === filter.id && styles.filterTabActive,
-            ]}
-            onPress={() => onButtonChange(filter.id)}
-            testID={`places-filter-${filter.id}`}
-          >
-            <Ionicons 
-              name={filter.icon} 
-              size={16} 
-              color={button === filter.id ? palette.onPrimary : TEXT_MUTED} 
-            />
-            <Text 
-              style={[
-                styles.filterTabText,
-                button === filter.id && styles.filterTabTextActive,
-              ]}
-            >
-              {filter.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
     </View>
   );
 });
@@ -763,11 +711,8 @@ export default function PlacesScreen() {
         onAvatarPress={handleAvatarPress} 
       />
 
-      {/* Filter Tabs */}
-      <FilterTabs 
-        button={button} 
-        onButtonChange={setButton} 
-      />
+      {/* Filter Tabs: 077 T044, a soft segmented switch of the Places screen's own (FR-030) */}
+      <PlacesAudienceSwitch value={button} onChange={setButton} />
 
       {/* 077 FR-016: the panel's own order (countries, states, cities). */}
       <View style={styles.sortBar}>
@@ -1075,36 +1020,6 @@ const useStyles = makeStyles((p) => {
     flex: 1,
     fontSize: 14,
     color: TEXT_COLOR,
-  },
-
-  // Filter Tabs
-  filterContainer: {
-    backgroundColor: SURFACE_COLOR,
-    paddingVertical: 8,
-  },
-  filterScroll: {
-    paddingHorizontal: 16,
-    gap: 8,
-  },
-  filterTab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: p.fillOnPanel,
-    gap: 6,
-  },
-  filterTabActive: {
-    backgroundColor: PRIMARY_COLOR,
-  },
-  filterTabText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: TEXT_MUTED,
-  },
-  filterTabTextActive: {
-    color: p.onPrimary,
   },
 
   // Places List

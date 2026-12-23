@@ -19,10 +19,11 @@ import { countryFlag } from '../../utils/countryFlag';
 import { usePlacesColours, placesColours } from './placesTheme';
 import PlacePicture from './PlacePicture';
 
+// 077 T044 (FR-030): softer weights than before (country 700 -> 600, state and city 600 -> 500).
 const LEVEL_STYLES = [
-  { fontSize: 17, fontWeight: '700', inset: 0 }, // country
-  { fontSize: 16, fontWeight: '600', inset: 10 }, // state
-  { fontSize: 15, fontWeight: '600', inset: 20 }, // city
+  { fontSize: 17, fontWeight: '600', inset: 0 }, // country
+  { fontSize: 16, fontWeight: '500', inset: 10 }, // state
+  { fontSize: 15, fontWeight: '500', inset: 20 }, // city
 ];
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -104,7 +105,7 @@ export default function PlaceGroupHeader({
 }
 
 const useStyles = makeStyles((p) => {
-  const { TEXT_COLOR, TEXT_MUTED, BORDER_COLOR, SURFACE_COLOR } = placesColours(p);
+  const { TEXT_COLOR, TEXT_MUTED } = placesColours(p);
   return {
   row: {
     flexDirection: 'row',
@@ -113,15 +114,14 @@ const useStyles = makeStyles((p) => {
     paddingVertical: 8,
     paddingLeft: 8,
     paddingRight: 4,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderRadius: 14,
     overflow: 'hidden',
   },
-  // Each level is tinted under its parent (FR-004).
-  level0: { backgroundColor: SURFACE_COLOR },
-  level1: { backgroundColor: p.placesTint },
-  level2: { backgroundColor: p.primaryTintSoft },
+  // Each level is tinted under its parent (FR-004). 077 T044 (FR-030): the rows are flat (no
+  // border) and the tint softens level by level, all from the look palette (FR-029).
+  level0: { backgroundColor: p.primaryTint },
+  level1: { backgroundColor: p.primaryTintSoft },
+  level2: { backgroundColor: p.selectedTint },
   left: { marginRight: 10 },
   leftRound: { width: 44, height: 44, borderRadius: 22 },
   leftCity: { width: 56, height: 40, borderRadius: 8 },

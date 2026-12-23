@@ -15,7 +15,7 @@
  * views), `contributors` ({ shown, total }) and `photos`.
  */
 import React, { memo, useState } from 'react';
-import { View, Text, TouchableOpacity, Image } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Avatar from '../Avatar';
 import IWasHereIndicator from './IWasHereIndicator';
@@ -62,12 +62,12 @@ export const FaceStack = memo(({ people, total, size = 26, max = 4 }) => {
   );
 });
 
-const YearRow = memo(({ place, view, onYearPress }) => {
+const YearRow = memo(({ place, view, onYearPress, last = false }) => {
   const styles = useStyles();
   return (
     <TouchableOpacity
       testID={`place-year-${place.id}-${view.year}`}
-      style={styles.yearRow}
+      style={[styles.yearRow, last && styles.yearRowLast]}
       onPress={() => onYearPress(place, view.year)}
       accessibilityRole="button"
       accessibilityLabel={`${view.year}, ${memoriesLabel(view.count)}`}
@@ -132,8 +132,8 @@ function PlaceCard({ node, isSelected = false, onPress, onYearPress, inset = 0 }
 
       {years.length ? (
         <View style={styles.years}>
-          {years.map((view) => (
-            <YearRow key={view.year} place={place} view={view} onYearPress={onYearPress} />
+          {years.map((view, i) => (
+            <YearRow key={view.year} place={place} view={view} onYearPress={onYearPress} last={i === years.length - 1} />
           ))}
         </View>
       ) : null}
@@ -144,38 +144,39 @@ function PlaceCard({ node, isSelected = false, onPress, onYearPress, inset = 0 }
 export default memo(PlaceCard);
 
 const useStyles = makeStyles((p) => {
-  const { PRIMARY_COLOR, PRIMARY_TEXT, SURFACE_COLOR, TEXT_COLOR, TEXT_MUTED, BORDER_COLOR } = placesColours(p);
+  const { PRIMARY_COLOR, PRIMARY_TEXT, SURFACE_COLOR, TEXT_COLOR, TEXT_MUTED } = placesColours(p);
   return {
   container: { marginBottom: 4 },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: SURFACE_COLOR,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: BORDER_COLOR,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: p.primaryWash,
     padding: 10,
   },
-  cardSelected: { borderColor: PRIMARY_COLOR, borderWidth: 2, backgroundColor: p.backgroundPlaces },
+  // 077 T044 (FR-030): the selected place has an outline in the primary colour, on its own surface.
+  cardSelected: { borderColor: PRIMARY_COLOR },
   photoWrap: { marginRight: 12 },
   photo: { width: 72, height: 72, borderRadius: 10 },
   iWasHere: { position: 'absolute', bottom: -4, right: -6 },
   textColumn: { flex: 1 },
   name: { fontSize: 15, fontWeight: '600', color: TEXT_COLOR },
   countRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  count: { fontSize: 13, fontWeight: '600', color: PRIMARY_TEXT },
+  count: { fontSize: 13, fontWeight: '500', color: PRIMARY_TEXT },
   facesRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8, gap: 8 },
   people: { fontSize: 12, color: TEXT_MUTED },
   indicator: { width: 26, alignItems: 'flex-end' },
   faceStack: { flexDirection: 'row', alignItems: 'center' },
   face: { borderWidth: 2, borderColor: p.surfaceEdge },
   more: { backgroundColor: p.lineGrey, alignItems: 'center', justifyContent: 'center' },
-  moreText: { fontSize: 10, fontWeight: '600', color: TEXT_MUTED },
+  moreText: { fontSize: 10, fontWeight: '500', color: TEXT_MUTED },
   years: {
     marginLeft: 20,
     marginTop: 2,
-    borderLeftWidth: 1,
-    borderLeftColor: BORDER_COLOR,
+    borderLeftWidth: 1.5,
+    borderLeftColor: p.primaryWash,
   },
   yearRow: {
     flexDirection: 'row',
@@ -183,11 +184,13 @@ const useStyles = makeStyles((p) => {
     paddingVertical: 7,
     paddingLeft: 12,
     paddingRight: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
+    // 077 T044 (FR-030): a hairline between year rows, none under the last.
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: p.primaryWash,
     gap: 10,
   },
-  yearLabel: { fontSize: 13, fontWeight: '600', color: TEXT_COLOR, minWidth: 40 },
+  yearRowLast: { borderBottomWidth: 0 },
+  yearLabel: { fontSize: 13, fontWeight: '500', color: TEXT_COLOR, minWidth: 40 },
   yearFaces: { flex: 1 },
   yearCount: { fontSize: 12, color: TEXT_MUTED },
   };

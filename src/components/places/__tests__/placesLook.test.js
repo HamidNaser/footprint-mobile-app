@@ -90,7 +90,8 @@ describe('077 T044 the chips are a soft segmented switch (FR-030)', () => {
 
     expect(flat(host(tree, 'places-audience-switch')).backgroundColor).toBe(p.placesTint);
     const selected = flat(host(tree, 'places-filter-family'));
-    expect(selected.backgroundColor).toBe(p.segmentActive);
+    // The pill is the panel's own surface: white on White; on Dark a panel that still shows on the tinted track.
+    expect(selected.backgroundColor).toBe(p.surface);
     ['everyone', 'friends'].forEach((id) => {
       const bg = flat(host(tree, `places-filter-${id}`)).backgroundColor;
       expect(bg === undefined || bg === 'transparent').toBe(true);
@@ -132,7 +133,7 @@ describe('077 T044 rows are flat and tinted by level (FR-030)', () => {
     const tree = await renderLook(rows(), look);
     const [s0, s1, s2] = ['g0', 'g1', 'g2'].map((id) => flat(host(tree, id)));
     [s0, s1, s2].forEach((s) => expect(s.borderWidth || 0).toBe(0));
-    expect(s0.backgroundColor).toBe(p.placesTint);
+    expect(s0.backgroundColor).toBe(p.primaryTint);
     expect(s1.backgroundColor).toBe(p.primaryTintSoft);
     expect(s2.backgroundColor).toBe(p.selectedTint);
   });
