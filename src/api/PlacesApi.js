@@ -27,6 +27,8 @@ const adaptGeography = (g) =>
 const adaptPerson = (p) => ({
   userId: p.userId,
   avatar: p.avatar ?? null,
+  // 077: display name resolved by the Hub; null when the person has no profile.
+  name: p.name ?? null,
   relations: p.relations || [],
   memoryCount: p.memoryCount || 0,
 });
@@ -37,6 +39,13 @@ const adaptPerson = (p) => ({
  * "untold story") get safe defaults so the UI never crashes. Memory counts are
  * provided (per person, in `people`) and carried through by adaptPerson.
  */
+const adaptCovers = (covers, image) => ({
+  // Older Hubs send no covers: everyone falls back to the plain image, the rest to null.
+  everyone: covers?.everyone ?? image ?? null,
+  family: covers?.family ?? null,
+  friends: covers?.friends ?? null,
+});
+
 const adaptPlace = (place) => {
   const years = (place.years || []).map((y) => {
     const people = (y.people || []).map(adaptPerson);
@@ -59,6 +68,8 @@ const adaptPlace = (place) => {
     // be an Unsplash travel shot, so an unphotographed place in Amman showed a
     // stranger's picture of somewhere else beside a real family memory.
     image: place.image || null,
+    // 077: a cover per audience chip (each a URL or null; null fails closed).
+    covers: adaptCovers(place.covers, place.image || null),
     geography: adaptGeography(place.geography),
     status: adaptStatus(place.status),
     // PlaceResponse (list) carries no IWasHere — only PlaceDetailResponse does.
@@ -73,10 +84,11 @@ const adaptPlace = (place) => {
 };
 
 /**
- * Get all places with memories. Takes no arguments: the tree filters and searches locally.
- * @returns {Promise<Place[]>}
+ * Get all places with memories plus the approved place pictures (077) the response carries.
+ * Takes no arguments: the tree filters and searches locally.
+ * @returns {Promise<{places: Place[], pictures: Object[]}>}
  */
-export const getPlaces = async () => {
+export const getPlacesWithPictures = async () => {
   const url = buildUrl(API_CONFIG.HUB_BASE_URL, '/places');
   let data;
   try {
@@ -90,8 +102,18 @@ export const getPlaces = async () => {
     }
     throw err;
   }
-  return (data?.places || []).map(adaptPlace);
+  return {
+    places: (data?.places || []).map(adaptPlace),
+    pictures: Array.isArray(data?.pictures) ? data.pictures : [],
+  };
 };
+
+/**
+ * Get all places with memories. Callers that only need the list use this; the pictures
+ * list is available from getPlacesWithPictures.
+ * @returns {Promise<Place[]>}
+ */
+export const getPlaces = async () => (await getPlacesWithPictures()).places;
 
 /**
  * Adapt a backend PlaceMemoryResponse to the shape the memory cards render.
@@ -416,6 +438,7 @@ export const updateMemoryRequest = async (requestId, { status, memoryId }) => {
 
 export default {
   getPlaces,
+  getPlacesWithPictures,
   getPlace,
   getPlaceYearMemories,
   getPlaceMemories,

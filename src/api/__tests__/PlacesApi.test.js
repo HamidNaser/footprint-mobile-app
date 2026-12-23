@@ -198,8 +198,8 @@ describe('getPlaces', () => {
     );
     const [place] = await getPlaces();
     expect(place.years[0].people).toEqual([
-      { userId: 'u1', avatar: 'a1', relations: ['self'], memoryCount: 5 },
-      { userId: 'member:9', avatar: null, relations: ['family'], memoryCount: 0 },
+      { userId: 'u1', avatar: 'a1', name: null, relations: ['self'], memoryCount: 5 },
+      { userId: 'member:9', avatar: null, name: null, relations: ['family'], memoryCount: 0 },
     ]);
     expect(place.years[1].people).toEqual([]);
   });
