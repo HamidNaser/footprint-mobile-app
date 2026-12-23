@@ -74,6 +74,18 @@ export function AuthProvider({ children }) {
    * for this process), and `loadStoredAuth` below is where that happens: a screen gets a plain
    * boolean that is already settled by the time anything renders. `LoginScreen.js` is its one
    * consumer.
+   *
+   * **This is a one-shot snapshot, not a live value.** It is read exactly once, immediately
+   * after `migrate()` in `loadStoredAuth` at startup, and never again. `SecureTokenStore`'s own
+   * `memoryOnly` is a module-level flag it can still flip later in the same session -- `setTokens`
+   * sets it when a write to protected storage fails mid-session, and a later successful write
+   * clears it again -- and none of that reaches this state, because the store offers no
+   * subscription or callback to report a change. So a phone where protected storage was fine at
+   * launch and failed afterwards reads `false` here for the rest of the run. Making it live would
+   * mean adding a change notification to `SecureTokenStore` and subscribing to it here; that is
+   * left undone deliberately, and the flag should be read as "protected storage was unavailable
+   * when the app started", which is exactly what US5 AS-3's "a fresh sign-in is asked for every
+   * time the app is opened" message is about.
    */
   const [protectedStorageUnavailable, setProtectedStorageUnavailable] = useState(false);
   // Feature 042 (FR-010): the erase date shown after a deletion request. Held here, above the

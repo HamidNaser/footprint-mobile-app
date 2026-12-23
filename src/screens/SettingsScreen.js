@@ -421,8 +421,17 @@ export default function SettingsScreen({ navigation }) {
    *
    * Optional-chained because many suites across this repo mount `SettingsScreen` with a bare
    * `{ goBack, navigate }` stand-in -- the screen must not require a real navigator to render.
-   * React Navigation does not fire `focus` for a screen that is already focused when the
-   * listener is added, so this never duplicates the mount read.
+   *
+   * Known, deliberately-accepted gap (review fix): on the very first mount this read happens
+   * TWICE. An earlier version of this comment claimed React Navigation does not fire `focus`
+   * for a screen that is already focused when the listener is added -- that is false for the
+   * initial focus-on-mount case, which fires after the effect has subscribed, so the mount read
+   * above and a focus read both run. This repo's `EventsScreen.js` guards exactly this with a
+   * `hasLeft` ref ("Only after the person has left once, so the first focus does not load
+   * twice"), and that is the pattern to copy if this ever needs fixing. It is left unguarded
+   * here because the cost is one extra idempotent `SecondStepApi.getStatus()` GET on mount and
+   * nothing else: no write, no visible state change, and a failed read leaves the last-known
+   * value in place.
    */
   useEffect(() => {
     const unsubscribe = navigation?.addListener?.('focus', loadSecondStepStatus);

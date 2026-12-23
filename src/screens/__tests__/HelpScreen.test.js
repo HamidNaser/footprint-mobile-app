@@ -24,19 +24,25 @@ jest.mock('react-native-safe-area-context', () => {
 jest.mock('../../config/support', () => ({ SUPPORT_EMAIL: '' }));
 
 /**
- * 074 T069a (US6, FR-018, SC-008, R17): `src/services/welcomeReplayBridge.js` does not exist
- * yet -- T069 builds it, as the trigger this task pins for it to match (see the describe block
- * below for the full reasoning). Mocked with `{ virtual: true }` so this file never depends on
- * that module actually being on disk: Jest's own resolver would otherwise refuse to register a
- * mock for a path it cannot find, which is exactly backwards for a RED test describing a module
- * that is deliberately not built yet. `{ virtual: true }` is forward-compatible too -- it keeps
- * working once T069 creates the real file, so this line never needs to change at GREEN time.
+ * 074 T069a (US6, FR-018, SC-008, R17): the replay trigger this task pins for T069 to match (see
+ * the describe block below for the full reasoning).
+ *
+ * This was originally registered with `{ virtual: true }`, from when T069 had not yet created
+ * `src/services/welcomeReplayBridge.js` and Jest's resolver would have refused to register a mock
+ * for a path it could not find. T069 has since built the real module, and the `{ virtual: true }`
+ * flag was then not merely redundant but actively wrong: a virtual mock is keyed separately from
+ * the resolved real module, so as soon as any *other* suite in the same Jest worker process had
+ * already loaded the real `welcomeReplayBridge`, this registration stopped taking effect here.
+ * `onPress` then resolved to the real `requestWelcomeReplay` (which iterates an empty listener
+ * set and records nothing), and the press test below saw 0 calls instead of 1 -- a pass or a
+ * failure decided by whatever happened to run before it in the same worker. Removed; the module
+ * is real now, so an ordinary mock registration is both sufficient and order-independent.
  */
 const mockRequestWelcomeReplay = jest.fn();
 jest.mock('../../services/welcomeReplayBridge', () => ({
   requestWelcomeReplay: (...args) => mockRequestWelcomeReplay(...args),
   onWelcomeReplayRequested: jest.fn(() => jest.fn()),
-}), { virtual: true });
+}));
 
 /** Proves the "Getting started" row's own visibility, and tapping its button, never themselves
  * reach the network -- see the describe block below for why this matters (FR-018's "unconditional"
