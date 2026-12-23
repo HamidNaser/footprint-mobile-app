@@ -1,4 +1,6 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, {
+  useMemo, useState, useEffect, useRef,
+} from 'react';
 import { DefaultTheme, NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -116,11 +118,39 @@ function withCaptureFab(ScreenComponent) {
  * gate only decides *when* a replay instance exists at all, never what it does once shown.
  * `onFinish` simply closes this gate again (Skip, or reaching the end of Start), the same contract
  * the real instance's own internal `status` state uses to hide itself.
+ *
+ * 074 T069 fix round 1 (review finding, Important 1): the real instance's own `status` starts at
+ * `'checking'` and renders nothing until its `getStatus()` call resolves -- a window this gate
+ * used to ignore entirely, since it only listened to the bridge. A replay requested in that
+ * window (plausible: Settings -> Help is reachable before a brand-new account's first
+ * `getStatus()` settles) used to mount a second overlay that, once the real one resolved
+ * `pending: true`, ended up mounted *at the same time* as the real one -- two full-screen
+ * overlays stacked, the replay painting on top, and dismissing it revealing the real one
+ * underneath as an unprompted "second" welcome. Fixed by having `AppNavigatorBody` track the real
+ * instance's own resolved `status` (via the new `onStatusChange` prop on `WelcomeScreen.js`) and
+ * pass down whether it is still unresolved or currently shown (`realWelcomeActive`); this gate
+ * simply no-ops the request while that is true, rather than opening and risking a collision. This
+ * is the simple, defensible reading the review called out as acceptable: if the real welcome is
+ * already showing (or about to), "Show the welcome" from Help is moot anyway -- the person is
+ * either already looking at it or about to be. A due privacy question already no-ops this same
+ * tap for a different, pre-existing reason: `WelcomeScreen.js`'s own `if (due.length > 0) return
+ * null;` makes even a successfully-opened replay instance render nothing while a privacy question
+ * is due, inherited here unchanged.
  */
-function WelcomeReplayGate({ navigationRef }) {
+function WelcomeReplayGate({ navigationRef, realWelcomeActive }) {
   const [open, setOpen] = useState(false);
 
-  useEffect(() => onWelcomeReplayRequested(() => setOpen(true)), []);
+  // The bridge listener below is registered once (empty deps) and must never close over a stale
+  // `realWelcomeActive` value, so its current value is read through a ref kept in sync every
+  // render rather than captured at subscribe time.
+  const realWelcomeActiveRef = useRef(realWelcomeActive);
+  useEffect(() => { realWelcomeActiveRef.current = realWelcomeActive; }, [realWelcomeActive]);
+
+  useEffect(() => onWelcomeReplayRequested(() => {
+    // No-op while the real instance is still resolving its own status, or is currently shown --
+    // see this component's own doc comment above for why.
+    if (!realWelcomeActiveRef.current) setOpen(true);
+  }), []);
 
   if (!open) return null;
 
@@ -229,6 +259,15 @@ function AppNavigatorBody() {
     navigationRef,
     enabled: isAuthenticated,
   });
+
+  // 074 T069 fix round 1: the real, permanently-mounted `WelcomeScreen` instance's own resolved
+  // status ('checking' | 'shown' | 'hidden', `WelcomeScreen.js`), reported through the new
+  // `onStatusChange` prop so `WelcomeReplayGate` can tell whether it is safe to open a second,
+  // replay instance without ever having both visibly mounted at once. Starts at 'checking' --
+  // the same value the real instance's own `status` state starts at -- so a replay requested
+  // before the very first render settles is blocked by default, not let through by a guess.
+  const [realWelcomeStatus, setRealWelcomeStatus] = useState('checking');
+  const realWelcomeActive = realWelcomeStatus === 'checking' || realWelcomeStatus === 'shown';
 
   // 069 T061: an event link opened while signed out is kept and opened after sign-in.
   useSavedEventLink({ navigationRef, isAuthenticated, isLoading });
@@ -537,11 +576,16 @@ function AppNavigatorBody() {
     {/* 074 (T061/T062, US4): same "over the app" pattern, one line below -- WelcomeScreen itself
         reads usePrivacyStatus() and renders nothing while PrivacyQuestionsGate has something due,
         so the two never compete for the same frame. */}
-    {isAuthenticated ? <WelcomeScreen navigationRef={navigationRef} /> : null}
+    {isAuthenticated ? (
+      <WelcomeScreen navigationRef={navigationRef} onStatusChange={setRealWelcomeStatus} />
+    ) : null}
     {/* 074 T069 (US6, FR-018, SC-008): Help's "Show the welcome" replay -- a second instance,
         gated on the bridge rather than on authentication alone, so it only ever exists once
-        actually asked for. See WelcomeReplayGate's own doc comment above. */}
-    {isAuthenticated ? <WelcomeReplayGate navigationRef={navigationRef} /> : null}
+        actually asked for. See WelcomeReplayGate's own doc comment above -- `realWelcomeActive`
+        (fix round 1) is what stops it ever being mounted at the same time as the real one. */}
+    {isAuthenticated ? (
+      <WelcomeReplayGate navigationRef={navigationRef} realWelcomeActive={realWelcomeActive} />
+    ) : null}
     </View>
   );
 }

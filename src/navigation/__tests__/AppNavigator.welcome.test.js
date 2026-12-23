@@ -312,4 +312,74 @@ describe('the welcome gate wired into AppNavigator.js (074 T061)', () => {
       expect(texts(tree)).toContain('Welcome to FootPrint');
     });
   });
+
+  /**
+   * 074 T069 fix round 1 (review finding, Important 1 and 2): the real end-to-end wiring between
+   * Help's "Show the welcome" button and `WelcomeReplayGate` -- exercised here against the *real*
+   * `AppNavigator`/`AppNavigatorBody`, with both the permanent `WelcomeScreen` instance and
+   * `WelcomeReplayGate` mounted, exactly as a person signed in would have them. `HelpScreen` itself
+   * is stubbed (`mockPlainLeafScreens`, same as every other leaf screen in this file), so the
+   * button press itself is simulated the same way `HelpScreen.js`'s own `onPress` does it: calling
+   * `requestWelcomeReplay()` directly, the one real, unmocked module both `HelpScreen.js` and
+   * `WelcomeReplayGate` share.
+   */
+  describe('WelcomeReplayGate never collides with the real, permanently-mounted WelcomeScreen instance (fix round 1)', () => {
+    // Counts actual rendered host nodes carrying this testID, via the host-level `toJSON()` tree
+    // -- not `findAllByProps`, which (per `WelcomeStepOnePoints`'s own doc comment above) can
+    // match a single real `View`'s composite layer and its host layer both, which would make an
+    // actual-collision count unreliable in either direction.
+    const countOverlayHostNodes = (tree) => {
+      const walk = (node) => {
+        if (!node || typeof node !== 'object') return 0;
+        const own = node.props && node.props.testID === 'welcome-overlay' ? 1 : 0;
+        const kids = node.children || [];
+        return own + kids.reduce((sum, c) => sum + walk(c), 0);
+      };
+      const root = tree.toJSON();
+      return Array.isArray(root) ? root.reduce((sum, r) => sum + walk(r), 0) : walk(root);
+    };
+
+    it('a tap on "Show the welcome" opens the replay overlay once the real instance has resolved hidden (already-seen-welcome account)', async () => {
+      welcomeApi.getStatus.mockResolvedValue({ pending: false });
+      const tree = await render();
+
+      // The real instance resolved "not pending": nothing shows yet.
+      expect(countOverlayHostNodes(tree)).toBe(0);
+
+      const { requestWelcomeReplay } = require('../../services/welcomeReplayBridge');
+      await act(async () => { requestWelcomeReplay(); });
+      await flush();
+
+      expect(countOverlayHostNodes(tree)).toBe(1);
+      expect(texts(tree)).toContain('Welcome to FootPrint');
+    });
+
+    it('ignores "Show the welcome" while the real instance is still resolving, and only the real one ends up shown once it resolves pending -- the two are never both mounted at once', async () => {
+      let resolveStatus;
+      welcomeApi.getStatus.mockReturnValue(new Promise((resolve) => { resolveStatus = resolve; }));
+      const tree = await render(); // the real instance's own getStatus() has not resolved yet
+
+      expect(countOverlayHostNodes(tree)).toBe(0);
+
+      const { requestWelcomeReplay } = require('../../services/welcomeReplayBridge');
+      await act(async () => { requestWelcomeReplay(); });
+      await flush();
+
+      // Pre-fix, this is exactly where the bug lived: `WelcomeReplayGate` had no dependency on
+      // the real instance's status at all, so the replay would already be mounted here, before
+      // the real instance even knows whether it is pending.
+      expect(countOverlayHostNodes(tree)).toBe(0);
+
+      // Now the real instance's status resolves -- a brand-new account, `pending: true`.
+      await act(async () => { resolveStatus({ pending: true }); });
+      await flush();
+
+      // The real instance alone is shown. Pre-fix, the replay opened above would *also* still be
+      // mounted here, giving two simultaneous `welcome-overlay`s -- the double-overlay collision
+      // the review finding described.
+      expect(countOverlayHostNodes(tree)).toBe(1);
+      expect(texts(tree)).toContain('Welcome to FootPrint');
+      expect(texts(tree)).toContain('1 of 3');
+    });
+  });
 });

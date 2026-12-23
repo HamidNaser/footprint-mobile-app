@@ -97,7 +97,9 @@ function WelcomeDot({ accessibilityState, dotStyle }) {
   return <View accessibilityState={accessibilityState} style={dotStyle} />;
 }
 
-export default function WelcomeScreen({ navigationRef, replay = false, onFinish }) {
+export default function WelcomeScreen({
+  navigationRef, replay = false, onFinish, onStatusChange,
+}) {
   const styles = useStyles();
   const { palette } = useLook();
   const { accessToken } = useAuth();
@@ -133,6 +135,14 @@ export default function WelcomeScreen({ navigationRef, replay = false, onFinish 
       .catch(() => { if (live) setStatus('hidden'); }); // fails open: withheld, same as "not pending"
     return () => { live = false; };
   }, [replay, accessToken]);
+
+  // 074 T069 fix round 1: reports every status change to an optional listener, so a second,
+  // independently-mounted instance of this same component (`WelcomeReplayGate` in
+  // `AppNavigator.js`) can tell whether *this* instance is still resolving (`'checking'`) or
+  // currently shown (`'shown'`), without reaching into its internals. Unused by the normal,
+  // permanently-mounted instance's own caller, and a no-op on the replay instance (nobody passes
+  // it there) -- see `AppNavigator.js` for why the real instance alone needs to report this.
+  useEffect(() => { onStatusChange?.(status); }, [onStatusChange, status]);
 
   // Subscribes once, the judgement call T061's header flags -- but `navigationRef.current` (from
   // `useNavigationContainerRef()`) is not necessarily populated yet on this component's very first
