@@ -390,10 +390,23 @@ describe('a right code signs in exactly like an ordinary login', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Whole-branch review fix (Important 2): these fixtures now carry `code`, the field the real
+// Auth service actually sends. `Footprint.Auth.Contracts.AuthErrorResponse` is
+// `{ required string Code; required string Message; }`, and
+// `AuthController.LoginSecondStep` builds exactly `new AuthErrorResponse { Code = ex.Code,
+// Message = ex.Message }` for every one of its answers -- so the body is `{"code":...}` over
+// the wire, and there is no `errorCode` anywhere in it. Built with `errorCode`, this block
+// pinned a contract the server does not use: `loginSecondStep` read `data.errorCode`, the suite
+// agreed with itself, and against the real backend `error.code` came back `undefined` for all
+// three failures, collapsing them into one generic message. The last test below keeps the
+// `errorCode`/`error` fallback honest for any other caller or proxy that does send one.
+// ---------------------------------------------------------------------------
+
 describe('FR-017: a wrong code on the code step is a sign-in failure, never a session failure', () => {
   it('a 401 invalid_code never clears a token, never signs anyone out, and never retries', async () => {
     const auth = await getAuth();
-    reply(401, { errorCode: 'invalid_code', message: 'That code was not accepted. Please try again.' });
+    reply(401, { code: 'invalid_code', message: 'That code was not accepted. Please try again.' });
 
     const err = await act(async () => auth().loginSecondStep('chal-abc', { code: '000000' }).catch((e) => e));
 
@@ -409,7 +422,7 @@ describe('FR-017: a wrong code on the code step is a sign-in failure, never a se
 
   it('a locked account (429 too_many_attempts) carries Retry-After and a distinct message', async () => {
     const auth = await getAuth();
-    reply(429, { errorCode: 'too_many_attempts', message: 'Too many attempts. Try again later.' }, { 'Retry-After': '900' });
+    reply(429, { code: 'too_many_attempts', message: 'Too many attempts. Try again later.' }, { 'Retry-After': '900' });
 
     const err = await act(async () => auth().loginSecondStep('chal-abc', { code: '000000' }).catch((e) => e));
 
@@ -421,7 +434,7 @@ describe('FR-017: a wrong code on the code step is a sign-in failure, never a se
 
   it('an expired or forged challenge (401 challenge_expired) carries its own distinct message', async () => {
     const auth = await getAuth();
-    reply(401, { errorCode: 'challenge_expired', message: 'This code has expired. Please log in again.' });
+    reply(401, { code: 'challenge_expired', message: 'This code has expired. Please log in again.' });
 
     const err = await act(async () => auth().loginSecondStep('chal-abc', { code: '000000' }).catch((e) => e));
 
@@ -434,15 +447,78 @@ describe('FR-017: a wrong code on the code step is a sign-in failure, never a se
     const auth = await getAuth();
     const messages = new Set();
 
-    reply(401, { errorCode: 'invalid_code', message: 'That code was not accepted. Please try again.' });
+    reply(401, { code: 'invalid_code', message: 'That code was not accepted. Please try again.' });
     messages.add((await act(async () => auth().loginSecondStep('c', { code: '0' }).catch((e) => e))).message);
 
-    reply(429, { errorCode: 'too_many_attempts', message: 'Too many attempts. Try again later.' }, { 'Retry-After': '60' });
+    reply(429, { code: 'too_many_attempts', message: 'Too many attempts. Try again later.' }, { 'Retry-After': '60' });
     messages.add((await act(async () => auth().loginSecondStep('c', { code: '0' }).catch((e) => e))).message);
 
-    reply(401, { errorCode: 'challenge_expired', message: 'This code has expired. Please log in again.' });
+    reply(401, { code: 'challenge_expired', message: 'This code has expired. Please log in again.' });
     messages.add((await act(async () => auth().loginSecondStep('c', { code: '0' }).catch((e) => e))).message);
 
     expect(messages.size).toBe(3);
+  });
+
+  it('still reads a legacy `errorCode` body, and an `error` body, when one arrives', async () => {
+    const auth = await getAuth();
+
+    reply(401, { errorCode: 'invalid_code', message: 'That code was not accepted. Please try again.' });
+    let err = await act(async () => auth().loginSecondStep('chal-abc', { code: '000000' }).catch((e) => e));
+    expect(err.code).toBe('invalid_code');
+
+    reply(401, { error: 'challenge_expired', message: 'This code has expired. Please log in again.' });
+    err = await act(async () => auth().loginSecondStep('chal-abc', { code: '000000' }).catch((e) => e));
+    expect(err.code).toBe('challenge_expired');
+  });
+
+  it('prefers `code` over a `errorCode` that disagrees with it', async () => {
+    const auth = await getAuth();
+    reply(401, { code: 'challenge_expired', errorCode: 'invalid_code', message: 'This code has expired. Please log in again.' });
+
+    const err = await act(async () => auth().loginSecondStep('chal-abc', { code: '000000' }).catch((e) => e));
+
+    expect(err.code).toBe('challenge_expired');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Whole-branch review fix (Important 8): the token-less-200 guard, the same one
+// `resetPasswordWithCode` already carries thirty lines away in the same file (its own describe
+// block is above). `loginSecondStep` called `saveAuth` unconditionally on any 2xx, and nothing
+// downstream catches a missing token -- `getExpiresInSeconds(undefined)` defaults to 3600 and
+// `SecureTokenStore.setTokens` swallows an undefined write -- so a 2xx with no `accessToken`
+// signed the person in with no credential at all.
+// ---------------------------------------------------------------------------
+
+describe('loginSecondStep guards against a token-less 200 (review fix, Important 8)', () => {
+  it('throws rather than signing in when a 200 carries no accessToken', async () => {
+    const auth = await getAuth();
+    reply(200, { user: { id: 'u9', email: 'mira@example.com' } });
+
+    const err = await act(async () => auth().loginSecondStep('chal-abc', { code: '123456' }).catch((e) => e));
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err.code).toBe('NO_SESSION_RETURNED');
+    // Never reached saveAuth: no token written anywhere, and nobody is signed in.
+    expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
+    expect(ApiClient.setTokens).not.toHaveBeenCalled();
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+    expect(auth().isAuthenticated).toBe(false);
+    expect(auth().user).toBeNull();
+  });
+
+  it('throws on an empty 200 body too (parses to {}, which has no accessToken either)', async () => {
+    const auth = await getAuth();
+    global.fetch = jest.fn(async () => ({
+      ok: true, status: 200, text: async () => '', json: async () => ({}),
+      headers: { get: () => null },
+    }));
+
+    const err = await act(async () => auth().loginSecondStep('chal-abc', { code: '123456' }).catch((e) => e));
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err.code).toBe('NO_SESSION_RETURNED');
+    expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
+    expect(auth().isAuthenticated).toBe(false);
   });
 });

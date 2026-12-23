@@ -517,10 +517,35 @@ export function AuthProvider({ children }) {
     if (!response.ok) {
       const error = new Error(data.message || 'That code was not accepted. Please try again.');
       error.status = response.status;
-      error.code = data.errorCode;
+      // Whole-branch review fix (Important 2): the real Auth service serialises its error body from
+      // `Footprint.Auth.Contracts.AuthErrorResponse` -- `{ Code, Message }`, so `code` over the
+      // wire, never `errorCode` (`AuthController.LoginSecondStep` builds exactly
+      // `new AuthErrorResponse { Code = ex.Code, Message = ex.Message }` for all of 401
+      // `invalid_code`/`challenge_expired`, 429 `too_many_attempts` and 503
+      // `second_step_unavailable`). Reading `errorCode` alone left `error.code` undefined against
+      // the real server, collapsing all three into `SecondStepSignInScreen`'s generic fallback
+      // wording -- exactly the distinction FR-017 and this function's own header promise to keep.
+      // The fallback chain is `AccountApi.js`'s own `codeOf`, verbatim, so a server or proxy that
+      // does send `errorCode`/`error` still reads correctly.
+      error.code = data?.code ?? data?.errorCode ?? data?.error;
       const retryAfter = response.headers?.get ? response.headers.get('Retry-After') : null;
       if (retryAfter != null) error.retryAfter = retryAfter;
       throw error;
+    }
+
+    // Whole-branch review fix (Important 8): the same token-less-200 guard `resetPasswordWithCode`
+    // already carries thirty lines above, for the identical reason -- nothing downstream would
+    // catch it. `getExpiresInSeconds(undefined)` falls back to 3600 rather than throwing, and
+    // `SecureTokenStore.setTokens` swallows an undefined access-token write in its own try/catch,
+    // so `saveAuth` would run to completion and flip `isAuthenticated` to true with no real
+    // credential behind it: signed-in-with-no-session, invisible until the next request 401s with
+    // no route back to sign-in. Reachable the moment this build talks to a backend whose
+    // `login/second-step` answers 2xx with anything other than a full `TokenResponse` (an empty
+    // body parses to `{}` here, which is a 2xx with no `accessToken` at all).
+    if (!data.accessToken) {
+      const err = new Error('That code was accepted, but the sign-in did not complete. Please try again.');
+      err.code = 'NO_SESSION_RETURNED';
+      throw err;
     }
 
     await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
