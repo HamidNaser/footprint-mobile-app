@@ -138,6 +138,34 @@ const renderScreen = async (navigate = jest.fn()) => {
   return tree;
 };
 
+/**
+ * Whole-branch review fix (Important 4): a `navigation` stand-in that records its `focus`
+ * listeners so a test can fire one, the way React Navigation does on return-to-screen. Kept
+ * beside `renderScreen` rather than folded into it -- every test above deliberately mounts with
+ * a navigation object carrying no `addListener` at all, which is itself worth keeping: the
+ * screen must not require one (eight `SettingsScreen.*.test.js` suites mount it with a bare
+ * `{ goBack, navigate }`).
+ */
+const renderScreenWithFocus = async (navigate = jest.fn()) => {
+  const focusHandlers = [];
+  const navigation = {
+    goBack: jest.fn(),
+    navigate,
+    addListener: jest.fn((event, handler) => {
+      if (event === 'focus') focusHandlers.push(handler);
+      return jest.fn();
+    }),
+  };
+  let tree;
+  await act(async () => {
+    tree = renderer.create(<SettingsScreen navigation={navigation} />);
+  });
+  const fireFocus = async () => {
+    await act(async () => { await Promise.all(focusHandlers.map((h) => h())); });
+  };
+  return { tree, navigation, fireFocus };
+};
+
 const OFF_STATE = { enabled: false, sparesLeft: 0, hasPassword: true };
 const ON_STATE = { enabled: true, sparesLeft: 6, hasPassword: true };
 const NO_PASSWORD_OFF = { enabled: false, sparesLeft: 0, hasPassword: false };
@@ -199,7 +227,10 @@ describe('SettingsScreen: Two-step sign-in row, on (074 T056, US1, a-p-2fa-on)',
 
     const texts = allText(tree);
     expect(texts).toContain('Two-step sign-in');
-    expect(texts).toContain('On');
+    // Whole-branch review fix (Important 3): the row's own second line now carries the
+    // spare-codes-left count as well (see its own describe block below), so this is the
+    // subtitle's full text rather than the bare 'On' it was before.
+    expect(texts).toContain('On. 6 spare codes left.');
     expect(texts).not.toContain('Turn on');
   });
 
@@ -259,5 +290,150 @@ describe('SettingsScreen: no two-step rows for an account with no password (hasP
     expect(texts).not.toContain('Two-step sign-in');
     expect(texts).not.toContain('Make new spare codes');
     expect(texts).not.toContain('Turn off');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Whole-branch review fix (Important 3): FR-004's "how many spare codes are left" never reached
+// the phone at all. `SecondStepApi.getStatus()` returns `sparesLeft`, `SettingsScreen` stored it
+// in `secondStepStatus`, and nothing rendered it -- `git grep sparesLeft -- src` found only tests
+// and JSDoc. The web equivalent does show it (`SecondStepBlock.jsx`'s own
+// `spareCodesLeftLabel`, "N spare code(s) left"), and that exact content is matched here, carried
+// on the "On" row's own second line the way the web carries it in that row's hint.
+// ---------------------------------------------------------------------------
+
+describe('SettingsScreen: the "On" row says how many spare codes are left (review fix, FR-004)', () => {
+  it('shows the count on the "On" row', async () => {
+    mockGetStatus.mockResolvedValue(ON_STATE);
+    const tree = await renderScreen();
+
+    expect(allText(tree)).toContain('On. 6 spare codes left.');
+  });
+
+  it('says "1 spare code left", singular, when only one is left -- the web\'s own wording', async () => {
+    mockGetStatus.mockResolvedValue({ enabled: true, sparesLeft: 1, hasPassword: true });
+    const tree = await renderScreen();
+
+    expect(allText(tree)).toContain('On. 1 spare code left.');
+  });
+
+  it('says "0 spare codes left" rather than dropping the line when they are all used up', async () => {
+    mockGetStatus.mockResolvedValue({ enabled: true, sparesLeft: 0, hasPassword: true });
+    const tree = await renderScreen();
+
+    expect(allText(tree)).toContain('On. 0 spare codes left.');
+  });
+
+  it('falls back to a bare "On" when the server sent no sparesLeft at all, never "undefined spare codes left"', async () => {
+    mockGetStatus.mockResolvedValue({ enabled: true, hasPassword: true });
+    const tree = await renderScreen();
+
+    const texts = allText(tree);
+    expect(texts).toContain('On');
+    expect(texts.join(' ')).not.toMatch(/undefined|NaN|null/);
+  });
+
+  it('shows no count on the "Off" row -- there are no spare codes to have left', async () => {
+    mockGetStatus.mockResolvedValue(OFF_STATE);
+    const tree = await renderScreen();
+
+    const texts = allText(tree);
+    expect(texts).toContain('Off');
+    expect(texts.join(' ')).not.toContain('spare code');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Whole-branch review fix (Important 4, reproduced live): the row went stale after turning
+// two-step on or off. `useEffect(() => { loadSettings(); }, [])` reads once per mount, and
+// Settings is not remounted when a pushed screen on top of it is popped -- so after
+// `SecondStepManageScreen` turned two-step off and popped back, the row still said "On" until
+// the app was restarted. The second-step status is now re-read on every `focus`, the same
+// `navigation.addListener('focus', ...)` pattern `EventDetailScreen.js` and `EventsScreen.js`
+// already use in this repo; only `getStatus()` is re-read, not the whole of `loadSettings`,
+// since nothing else on the screen is changed from another screen.
+// ---------------------------------------------------------------------------
+
+describe('SettingsScreen: the two-step row re-reads on focus, not only on mount (review fix)', () => {
+  it('subscribes to the navigator\'s focus event', async () => {
+    const { navigation } = await renderScreenWithFocus();
+
+    expect(navigation.addListener).toHaveBeenCalledWith('focus', expect.any(Function));
+  });
+
+  it('shows "Off" after turning two-step off and coming back, without being remounted', async () => {
+    mockGetStatus.mockResolvedValue(ON_STATE);
+    const { tree, fireFocus } = await renderScreenWithFocus();
+    expect(allText(tree)).toContain('On. 6 spare codes left.');
+
+    // What `SecondStepManageScreen`'s "Turn off" leaves behind, then the pop back to Settings.
+    mockGetStatus.mockResolvedValue(OFF_STATE);
+    await fireFocus();
+
+    const texts = allText(tree);
+    expect(texts).toContain('Off');
+    expect(texts).toContain('Turn on');
+    expect(texts).not.toContain('On. 6 spare codes left.');
+    expect(texts).not.toContain('Make new spare codes');
+  });
+
+  it('shows "On" after turning two-step on and coming back', async () => {
+    mockGetStatus.mockResolvedValue(OFF_STATE);
+    const { tree, fireFocus } = await renderScreenWithFocus();
+    expect(allText(tree)).toContain('Off');
+
+    mockGetStatus.mockResolvedValue(ON_STATE);
+    await fireFocus();
+
+    const texts = allText(tree);
+    expect(texts).toContain('On. 6 spare codes left.');
+    expect(texts).toContain('Make new spare codes');
+    expect(texts).not.toContain('Turn on');
+  });
+
+  it('picks up a lower spare-codes count after new codes are made', async () => {
+    mockGetStatus.mockResolvedValue(ON_STATE);
+    const { tree, fireFocus } = await renderScreenWithFocus();
+
+    mockGetStatus.mockResolvedValue({ enabled: true, sparesLeft: 10, hasPassword: true });
+    await fireFocus();
+
+    expect(allText(tree)).toContain('On. 10 spare codes left.');
+  });
+
+  it('re-reads only the two-step status on focus, never the whole settings load', async () => {
+    const SettingsService = require('../../services/SettingsService').default;
+    const { SettingsApi } = require('../../api');
+    const { fireFocus } = await renderScreenWithFocus();
+
+    expect(mockGetStatus).toHaveBeenCalledTimes(1);
+    SettingsService.getStorageMode.mockClear();
+    SettingsApi.getLocationSettings.mockClear();
+    SettingsApi.getSuggestionSettings.mockClear();
+
+    await fireFocus();
+
+    expect(mockGetStatus).toHaveBeenCalledTimes(2);
+    expect(SettingsService.getStorageMode).not.toHaveBeenCalled();
+    expect(SettingsApi.getLocationSettings).not.toHaveBeenCalled();
+    expect(SettingsApi.getSuggestionSettings).not.toHaveBeenCalled();
+  });
+
+  it('keeps whatever it last knew when a focus re-read fails, rather than hiding the row', async () => {
+    mockGetStatus.mockResolvedValue(ON_STATE);
+    const { tree, fireFocus } = await renderScreenWithFocus();
+    expect(allText(tree)).toContain('On. 6 spare codes left.');
+
+    mockGetStatus.mockRejectedValue(new Error('offline'));
+    await fireFocus();
+
+    expect(allText(tree)).toContain('On. 6 spare codes left.');
+  });
+
+  it('mounts without an addListener at all, the way every other SettingsScreen suite does', async () => {
+    mockGetStatus.mockResolvedValue(ON_STATE);
+    const tree = await renderScreen();
+
+    expect(allText(tree)).toContain('Two-step sign-in');
   });
 });

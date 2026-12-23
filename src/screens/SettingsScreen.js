@@ -72,6 +72,27 @@ const LOOK_OPTIONS = [
 ];
 
 /**
+ * 074, whole-branch review fix (Important 3, FR-004): the "Two-step sign-in" row's second line
+ * when it is on.
+ *
+ * `SecondStepApi.getStatus()` has returned `sparesLeft` since T053 and this screen has stored it
+ * since T058, but nothing ever rendered it -- FR-004's "how many spare codes are left" reached
+ * the browser and not the phone. The web's own `SecondStepBlock.jsx` shows it as part of that
+ * row's hint ("You use an authenticator app. N spare codes left."); the count and its
+ * singular/plural wording are taken from that file's `spareCodesLeftLabel` verbatim so the two
+ * platforms say the same thing. Zero is still shown -- "0 spare codes left" is the one count
+ * most worth saying out loud.
+ *
+ * A status with no `sparesLeft` at all (an older server, or a read that only resolved part of
+ * the shape) falls back to the bare "On" this row said before, never "undefined spare codes
+ * left".
+ */
+function secondStepOnSubtitle(sparesLeft) {
+  if (typeof sparesLeft !== 'number' || !Number.isFinite(sparesLeft)) return 'On';
+  return `On. ${sparesLeft} spare code${sparesLeft === 1 ? '' : 's'} left.`;
+}
+
+/**
  * Section header component
  */
 const SectionHeader = memo(({ title, icon }) => {
@@ -360,11 +381,53 @@ export default function SettingsScreen({ navigation }) {
   const [secondStepStatus, setSecondStepStatus] = useState(null);
 
   /**
+   * 074 T056/T058, review fix (Important 4): the two-step state, read on its own.
+   *
+   * Pulled out of `loadSettings` so it can also be re-read on focus. A failed read leaves
+   * whatever was last known in place rather than clearing the row -- the row is hidden only
+   * while the state has never been read at all, never because one later read failed.
+   */
+  const loadSecondStepStatus = useCallback(async () => {
+    try {
+      const status = await SecondStepApi.getStatus();
+      setSecondStepStatus(status ?? null);
+    } catch (error) {
+      console.warn('[SettingsScreen] Could not load two-step sign-in status:', error?.message);
+    }
+  }, []);
+
+  /**
    * Load settings on mount
    */
   useEffect(() => {
     loadSettings();
   }, []);
+
+  /**
+   * Whole-branch review fix (Important 4), reproduced live: the "Two-step sign-in" row went
+   * stale after it was turned on or off.
+   *
+   * Settings pushes `SecondStepSetup`/`SecondStepManage` on top of itself; popping those back
+   * does not remount Settings, so the mount-only read above never ran again and the row kept
+   * saying "On" after two-step had just been turned off -- until the app was restarted.
+   *
+   * `navigation.addListener('focus', ...)` is this repo's own existing pattern for exactly this
+   * (`EventDetailScreen.js:163`, `EventsScreen.js:93`), chosen over `useFocusEffect` because
+   * this screen already takes `navigation` as a prop and does not otherwise depend on being
+   * inside a navigator. Only the second-step status is re-read, not the whole of
+   * `loadSettings`: nothing else on this screen is changed from another screen, so re-reading
+   * storage mode, location precision and the suggestion switches on every focus would be work
+   * for nothing.
+   *
+   * Optional-chained because many suites across this repo mount `SettingsScreen` with a bare
+   * `{ goBack, navigate }` stand-in -- the screen must not require a real navigator to render.
+   * React Navigation does not fire `focus` for a screen that is already focused when the
+   * listener is added, so this never duplicates the mount read.
+   */
+  useEffect(() => {
+    const unsubscribe = navigation?.addListener?.('focus', loadSecondStepStatus);
+    return typeof unsubscribe === 'function' ? unsubscribe : undefined;
+  }, [navigation, loadSecondStepStatus]);
 
   /**
    * Load all settings
@@ -414,12 +477,7 @@ export default function SettingsScreen({ navigation }) {
 
     // 074 T056/T058: the two-step sign-in state, loaded the same separately-failing way -- a
     // failed read here leaves the row hidden rather than shown with a guessed state.
-    try {
-      const status = await SecondStepApi.getStatus();
-      setSecondStepStatus(status ?? null);
-    } catch (error) {
-      console.warn('[SettingsScreen] Could not load two-step sign-in status:', error?.message);
-    }
+    await loadSecondStepStatus();
   };
 
   /**
@@ -814,7 +872,7 @@ export default function SettingsScreen({ navigation }) {
                       icon="shield-checkmark-outline"
                       iconColor={palette.textMuted}
                       title="Two-step sign-in"
-                      subtitle="On"
+                      subtitle={secondStepOnSubtitle(secondStepStatus.sparesLeft)}
                       showChevron={false}
                     />
                     <SettingsRow
