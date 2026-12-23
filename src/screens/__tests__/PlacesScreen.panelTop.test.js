@@ -230,7 +230,7 @@ describe('PlacesScreen group rows (077 FR-003, FR-004)', () => {
     expect(cardIds(tree)).toEqual(['p-house', 'p-shops']);
     const citySort = byTestID(tree, `places-city-sort-${LENEXA}`);
     expect(citySort).toBeTruthy();
-    // Most memories -> Most recent -> A to Z.
+    // Most memories -> Recently visited -> A to Z.
     await tap(tree, `places-city-sort-${LENEXA}`);
     await tap(tree, `places-city-sort-${LENEXA}`);
     expect(byTestID(tree, `places-city-sort-${LENEXA}`).findAllByType(Text).map(textOf).join(' ')).toContain('A to Z');
@@ -240,8 +240,10 @@ describe('PlacesScreen group rows (077 FR-003, FR-004)', () => {
   it('the city sort orders only that city; the panel sort orders countries, states and cities', async () => {
     const tree = await render();
     expect(groupKeys(tree)).toEqual([US, 'c:IT']);
-    // Most memories -> Most recent -> A to Z.
+    // Most memories -> Recently visited -> A to Z (the web's wording, FR-026).
+    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('Most memories');
     await tap(tree, 'places-sort');
+    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('Recently visited');
     await tap(tree, 'places-sort');
     expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('A to Z');
     expect(groupKeys(tree)).toEqual(['c:IT', US]);

@@ -54,7 +54,7 @@ import { makeStyles } from '../theme/makeStyles';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // 077 (FR-016): the three orders, in the order a tap on a sort control steps through them.
-const SORT_LABELS = { memories: 'Most memories', recent: 'Most recent', name: 'A to Z' };
+const SORT_LABELS = { memories: 'Most memories', recent: 'Recently visited', name: 'A to Z' };
 const nextSort = (sort) => SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length];
 
 /** A sort control: "Sort by: <order>", a tap moves to the next order. */
