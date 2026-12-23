@@ -115,7 +115,7 @@ describe('a two-step-off reset signs the person in automatically (FR-019)', () =
   // `notifyIfDeletionCancelled` raises a notice for it. A reset that now signs someone in the
   // same way must give the same notice, not silently drop the field the way an earlier draft of
   // the web's `resetPassword` did.
-  it('raises the same deletion-cancelled notice LoginScreen raises for an ordinary sign-in', async () => {
+  it('raises the same deletion-cancelled notice LoginScreen raises for an ordinary sign-in, and only closes once it is dismissed (fix round 1, Important 2)', async () => {
     const requestPasswordReset = jest.fn().mockResolvedValue({});
     const resetPasswordWithCode = jest.fn().mockResolvedValue({
       user: { id: 'u1', email: 'someone@example.com' },
@@ -131,7 +131,17 @@ describe('a two-step-off reset signs the person in automatically (FR-019)', () =
     expect(Alert.alert).toHaveBeenCalledWith(
       'Your account deletion was cancelled',
       expect.stringMatching(/back as it was/i),
+      expect.any(Array),
     );
+    // Not closed yet: the RN <Modal> must still be fully presented while the alert is up, or
+    // iOS can dismiss the alert along with it (074 T055a fix round 1, Important 2) -- so
+    // `close()` must not have run before the alert's own button is pressed.
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Simulate the person dismissing the alert -- only then does the modal close.
+    const [, , buttons] = Alert.alert.mock.calls[0];
+    await act(async () => { buttons[0].onPress(); });
+
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

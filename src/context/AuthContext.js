@@ -339,6 +339,10 @@ export function AuthProvider({ children }) {
    * carries) -- so this calls `saveAuth` before returning, the same single choke point every
    * other sign-in path in this file funnels through, instead of leaving the caller to send the
    * person back to the ordinary sign-in form to type their new password by hand.
+   *
+   * 074 T055a fix round 1 (Important 1): a 200 that is neither a challenge nor carrying a real
+   * `accessToken` throws rather than reaching `saveAuth` -- see the comment at that guard below
+   * for why nothing downstream would otherwise catch it.
    */
   const resetPasswordWithCode = async (email, code, newPassword) => {
     const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/reset-password`, {
@@ -359,6 +363,22 @@ export function AuthProvider({ children }) {
     // store nothing, exactly like `login`'s own challenge branch above.
     if (data.twoStepRequired) {
       return { twoStepRequired: true, challenge: data.challenge };
+    }
+
+    // 074 T055a fix round 1 (Important 1): a 200 that is neither a challenge nor carrying a
+    // real access token must never reach `saveAuth`. Nothing downstream would catch it --
+    // `getExpiresInSeconds(undefined)` falls back to 3600 rather than throwing, and
+    // `SecureTokenStore.setTokens` swallows an undefined access-token write in its own
+    // try/catch -- so `saveAuth` would still run to completion and flip `isAuthenticated` to
+    // true with no real credential behind it: signed-in-with-no-session, invisible until the
+    // next request 401s with no route back to sign-in. Concretely reachable the moment a phone
+    // build carrying this change talks to a backend that has not yet deployed 074's
+    // reset-password response shape -- the old `200 { message: 'Password reset successfully' }`
+    // body (the exact fixture already pinned above) has no `accessToken` at all. The password
+    // change itself genuinely succeeded server-side by this point; only the automatic sign-in
+    // continuation is what is missing, so say that rather than implying the reset failed.
+    if (!data.accessToken) {
+      throw new Error('Your password was changed. Please sign in.');
     }
 
     await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });

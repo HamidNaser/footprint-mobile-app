@@ -154,9 +154,14 @@ describe('login sends the second-step capability header', () => {
 describe('resetPasswordWithCode sends the second-step capability header', () => {
   it('sends X-Client-Capabilities: second-step on every reset-password call', async () => {
     const auth = await getAuth();
+    // This exact body has no accessToken, so since fix round 1 (Important 1, below) it now
+    // throws rather than signing in -- caught here because this test is only about the header
+    // on the request that was actually sent, not the response.
     reply(200, { message: 'Password reset successfully' });
 
-    await act(async () => { await auth().resetPasswordWithCode('a@b.com', '123456', 'new-pw'); });
+    await act(async () => {
+      await auth().resetPasswordWithCode('a@b.com', '123456', 'new-pw').catch(() => {});
+    });
 
     const [, options] = global.fetch.mock.calls[0];
     expect(options.headers['X-Client-Capabilities']).toBe('second-step');
@@ -189,6 +194,38 @@ describe('resetPasswordWithCode returning a two-step challenge', () => {
     expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
     expect(ApiClient.setTokens).not.toHaveBeenCalled();
     // The only AsyncStorage writes a sign-in could make are saveAuth's -- none happened.
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+    expect(auth().isAuthenticated).toBe(false);
+    expect(auth().user).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 074 T055a fix round 1 (Important 1, found on review). A 200 carrying neither
+// `twoStepRequired` nor a real `accessToken` must never reach `saveAuth` -- that would leave
+// `isAuthenticated` true with no actual credential stored, a "signed in with no session" state
+// nothing else catches. Reachable concretely when a phone build carrying this change talks to a
+// backend that has not yet deployed 074's reset-password response shape: the exact fixture
+// pinned just above this block (`{ message: 'Password reset successfully' }`, no `accessToken`
+// at all) is the old response shape such a backend would still send on a successful, two-step-
+// off reset.
+// ---------------------------------------------------------------------------
+
+describe('resetPasswordWithCode guards against a token-less 200 (fix round 1, Important 1)', () => {
+  it('throws rather than signing in when the response has no accessToken and no twoStepRequired', async () => {
+    const auth = await getAuth();
+    // The exact old-shape, pre-074 body: a genuine success with nothing for saveAuth to use.
+    reply(200, { message: 'Password reset successfully' });
+
+    const err = await act(async () =>
+      auth().resetPasswordWithCode('mira@example.com', '123456', 'new-pw-12345').catch((e) => e),
+    );
+
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/sign in/i);
+    // Never reached saveAuth: no token written, no signed-in state.
+    expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
+    expect(ApiClient.setTokens).not.toHaveBeenCalled();
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
     expect(auth().isAuthenticated).toBe(false);
     expect(auth().user).toBeNull();

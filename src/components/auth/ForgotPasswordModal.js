@@ -83,22 +83,38 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
 
   // Cross-platform alert, matching LoginScreen.js's own helper of the same name/shape --
   // duplicated rather than shared, following this repo's existing convention of each
-  // screen/modal keeping its own copy.
-  const showAlert = (title, message) => {
+  // screen/modal keeping its own copy. `onDismiss`, when given, fires once the alert itself has
+  // actually been dismissed: `window.alert` already blocks until then, so it runs straight
+  // after on web; native `Alert.alert` does not block, so it is wired to the button's own
+  // `onPress` instead (074 T055a fix round 1, Important 2 -- see `closeAfterDeletionNotice`).
+  const showAlert = (title, message, onDismiss) => {
     if (Platform.OS === 'web') {
       window.alert(`${title}\n\n${message}`);
+      onDismiss?.();
     } else {
-      Alert.alert(title, message);
+      Alert.alert(title, message, onDismiss ? [{ text: 'OK', onPress: onDismiss }] : undefined);
     }
   };
 
-  // Feature 042, mirrored here the way LoginScreen's own notifyIfDeletionCancelled is for an
-  // ordinary sign-in: a reset can cancel a pending account deletion exactly like signing in
-  // with the password directly can, and `resetPasswordWithCode`'s response carries the same
+  // 074 T055a fix round 1 (Important 2): the deletion-cancelled notice (feature 042) must
+  // outlive this modal's own dismissal on iOS. `close()` flips the parent's `visible` prop,
+  // which starts dismissing this component's RN <Modal> -- and `saveAuth` has already flipped
+  // `isAuthenticated` by the time this runs, so `AppNavigator` swaps screens in that same
+  // commit. `Alert.alert` presents over the top-most presented view controller, which at that
+  // instant is the RN Modal on its way down, and dismissing a presenting controller typically
+  // takes its own presented alert down with it -- so an alert raised immediately before `close()`
+  // can vanish unseen. `LoginScreen.js`'s own `notifyIfDeletionCancelled` has no such problem (no
+  // modal is being dismissed there), which is why this risk is new to the reset path
+  // specifically. Fixed structurally, not with a timer or a hand-off to `LoginScreen.js`: the
+  // alert is shown first, while the Modal is still fully presented, and `close()` only runs from
+  // the alert's own dismissal (its button's `onPress`) -- so the Modal is never asked to dismiss
+  // while the alert is still live. `resetPasswordWithCode`'s response carries the same
   // `deletionCancelled` field `login`'s does -- read here the same way, not dropped.
-  const notifyIfDeletionCancelled = (result) => {
+  const closeAfterDeletionNotice = (result) => {
     if (result?.deletionCancelled === true) {
-      showAlert('Your account deletion was cancelled', 'Everything is back as it was.');
+      showAlert('Your account deletion was cancelled', 'Everything is back as it was.', close);
+    } else {
+      close();
     }
   };
 
@@ -129,9 +145,10 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
       // Two-step off: resetPasswordWithCode has already stored the session (saveAuth) -- the
       // person is signed in already. Close so the navigator's own isAuthenticated swap takes
       // them to the main app, exactly as an ordinary sign-in does; no more "sign in with your
-      // new password" message, because there is nothing left to sign in to.
-      notifyIfDeletionCancelled(result);
-      close();
+      // new password" message, because there is nothing left to sign in to. Closing is deferred
+      // until after any deletion-cancelled notice is actually dismissed -- see
+      // `closeAfterDeletionNotice` above.
+      closeAfterDeletionNotice(result);
     } catch (err) {
       setError(err.message || 'That code was not accepted. It may have expired.');
     } finally {
