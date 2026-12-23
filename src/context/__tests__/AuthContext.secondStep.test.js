@@ -223,6 +223,10 @@ describe('resetPasswordWithCode guards against a token-less 200 (fix round 1, Im
 
     expect(err).toBeInstanceOf(Error);
     expect(err.message).toMatch(/sign in/i);
+    // 074 T055a fix round 2 (lower-severity item b): a `code` marker, so `ForgotPasswordModal.js`
+    // can show this one in a neutral notice rather than the red/danger error box, without
+    // matching on the message text.
+    expect(err.code).toBe('PASSWORD_CHANGED_NO_SESSION');
     // Never reached saveAuth: no token written, no signed-in state.
     expect(SecureTokenStore.setTokens).not.toHaveBeenCalled();
     expect(ApiClient.setTokens).not.toHaveBeenCalled();

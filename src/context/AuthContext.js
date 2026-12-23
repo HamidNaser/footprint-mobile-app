@@ -378,7 +378,13 @@ export function AuthProvider({ children }) {
     // change itself genuinely succeeded server-side by this point; only the automatic sign-in
     // continuation is what is missing, so say that rather than implying the reset failed.
     if (!data.accessToken) {
-      throw new Error('Your password was changed. Please sign in.');
+      // 074 T055a fix round 2 (lower-severity item b): a `code` marker, not just the message
+      // text, so `ForgotPasswordModal.js` can show this one distinctly (a neutral notice, not a
+      // red/danger error -- the password change itself already succeeded) without matching on
+      // wording that could legitimately change later.
+      const err = new Error('Your password was changed. Please sign in.');
+      err.code = 'PASSWORD_CHANGED_NO_SESSION';
+      throw err;
     }
 
     await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });

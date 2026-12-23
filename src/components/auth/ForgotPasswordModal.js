@@ -9,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
@@ -40,6 +39,34 @@ import SecondStepSignInScreen from '../../screens/SecondStepSignInScreen';
  * shows for an ordinary sign-in's code step -- is shown here in its place; a successful code
  * has already stored the session by the time `onSuccess` runs, exactly as it has for
  * `LoginScreen`'s own second step.
+ *
+ * 074 T055a fix round 2: the deletion-cancelled notice (feature 042) is no longer raised from
+ * inside this component at all -- see `onDone` below. Round 1 tried to fix the notice going
+ * unseen on iOS by making `close()` fire only from the alert's own button `onPress`, which did
+ * not touch the actual cause: `close()` was never the only thing capable of tearing this
+ * `<Modal>` down. `saveAuth` (inside `resetPasswordWithCode`/`loginSecondStep`) flips
+ * `isAuthenticated` to `true` before either call even returns here, and `AppNavigator` renders
+ * `LoginScreen` -- the component this modal is mounted inside -- only on the signed-out branch
+ * of its stack. The moment that flip lands, React removes `LoginScreen` from the tree, and
+ * because this is a native-stack navigator, that is a real iOS view-controller removal -- which
+ * takes this `<Modal>`'s own presented view controller down with it, and any `Alert.alert`
+ * presented on top of *that* along with it, regardless of this component's own `visible`/`close()`
+ * state. No ordering trick inside this file's own lifecycle can fix that, because the thing
+ * doing the tearing-down lives one level up, in `AppNavigator`, not here.
+ *
+ * `LoginScreen.js`'s own `notifyIfDeletionCancelled` -- used for a direct password/Google/
+ * Facebook sign-in -- has no such problem: it calls `Alert.alert` directly against the screen's
+ * own presented surface, with no RN `<Modal>` in between to drag the alert down when the screen
+ * is removed. So the fix is to stop raising the notice from here and instead hand the
+ * `deletionCancelled` fact up to `LoginScreen.js` through `onDone` -- the same prop this
+ * component already accepted -- and let `LoginScreen.js` raise it exactly the way it already
+ * does for its own direct sign-in, through the very same `notifyIfDeletionCancelled` function,
+ * not a parallel copy of it. `close()` (hiding this `<Modal>`) and the call to `onDone` both
+ * happen synchronously, in that order, with nothing awaited in between -- the same shape
+ * `LoginScreen.handleEmailAuth` already has (`saveAuth` flips `isAuthenticated` deep inside
+ * `login()`, then `notifyIfDeletionCancelled(result)` runs synchronously the moment `login()`
+ * resolves) -- so the reset path now races the exact same way the already-working direct
+ * sign-in path does, rather than a different, worse way.
  */
 export default function ForgotPasswordModal({ visible, initialEmail = '', onClose, onDone }) {
   const { requestPasswordReset, resetPasswordWithCode } = useAuth();
@@ -53,6 +80,12 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // 074 T055a fix round 2 (lower-severity item b): a token-less 200 (see `savePassword`'s catch
+  // below) describes a reset that genuinely *succeeded* server-side -- only the automatic
+  // sign-in continuation is missing -- so it is kept out of `error`'s red/danger styling and
+  // shown here instead, in the same neutral tint `noticeText`/`LocationPicker.web.js` already use
+  // elsewhere in this app for an informational (non-error) line.
+  const [notice, setNotice] = useState('');
   // 074 T055a: set when a reset answers a two-step challenge instead of a session -- mirrors
   // `LoginScreen`'s own `challenge` state (T055). While this holds, the modal shows
   // `SecondStepSignInScreen` for the code step in place of the reset form.
@@ -64,6 +97,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
     setPassword('');
     setConfirm('');
     setError('');
+    setNotice('');
     setChallenge(null);
     onClose?.();
   };
@@ -81,45 +115,9 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
     }
   };
 
-  // Cross-platform alert, matching LoginScreen.js's own helper of the same name/shape --
-  // duplicated rather than shared, following this repo's existing convention of each
-  // screen/modal keeping its own copy. `onDismiss`, when given, fires once the alert itself has
-  // actually been dismissed: `window.alert` already blocks until then, so it runs straight
-  // after on web; native `Alert.alert` does not block, so it is wired to the button's own
-  // `onPress` instead (074 T055a fix round 1, Important 2 -- see `closeAfterDeletionNotice`).
-  const showAlert = (title, message, onDismiss) => {
-    if (Platform.OS === 'web') {
-      window.alert(`${title}\n\n${message}`);
-      onDismiss?.();
-    } else {
-      Alert.alert(title, message, onDismiss ? [{ text: 'OK', onPress: onDismiss }] : undefined);
-    }
-  };
-
-  // 074 T055a fix round 1 (Important 2): the deletion-cancelled notice (feature 042) must
-  // outlive this modal's own dismissal on iOS. `close()` flips the parent's `visible` prop,
-  // which starts dismissing this component's RN <Modal> -- and `saveAuth` has already flipped
-  // `isAuthenticated` by the time this runs, so `AppNavigator` swaps screens in that same
-  // commit. `Alert.alert` presents over the top-most presented view controller, which at that
-  // instant is the RN Modal on its way down, and dismissing a presenting controller typically
-  // takes its own presented alert down with it -- so an alert raised immediately before `close()`
-  // can vanish unseen. `LoginScreen.js`'s own `notifyIfDeletionCancelled` has no such problem (no
-  // modal is being dismissed there), which is why this risk is new to the reset path
-  // specifically. Fixed structurally, not with a timer or a hand-off to `LoginScreen.js`: the
-  // alert is shown first, while the Modal is still fully presented, and `close()` only runs from
-  // the alert's own dismissal (its button's `onPress`) -- so the Modal is never asked to dismiss
-  // while the alert is still live. `resetPasswordWithCode`'s response carries the same
-  // `deletionCancelled` field `login`'s does -- read here the same way, not dropped.
-  const closeAfterDeletionNotice = (result) => {
-    if (result?.deletionCancelled === true) {
-      showAlert('Your account deletion was cancelled', 'Everything is back as it was.', close);
-    } else {
-      close();
-    }
-  };
-
   const savePassword = async () => {
     setError('');
+    setNotice('');
 
     // Checked here because the server cannot tell a typo from an intention, and would set
     // the mistyped password quite happily.
@@ -143,24 +141,39 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
         return;
       }
       // Two-step off: resetPasswordWithCode has already stored the session (saveAuth) -- the
-      // person is signed in already. Close so the navigator's own isAuthenticated swap takes
-      // them to the main app, exactly as an ordinary sign-in does; no more "sign in with your
-      // new password" message, because there is nothing left to sign in to. Closing is deferred
-      // until after any deletion-cancelled notice is actually dismissed -- see
-      // `closeAfterDeletionNotice` above.
-      closeAfterDeletionNotice(result);
+      // person is signed in already. `close()` hides this Modal and resets this component's own
+      // state; `onDone(result)` right after -- synchronously, nothing awaited in between -- hands
+      // the full result (including `deletionCancelled`, when present) up to `LoginScreen.js`,
+      // which raises the same notice its own direct sign-in already does. See this file's own
+      // header comment (fix round 2) for why the notice can no longer be raised from here.
+      close();
+      onDone?.(result);
     } catch (err) {
-      setError(err.message || 'That code was not accepted. It may have expired.');
+      // 074 T055a fix round 1 (Important 1): a 200 that reached here with no real access token
+      // (AuthContext.resetPasswordWithCode's own guard) means the password change genuinely
+      // already succeeded server-side -- only the automatic sign-in continuation is missing --
+      // so fix round 2 (lower-severity item b) shows it as a neutral notice, not a red/danger
+      // error, distinguished by the marker AuthContext attaches (`err.code`) rather than by
+      // matching the message text.
+      if (err?.code === 'PASSWORD_CHANGED_NO_SESSION') {
+        setNotice(err.message);
+      } else {
+        setError(err.message || 'That code was not accepted. It may have expired.');
+      }
     } finally {
       setBusy(false);
     }
   };
 
   // `loginSecondStep` (called inside SecondStepSignInScreen) has already stored the session via
-  // `saveAuth` by the time this runs -- just close, so the navigator's own isAuthenticated swap
-  // sends the person to the main app, exactly as `LoginScreen`'s own second step does.
-  const handleChallengeSuccess = () => {
+  // `saveAuth` by the time this runs. `close()` then `onDone(session)`, synchronously and in that
+  // order, for the same reason `savePassword`'s own success branch above does it: `session` is
+  // `loginSecondStep`'s raw response, which carries `deletionCancelled` through unchanged exactly
+  // like every other sign-in path in `AuthContext.js` -- so a two-step-on reset gets the same
+  // notice a two-step-off one does, not a narrower one.
+  const handleChallengeSuccess = (session) => {
     close();
+    onDone?.(session);
   };
 
   // 074 T055a fix (mirrors the web's T035a fix round 1, Important 2): by the time the code step
@@ -280,6 +293,7 @@ export default function ForgotPasswordModal({ visible, initialEmail = '', onClos
                 />
 
                 {!!error && <Text style={styles.error}>{error}</Text>}
+                {!!notice && <Text testID="forgot-notice" style={styles.notice}>{notice}</Text>}
 
                 <TouchableOpacity
                   testID="forgot-submit"
@@ -357,6 +371,18 @@ const useStyles = makeStyles((p) => ({
     borderRadius: 6,
     backgroundColor: p.dangerTintForm,
     color: p.dangerMaterial,
+    fontSize: 13,
+  },
+  // 074 T055a fix round 2 (lower-severity item b): the same box shape as `error` above, but the
+  // neutral `noticeTint`/`noticeText` pair `LocationPicker.web.js` already uses elsewhere in this
+  // app for an informational line -- this message describes a reset that already succeeded, so
+  // it never belongs in the red/danger styling `error` uses.
+  notice: {
+    marginBottom: 14,
+    padding: 10,
+    borderRadius: 6,
+    backgroundColor: p.noticeTint,
+    color: p.noticeText,
     fontSize: 13,
   },
   note: { marginTop: 14, fontSize: 12, lineHeight: 18, color: p.textGreyMid },

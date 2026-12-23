@@ -26,6 +26,19 @@
  * stale-error lesson is pinned here as "closing after a failure never leaves anything behind",
  * the shape that bug actually takes on this platform, rather than a literal port of the web's
  * `clearError()` call, which has no phone equivalent to call.
+ *
+ * Fix round 2 (re-review of round 1's own fix): the deletion-cancelled notice no longer lives
+ * here at all. `AppNavigator` unmounts `LoginScreen` -- and this Modal along with it -- the
+ * moment `saveAuth` flips `isAuthenticated`, which drags any `Alert.alert` presented on top of
+ * this Modal down with it on iOS regardless of this component's own `close()`/`visible`
+ * lifecycle, so no fix confined to this file's own component lifecycle could ever close the gap.
+ * The describe blocks below pin the half this modal is actually responsible for now: that it
+ * hands the full result/session up through `onDone` (never raising `Alert.alert` itself any
+ * more), synchronously, right after calling its own `close()`. The other half -- that
+ * `LoginScreen.js` raises the notice once `onDone` reports it, through the exact same
+ * `notifyIfDeletionCancelled` its own direct sign-in already uses -- is pinned in
+ * `LoginScreen.forgotPasswordDone.test.js`, not here, since a mocked `useAuth()` in this file
+ * cannot exercise `LoginScreen.js` at all.
  */
 jest.mock('react-native-safe-area-context', () => {
   const R = require('react');
@@ -85,12 +98,13 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('a two-step-off reset signs the person in automatically (FR-019)', () => {
-  it('closes the modal once resetPasswordWithCode resolves, with no challenge and no manual sign-in message', async () => {
+  it('closes the modal and hands the result to onDone, with no challenge and no manual sign-in message', async () => {
     const requestPasswordReset = jest.fn().mockResolvedValue({});
-    const resetPasswordWithCode = jest.fn().mockResolvedValue({
+    const result = {
       user: { id: 'u1', email: 'someone@example.com' },
       accessToken: 'at', refreshToken: 'rt',
-    });
+    };
+    const resetPasswordWithCode = jest.fn().mockResolvedValue(result);
     const onClose = jest.fn();
     const onDone = jest.fn();
     const r = await reachResetStep({ requestPasswordReset, resetPasswordWithCode }, { onClose, onDone });
@@ -102,61 +116,69 @@ describe('a two-step-off reset signs the person in automatically (FR-019)', () =
       'someone@example.com', '123456', 'correct-horse-battery',
     );
     expect(onClose).toHaveBeenCalledTimes(1);
-    // Not sent back to the ordinary sign-in form by hand -- the session is already stored by
-    // AuthContext.resetPasswordWithCode's own saveAuth call, so there is nothing for onDone's
-    // old "sign in with your new password" message to do.
-    expect(onDone).not.toHaveBeenCalled();
+    // 074 T055a fix round 2: onDone now carries the fact -- see
+    // 'hands deletionCancelled to onDone' below for why it is onDone's job, not this modal's own
+    // Alert.alert, to raise the notice. Called with the full result, unchanged, so a parent can
+    // read whatever field it needs (deletionCancelled among them) without this modal reshaping it.
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(result);
     // No code step was ever shown for a two-step-off reset.
     expect(tryById(r, 'second-step-code')).toBeNull();
   });
 
-  // Lesson from the web's T035a review (fix round 1): `login`'s response can carry
-  // `deletionCancelled` when a sign-in cancels a pending account erase, and `LoginScreen`'s own
-  // `notifyIfDeletionCancelled` raises a notice for it. A reset that now signs someone in the
-  // same way must give the same notice, not silently drop the field the way an earlier draft of
-  // the web's `resetPassword` did.
-  it('raises the same deletion-cancelled notice LoginScreen raises for an ordinary sign-in, and only closes once it is dismissed (fix round 1, Important 2)', async () => {
+  // Lesson from the web's T035a review (fix round 1), re-landed differently in fix round 2 after
+  // a re-review found round 1's fix (gating close() on the alert's own onPress) never addressed
+  // the actual cause: AppNavigator unmounts LoginScreen -- and this Modal along with it, on iOS
+  // -- the moment saveAuth flips isAuthenticated, regardless of anything this component's own
+  // close()/visible lifecycle does. The fix no longer raises any alert from inside this modal at
+  // all: it hands the full result (including deletionCancelled, when present) up through onDone,
+  // synchronously, right after calling its own close() -- so LoginScreen.js can raise the notice
+  // itself, through the exact mechanism (notifyIfDeletionCancelled) that already reliably
+  // survives that same unmount for a direct sign-in. See ForgotPasswordModal.js's own header
+  // comment and LoginScreen.forgotPasswordDone.test.js for the other half of this wiring.
+  it('hands deletionCancelled to onDone unchanged, rather than raising any alert itself, and never leaves onDone waiting on an alert', async () => {
     const requestPasswordReset = jest.fn().mockResolvedValue({});
-    const resetPasswordWithCode = jest.fn().mockResolvedValue({
+    const result = {
       user: { id: 'u1', email: 'someone@example.com' },
       accessToken: 'at', refreshToken: 'rt',
       deletionCancelled: true,
-    });
+    };
+    const resetPasswordWithCode = jest.fn().mockResolvedValue(result);
     const onClose = jest.fn();
-    const r = await reachResetStep({ requestPasswordReset, resetPasswordWithCode }, { onClose });
+    const onDone = jest.fn();
+    const r = await reachResetStep({ requestPasswordReset, resetPasswordWithCode }, { onClose, onDone });
 
     await fillResetForm(r, '123456', 'correct-horse-battery');
     await press(r, 'forgot-submit');
 
-    expect(Alert.alert).toHaveBeenCalledWith(
-      'Your account deletion was cancelled',
-      expect.stringMatching(/back as it was/i),
-      expect.any(Array),
-    );
-    // Not closed yet: the RN <Modal> must still be fully presented while the alert is up, or
-    // iOS can dismiss the alert along with it (074 T055a fix round 1, Important 2) -- so
-    // `close()` must not have run before the alert's own button is pressed.
-    expect(onClose).not.toHaveBeenCalled();
-
-    // Simulate the person dismissing the alert -- only then does the modal close.
-    const [, , buttons] = Alert.alert.mock.calls[0];
-    await act(async () => { buttons[0].onPress(); });
-
+    // This modal itself never shows an alert any more -- LoginScreen.js does, once onDone
+    // reports the fact (pinned separately in LoginScreen.forgotPasswordDone.test.js).
+    expect(Alert.alert).not.toHaveBeenCalled();
+    // close() (and therefore onClose) already ran, and onDone(result) ran right after it,
+    // synchronously -- not gated on anything an alert would need to dismiss first.
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(result);
+    const closeOrder = onClose.mock.invocationCallOrder[0];
+    const doneOrder = onDone.mock.invocationCallOrder[0];
+    expect(closeOrder).toBeLessThan(doneOrder);
   });
 
-  it('shows nothing and raises no notice when deletionCancelled is absent', async () => {
+  it('shows nothing and still calls onDone, unchanged, when deletionCancelled is absent', async () => {
     const requestPasswordReset = jest.fn().mockResolvedValue({});
-    const resetPasswordWithCode = jest.fn().mockResolvedValue({
+    const result = {
       user: { id: 'u1', email: 'someone@example.com' },
       accessToken: 'at', refreshToken: 'rt',
-    });
-    const r = await reachResetStep({ requestPasswordReset, resetPasswordWithCode });
+    };
+    const resetPasswordWithCode = jest.fn().mockResolvedValue(result);
+    const onDone = jest.fn();
+    const r = await reachResetStep({ requestPasswordReset, resetPasswordWithCode }, { onDone });
 
     await fillResetForm(r, '123456', 'correct-horse-battery');
     await press(r, 'forgot-submit');
 
     expect(Alert.alert).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledWith(result);
   });
 });
 
@@ -166,13 +188,15 @@ describe('a two-step-on reset shows the real code step, then signs in the same w
     const resetPasswordWithCode = jest.fn().mockResolvedValue({
       twoStepRequired: true, challenge: 'chal-reset-1',
     });
-    const loginSecondStep = jest.fn().mockResolvedValue({
+    const session = {
       accessToken: 'second-step-access', refreshToken: 'second-step-refresh', user: { id: 'u1' },
-    });
+    };
+    const loginSecondStep = jest.fn().mockResolvedValue(session);
     const onClose = jest.fn();
+    const onDone = jest.fn();
     const r = await reachResetStep(
       { requestPasswordReset, resetPasswordWithCode, loginSecondStep },
-      { onClose },
+      { onClose, onDone },
     );
 
     await fillResetForm(r, '123456', 'correct-horse-battery');
@@ -188,9 +212,13 @@ describe('a two-step-on reset shows the real code step, then signs in the same w
     await press(r, 'second-step-continue');
 
     expect(loginSecondStep).toHaveBeenCalledWith('chal-reset-1', { code: '654321' });
-    // loginSecondStep's own saveAuth call has already stored the session -- the modal just
-    // closes, exactly as LoginScreen does for its own second step.
+    // loginSecondStep's own saveAuth call has already stored the session -- the modal closes,
+    // exactly as LoginScreen does for its own second step, and (074 T055a fix round 2) also
+    // hands the session up through onDone -- the same as the two-step-off path above -- so a
+    // deletionCancelled fact carried on *this* response gets the same notice, not a narrower one.
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(session);
   });
 });
 
@@ -206,9 +234,10 @@ describe('"back"/cancel from the code step closes the modal rather than a dead e
       twoStepRequired: true, challenge: 'chal-reset-2',
     });
     const onClose = jest.fn();
+    const onDone = jest.fn();
     const r = await reachResetStep(
       { requestPasswordReset, resetPasswordWithCode, loginSecondStep: jest.fn() },
-      { onClose },
+      { onClose, onDone },
     );
     await fillResetForm(r, '123456', 'correct-horse-battery');
     await press(r, 'forgot-submit');
@@ -217,6 +246,9 @@ describe('"back"/cancel from the code step closes the modal rather than a dead e
     await press(r, 'second-step-back');
 
     expect(onClose).toHaveBeenCalledTimes(1);
+    // Nothing was ever signed in on a "back" -- unlike the success paths above, onDone must not
+    // be told anything here.
+    expect(onDone).not.toHaveBeenCalled();
     // Not left on the spent code's own form.
     expect(tryById(r, 'second-step-code')).toBeNull();
     expect(texts(r)).not.toContain('Enter the code');
@@ -310,5 +342,51 @@ describe('existing error paths still work', () => {
     expect(texts(r)).toContain('Invalid or expired reset code');
     expect(onClose).not.toHaveBeenCalled();
     expect(tryById(r, 'forgot-code')).not.toBeNull();
+  });
+});
+
+describe('a token-less 200 (fix round 1, Important 1) shows as a neutral notice, not a red error (fix round 2, lower-severity item b)', () => {
+  // AuthContext.resetPasswordWithCode's own guard (Important 1) throws when a 200 carries
+  // neither `twoStepRequired` nor a real `accessToken` -- a response shape that means the
+  // password change itself genuinely succeeded server-side; only the automatic sign-in
+  // continuation is missing. Showing that in the same red/danger box as a wrong code or a
+  // rejected request would read as "the reset failed," which is not true. Distinguished by the
+  // `code` marker AuthContext attaches to the thrown error, not by matching its message text.
+  it('shows the "Your password was changed" message in the neutral notice, not the error box', async () => {
+    const requestPasswordReset = jest.fn().mockResolvedValue({});
+    const err = new Error('Your password was changed. Please sign in.');
+    err.code = 'PASSWORD_CHANGED_NO_SESSION';
+    const resetPasswordWithCode = jest.fn().mockRejectedValue(err);
+    const onClose = jest.fn();
+    const onDone = jest.fn();
+    const r = await reachResetStep({ requestPasswordReset, resetPasswordWithCode }, { onClose, onDone });
+
+    await fillResetForm(r, '123456', 'correct-horse-battery');
+    await press(r, 'forgot-submit');
+
+    expect(byId(r, 'forgot-notice').props.children).toBe('Your password was changed. Please sign in.');
+    expect(tryById(r, 'forgot-code')).not.toBeNull(); // still on the reset form, not closed
+    // Nothing else in this modal treats this as success: the modal never closed, and onDone/
+    // Alert.alert were never reached.
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+  });
+
+  it('clears the neutral notice once the modal is closed, same as an ordinary error', async () => {
+    const requestPasswordReset = jest.fn().mockResolvedValue({});
+    const err = new Error('Your password was changed. Please sign in.');
+    err.code = 'PASSWORD_CHANGED_NO_SESSION';
+    const resetPasswordWithCode = jest.fn().mockRejectedValue(err);
+    const r = await reachResetStep({ requestPasswordReset, resetPasswordWithCode });
+
+    await fillResetForm(r, '123456', 'correct-horse-battery');
+    await press(r, 'forgot-submit');
+    expect(tryById(r, 'forgot-notice')).not.toBeNull();
+
+    await press(r, 'forgot-close');
+
+    expect(tryById(r, 'forgot-notice')).toBeNull();
+    expect(texts(r)).toContain('Reset your password');
   });
 });

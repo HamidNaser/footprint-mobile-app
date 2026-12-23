@@ -206,12 +206,18 @@ export default function LoginScreen() {
     }
   };
 
-  // Cross-platform alert that works on web too
+  // Cross-platform alert that works on web too.
+  // 074 T055a fix round 2 (lower-severity item a, applied here too for consistency): on Android,
+  // Alert.alert is dismissible by tapping outside or the hardware back button unless told
+  // otherwise, which calls no button's onPress at all. Nothing here currently chains an action
+  // off this alert's own dismissal, so that gap is not load-bearing today -- but `{ cancelable:
+  // false }` costs nothing and keeps the notice from being swiped away unread before anyone
+  // relies on its dismissal firing something.
   const showAlert = (title, message) => {
     if (Platform.OS === 'web') {
       window.alert(`${title}\n\n${message}`);
     } else {
-      Alert.alert(title, message);
+      Alert.alert(title, message, undefined, { cancelable: false });
     }
   };
 
@@ -588,14 +594,20 @@ export default function LoginScreen() {
         visible={forgotVisible}
         initialEmail={email}
         onClose={() => setForgotVisible(false)}
-        onDone={(resetEmail) => {
-          // Drop them back on the sign-in form with the email filled and the password
-          // cleared, which is exactly where they need to be next.
-          setEmail(resetEmail);
-          setPassword('');
-          setIsSignUp(false);
-          setError('Password set. Sign in with your new password.');
-        }}
+        // 074 T055a fix round 2: a successful reset now signs the person in automatically
+        // (FR-019), so there is no "type your new password here" to send anyone back to any
+        // more -- `onDone` no longer receives an email to refill the sign-in form with. It is
+        // called with the finished result/session instead (the same shape `login`'s own result
+        // has), and its only job now is this screen's own `notifyIfDeletionCancelled` -- the
+        // exact function the direct sign-in paths above already use, not a second copy of it.
+        // The modal calls its own `close()` (which fires `onClose` above, hiding this Modal)
+        // immediately before calling `onDone`, synchronously and in that order -- the same
+        // ordering `handleEmailAuth` above already relies on for this same notice (saveAuth
+        // flips isAuthenticated, then notifyIfDeletionCancelled runs synchronously right after)
+        // -- so the alert this raises survives this screen's own impending unmount exactly as
+        // reliably as it already does for a direct sign-in. See `ForgotPasswordModal.js`'s own
+        // header comment for why the notice cannot be raised from inside the modal itself.
+        onDone={(result) => notifyIfDeletionCancelled(result)}
       />
     </SafeAreaView>
   );
