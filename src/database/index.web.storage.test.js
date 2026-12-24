@@ -22,9 +22,12 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
+// A new id each time: the web database refuses a duplicate primary key, as SQLite does.
+let nextEntry = 0;
 const insert = async () => {
   const database = await db.getDatabase();
-  await database.runAsync('INSERT INTO journal_entries (local_id) VALUES (?)', ['entry_1']);
+  nextEntry += 1;
+  await database.runAsync('INSERT INTO journal_entries (local_id) VALUES (?)', [`entry_${nextEntry}`]);
 };
 
 describe('web database storage problems', () => {

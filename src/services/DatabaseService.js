@@ -708,8 +708,8 @@ class DatabaseServiceClass {
    * The select is cut down to the one predicate the web shim understands (`journal_id = ?`,
    * and that parameter must be the first one it is given). `deleted_at IS NULL` is still here
    * because it is right on any real engine and because this file's every entry query has it --
-   * but the shim ignores it, so the rows are filtered again in JS. Without that second filter
-   * a deleted memory returns to a month list on web and is counted on a calendar day.
+   * the shim used to ignore it, so the rows are filtered again in JS. Since 076's review the shim
+   * honours it (src/database/webSql.js); the second filter is kept as a guard.
    */
   async _allJournalRowsOnWeb(journalId) {
     const db = await this.getDb();

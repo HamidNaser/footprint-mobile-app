@@ -2,10 +2,13 @@
  * Database Web Implementation
  * 
  * Web-compatible in-memory database that mimics the expo-sqlite API.
- * Uses localStorage for persistence across page reloads.
+ * Uses localStorage for persistence across page reloads. Statements are run by `./webSql`,
+ * which implements exactly the SQL the app issues (see the list at the top of that file).
  */
 
 import { checkAbility } from '../web/abilities';
+import { CREATE_TABLES } from './schema';
+import { execute, tableDefinition } from './webSql';
 
 const STORAGE_KEY = 'footprint_db';
 
@@ -38,14 +41,24 @@ const checkStorage = () => {
   setStorageProblem(result.available ? null : result.message);
 };
 
-// In-memory tables
-let tables = {
-  journal_entries: [],
-  journal_media: [],
-  sync_queue: [],
-  profiles: [],
-  settings: [],
-  schema_version: [],
+// The tables: every one the native schema declares (so nothing the app writes is dropped as an
+// "unknown table" -- capture_drafts was, until feature 076's review), plus the shim's own old
+// extras, kept so a copy stored by an older build still loads.
+const DEFINITIONS = Object.fromEntries(
+  Object.entries(CREATE_TABLES).map(([name, sql]) => [name, tableDefinition(sql)])
+);
+const EXTRA_TABLES = ['journal_media', 'profiles', 'settings'];
+const TABLE_NAMES = [...Object.keys(DEFINITIONS), ...EXTRA_TABLES];
+
+const emptyTables = () => Object.fromEntries(TABLE_NAMES.map((name) => [name, []]));
+
+let tables = emptyTables();
+let lastRowId = 0;
+
+/** A rowid for a new row: increasing, and never below one already stored. */
+const nextRowId = () => {
+  lastRowId = Math.max(lastRowId + 1, Date.now());
+  return lastRowId;
 };
 
 // Load from localStorage on init
@@ -54,7 +67,13 @@ const loadFromStorage = () => {
     if (typeof localStorage !== 'undefined') {
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
-        tables = JSON.parse(stored);
+        // A copy stored by an older build may lack tables added since: they start empty.
+        tables = { ...emptyTables(), ...JSON.parse(stored) };
+        Object.values(tables).forEach((rows) =>
+          (Array.isArray(rows) ? rows : []).forEach((row) => {
+            if (typeof row?._id === 'number' && row._id > lastRowId) lastRowId = row._id;
+          })
+        );
         console.log('[WebDB] Loaded data from localStorage');
       }
     }
@@ -79,75 +98,51 @@ const saveToStorage = () => {
 };
 
 /**
- * Mock database class for web
+ * The expo-sqlite connection API, over the in-memory tables.
+ *
+ * Statements run through `./webSql` -- a small engine for exactly the statement shapes the app
+ * issues (listed there), so `WHERE`, `ORDER BY`, `LIMIT`, `UPDATE ... SET` and `ON CONFLICT`
+ * mean what they say. A statement it cannot run throws, as SQLite would, instead of quietly
+ * doing nothing (FR-009).
  */
 class WebDatabase {
   constructor() {
     loadFromStorage();
+    this._transactionDepth = 0;
   }
 
   /**
    * Execute SQL-like queries (simplified)
    */
   async execAsync(sql) {
-    // For pragma and schema statements, just log
+    // Pragma and schema statements (CREATE TABLE / INDEX, PRAGMA): the tables already exist.
     console.log('[WebDB] execAsync:', sql.substring(0, 50) + '...');
     return { changes: 0 };
+  }
+
+  _run(sql, params) {
+    const result = execute(tables, DEFINITIONS, sql, params, nextRowId);
+    if (result.unknownTable) {
+      console.warn('[WebDB] Unknown table:', result.unknownTable);
+    } else if (result.changes > 0 && this._transactionDepth === 0) {
+      saveToStorage();
+    }
+    return result;
   }
 
   /**
    * Run a single query that modifies data
    */
   async runAsync(sql, params = []) {
-    const sqlLower = sql.toLowerCase().trim();
-
-    // INSERT
-    if (sqlLower.startsWith('insert into')) {
-      return this._handleInsert(sql, params);
-    }
-
-    // UPDATE
-    if (sqlLower.startsWith('update')) {
-      return this._handleUpdate(sql, params);
-    }
-
-    // DELETE
-    if (sqlLower.startsWith('delete')) {
-      return this._handleDelete(sql, params);
-    }
-
-    console.log('[WebDB] runAsync (unhandled):', sql.substring(0, 50));
-    return { changes: 0, lastInsertRowId: 0 };
+    const { changes = 0, lastInsertRowId = 0 } = this._run(sql, params);
+    return { changes, lastInsertRowId };
   }
 
   /**
    * Get all rows matching a query
    */
   async getAllAsync(sql, params = []) {
-    const sqlLower = sql.toLowerCase().trim();
-
-    // SELECT from journal_entries
-    if (sqlLower.includes('from journal_entries')) {
-      return this._selectFromEntries(sql, params);
-    }
-
-    // SELECT from settings
-    if (sqlLower.includes('from settings')) {
-      return this._selectFromSettings(sql, params);
-    }
-
-    // SELECT from profiles
-    if (sqlLower.includes('from profiles')) {
-      return this._selectFromProfiles(sql, params);
-    }
-
-    // SELECT from sync_queue
-    if (sqlLower.includes('from sync_queue')) {
-      return this._selectFromSyncQueue(sql, params);
-    }
-
-    console.log('[WebDB] getAllAsync (unhandled):', sql.substring(0, 80));
-    return [];
+    return this._run(sql, params).rows ?? [];
   }
 
   /**
@@ -158,139 +153,22 @@ class WebDatabase {
     return results[0] || null;
   }
 
-  // ============================================================
-  // Private Helpers
-  // ============================================================
-
-  _handleInsert(sql, params) {
-    const tableName = this._extractTableName(sql);
-    if (!tableName || !tables[tableName]) {
-      console.warn('[WebDB] Unknown table for insert:', tableName);
-      return { changes: 0, lastInsertRowId: 0 };
+  /**
+   * expo-sqlite's transaction: everything `task` writes lands together, or -- if it throws --
+   * none of it does, and the error is passed on.
+   */
+  async withTransactionAsync(task) {
+    const snapshot = JSON.stringify(tables);
+    this._transactionDepth += 1;
+    try {
+      await task();
+    } catch (error) {
+      tables = JSON.parse(snapshot);
+      throw error;
+    } finally {
+      this._transactionDepth -= 1;
     }
-
-    // Build row object from params
-    const columns = this._extractInsertColumns(sql);
-    const row = { _id: Date.now() };
-    columns.forEach((col, i) => {
-      row[col] = params[i];
-    });
-
-    tables[tableName].push(row);
-    saveToStorage();
-
-    console.log('[WebDB] Inserted into', tableName, '- total rows:', tables[tableName].length);
-    return { changes: 1, lastInsertRowId: row._id };
-  }
-
-  _handleUpdate(sql, params) {
-    const tableName = this._extractTableName(sql);
-    if (!tableName || !tables[tableName]) {
-      return { changes: 0 };
-    }
-
-    // Simple update based on local_id (most common case)
-    const localIdIdx = params.length - 1;
-    const localId = params[localIdIdx];
-
-    let changes = 0;
-    tables[tableName] = tables[tableName].map(row => {
-      if (row.local_id === localId) {
-        changes++;
-        // Very simplified - just update updated_at
-        return { ...row, updated_at: Date.now() };
-      }
-      return row;
-    });
-
-    if (changes > 0) saveToStorage();
-    return { changes };
-  }
-
-  _handleDelete(sql, params) {
-    const tableName = this._extractTableName(sql);
-    if (!tableName || !tables[tableName]) {
-      return { changes: 0 };
-    }
-
-    const localId = params[0];
-    const before = tables[tableName].length;
-    tables[tableName] = tables[tableName].filter(row => row.local_id !== localId);
-    const changes = before - tables[tableName].length;
-
-    if (changes > 0) saveToStorage();
-    return { changes };
-  }
-
-  _selectFromEntries(sql, params) {
-    let results = [...tables.journal_entries];
-
-    // Filter by journal_id if present
-    if (sql.includes('journal_id = ?')) {
-      const journalId = params[0];
-      results = results.filter(r => r.journal_id === journalId);
-    }
-
-    // Filter by local_id if present
-    if (sql.includes('local_id = ?')) {
-      const localId = params.find(p => typeof p === 'string' && p.startsWith('entry_'));
-      if (localId) {
-        results = results.filter(r => r.local_id === localId);
-      }
-    }
-
-    // Sort by created_at DESC (default)
-    results.sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
-
-    // Apply LIMIT if present
-    const limitMatch = sql.match(/limit\s+(\d+)/i);
-    if (limitMatch) {
-      const limit = parseInt(limitMatch[1], 10);
-      results = results.slice(0, limit);
-    }
-
-    return results;
-  }
-
-  _selectFromSettings(sql, params) {
-    let results = [...tables.settings];
-
-    if (sql.includes('key = ?')) {
-      const key = params[0];
-      results = results.filter(r => r.key === key);
-    }
-
-    return results;
-  }
-
-  _selectFromProfiles(sql, params) {
-    return [...tables.profiles];
-  }
-
-  _selectFromSyncQueue(sql, params) {
-    return [...tables.sync_queue];
-  }
-
-  _extractTableName(sql) {
-    // INSERT INTO table_name
-    let match = sql.match(/into\s+(\w+)/i);
-    if (match) return match[1];
-
-    // UPDATE table_name
-    match = sql.match(/update\s+(\w+)/i);
-    if (match) return match[1];
-
-    // DELETE FROM table_name
-    match = sql.match(/from\s+(\w+)/i);
-    if (match) return match[1];
-
-    return null;
-  }
-
-  _extractInsertColumns(sql) {
-    const match = sql.match(/\(([^)]+)\)\s*values/i);
-    if (!match) return [];
-    return match[1].split(',').map(c => c.trim());
+    if (this._transactionDepth === 0) saveToStorage();
   }
 }
 
@@ -343,14 +221,7 @@ export const closeDatabase = async () => {
  * Clear all data (web version)
  */
 export const clearDatabase = async () => {
-  tables = {
-    journal_entries: [],
-    journal_media: [],
-    sync_queue: [],
-    profiles: [],
-    settings: [],
-    schema_version: [],
-  };
+  tables = emptyTables();
   saveToStorage();
   console.log('[WebDB] Database cleared');
 };
