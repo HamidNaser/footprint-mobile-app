@@ -9,6 +9,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
+import { checkAbility } from '../../web/abilities';
 
 export const CameraMode = {
   PHOTO: 'photo',
@@ -38,7 +39,8 @@ export const CameraCapture = ({
         </View>
         <Text style={styles.title}>Camera Not Available</Text>
         <Text style={styles.subtitle}>
-          Camera functionality is only available on iOS and Android devices.
+          {checkAbility('camera').message ||
+            "Your browser can't use the camera here. You can choose a photo instead, or use the Aqrava app."}
         </Text>
         {onClose && (
           <TouchableOpacity 
