@@ -66,6 +66,42 @@ export function householdsOf(units, palette) {
   });
 }
 
+/** A couple or a parent: a unit with a partner or children (the web's `isRealFamily`). */
+const isHousehold = (unit) => !!unit?.spouse || (Array.isArray(unit?.children) && unit.children.length > 0);
+
+/**
+ * 078 final review (P3, FR-005, FR-014): the List's colours, one entry per List card, in order.
+ *
+ * The phone's List lists every unit `toListData` builds, a person on their own included, exactly
+ * as release/1.0 did (FR-015: who is shown, and in what order, is unchanged). Only couples and
+ * parents are households: they are numbered among themselves, in list order, so they get the same
+ * colours as the web's List, which lists exactly those. A person on their own takes no household
+ * colour (else seven children and siblings ahead of the couples used up the colours and the
+ * viewer's couple came out purple): a plain card from the look's own panel and line colours.
+ *
+ * @returns {Array} `householdsOf` entries for couples and parents; `{ key, index: null, ... }` for
+ *   a person on their own
+ */
+export function listHouseholdsOf(units, palette) {
+  const list = Array.isArray(units) ? units : [];
+  const households = householdsOf(list.filter(isHousehold), palette);
+  let next = 0;
+  return list.map((unit) => {
+    if (isHousehold(unit)) {
+      next += 1;
+      return households[next - 1];
+    }
+    return {
+      key: unit.id,
+      index: null,
+      colour: palette.lineGrey,
+      tint: palette.surface,
+      writing: palette.text,
+      selected: selectedOnTint(palette.primary, palette.surface, palette),
+    };
+  });
+}
+
 const FILL_STEP = 1.15; // a fill that shows against what is behind it (the look tests' rule)
 const MARK_CONTRAST = 3; // an outline, a non-text mark
 

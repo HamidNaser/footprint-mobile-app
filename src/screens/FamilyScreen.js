@@ -65,7 +65,7 @@ import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
 import FamilyFace, { MIN_SIZE as MIN_FACE } from '../components/family/FamilyFace';
 import HouseholdCard from '../components/family/HouseholdCard';
-import { householdsOf, householdKeyOf, faceIdOf, displayName, familyNameOf } from '../components/family/households';
+import { householdsOf, listHouseholdsOf, householdKeyOf, faceIdOf, displayName, familyNameOf } from '../components/family/households';
 
 /** 078 FR-001: the couple's faces, a step up from the children's (the phone's range is 48 to 64). */
 const COUPLE_FACE = 56;
@@ -905,8 +905,9 @@ const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuP
   const { palette } = useLook();
   const styles = useStyles();
   const families = data?.families || [];
-  // 078 FR-005: each couple coloured by its place in this list, by the same rule as Branch.
-  const households = useMemo(() => householdsOf(families, palette), [families, palette]);
+  // 078 FR-005: each couple coloured by its place among the List's couples, by the same rule as
+  // Branch and as the web's List; a person on their own keeps their place but takes no colour.
+  const households = useMemo(() => listHouseholdsOf(families, palette), [families, palette]);
 
   return (
     <ScrollView style={styles.listScrollView} showsVerticalScrollIndicator={false}>
