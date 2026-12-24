@@ -44,7 +44,6 @@ import { getFamilyAccess, getEveryone, getMemoryCounts } from '../../services/Fa
 import { getSent, findFamilyLink } from '../../services/RequestsService';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
 import { personRouteParams, routeForHeadTap, summaryMemberId } from '../familyTapRouting';
-import { familyNameOf } from '../../components/family/households';
 import { renderLook, unmountAll } from '../../theme/testing/lookKit';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,6 +78,8 @@ const everyoneRows = HEADS.flatMap((h, i) => [h, h.spouse, ...h.children].map((p
 
 /** Ten people spread evenly through a list (all of them when there are fewer). */
 const sample = (all) => (all.length <= 10 ? all : all.filter((_, i) => i % Math.ceil(all.length / 10) === 0).slice(0, 10));
+/** Ten people of a four-per-household list, stride 3 (coprime to 4): heads, spouses and both children all appear. */
+const sampleMixed = (all) => Array.from({ length: 10 }, (_, k) => all[(k * 3) % all.length]);
 
 const flush = () => act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
 const pressables = (root, match) => root.root.findAll((n) => typeof n.props?.onPress === 'function' && match(n.props)
@@ -126,7 +127,7 @@ const expectedTap = (p, units) => {
   if (unit) {
     // a head: the household's summary (the screen is not the owner's lone card, there are others)
     expect(routeForHeadTap(unit)).toBe('FamilySummary');
-    return ['FamilySummary', { memberId: summaryMemberId(unit), title: familyNameOf(unit.name) }];
+    return ['FamilySummary', { memberId: summaryMemberId(unit), title: `${unit.name.split(' ')[0]}'s Family` }];
   }
   return ['PersonJournal', personRouteParams(p)];
 };
@@ -139,8 +140,12 @@ describe.each([
   it('sends the same route and params as the routing helpers give', async () => {
     const root = await mount(view);
     await openAll(root, opener);
-    const people = sample(everyone(units));
+    const people = sampleMixed(everyone(units));
     expect(people).toHaveLength(10);
+    expect(new Set(people.map((p) => p.id)).size).toBe(10);
+    const slots = people.map((p) => (units.some((u) => u.id === p.id) ? 'head' : units.some((u) => u.spouse.id === p.id) ? 'spouse' : 'child'));
+    expect(new Set(slots)).toEqual(new Set(['head', 'spouse', 'child']));
+    expect(people.some((p) => p.id.endsWith('-c2'))).toBe(true);
     for (const p of people) {
       const node = byName(root, p.name);
       expect(node).toBeTruthy();

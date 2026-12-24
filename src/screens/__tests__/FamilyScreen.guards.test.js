@@ -100,6 +100,7 @@ const tab = (root, label) => pressables(root, (p) => p.accessibilityRole === 'ta
 
 let navigation;
 let probe;
+let refresh;
 function LookProbe() { probe = useLook(); return null; }
 const mount = async (look = 'white', view = 'me') => {
   const root = await renderLook(
@@ -111,7 +112,7 @@ const mount = async (look = 'white', view = 'me') => {
 const services = () => [
   ...Object.values({ ...FamilyService }), ...Object.values({ ...RequestsService }), ...Object.values({ ...FamilyOfferService }),
 ].filter((f) => typeof f === 'function' && f.mock);
-const requestCount = () => services().reduce((n, f) => n + f.mock.calls.length, 0) + (global.fetch?.mock?.calls.length ?? 0);
+const requestCount = () => refresh.mock.calls.length + services().reduce((n, f) => n + f.mock.calls.length, 0) + (global.fetch?.mock?.calls.length ?? 0);
 const storageWrites = () => ['setItem', 'removeItem', 'multiSet', 'multiRemove', 'mergeItem', 'clear']
   .flatMap((m) => AsyncStorage[m].mock.calls.map((c) => ({ m, key: Array.isArray(c[0]) ? String(c[0][0]) : String(c[0]) })));
 
@@ -120,9 +121,10 @@ beforeEach(() => {
   global.fetch = jest.fn(() => Promise.reject(new Error('Family must not call fetch')));
   navigation = { navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}) };
   useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Layla', lastName: 'Hassan', avatarUrl: null }, accessToken: 'tok' });
+  refresh = jest.fn();
   useFamilyTree.mockReturnValue({
     branchData, listData, peopleData: { people: [] }, unplacedData: [], truncated: false,
-    isLoading: false, isLive: true, error: null, refresh: jest.fn(), clearTree: jest.fn(),
+    isLoading: false, isLive: true, error: null, refresh, clearTree: jest.fn(),
   });
   FamilyService.getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
   RequestsService.getSent.mockResolvedValue([]);
@@ -137,7 +139,9 @@ describe('wording: counts and relationships only (FR-017)', () => {
   const sweep = async (root, where) => {
     const texts = allTexts(root).filter((t) => t.trim() !== '');
     expect(texts.length).toBeGreaterThan(3);
-    texts.forEach((text) => FORBIDDEN.forEach((word) => {
+    const labels = root.root.findAll((n) => typeof n.props?.accessibilityLabel === 'string' && n.props.accessibilityLabel.trim() !== '')
+      .map((n) => n.props.accessibilityLabel);
+    [...texts, ...labels].forEach((text) => FORBIDDEN.forEach((word) => {
       if (text.toLowerCase().includes(word)) throw new Error(`${where} says "${text}", which contains the forbidden word "${word}"`);
     }));
     return texts;
