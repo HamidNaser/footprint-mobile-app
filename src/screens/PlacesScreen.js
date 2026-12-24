@@ -1262,14 +1262,11 @@ const useStyles = makeStyles((p) => {
     alignItems: 'center',
     gap: 6,
   },
+  // 079 FR-001: the line alone, with no picture beside it any more.
   taglineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
     marginBottom: 12,
   },
   tagline: {
-    flex: 1,
     fontSize: 13,
     fontStyle: 'italic',
     color: TEXT_MUTED,

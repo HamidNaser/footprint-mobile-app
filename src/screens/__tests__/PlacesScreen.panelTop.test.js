@@ -76,8 +76,6 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { ActivityIndicator, Image, Linking, Modal, Text, TextInput } from 'react-native';
 
-import fs from 'fs';
-import path from 'path';
 import PlacesScreen from '../PlacesScreen';
 import { placeDrawing } from '../../assets/places';
 import { getPlaces, getPlace, getPlacesWithPictures } from '../../api/PlacesApi';
@@ -265,11 +263,19 @@ describe('PlacesScreen group rows (077 FR-003, FR-004; 079 FR-002)', () => {
     expect(cardIds(tree)).toEqual(['p-house', 'p-shops']);
   });
 
-  it('the screen keeps no per-city sort: no citySorts state and no "Places in" heading in its source (079 FR-001)', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'PlacesScreen.js'), 'utf8');
-    expect(src).not.toMatch(/citySorts|setCitySort/);
-    expect(src).not.toMatch(/Places in \{/);
-    expect(src).not.toMatch(/places-city-sort-/);
+  // 079 follow-up: replaces a source check for `citySorts` (brittle: it read the file's text).
+  // The behaviour it stood for: an open city has no order of its own -- the panel's one sort
+  // orders its places, as it orders every other level.
+  it("the one panel sort orders an open city's places too; the city has no order of its own (079 FR-001)", async () => {
+    const tree = await render();
+    await openLenexa(tree);
+    // Most memories: Willow house (6) before Shopping and activities (2).
+    expect(cardIds(tree)).toEqual(['p-house', 'p-shops']);
+    await tap(tree, 'places-sort'); // Recently visited: 2025 before 2023
+    expect(cardIds(tree)).toEqual(['p-house', 'p-shops']);
+    await tap(tree, 'places-sort'); // A to Z
+    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('A to Z');
+    expect(cardIds(tree)).toEqual(['p-shops', 'p-house']);
   });
 
   it('the one panel sort orders countries, states and cities', async () => {
