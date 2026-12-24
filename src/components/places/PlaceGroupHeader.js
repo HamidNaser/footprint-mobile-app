@@ -1,15 +1,13 @@
 /**
  * PlaceGroupHeader -- a country / state / city heading row in the Places tree.
  *
- * 077 (FR-003, FR-004, FR-017, FR-018, FR-018a): a picture on the left (country: its round flag;
- * state: its round seal or the state drawing; city: a small rectangular photo or the city
- * drawing; the tail groups a neutral drawing -- never a letter), the name, a labelled count
- * ("N memories • N places" for a country, "• N cities" for a state), the approved landmark faded
- * on the right when there is one, and the open/close arrow. Each level is tinted and indented
- * under its parent. Tapping the row only opens or closes it; it never selects a place (FR-006).
- *
- * `pictures` is the tree node's `{ left, right }` (placesTree). Without it, a known `countryCode`
- * still draws the flag, as before 077.
+ * 079 (FR-002): a slim text row -- the name, a labelled count ("N memories • N places" for a
+ * country, "• N cities" for a state, as 077 FR-003) and the open/close arrow. A country shows its
+ * small round flag; a state, a city and the tail groups draw no picture, and no faded landmark is
+ * drawn on the right. The pictures 077 approved stay stored and placesTree still hands them over in
+ * `pictures` (`{ left, right }`); only the flag among them is drawn. Without `pictures`, a known
+ * `countryCode` still draws the flag. Each level is indented under its parent. Tapping the row only
+ * opens or closes it; it never selects a place (FR-006).
  */
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
@@ -46,24 +44,20 @@ export default function PlaceGroupHeader({
   const lv = LEVEL_STYLES[lvIndex];
   const label = `${name}, ${count} ${count === 1 ? 'memory' : 'memories'}`;
 
-  let left = pictures?.left;
-  if (!pictures) {
+  // 079 (FR-002): the flag is the only picture a group row draws.
+  let left;
+  if (pictures) {
+    left = (pictures.left || []).filter((item) => item && item.type === 'flag');
+  } else {
     const flag = countryFlag(countryCode);
-    left = flag ? [{ type: 'flag', countryCode, flag }] : null;
+    left = flag ? [{ type: 'flag', countryCode, flag }] : [];
   }
-  const right = pictures?.right || null;
-  const leftShape = type === 'city' ? styles.leftCity : styles.leftRound;
 
   const body = (
     <>
-      {right ? (
-        <View testID={testID ? `${testID}-right` : undefined} style={styles.right} pointerEvents="none">
-          <PlacePicture items={[right]} style={styles.rightPicture} optional faded />
-        </View>
-      ) : null}
-      {left && left.length ? (
+      {left.length ? (
         <View testID={testID ? `${testID}-left` : undefined} style={styles.left}>
-          <PlacePicture items={left} style={leftShape} flagSize={38} />
+          <PlacePicture items={left} style={styles.leftRound} flagSize={38} />
         </View>
       ) : null}
       <View style={styles.textColumn}>
@@ -72,7 +66,7 @@ export default function PlaceGroupHeader({
         </Text>
         <Text style={styles.countLine}>{groupCountLine({ type, count, placeCount, cityCount })}</Text>
       </View>
-      {/* The arrow sits on a plate of the row's own tint, so it stays legible over the faded banner. */}
+      {/* The arrow sits on a plate of the row's own tint. */}
       <View testID={testID ? `${testID}-marker` : undefined} style={[styles.marker, styles[`level${lvIndex}`]]}>
         <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={18} color={PRIMARY_TEXT} />
       </View>
@@ -125,9 +119,6 @@ const useStyles = makeStyles((p) => {
   level2: { backgroundColor: p.selectedTint },
   left: { marginRight: 10 },
   leftRound: { width: 44, height: 44, borderRadius: 22 },
-  leftCity: { width: 56, height: 40, borderRadius: 8 },
-  right: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '38%' },
-  rightPicture: { width: '100%', height: '100%' },
   textColumn: { flex: 1 },
   name: { color: TEXT_COLOR },
   countLine: { fontSize: 12, color: TEXT_MUTED, marginTop: 2 },

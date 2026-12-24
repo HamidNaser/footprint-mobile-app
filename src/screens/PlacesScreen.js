@@ -4,8 +4,10 @@
  * Shows places with:
  * - Filter tabs (Everyone, Family, Friends) -- re-count the loaded places, no new request
  * - Search box
- * - 077: "Your Places" panel top, a sort control, group rows with pictures, place cards
+ * - 077: "Your Places" panel top, a sort control, group rows, place cards
  *   (components/places/PlaceCard) with one row per year, and a picture credits link
+ * - 079: the calm look -- no header picture, no "Places in <city>" heading or per-city sort (the
+ *   one panel sort), group rows draw only the country flag, credits only for pictures shown
  * - Detail view with image carousel and map
  * - YearMemoriesModal showing memories from specific years
  * - "I was here" indicators
@@ -35,7 +37,6 @@ import { getPlacesWithPictures, getPlace } from '../api/PlacesApi';
 import { YearMemoriesModal, ThenNowComparison, PlaceGroupHeader, PlaceCard } from '../components/places';
 import { placesColours, usePlacesColours } from '../components/places/placesTheme';
 import { buildPlacesTree, visibleRows, pruneOpenKeys, firstPlacePath, SORTS } from '../utils/placesTree';
-import { placeDrawing } from '../assets/places';
 import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
 import PlacesAudienceSwitch from '../components/places/PlacesAudienceSwitch';
 import MemoryDetailModal from '../components/places/MemoryDetailModal';
@@ -80,9 +81,10 @@ const WIKIMEDIA = /^https?:\/\/([^/]+\.)?(wikimedia|wikipedia)\.org\//i;
 // A licence page is opened only when it is a plain web address (FR-022), as the source link is.
 const WEB_URL = /^https?:\/\//i;
 /**
- * The Wikimedia pictures (FR-022) of the drawn rows. Every candidate of each row's lists is
- * credited (left picture, faded banner, place photo), so a picture drawn after a fallback is
- * credited too.
+ * The Wikimedia pictures (FR-022) of the drawn rows. Every candidate of each drawn place photo
+ * list is credited, so a picture drawn after a fallback is credited too. 079 (FR-015): group rows
+ * draw only the country flag (no picture to credit), so the state, city and landmark pictures that
+ * stay stored are not listed.
  */
 const shownCredits = (rows) => {
   const seen = new Set();
@@ -97,12 +99,7 @@ const shownCredits = (rows) => {
     credits.push(picture);
   };
   for (const row of rows) {
-    if (row.kind === 'group') {
-      (row.node.pictures?.left || []).forEach(add);
-      add(row.node.pictures?.right);
-    } else {
-      (row.node.photos || []).forEach(add);
-    }
+    if (row.kind !== 'group') (row.node.photos || []).forEach(add);
   }
   return credits;
 };
@@ -133,17 +130,9 @@ const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
         </View>
       </View>
 
-      {/* 077 FR-001: the line under the title and a small decorative picture. */}
+      {/* 077 FR-001: the line under the title (079 FR-001: no decorative picture). */}
       <View style={styles.taglineRow}>
         <Text style={styles.tagline}>Every place has a story. Explore the memories you've made.</Text>
-        <Image
-          testID="places-decor"
-          source={placeDrawing('city')}
-          style={styles.decor}
-          accessible={false}
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-        />
       </View>
 
       {/* Search Box */}
@@ -426,9 +415,8 @@ export default function PlacesScreen() {
   // the first place (077 US1 scenario 1, as the web's openPathTo); after that only the person
   // opens or closes them, and a refetch or refresh never reopens or closes one (FR-006).
   const [openKeys, setOpenKeys] = useState(() => new Set());
-  // 077 (FR-016): the panel's order (countries, states, cities) and each city's own order.
+  // 077 (FR-016): the panel's one order. 079 (FR-001): there is no per-city order any more.
   const [sort, setSort] = useState(SORTS[0]);
-  const [citySorts, setCitySorts] = useState(() => ({}));
   const [showCredits, setShowCredits] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [showDetail, setShowDetail] = useState(false);
@@ -589,8 +577,8 @@ export default function PlacesScreen() {
   // The tree: country > state > city > place (FR-001). The button only re-counts the loaded places
   // (FR-014); 077 adds the pictures and the orders, still from what is already loaded.
   const tree = useMemo(
-    () => buildPlacesTree(places, { button, search: searchQuery, pictures, sort, citySorts }),
-    [places, button, searchQuery, pictures, sort, citySorts],
+    () => buildPlacesTree(places, { button, search: searchQuery, pictures, sort }),
+    [places, button, searchQuery, pictures, sort],
   );
   const searching = searchQuery.trim().length > 0;
   const rows = useMemo(
@@ -598,10 +586,6 @@ export default function PlacesScreen() {
     [tree, openKeys, searching],
   );
   const credits = useMemo(() => shownCredits(rows), [rows]);
-
-  const setCitySort = useCallback((cityKey, next) => {
-    setCitySorts((prev) => ({ ...prev, [cityKey]: next }));
-  }, []);
 
   // While search text is present the tree is shown opened to the matches and
   // heading taps do nothing, so the viewer's own openKeys are never touched (FR-017).
@@ -774,7 +758,9 @@ export default function PlacesScreen() {
                 );
               }
               const expanded = searching || openKeys.has(row.key);
-              const header = (
+              // 079 (FR-001): an open city's places follow its row directly -- no "Places in"
+              // heading and no sort of its own.
+              return (
                 <PlaceGroupHeader
                   key={row.key}
                   testID={`places-group-${row.key}`}
@@ -789,27 +775,6 @@ export default function PlacesScreen() {
                   expanded={expanded}
                   onPress={searching ? undefined : () => toggleGroup(row.key)}
                 />
-              );
-              // An open city lists its places under "Places in <city>", with its own order (FR-004).
-              if (row.node.type !== 'city' || !expanded || !row.node.children.some((c) => c.kind === 'place')) {
-                return header;
-              }
-              return (
-                <React.Fragment key={row.key}>
-                  {header}
-                  <View testID={`places-in-${row.key}`} style={styles.placesInHeading}>
-                    <View style={styles.placesInTitleRow}>
-                      <Ionicons name="location" size={15} color={PRIMARY_TEXT} />
-                      <Text style={styles.placesInTitle}>Places in {row.node.name}</Text>
-                    </View>
-                    <SortButton
-                      testID={`places-city-sort-${row.key}`}
-                      sort={citySorts[row.key] || SORTS[0]}
-                      onChange={(next) => setCitySort(row.key, next)}
-                      accessibilityLabel={`Sort places in ${row.node.name} by ${SORT_LABELS[citySorts[row.key] || SORTS[0]]}`}
-                    />
-                  </View>
-                </React.Fragment>
               );
             })}
             {/* FR-022: the credits for the Wikimedia pictures on screen. */}
@@ -1291,7 +1256,7 @@ const useStyles = makeStyles((p) => {
     color: TEXT_MUTED,
   },
 
-  // 077: the panel top, the sort controls, "Places in <city>" and the picture credits.
+  // 077: the panel top, the sort control and the picture credits.
   headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1308,11 +1273,6 @@ const useStyles = makeStyles((p) => {
     fontSize: 13,
     fontStyle: 'italic',
     color: TEXT_MUTED,
-  },
-  decor: {
-    width: 52,
-    height: 52,
-    borderRadius: 8,
   },
   sortBar: {
     backgroundColor: SURFACE_COLOR,
@@ -1332,24 +1292,6 @@ const useStyles = makeStyles((p) => {
     fontSize: 12,
     fontWeight: '600',
     color: TEXT_MUTED,
-  },
-  placesInHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginLeft: 20,
-    paddingHorizontal: 4,
-  },
-  placesInTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    flexShrink: 1,
-  },
-  placesInTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: TEXT_COLOR,
   },
   creditsLink: {
     alignSelf: 'center',
