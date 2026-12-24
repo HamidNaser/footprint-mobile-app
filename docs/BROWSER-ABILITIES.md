@@ -59,6 +59,24 @@ and copies it into the `__phone/` folder of the website's bucket; it never touch
 agent or a builder never runs it. A phone is sent to this build only once the owner has switched the phone
 rule on (it ships switched off).
 
+## Review stage: how `sskit-review` sees the phone version, T036
+
+No real account and no deployed API are needed, and none should be used.
+
+1. In `footprint-mobile-app`, run `npm install` once, then
+   `EXPO_PUBLIC_BACKEND_API_URL=http://localhost:9 npx expo start --web`
+   (PowerShell: `$env:EXPO_PUBLIC_BACKEND_API_URL='http://localhost:9'; npx expo start --web`).
+   The address points at nothing on purpose, so no request can reach the real server.
+2. Open the address Expo prints, with the browser window set to 390 wide and 844 high (the browser's
+   device toolbar, "iPhone 12 Pro" or a custom size).
+3. What is reachable without an account: the sign-in screen, the error page, and the offline notice
+   (switch the browser's network to Offline). Screens behind sign-in need a real session, which a review
+   does not have; for those, the repository's own fixtures are the evidence. They are plain data
+   (`src/services/testFixtures/`, and the `fixtures/` folders beside the tests, such as
+   `src/screens/__tests__/fixtures/`), loaded by the Jest tests, not by the browser. Run
+   `npx jest <path>` for the screen in question; `npm test` runs them all.
+4. Check `npx expo export --platform web` still succeeds and `dist/index.html` has a viewport meta.
+
 ## Backend preflight (CORS) check, T009
 
 **Date:** 2026-12-24. **Method:** plain `curl`, read-only (an `OPTIONS` preflight; no AWS command,
