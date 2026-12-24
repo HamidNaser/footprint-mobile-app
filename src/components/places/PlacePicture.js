@@ -4,8 +4,8 @@
  *
  * The first item that has not failed is drawn. An image that fails to load is marked failed and
  * the next item is drawn instead, so a broken-image icon is never shown (FR-024). The lists end in
- * a flag or a bundled drawing, which need no network. With `optional`, a list whose every item
- * has failed draws nothing (the faded banner: the row keeps its plain tint, FR-018a).
+ * a flag or a bundled drawing, which need no network; a list whose every item has failed draws
+ * the empty frame.
  *
  * Item types: `flag` (an emoji flag, never a letter), `picture` / `cover` with a `url` (a URL
  * string, or a media item -- the covers are media items -- which DerivativeImage draws, reporting
@@ -38,7 +38,7 @@ const usable = (item) => {
   return (typeof item.url === 'string' && !!item.url) || (!!item.url && typeof item.url === 'object');
 };
 
-function PlacePicture({ items, style, testID, optional = false, flagSize = 22, faded = false }) {
+function PlacePicture({ items, style, testID, flagSize = 22 }) {
   const styles = useStyles();
   const [failed, setFailed] = useState(() => new Set());
   const fail = useCallback((key) => {
@@ -52,10 +52,10 @@ function PlacePicture({ items, style, testID, optional = false, flagSize = 22, f
 
   const list = (items || []).filter(usable);
   const index = list.findIndex((item, i) => !failed.has(keyOf(item, i)));
-  if (index < 0) return optional ? null : <View testID={testID} style={[styles.frame, style]} />;
+  if (index < 0) return <View testID={testID} style={[styles.frame, style]} />;
   const item = list[index];
   const key = keyOf(item, index);
-  const fill = [styles.fill, faded && styles.faded];
+  const fill = styles.fill;
 
   let content;
   if (item.type === 'flag') {
@@ -88,7 +88,7 @@ function PlacePicture({ items, style, testID, optional = false, flagSize = 22, f
   return (
     <View
       testID={testID}
-      style={[faded ? styles.bare : styles.frame, item.type === 'flag' && styles.flagFrame, style]}
+      style={[styles.frame, item.type === 'flag' && styles.flagFrame, style]}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
@@ -102,10 +102,7 @@ export default memo(PlacePicture);
 
 const useStyles = makeStyles((p) => ({
   frame: { overflow: 'hidden', backgroundColor: p.fillPaper },
-  // A faded banner sits on the row's own tint: no plate behind it.
-  bare: { overflow: 'hidden' },
   flagFrame: { alignItems: 'center', justifyContent: 'center', backgroundColor: p.fillOnPanel },
   fill: { width: '100%', height: '100%' },
-  faded: { opacity: 0.35 },
   flag: { color: p.text, textAlign: 'center' },
 }));

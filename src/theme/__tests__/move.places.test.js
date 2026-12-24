@@ -295,8 +295,9 @@ describe('what the tests above cannot see', () => {
     expect(placesColours(palettes.white)).toEqual({
       PRIMARY_COLOR: '#4361ee', PRIMARY_TEXT: '#4361ee', SURFACE_COLOR: '#ffffff', TEXT_COLOR: '#333333',
       TEXT_MUTED: '#666666', BORDER_COLOR: '#e0e0e0', BACKGROUND_COLOR: '#f0f4ff',
-      // 079 T035: the city tray's colour, the one role 079 adds (placesTray), on purpose.
-      TRAY_COLOR: '#f2f7ff',
+      // 079 T035: the city tray's colour, the one role 079 adds (placesTray), on purpose; final-review
+      // fix: White #ffffff (was #f2f7ff, 1.02:1 on the panel), so the tray shows.
+      TRAY_COLOR: '#ffffff',
     });
     expect(placesColours(palettes.dark).SURFACE_COLOR).toBe(palettes.dark.surface);
     expect(placesColours(palettes.dark).PRIMARY_TEXT).toBe(palettes.dark.primaryText);

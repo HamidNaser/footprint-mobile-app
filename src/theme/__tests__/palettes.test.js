@@ -44,24 +44,47 @@ describe('palettes', () => {
   });
 });
 
-// 079 T035 (research R7): the one role 079 adds, on purpose, for the Places city tray. White reuses
-// a White value today's code already draws (#f2f7ff), so White gains no new colour; Dark is chosen
-// so the tray, the page, the selected card and the picture paper stay apart and writing reads.
+// 079 T035 (research R7): the one role 079 adds, on purpose, for the Places city tray.
+// 079 final-review fix: once the lines are gone the tray is the only grouping cue (FR-003, FR-019),
+// so in BOTH looks it must sit visibly between the panel and the selected card in lightness, as in
+// the prototype: panel < tray <= selected card. White reuses #ffffff (`surface`), the lightest a
+// shape can be on the #f0f4ff panel; there the white selected card is marked by its soft shadow.
+// Dark reuses #0f1d33 from the Timeline's dark blue family, between the page and `surface`.
+// MIN_TRAY: the Dark page and `surface` are only 1.21:1 apart and White's lightest possible tray is
+// 1.10:1 from its panel, so ~1.10 is the most either look can give on each side; 1.08 asks nearly
+// that and fails the old White tray (#f2f7ff, 1.02:1 on the panel, effectively invisible).
 describe('079 placesTray, the Places city tray', () => {
   // eslint-disable-next-line global-require
   const { contrast, parseColour } = require('../testing/lookKit');
+  // eslint-disable-next-line global-require
+  const { relativeLuminance } = require('../journalLook');
   const c = (a, b) => contrast(parseColour(a), parseColour(b));
+  const L = (x) => { const [r, g, b] = parseColour(x); return relativeLuminance({ r, g, b }); };
+  const MIN_TRAY = 1.08;
 
-  it('is #f2f7ff on White and #1f335a on Dark', () => {
-    expect(palettes.white.placesTray).toBe('#f2f7ff');
-    expect(palettes.dark.placesTray).toBe('#1f335a');
+  it('is #ffffff on White and #0f1d33 on Dark', () => {
+    expect(palettes.white.placesTray).toBe('#ffffff');
+    expect(palettes.dark.placesTray).toBe('#0f1d33');
   });
 
-  it('on Dark is at least 1.15:1 from the page, the selected card and the picture paper', () => {
+  it.each(['white', 'dark'])('on %s is lighter than the panel and no lighter than the selected card', (look) => {
+    const p = palettes[look];
+    expect([look, L(p.backgroundBlue) < L(p.placesTray), L(p.placesTray) <= L(p.surface)]).toEqual([look, true, true]);
+  });
+
+  it.each(['white', 'dark'])(`on %s stands at least ${MIN_TRAY}:1 from the panel`, (look) => {
+    const p = palettes[look];
+    expect([look, c(p.placesTray, p.backgroundBlue) >= MIN_TRAY]).toEqual([look, true]);
+  });
+
+  it(`on Dark the selected card (surface) stands at least ${MIN_TRAY}:1 from the tray by its colour`, () => {
     const d = palettes.dark;
-    [d.backgroundBlue, d.surface, d.fillPaperOnPanel].forEach((bg) => {
-      expect([bg, c(d.placesTray, bg) >= 1.15]).toEqual([bg, true]);
-    });
+    expect(c(d.surface, d.placesTray)).toBeGreaterThanOrEqual(MIN_TRAY);
+  });
+
+  it.each(['white', 'dark'])('on %s keeps the picture paper at least 1.15:1 from the tray', (look) => {
+    const p = palettes[look];
+    expect(c(p.fillPaperOnPanel, p.placesTray)).toBeGreaterThanOrEqual(1.15);
   });
 
   it.each(['white', 'dark'])('on %s keeps the Places writing at 4.5:1 or better', (look) => {

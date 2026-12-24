@@ -38,10 +38,10 @@ import { act } from 'react-test-renderer';
 import { StyleSheet } from 'react-native';
 import { View } from 'react-native';
 import { renderLook, unmountAll, scan, unreadable, contrast, parseColour } from '../../../theme/testing/lookKit';
+import { relativeLuminance } from '../../../theme/journalLook';
 import { palettes } from '../../../theme/palettes';
 import PlacesAudienceSwitch, { PLACE_FILTERS } from '../PlacesAudienceSwitch';
 import PlaceCard, { PlaceTray } from '../PlaceCard';
-import { relativeLuminance } from '../../../theme/journalLook';
 import PlaceGroupHeader from '../PlaceGroupHeader';
 import { placesColours } from '../placesTheme';
 
@@ -240,9 +240,13 @@ describe("079 T034 an open city's places sit in one soft tray; the thumbnail rou
 });
 
 // 079 T035 (FR-008, FR-009, FR-010, research R7): the phone's colours for the calm look are
-// palette roles (one role, placesTray, is added for the tray). The tray must read as its own shape in BOTH looks: lighter than the
-// panel, and not the same fill as the selected place's white card inside it (on Dark, `surface`
-// -- the selected card -- would make the card vanish into a `surface` tray).
+// palette roles (one role, placesTray, is added for the tray). 079 final-review fix: the tray is the
+// only grouping cue once the lines are gone (FR-003, FR-019), so in BOTH looks the order is the
+// prototype's -- panel < tray <= selected card in lightness -- with the tray at least MIN_TRAY:1
+// from the panel (the old White tray, 1.02:1, failed this). The selected card stands out from the
+// tray by its colour on Dark and by its soft shadow on White, where the tray is white like the card.
+const MIN_TRAY = 1.08;
+const lumOf = (colour) => { const [r, g, b] = parseColour(colour); return relativeLuminance({ r, g, b }); };
 describe('079 T035 phone colours: the tray, the selected card and the panel are three shapes in both looks', () => {
   const tray = () => (
     <PlaceTray testID="tray">
@@ -250,20 +254,28 @@ describe('079 T035 phone colours: the tray, the selected card and the panel are 
     </PlaceTray>
   );
 
-  it.each(LOOKS)('%s: the tray fill differs from the panel and from the selected card, and is a palette role', async (look) => {
+  it.each(LOOKS)('%s: panel < tray <= selected card in lightness, the tray visibly off the panel, a palette role', async (look) => {
     const p = palettes[look];
     const tree = await renderLook(tray(), look);
     const trayFill = String(flat(host(tree, 'tray')).backgroundColor).toLowerCase();
     const cardFill = String(flat(host(tree, 'place-card-selected-p1')).backgroundColor).toLowerCase();
-    expect(trayFill).not.toBe(String(p.backgroundBlue).toLowerCase());
-    expect(trayFill).not.toBe(cardFill);
     expect(Object.values(p).map((c) => String(c).toLowerCase())).toContain(trayFill);
-    // On Dark a fill under 1.15:1 against what it sits on is lost (the screen's faint-fill guard,
-    // move.places): the selected card must still show inside the tray.
+    expect(lumOf(p.backgroundBlue)).toBeLessThan(lumOf(trayFill));
+    expect(lumOf(trayFill)).toBeLessThanOrEqual(lumOf(cardFill));
+    expect(contrast(parseColour(trayFill), parseColour(p.backgroundBlue))).toBeGreaterThanOrEqual(MIN_TRAY);
+    // On Dark a shadow barely shows, so the selected card must stand out from the tray by its colour.
     if (look === 'dark') {
-      expect(contrast(parseColour(cardFill), parseColour(trayFill))).toBeGreaterThanOrEqual(1.15);
-      expect(contrast(parseColour(trayFill), parseColour(p.backgroundBlue))).toBeGreaterThanOrEqual(1.15);
+      expect(contrast(parseColour(cardFill), parseColour(trayFill))).toBeGreaterThanOrEqual(MIN_TRAY);
     }
+  });
+
+  it.each(LOOKS)('%s: the selected card keeps a visible soft shadow on the tray (on White it is what marks the card)', async (look) => {
+    const tree = await renderLook(tray(), look);
+    const s = flat(host(tree, 'place-card-selected-p1'));
+    expect(s.shadowColor).toBeTruthy();
+    expect(s.shadowOpacity).toBeGreaterThan(0);
+    expect(s.shadowRadius).toBeGreaterThan(0);
+    expect(s.elevation).toBeGreaterThan(0);
   });
 
   it.each(LOOKS)("%s: the panel's own background is not changed (FR-008)", (look) => {
