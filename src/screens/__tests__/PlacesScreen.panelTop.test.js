@@ -1,10 +1,13 @@
 /**
- * 077 T034 -- the Places screen on the phone after the redesign (US6, FR-026).
+ * 077 T034 -- the Places screen on the phone after the redesign (US6, FR-026), changed by 079 T028
+ * (the calm look, FR-001, FR-002, FR-015).
  *
- * The panel top (title, line, decorative picture, search, chips, panel sort), group rows fed with
- * the approved pictures from getPlacesWithPictures, "Places in <city>" with its own sort, the
- * arrow that toggles without selecting, chips that recompute without a request, the credits link,
- * and a selected place hidden by a chip.
+ * The panel top (title, line, search, chips and ONE panel sort -- no decorative picture), group
+ * rows as slim text rows (the country keeps its flag; no state, city or landmark picture, although
+ * getPlacesWithPictures still hands them over), an open city's places with no "Places in <city>"
+ * heading and no sort of its own, the row arrow that toggles without selecting, chips that
+ * recompute without a request, the credits link listing only pictures still shown, and a selected
+ * place hidden by a chip.
  */
 
 jest.mock('react-native-safe-area-context', () => {
@@ -73,7 +76,10 @@ import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { ActivityIndicator, Image, Linking, Modal, Text, TextInput } from 'react-native';
 
+import fs from 'fs';
+import path from 'path';
 import PlacesScreen from '../PlacesScreen';
+import { placeDrawing } from '../../assets/places';
 import { getPlaces, getPlace, getPlacesWithPictures } from '../../api/PlacesApi';
 import { YearMemoriesModal } from '../../components/places';
 
@@ -183,15 +189,32 @@ const openLenexa = async (tree) => {
   if (byTestID(tree, `places-group-${OLATHE}`).props.accessibilityState?.expanded) await tap(tree, `places-group-${OLATHE}`);
 };
 
-describe('PlacesScreen panel top (077 FR-001)', () => {
-  it('shows "Your Places", the line and a small decorative picture', async () => {
+const sortControls = (tree) => {
+  const seen = [];
+  tree.root
+    .findAll((n) => typeof n.type !== 'string' && typeof n.props.testID === 'string'
+      && /sort/.test(n.props.testID) && typeof n.props.onPress === 'function')
+    .forEach((n) => { if (!seen.includes(n.props.testID)) seen.push(n.props.testID); });
+  return seen;
+};
+const imageSources = (node) => node.findAllByType(Image).map((i) => i.props.source);
+
+describe('PlacesScreen panel top (077 FR-001, 079 FR-001)', () => {
+  it('shows "Your Places" and the line, with no decorative header picture (079 FR-001)', async () => {
     const tree = await render();
     const t = allText(tree);
     expect(t).toContain('Your Places');
     expect(t).toContain("Every place has a story. Explore the memories you've made.");
-    const decor = nodeById(tree, 'places-decor');
-    expect(decor).toBeTruthy();
-    expect(decor.findAllByType(Image).length + (decor.type === Image ? 1 : 0)).toBeGreaterThan(0);
+    expect(nodeById(tree, 'places-decor')).toBeFalsy();
+    // The drawing 077 put beside the line is drawn nowhere on the screen.
+    expect(imageSources(tree.root)).not.toContain(placeDrawing('city'));
+  });
+
+  it('has ONE "Sort by" for the whole panel, even with a city open (079 FR-001)', async () => {
+    const tree = await render();
+    await openLenexa(tree);
+    expect(sortControls(tree)).toEqual(['places-sort']);
+    expect(allText(tree).filter((x) => x.startsWith('Sort by'))).toHaveLength(1);
   });
 
   it('keeps the search box, the three chips and the panel sort control', async () => {
@@ -209,43 +232,47 @@ describe('PlacesScreen panel top (077 FR-001)', () => {
   });
 });
 
-describe('PlacesScreen group rows (077 FR-003, FR-004)', () => {
-  it('a country row reads "N memories • N places" with its flag and the approved faded landmark', async () => {
+describe('PlacesScreen group rows (077 FR-003, FR-004; 079 FR-002)', () => {
+  it('a country row reads "N memories • N places" with its flag, and no faded landmark (079 FR-002)', async () => {
     const tree = await render();
     const us = byTestID(tree, `places-group-${US}`);
     const t = us.findAllByType(Text).map(textOf);
     expect(t).toContain('United States');
     expect(t).toContain('17 memories • 3 places');
     expect(t).toContain(String.fromCodePoint(0x1f1fa, 0x1f1f8));
-    expect(us.findAllByType(Image).map((i) => i.props.source.uri)).toContain('https://cdn.test/US-banner.jpg');
+    // The approved banner is still loaded, but not drawn.
+    expect(us.findAllByType(Image)).toHaveLength(0);
   });
 
-  it('a state row reads "• N cities" with its seal; a city shows a small crop of its photo', async () => {
+  it('a state row reads "• N cities" and a city its memories, with no picture -- no seal, no photo (079 FR-002)', async () => {
     const tree = await render();
     await ensureOpen(tree, US);
     await ensureOpen(tree, KANSAS);
     const ks = byTestID(tree, `places-group-${KANSAS}`);
     expect(ks.findAllByType(Text).map(textOf)).toContain('17 memories • 2 cities');
-    expect(ks.findAllByType(Image).map((i) => i.props.source.uri)).toContain('https://cdn.test/ks-seal.png');
+    expect(ks.findAllByType(Image)).toHaveLength(0);
     const lenexa = byTestID(tree, `places-group-${LENEXA}`);
-    expect(lenexa.findAllByType(Image).map((i) => i.props.source.uri)).toContain('https://cdn.test/US/Kansas/Lenexa-banner-t.jpg');
+    expect(lenexa.findAllByType(Text).map(textOf)).toContain('8 memories');
+    expect(lenexa.findAllByType(Image)).toHaveLength(0);
   });
 
-  it('an open city lists its places under "Places in <city>" with its own sort control', async () => {
+  it('an open city lists its places with no "Places in <city>" heading and no sort of its own (079 FR-001)', async () => {
     const tree = await render();
     await openLenexa(tree);
-    expect(allText(tree)).toContain('Places in Lenexa');
+    expect(allText(tree).some((x) => x.startsWith('Places in'))).toBe(false);
+    expect(nodeById(tree, `places-in-${LENEXA}`)).toBeFalsy();
+    expect(byTestID(tree, `places-city-sort-${LENEXA}`)).toBeFalsy();
     expect(cardIds(tree)).toEqual(['p-house', 'p-shops']);
-    const citySort = byTestID(tree, `places-city-sort-${LENEXA}`);
-    expect(citySort).toBeTruthy();
-    // Most memories -> Recently visited -> A to Z.
-    await tap(tree, `places-city-sort-${LENEXA}`);
-    await tap(tree, `places-city-sort-${LENEXA}`);
-    expect(byTestID(tree, `places-city-sort-${LENEXA}`).findAllByType(Text).map(textOf).join(' ')).toContain('A to Z');
-    expect(cardIds(tree)).toEqual(['p-shops', 'p-house']);
   });
 
-  it('the city sort orders only that city; the panel sort orders countries, states and cities', async () => {
+  it('the screen keeps no per-city sort: no citySorts state and no "Places in" heading in its source (079 FR-001)', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'PlacesScreen.js'), 'utf8');
+    expect(src).not.toMatch(/citySorts|setCitySort/);
+    expect(src).not.toMatch(/Places in \{/);
+    expect(src).not.toMatch(/places-city-sort-/);
+  });
+
+  it('the one panel sort orders countries, states and cities', async () => {
     const tree = await render();
     // The first load opens the path to the first place (United States > Kansas > Olathe).
     expect(groupKeys(tree)).toEqual([US, KANSAS, OLATHE, LENEXA, 'c:IT']);
@@ -316,23 +343,46 @@ describe('PlacesScreen cards and chips (077 FR-005, FR-011, FR-014)', () => {
   });
 });
 
-describe('PlacesScreen credits (077 FR-022)', () => {
+describe('PlacesScreen credits (077 FR-022, 079 FR-015)', () => {
+  // The first load opens United States > Kansas > Olathe, so Aardvark Zoo's card is drawn.
+  const zooVenue = wiki('venue', 'p-zoo', 'venue', 'ZooKeeper');
+
   it('a small "Place pictures: credits" link lists creator, licence and source of each shown Wikimedia picture', async () => {
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    getPlacesWithPictures.mockImplementation(async () => ({ places, pictures: [...pictures, zooVenue] }));
     const tree = await render();
     expect(allText(tree)).toContain('Place pictures: credits');
     await tap(tree, 'places-credits-link');
     const list = nodeById(tree, 'places-credits');
     expect(list).toBeTruthy();
     const t = list.findAllByType(Text).map(textOf);
-    expect(t.some((x) => x.includes('Liberty'))).toBe(true);
-    expect(t.some((x) => x.includes('Colosseo'))).toBe(true);
+    expect(t.some((x) => x.includes('ZooKeeper'))).toBe(true);
     expect(t.some((x) => x.includes('CC BY-SA 4.0'))).toBe(true);
-    // Only Wikimedia pictures are credited; the seal is not from Wikimedia.
+    // Only Wikimedia pictures are credited; the seal is not from Wikimedia (and is not drawn).
     expect(t.some((x) => x.includes('State of Kansas'))).toBe(false);
     await tap(tree, 'places-credit-source-0');
     expect(open).toHaveBeenCalledWith(expect.stringContaining('commons.wikimedia.org'));
     open.mockRestore();
+  });
+
+  it('lists only pictures still shown: the country, state and city pictures stay loaded but are not credited (079 FR-015)', async () => {
+    getPlacesWithPictures.mockImplementation(async () => ({ places, pictures: [...pictures, zooVenue] }));
+    const tree = await render();
+    await ensureOpen(tree, LENEXA);
+    await tap(tree, 'places-credits-link');
+    const t = nodeById(tree, 'places-credits').findAllByType(Text).map(textOf);
+    expect(t.some((x) => x.includes('ZooKeeper'))).toBe(true);
+    // The United States and Italy banners and the Lenexa banner are no longer drawn.
+    for (const creator of ['Liberty', 'Colosseo', 'Kelseyneth']) {
+      expect(t.some((x) => x.includes(creator))).toBe(false);
+    }
+  });
+
+  it('with only country, state and city pictures loaded, the credits say none are shown (079 FR-015)', async () => {
+    const tree = await render();
+    await tap(tree, 'places-credits-link');
+    expect(nodeById(tree, 'places-credits').findAllByType(Text).map(textOf))
+      .toContain('No Wikimedia pictures are shown right now.');
   });
 
   it('credits a picture a card falls back to, not only its first choice', async () => {
@@ -371,8 +421,13 @@ describe('PlacesScreen empty states (077 US4 scenario 3, FR-015, FR-026)', () =>
 });
 
 describe('PlacesScreen credits licence link (077 FR-022, CC BY / BY-SA attribution)', () => {
+  // 079 FR-015: only place pictures are still shown, so the credited pictures are venue pictures of
+  // drawn cards (Aardvark Zoo under Olathe, open on first load; Shopping and activities under Lenexa).
   it('the licence name links to its licence page', async () => {
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+    getPlacesWithPictures.mockImplementation(async () => ({
+      places, pictures: [...pictures, wiki('venue', 'p-zoo', 'venue', 'ZooKeeper')],
+    }));
     const tree = await render();
     await tap(tree, 'places-credits-link');
     const link = byTestID(tree, 'places-credit-licence-0');
@@ -389,11 +444,12 @@ describe('PlacesScreen credits licence link (077 FR-022, CC BY / BY-SA attributi
     getPlacesWithPictures.mockImplementation(async () => ({
       places,
       pictures: [
-        { ...wiki('country', 'US', 'banner', 'Liberty'), licenseUrl: 'javascript:alert(1)' },
-        { ...wiki('country', 'IT', 'banner', 'Colosseo'), licenseUrl: null },
+        { ...wiki('venue', 'p-zoo', 'venue', 'ZooKeeper'), licenseUrl: 'javascript:alert(1)' },
+        { ...wiki('venue', 'p-shops', 'venue', 'ShopMaker'), licenseUrl: null },
       ],
     }));
     const tree = await render();
+    await ensureOpen(tree, LENEXA);
     await tap(tree, 'places-credits-link');
     expect(byTestID(tree, 'places-credit-licence-0')).toBeFalsy();
     expect(byTestID(tree, 'places-credit-licence-1')).toBeFalsy();
