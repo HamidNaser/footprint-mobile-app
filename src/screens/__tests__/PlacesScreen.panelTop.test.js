@@ -280,6 +280,31 @@ describe('PlacesScreen group rows (077 FR-003, FR-004; 079 FR-002)', () => {
     expect(tray.findAll((n) => n.props.testID === `places-group-${LENEXA}`)).toHaveLength(0);
   });
 
+  // 079 T034 fix (FR-003): a place in Kansas with no city sits under the state, beside its cities.
+  // It is never put in Lenexa's tray, whether Lenexa is open or closed.
+  it("a state's own place (no city) is never in a city's tray, open or closed (079 FR-003)", async () => {
+    const prairie = place('p-prairie', 'Prairie spot', US_KS(undefined), [year(2021, [me(4)])]);
+    getPlacesWithPictures.mockImplementation(async () => ({ places: [...places, prairie], pictures }));
+    const tree = await render();
+    const trayOf = (id) => tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string'
+      && n.props.testID.startsWith('places-tray-') && n.findAll((c) => c.props.testID === `place-card-${id}`).length > 0);
+    await ensureOpen(tree, US);
+    await ensureOpen(tree, KANSAS);
+    if (byTestID(tree, `places-group-${OLATHE}`).props.accessibilityState?.expanded) await tap(tree, `places-group-${OLATHE}`);
+    // Lenexa closed: the state's place is drawn, in no tray.
+    expect(cardIds(tree)).toContain('p-prairie');
+    expect(trayOf('p-prairie')).toHaveLength(0);
+    expect(tree.root.findAll((n) => n.props.testID === `places-tray-${LENEXA}`)).toHaveLength(0);
+    // Lenexa open: its tray holds its own two places only.
+    await ensureOpen(tree, LENEXA);
+    expect(trayOf('p-prairie')).toHaveLength(0);
+    const lenexa = tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === `places-tray-${LENEXA}`);
+    expect(lenexa).toHaveLength(1);
+    expect(lenexa[0].findAll((n) => n.props.testID === 'place-card-p-house').length).toBeGreaterThan(0);
+    expect(lenexa[0].findAll((n) => n.props.testID === 'place-card-p-shops').length).toBeGreaterThan(0);
+    expect(lenexa[0].findAll((n) => n.props.testID === 'place-card-p-prairie')).toHaveLength(0);
+  });
+
   // 079 follow-up: replaces a source check for `citySorts` (brittle: it read the file's text).
   // The behaviour it stood for: an open city has no order of its own -- the panel's one sort
   // orders its places, as it orders every other level.

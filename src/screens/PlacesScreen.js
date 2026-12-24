@@ -36,7 +36,7 @@ import { useAuth } from '../context/AuthContext';
 import { getPlacesWithPictures, getPlace } from '../api/PlacesApi';
 import { YearMemoriesModal, ThenNowComparison, PlaceGroupHeader, PlaceCard, PlaceTray } from '../components/places';
 import { placesColours, usePlacesColours } from '../components/places/placesTheme';
-import { buildPlacesTree, visibleRows, pruneOpenKeys, firstPlacePath, SORTS } from '../utils/placesTree';
+import { buildPlacesTree, visibleRows, pruneOpenKeys, firstPlacePath, groupPlaceRuns, SORTS } from '../utils/placesTree';
 import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
 import PlacesAudienceSwitch from '../components/places/PlacesAudienceSwitch';
 import MemoryDetailModal from '../components/places/MemoryDetailModal';
@@ -403,30 +403,6 @@ const PlaceDetailModal = memo(({
  * PlacesScreen component
  */
 
-/**
- * 079 FR-003: the visible rows with each run of place rows that follow one group row gathered into
- * one tray row (`{ kind: 'tray', key, parentKey, depth, places }`), so the places of an open city
- * are drawn together in one soft tray. Group rows pass through unchanged, in order.
- */
-export function groupPlaceRuns(rows) {
-  const out = [];
-  let parentKey = null;
-  rows.forEach((row) => {
-    if (row.kind === 'group') {
-      parentKey = row.key;
-      out.push(row);
-      return;
-    }
-    const last = out[out.length - 1];
-    if (last && last.kind === 'tray') {
-      last.places.push(row);
-      return;
-    }
-    const key = parentKey ?? row.key;
-    out.push({ kind: 'tray', key: `tray:${key}`, parentKey: key, depth: row.depth, places: [row] });
-  });
-  return out;
-}
 
 export default function PlacesScreen() {
   const { palette } = useLook();
@@ -612,6 +588,8 @@ export default function PlacesScreen() {
     [tree, openKeys, searching],
   );
   const credits = useMemo(() => shownCredits(rows), [rows]);
+  // 079 FR-003: an open city's own places gathered into one tray row each.
+  const drawnRows = useMemo(() => groupPlaceRuns(rows), [rows]);
 
   // While search text is present the tree is shown opened to the matches and
   // heading taps do nothing, so the viewer's own openKeys are never touched (FR-017).
@@ -768,27 +746,32 @@ export default function PlacesScreen() {
           </View>
         ) : rows.length > 0 ? (
           <>
-            {groupPlaceRuns(rows).map((row) => {
+            {drawnRows.map((row) => {
+              // Only open branches are drawn (FR-025); a card's photos load as it scrolls in.
+              const card = (place, inset) => (
+                <ViewportTile key={place.key}>
+                  <PlaceCard
+                    node={place.node}
+                    inset={inset}
+                    isSelected={selectedPlace?.id === place.node.place.id}
+                    onPress={handlePlacePress}
+                    onYearPress={handleYearPress}
+                  />
+                </ViewportTile>
+              );
+              // A place directly under a state, a country or a tail group: flat, indented as
+              // that group's children, in no tray (079 FR-003).
+              if (row.kind === 'place') return card(row, Math.min(row.depth, 2) * 10);
               if (row.kind === 'tray') {
-                // 079 FR-003: the places of an open group sit together in one soft tray, indented
-                // as its children. Only open branches are drawn (FR-025); a card's photos load as
-                // it scrolls in.
+                // 079 FR-003: an open city's own places sit together in one soft tray, indented
+                // as its children; the cards in it are not indented again.
                 return (
                   <PlaceTray
                     key={row.key}
                     testID={`places-tray-${row.parentKey}`}
                     inset={Math.min(row.depth, 2) * 10}
                   >
-                    {row.places.map((place) => (
-                      <ViewportTile key={place.key}>
-                        <PlaceCard
-                          node={place.node}
-                          isSelected={selectedPlace?.id === place.node.place.id}
-                          onPress={handlePlacePress}
-                          onYearPress={handleYearPress}
-                        />
-                      </ViewportTile>
-                    ))}
+                    {row.places.map((place) => card(place, 0))}
                   </PlaceTray>
                 );
               }

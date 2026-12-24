@@ -317,6 +317,42 @@ export const visibleRows = (tree, openKeys, { searching = false } = {}) => {
 };
 
 /**
+ * 079 FR-003: the visible rows (visibleRows) with each open city's own places gathered into one
+ * tray row, `{ kind: 'tray', key, parentKey, depth, places }`, so they are drawn together in one
+ * soft tray. Group rows pass through unchanged, in order.
+ *
+ * A place's parent is the group row one level above it (a stack of the last group seen at each
+ * depth): buildPlacesTree lists a group's own places beside its child groups, so a place with a
+ * state but no city sits under the state, between its cities. Only a city's places go in a tray
+ * (as on the web, where the tray is a class on a city's children); a place under a state, a
+ * country or a tail group stays a flat `place` row, never in a city's tray.
+ */
+export function groupPlaceRuns(rows) {
+  const out = [];
+  const groupAt = []; // groupAt[depth] = the last group row seen at that depth
+  rows.forEach((row) => {
+    if (row.kind === 'group') {
+      groupAt.length = row.depth;
+      groupAt[row.depth] = row;
+      out.push(row);
+      return;
+    }
+    const parent = row.depth > 0 ? groupAt[row.depth - 1] : undefined;
+    if (!parent || parent.node.type !== 'city') {
+      out.push(row);
+      return;
+    }
+    const last = out[out.length - 1];
+    if (last && last.kind === 'tray' && last.parentKey === parent.key && last.depth === row.depth) {
+      last.places.push(row);
+      return;
+    }
+    out.push({ kind: 'tray', key: `tray:${parent.key}`, parentKey: parent.key, depth: row.depth, places: [row] });
+  });
+  return out;
+}
+
+/**
  * The keys of the headings above the first place in tree order (country > state > city, or as
  * many levels as that place has), so the screen can open that path on its first load (077 US1
  * scenario 1; the web's PlacesPage.openPathTo). Empty when the tree holds no place.
