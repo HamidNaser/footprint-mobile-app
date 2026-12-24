@@ -496,6 +496,26 @@ describe('Everyone: flat rows, no household cards (FR-006, US3.2, US3.3)', () =>
   }
 });
 
+describe('078 final review (P1): the last rows scroll clear of the floating buttons', () => {
+  const { ScrollView } = require('react-native');
+  for (const view of ['me', 'list', 'members']) {
+    it(`${view}: the scroll view's content ends with room above the location button and the "+" below it`, async () => {
+      const root = await mount(view);
+      await flush();
+      const [fab] = root.root.findAll((n) => typeof n.type === 'string' && n.props?.testID === 'family-location-fab');
+      expect(fab).toBeTruthy();
+      const f = flat(fab);
+      const fabTop = f.bottom + f.height;
+      const scrolls = root.root.findAllByType(ScrollView).filter((s) => s.props.showsVerticalScrollIndicator === false);
+      expect(scrolls.length).toBeGreaterThan(0);
+      scrolls.forEach((s) => {
+        const pad = (StyleSheet.flatten(s.props.contentContainerStyle) || {}).paddingBottom ?? 0;
+        expect(pad).toBeGreaterThanOrEqual(fabTop);
+      });
+    });
+  }
+});
+
 describe('the same person keeps the same face in every view (FR-014)', () => {
   it('draws Nora with one face id in Branch and List (her account id, else her box id)', async () => {
     const branch = await mount('me');
