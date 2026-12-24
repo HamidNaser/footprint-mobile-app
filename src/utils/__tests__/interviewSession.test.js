@@ -163,3 +163,23 @@ describe('createInterviewSession', () => {
     });
   });
 });
+
+describe('createInterviewSession: a typed answer to a voice question reaches the server (076 T029)', () => {
+  it('sends the typed words to updateInterview and keeps them on complete', async () => {
+    startInterview.mockResolvedValue({ id: 'i1' });
+    updateInterview.mockResolvedValue({ id: 'i1' });
+    completeInterview.mockResolvedValue({ journalEntryId: 'e1' });
+    const session = createInterviewSession({ subject: { id: 'g', name: 'G' }, place: { id: 'p', name: 'P' } });
+    const qs = [{ id: 'q4', text: 'What do you remember most?', type: 'audio' }];
+    const answers = { q4: { type: 'text', text: 'The sea air' } };
+
+    await session.persist(qs, answers);
+    expect(updateInterview.mock.calls[0][1].answers[0]).toMatchObject({ type: 'text', text: 'The sea air' });
+
+    await session.complete(qs, answers, []);
+    const last = updateInterview.mock.calls[updateInterview.mock.calls.length - 1][1];
+    expect(last.answers[0]).toMatchObject({ type: 'text', text: 'The sea air' });
+    expect(completeInterview).toHaveBeenCalled();
+    jest.clearAllMocks();
+  });
+});

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, SafeAreaView,
+  View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, SafeAreaView, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 /*
@@ -34,6 +34,7 @@ import { resolveImportJournal } from '../utils/resolveImportJournal';
 import { runPhotoImport, LIBRARY_PAGE_SIZE } from '../utils/runPhotoImport';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+import { importUnavailableMessage } from '../web/abilities';
 
 
 /**
@@ -88,6 +89,11 @@ export default function ImportScreen({ navigation }) {
    */
   const inspect = useCallback(async () => {
     setError(null);
+    if (Platform.OS === 'web') {
+      // 076: a browser cannot scan a photo library; it can only open its own file chooser.
+      setError(importUnavailableMessage());
+      return;
+    }
     const granted = await MediaLibrary.requestPermissionsAsync();
     setPermission(granted.status);
 

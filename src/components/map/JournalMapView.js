@@ -24,6 +24,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { EntryMarker, ClusterMarker, UserMarker } from './EntryMarker';
 import LocationService, { PermissionStatus } from '../../services/LocationService';
+import { locationProblemMessage, showLocationProblem } from '../../utils/locationProblem';
 import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
 
@@ -266,6 +267,7 @@ export const JournalMapView = ({
       setLoading(false);
     } catch (error) {
       console.error('[JournalMapView] Error getting location:', error);
+      showLocationProblem(locationProblemMessage(error));
       setLoading(false);
     }
   }, []);
@@ -295,6 +297,7 @@ export const JournalMapView = ({
       });
     } catch (error) {
       console.error('[JournalMapView] Error centering on user:', error);
+      showLocationProblem(locationProblemMessage(error));
     }
     setLoading(false);
   }, [permissionDenied, getCurrentLocation]);

@@ -34,7 +34,6 @@ import { wipeLocalAccount } from '../services/AccountWipe';
 import { googleAuthConfig, GOOGLE_SCOPES, isGoogleOAuthConfigured } from '../config/oauth.config';
 import AccountDeletionDone from '../components/auth/AccountDeletionDone';
 
-WebBrowser.maybeCompleteAuthSession();
 
 async function count(db, sql) {
   const row = await db.getFirstAsync(sql);
@@ -102,6 +101,7 @@ export default function DeleteAccountScreen({ navigation }) {
     iosClientId: googleAuthConfig.iosClientId,
     androidClientId: googleAuthConfig.androidClientId,
     webClientId: googleAuthConfig.webClientId,
+    redirectUri: googleAuthConfig.redirectUri,
     scopes: GOOGLE_SCOPES,
   });
 

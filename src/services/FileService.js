@@ -9,6 +9,7 @@
  * - File path management
  */
 
+import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -19,6 +20,16 @@ const VIDEOS_DIR = `${MEDIA_DIR}videos/`;
 const AUDIO_DIR = `${MEDIA_DIR}audio/`;
 const THUMBNAILS_DIR = `${MEDIA_DIR}thumbnails/`;
 const CACHE_DIR = `${FileSystem.cacheDirectory}footprint/`;
+
+// 076: in a browser there is no document directory (it is null) and no file system to copy into.
+// A picked photo stays as the blob address the browser gave, which lasts for this visit.
+const isWeb = () => Platform.OS === 'web';
+
+async function webFetchBlob(uri) {
+  const response = await fetch(uri);
+  if (!response.ok && response.status !== 0) throw new Error('File not found');
+  return response.blob();
+}
 
 /**
  * Media types supported
@@ -51,6 +62,10 @@ class FileServiceClass {
    * Initialize the file service - create necessary directories
    */
   async initialize() {
+    if (isWeb()) {
+      this.initialized = true;
+      return;
+    }
     if (this.initialized) return;
 
     console.log('[FileService] Initializing...');
@@ -167,6 +182,17 @@ class FileServiceClass {
   async saveFile(sourceUri, mediaType, filename = null) {
     await this.ensureInitialized();
 
+    if (isWeb()) {
+      const name = filename || this.generateFilename(mediaType, this.getExtension(sourceUri));
+      let size = 0;
+      try {
+        size = (await webFetchBlob(sourceUri)).size || 0;
+      } catch {
+        // the size is a nicety; the address is what matters
+      }
+      return { localPath: sourceUri, filename: name, size };
+    }
+
     // Generate filename if not provided
     const finalFilename = filename || this.generateFilename(mediaType, this.getExtension(sourceUri));
     
@@ -260,6 +286,7 @@ class FileServiceClass {
    */
   async saveThumbnail(sourceUri, originalFilename) {
     await this.ensureInitialized();
+    if (isWeb()) return { localPath: sourceUri, filename: originalFilename, size: 0 };
 
     // Generate thumbnail filename based on original
     const baseName = originalFilename.replace(/\.[^/.]+$/, '');
@@ -290,6 +317,10 @@ class FileServiceClass {
    * @param {string} filePath - Path to file to delete
    */
   async deleteFile(filePath) {
+    if (isWeb()) {
+      if (typeof filePath === 'string' && filePath.startsWith('blob:')) URL.revokeObjectURL(filePath);
+      return;
+    }
     try {
       const info = await FileSystem.getInfoAsync(filePath);
       if (info.exists) {
@@ -316,6 +347,14 @@ class FileServiceClass {
    * @returns {Promise<boolean>} True if exists
    */
   async fileExists(filePath) {
+    if (isWeb()) {
+      try {
+        await webFetchBlob(filePath);
+        return true;
+      } catch {
+        return false;
+      }
+    }
     try {
       const info = await FileSystem.getInfoAsync(filePath);
       return info.exists;
@@ -330,6 +369,14 @@ class FileServiceClass {
    * @returns {Promise<object|null>} File info or null
    */
   async getFileInfo(filePath) {
+    if (isWeb()) {
+      try {
+        const blob = await webFetchBlob(filePath);
+        return { exists: true, size: blob.size, uri: filePath };
+      } catch {
+        return null;
+      }
+    }
     try {
       const info = await FileSystem.getInfoAsync(filePath);
       return info.exists ? info : null;
@@ -363,6 +410,15 @@ class FileServiceClass {
    * @returns {Promise<string>} Base64 encoded content
    */
   async readAsBase64(filePath) {
+    if (isWeb()) {
+      const blob = await webFetchBlob(filePath);
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result).split(',')[1] || '');
+        reader.onerror = () => reject(new Error('File not found'));
+        reader.readAsDataURL(blob);
+      });
+    }
     return FileSystem.readAsStringAsync(filePath, {
       encoding: FileSystem.EncodingType.Base64,
     });
@@ -374,6 +430,7 @@ class FileServiceClass {
    * @returns {Promise<string>} File content
    */
   async readAsString(filePath) {
+    if (isWeb()) return (await webFetchBlob(filePath)).text();
     return FileSystem.readAsStringAsync(filePath, {
       encoding: FileSystem.EncodingType.UTF8,
     });
@@ -424,6 +481,14 @@ class FileServiceClass {
   async getStorageUsage() {
     await this.ensureInitialized();
 
+    if (isWeb()) {
+      const none = this.formatFileSize(0);
+      return {
+        total: 0, totalFormatted: none, photos: 0, photosFormatted: none, videos: 0,
+        videosFormatted: none, audio: 0, audioFormatted: none, thumbnails: 0, thumbnailsFormatted: none,
+      };
+    }
+
     const calculateDirSize = async (dir) => {
       try {
         const items = await FileSystem.readDirectoryAsync(dir);
@@ -472,6 +537,7 @@ class FileServiceClass {
    */
   async listFiles(mediaType) {
     await this.ensureInitialized();
+    if (isWeb()) return [];
     
     const dir = this.getMediaDirectory(mediaType);
     
@@ -487,6 +553,7 @@ class FileServiceClass {
    * Clean up cache directory
    */
   async clearCache() {
+    if (isWeb()) return;
     try {
       const info = await FileSystem.getInfoAsync(CACHE_DIR);
       if (info.exists) {
@@ -504,6 +571,7 @@ class FileServiceClass {
    * WARNING: This deletes all user media!
    */
   async clearAllMedia() {
+    if (isWeb()) return;
     console.warn('[FileService] CLEARING ALL MEDIA FILES!');
     
     try {

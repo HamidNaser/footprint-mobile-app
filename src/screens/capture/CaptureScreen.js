@@ -1021,7 +1021,14 @@ export default function CaptureScreen({ route, navigation }) {
         console.warn('[CaptureScreen] could not read the unsaved memory', error);
         return;
       }
-      if (cancelled || !draft?.pieces?.length) return;
+      if (cancelled) return;
+      // 076: on the phone browser, photos or recordings the old page took with it were dropped
+      // from the draft; say so in plain words (native never sets this). Said when the draft is
+      // really restored -- or when nothing at all is left of it -- never for one let go below.
+      if (!draft?.pieces?.length) {
+        if (draft?.droppedMessage) setPermissionNotice(draft.droppedMessage);
+        return;
+      }
 
       // Is this the very draft the last save already wrote as a memory, left behind only
       // because letting it go failed (see `draftsLeftAfterSave`)? If it is, it is not an
@@ -1077,6 +1084,7 @@ export default function CaptureScreen({ route, navigation }) {
         }
       }
 
+      if (draft.droppedMessage) setPermissionNotice(draft.droppedMessage);
       // Restored *underneath* anything captured while the read was in flight, never over the
       // top of it -- see `restoreUnderCaptures`.
       restoreUnderCaptures(setPieces, draft.pieces);
@@ -1641,8 +1649,16 @@ export default function CaptureScreen({ route, navigation }) {
     if (mountedRef.current) setIsRecording(!!recording);
   }, []);
 
-  const handleMicrophoneDenied = useCallback(() => {
-    setPermissionNotice(MICROPHONE_DENIED_MESSAGE);
+  // Phone browser (feature 076 T030): when the browser could not give a place (blocked, or not
+  // available), say so in plain words. The memory is saved either way, without a place.
+  useEffect(() => {
+    const off = CaptureLocation.onLocationProblem?.((message) => setPermissionNotice(message));
+    return () => off?.();
+  }, []);
+
+  const handleMicrophoneDenied = useCallback((message) => {
+    // A phone browser sends its own plain-words message; the installed apps send nothing.
+    setPermissionNotice(typeof message === 'string' && message ? message : MICROPHONE_DENIED_MESSAGE);
   }, []);
 
   const openSettings = useCallback(() => {
@@ -2557,15 +2573,17 @@ export default function CaptureScreen({ route, navigation }) {
             <Text testID="capture-permission-notice" style={styles.noticeText}>
               {permissionNotice}
             </Text>
-            <TouchableOpacity
-              testID="capture-open-settings-button"
-              accessibilityRole="button"
-              accessibilityLabel="Open Settings"
-              style={styles.noticeButton}
-              onPress={openSettings}
-            >
-              <Text style={styles.noticeButtonText}>Open Settings</Text>
-            </TouchableOpacity>
+            {Platform.OS !== 'web' && (
+              <TouchableOpacity
+                testID="capture-open-settings-button"
+                accessibilityRole="button"
+                accessibilityLabel="Open Settings"
+                style={styles.noticeButton}
+                onPress={openSettings}
+              >
+                <Text style={styles.noticeButtonText}>Open Settings</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 

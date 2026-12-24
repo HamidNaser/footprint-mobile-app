@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as WebBrowser from 'expo-web-browser';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
@@ -8,6 +10,15 @@ import { RealtimeProvider } from './src/context/RealtimeContext';
 import { SyncProvider } from './src/context/SyncContext';
 import { LookProvider, readLook, useLook } from './src/theme/LookProvider';
 import { loadJournalFonts } from './src/theme/fonts';
+import WebErrorBoundary from './src/components/WebErrorBoundary';
+import NoConnectionBanner from './src/components/NoConnectionBanner';
+
+// 076 (FR-007): phone browser only. When Google sends the person back to the page, this closes the
+// sign-in step and hands the result to the screen that asked, so they land in the app signed in.
+// Once, at the root; a no-op on iOS and Android, which never reach it.
+if (Platform.OS === 'web') {
+  WebBrowser.maybeCompleteAuthSession();
+}
 
 // 059 (FR-006, SC-004): keep the splash up until the saved look is known and the app has laid
 // out in it, so a person who chose Dark never sees a White frame. Called at load, before the
@@ -60,18 +71,31 @@ export default function App() {
 
   if (initialLook === null) return null;
 
+  // 076: on the phone browser a screen that throws shows "Something went wrong" and Reload, not a
+  // blank page. On iOS and Android WebErrorBoundary passes its children straight through.
   return (
+    <WebErrorBoundary look={initialLook}>
     <LookProvider initialLook={initialLook}>
       <SafeAreaProvider onLayout={onLayout}>
         <AuthProvider>
           <SyncProvider>
             <RealtimeProvider>
-              <AppNavigator />
+              {Platform.OS === 'web' ? (
+                // 076 (FR-009): the phone browser says plainly when there is no connection or the
+                // browser cannot keep what is written. Native keeps its tree exactly as it was.
+                <View style={{ flex: 1 }}>
+                  <NoConnectionBanner />
+                  <AppNavigator />
+                </View>
+              ) : (
+                <AppNavigator />
+              )}
               <LookStatusBar />
             </RealtimeProvider>
           </SyncProvider>
         </AuthProvider>
       </SafeAreaProvider>
     </LookProvider>
+    </WebErrorBoundary>
   );
 }

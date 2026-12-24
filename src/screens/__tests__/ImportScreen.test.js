@@ -60,6 +60,10 @@ jest.mock('../../api/PeopleApi', () => {
     default: { getPeopleSettings, setPeopleEnabled },
   };
 });
+// 076: the web wording lives in the browser-ability module; native answers empty, so stand in for the web one.
+jest.mock('../../web/abilities', () => ({
+  importUnavailableMessage: () => "Your browser can't import a whole library. You can choose a photo instead.",
+}));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 
 import React from 'react';
@@ -107,12 +111,26 @@ const press = async (tree, matcher) => {
 
 async function mount() {
   let tree;
-  await act(async () => { tree = create(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
+  await act(async () => { tree = createTracked(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
   await act(async () => {});
   return tree;
 }
 
 const asset = (id) => ({ id, filename: `${id}.HEIC`, mediaType: 'photo', width: 4032, height: 3024 });
+
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// the icon font finishes loading and re-renders it once the test environment is gone, and the
+// error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
+// a function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+const createTracked = (...args) => {
+  const tree = create(...args);
+  mounted.push(tree);
+  return tree;
+};
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -634,5 +652,20 @@ describe('ImportScreen', () => {
 
       nothingImported();
     });
+  });
+});
+
+describe('ImportScreen in a phone browser (076 T027)', () => {
+  it('says the library cannot be scanned and to pick a photo instead, without asking for it', async () => {
+    const { Platform } = require('react-native');
+    const restore = jest.replaceProperty(Platform, 'OS', 'web');
+    try {
+      const tree = await mount();
+      await press(tree, /Choose photos/);
+      expect(shows(tree, /choose a photo instead/i)).toBe(true);
+      expect(MediaLibrary.requestPermissionsAsync).not.toHaveBeenCalled();
+    } finally {
+      restore.restore();
+    }
   });
 });

@@ -122,7 +122,14 @@ npx expo start
 npx expo start --web      # Browser
 npx expo start --ios      # iOS Simulator
 npx expo start --android  # Android Emulator
+
+# The phone version in a browser
+npm run build:web         # builds dist/
+npx serve dist            # serve the built site locally
 ```
+
+The phone-browser deploy is manual (the owner runs `deploy-web.yml` and types `deploy`). What the browser
+can and cannot do: [docs/BROWSER-ABILITIES.md](docs/BROWSER-ABILITIES.md).
 
 ---
 

@@ -30,6 +30,7 @@ import {
   Modal,
   Share,
   Alert,
+  Platform,
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -158,7 +159,8 @@ const ShareMemorySheet = ({
         throw new Error('There is no photo on this memory to save.');
       }
 
-      const permission = await MediaLibrary.requestPermissionsAsync(true);
+      const onWeb = Platform.OS === 'web';
+      const permission = onWeb ? { granted: true } : await MediaLibrary.requestPermissionsAsync(true);
       if (!permission?.granted) {
         throw new Error('Allow photo library access to save this photo.');
       }
@@ -171,6 +173,34 @@ const ShareMemorySheet = ({
         throw new Error('Could not get this photo right now.');
       }
 
+      if (onWeb) {
+        // 076: a browser has no photo library to save into. Fetch the photo and download it from
+        // an object URL (a cross-origin link ignores `download` and would replace this page); if the
+        // fetch is refused, open the photo in a new tab so it can be saved from there.
+        let blob = null;
+        try {
+          const response = await fetch(url);
+          if (response.ok) blob = await response.blob();
+        } catch {
+          blob = null;
+        }
+        const link = document.createElement('a');
+        if (blob) {
+          const objectUrl = URL.createObjectURL(blob);
+          link.href = objectUrl;
+          link.download = `share-photo-${mediaId}.jpg`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+          onSaved?.();
+        } else {
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.click();
+        }
+        return;
+      }
+
       const dest = `${FileSystem.cacheDirectory}share-photo-${mediaId}-${Date.now()}.jpg`;
       const { uri: localUri } = await FileSystem.downloadAsync(url, dest);
       await MediaLibrary.saveToLibraryAsync(localUri);
@@ -181,7 +211,9 @@ const ShareMemorySheet = ({
       onSaved?.();
     } catch (error) {
       console.error('Error saving photo:', error);
-      Alert.alert('Could not save photo', error?.message || 'Please try again.');
+      if (Platform.OS === 'web') window.alert(`Could not save photo
+${error?.message || 'Please try again.'}`);
+      else Alert.alert('Could not save photo', error?.message || 'Please try again.');
     } finally {
       setSaving(false);
     }

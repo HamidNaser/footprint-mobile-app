@@ -41,8 +41,10 @@ import {
   RecordingPresets,
 } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
+import { photoAccess, uploadFailureMessage } from '../utils/photoAccess';
 import MediaApi from '../api/MediaApi';
 import { isEntryId } from '../api/PlacesApi';
+import { webRecordingOptions, microphoneUnavailableMessage, microphoneDeniedMessage } from '../web/microphoneGate';
 import { createInterviewSession } from '../utils/interviewSession';
 import { INTERVIEW_QUESTIONS } from '../utils/interviewQuestions';
 import { VisibilityOptions, VISIBILITY_CONFIG } from '../components/journal/JournalComposeModal';
@@ -188,6 +190,7 @@ const RecordingInterface = memo(({
               isRecording && styles.recordButtonRecording,
             ]}
             onPress={isRecording ? onStopRecording : onStartRecording}
+            testID="interview-record-button"
           >
             <Ionicons
               name={isRecording ? 'stop' : 'mic'}
@@ -380,6 +383,14 @@ const NavigationButtons = memo(({
 );
   });
 
+// The installed apps' preset, unchanged. In a phone browser it also names the format that browser
+// can record (webm in Chrome, mp4 in iOS Safari), which the preset's fixed webm would miss.
+const { mimeType: _presetMime, ...PRESET_WEB } = RecordingPresets.HIGH_QUALITY.web || {};
+const INTERVIEW_RECORDING_OPTIONS = {
+  ...RecordingPresets.HIGH_QUALITY,
+  web: { ...PRESET_WEB, ...webRecordingOptions() },
+};
+
 /**
  * Main InterviewModeScreen component
  */
@@ -439,7 +450,7 @@ const InterviewModeScreen = () => {
 
   // expo-audio's recorder is a hook rather than a handle you create when recording starts,
   // so it is declared up front and driven from the handlers below.
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder(INTERVIEW_RECORDING_OPTIONS);
 
   // The server side of this interview. Answers used to live in component state and be
   // discarded on close; this is what makes them outlive the screen.
@@ -470,6 +481,8 @@ const InterviewModeScreen = () => {
   const currentQuestion = questions[currentQuestionIndex];
   const totalQuestions = questions.length;
   const isLastQuestion = currentQuestionIndex === totalQuestions - 1;
+  // '' on the installed apps and wherever the browser can record.
+  const micUnavailable = microphoneUnavailableMessage();
 
   // Recording timer
   useEffect(() => {
@@ -485,11 +498,18 @@ const InterviewModeScreen = () => {
   const handleStartRecording = async () => {
     setSaveError(null);
     try {
+      // Phone browser (feature 076): no microphone to give -> say so; the answer can be typed.
+      const unavailable = microphoneUnavailableMessage();
+      if (unavailable) {
+        setSaveError(unavailable);
+        return;
+      }
+
       const permission = await requestRecordingPermissionsAsync();
       if (!permission.granted) {
         // Say what happened rather than appearing to record and capturing nothing, which
         // is what this screen did before.
-        setSaveError('Microphone access was blocked. Allow it in Settings to record.');
+        setSaveError(microphoneDeniedMessage() || 'Microphone access was blocked. Allow it in Settings to record.');
         return;
       }
 
@@ -567,9 +587,9 @@ const InterviewModeScreen = () => {
   const handleAddPhoto = async () => {
     setSaveError(null);
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        setSaveError('Photo access was blocked. Allow it in Settings to attach photos.');
+      const access = await photoAccess(ImagePicker);
+      if (!access.ok) {
+        setSaveError(access.message);
         return;
       }
 
@@ -591,7 +611,7 @@ const InterviewModeScreen = () => {
       setPhotos(nextPhotos);
       await sessionRef.current.persist(questions, answers, nextPhotos);
     } catch (e) {
-      setSaveError(e?.message || 'Could not add that photo.');
+      setSaveError(uploadFailureMessage(e));
     } finally {
       setBusy(null);
     }
@@ -705,7 +725,20 @@ const InterviewModeScreen = () => {
         />
 
         {/* Answer interface - changes based on question type */}
-        {currentQuestion?.type === 'audio' && (
+        {/* Phone browser with no microphone: say so, and let the person type the answer (076 T029). */}
+        {currentQuestion?.type === 'audio' && micUnavailable && (
+          <>
+            <Text testID="interview-mic-unavailable" style={styles.interviewError}>{micUnavailable}</Text>
+            <TextAnswerInterface
+              value={answers[currentQuestion.id]?.text || ''}
+              onChange={(text) => setAnswers(prev => ({
+                ...prev,
+                [currentQuestion.id]: { type: 'text', text },
+              }))}
+            />
+          </>
+        )}
+        {currentQuestion?.type === 'audio' && !micUnavailable && (
           <RecordingInterface
             isRecording={isRecording}
             duration={recordingDuration}

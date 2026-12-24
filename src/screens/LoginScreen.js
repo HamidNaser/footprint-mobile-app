@@ -39,7 +39,6 @@ import { privacyPolicyUrl, termsUrl } from '../config/web.config';
 import SecondStepSignInScreen from './SecondStepSignInScreen';
 
 // Complete auth session for web browser redirect
-WebBrowser.maybeCompleteAuthSession();
 
 // Feature 043: Facebook sign-in. The app id reaches the app only through the EAS variable
 // FACEBOOK_APP_ID, exposed by app.config.js as `extra.facebookAppId`. Only these two
@@ -130,6 +129,7 @@ export default function LoginScreen() {
     iosClientId: googleAuthConfig.iosClientId,
     androidClientId: googleAuthConfig.androidClientId,
     webClientId: googleAuthConfig.webClientId,
+    redirectUri: googleAuthConfig.redirectUri,
     scopes: GOOGLE_SCOPES,
   });
 

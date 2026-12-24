@@ -121,6 +121,7 @@ import {
 import { formatPeriodDate } from '../utils/periodDate';
 import CaptureDraftStore, { DraftSlot } from '../services/CaptureDraftStore';
 import CaptureLocation from '../services/CaptureLocation';
+import { showLocationProblem } from '../utils/locationProblem';
 
 // API
 // `JournalApi.getEntry` is 033 T015's fallback read when a memory the Timeline asks the Journal
@@ -1934,6 +1935,10 @@ export default function JournalScreen({ navigation, route }) {
     if (!note) return;
 
     setKeepingNote(true);
+    // Phone browser (076, FR-009): if no place could be had, say why. Listening only for this
+    // stamping, so the capture screen (which listens itself) is not told twice.
+    let locationMessage = null;
+    const offProblem = CaptureLocation.onLocationProblem?.((m) => { locationMessage = m; });
     try {
       const stamped = await CaptureLocation.withLocation({
         localId: uuidv4(),
@@ -1953,9 +1958,11 @@ export default function JournalScreen({ navigation, route }) {
       );
       return;
     } finally {
+      offProblem?.();
       setKeepingNote(false);
     }
 
+    if (locationMessage) showLocationProblem(locationMessage);
     openCapture(visibility);
   }, [openCapture]);
 
