@@ -238,7 +238,7 @@ Host the Expo app as a static web build so collaborators can test in a browser
 
 | Task | Description | Effort |
 |------|-------------|--------|
-| **1.a** | Create `src/api/MediaApi.web.js` — web image upload via `fetch` PUT + Blob (replaces Expo-only `FileSystem.createUploadTask`) | ~30 min |
+| **1.a** | ~~Create `src/api/MediaApi.web.js`~~ — **done**: it exists (web image upload via `fetch` PUT + Blob) | Done |
 | **1.b** | Build static site: `npx expo export --platform web` → `dist/` | Small |
 | **1.c** | Host on S3 + CloudFront (HTTPS via default `*.cloudfront.net` domain) or Netlify/Vercel | Small |
 | **1.d** | Add hosted origin to backend CORS (both `Program.cs`) + redeploy | Small |

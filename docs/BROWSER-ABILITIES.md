@@ -2,7 +2,62 @@
 
 Feature 076. The mobile app's browser build (`npm run build:web`) is served from the website's
 bucket under the prefix `__phone/` and runs at `https://aqrava.com`. This file records what was
-checked about it. Later sections (what the browser cannot do) are added by later tasks.
+checked about it. The sections below are in the order the work was done.
+
+**New here? Start with the next section**, which says how to build and run the phone version, what the
+browser can and cannot do, and who deploys it.
+
+## How to build and run the phone version, and what to expect, T034
+
+The phone version is the same mobile app, built for the browser. Nothing is redrawn for it: the screens
+and the look are the installed app's. Metro picks a `.web.js` file over its plain twin only on the
+web build, so the iOS and Android apps do not change (`metro.config.js` is never edited).
+
+**Build it**
+
+```bash
+npm install
+npm run build:web        # runs: expo export --platform web, and writes the site into dist/
+```
+
+**Run it on your computer**
+
+```bash
+npx expo start --web     # live, reloads as you edit; opens in the browser
+# or, to see the built site exactly as it will be served:
+npx serve dist
+```
+
+In either case, make the browser window phone-sized (390 wide, 844 high is the usual check).
+
+**What the browser can do.** Choose a photo or file; take a photo (on a secure page, `https` or
+`localhost`); record a voice note (secure page, with permission); use the phone's position (secure page,
+with permission); keep what you write in the browser's own storage; show a plain notice when the
+connection drops.
+
+**What it cannot do, and says so.** Each of these shows a short message in plain words, or offers
+something else (choose a photo, type instead); none fails silently or leaves a blank screen. The
+wording lives in one place, `src/services/browserAbilities.web.js`.
+
+- Import a whole photo library (it can only open the browser's file chooser).
+- Use the dual shutter camera (front and back at once).
+- Record or use the camera or position when the page is not secure, or the person said no.
+- Keep what is written if the browser's storage is full or switched off (a private window). What is
+  written while offline stays in this browser on this phone only.
+- Run in the background, and show a map (a placeholder is shown).
+- "Wifi only" sync: it syncs only when the browser says it is on wifi or ethernet. Most browsers do not
+  say, so there it does not sync (the person's mobile data is never used by guess). "Cloud sync" mode is
+  not affected.
+
+**Not the same as the installed app:** a photo or recording kept in an unsaved draft is lost when the page
+reloads, and the draft says so. Phones with a notch get the whole screen (`viewport-fit=cover`), and the
+screens pad themselves by the notch as the installed app does.
+
+**The deploy is manual.** Nothing deploys by itself. The owner runs the workflow `deploy-web.yml`
+(`.github/workflows/deploy-web.yml`) from the Actions tab and types `deploy` to confirm. It builds the site
+and copies it into the `__phone/` folder of the website's bucket; it never touches the website itself. An
+agent or a builder never runs it. A phone is sent to this build only once the owner has switched the phone
+rule on (it ships switched off).
 
 ## Backend preflight (CORS) check, T009
 
