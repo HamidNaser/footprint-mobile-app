@@ -1536,11 +1536,17 @@ export default function FamilyScreen({ navigation, route }) {
       {/* 078 T039 (FR-011): the views the phone has, a soft segmented switch at the very top. */}
       <FamilyViewSwitch value={activeView} onChange={setActiveView} />
 
-      {/* 078 T039 (FR-012): "Your Family" and its short line; the bell and the avatar as before. */}
+      {/* 078 T039 (FR-012): "Your Family" and its short line; the bell and the avatar as before.
+          On somebody else's family the title is hidden, as on the web: it would be untrue there
+          (FR-017), and the viewing bar below already names whose family it is. */}
       <View style={styles.header}>
         <View style={styles.headerTitles}>
-          <Text style={styles.headerTitle}>Your Family</Text>
-          <Text style={styles.headerSubtitle}>Everyone you share your story with.</Text>
+          {!isFamilyOf && (
+            <>
+              <Text style={styles.headerTitle}>Your Family</Text>
+              <Text style={styles.headerSubtitle}>Everyone you share your story with.</Text>
+            </>
+          )}
         </View>
         <View style={styles.headerRight}>
           <TouchableOpacity style={styles.headerIcon}>
