@@ -10,6 +10,7 @@ import { RealtimeProvider } from './src/context/RealtimeContext';
 import { SyncProvider } from './src/context/SyncContext';
 import { LookProvider, readLook, useLook } from './src/theme/LookProvider';
 import { loadJournalFonts } from './src/theme/fonts';
+import WebErrorBoundary from './src/web/WebErrorBoundary';
 
 // 076 (FR-007): phone browser only. When Google sends the person back to the page, this closes the
 // sign-in step and hands the result to the screen that asked, so they land in the app signed in.
@@ -69,7 +70,10 @@ export default function App() {
 
   if (initialLook === null) return null;
 
+  // 076: on the phone browser a screen that throws shows "Something went wrong" and Reload, not a
+  // blank page. On iOS and Android WebErrorBoundary passes its children straight through.
   return (
+    <WebErrorBoundary>
     <LookProvider initialLook={initialLook}>
       <SafeAreaProvider onLayout={onLayout}>
         <AuthProvider>
@@ -82,5 +86,6 @@ export default function App() {
         </AuthProvider>
       </SafeAreaProvider>
     </LookProvider>
+    </WebErrorBoundary>
   );
 }
