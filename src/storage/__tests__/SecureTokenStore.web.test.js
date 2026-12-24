@@ -124,6 +124,29 @@ describe('SecureTokenStore.web', () => {
     }
   });
 
+  it('a failed write drops the old stored token, so the fresh one is read (full but readable storage)', async () => {
+    const { SecureTokenStore, SECURE_KEYS } = freshWeb();
+    await SecureTokenStore.setTokens({ accessToken: 'old-access', refreshToken: 'old-refresh', expiresIn: 900 });
+    const spy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    await SecureTokenStore.setTokens({ accessToken: ACCESS, refreshToken: REFRESH, expiresIn: 900 });
+    spy.mockRestore();
+    expect(window.localStorage.getItem(SECURE_KEYS.ACCESS_TOKEN)).toBeNull();
+    expect(await SecureTokenStore.getAccessToken()).toBe(ACCESS);
+    expect(await SecureTokenStore.getRefreshToken()).toBe(REFRESH);
+  });
+
+  it('migrate clears tokens left under the older web keys, and exports MIGRATION_KEYS', async () => {
+    const mod = freshWeb();
+    expect(mod.MIGRATION_KEYS).toEqual(expect.objectContaining({ DONE: expect.any(String) }));
+    for (const k of ['@footprint/access_token', '@footprint/refresh_token', '@footprint/token_expiry']) {
+      window.localStorage.setItem(k, 'legacy-SECRET');
+    }
+    await mod.SecureTokenStore.migrate();
+    expect(window.localStorage.length).toBe(0);
+  });
+
   describe('when the browser refuses its storage (private mode, full)', () => {
     afterEach(() => jest.restoreAllMocks());
 

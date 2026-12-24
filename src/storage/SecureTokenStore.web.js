@@ -61,13 +61,25 @@ function removeKey(key) {
   }
 }
 
-/** Nothing to move on web (no older scheme ever ran here); checks the storage is usable. */
+/** Same names as the native store, so the two modules are interchangeable. Unused on web. */
+export const MIGRATION_KEYS = {
+  STARTED: '@footprint/migration_started',
+  DONE: '@footprint/migration_done',
+  TRIES: '@footprint/migration_tries',
+};
+
+// Where tokens were kept before feature 074 (AsyncStorage is localStorage on web). Removed, not
+// moved: they are plaintext copies the new store must not leave behind.
+const LEGACY_TOKEN_KEYS = ['@footprint/access_token', '@footprint/refresh_token', '@footprint/token_expiry'];
+
+/** Removes legacy plaintext token keys, and checks the storage is usable. */
 async function migrate() {
   const storage = browserStorage();
   if (!storage) {
     memoryOnly = true;
     return;
   }
+  LEGACY_TOKEN_KEYS.forEach(removeKey);
   try {
     const probe = '__footprint_probe';
     storage.setItem(probe, '1');
@@ -92,13 +104,19 @@ async function setTokens({ accessToken, refreshToken, expiresIn }) {
   sessionRefreshToken = refreshToken ?? null;
 
   let wroteSomething = false;
+  // A failed write must not leave the OLD value behind: reads prefer storage over memory, so a
+  // stale token would shadow the fresh one after a rotation. Remove the key; reads fall to memory.
   if (typeof accessToken === 'string' && writeKey(SECURE_KEYS.ACCESS_TOKEN, accessToken)) {
     wroteSomething = true;
+  } else {
+    removeKey(SECURE_KEYS.ACCESS_TOKEN);
   }
   // As native: a missing refresh token leaves any stored one alone.
   if (typeof refreshToken === 'string' && refreshToken.length > 0
       && writeKey(SECURE_KEYS.REFRESH_TOKEN, refreshToken)) {
     wroteSomething = true;
+  } else if (typeof refreshToken === 'string' && refreshToken.length > 0) {
+    removeKey(SECURE_KEYS.REFRESH_TOKEN);
   }
   const numericExpiresIn = Number(expiresIn);
   const expirySeconds = Number.isFinite(numericExpiresIn) ? numericExpiresIn : 0;
