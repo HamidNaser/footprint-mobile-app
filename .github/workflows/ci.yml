@@ -53,3 +53,41 @@ jobs:
       - name: Expo Doctor
         run: npx expo-doctor
         continue-on-error: true
+
+  # Feature 076: the mobile app's browser build must keep exporting, and the change must not
+  # touch metro.config.js (adding web extensions there broke iOS builds 1-12; FR-014).
+  web-build:
+    name: Web build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          # Full history so origin/main is there to compare against.
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Export web build
+        run: npx expo export --platform web
+        env:
+          EXPO_PUBLIC_BACKEND_API_URL: https://api.aqrava.com
+
+      - name: Check the export produced index.html
+        run: test -f dist/index.html
+
+      - name: metro.config.js must be unchanged from main
+        run: |
+          git fetch origin main
+          if ! git diff --quiet origin/main -- metro.config.js; then
+            echo "::error::metro.config.js differs from origin/main. Do not change it for the web build (it broke iOS builds 1-12)."
+            git diff origin/main -- metro.config.js
+            exit 1
+          fi

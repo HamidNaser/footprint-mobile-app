@@ -1,0 +1,85 @@
+name: Deploy phone web build
+
+# The mobile app's browser build, served to phones from the website's S3 bucket under the
+# prefix __phone/ (feature 076). Manual only, same ceremony as the website's deploy.yml:
+# run it deliberately from the Actions tab and type "deploy".
+#
+# Safety rule: every S3 command below targets s3://<bucket>/__phone/... and nothing else.
+# `--delete` is therefore bounded to that prefix and can never remove the website's files.
+# (The website's own deploy must in turn never delete __phone/; that is the website repo's job.)
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "deploy" to confirm shipping the phone web build to production'
+        required: true
+        default: ''
+
+env:
+  AWS_REGION: us-east-1
+  NODE_VERSION: '22'
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy phone build
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.confirm == 'deploy' }}
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web bundle
+        run: npx expo export --platform web
+        env:
+          EXPO_PUBLIC_BACKEND_API_URL: https://api.aqrava.com
+
+      - name: Check the build
+        run: test -f dist/index.html
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy to S3 (__phone/ prefix only)
+        run: |
+          # Metro's output under _expo/static/ carries a content hash in every name, so a
+          # changed file is a new name and these can be cached for a year. `cp`, not `sync`,
+          # so they are always uploaded with this header.
+          aws s3 cp dist/_expo/static/ s3://${{ secrets.S3_BUCKET_NAME }}/__phone/_expo/static/ \
+            --recursive \
+            --cache-control "public, max-age=31536000, immutable"
+
+          # Everything else (index.html, favicon, assets/, metadata.json) with no-cache, and
+          # --delete to remove files that are no longer in the build. The prefix bounds it.
+          aws s3 sync dist/ s3://${{ secrets.S3_BUCKET_NAME }}/__phone/ \
+            --delete \
+            --cache-control "no-cache" \
+            --exclude "_expo/static/*"
+
+      - name: Invalidate CloudFront cache (__phone/ only)
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }} \
+            --paths "/__phone/*"
+
+      - name: Deployment summary
+        run: |
+          echo "## Phone web build deployed" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Prefix:** __phone/" >> $GITHUB_STEP_SUMMARY
+          echo "**Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
