@@ -21,11 +21,21 @@ const VIDEO = {
   url: 'https://cdn/v1/original.mp4',
 };
 
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// its icon font and poster state settle once the test environment is gone, the re-render throws,
+// and that error lands in whichever file this worker runs next ("window.dispatchEvent is not a
+// function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
+
 const render = (Comp, props) => {
   let tree;
   act(() => {
     tree = renderer.create(<Comp width={120} height={90} {...props} />);
   });
+  mounted.push(tree);
   return tree;
 };
 const images = (tree) => tree.root.findAllByType(Image);
