@@ -2940,6 +2940,26 @@ describe('CaptureScreen: a draft left behind by a save that worked does not come
    * second time -- the person's afternoon in their Journal twice, which is exactly the defect
    * the save path refuses to report a successful save as a failure in order to avoid.
    */
+  // 076 review polish: the "pieces are gone" notice belongs to a draft that is actually restored,
+  // not to one that is being let go because it was already saved.
+  it('says nothing about dropped pieces when the draft is let go as already saved', async () => {
+    const first = await render();
+    const localId = await saveLeavingTheDraftBehind(first);
+    await tap(first, 'capture-close-button');
+
+    CaptureDraftStore.load.mockImplementation(async () => ({
+      ...storedDraft(leftoverNote(localId)),
+      droppedPieces: 1,
+      droppedMessage: 'A photo or recording from your draft is gone.',
+    }));
+    CaptureDraftStore.clearAfterSave.mockClear();
+
+    const second = await render();
+
+    expect(CaptureDraftStore.clearAfterSave).toHaveBeenCalled();
+    expect(has(second, 'capture-permission-notice')).toBe(false);
+  });
+
   it('lets it go the next time + is tapped, and offers no phantom unsaved memory', async () => {
     const first = await render();
     const localId = await saveLeavingTheDraftBehind(first);

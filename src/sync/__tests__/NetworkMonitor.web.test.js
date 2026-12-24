@@ -105,6 +105,51 @@ describe('NetworkMonitor (web)', () => {
     expect(await monitor.shouldSync()).toBe(true);
   });
 
+  describe('"wifi only" sync mode', () => {
+    // Same module instance as the monitor under test (modules are reset before each test).
+    const settings = () => require('../../services/SettingsService').SettingsService;
+    const setConnection = (value) =>
+      Object.defineProperty(navigator, 'connection', { value, configurable: true });
+    afterEach(() => {
+      delete navigator.connection;
+      settings().getStorageMode.mockImplementation(async () => 'cloud_sync');
+    });
+    const wifiOnly = () => settings().getStorageMode.mockImplementation(async () => 'wifi_only');
+
+    it('syncs on wifi or ethernet', async () => {
+      wifiOnly();
+      await monitor.initialize();
+      setConnection({ type: 'wifi' });
+      expect(await monitor.shouldSync()).toBe(true);
+      setConnection({ type: 'ethernet' });
+      expect(monitor.isWifi()).toBe(true);
+      expect(await monitor.shouldSync()).toBe(true);
+    });
+
+    it('does not sync on a mobile data plan', async () => {
+      wifiOnly();
+      await monitor.initialize();
+      setConnection({ type: 'cellular' });
+      expect(monitor.isCellular()).toBe(true);
+      expect(await monitor.shouldSync()).toBe(false);
+    });
+
+    it('does not sync when the browser does not say which network it is on', async () => {
+      wifiOnly();
+      await monitor.initialize();
+      expect(monitor.isWifi()).toBe(false);
+      expect(await monitor.shouldSync()).toBe(false);
+      setConnection({});
+      expect(await monitor.shouldSync()).toBe(false);
+    });
+
+    it('does not hold back "cloud sync" mode, whatever the network', async () => {
+      await monitor.initialize();
+      setConnection({ type: 'cellular' });
+      expect(await monitor.shouldSync()).toBe(true);
+    });
+  });
+
   it('stops listening to the browser on destroy', async () => {
     await monitor.initialize();
     const cb = jest.fn();

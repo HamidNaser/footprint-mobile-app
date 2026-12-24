@@ -35,6 +35,10 @@ const readState = () => {
   return { type: online ? 'unknown' : 'none', isConnected: online, isInternetReachable: online };
 };
 
+function connectionType() {
+  return typeof navigator !== 'undefined' ? navigator.connection?.type : undefined;
+}
+
 class NetworkMonitorClass {
   constructor() {
     this._listeners = new Set();
@@ -91,13 +95,16 @@ class NetworkMonitorClass {
     return !this.isOnline();
   }
 
-  // A browser does not say wifi or cellular, so neither is claimed.
+  // Most browsers do not say which kind of network they are on. When one does
+  // (navigator.connection.type), it is believed; when it does not, wifi is NOT claimed, so a
+  // "wifi only" person's mobile data is never used by guess.
   isWifi() {
-    return false;
+    const type = connectionType();
+    return type === 'wifi' || type === 'ethernet';
   }
 
   isCellular() {
-    return false;
+    return connectionType() === 'cellular';
   }
 
   getNetworkState() {
@@ -111,9 +118,10 @@ class NetworkMonitorClass {
   async shouldSync() {
     if (!(await SettingsService.isSyncEnabled())) return false;
     if (this.isOffline()) return false;
-    // Without wifi/cellular detail, "wifi only" cannot be told apart, so it is not claimed.
     const mode = await SettingsService.getStorageMode();
-    return mode === StorageMode.CLOUD_SYNC || mode === StorageMode.WIFI_ONLY;
+    if (mode === StorageMode.CLOUD_SYNC) return true;
+    // "Wifi only" needs a browser that says it is on wifi; an unknown network does not sync.
+    return mode === StorageMode.WIFI_ONLY && this.isWifi();
   }
 
   async shouldUploadMedia() {

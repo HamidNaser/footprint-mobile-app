@@ -91,6 +91,27 @@ describe('NoConnectionBanner (web)', () => {
     expect(texts(r)).toMatch(/can't keep things on this device/);
   });
 
+  it('sits below the notch: the top safe-area inset is added to its top padding', async () => {
+    setOnLine(false);
+    const { SafeAreaProvider } = require('react-native-safe-area-context');
+    const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
+    let r;
+    await act(async () => {
+      r = TestRenderer.create(
+        <SafeAreaProvider initialMetrics={metrics}>
+          <Banner />
+        </SafeAreaProvider>,
+      );
+    });
+    expect(JSON.stringify(r.toJSON())).toMatch(/"paddingTop":55/);
+  });
+
+  it('keeps its normal top padding when there is no inset', async () => {
+    setOnLine(false);
+    const r = await mount();
+    expect(JSON.stringify(r.toJSON())).toMatch(/"paddingTop":8[,}]/);
+  });
+
   it('is announced to a screen reader as an alert', async () => {
     setOnLine(false);
     const r = await mount();

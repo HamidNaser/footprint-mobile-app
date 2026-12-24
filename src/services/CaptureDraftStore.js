@@ -90,8 +90,10 @@ async function blobIsReadable(uri) {
 /**
  * 076 (FR-009): on the phone browser, a draft restored from storage may hold photos or recordings
  * whose blob address died with the old page. Those pieces are dropped from what is handed back and
- * flagged (`droppedPieces`, `droppedMessage`), so a restored draft never shows broken pieces
- * silently. The stored row is left as it is until the next change rewrites it.
+ * reported once (`droppedPieces`, `droppedMessage`, handed back beside the draft and never kept on
+ * the cached draft), so a restored draft never shows broken pieces silently. The stored row is
+ * rewritten without the dead pieces, so the next visit has nothing left to report.
+ * @returns {Promise<{draft: object, dropped: number}>}
  */
 async function withoutDeadBlobs(draft) {
   const checks = await Promise.all(
@@ -103,8 +105,8 @@ async function withoutDeadBlobs(draft) {
   );
   const pieces = draft.pieces.filter((_, i) => checks[i]);
   const dropped = draft.pieces.length - pieces.length;
-  if (dropped === 0) return draft;
-  return { ...draft, pieces, droppedPieces: dropped, droppedMessage: draftPiecesGoneMessage(dropped) };
+  if (dropped === 0) return { draft, dropped: 0 };
+  return { draft: { ...draft, pieces }, dropped };
 }
 
 const DRAFTS_ROOT = `${FileSystem.documentDirectory}capture-drafts/`;
@@ -329,8 +331,20 @@ async function editIsLive(db, entryLocalId) {
  *   updatedAt: string, pieces: object[], baseUpdatedAt: string|null}|null>}
  */
 export function load(slot) {
-  return withSlotLock(slot, () => loadHeld(slot));
+  return withSlotLock(slot, async () => {
+    justDropped.delete(slot);
+    const draft = await loadHeld(slot);
+    const dropped = justDropped.get(slot) ?? 0;
+    justDropped.delete(slot);
+    // The notice rides beside the draft for this one answer; the cached draft never carries it.
+    return draft && dropped > 0
+      ? { ...draft, droppedPieces: dropped, droppedMessage: draftPiecesGoneMessage(dropped) }
+      : draft;
+  });
 }
+
+/** How many dead pieces the load in progress let go of, per slot (reported once, never stored). */
+const justDropped = new Map();
 
 /** `load`, with the slot's lock already held. */
 async function loadHeld(slot) {
@@ -340,9 +354,18 @@ async function loadHeld(slot) {
   // The draft in hand wins while it is unwritten: the row is then behind it, or not there yet.
   const inHand = unwritten.has(slot) ? cache.get(slot) ?? null : null;
   let draft = inHand ?? (row ? fromRow(row) : null);
+  let dropped = 0;
   // A draft read from the row (a fresh visit) may point at blob addresses the old page took with it.
   if (draft && !inHand && isWeb()) {
-    draft = await withoutDeadBlobs(draft);
+    ({ draft, dropped } = await withoutDeadBlobs(draft));
+    if (dropped > 0) {
+      // Let the dead pieces go from the stored row too, so they are reported once, not every visit.
+      try {
+        await persist(draft);
+      } catch {
+        // The row keeps them; the next visit drops them again. Nothing is lost by that.
+      }
+    }
   }
 
   if (!draft) {
@@ -357,6 +380,7 @@ async function loadHeld(slot) {
   }
 
   cache.set(slot, draft);
+  if (dropped > 0) justDropped.set(slot, dropped);
   return draft;
 }
 

@@ -36,7 +36,15 @@ jest.mock('../../database', () => ({
     getFirstAsync: async (text, params) => mockRows.get(params?.[0]) ?? null,
     getAllAsync: async () => [],
     runAsync: async (text, params) => {
-      if (/INSERT/i.test(text)) mockRows.set(params[0], { id: params[0] });
+      if (/INSERT/i.test(text))
+        mockRows.set(params[0], {
+          id: params[0],
+          entry_local_id: params[1],
+          created_at: params[2],
+          updated_at: params[3],
+          pieces_json: params[4],
+          base_updated_at: params[5],
+        });
       if (/DELETE/i.test(text)) mockRows.clear();
     },
   }),
@@ -102,6 +110,21 @@ describe('CaptureDraftStore on the web', () => {
       expect(draft.droppedPieces).toBe(1);
       expect(draft.droppedMessage).toMatch(/photo/i);
       expect(draft.droppedMessage).toMatch(/choose/i);
+    });
+
+    it('says it once: the notice is not kept on the draft, and the stored row loses the dead pieces', async () => {
+      mockStoredRow('new', [note, dead, alive]);
+      const first = await store.load('new');
+      expect(first.droppedPieces).toBe(1);
+      expect(JSON.parse(mockRows.get('new').pieces_json).map((p) => p.localId)).toEqual(['n1', 'alive']);
+      const second = await store.load('new');
+      expect(second.pieces.map((p) => p.localId)).toEqual(['n1', 'alive']);
+      expect(second.droppedPieces).toBeUndefined();
+      expect(second.droppedMessage).toBeUndefined();
+      const afterChange = await store.addPiece('new', { ...note, localId: 'n2' });
+      expect(afterChange.localId).toBe('n2');
+      const third = await store.load('new');
+      expect(third.droppedMessage).toBeUndefined();
     });
 
     it('leaves a draft with nothing lost exactly as it was, with no flag', async () => {

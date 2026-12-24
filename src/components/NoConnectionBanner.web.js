@@ -7,8 +7,9 @@
  * the web database. It uses the same amber fill and white text as the app's existing "Connecting"
  * banner (ConnectionStatusIndicator).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { useLook } from '../theme/LookProvider';
 import { NetworkMonitor } from '../sync/NetworkMonitor.web';
 import { onStorageProblem } from '../database/index.web';
@@ -16,6 +17,8 @@ import { checkAbility } from '../web/abilities';
 
 export default function NoConnectionBanner() {
   const { palette } = useLook();
+  // The bar sits above every screen, so on a notched phone it clears the notch itself.
+  const topInset = useContext(SafeAreaInsetsContext)?.top ?? 0;
   const [offline, setOffline] = useState(() => NetworkMonitor.isOffline());
   const [storageProblem, setStorageProblem] = useState(null);
 
@@ -40,7 +43,7 @@ export default function NoConnectionBanner() {
   return (
     <View
       accessibilityRole="alert"
-      style={[styles.bar, { backgroundColor: palette.amberFill }]}
+      style={[styles.bar, { backgroundColor: palette.amberFill, paddingTop: 8 + topInset }]}
     >
       {messages.map((message) => (
         <Text key={message} style={[styles.text, { color: palette.onPrimary }]}>

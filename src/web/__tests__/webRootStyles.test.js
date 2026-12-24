@@ -22,6 +22,41 @@ describe('applyWebRootStyles (web)', () => {
     expect(css).toMatch(/body\s*\{[^}]*overflow:\s*hidden/);
   });
 
+  describe('the viewport meta', () => {
+    const viewport = () => document.head.querySelector('meta[name="viewport"]');
+
+    it('keeps what the page already says and adds viewport-fit=cover', () => {
+      document.head.innerHTML =
+        '<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />';
+      applyWebRootStyles(document);
+      const content = viewport().getAttribute('content');
+      expect(content).toContain('width=device-width');
+      expect(content).toContain('initial-scale=1');
+      expect(content).toContain('shrink-to-fit=no');
+      expect(content).toContain('viewport-fit=cover');
+      expect(content).not.toMatch(/user-scalable|maximum-scale/);
+    });
+
+    it('adds a viewport meta when the page has none', () => {
+      applyWebRootStyles(document);
+      expect(document.head.querySelectorAll('meta[name="viewport"]')).toHaveLength(1);
+      expect(viewport().getAttribute('content')).toBe('width=device-width, initial-scale=1, viewport-fit=cover');
+    });
+
+    it('does not repeat viewport-fit when it is already set, and is safe to call twice', () => {
+      document.head.innerHTML = '<meta name="viewport" content="width=device-width, viewport-fit=cover" />';
+      applyWebRootStyles(document);
+      applyWebRootStyles(document);
+      expect(viewport().getAttribute('content').match(/viewport-fit/g)).toHaveLength(1);
+    });
+
+    it('changes the viewport fit value if it was set to something else', () => {
+      document.head.innerHTML = '<meta name="viewport" content="width=device-width, viewport-fit=auto" />';
+      applyWebRootStyles(document);
+      expect(viewport().getAttribute('content')).toBe('width=device-width, viewport-fit=cover');
+    });
+  });
+
   it('is safe to call twice', () => {
     applyWebRootStyles(document);
     applyWebRootStyles(document);
@@ -39,5 +74,11 @@ describe('applyWebRootStyles (native)', () => {
     document.head.innerHTML = '';
     native.applyWebRootStyles(document);
     expect(document.head.querySelectorAll('style')).toHaveLength(0);
+  });
+
+  it('leaves the viewport meta alone', () => {
+    document.head.innerHTML = '<meta name="viewport" content="width=device-width" />';
+    native.applyWebRootStyles(document);
+    expect(document.head.querySelector('meta[name="viewport"]').getAttribute('content')).toBe('width=device-width');
   });
 });

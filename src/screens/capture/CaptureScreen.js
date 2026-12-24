@@ -1021,10 +1021,14 @@ export default function CaptureScreen({ route, navigation }) {
         console.warn('[CaptureScreen] could not read the unsaved memory', error);
         return;
       }
+      if (cancelled) return;
       // 076: on the phone browser, photos or recordings the old page took with it were dropped
-      // from the draft; say so in plain words (native never sets this).
-      if (!cancelled && draft?.droppedMessage) setPermissionNotice(draft.droppedMessage);
-      if (cancelled || !draft?.pieces?.length) return;
+      // from the draft; say so in plain words (native never sets this). Said when the draft is
+      // really restored -- or when nothing at all is left of it -- never for one let go below.
+      if (!draft?.pieces?.length) {
+        if (draft?.droppedMessage) setPermissionNotice(draft.droppedMessage);
+        return;
+      }
 
       // Is this the very draft the last save already wrote as a memory, left behind only
       // because letting it go failed (see `draftsLeftAfterSave`)? If it is, it is not an
@@ -1080,6 +1084,7 @@ export default function CaptureScreen({ route, navigation }) {
         }
       }
 
+      if (draft.droppedMessage) setPermissionNotice(draft.droppedMessage);
       // Restored *underneath* anything captured while the read was in flight, never over the
       // top of it -- see `restoreUnderCaptures`.
       restoreUnderCaptures(setPieces, draft.pieces);

@@ -11,8 +11,28 @@ const CSS = [
   '#root { display: flex; flex-direction: column; }',
 ].join('\n');
 
+// viewport-fit=cover lets the page use the whole screen of a notched phone; the safe-area
+// insets (env(safe-area-inset-*)) then become real, and the app pads its screens by them, the same
+// as the installed app. Whatever else the page's viewport says (width, scale) is kept as it is.
+function applyViewportFit(doc) {
+  let meta = doc.head.querySelector('meta[name="viewport"]');
+  if (!meta) {
+    meta = doc.createElement('meta');
+    meta.setAttribute('name', 'viewport');
+    meta.setAttribute('content', 'width=device-width, initial-scale=1');
+    doc.head.appendChild(meta);
+  }
+  const parts = (meta.getAttribute('content') || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part && !/^viewport-fit\s*=/.test(part));
+  parts.push('viewport-fit=cover');
+  meta.setAttribute('content', parts.join(', '));
+}
+
 export function applyWebRootStyles(doc = typeof document !== 'undefined' ? document : null) {
   if (!doc || !doc.head) return;
+  applyViewportFit(doc);
   if (doc.getElementById(STYLE_ID)) return;
   const style = doc.createElement('style');
   style.id = STYLE_ID;
