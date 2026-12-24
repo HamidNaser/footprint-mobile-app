@@ -178,10 +178,47 @@ describe('079 group rows: flag only, no other picture (FR-002)', () => {
     expect(textsIn(r).some((t) => /places|cities/.test(t))).toBe(false);
   });
 
-  it.each(LOOKS)('%s: a tail group ("No location") draws no picture and no letter in its place', async (look) => {
-    const r = await renderRow(none, look);
-    expect(r.root.findAllByType(Image)).toHaveLength(0);
-    expect(byId(r, 'hdr-left')).toHaveLength(0);
+  // 079 verify fix (FR-012, "everything else in 077 stays"): the tail groups and a country with no
+  // known flag keep 077's plain neutral drawing, as the web's groupLeftSources does -- never a letter.
+  const pending = { type: 'pending', name: 'Still being placed', count: 2, level: 0, pictures: { left: [drawingOf('generic')], right: null } };
+  const { placeDrawing } = require('../../../assets/places');
+  const drawsGenericOnly = (r) => {
+    const left = byId(r, 'hdr-left');
+    expect(left.length).toBeGreaterThan(0);
+    const imgs = r.root.findAllByType(Image);
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].props.source).toBe(placeDrawing('generic'));
+    expect(byId(r, 'hdr-right')).toHaveLength(0);
+  };
+
+  it.each(LOOKS)('%s: each tail group ("Still being placed", "No location") keeps the 077 neutral drawing and no letter', async (look) => {
+    for (const props of [pending, none]) {
+      const r = await renderRow(props, look);
+      drawsGenericOnly(r);
+      expect(textsIn(r).filter((t) => /\w/.test(t))).toEqual([props.name, `${props.count} ${props.count === 1 ? 'memory' : 'memories'}`]);
+    }
+  });
+
+  it.each(LOOKS)('%s: a tail group handed no pictures still draws the neutral drawing', async (look) => {
+    drawsGenericOnly(await renderRow({ ...none, pictures: undefined }, look));
+  });
+
+  it.each(LOOKS)('%s: a country with no known flag draws the neutral drawing (as placesTree and the web give it)', async (look) => {
+    const flagless = { ...country, name: 'Nowhereland', countryCode: null, pictures: { left: [drawingOf('generic')], right: pic('https://cdn.test/x-banner.jpg') } };
+    drawsGenericOnly(await renderRow(flagless, look));
+    // No pictures handed over and no usable code: the same neutral drawing.
+    for (const countryCode of [null, undefined, 'XX']) {
+      drawsGenericOnly(await renderRow({ name: 'Nowhereland', count: 4, level: 0, type: 'country', countryCode }, look));
+    }
+  });
+
+  it.each(LOOKS)('%s: state and city rows still draw nothing, even handed only a drawing', async (look) => {
+    for (const props of [state, city, { ...state, pictures: { left: [drawingOf('state')], right: null } }, { ...city, pictures: undefined }]) {
+      const r = await renderRow(props, look);
+      expect(r.root.findAllByType(Image)).toHaveLength(0);
+      expect(byId(r, 'hdr-left')).toHaveLength(0);
+      expect(byId(r, 'hdr-right')).toHaveLength(0);
+    }
   });
 
   it.each(LOOKS)('%s: every row is name, count and chevron, written in the palette\'s own text colours', async (look) => {

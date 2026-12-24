@@ -3,8 +3,9 @@
  *
  * 079 (FR-002): a slim text row -- the name, a labelled count ("N memories • N places" for a
  * country, "• N cities" for a state, as 077 FR-003) and the open/close arrow. A country shows its
- * small round flag; a state, a city and the tail groups draw no picture, and no faded landmark is
- * drawn on the right. The pictures 077 approved stay stored and placesTree still hands them over in
+ * small round flag, or 077's neutral drawing when it has no known flag; a state and a city draw no
+ * picture; the tail groups keep 077's neutral drawing, as the web does (FR-012); no faded landmark
+ * is drawn on the right. The pictures 077 approved stay stored and placesTree still hands them over in
  * `pictures` (`{ left, right }`); only the flag among them is drawn. Without `pictures`, a known
  * `countryCode` still draws the flag. Each level is indented under its parent. Tapping the row only
  * opens or closes it; it never selects a place (FR-006).
@@ -37,6 +38,28 @@ export const groupCountLine = ({ type, count, placeCount, cityCount }) => {
   return line;
 };
 
+// 077's plain neutral drawing, bundled, needing no network.
+const NEUTRAL = [{ type: 'drawing', drawing: 'generic' }];
+
+/**
+ * The picture on the left of a group row, as the web's groupLeftSources (FR-002, FR-012): a country
+ * draws its flag, or the neutral drawing when it has no known flag; a state or a city draws
+ * nothing; the tail groups keep 077's neutral drawing. Never a letter, never a landmark.
+ */
+const groupLeft = ({ type, pictures, countryCode }) => {
+  if (type === 'state' || type === 'city') return [];
+  const flags = pictures
+    ? (pictures.left || []).filter((item) => item && item.type === 'flag' && item.flag)
+    : (() => {
+      const flag = countryFlag(countryCode);
+      return flag ? [{ type: 'flag', countryCode, flag }] : [];
+    })();
+  if (flags.length) return flags;
+  // Untyped and handed no pictures (the pre-077 callers): the flag or nothing, as before.
+  if (!type && !pictures) return [];
+  return NEUTRAL;
+};
+
 export default function PlaceGroupHeader({
   name, count, level = 0, expanded = false, onPress, testID, countryCode,
   type, pictures, placeCount, cityCount,
@@ -47,14 +70,7 @@ export default function PlaceGroupHeader({
   const lv = LEVEL_STYLES[lvIndex];
   const label = `${name}, ${count} ${count === 1 ? 'memory' : 'memories'}`;
 
-  // 079 (FR-002): the flag is the only picture a group row draws.
-  let left;
-  if (pictures) {
-    left = (pictures.left || []).filter((item) => item && item.type === 'flag');
-  } else {
-    const flag = countryFlag(countryCode);
-    left = flag ? [{ type: 'flag', countryCode, flag }] : [];
-  }
+  const left = groupLeft({ type, pictures, countryCode });
 
   const body = (
     <>
