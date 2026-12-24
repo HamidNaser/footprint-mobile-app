@@ -42,6 +42,7 @@ import { getFamilyAccess, getFamilyOf, getEveryone } from '../../services/Family
 import { block, getSent } from '../../services/RequestsService';
 import { putFamilyOfData, takeFamilyOfData } from '../familyOfHandoff';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
+import { openHouseholds } from './fixtures/openHouseholds';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -111,12 +112,6 @@ afterEach(() => jest.restoreAllMocks());
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-/** 078 FR-003/FR-004: on Branch the households after the first start closed; open each by tapping its row (selects nobody). */
-const openHouseholds = async (root) => {
-  const closed = root.root.findAll((n) => n.props?.testID === 'household-toggle' && typeof n.props.onPress === 'function'
-    && !(n.parent && n.parent.props?.onPress === n.props.onPress) && !n.props.accessibilityState?.expanded);
-  for (const t of closed) await act(async () => { t.props.onPress(); });
-};
 async function mount(view) {
   let root;
   await act(async () => { root = renderer.create(<FamilyScreen navigation={navigation} />); });

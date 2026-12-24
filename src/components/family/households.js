@@ -27,20 +27,13 @@ export function displayName(name) {
   return [first, rest].filter(Boolean).join(' ');
 }
 
-const surnameOf = (name) => {
-  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
-  return parts.length > 1 ? parts[parts.length - 1] : null;
-};
-
-/** "Hassan household"; the head's name when two households share a surname, or there is none. */
-function householdNames(heads) {
-  const surnames = heads.map((h) => surnameOf(h?.name));
-  return heads.map((h, i) => {
-    const surname = surnames[i];
-    const shared = surname && surnames.filter((s) => s === surname).length > 1;
-    const base = surname && !shared ? surname : displayName(h?.name) || 'Unknown';
-    return `${base} household`;
-  });
+/**
+ * A household's name, "Layla's Family": the family name the phone already shows -- the household
+ * journal's title and group name (`familyTapRouting.householdRouteParams`, the FamilySummary title).
+ * One expression, used by all three.
+ */
+export function familyNameOf(name) {
+  return `${String(name ?? '').split(' ')[0]}'s Family`;
 }
 
 export const peopleCount = (n) => (n === 1 ? '1 person' : `${n} people`);
@@ -52,13 +45,12 @@ export const peopleCount = (n) => (n === 1 ? '1 person' : `${n} people`);
  */
 export function householdsOf(units, palette) {
   const list = Array.isArray(units) ? units : [];
-  const names = householdNames(list);
   return list.map((unit, index) => {
     const colour = householdColour(palette.primary, index, palette.surface);
     const children = Array.isArray(unit.children) ? unit.children : [];
     return {
       key: unit.id,
-      name: names[index],
+      name: familyNameOf(unit.name),
       head: unit,
       spouse: unit.spouse || null,
       children,

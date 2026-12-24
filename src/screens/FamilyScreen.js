@@ -64,7 +64,7 @@ import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
 import FamilyFace, { MIN_SIZE as MIN_FACE } from '../components/family/FamilyFace';
 import HouseholdCard from '../components/family/HouseholdCard';
-import { householdsOf, householdKeyOf, faceIdOf, displayName } from '../components/family/households';
+import { householdsOf, householdKeyOf, faceIdOf, displayName, familyNameOf } from '../components/family/households';
 
 /** 078 FR-001: the couple's faces, a step up from the children's (the phone's range is 48 to 64). */
 const COUPLE_FACE = 56;
@@ -1460,7 +1460,7 @@ export default function FamilyScreen({ navigation, route }) {
     if (routeForHeadTap(head) === 'FamilySummary') {
       navigation.navigate('FamilySummary', {
         memberId: summaryMemberId(head),
-        title: head?.name ? `${head.name.split(' ')[0]}'s Family` : undefined,
+        title: head?.name ? familyNameOf(head.name) : undefined,
         ...treeOwnerIdParam,
       });
       return;
@@ -2140,9 +2140,6 @@ const useStyles = makeStyles((p) => ({
     alignItems: 'center',
     paddingVertical: 6,
     paddingHorizontal: 4,
-  },
-  listMemberRowIndent: {
-    marginLeft: 16,
   },
   listMemberName: {
     flex: 1,

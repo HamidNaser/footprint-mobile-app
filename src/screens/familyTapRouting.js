@@ -18,6 +18,8 @@
  * than a head, and still open that person's own journal.
  */
 
+import { familyNameOf } from '../components/family/households';
+
 /**
  * @param {object} head - the tapped head card (a family unit's head)
  * @returns {'FamilySummary'|'PersonJournal'} the screen to navigate to
@@ -94,7 +96,7 @@ export function householdRouteParams(head, members) {
   return {
     persons,
     isGroup: true,
-    groupName: `${head.name.split(' ')[0]}'s Family`,
+    groupName: familyNameOf(head.name),
     bookKind: 'household',
   };
 }

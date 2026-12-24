@@ -59,6 +59,7 @@ import * as HomeService from '../../services/HomeService';
 import { getEveryone } from '../../services/FamilyService';
 import FamilyScreen from '../FamilyScreen';
 import { personRouteParams, householdRouteParams } from '../familyTapRouting';
+import { openHouseholds } from './fixtures/openHouseholds';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -137,11 +138,8 @@ async function mount(view) {
     )[0];
     await act(async () => { parentTouchable(toggle).props.onPress(); });
   } else {
-    // 078 FR-003/FR-004: on Branch the households after the first start closed; open each by
-    // tapping its row (selects nobody), so every person's row -- and star -- is drawn.
-    const closed = root.root.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'household-toggle'
-      && !n.props.accessibilityState?.expanded);
-    for (const t of closed) await act(async () => { t.props.onPress(); });
+    // 078: open every household on Branch, so every person's row -- and star -- is drawn.
+    await openHouseholds(root);
   }
   return root;
 }

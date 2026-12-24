@@ -41,6 +41,7 @@ import { useAuth } from '../../context/AuthContext';
 import { toBranchData, toListData } from '../../services/FamilyService';
 import { personRouteParams } from '../familyTapRouting';
 import { exampleFamily, marriedBrotherFamily, adapted } from '../../services/testFixtures/familyFixtures';
+import { openHouseholds, householdToggles } from './fixtures/openHouseholds';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -68,19 +69,6 @@ const boxLines = (tree) =>
 
 const navigation = { navigate: jest.fn() };
 
-/**
- * 078 FR-003/FR-004: Branch draws each household as a card, the first open and the rest closed
- * rows; a closed household's people are drawn as faces only. Opens every closed household, the way
- * a person would, by tapping its row (which selects nobody).
- */
-const householdToggles = (tree) =>
-  tree.root.findAll((n) => n.props?.testID === 'household-toggle' && typeof n.props.onPress === 'function'
-    && !(n.parent && n.parent.props?.onPress === n.props.onPress));
-const openAll = async (tree) => {
-  for (const t of householdToggles(tree)) {
-    if (!t.props.accessibilityState?.expanded) await act(async () => { t.props.onPress(); });
-  }
-};
 
 const household = {
   id: 'father',
@@ -123,7 +111,7 @@ describe('Me tab: owner card first, no empty box (FR-001, FR-008)', () => {
 
   it('shows the owner card first', async () => {
     const tree = await mount({ branchData: branchData() });
-    await openAll(tree);
+    await openHouseholds(tree);
     const names = textByContent(tree, 'Sami Haddad');
     expect(names).toHaveLength(1);
     const firstName = allText(tree).find((t) => t === 'Sami Haddad' || t === 'Karim Haddad');
@@ -144,11 +132,11 @@ describe('Me tab: order and connectors (FR-004, SC-001)', () => {
 
   it('shows owner, father, grandfather in that order for the example family', async () => {
     const tree = await mount({ branchData: toBranchData(adapted(exampleFamily())) });
-    // 078: one household per card, in the same order; they share a surname, so each is named by its head.
+    // 078: one household per card, in the same order, named as the phone names a family today.
     expect(householdToggles(tree).map((t) => t.props.accessibilityLabel)).toEqual([
-      'Sami Haddad household, 1 person', 'Karim Haddad household, 4 people', 'Yusuf Haddad household, 1 person',
+      "Sami's Family, 1 person", "Karim's Family, 4 people", "Yusuf's Family, 1 person",
     ]);
-    await openAll(tree);
+    await openHouseholds(tree);
     const order = allText(tree).filter((t) => ['Sami Haddad', 'Karim Haddad', 'Yusuf Haddad'].includes(t));
     expect(order).toEqual(['Sami Haddad', 'Karim Haddad', 'Yusuf Haddad']);
   });
@@ -249,7 +237,7 @@ describe('Me tab: boxes and cards without the old faults (FR-007 to FR-011, FR-0
 describe('Me tab: the example family end to end (MVP checkpoint)', () => {
   it('shows the father box with the mother, the children and no owner, and no "Born 0"', async () => {
     const tree = await mount({ branchData: toBranchData(adapted(exampleFamily())) });
-    await openAll(tree);
+    await openHouseholds(tree);
 
     // Owner has no box, the father has one, the grandfather has none.
     expect(boxLines(tree)).toHaveLength(1);
@@ -288,7 +276,7 @@ describe('Me tab: what each tap opens (FR-013 to FR-015, FR-021, SC-003)', () =>
 
   it('opens the household summary from the father card, as today', async () => {
     const tree = await mount({ branchData: toBranchData(family()) });
-    await openAll(tree);
+    await openHouseholds(tree);
     pressText(tree, (t) => t === 'Karim Haddad');
     expect(navigation.navigate).toHaveBeenCalledWith('FamilySummary', expect.objectContaining({ memberId: 'father' }));
   });
@@ -297,7 +285,7 @@ describe('Me tab: what each tap opens (FR-013 to FR-015, FR-021, SC-003)', () =>
     const data = toBranchData(family());
     const tree = await mount({ branchData: data });
     const brother = data.branches.find((b) => b.id === 'father').children.find((c) => c.id === 'brother');
-    await openAll(tree);
+    await openHouseholds(tree);
     pressText(tree, (t) => t === 'Omar Haddad');
     expect(navigation.navigate).toHaveBeenCalledWith('PersonJournal', personRouteParams(brother));
   });

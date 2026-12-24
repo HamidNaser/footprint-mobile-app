@@ -61,6 +61,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getFamilyAccess, getFamilyOf, getEveryone } from '../../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from '../familyOfHandoff';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
+import { openHouseholds } from './fixtures/openHouseholds';
 
 const {
   adaptMember, toBranchData, toListData, toMembersData,
@@ -150,12 +151,6 @@ afterEach(() => jest.restoreAllMocks());
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-/** 078 FR-003/FR-004: on Branch the households after the first start closed; open each by tapping its row (selects nobody). */
-const openHouseholds = async (root) => {
-  const closed = root.root.findAll((n) => n.props?.testID === 'household-toggle' && typeof n.props.onPress === 'function'
-    && !(n.parent && n.parent.props?.onPress === n.props.onPress) && !n.props.accessibilityState?.expanded);
-  for (const t of closed) await act(async () => { t.props.onPress(); });
-};
 /** Mounts the screen at `FamilyOf`, with the tab the viewer was on already chosen. */
 async function mountOf({ view = 'me', params, handoff = salmaResult() } = {}) {
   if (handoff) putFamilyOfData(params?.userId ?? OWNER_ID, handoff);
@@ -205,10 +200,10 @@ const textNode = (root, what) => root.root.findAll((n) => n.type === Text && tex
 
 /**
  * The households' heads' first names, top to bottom. 078: each household is a card whose row
- * reads "<head> household" (a shared surname is told apart by the head's name).
+ * reads "<head's first name>'s Family", the phone's family name.
  */
 const headFirstNames = (root) => root.root.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'household-toggle')
-  .map((n) => n.props.accessibilityLabel.split(' ')[0]);
+  .map((n) => n.props.accessibilityLabel.split("'s Family")[0]);
 
 // ---------------------------------------------------------------------------
 
@@ -281,7 +276,7 @@ describe('FamilyOf: the viewing bar (FR-009)', () => {
     const texts = allTexts(root);
 
     expect(texts.indexOf('Everyone')).toBeLessThan(texts.indexOf('My family'));
-    expect(texts.indexOf('My family')).toBeLessThan(texts.indexOf('Salma Nasser household'));
+    expect(texts.indexOf('My family')).toBeLessThan(texts.indexOf("Salma's Family"));
   });
 
   it('falls back to the pushed first name when the server sent no owner name', async () => {

@@ -169,7 +169,7 @@ describe('Branch: households as cards (FR-003, US1.1, US5.1)', () => {
     const root = await mount();
     expect(cards(root)).toHaveLength(3);
     expect(toggles(root).map((t) => t.props.accessibilityLabel)).toEqual([
-      'Hassan household, 7 people', 'Aziz household, 3 people', 'Nasser household, 2 people',
+      "Layla's Family, 7 people", "Yusuf's Family, 3 people", "Ibrahim's Family, 2 people",
     ]);
   });
 
@@ -185,9 +185,9 @@ describe('Branch: households as cards (FR-003, US1.1, US5.1)', () => {
 
   it('shows on each row the household name, "N people" and at most five overlapped faces', async () => {
     const root = await mount();
-    expect(says(root, 'Hassan household')).toBe(true);
+    expect(says(root, "Layla's Family")).toBe(true);
     expect(says(root, '7 people')).toBe(true);
-    expect(says(root, 'Aziz household')).toBe(true);
+    expect(says(root, "Yusuf's Family")).toBe(true);
     expect(says(root, '3 people')).toBe(true);
     expect(says(root, '2 people')).toBe(true);
     const rows = byTestId(root, 'household-faces');
@@ -245,7 +245,6 @@ describe('Branch: household colours from palette.primary (FR-008, US5.1)', () =>
       expect(style.backgroundColor).toBe(householdTint(colour, white.surface));
       expect(style.borderColor).toBe(colour);
     });
-    expect(householdColour(white.primary, 0, white.surface)).toBe(householdColour(white.primary, 0, white.surface));
     expect(new Set(cards(root).map((c) => flat(c).borderColor)).size).toBe(3);
   });
 
