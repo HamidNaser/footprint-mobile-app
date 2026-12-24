@@ -785,14 +785,18 @@ describe('077 sort', () => {
     expect(names(find(sl({ sort: 'name' }).children, 'R').children)).toEqual(['Apple', 'C']);
     expect(names(find(sl({ sort: 'recent' }).children, 'R').children)).toEqual(['C', 'Apple']);
   });
-  it("the panel sort does not reorder a city's places; the city's own sort does", () => {
+  // 079 follow-up: was "the panel sort does not reorder a city's places; the city's own sort
+  // does" (077). The per-city sort is gone (079 FR-001); the panel's one sort orders every level,
+  // the places inside a city included ("One sort for the panel, applied at every level").
+  it("the panel's one sort orders a city's places too; there is no sort of a city's own", () => {
     expect(inCity({})).toEqual(['Zeta', 'Mid', 'alpha']);
-    expect(inCity({ sort: 'name' })).toEqual(['Zeta', 'Mid', 'alpha']);
+    expect(inCity({ sort: 'memories' })).toEqual(['Zeta', 'Mid', 'alpha']);
+    expect(inCity({ sort: 'name' })).toEqual(['alpha', 'Mid', 'Zeta']);
+    expect(inCity({ sort: 'recent' })).toEqual(['alpha', 'Mid', 'Zeta']);
+    // A leftover per-city option is ignored: only the panel sort counts.
     const cKey = 'c:SL/r:R/t:C';
-    expect(inCity({ citySorts: { [cKey]: 'name' } })).toEqual(['alpha', 'Mid', 'Zeta']);
-    expect(inCity({ citySorts: { [cKey]: 'recent' } })).toEqual(['alpha', 'Mid', 'Zeta']);
-    expect(inCity({ citySorts: { [cKey]: 'memories' } })).toEqual(['Zeta', 'Mid', 'alpha']);
-    expect(inCity({ citySorts: { 'c:OTHER': 'name' } })).toEqual(['Zeta', 'Mid', 'alpha']);
+    expect(inCity({ citySorts: { [cKey]: 'name' } })).toEqual(['Zeta', 'Mid', 'alpha']);
+    expect(inCity({ sort: 'name', citySorts: { [cKey]: 'memories' } })).toEqual(['alpha', 'Mid', 'Zeta']);
   });
   it('Recently visited follows the chip: a year the chip hides does not count', () => {
     const fr = (n) => [{ userId: 'o', avatar: 'o.jpg', relations: ['friend'], memoryCount: n }];
@@ -801,7 +805,7 @@ describe('077 sort', () => {
       mk('y', 'Mid me', sortland('C'), [{ year: 2015, people: me(1) }]),
     ];
     const order = (button) =>
-      names(find(buildPlacesTree(ps, { button, citySorts: { 'c:SL/r:R/t:C': 'recent' } }).children, 'C').children);
+      names(find(buildPlacesTree(ps, { button, sort: 'recent' }).children, 'C').children);
     expect(order('friends')).toEqual(['Old me new friend', 'Mid me']);
     expect(order('family')).toEqual(['Mid me', 'Old me new friend']);
   });
@@ -811,7 +815,7 @@ describe('077 sort', () => {
       mk('p2', 'P2', sortland('C'), [{ year: 2025, people: me(1) }], { lastVisited: '2025-09-01T00:00:00Z' }),
     ];
     const order = (button) =>
-      names(find(buildPlacesTree(ps, { button, citySorts: { 'c:SL/r:R/t:C': 'recent' } }).children, 'C').children);
+      names(find(buildPlacesTree(ps, { button, sort: 'recent' }).children, 'C').children);
     expect(order('everyone')).toEqual(['P2', 'P1']);
     expect(order('family')).toEqual(['P1', 'P2']);
   });

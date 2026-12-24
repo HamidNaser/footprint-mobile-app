@@ -285,6 +285,14 @@ const TABLE = {
   placesSlate: ['#3a527a', '#3a527a'],
   // White #e8f0fe — backgroundColor:2 in places/placesTheme, PlacesScreen
   placesTint: ['#e8f0fe', '#22386e'],
+  // White #ffffff (same as surface) — 079: the soft tray holding an open city's places on the Places
+  // panel (places/PlaceCard PlaceTray). Final-review fix: once the lines are gone the tray is the only
+  // grouping cue, so in both looks it sits between the panel and the selected card in lightness
+  // (panel < tray <= card), as in the prototype. White: the lightest shape on the #f0f4ff panel
+  // (1.10:1; the old #f2f7ff was 1.02:1, invisible), the white selected card marked by its soft
+  // shadow. Dark #0f1d33 (the Timeline family, as timelineGateway): 1.09:1 off the page, the selected
+  // card (surface) 1.11:1 brighter, the picture paper (fillPaperOnPanel) 1.64:1, writing 6.9:1+.
+  placesTray: ['#ffffff', '#0f1d33'],
   // White #dbe4ff — backgroundColor:2 in requests/ChangeWordSheet, requests/RequestCard
   requestTint: ['#dbe4ff', '#36548f'],
   // White rgba(67,97,238,0.14) — backgroundColor:2 in timeline/MomentRow, timeline/TripRow

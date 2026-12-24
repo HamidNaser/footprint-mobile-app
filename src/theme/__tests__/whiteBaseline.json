@@ -790,16 +790,11 @@
       "transparent"
     ],
     "src/components/places/PlaceCard.js": [
-      "#e0e0e0",
+      "#e8f0fe",
       "#ece7df",
-      "#ffffff",
-      "rgba(67,97,238,0.2)"
+      "#ffffff"
     ],
-    "src/components/places/PlaceGroupHeader.js": [
-      "#e8eeff",
-      "#eef2ff",
-      "#f2f7ff"
-    ],
+    "src/components/places/PlaceGroupHeader.js": [],
     "src/components/places/PlacePicture.js": [
       "#333333",
       "#ece7df",

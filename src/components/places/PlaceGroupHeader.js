@@ -1,15 +1,17 @@
 /**
  * PlaceGroupHeader -- a country / state / city heading row in the Places tree.
  *
- * 077 (FR-003, FR-004, FR-017, FR-018, FR-018a): a picture on the left (country: its round flag;
- * state: its round seal or the state drawing; city: a small rectangular photo or the city
- * drawing; the tail groups a neutral drawing -- never a letter), the name, a labelled count
- * ("N memories • N places" for a country, "• N cities" for a state), the approved landmark faded
- * on the right when there is one, and the open/close arrow. Each level is tinted and indented
- * under its parent. Tapping the row only opens or closes it; it never selects a place (FR-006).
+ * 079 (FR-002): a slim text row -- the name, a labelled count ("N memories • N places" for a
+ * country, "• N cities" for a state, as 077 FR-003) and the open/close arrow. A country shows its
+ * small round flag, or 077's neutral drawing when it has no known flag; a state and a city draw no
+ * picture; the tail groups keep 077's neutral drawing, as the web does (FR-012); no faded landmark
+ * is drawn on the right. The pictures 077 approved stay stored and placesTree still hands them over in
+ * `pictures` (`{ left, right }`); only the flag, or the neutral drawing, among them is drawn. Without `pictures`, a known
+ * `countryCode` still draws the flag. Each level is indented under its parent. Tapping the row only
+ * opens or closes it; it never selects a place (FR-006).
  *
- * `pictures` is the tree node's `{ left, right }` (placesTree). Without it, a known `countryCode`
- * still draws the flag, as before 077.
+ * 079 T034 (FR-003, FR-019, FR-020): the rows are flat -- no tint per level and no tinted plate
+ * under the arrow; levels are nested by indent only. Each row is at least 44 points tall.
  */
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
@@ -36,6 +38,28 @@ export const groupCountLine = ({ type, count, placeCount, cityCount }) => {
   return line;
 };
 
+// 077's plain neutral drawing, bundled, needing no network.
+const NEUTRAL = [{ type: 'drawing', drawing: 'generic' }];
+
+/**
+ * The picture on the left of a group row, as the web's groupLeftSources (FR-002, FR-012): a country
+ * draws its flag, or the neutral drawing when it has no known flag; a state or a city draws
+ * nothing; the tail groups keep 077's neutral drawing. Never a letter, never a landmark.
+ */
+const groupLeft = ({ type, pictures, countryCode }) => {
+  if (type === 'state' || type === 'city') return [];
+  const flags = pictures
+    ? (pictures.left || []).filter((item) => item && item.type === 'flag' && item.flag)
+    : (() => {
+      const flag = countryFlag(countryCode);
+      return flag ? [{ type: 'flag', countryCode, flag }] : [];
+    })();
+  if (flags.length) return flags;
+  // Untyped and handed no pictures (the pre-077 callers): the flag or nothing, as before.
+  if (!type && !pictures) return [];
+  return NEUTRAL;
+};
+
 export default function PlaceGroupHeader({
   name, count, level = 0, expanded = false, onPress, testID, countryCode,
   type, pictures, placeCount, cityCount,
@@ -46,24 +70,13 @@ export default function PlaceGroupHeader({
   const lv = LEVEL_STYLES[lvIndex];
   const label = `${name}, ${count} ${count === 1 ? 'memory' : 'memories'}`;
 
-  let left = pictures?.left;
-  if (!pictures) {
-    const flag = countryFlag(countryCode);
-    left = flag ? [{ type: 'flag', countryCode, flag }] : null;
-  }
-  const right = pictures?.right || null;
-  const leftShape = type === 'city' ? styles.leftCity : styles.leftRound;
+  const left = groupLeft({ type, pictures, countryCode });
 
   const body = (
     <>
-      {right ? (
-        <View testID={testID ? `${testID}-right` : undefined} style={styles.right} pointerEvents="none">
-          <PlacePicture items={[right]} style={styles.rightPicture} optional faded />
-        </View>
-      ) : null}
-      {left && left.length ? (
+      {left.length ? (
         <View testID={testID ? `${testID}-left` : undefined} style={styles.left}>
-          <PlacePicture items={left} style={leftShape} flagSize={38} />
+          <PlacePicture items={left} style={styles.leftRound} flagSize={38} />
         </View>
       ) : null}
       <View style={styles.textColumn}>
@@ -72,13 +85,12 @@ export default function PlaceGroupHeader({
         </Text>
         <Text style={styles.countLine}>{groupCountLine({ type, count, placeCount, cityCount })}</Text>
       </View>
-      {/* The arrow sits on a plate of the row's own tint, so it stays legible over the faded banner. */}
-      <View testID={testID ? `${testID}-marker` : undefined} style={[styles.marker, styles[`level${lvIndex}`]]}>
+      <View testID={testID ? `${testID}-marker` : undefined} style={styles.marker}>
         <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={18} color={PRIMARY_TEXT} />
       </View>
     </>
   );
-  const rowStyle = [styles.row, styles[`level${lvIndex}`], { marginLeft: lv.inset }];
+  const rowStyle = [styles.row, { marginLeft: lv.inset }];
 
   // Nothing listens (a search is active): a plain header, as CalendarListHeading's day rows are --
   // no button role and no expanded state, since there is nothing to open or close.
@@ -111,23 +123,13 @@ const useStyles = makeStyles((p) => {
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 64,
+    minHeight: 44, // FR-020: a touch target of at least 44 points
     paddingVertical: 8,
     paddingLeft: 8,
     paddingRight: 4,
-    borderRadius: 14,
-    overflow: 'hidden',
   },
-  // Each level is tinted under its parent (FR-004). 077 T044 (FR-030): the rows are flat (no
-  // border) and the tint softens level by level, all from the look palette (FR-029).
-  level0: { backgroundColor: p.primaryTint },
-  level1: { backgroundColor: p.primaryTintSoft },
-  level2: { backgroundColor: p.selectedTint },
   left: { marginRight: 10 },
   leftRound: { width: 44, height: 44, borderRadius: 22 },
-  leftCity: { width: 56, height: 40, borderRadius: 8 },
-  right: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '38%' },
-  rightPicture: { width: '100%', height: '100%' },
   textColumn: { flex: 1 },
   name: { color: TEXT_COLOR },
   countLine: { fontSize: 12, color: TEXT_MUTED, marginTop: 2 },

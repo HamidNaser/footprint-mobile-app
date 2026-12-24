@@ -11,5 +11,5 @@ export { default as IWasHereIndicator, IWasHereBadge, VisitCountBadge, VisitYear
 export { default as MemoryRequestCard } from './MemoryRequestCard';
 export { default as ShareMemorySheet } from './ShareMemorySheet';
 export { default as PlaceGroupHeader } from './PlaceGroupHeader';
-export { default as PlaceCard } from './PlaceCard';
+export { default as PlaceCard, PlaceTray } from './PlaceCard';
 export { default as PlacePicture } from './PlacePicture';

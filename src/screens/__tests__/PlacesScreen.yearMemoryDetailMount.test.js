@@ -153,6 +153,10 @@ const pressable = (tree, testID) =>
 
 const openMemoryFromYearView = async (tree) => {
   /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
+  /* 079 (FR-006): only the selected place shows its years -- select Niagara first, then close its sheet. */
+  act(() => { pressable(tree, 'place-card-niagara').props.onPress(); });
+  await flush();
+  act(() => { tree.root.findAll((n) => n.props?.presentationStyle === 'pageSheet' && n.props?.visible && typeof n.props?.onRequestClose === 'function')[0]?.props.onRequestClose(); });
   act(() => { pressable(tree, 'place-year-niagara-2019').props.onPress(); });
   await flush();
 

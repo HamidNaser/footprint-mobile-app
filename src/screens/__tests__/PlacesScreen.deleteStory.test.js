@@ -155,10 +155,15 @@ describe('PlacesScreen: reloading the place after a story is deleted', () => {
     const tree = await render();
 
     /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
+    /* 079 (FR-006): only the selected place shows its years -- select Niagara first, then close its sheet. */
+    act(() => { pressable(tree, 'place-card-niagara').props.onPress(); });
+    await flush();
+    act(() => { tree.root.findAll((n) => n.props?.presentationStyle === 'pageSheet' && n.props?.visible && typeof n.props?.onRequestClose === 'function')[0]?.props.onRequestClose(); });
     act(() => { pressable(tree, 'place-year-niagara-2019').props.onPress(); });
     await flush();
 
-    expect(getPlace).toHaveBeenCalledTimes(1);
+    // Selecting the place and then its year each load it once (079: the year needs the place selected).
+    expect(getPlace).toHaveBeenCalledTimes(2);
 
     // Open the memory reader, same as a real tap on the card -- found by its own props rather
     // than a testID MemoryCard does not carry on every one of its touchables, or a type match:
@@ -185,7 +190,7 @@ describe('PlacesScreen: reloading the place after a story is deleted', () => {
     await act(async () => { modals[0].props.onDeleted('e1'); });
     await flush();
 
-    expect(getPlace).toHaveBeenCalledTimes(2);
+    expect(getPlace).toHaveBeenCalledTimes(3);
     expect(getPlace).toHaveBeenLastCalledWith('niagara');
   });
 });

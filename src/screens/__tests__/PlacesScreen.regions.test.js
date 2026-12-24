@@ -5,6 +5,9 @@
  * FR-006: what the viewer opened stays open across a refocus refetch and a pull-to-refresh.
  * FR-008 / R10: tapping a card opens the detail sheet from the list place alone (getPlace pending);
  * tapping a year opens that year's memories.
+ * 079 T028a (FR-006, FR-007, FR-018, SC-004): only the selected place has year rows. A test that
+ * reads or taps a year first selects its place (tap the card, close the sheet it opens), as a
+ * person on the phone would.
  */
 
 jest.mock('react-native-safe-area-context', () => {
@@ -144,6 +147,23 @@ const byTestID = (tree, id) =>
 const headingNode = (tree, id) =>
   tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id && n.props.accessibilityRole).pop();
 
+/**
+ * 079 (FR-006): select a place as a person does -- tap its card, which opens its sheet -- then
+ * close the sheet, leaving the place selected and its years showing in the list.
+ */
+const selectPlace = async (tree, id) => {
+  await act(async () => {
+    byTestID(tree, `place-card-${id}`).props.onPress();
+  });
+  const sheet = tree.root.findAllByType(Modal).find((m) => m.props.presentationStyle === 'pageSheet' && m.props.visible);
+  if (sheet) {
+    await act(async () => {
+      sheet.props.onRequestClose();
+    });
+  }
+};
+const yearsShown = (tree) => pressables(tree, 'place-year-');
+
 const tap = async (tree, id) => {
   await act(async () => {
     byTestID(tree, id).props.onPress();
@@ -195,7 +215,8 @@ describe('PlacesScreen as a tree (025 US1)', () => {
     expect(open[1].startsWith(`${open[0]}/r:`)).toBe(true);
     expect(open[2].startsWith(`${open[1]}/t:`)).toBe(true);
     expect(cardIds(tree).length).toBeGreaterThan(0);
-    expect(tree.root.findAll((n) => n.props.testID === `places-in-${open[2]}`).length).toBeGreaterThan(0);
+    // 079 (FR-001): the open city's cards follow its row directly, with no "Places in <city>" heading.
+    expect(tree.root.findAll((n) => n.props.testID === `places-in-${open[2]}`)).toHaveLength(0);
   });
 
   it('opens Italy, Lazio, Rome to show Rome\'s cards; tapping Italy again hides them (US1.2, US1.3)', async () => {
@@ -207,8 +228,15 @@ describe('PlacesScreen as a tree (025 US1)', () => {
     await tap(tree, `places-group-${ROME}`);
     expect(cardIds(tree)).toEqual(['p-colosseum', 'p-trastevere']);
 
-    // Each card keeps its years beside it, from the year view (count = Everyone's sum).
-    expect(pressables(tree, 'place-year-p-colosseum-')).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
+    // 079 T028a (FR-006, FR-018): was "each card keeps its years beside it". No place is selected,
+    // so no card shows years; selecting one shows its years only, and selecting another moves
+    // them (SC-004: years under exactly one place every time).
+    expect(yearsShown(tree)).toEqual([]);
+    await selectPlace(tree, 'p-colosseum');
+    expect(yearsShown(tree)).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
+    await selectPlace(tree, 'p-trastevere');
+    expect(yearsShown(tree).length).toBeGreaterThan(0);
+    expect(yearsShown(tree).every((id) => id.startsWith('place-year-p-trastevere-'))).toBe(true);
 
     await tap(tree, `places-group-${ITALY}`);
     expect(topKeys(tree)).toEqual(['c:US', ITALY, 'c:JO', 'none']);
@@ -259,11 +287,14 @@ describe('PlacesScreen as a tree (025 US1)', () => {
     expect(texts).toContain('7 memories');
   });
 
-  it('tapping a year row opens that year\'s memories (FR-008)', async () => {
+  // 079 T028a (FR-007): the place is selected first -- only then are its years there to tap.
+  it('selecting a place, then tapping one of its year rows, opens that year\'s memories (FR-008, 079 FR-007)', async () => {
     const tree = await render();
     await tap(tree, `places-group-${ITALY}`);
     await tap(tree, `places-group-${LAZIO}`);
     await tap(tree, `places-group-${ROME}`);
+    expect(byTestID(tree, 'place-year-p-colosseum-2019')).toBeFalsy();
+    await selectPlace(tree, 'p-colosseum');
     await tap(tree, 'place-year-p-colosseum-2019');
 
     const modal = tree.root.findByType(YearMemoriesModal);
@@ -316,6 +347,7 @@ describe('PlacesScreen buttons (025 US2)', () => {
   it('Friends shows Colosseum 2019 with the viewer and Omar only, same places and headings (FR-013)', async () => {
     const tree = await render();
     await openRome(tree);
+    await selectPlace(tree, 'p-colosseum');
     const before = reachable(tree);
     expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({
       faces: [face('me'), face('sami'), face('omar')], count: '14 memories',
@@ -329,6 +361,7 @@ describe('PlacesScreen buttons (025 US2)', () => {
   it('Family shows the viewer and Sami for Colosseum 2019', async () => {
     const tree = await render();
     await openRome(tree);
+    await selectPlace(tree, 'p-colosseum');
     const before = reachable(tree);
     await tap(tree, 'places-filter-family');
     expect(yearRow(tree, 'place-year-p-colosseum-2019')).toEqual({ faces: [face('me'), face('sami')], count: '10 memories' });
@@ -360,6 +393,7 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
   it('year rows read 7 and 14 memories under Everyone, not 2 and 3 (US3.1, FR-009)', async () => {
     const tree = await render();
     await openRome(tree);
+    await selectPlace(tree, 'p-colosseum');
     expect(badgeText(tree, 'place-year-p-colosseum-2023')).toBe('7 memories');
     expect(badgeText(tree, 'place-year-p-colosseum-2019')).toBe('14 memories');
   });
@@ -407,6 +441,7 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
       await ensureOpen(tree, 'c:YL');
       await ensureOpen(tree, 'c:YL/r:Yregion');
       await ensureOpen(tree, 'c:YL/r:Yregion/t:Yton');
+      await selectPlace(tree, 'e-old-mill');
       const years = () => yearIds(tree, 'place-year-e-old-mill-').map((i) => Number(i.split('-').pop()));
       expect(years()).toEqual(expectedEdge.friendOnlyYear.everyoneYears);
       await tap(tree, 'places-filter-family');
@@ -432,7 +467,10 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
     expect(groupKeys(tree)).toEqual([ITALY, LAZIO, ROME]);
     expect(cardIds(tree)).toEqual(['p-colosseum']);
     expect(headingLabels(tree)).toEqual(['Italy, 21 memories', 'Lazio, 21 memories', 'Rome, 21 memories']);
-    expect(pressables(tree, 'place-year-p-colosseum-')).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
+    // 079 (FR-006): a search result shows its years only once it is selected.
+    expect(yearsShown(tree)).toEqual([]);
+    await selectPlace(tree, 'p-colosseum');
+    expect(yearsShown(tree)).toEqual(['place-year-p-colosseum-2023', 'place-year-p-colosseum-2019']);
   });
 
   it('matches a subtitle: "overland" shows Oak Park (FR-016)', async () => {

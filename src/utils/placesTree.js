@@ -180,11 +180,10 @@ const placeRecent = (place, years, button) => {
 
 const order = (nodes, sort) => [...nodes].sort(COMPARE[sort]);
 
-const finish = (group, sort, citySortOf, index) => {
-  group.children = group.children.map((c) => (c.kind === 'group' ? finish(c, sort, citySortOf, index) : c));
-  // A city orders its own places with its own control; every other level follows the panel.
-  const own = group.type === 'city' ? validSort(citySortOf(group.key)) : sort;
-  group.children = order(group.children, own);
+const finish = (group, sort, index) => {
+  group.children = group.children.map((c) => (c.kind === 'group' ? finish(c, sort, index) : c));
+  // 079: one sort for the panel, applied at every level -- a city's places included.
+  group.children = order(group.children, sort);
   group.count = group.children.reduce((sum, c) => sum + c.count, 0);
   group.placeCount = group.children.reduce((sum, c) => sum + (c.kind === 'place' ? 1 : c.placeCount), 0);
   group.cityCount = group.children.filter((c) => c.kind === 'group' && c.type === 'city').length;
@@ -207,19 +206,17 @@ const matches = (place, needle) => {
 /**
  * @param {Array} places adapted places (adaptPlace in PlacesApi)
  * @param {{button?: 'everyone'|'family'|'friends', search?: string, pictures?: Array,
- *   sort?: 'memories'|'recent'|'name', citySorts?: Object|Map}} options
- *   `pictures` the approved place pictures (getPlacesWithPictures); `sort` orders countries,
- *   states and cities (and places not in a city); `citySorts` maps a city key to the order of
- *   its own places (default Most memories).
+ *   sort?: 'memories'|'recent'|'name'}} options
+ *   `pictures` the approved place pictures (getPlacesWithPictures); `sort` is the panel's one
+ *   sort and orders every level: countries, states, cities and the places inside them (079).
  * @returns {{children: Array}} the top level: countries, then Still being placed, then No location
  */
 export const buildPlacesTree = (
   places,
-  { button = 'everyone', search = '', pictures = [], sort, citySorts } = {},
+  { button = 'everyone', search = '', pictures = [], sort } = {},
 ) => {
   const needle = (search || '').trim().toLowerCase();
   const panelSort = validSort(sort);
-  const citySortOf = (key) => (citySorts instanceof Map ? citySorts.get(key) : citySorts && citySorts[key]);
   const index = indexPictures(pictures);
   const roots = new Map();
 
@@ -291,7 +288,7 @@ export const buildPlacesTree = (
     delete group.lookup;
     return group;
   };
-  const groups = [...roots.values()].map((g) => finish(attach(g), panelSort, citySortOf, index));
+  const groups = [...roots.values()].map((g) => finish(attach(g), panelSort, index));
   const top = order(groups.filter((g) => !g.isTail), panelSort);
   const tail = [PENDING_KEY, NONE_KEY].map((k) => groups.find((g) => g.key === k)).filter(Boolean);
   return { children: [...top, ...tail] };
@@ -318,6 +315,42 @@ export const visibleRows = (tree, openKeys, { searching = false } = {}) => {
   walk(tree.children, 0);
   return rows;
 };
+
+/**
+ * 079 FR-003: the visible rows (visibleRows) with each open city's own places gathered into one
+ * tray row, `{ kind: 'tray', key, parentKey, depth, places }`, so they are drawn together in one
+ * soft tray. Group rows pass through unchanged, in order.
+ *
+ * A place's parent is the group row one level above it (a stack of the last group seen at each
+ * depth): buildPlacesTree lists a group's own places beside its child groups, so a place with a
+ * state but no city sits under the state, between its cities. Only a city's places go in a tray
+ * (as on the web, where the tray is a class on a city's children); a place under a state, a
+ * country or a tail group stays a flat `place` row, never in a city's tray.
+ */
+export function groupPlaceRuns(rows) {
+  const out = [];
+  const groupAt = []; // groupAt[depth] = the last group row seen at that depth
+  rows.forEach((row) => {
+    if (row.kind === 'group') {
+      groupAt.length = row.depth;
+      groupAt[row.depth] = row;
+      out.push(row);
+      return;
+    }
+    const parent = row.depth > 0 ? groupAt[row.depth - 1] : undefined;
+    if (!parent || parent.node.type !== 'city') {
+      out.push(row);
+      return;
+    }
+    const last = out[out.length - 1];
+    if (last && last.kind === 'tray' && last.parentKey === parent.key && last.depth === row.depth) {
+      last.places.push(row);
+      return;
+    }
+    out.push({ kind: 'tray', key: `tray:${parent.key}`, parentKey: parent.key, depth: row.depth, places: [row] });
+  });
+  return out;
+}
 
 /**
  * The keys of the headings above the first place in tree order (country > state > city, or as
