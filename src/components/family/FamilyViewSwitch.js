@@ -3,8 +3,8 @@
  * Everyone (no Tree on the phone), as a soft segmented switch at the top of the screen: a soft
  * tinted track and the selected view as a pill. A tap only picks the view, as the old tabs did.
  *
- * Family's own: the Places screen's switch (`places/PlacesAudienceSwitch`) is built around the
- * Places filters and stays untouched (FR-016). Colours come only from the look palette: the track
+ * Family's own: the Places screen's audience switch is built around the Places filters and stays
+ * untouched, and nothing here imports or names it (FR-016; placesLook.test.js scans for its name). Colours come only from the look palette: the track
  * is `primaryTint`, the pill `segmentActive` (white on White; on Dark a lifted panel that still
  * shows on the track), the selected word `text` (its icon `primaryText`), the others `textSecondary`.
  *
