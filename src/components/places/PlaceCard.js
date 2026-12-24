@@ -13,6 +13,10 @@
  * year's faces and count. A place that is not selected renders no year rows at all, so they cannot
  * be reached by a screen reader (FR-018). No outlines, side lines or hairlines (FR-019).
  *
+ * The places of an open city sit together in one soft tray (`PlaceTray`, 079 FR-003): a lighter
+ * rounded shape on the panel, indented as the city's children. Every tappable row -- the place row
+ * and each year row -- is at least 44 points tall (FR-020).
+ *
  * Tapping the card passes the adapted place (all its memories); tapping a year row passes the
  * place and that year. Both are today's taps, unchanged (FR-007).
  *
@@ -76,6 +80,16 @@ export const FaceStack = memo(({ people, total, size = 22, max = 4 }) => {
   );
 });
 
+/**
+ * 079 FR-003: the one soft tray that holds an open city's places -- a lighter rounded shape on the
+ * panel, with no line. It takes the indent of the city's children (`inset`); the cards inside it
+ * are not indented again.
+ */
+export function PlaceTray({ children, inset = 0, testID }) {
+  const styles = useStyles();
+  return <View testID={testID} style={[styles.tray, { marginLeft: inset }]}>{children}</View>;
+}
+
 const YearRow = memo(({ place, view, onYearPress }) => {
   const styles = useStyles();
   return (
@@ -136,7 +150,7 @@ function PlaceCard({ node, isSelected = false, onPress, onYearPress, inset = 0 }
   );
 
   return (
-    <View style={[styles.container, { marginLeft: inset }]}>
+    <View testID={`place-card-container-${id}`} style={[styles.container, { marginLeft: inset }]}>
       {isSelected ? (
         <View testID={`place-card-selected-${id}`} style={styles.selectedCard}>
           {row}
@@ -158,6 +172,8 @@ export default memo(PlaceCard);
 const useStyles = makeStyles((p) => {
   const { PRIMARY_COLOR, PRIMARY_TEXT, SURFACE_COLOR, TEXT_COLOR, TEXT_MUTED } = placesColours(p);
   return {
+  // 079 FR-003: the tray is a lighter shape on the panel's own colour; no line.
+  tray: { backgroundColor: SURFACE_COLOR, borderRadius: 18, padding: 4 },
   container: { marginBottom: 4 },
   // 079 FR-005: the selected place is a white card with a soft shadow in the cover colour; it
   // holds the place row and the years. No outline.
@@ -177,10 +193,11 @@ const useStyles = makeStyles((p) => {
     alignItems: 'center',
     borderRadius: 14,
     padding: 10,
+    minHeight: 44, // FR-020: a touch target of at least 44 points
   },
   photoWrap: { marginRight: 12 },
   // The picture's paper sits on the card, so it takes the on-panel fill (visible on Dark).
-  photo: { width: 56, height: 56, borderRadius: 12, backgroundColor: p.fillPaperOnPanel },
+  photo: { width: 56, height: 56, borderRadius: 16, backgroundColor: p.fillPaperOnPanel },
   iWasHere: { position: 'absolute', bottom: -4, right: -6 },
   // flex 1 with no minimum: the name takes the room the faces leave, and wraps inside it (SC-007).
   textColumn: { flex: 1 },
@@ -200,6 +217,7 @@ const useStyles = makeStyles((p) => {
     alignItems: 'center',
     backgroundColor: p.placesTint,
     borderRadius: 12,
+    minHeight: 44, // FR-020
     paddingVertical: 8,
     paddingHorizontal: 12,
     gap: 10,

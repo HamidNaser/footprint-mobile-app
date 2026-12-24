@@ -34,7 +34,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { getPlacesWithPictures, getPlace } from '../api/PlacesApi';
-import { YearMemoriesModal, ThenNowComparison, PlaceGroupHeader, PlaceCard } from '../components/places';
+import { YearMemoriesModal, ThenNowComparison, PlaceGroupHeader, PlaceCard, PlaceTray } from '../components/places';
 import { placesColours, usePlacesColours } from '../components/places/placesTheme';
 import { buildPlacesTree, visibleRows, pruneOpenKeys, firstPlacePath, SORTS } from '../utils/placesTree';
 import PlaceDetailsExplorer from '../components/places/PlaceDetailsExplorer';
@@ -402,6 +402,32 @@ const PlaceDetailModal = memo(({
 /**
  * PlacesScreen component
  */
+
+/**
+ * 079 FR-003: the visible rows with each run of place rows that follow one group row gathered into
+ * one tray row (`{ kind: 'tray', key, parentKey, depth, places }`), so the places of an open city
+ * are drawn together in one soft tray. Group rows pass through unchanged, in order.
+ */
+export function groupPlaceRuns(rows) {
+  const out = [];
+  let parentKey = null;
+  rows.forEach((row) => {
+    if (row.kind === 'group') {
+      parentKey = row.key;
+      out.push(row);
+      return;
+    }
+    const last = out[out.length - 1];
+    if (last && last.kind === 'tray') {
+      last.places.push(row);
+      return;
+    }
+    const key = parentKey ?? row.key;
+    out.push({ kind: 'tray', key: `tray:${key}`, parentKey: key, depth: row.depth, places: [row] });
+  });
+  return out;
+}
+
 export default function PlacesScreen() {
   const { palette } = useLook();
   const { PRIMARY_TEXT, TEXT_MUTED } = usePlacesColours();
@@ -742,19 +768,28 @@ export default function PlacesScreen() {
           </View>
         ) : rows.length > 0 ? (
           <>
-            {rows.map((row) => {
-              if (row.kind !== 'group') {
-                // Only open branches are drawn (FR-025); a card's photos load as it scrolls in.
+            {groupPlaceRuns(rows).map((row) => {
+              if (row.kind === 'tray') {
+                // 079 FR-003: the places of an open group sit together in one soft tray, indented
+                // as its children. Only open branches are drawn (FR-025); a card's photos load as
+                // it scrolls in.
                 return (
-                  <ViewportTile key={row.key}>
-                    <PlaceCard
-                      node={row.node}
-                      inset={Math.min(row.depth, 2) * 10}
-                      isSelected={selectedPlace?.id === row.node.place.id}
-                      onPress={handlePlacePress}
-                      onYearPress={handleYearPress}
-                    />
-                  </ViewportTile>
+                  <PlaceTray
+                    key={row.key}
+                    testID={`places-tray-${row.parentKey}`}
+                    inset={Math.min(row.depth, 2) * 10}
+                  >
+                    {row.places.map((place) => (
+                      <ViewportTile key={place.key}>
+                        <PlaceCard
+                          node={place.node}
+                          isSelected={selectedPlace?.id === place.node.place.id}
+                          onPress={handlePlacePress}
+                          onYearPress={handleYearPress}
+                        />
+                      </ViewportTile>
+                    ))}
+                  </PlaceTray>
                 );
               }
               const expanded = searching || openKeys.has(row.key);

@@ -40,7 +40,8 @@ import { View } from 'react-native';
 import { renderLook, unmountAll, scan, unreadable } from '../../../theme/testing/lookKit';
 import { palettes } from '../../../theme/palettes';
 import PlacesAudienceSwitch, { PLACE_FILTERS } from '../PlacesAudienceSwitch';
-import PlaceCard from '../PlaceCard';
+import PlaceCard, { PlaceTray } from '../PlaceCard';
+import { relativeLuminance } from '../../../theme/journalLook';
 import PlaceGroupHeader from '../PlaceGroupHeader';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -126,7 +127,10 @@ describe('077 T044 the chips are a soft segmented switch (FR-030)', () => {
   });
 });
 
-describe('077 T044 rows are flat and tinted by level (FR-030)', () => {
+// 079 T034: was "077 T044 rows are flat and tinted by level (FR-030)". 079 FR-003 and FR-019 make
+// the level rows flat with no tint of their own (and no tinted plate under the arrow): levels are
+// nested by indent only.
+describe('079 T034 level rows are flat, nested by indent only (FR-003, FR-019)', () => {
   const rows = () => (
     <>
       <PlaceGroupHeader testID="g0" name="United States" count={70} level={0} type="country" onPress={() => {}} />
@@ -135,14 +139,15 @@ describe('077 T044 rows are flat and tinted by level (FR-030)', () => {
     </>
   );
 
-  it.each(LOOKS)('%s: no border, a palette tint per level', async (look) => {
-    const p = palettes[look];
+  it.each(LOOKS)('%s: no border, no fill on the row or under its arrow, each level indented under its parent', async (look) => {
     const tree = await renderLook(rows(), look);
+    const noFill = (s) => expect(s.backgroundColor === undefined || s.backgroundColor === 'transparent').toBe(true);
     const [s0, s1, s2] = ['g0', 'g1', 'g2'].map((id) => flat(host(tree, id)));
-    [s0, s1, s2].forEach((s) => expect(s.borderWidth || 0).toBe(0));
-    expect(s0.backgroundColor).toBe(p.primaryTint);
-    expect(s1.backgroundColor).toBe(p.primaryTintSoft);
-    expect(s2.backgroundColor).toBe(p.selectedTint);
+    [s0, s1, s2].forEach((s) => { expect(s.borderWidth || 0).toBe(0); noFill(s); });
+    ['g0', 'g1', 'g2'].forEach((id) => noFill(flat(host(tree, `${id}-marker`))));
+    const indent = (s) => s.marginLeft || 0;
+    expect(indent(s1)).toBeGreaterThan(indent(s0));
+    expect(indent(s2)).toBeGreaterThan(indent(s1));
   });
 
   it('names are softer: no level is drawn bold (700)', async () => {
@@ -203,6 +208,36 @@ describe('079 T031 the place card and its year rows: a white card, soft bars, no
   });
 });
 
+describe("079 T034 an open city's places sit in one soft tray; the thumbnail rounds more (FR-003, FR-020)", () => {
+  const tray = () => (
+    <PlaceTray testID="tray" inset={20}>
+      <PlaceCard node={node} isSelected onPress={() => {}} onYearPress={() => {}} />
+      <PlaceCard node={{ ...node, key: 'p:p2', place: { ...node.place, id: 'p2' } }} onPress={() => {}} onYearPress={() => {}} />
+    </PlaceTray>
+  );
+
+  it.each(LOOKS)('%s: the tray is one rounded shape, lighter than the panel it sits on, with no line', async (look) => {
+    const p = palettes[look];
+    const tree = await renderLook(tray(), look);
+    const t = host(tree, 'tray');
+    const s = flat(t);
+    expect(s.borderRadius).toBeGreaterThan(0);
+    Object.keys(s).filter((k) => /^border.*Width$/.test(k)).forEach((k) => expect([k, s[k]]).toEqual([k, 0]));
+    expect(typeof s.backgroundColor).toBe('string');
+    // A lighter shape on the panel's own colour (the phone panel is drawn on backgroundBlue).
+    expect(relativeLuminance(s.backgroundColor)).toBeGreaterThan(relativeLuminance(p.backgroundBlue));
+    // It holds both places, and takes the indent of the city it belongs to.
+    expect(t.findAll((n) => n.props.testID === 'place-card-p1').length).toBeGreaterThan(0);
+    expect(t.findAll((n) => n.props.testID === 'place-card-p2').length).toBeGreaterThan(0);
+    expect(s.marginLeft).toBe(20);
+  });
+
+  it("the place thumbnail is rounded more than 077's 12", async () => {
+    const tree = await renderLook(<PlaceCard node={node} onPress={() => {}} onYearPress={() => {}} />, 'white');
+    expect(flat(host(tree, 'place-card-photo-p1')).borderRadius).toBeGreaterThan(12);
+  });
+});
+
 describe('079 T031 no lines anywhere in the panel (FR-019)', () => {
   const panel = () => (
     <>
@@ -210,8 +245,10 @@ describe('079 T031 no lines anywhere in the panel (FR-019)', () => {
       <PlaceGroupHeader testID="g0" name="United States" countryCode="US" count={70} level={0} type="country" onPress={() => {}} expanded />
       <PlaceGroupHeader testID="g1" name="Kansas" count={54} level={1} type="state" onPress={() => {}} />
       <PlaceGroupHeader testID="g2" name="Lenexa" count={39} level={2} type="city" onPress={() => {}} />
-      <PlaceCard node={node} isSelected onPress={() => {}} onYearPress={() => {}} />
-      <PlaceCard node={{ ...node, key: 'p:p2', place: { ...node.place, id: 'p2' } }} onPress={() => {}} onYearPress={() => {}} />
+      <PlaceTray testID="tray">
+        <PlaceCard node={node} isSelected onPress={() => {}} onYearPress={() => {}} />
+        <PlaceCard node={{ ...node, key: 'p:p2', place: { ...node.place, id: 'p2' } }} onPress={() => {}} onYearPress={() => {}} />
+      </PlaceTray>
     </>
   );
 
@@ -243,8 +280,11 @@ describe('079 T031 all writing on the panel reads at 4.5:1 (FR-010)', () => {
       <PlaceGroupHeader testID="g0" name="United States" countryCode="US" count={70} level={0} type="country" onPress={() => {}} expanded />
       <PlaceGroupHeader testID="g1" name="Kansas" count={54} level={1} type="state" onPress={() => {}} />
       <PlaceGroupHeader testID="g2" name="Lenexa" count={39} level={2} type="city" onPress={() => {}} />
-      <PlaceCard node={{ ...node, contributors: { shown: node.contributors.shown, total: 9 } }} isSelected onPress={() => {}} onYearPress={() => {}} />
-      <PlaceCard node={{ ...node, key: 'p:p2', place: { ...node.place, id: 'p2' } }} onPress={() => {}} onYearPress={() => {}} />
+      {/* 079 T034: the places sit in the city's tray, so their writing is read against the tray. */}
+      <PlaceTray testID="tray">
+        <PlaceCard node={{ ...node, contributors: { shown: node.contributors.shown, total: 9 } }} isSelected onPress={() => {}} onYearPress={() => {}} />
+        <PlaceCard node={{ ...node, key: 'p:p2', place: { ...node.place, id: 'p2' } }} onPress={() => {}} onYearPress={() => {}} />
+      </PlaceTray>
     </View>
   );
 
@@ -262,7 +302,9 @@ describe('077 T044 every colour comes from the look palette (FR-029)', () => {
       <PlaceGroupHeader testID="g0" name="United States" count={70} level={0} type="country" onPress={() => {}} expanded />
       <PlaceGroupHeader testID="g1" name="Kansas" count={54} level={1} type="state" onPress={() => {}} />
       <PlaceGroupHeader testID="g2" name="Lenexa" count={39} level={2} type="city" onPress={() => {}} />
-      <PlaceCard node={node} isSelected onPress={() => {}} onYearPress={() => {}} />
+      <PlaceTray testID="tray">
+        <PlaceCard node={node} isSelected onPress={() => {}} onYearPress={() => {}} />
+      </PlaceTray>
     </>
   );
 
@@ -270,13 +312,14 @@ describe('077 T044 every colour comes from the look palette (FR-029)', () => {
     expect(notFromPalette(await renderLook(panel('friends'), look), look)).toEqual([]);
   });
 
-  it('the two palettes draw the switch, rows and outline differently (the look follows the palette)', async () => {
+  it('the two palettes draw the switch, the pill and the row writing differently (the look follows the palette)', async () => {
     const pick = async (look) => {
       const tree = await renderLook(panel('everyone'), look);
       return [
         flat(host(tree, 'places-audience-switch')).backgroundColor,
         flat(host(tree, 'places-filter-everyone')).backgroundColor,
-        flat(host(tree, 'g0')).backgroundColor,
+        // 079 T034: the level rows have no fill now; their writing follows the palette.
+        flat(host(tree, 'g0').findAll((n) => n.type === 'Text')[0]).color,
       ];
     };
     const white = await pick('white');

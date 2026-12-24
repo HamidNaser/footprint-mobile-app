@@ -9,8 +9,9 @@
  *     its text column, the text column takes the room left (flex 1, may shrink to it), and the
  *     faces are an ordinary item after it in the row (not laid over it, never shrinking);
  *  2. the room left really is room: at 390 points, with the screen's padding, the deepest indent,
- *     the selected card's padding, the picture and the faces taken off, the name keeps at least
- *     MIN_NAME_WIDTH points -- enough for a long word to sit on one line.
+ *     the city tray's padding (079 T034, read from the real tray), the selected card's padding,
+ *     the picture and the faces taken off, the name keeps at least MIN_NAME_WIDTH points --
+ *     enough for a long word to sit on one line.
  */
 jest.mock('@expo/vector-icons', () => {
   const { IconStub } = require('../../../theme/testing/lookKit');
@@ -26,14 +27,15 @@ jest.mock('../../media/DerivativeImage', () => {
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { renderLook, unmountAll } from '../../../theme/testing/lookKit';
-import PlaceCard from '../PlaceCard';
+import PlaceCard, { PlaceTray } from '../PlaceCard';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 afterEach(unmountAll);
 
 // The phone width the spec names (SC-007), and what the Places screen puts around a card:
-// `placesListContent` padding 16 each side, and the deepest card indent (Math.min(depth, 2) * 10).
+// `placesListContent` padding 16 each side, and the deepest indent (Math.min(depth, 2) * 10), which
+// 079 T034 gives the city's tray (the cards inside it are not indented again).
 const SCREEN_WIDTH = 390;
 const LIST_PADDING = 16;
 const DEEPEST_INSET = 20;
@@ -71,8 +73,11 @@ const outer = (j) => {
 };
 
 describe.each([false, true])('079 T030 a 60-character name at 390 points (selected: %s)', (isSelected) => {
+  // As the Places screen draws it: the card inside its city's tray, at the deepest indent.
   const render = async () => (await renderLook(
-    <PlaceCard node={node} isSelected={isSelected} inset={DEEPEST_INSET} onPress={() => {}} onYearPress={() => {}} />, 'white',
+    <PlaceTray testID="tray" inset={DEEPEST_INSET}>
+      <PlaceCard node={node} isSelected={isSelected} onPress={() => {}} onYearPress={() => {}} />
+    </PlaceTray>, 'white',
   )).toJSON();
 
   it('the name is 60 characters long', () => {
@@ -127,7 +132,15 @@ describe.each([false, true])('079 T030 a 60-character name at 390 points (select
       + kids(stack).reduce((sum, k) => sum + outer(k), 0);
     const photoWidth = outer(photoWrap) + kids(photoWrap).reduce((m, k) => Math.max(m, flat(k).width || 0), 0);
     const gaps = (cs.columnGap ?? cs.gap ?? 0) * (kids(card).length - 1);
-    let around = 2 * LIST_PADDING + DEEPEST_INSET + horizontal(cs, 'Left') + horizontal(cs, 'Right');
+    const ts = flat(findJson(json, 'tray'));
+    expect(marginH(ts, 'Left')).toBe(DEEPEST_INSET);
+    // The tray's own side padding, read from its real style (it sits outside PlaceCard).
+    const trayPadding = horizontal(ts, 'Left') + horizontal(ts, 'Right');
+    expect(trayPadding).toBeGreaterThan(0);
+    const container = flat(findJson(json, 'place-card-container-long'));
+    let around = 2 * LIST_PADDING + marginH(ts, 'Left') + marginH(ts, 'Right') + trayPadding
+      + marginH(container, 'Left') + marginH(container, 'Right')
+      + horizontal(cs, 'Left') + horizontal(cs, 'Right');
     if (isSelected) {
       const ws = flat(findJson(json, 'place-card-selected-long'));
       around += horizontal(ws, 'Left') + horizontal(ws, 'Right');

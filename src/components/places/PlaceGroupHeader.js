@@ -8,6 +8,9 @@
  * `pictures` (`{ left, right }`); only the flag among them is drawn. Without `pictures`, a known
  * `countryCode` still draws the flag. Each level is indented under its parent. Tapping the row only
  * opens or closes it; it never selects a place (FR-006).
+ *
+ * 079 T034 (FR-003, FR-019, FR-020): the rows are flat -- no tint per level and no tinted plate
+ * under the arrow; levels are nested by indent only. Each row is at least 44 points tall.
  */
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
@@ -66,13 +69,12 @@ export default function PlaceGroupHeader({
         </Text>
         <Text style={styles.countLine}>{groupCountLine({ type, count, placeCount, cityCount })}</Text>
       </View>
-      {/* The arrow sits on a plate of the row's own tint. */}
-      <View testID={testID ? `${testID}-marker` : undefined} style={[styles.marker, styles[`level${lvIndex}`]]}>
+      <View testID={testID ? `${testID}-marker` : undefined} style={styles.marker}>
         <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={18} color={PRIMARY_TEXT} />
       </View>
     </>
   );
-  const rowStyle = [styles.row, styles[`level${lvIndex}`], { marginLeft: lv.inset }];
+  const rowStyle = [styles.row, { marginLeft: lv.inset }];
 
   // Nothing listens (a search is active): a plain header, as CalendarListHeading's day rows are --
   // no button role and no expanded state, since there is nothing to open or close.
@@ -105,18 +107,11 @@ const useStyles = makeStyles((p) => {
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 64,
+    minHeight: 44, // FR-020: a touch target of at least 44 points
     paddingVertical: 8,
     paddingLeft: 8,
     paddingRight: 4,
-    borderRadius: 14,
-    overflow: 'hidden',
   },
-  // Each level is tinted under its parent (FR-004). 077 T044 (FR-030): the rows are flat (no
-  // border) and the tint softens level by level, all from the look palette (FR-029).
-  level0: { backgroundColor: p.primaryTint },
-  level1: { backgroundColor: p.primaryTintSoft },
-  level2: { backgroundColor: p.selectedTint },
   left: { marginRight: 10 },
   leftRound: { width: 44, height: 44, borderRadius: 22 },
   textColumn: { flex: 1 },

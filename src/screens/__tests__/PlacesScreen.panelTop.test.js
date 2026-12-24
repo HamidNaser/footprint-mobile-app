@@ -263,6 +263,23 @@ describe('PlacesScreen group rows (077 FR-003, FR-004; 079 FR-002)', () => {
     expect(cardIds(tree)).toEqual(['p-house', 'p-shops']);
   });
 
+  // 079 T034 (FR-003): the places of an open city sit together in one soft tray, under its row.
+  it("an open city's places sit together in one soft tray (079 FR-003)", async () => {
+    const tree = await render();
+    await openLenexa(tree);
+    const trays = tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string'
+      && n.props.testID.startsWith('places-tray-'));
+    const tray = trays.find((n) => n.props.testID === `places-tray-${LENEXA}`);
+    expect(tray).toBeTruthy();
+    const inTray = (id) => tray.findAll((n) => n.props.testID === `place-card-${id}`).length > 0;
+    expect(inTray('p-house')).toBe(true);
+    expect(inTray('p-shops')).toBe(true);
+    // One tray for the city, not one per place.
+    expect(trays.filter((n) => n.props.testID === `places-tray-${LENEXA}`)).toHaveLength(1);
+    // The city's own row is above the tray, not inside it.
+    expect(tray.findAll((n) => n.props.testID === `places-group-${LENEXA}`)).toHaveLength(0);
+  });
+
   // 079 follow-up: replaces a source check for `citySorts` (brittle: it read the file's text).
   // The behaviour it stood for: an open city has no order of its own -- the panel's one sort
   // orders its places, as it orders every other level.

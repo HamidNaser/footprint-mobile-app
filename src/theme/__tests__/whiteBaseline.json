@@ -794,11 +794,7 @@
       "#ece7df",
       "#ffffff"
     ],
-    "src/components/places/PlaceGroupHeader.js": [
-      "#e8eeff",
-      "#eef2ff",
-      "#f2f7ff"
-    ],
+    "src/components/places/PlaceGroupHeader.js": [],
     "src/components/places/PlacePicture.js": [
       "#333333",
       "#ece7df",
