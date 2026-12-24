@@ -408,6 +408,7 @@ jest.mock('../../services/CaptureLocation', () => {
     setCaptureEnabled: jest.fn(),
     isCaptureEnabled: jest.fn(() => true),
     clearCachedLocation: jest.fn(),
+    onLocationProblem: jest.fn(() => () => {}),
   };
   return { __esModule: true, ...api, default: api };
 });
@@ -868,6 +869,57 @@ describe('a new memory is no longer saved by the Journal screen (FR-017)', () =>
     expect(CaptureLocation.withLocation).toHaveBeenCalledTimes(1);
     const [stamped] = CaptureDraftStore.addPiece.mock.calls[0].slice(1);
     expect(stamped.location).toEqual({ lat: 51.5308, lng: -0.1238, accuracy: 12 });
+  });
+
+  describe('a place the phone browser could not give (076, FR-009)', () => {
+    const { Platform } = require('react-native');
+    const MESSAGE = 'Location is blocked for this site. Allow it in your browser settings.';
+    let alertSpy;
+    let nativeAlertSpy;
+    let originalOS;
+
+    beforeEach(() => {
+      originalOS = Platform.OS;
+      alertSpy = jest.fn();
+      global.window = global.window || {};
+      global.window.alert = alertSpy;
+      nativeAlertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      Platform.OS = originalOS;
+      nativeAlertSpy.mockRestore();
+    });
+
+    const failWith = (message) => {
+      let listener;
+      CaptureLocation.onLocationProblem.mockImplementationOnce((l) => { listener = l; return () => {}; });
+      CaptureLocation.withLocation.mockImplementationOnce(async (capture) => {
+        if (message) listener(message);
+        return capture;
+      });
+    };
+
+    it('says why there is no place, and the note is still kept', async () => {
+      Platform.OS = 'web';
+      failWith(MESSAGE);
+      const { tree } = await render();
+
+      await tapSend(tree, NOTE);
+
+      expect(alertSpy).toHaveBeenCalledWith(MESSAGE);
+      expect(CaptureDraftStore.addPiece).toHaveBeenCalledTimes(1);
+    });
+
+    it('says nothing extra when there is no message (installed apps)', async () => {
+      failWith(null);
+      const { tree } = await render();
+
+      await tapSend(tree, NOTE);
+
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(nativeAlertSpy).not.toHaveBeenCalled();
+      expect(CaptureDraftStore.addPiece).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('keeps the note the person wrote, not a trimmed-to-nothing stand-in', async () => {
