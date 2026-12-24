@@ -43,8 +43,8 @@ import { makeStyles } from '../../theme/makeStyles';
 
 const ELSE = 'else';
 
-/** The solid primary entry-point button on Family, Friends and Suggestions (FR-026c). */
-export function InviteButton({ kind, onPress, style }) {
+/** The solid primary entry-point button on Family, Friends and Suggestions (FR-026c). `labelStyle` (optional, 078 T039): Family's one-line row sizes the label. */
+export function InviteButton({ kind, onPress, style, labelStyle }) {
   const styles = useStyles();
   const family = kind !== 'friend';
   return (
@@ -54,7 +54,7 @@ export function InviteButton({ kind, onPress, style }) {
       style={[styles.inviteButton, style]}
       onPress={onPress}
     >
-      <Text style={styles.inviteButtonLabel}>{family ? INVITE_FAMILY_BUTTON : INVITE_FRIEND_BUTTON}</Text>
+      <Text style={[styles.inviteButtonLabel, labelStyle]}>{family ? INVITE_FAMILY_BUTTON : INVITE_FRIEND_BUTTON}</Text>
     </TouchableOpacity>
   );
 }

@@ -9,6 +9,7 @@
  * households in the same order, coloured by the same steps, as the web.
  */
 import { householdColour, householdTint, householdTintWriting } from '../../theme/householdColours';
+import { contrastRatio } from '../../theme/journalLook';
 import { shortName } from '../../utils/shortName';
 
 /**
@@ -41,7 +42,7 @@ export const peopleCount = (n) => (n === 1 ? '1 person' : `${n} people`);
 /**
  * @param {Array} units Branch `branches` or List `families` ({ id, name, spouse, children })
  * @param {{primary: string, surface: string, text: string}} palette the look in force
- * @returns {Array<{key, name, head, spouse, children, people, index, colour, tint, writing}>}
+ * @returns {Array<{key, name, head, spouse, children, people, index, colour, tint, writing, selected}>}
  */
 export function householdsOf(units, palette) {
   const list = Array.isArray(units) ? units : [];
@@ -59,8 +60,24 @@ export function householdsOf(units, palette) {
       colour,
       tint: householdTint(colour, palette.surface),
       writing: householdTintWriting(colour, palette),
+      selected: selectedOnTint(colour, householdTint(colour, palette.surface), palette),
     };
   });
+}
+
+const FILL_STEP = 1.15; // a fill that shows against what is behind it (the look tests' rule)
+const MARK_CONTRAST = 3; // an outline, a non-text mark
+
+/**
+ * 078 FR-004/FR-019: how the selected row is marked on a household's tint, from the look's own
+ * values. The fill is the panel (`surface`) where it shows on the tint (White), else the lifted
+ * `segmentActive` (Dark, where the panel all but vanishes into the dark tint). The outline is the
+ * household colour where it reads at 3:1 on the tint (White), else `primaryText`.
+ */
+export function selectedOnTint(colour, tint, palette) {
+  const backgroundColor = contrastRatio(palette.surface, tint) >= FILL_STEP ? palette.surface : palette.segmentActive;
+  const borderColor = contrastRatio(colour, tint) >= MARK_CONTRAST ? colour : palette.primaryText;
+  return { backgroundColor, borderColor };
 }
 
 /** The key of the household a person is drawn in, or null. */

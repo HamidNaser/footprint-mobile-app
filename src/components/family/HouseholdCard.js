@@ -61,7 +61,7 @@ const useStyles = makeStyles((p) => ({
   count: {
     marginTop: 2,
     fontSize: 12,
-    color: p.textGrey,
+    color: p.textMutedDeep, // FR-019: 4.5:1 on every tint, both looks
   },
   body: { marginTop: 10, gap: 4 },
 }));

@@ -352,7 +352,7 @@ describe('household colours stay readable on White and on Dark (FR-019, SC-001)'
       const nora = pressable(root, (pr) => pr.accessibilityLabel === 'Child Two Layla Hassan')[0];
       await press(nora);
       await flush();
-      const [row] = hosts(root, (pr) => pr.accessibilityState?.selected === true);
+      const [row] = hosts(root, (pr) => pr.accessibilityState?.selected === true && pr.accessibilityRole !== 'tab');
       expect(row).toBeTruthy();
       const tint = parseColour(householdTint(householdColour(p.primary, 0, p.surface), p.surface));
       const s = flat(row);
@@ -361,7 +361,7 @@ describe('household colours stay readable on White and on Dark (FR-019, SC-001)'
       expect(s.borderWidth).toBeGreaterThanOrEqual(2);
       expect(contrast(parseColour(s.borderColor), tint)).toBeGreaterThanOrEqual(3);
       // its writing still reads on the selected fill
-      const name = row.findAllByType(Text).find((t) => textOf(t) === 'Child Two L. Hassan' || /Child Two/.test(textOf(t)));
+      const name = row.findAllByType(Text).find((t) => textOf(t) === 'Child T. Hassan');
       const found = scan({ toJSON: () => row }, look);
       found.texts.forEach((t) => expect(contrast(t.fg, t.bg)).toBeGreaterThanOrEqual(4.5));
       expect(name).toBeTruthy();

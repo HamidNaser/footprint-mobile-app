@@ -50,6 +50,7 @@ import { findFamilyLink } from '../services/RequestsService';
 import RemoveSheet from '../components/requests/RemoveSheet';
 import { deleteFamilyLink } from '../services/ProfileService';
 import RequestsBanner from '../components/requests/RequestsBanner';
+import FamilyViewSwitch from '../components/family/FamilyViewSwitch';
 import AddSomeoneSheet, { InviteButton } from '../components/requests/AddSomeoneSheet';
 import InviteLinkSheet from '../components/requests/InviteLinkSheet';
 import { senderNameOf } from '../components/requests/invitationShare';
@@ -90,41 +91,6 @@ function familyNoticeText({ name, status, gender }) {
 }
 
 // Theme colors
-
-/**
- * Tab Toggle Component
- */
-const ViewToggle = memo(({ activeView, onViewChange }) => {
-  const styles = useStyles();
-  return (
-    <View style={styles.toggleContainer}>
-      <TouchableOpacity
-        style={[styles.toggleButton, activeView === 'list' && styles.toggleButtonActive]}
-        onPress={() => onViewChange('list')}
-      >
-        <Text style={[styles.toggleText, activeView === 'list' && styles.toggleTextActive]}>
-          List
-        </Text>
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[styles.toggleButton, activeView === 'me' && styles.toggleButtonActive]}
-        onPress={() => onViewChange('me')}
-      >
-        <Text style={[styles.toggleText, activeView === 'me' && styles.toggleTextActive]}>
-          Me
-        </Text>
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[styles.toggleButton, activeView === 'members' && styles.toggleButtonActive]}
-        onPress={() => onViewChange('members')}
-      >
-        <Text style={[styles.toggleText, activeView === 'members' && styles.toggleTextActive]}>
-          Everyone
-        </Text>
-      </TouchableOpacity>
-    </View>
-  );
-});
 
 /**
  * The ⋮ beside a person (038 T011, FR-001): opens `PersonSheet` for everyone but the signed-in
@@ -176,13 +142,13 @@ const HandBadge = ({ person }) => {
  * `readOnly` (038 T013, FR-013): somebody else's family carries no add button.
  */
 const FamilyMemberRow = memo(({
-  member, role, onPress, renderStar, onMenuPress, readOnly, ringColor, size = MIN_FACE, selected, label, lines,
+  member, role, onPress, renderStar, onMenuPress, readOnly, ringColor, size = MIN_FACE, selected, selectedColours, label, lines,
 }) => {
   const { palette } = useLook();
   const styles = useStyles();
   return (
     <TouchableOpacity
-      style={[styles.memberRow, selected && [styles.memberRowSelected, { borderColor: ringColor || palette.primary }]]}
+      style={[styles.memberRow, selected && [styles.memberRowSelected, selectedColours || { borderColor: ringColor || palette.primary }]]}
       onPress={() => onPress?.(member)}
       accessibilityLabel={label || (role ? `${member.name}, ${role}` : member.name)}
       accessibilityState={selected ? { selected: true } : undefined}
@@ -223,7 +189,7 @@ const HouseholdBody = memo(({
   household, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly, selectedId,
 }) => {
   const styles = useStyles();
-  const { head, spouse, children, colour } = household;
+  const { head, spouse, children, colour, selected: selectedColours } = household;
   return (
     <>
       <FamilyMemberRow
@@ -237,6 +203,7 @@ const HouseholdBody = memo(({
         ringColor={colour}
         size={COUPLE_FACE}
         selected={selectedId === head.id}
+        selectedColours={selectedColours}
       />
       {(spouse || children.length > 0) && (
         <View testID="branch-box">
@@ -251,6 +218,7 @@ const HouseholdBody = memo(({
               ringColor={colour}
               size={COUPLE_FACE}
               selected={selectedId === spouse.id}
+              selectedColours={selectedColours}
             />
           )}
           {children.length > 0 && (
@@ -268,6 +236,7 @@ const HouseholdBody = memo(({
                     ringColor={colour}
                     size={MIN_FACE}
                     selected={selectedId === child.id}
+                    selectedColours={selectedColours}
                   />
                 ))}
               </View>
@@ -544,7 +513,7 @@ const ListFamilyCard = memo(({
       style={styles.faceGap}
     />
   );
-  const selectedStyle = (person) => (selectedId === person.id ? [styles.memberRowSelected, { borderColor: colour }] : null);
+  const selectedStyle = (person) => (selectedId === person.id ? [styles.memberRowSelected, household.selected] : null);
   const selectedState = (person) => (selectedId === person.id ? { selected: true } : undefined);
 
   return (
@@ -1564,22 +1533,16 @@ export default function FamilyScreen({ navigation, route }) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Header with Avatar */}
+      {/* 078 T039 (FR-011): the views the phone has, a soft segmented switch at the very top. */}
+      <FamilyViewSwitch value={activeView} onChange={setActiveView} />
+
+      {/* 078 T039 (FR-012): "Your Family" and its short line; the bell and the avatar as before. */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Family</Text>
+        <View style={styles.headerTitles}>
+          <Text style={styles.headerTitle}>Your Family</Text>
+          <Text style={styles.headerSubtitle}>Everyone you share your story with.</Text>
+        </View>
         <View style={styles.headerRight}>
-          {/* 072 T015 (US2.1): add a relative by hand; on the viewer's own family only. */}
-          {!isFamilyOf && (
-            <TouchableOpacity
-              testID="add-relative-button"
-              style={styles.headerIcon}
-              accessibilityRole="button"
-              accessibilityLabel="Add a relative"
-              onPress={() => navigation.navigate('AddRelative', { people: peopleForAdd })}
-            >
-              <Ionicons name="person-add-outline" size={24} color={palette.text} />
-            </TouchableOpacity>
-          )}
           <TouchableOpacity style={styles.headerIcon}>
             <Ionicons name="notifications-outline" size={24} color={palette.text} />
           </TouchableOpacity>
@@ -1592,21 +1555,35 @@ export default function FamilyScreen({ navigation, route }) {
         </View>
       </View>
 
-      {/* 039 T048 (FR-026c): the solid primary Invite family, never on somebody else's family. First, then
-          Requests (prototype add-family). */}
+      {/* 078 T039 (FR-012, SC-007): "Add a relative", "Requests" and "Invite family" together on one
+          line, each doing exactly what it did (072 T015, 039 T041, 039 T048); never on somebody
+          else's family (read-only). Nothing is clipped: a button shrinks and its words wrap
+          rather than being cut off. */}
       {!isFamilyOf && (
-        <View style={styles.inviteWrap}>
-          <InviteButton kind="family" onPress={() => setInviteOpen(true)} />
+        <View testID="family-actions" style={styles.actions}>
+          <TouchableOpacity
+            testID="add-relative-button"
+            style={[styles.actionButton, styles.actionSoft]}
+            accessibilityRole="button"
+            accessibilityLabel="Add a relative"
+            onPress={() => navigation.navigate('AddRelative', { people: peopleForAdd })}
+          >
+            <Text style={styles.actionSoftLabel}>Add a relative</Text>
+          </TouchableOpacity>
+          <RequestsBanner
+            count={waitingCount}
+            onPress={() => navigation.navigate('Requests')}
+            style={[styles.actionButton, styles.actionSoft]}
+            textStyle={styles.actionSoftLabel}
+          />
+          <InviteButton
+            kind="family"
+            onPress={() => setInviteOpen(true)}
+            style={styles.actionButton}
+            labelStyle={styles.actionLabel}
+          />
         </View>
       )}
-
-      {/* 039 T041 (FR-026): Requests n >, never on somebody else's family (read-only). */}
-      {!isFamilyOf && (
-        <RequestsBanner count={waitingCount} onPress={() => navigation.navigate('Requests')} />
-      )}
-
-      {/* View Toggle */}
-      <ViewToggle activeView={activeView} onViewChange={setActiveView} />
 
       {/* 066 FR-001: the offer cards, whichever tab is showing; never on somebody else's family. */}
       {!isFamilyOf && offersFailed && (
@@ -1826,25 +1803,53 @@ const useStyles = makeStyles((p) => ({
     backgroundColor: p.fillLightPage,
   },
 
-  // Header
-  inviteWrap: { paddingHorizontal: 16, paddingBottom: 8 },
+  // Header (078 T039, FR-012)
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
+  headerTitles: { flex: 1, paddingRight: 12 },
   headerTitle: {
     fontSize: 20,
     fontWeight: '600',
     color: p.text,
+  },
+  headerSubtitle: {
+    marginTop: 2,
+    fontSize: 13,
+    color: p.textMutedDeep,
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
+  // 078 T039 (SC-007): the three actions on one line at 390 wide. Each may shrink (its words wrap,
+  // never clipped); sizes are kept small enough that at 390 they never need to.
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginHorizontal: 16,
+    marginBottom: 12,
+  },
+  actionButton: {
+    flexShrink: 1,
+    marginHorizontal: 0,
+    marginBottom: 0,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionSoft: { backgroundColor: p.surface },
+  actionSoftLabel: { fontSize: 13, fontWeight: '600', color: p.primaryText, textAlign: 'center' },
+  actionLabel: { fontSize: 13, textAlign: 'center' },
   headerIcon: {
     padding: 4,
   },
@@ -1881,38 +1886,6 @@ const useStyles = makeStyles((p) => ({
     color: p.text,
   },
 
-  // View Toggle
-  toggleContainer: {
-    flexDirection: 'row',
-    marginHorizontal: 16,
-    marginBottom: 16,
-    backgroundColor: p.fillOnPanel,
-    borderRadius: 25,
-    padding: 4,
-  },
-  toggleButton: {
-    flex: 1,
-    paddingVertical: 8,
-    alignItems: 'center',
-    borderRadius: 20,
-  },
-  toggleButtonActive: {
-    backgroundColor: p.surface,
-    shadowColor: p.shadow,
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  toggleText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: p.textGrey,
-  },
-  toggleTextActive: {
-    color: p.primaryText,
-  },
-
   // Branch View
   branchScrollView: {
     flex: 1,
@@ -1924,7 +1897,7 @@ const useStyles = makeStyles((p) => ({
 
   captionText: {
     fontSize: 11,
-    color: p.textGrey,
+    color: p.textMutedDeep, // 078 FR-019: 4.5:1 on every household tint; textGrey is 3:1
   },
   // 072 T021: the dashed "probably" box
   probableBox: {
@@ -1960,7 +1933,7 @@ const useStyles = makeStyles((p) => ({
   },
   handBadgeText: {
     fontSize: 11,
-    color: p.textGrey,
+    color: p.textMutedDeep, // 078 FR-019: 4.5:1 on every household tint; textGrey is 3:1
   },
 
   // Vertical Connector (dashed line between households, 078: in the household colour)
@@ -2010,7 +1983,7 @@ const useStyles = makeStyles((p) => ({
   },
   roleLabel: {
     fontWeight: '400',
-    color: p.textGrey,
+    color: p.textMutedDeep, // 078 FR-019: 4.5:1 on every household tint; textGrey is 3:1
     fontSize: 12,
   },
 
@@ -2026,7 +1999,7 @@ const useStyles = makeStyles((p) => ({
   // Children Label
   childrenLabel: {
     fontSize: 12,
-    color: p.textGrey,
+    color: p.textMutedDeep, // 078 FR-019: 4.5:1 on every household tint; textGrey is 3:1
     marginTop: 8,
     marginBottom: 4,
     marginLeft: 4,
@@ -2157,7 +2130,7 @@ const useStyles = makeStyles((p) => ({
   },
   listChildrenLabel: {
     fontSize: 12,
-    color: p.textGrey,
+    color: p.textMutedDeep, // 078 FR-019: 4.5:1 on every household tint; textGrey is 3:1
     marginBottom: 4,
     marginLeft: 4,
   },

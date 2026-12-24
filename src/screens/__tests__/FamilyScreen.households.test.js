@@ -1,7 +1,7 @@
 /**
  * 078 T036 (US5, FR-003, FR-004, FR-011, FR-013, FR-014): the phone's Family as households.
  *
- * Branch ("Me" on the phone until T039 decides the word): every household -- a couple and their
+ * Branch ("Branch" on the phone since T039; it was "Me"): every household -- a couple and their
  * children, exactly as the screen already groups them -- is a card in its own colour, worked out
  * from `palette.primary` with the same hue steps as the web. A closed card is one row: up to five
  * overlapped faces, the household's name and "N people"; tapping that row opens or closes it and
@@ -106,7 +106,9 @@ const toggles = (root) => pressable(root, (p) => p.testID === 'household-toggle'
 const isOpen = (toggle) => toggle.props.accessibilityState?.expanded === true;
 const openStates = (root) => toggles(root).map(isOpen);
 const rowFor = (root, label) => pressable(root, (p) => p.accessibilityLabel === label)[0];
-const selectedRows = (root) => root.root.findAll((n) => typeof n.type === 'string' && n.props?.accessibilityState?.selected === true);
+// 078 T039: the view switch's tabs carry `selected` too; only people's rows count here.
+const selectedRows = (root) => root.root.findAll((n) => typeof n.type === 'string' && n.props?.accessibilityState?.selected === true
+  && n.props?.accessibilityRole !== 'tab');
 const flat = (node) => StyleSheet.flatten(node.props.style) || {};
 
 let navigation;
@@ -155,10 +157,12 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('the views the phone has (FR-011)', () => {
-  it('offers List, Branch ("Me") and Everyone, and no Tree', async () => {
+  it('offers List, Branch and Everyone, and no Tree', async () => {
     const root = await mount();
     expect(says(root, 'List')).toBe(true);
-    expect(says(root, 'Me')).toBe(true);
+    // 078 T039: "Me" is now "Branch" (neither wording test pins "Me")
+    expect(says(root, 'Branch')).toBe(true);
+    expect(says(root, 'Me')).toBe(false);
     expect(says(root, 'Everyone')).toBe(true);
     expect(allTexts(root).some((t) => /tree/i.test(t) && t.length < 20)).toBe(false);
   });
