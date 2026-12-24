@@ -89,6 +89,32 @@ describe('WebErrorBoundary (web)', () => {
   });
 });
 
+describe('WebErrorBoundary look', () => {
+  const { palettes } = require('../../theme/palettes');
+  const { View } = require('react-native');
+  const bg = (look) => {
+    let r;
+    act(() => {
+      r = TestRenderer.create(
+        <WebBoundary look={look}>
+          <Boom />
+        </WebBoundary>,
+      );
+    });
+    return TestRenderer.act ? r.root.findAllByType(View)[0].props.style.reduce((a, x) => ({ ...a, ...x }), {}).backgroundColor : null;
+  };
+
+  it('uses the Dark palette when the look is dark', () => {
+    expect(bg('dark')).toBe(palettes.dark.surface);
+  });
+
+  it('falls back to White for white, missing or unknown looks', () => {
+    expect(bg('white')).toBe(palettes.white.surface);
+    expect(bg(undefined)).toBe(palettes.white.surface);
+    expect(bg('purple')).toBe(palettes.white.surface);
+  });
+});
+
 describe('WebErrorBoundary (native)', () => {
   it('renders children unchanged', () => {
     let r;

@@ -8,6 +8,9 @@
  * API (identical in both files, so a caller never checks the platform):
  *   checkAbility(name)           -> { ability, available, message }
  *   permissionDeniedMessage(name) -> { ability, available: false, message }
+ * On native, `permissionDeniedMessage` has an empty message: the phone asks for permission in its
+ * own words and native never denies through this module, so callers show a notice only when
+ * `message` is non-empty.
  * `name` is one of ABILITIES. Answers are computed when asked and never stored.
  */
 

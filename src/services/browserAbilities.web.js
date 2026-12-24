@@ -60,7 +60,13 @@ function hasMedia() {
 }
 
 function hasLocation() {
-  return typeof navigator !== 'undefined' && !!navigator.geolocation;
+  // Browsers only give a position to a secure page, like the camera and microphone.
+  return (
+    typeof window !== 'undefined' &&
+    window.isSecureContext === true &&
+    typeof navigator !== 'undefined' &&
+    !!navigator.geolocation
+  );
 }
 
 function canWriteStorage() {

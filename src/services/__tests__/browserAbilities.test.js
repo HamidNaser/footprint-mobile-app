@@ -75,6 +75,11 @@ describe('browserAbilities (web)', () => {
     });
   });
 
+  it('refuses location on a page that is not secure', () => {
+    setEnv({ secure: false });
+    expect(web.checkAbility('location').available).toBe(false);
+  });
+
   it('refuses storage when a test write to localStorage fails (private mode or full)', () => {
     const spy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('QuotaExceededError');

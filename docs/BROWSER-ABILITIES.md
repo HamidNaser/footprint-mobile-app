@@ -76,5 +76,9 @@ this audit also notes because voice is an ability in FR-009.
 | T030 | Location | Check `navigator.geolocation` and a secure page; on "denied" show how to allow it and carry on without a place. Remove background-location calls on web. |
 | T031 | Connection (offline) | Make `NetworkMonitor` show the plain "You're offline" notice from `navigator.onLine`; say that offline writes on web are kept only in this browser's storage; use the storage check before relying on `database/index.web.js`. |
 
-All five read the answers from `src/web/browserAbilities` (added in T024), so the wording lives in
+All five read the answers from `src/services/browserAbilities` (added in T024; `src/web/abilities.js` re-exports it for the screens), so the wording lives in
 one place.
+
+The error boundary (`src/components/WebErrorBoundary.web.js`) does not catch errors thrown before
+the first render, in async code (promises, timers) or in event handlers; React only hands it errors
+from rendering.
