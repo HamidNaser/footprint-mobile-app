@@ -5,7 +5,7 @@
  * table and the algorithm are the web's (`householdColours.js` there), so the same base gives the
  * same colours on both.
  */
-import { householdColour, householdTint, HOUSEHOLD_HUE_STEPS } from '../householdColours';
+import { householdColour, householdTint, householdTintWriting, HOUSEHOLD_HUE_STEPS } from '../householdColours';
 import { white, dark } from '../palettes';
 import { contrastRatio, parseColour } from '../journalLook';
 
@@ -37,12 +37,30 @@ describe('household colours (078 T008)', () => {
     expect(householdColour(BASE, 0, dark.surface)).toBe(BASE);
   });
 
-  it('on White, the first household is the base darkened only as far as its writing on its tint needs', () => {
-    const c = householdColour(BASE, 0, white.surface);
-    expect(c).not.toBe(BASE);
-    expect(Math.abs(turn(BASE, c))).toBeLessThan(3);
-    expect(contrastRatio(BASE, householdTint(BASE, white.surface))).toBeLessThan(4.5);
-    expect(contrastRatio(c, householdTint(c, white.surface))).toBeGreaterThanOrEqual(4.5);
+  it('matches the web, value for value, on a white surface (cross-app golden values)', () => {
+    expect([0, 1, 2, 3, 4, 5].map((i) => householdColour('#4361ee', i, '#ffffff'))).toEqual(
+      ['#405de4', '#903edb', '#247581', '#b53398', '#217746', '#c33742'],
+    );
+  });
+
+  it('falls back to the White primary for an unreadable base', () => {
+    expect(householdColour('nonsense', 0, '#ffffff')).toBe(householdColour(BASE, 0, '#ffffff'));
+    expect(householdTint(null, '#ffffff')).toBe(householdTint(BASE, '#ffffff'));
+  });
+
+  it('Dark ruling (FR-019): writing on a tint is the look text colour, never the household colour', () => {
+    const c = householdColour(BASE, 2, dark.surface);
+    expect(householdTintWriting(c, dark)).toBe(dark.text);
+    expect(householdTintWriting(c, dark)).not.toBe(c);
+    for (let i = 0; i < 12; i += 1) {
+      const col = householdColour(BASE, i, dark.surface);
+      expect(contrastRatio(householdTintWriting(col, dark), householdTint(col, dark.surface))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('on White, the writing on a tint is the household colour itself', () => {
+    const c = householdColour(BASE, 1, white.surface);
+    expect(householdTintWriting(c, white)).toBe(c);
   });
 
   it('turns the hue by the table and repeats after six', () => {
