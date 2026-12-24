@@ -112,7 +112,8 @@ describe.each([false, true])('079 T030 a 60-character name at 390 points (select
     expect(fs.flexShrink).toBe(0);
     const stack = kids(faces)[0];
     expect(kids(stack)).toHaveLength(5); // four faces and "+2"
-    expect(JSON.stringify(kids(stack)[4])).toContain('+2');
+    const textIn = (j) => (typeof j === 'string' ? j : (j.children || []).map(textIn).join(''));
+    expect(textIn(kids(stack)[4])).toBe('+2');
   });
 
   it(`leaves the name at least ${MIN_NAME_WIDTH} points of the 390`, async () => {

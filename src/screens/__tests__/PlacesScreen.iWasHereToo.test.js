@@ -143,6 +143,10 @@ describe('PlacesScreen: "I was here too" opens PlaceMemoryScreen', () => {
     const tree = await render();
 
     /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
+    /* 079 (FR-006): only the selected place shows its years -- select Niagara first, then close its sheet. */
+    await act(async () => { pressable(tree, 'place-card-niagara').props.onPress(); });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { tree.root.findAll((n) => n.props?.presentationStyle === 'pageSheet' && n.props?.visible && typeof n.props?.onRequestClose === 'function')[0]?.props.onRequestClose(); });
     await act(async () => { pressable(tree, 'place-year-niagara-1994').props.onPress(); });
 
     await act(async () => { pressable(tree, 'year-i-was-here-too-banner').props.onPress(); });
