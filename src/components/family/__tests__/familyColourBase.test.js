@@ -52,17 +52,20 @@ describe('Family household colours: the base is palette.primary (078 T010)', () 
       ...fs.readdirSync(dir).filter((f) => /\.jsx?$/.test(f)).map((f) => path.join(dir, f)),
     ];
     expect(files.length).toBeGreaterThan(1);
-    const code = (f) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    // block comments, then any // that follows whitespace or starts a line (so http:// in a string stays)
+    const code = (f) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
     const found = files.flatMap((f) => (code(f).match(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|['"]white['"]/g) || [])
-      // the colour module's own default surface is the one allowed literal
-      .filter((m) => !(f.endsWith('householdColours.js') && m === '#ffffff'))
+      // the colour module's default surface (white) and its all-fail fallback (black) are the only literals
+      .filter((m) => !(f.endsWith('householdColours.js') && ['#ffffff', '#000000'].includes(m)))
       .map((m) => `${path.basename(f)}: ${m}`));
     expect(found).toEqual([]);
   });
 
-  it('the colour module reads no palette role of its own and takes the base as an argument', () => {
+  it('the colour module reads only the White primary from palettes and takes the base as an argument', () => {
     const src = fs.readFileSync(path.join(SRC, 'theme/householdColours.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(src).not.toMatch(/from ['"]\.\/palettes['"]/);
+    // palettes is imported only for the White primary used when the base is unreadable
+    expect(src.match(/from ['"]\.\/palettes['"]/g)).toHaveLength(1);
+    expect(src).toMatch(/import \{ white as whitePalette \} from '\.\/palettes'/);
     expect(src).not.toMatch(/useLook/);
   });
 });
