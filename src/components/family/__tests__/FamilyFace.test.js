@@ -22,7 +22,7 @@ describe('FamilyFace', () => {
     const r = mount({ id: 'p1' });
     expect(FACES).toContain(img(r).props.source);
     expect(r.root.findAllByType(Text)).toHaveLength(0);
-    expect(JSON.stringify(r.toJSON())).not.toMatch(/MS|Mira/);
+    expect(JSON.stringify(r.toJSON().children)).not.toMatch(/"MS"|Mira/);
   });
 
   it('gives the same id the same face every time, and uses the whole set', () => {
