@@ -60,6 +60,10 @@ jest.mock('../../api/PeopleApi', () => {
     default: { getPeopleSettings, setPeopleEnabled },
   };
 });
+// 076: the web wording lives in the browser-ability module; native answers empty, so stand in for the web one.
+jest.mock('../../web/abilities', () => ({
+  importUnavailableMessage: () => "Your browser can't import a whole library. You can choose a photo instead.",
+}));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 
 import React from 'react';

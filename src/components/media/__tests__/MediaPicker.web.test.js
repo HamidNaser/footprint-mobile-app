@@ -10,10 +10,12 @@ import TestRenderer, { act } from 'react-test-renderer';
 
 jest.mock('../../../web/abilities', () => ({
   checkAbility: jest.fn(() => ({ ability: 'files', available: true, message: '' })),
+  fileUnreadableMessage: () => 'Unreadable file.',
 }));
 
 const { checkAbility } = require('../../../web/abilities');
-const { pickMedia, MediaPicker, UNREADABLE_FILE_MESSAGE } = require('../MediaPicker.web');
+const { pickMedia, MediaPicker } = require('../MediaPicker.web');
+const UNREADABLE_FILE_MESSAGE = 'Unreadable file.';
 
 const leaves = (n) =>
   n == null ? [] : typeof n === 'string' ? [n] : Array.isArray(n) ? n.flatMap(leaves) : leaves(n.children);

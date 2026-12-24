@@ -10,6 +10,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 jest.mock('../../../web/abilities', () => ({
   checkAbility: jest.fn(() => ({ ability: 'camera', available: true, message: '' })),
   permissionDeniedMessage: jest.fn(() => ({ ability: 'camera', available: false, message: 'Camera is blocked.' })),
+  fileUnreadableMessage: () => 'Unreadable file.',
 }));
 const mockTake = jest.fn();
 let mockPermission = { granted: true, canAskAgain: true, status: 'granted' };
@@ -86,7 +87,8 @@ describe('DualShutterCamera (web)', () => {
   });
 
   it('shows the blocked message when the person said no to the camera', async () => {
-    mockPermission = { granted: false, canAskAgain: false, status: 'denied' };
+    // expo-camera on the web always says canAskAgain: true, even after a no.
+    mockPermission = { granted: false, canAskAgain: true, status: 'denied' };
     const r = await mount();
     expect(texts(r)).toContain('Camera is blocked.');
     expect(byId(r, 'camera-choose-photo-button')).toBeTruthy();
@@ -130,5 +132,26 @@ describe('DualShutterCamera (web)', () => {
       byId(r, 'camera-choose-photo-button').props.onPress();
     });
     expect(texts(r)).toContain('Could not open that file.');
+  });
+
+  it('on the first visit (permission not yet asked) offers Allow, and shows an unreadable-file message there too', async () => {
+    mockPermission = { granted: false, canAskAgain: true, status: 'undetermined' };
+    pickMedia.mockResolvedValue({ canceled: true, assets: null, error: 'Could not open that file.' });
+    const r = await mount();
+    expect(byId(r, 'camera-allow-button')).toBeTruthy();
+    await act(async () => {
+      byId(r, 'camera-choose-photo-button').props.onPress();
+    });
+    expect(texts(r)).toContain('Could not open that file.');
+  });
+
+  it('has Done in the live camera that finishes, and Close that leaves', async () => {
+    const onDone = jest.fn();
+    const onClose = jest.fn();
+    const r = await mount({ onDone, onClose });
+    byId(r, 'camera-done-button').props.onPress();
+    byId(r, 'camera-close-button').props.onPress();
+    expect(onDone).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 });

@@ -61,7 +61,9 @@ export default function DualShutterCamera({ onShot, onDone, onClose, onCaptureFa
   };
 
   const ability = checkAbility('camera');
-  const blocked = permission && !permission.granted && !permission.canAskAgain;
+  // expo-camera on the web always reports canAskAgain: true, so a plain 'denied' is blocked too.
+  const blocked =
+    permission && !permission.granted && (permission.status === 'denied' || !permission.canAskAgain);
   const message = !ability.available
     ? ability.message
     : blocked
@@ -100,6 +102,7 @@ export default function DualShutterCamera({ onShot, onDone, onClose, onCaptureFa
     return (
       <View testID="camera-permission-checking" style={[styles.container, styles.centred, style]}>
         <Text style={styles.checkingText}>Allow the camera to take a photo.</Text>
+        {problem && <Text style={styles.deniedText}>{problem}</Text>}
         <TouchableOpacity
           testID="camera-allow-button"
           accessibilityRole="button"
@@ -143,6 +146,15 @@ export default function DualShutterCamera({ onShot, onDone, onClose, onCaptureFa
           onPress={onClose}
         >
           <Text style={styles.secondaryButtonText}>Close</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          testID="camera-done-button"
+          accessibilityRole="button"
+          accessibilityLabel="Done with the camera"
+          style={styles.secondaryButton}
+          onPress={onDone}
+        >
+          <Text style={styles.secondaryButtonText}>Done</Text>
         </TouchableOpacity>
         <TouchableOpacity
           testID="camera-photo-shutter"

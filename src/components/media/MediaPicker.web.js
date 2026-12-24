@@ -10,10 +10,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { inkFor } from '../../theme/palettes';
-import { checkAbility } from '../../web/abilities';
-
-export const UNREADABLE_FILE_MESSAGE =
-  "Your browser couldn't open that file. Please choose another one.";
+import { checkAbility, fileUnreadableMessage } from '../../web/abilities';
 
 // A file the browser lists but will not hand over (moved, in the cloud only, no permission).
 const canRead = (file) => {
@@ -58,7 +55,7 @@ export const pickMedia = async (options = {}) => {
       }
       const readable = await Promise.all(files.map(canRead));
       if (readable.some((ok) => !ok)) {
-        resolve({ canceled: true, assets: null, error: UNREADABLE_FILE_MESSAGE });
+        resolve({ canceled: true, assets: null, error: fileUnreadableMessage() });
         return;
       }
 

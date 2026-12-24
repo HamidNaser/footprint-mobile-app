@@ -83,19 +83,47 @@ afterEach(() => {
 });
 
 describe('Save photo in the phone browser (076 T027)', () => {
-  it('downloads through the browser and never touches the phone file system or photo library', async () => {
-    MediaApi.getMedia.mockResolvedValue({ url: 'https://cdn.example.com/fresh.jpg' });
+  const anchors = () => document.createElement.mock.results.map((r) => r.value).filter((e) => e.tagName === 'A');
+  const mountSheet = (onSaved) => {
     let t;
     act(() => {
-      t = renderer.create(<ShareMemorySheet visible memory={OWN_MEMORY} onClose={jest.fn()} />);
+      t = renderer.create(<ShareMemorySheet visible memory={OWN_MEMORY} onClose={jest.fn()} onSaved={onSaved} />);
     });
+    return t;
+  };
+
+  it('fetches the photo to a blob and downloads it from an object URL, never touching the phone file system', async () => {
+    MediaApi.getMedia.mockResolvedValue({ url: 'https://cdn.example.com/fresh.jpg' });
+    global.fetch = jest.fn(async () => ({ ok: true, blob: async () => ({ size: 1 }) }));
+    global.URL = { createObjectURL: jest.fn(() => 'blob:photo'), revokeObjectURL: jest.fn() };
+    const onSaved = jest.fn();
+    const t = mountSheet(onSaved);
     await press(t);
-    expect(MediaApi.getMedia).toHaveBeenCalledWith('media-1');
-    const anchor = document.createElement.mock.results.map((r) => r.value).find((e) => e.tagName === 'A');
-    expect(anchor.href).toBe('https://cdn.example.com/fresh.jpg');
-    expect(anchor.click).toHaveBeenCalled();
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(global.fetch).toHaveBeenCalledWith('https://cdn.example.com/fresh.jpg');
+    const a = anchors()[0];
+    expect(a.href).toBe('blob:photo');
+    expect(a.download).toContain('media-1');
+    expect(a.click).toHaveBeenCalled();
+    expect(onSaved).toHaveBeenCalled();
     expect(FileSystem.downloadAsync).not.toHaveBeenCalled();
     expect(MediaLibrary.requestPermissionsAsync).not.toHaveBeenCalled();
+  });
+
+  it('when the fetch is refused (cross-origin) opens the photo in a new tab instead, and does not claim it saved', async () => {
+    MediaApi.getMedia.mockResolvedValue({ url: 'https://cdn.example.com/fresh.jpg' });
+    global.fetch = jest.fn(async () => { throw new TypeError('CORS'); });
+    const onSaved = jest.fn();
+    const t = mountSheet(onSaved);
+    await press(t);
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    const a = anchors()[0];
+    expect(a.href).toBe('https://cdn.example.com/fresh.jpg');
+    expect(a.target).toBe('_blank');
+    expect(a.rel).toBe('noopener');
+    expect(a.download).toBe('');
+    expect(a.click).toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('says plainly when the photo address cannot be fetched', async () => {

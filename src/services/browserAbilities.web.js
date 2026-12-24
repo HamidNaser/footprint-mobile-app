@@ -113,3 +113,13 @@ export function checkAbility(name) {
 export function permissionDeniedMessage(name) {
   return { ability: name, available: false, message: DENIED[name] || GENERIC_DENIED };
 }
+
+/** A file the person chose but the browser could not read. */
+export function fileUnreadableMessage() {
+  return "Your browser couldn't open that file. Please choose another one.";
+}
+
+/** Importing a whole photo library is something only the installed app can do. */
+export function importUnavailableMessage() {
+  return "Your browser can't import a whole photo library. You can choose a photo instead, one memory at a time, or use the Aqrava app.";
+}

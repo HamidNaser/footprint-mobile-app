@@ -147,3 +147,14 @@ describe('browserAbilities (native)', () => {
     expect(native.permissionDeniedMessage('camera').message).toBe('');
   });
 });
+
+describe('file and import wording (076 T027)', () => {
+  it('web says plain messages for an unreadable file and for importing a library', () => {
+    expect(web.fileUnreadableMessage()).toMatch(/choose another/i);
+    expect(web.importUnavailableMessage()).toMatch(/choose a photo instead/i);
+  });
+  it('native has the same functions and says nothing', () => {
+    expect(native.fileUnreadableMessage()).toBe('');
+    expect(native.importUnavailableMessage()).toBe('');
+  });
+});

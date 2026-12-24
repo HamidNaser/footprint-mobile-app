@@ -2,9 +2,11 @@
 // of a permission, and a file it cannot read gets the plain message.
 jest.mock('../../web/abilities', () => ({
   checkAbility: jest.fn(() => ({ ability: 'library', available: true, message: '' })),
+  fileUnreadableMessage: () => 'Unreadable file.',
 }));
 const { checkAbility } = require('../../web/abilities');
-const { photoAccess, uploadFailureMessage, UNREADABLE_PHOTO_MESSAGE, BLOCKED_MESSAGE } = require('../photoAccess');
+const { photoAccess, uploadFailureMessage, BLOCKED_MESSAGE } = require('../photoAccess');
+const UNREADABLE_PHOTO_MESSAGE = 'Unreadable file.';
 
 describe('photoAccess', () => {
   it('on the phone asks for permission and passes on a yes', async () => {

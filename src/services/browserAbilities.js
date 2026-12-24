@@ -32,3 +32,13 @@ export function checkAbility(name) {
 export function permissionDeniedMessage(name) {
   return { ability: name, available: false, message: '' };
 }
+
+/** Native never reads files through the browser; the same shape, harmlessly empty. */
+export function fileUnreadableMessage() {
+  return '';
+}
+
+/** Native can import the library, so there is nothing to say. */
+export function importUnavailableMessage() {
+  return '';
+}

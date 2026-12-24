@@ -39,8 +39,7 @@ export const CameraCapture = ({
         </View>
         <Text style={styles.title}>Camera Not Available</Text>
         <Text style={styles.subtitle}>
-          {checkAbility('camera').message ||
-            "Your browser can't use the camera here. You can choose a photo instead, or use the Aqrava app."}
+          {checkAbility('camera').message}
         </Text>
         {onClose && (
           <TouchableOpacity 

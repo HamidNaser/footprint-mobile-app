@@ -34,6 +34,7 @@ import { resolveImportJournal } from '../utils/resolveImportJournal';
 import { runPhotoImport, LIBRARY_PAGE_SIZE } from '../utils/runPhotoImport';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+import { importUnavailableMessage } from '../web/abilities';
 
 
 /**
@@ -58,9 +59,6 @@ import { useLook } from '../theme/LookProvider';
  * a screen is not consent to write anything.
  * </p>
  */
-const WEB_IMPORT_MESSAGE =
-  "Your browser can't import a whole photo library. You can choose a photo instead, one memory at a time, or use the Aqrava app.";
-
 export default function ImportScreen({ navigation }) {
   const styles = useStyles();
   const { palette } = useLook();
@@ -93,7 +91,7 @@ export default function ImportScreen({ navigation }) {
     setError(null);
     if (Platform.OS === 'web') {
       // 076: a browser cannot scan a photo library; it can only open its own file chooser.
-      setError(WEB_IMPORT_MESSAGE);
+      setError(importUnavailableMessage());
       return;
     }
     const granted = await MediaLibrary.requestPermissionsAsync();

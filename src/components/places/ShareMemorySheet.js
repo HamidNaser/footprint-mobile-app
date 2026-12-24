@@ -174,12 +174,30 @@ const ShareMemorySheet = ({
       }
 
       if (onWeb) {
-        // 076: a browser has no photo library to save into; hand the photo to the browser's download.
+        // 076: a browser has no photo library to save into. Fetch the photo and download it from
+        // an object URL (a cross-origin link ignores `download` and would replace this page); if the
+        // fetch is refused, open the photo in a new tab so it can be saved from there.
+        let blob = null;
+        try {
+          const response = await fetch(url);
+          if (response.ok) blob = await response.blob();
+        } catch {
+          blob = null;
+        }
         const link = document.createElement('a');
-        link.href = url;
-        link.download = `share-photo-${mediaId}.jpg`;
-        link.click();
-        onSaved?.();
+        if (blob) {
+          const objectUrl = URL.createObjectURL(blob);
+          link.href = objectUrl;
+          link.download = `share-photo-${mediaId}.jpg`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+          onSaved?.();
+        } else {
+          link.href = url;
+          link.target = '_blank';
+          link.rel = 'noopener';
+          link.click();
+        }
         return;
       }
 
