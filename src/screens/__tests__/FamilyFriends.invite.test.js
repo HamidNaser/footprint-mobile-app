@@ -67,8 +67,10 @@ describe('Family', () => {
     expect(texts(t)).toContain('Already on FootPrint? Add by email or FootPrint ID');
     expect(texts(t)).toContain('This person is my:');
   });
-  // Final review item 8 (prototype add-family): Invite family first, then "Requests n >".
-  it('puts Invite family above Requests', async () => {
+  // Final review item 8 (prototype add-family) put Invite family first, then "Requests n >".
+  // 078 FR-012 / T039: the two now share one line with "Add a relative", in the order
+  // "Add a relative", "Requests", "Invite family" (spec and the 078 prototype).
+  it('puts Requests before Invite family, on one line', async () => {
     getSummary.mockResolvedValue({ waitingCount: 3 });
     const t = await mount();
     const order = [];
@@ -77,7 +79,7 @@ describe('Family', () => {
       if ((id === 'invite-family-button' || id === 'family-requests-banner') && order[order.length - 1] !== id) order.push(id);
       return false;
     });
-    expect(order).toEqual(['invite-family-button', 'family-requests-banner']);
+    expect(order).toEqual(['family-requests-banner', 'invite-family-button']);
   });
   it('shows no Invite family button on somebody else\'s family', async () => {
     getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });

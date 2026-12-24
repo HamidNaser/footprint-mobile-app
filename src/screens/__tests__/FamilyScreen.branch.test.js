@@ -46,6 +46,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 
 import { notifyFamilyChanged } from '../../services/familyChanged';
+import { openHouseholds } from './fixtures/openHouseholds';
 // The change signal is coalesced (one read for a burst), so wait out the debounce.
 const signal = () => act(async () => { notifyFamilyChanged(); await new Promise((r) => setTimeout(r, 350)); });
 
@@ -113,6 +114,7 @@ describe('Yusuf\'s family, seen by Mira', () => {
 
   it('shows a hand-added box with years and "Added by hand, no account"', async () => {
     const root = await mount('FamilyOf', OF, result());
+    await openHouseholds(root);
     const t = texts(root);
     expect(t).toContain('Born 1921, died 2019');
     expect(t).toContain('Added by hand, no account');

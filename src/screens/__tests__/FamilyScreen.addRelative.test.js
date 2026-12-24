@@ -37,6 +37,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getFamilyAccess, getFamilyOf, getEveryone } from '../../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from '../familyOfHandoff';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
+import { openHouseholds } from './fixtures/openHouseholds';
 
 const {
   adaptMember, toBranchData, toListData, toMembersData,
@@ -81,6 +82,7 @@ async function mount(name, params, handoff, view = 'me') {
     );
   });
   await flush();
+  if (view === 'me') await openHouseholds(root);
   mounted.push(root);
   return root;
 }

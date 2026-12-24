@@ -9,7 +9,9 @@
  */
 import React, { memo } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
-import Avatar from '../Avatar';
+import FamilyFace from './FamilyFace';
+import { faceIdOf } from './households';
+import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
 
 const TITLE = 'Family, connection not known yet';
@@ -17,6 +19,7 @@ const HINT = 'You know they are family. Place them in the tree when you know how
 
 const UnplacedCard = memo(({ people, viewerId, readOnly, onPlace, onPlaceAccount }) => {
   const styles = useStyles();
+  const { palette } = useLook();
   if (!people || people.length === 0) return null;
   return (
     <View testID="unplaced-card" style={styles.card}>
@@ -28,7 +31,7 @@ const UnplacedCard = memo(({ people, viewerId, readOnly, onPlace, onPlaceAccount
         const canPlace = !readOnly && (account || mine);
         return (
           <View key={p.id} style={styles.row}>
-            <Avatar src={p.avatar} name={p.name} size={36} />
+            <FamilyFace id={faceIdOf(p)} name={p.name || ''} photo={p.avatar} size={48} ringColor={palette.primary} />
             <View style={styles.rowBody}>
               <Text style={styles.name}>{p.name}</Text>
               {p.addedByHand === true && <Text style={styles.sub}>Added by hand, no account</Text>}

@@ -33,6 +33,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getFamilyAccess, getFamilyOf, getEveryone, getJoins } from '../../services/FamilyService';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
 import { notifyFamilyChanged } from '../../services/familyChanged';
+import { openHouseholds } from './fixtures/openHouseholds';
 // The change signal is coalesced (one read for a burst), so wait out the debounce.
 const signal = () => act(async () => { notifyFamilyChanged(); await new Promise((r) => setTimeout(r, 350)); });
 
@@ -74,6 +75,7 @@ async function mount(name = 'FamilyHome', params) {
     );
   });
   await flush();
+  await openHouseholds(root);
   mounted.push(root);
   return root;
 }

@@ -47,6 +47,7 @@ import { FamilyViewProvider } from '../../context/FamilyViewContext';
 import menuFor from '../personMenuRules';
 import { personRouteParams, householdRouteParams, summaryMemberId, routeForHeadTap } from '../familyTapRouting';
 import fixture from '../../services/testFixtures/family40.json';
+import { openHouseholds } from './fixtures/openHouseholds';
 
 const { adaptMember, toBranchData, toListData, toMembersData } = jest.requireActual('../../services/FamilyService');
 
@@ -90,6 +91,7 @@ async function mount(view) {
     );
   });
   await flush();
+  if ((view ?? 'me') === 'me') await openHouseholds(root);
   return root;
 }
 const menuButtons = (root) => root.root.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'person-menu-button');
