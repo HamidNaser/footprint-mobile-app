@@ -197,10 +197,17 @@ const spouseRole = (spouse) => (spouse.gender === 'female' ? 'wife' : spouse.gen
  * - Tap the partner or a child = that person's own journal
  */
 const HouseholdBody = memo(({
-  household, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly, selectedId,
+  household, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly, selectedId, birthYears,
 }) => {
   const styles = useStyles();
   const { head, spouse, children, colour, selected: selectedColours } = household;
+  // 078 final review (P2): the partner's and each child's years, as the head's. A Branch row
+  // carries a birth year only for a box added by hand, so the year comes from the people the
+  // screen already loaded (`birthYears`, from the Everyone/members data) -- nothing new is loaded.
+  const linesOf = (person) => {
+    const line = yearsLine({ ...person, birthYear: person.birthYear ?? birthYears?.get(person.id) ?? null });
+    return line ? [line] : [];
+  };
   return (
     <>
       <FamilyMemberRow
@@ -222,6 +229,7 @@ const HouseholdBody = memo(({
             <FamilyMemberRow
               member={spouse}
               role={spouseRole(spouse)}
+              lines={linesOf(spouse)}
               onPress={onMemberPress}
               renderStar={renderStar}
               onMenuPress={onMenuPress}
@@ -240,6 +248,7 @@ const HouseholdBody = memo(({
                   <FamilyMemberRow
                     key={child.id}
                     member={child}
+                    lines={linesOf(child)}
                     onPress={onMemberPress}
                     renderStar={renderStar}
                     onMenuPress={onMenuPress}
@@ -392,7 +401,7 @@ const ProbableBox = memo(({ member, accessToken }) => {
  */
 const BranchView = memo(({
   data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner, onMenuPress,
-  readOnly, footer, accessToken, selectedId, visit,
+  readOnly, footer, accessToken, selectedId, visit, birthYears,
 }) => {
   const { palette } = useLook();
   const styles = useStyles();
@@ -447,6 +456,7 @@ const BranchView = memo(({
                 onMenuPress={onMenuPress}
                 readOnly={readOnly}
                 selectedId={selectedId}
+                birthYears={birthYears}
               />
             </HouseholdCard>
             {/* The line up to the next household, only where a real parent link exists (072 FR-004) */}
@@ -1148,6 +1158,10 @@ export default function FamilyScreen({ navigation, route }) {
   const branchSource = isFamilyOf ? familyOfTree?.branch : branchData;
   const listSource = isFamilyOf ? familyOfTree?.list : listData;
   const peopleSource = isFamilyOf ? familyOfTree?.people : peopleData;
+  // 078 final review (P2): every placed person's birth year, from the people already loaded.
+  const birthYears = useMemo(() => new Map((peopleSource?.people || [])
+    .filter((p) => p?.id != null && p.birthYear != null)
+    .map((p) => [p.id, p.birthYear])), [peopleSource]);
   // 072: "Of whom?" on the add page is filled from what is already in hand, never from a read of its own.
   const peopleForAdd = useMemo(
     () => (peopleData?.people ?? []).map((p) => ({ id: p.id, name: p.name, isMe: p.isMe === true })), [peopleData],
@@ -1707,6 +1721,7 @@ export default function FamilyScreen({ navigation, route }) {
           accessToken={accessToken}
           selectedId={selectedId}
           visit={everyoneReload}
+          birthYears={birthYears}
           footer={!isFamilyOf && (
             <>
               <UnplacedCard people={unplacedData} viewerId={user?.id} onPlace={handlePlaceBox} onPlaceAccount={handlePlaceAccount} />
