@@ -279,6 +279,17 @@ describe('FamilyOf: the viewing bar (FR-009)', () => {
     expect(texts.indexOf('My family')).toBeLessThan(texts.indexOf("Salma's Family"));
   });
 
+  it('078 (FR-012, FR-017): no "Your Family" title on Salma\'s family -- the bar already names whose family it is', async () => {
+    for (const view of ['me', 'list', 'members']) {
+      const root = await mountOf({ view });
+      expect(says(root, 'Your Family')).toBe(false);
+      expect(says(root, 'Everyone you share your story with.')).toBe(false);
+      expect(textOf(root.root.findAll((n) => n.props?.testID === 'viewing-bar-text')[0]))
+        .toBe('Viewing Salma\'s family · as Salma recorded it · shared as Close family');
+      act(() => root.unmount());
+    }
+  });
+
   it('falls back to the pushed first name when the server sent no owner name', async () => {
     const root = await mountOf({ handoff: salmaResult({ ownerName: null }) });
 

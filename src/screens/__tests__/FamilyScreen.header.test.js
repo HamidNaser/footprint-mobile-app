@@ -204,10 +204,11 @@ describe('the title (FR-012)', () => {
     expect(texts).not.toContain('Family');
   });
 
-  it('keeps the title on somebody else\'s family too', async () => {
+  it('hides the title on somebody else\'s family: untrue there (FR-017), and the viewing bar names whose family it is', async () => {
     getFamilyOf.mockResolvedValue({ status: 'cannotCheck' });
     const root = await mount('white', 'me', { name: 'FamilyOf', params: { userId: 'u-other', firstName: 'Karim' } });
-    expect(says(root, 'Your Family')).toBe(true);
+    expect(says(root, 'Your Family')).toBe(false);
+    expect(says(root, 'Everyone you share your story with.')).toBe(false);
   });
 });
 
