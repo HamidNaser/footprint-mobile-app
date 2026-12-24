@@ -26,8 +26,6 @@ const REVIEWED = [
   ['src/components/journal/ReactionPicker.js', 'text-no-colour', '[styles.reactionCountEmoji, { fontSize }]', EMOJI],
   ['src/components/journal/ReactionPicker.js', 'text-no-colour', 'styles.quickReactEmoji', EMOJI],
   ['src/screens/LoginScreen.js', 'text-no-colour', 'styles.logoEmoji', EMOJI],
-  ['src/components/places/PlaceGroupHeader.js', 'text-no-colour', 'placesStyles.memoryBadgeText', `${RESOLVED}: placesTheme memoryBadgeText -> p.primaryText`],
-  ['src/screens/PlacesScreen.js', 'text-no-colour', 'placesStyles.memoryBadgeText', `${RESOLVED}: placesTheme memoryBadgeText -> p.primaryText`],
   ['src/components/timeline/sameAge/SameAge.js', 'text-no-colour', 'travelHeadingStyle', `${RESOLVED}: timelineStyles travelHeading -> p.timelineMuted`],
   ['src/components/timeline/sameYear/SameYear.js', 'text-no-colour', 'travelHeadingStyle', `${RESOLVED}: timelineStyles travelHeading -> p.timelineMuted`],
   ['src/screens/TimelineScreen.js', 'text-no-colour', 'travelHeadingStyle', `${RESOLVED}: timelineStyles travelHeading -> p.timelineMuted`],

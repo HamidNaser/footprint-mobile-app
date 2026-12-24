@@ -24,7 +24,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import PlaceMapPreview from '../components/map/PlaceMapPreview';
 import Avatar from '../components/Avatar';
-import { GuestAvatarRow, RsvpBar, RsvpPill } from '../components/events';
+import { GuestAvatarRow, RsvpBar, RsvpPill, EventMemoriesBlock } from '../components/events';
 import { EventsApi } from '../api';
 import {
   getTemplate,
@@ -165,6 +165,20 @@ export default function EventDetailScreen() {
     return unsub;
   }, [navigation, loadEvent, initialEvent]);
 
+  // 070: coming back from the memories or add pages (blur, then focus) asks the block to read again.
+  // The very first focus does not: the block has just fetched.
+  const [memoriesRefresh, setMemoriesRefresh] = useState(0);
+  useEffect(() => {
+    let blurred = false;
+    const offBlur = navigation.addListener('blur', () => { blurred = true; });
+    const offFocus = navigation.addListener('focus', () => {
+      if (!blurred) return;
+      blurred = false;
+      setMemoriesRefresh((n) => n + 1);
+    });
+    return () => { offBlur?.(); offFocus?.(); };
+  }, [navigation]);
+
   const isHost = event && (event.tab === 'my' || event.tab === 'drafts');
 
   // A guest opening the event tells the Hub once, whatever its status: a guest who was taken
@@ -266,6 +280,18 @@ export default function EventDetailScreen() {
     () => navigation.navigate('EventForm', { mode: 'edit', event }),
     [navigation, event]
   );
+
+  // 070: the memories page and the Add page open from the block (routes 'EventMemories',
+  // 'AddEventMemory'). The routeNames guard keeps a tap a no-op if a route is ever unregistered.
+  const openMemoryRoute = useCallback(
+    (name) => {
+      if (!event || !navigation.getState?.()?.routeNames?.includes(name)) return;
+      navigation.navigate(name, { eventId: event.id, event });
+    },
+    [navigation, event]
+  );
+  const openMemories = useCallback(() => openMemoryRoute('EventMemories'), [openMemoryRoute]);
+  const openAddMemory = useCallback(() => openMemoryRoute('AddEventMemory'), [openMemoryRoute]);
 
   const handleDelete = useCallback(() => {
     if (!event) return;
@@ -450,6 +476,15 @@ export default function EventDetailScreen() {
               <Text style={styles.description}>{event.description}</Text>
             </View>
           )}
+
+          {/* 070: Memories from this day. Shows itself only when the Hub answers the memories call. */}
+          <EventMemoriesBlock
+            eventId={event.id}
+            status={event.status}
+            refreshKey={memoriesRefresh}
+            onSeeAll={openMemories}
+            onAdd={openAddMemory}
+          />
 
           {isCancelled && (
             <View style={styles.cancelledBanner}>

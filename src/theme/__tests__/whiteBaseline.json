@@ -789,6 +789,29 @@
       "#ffffff",
       "transparent"
     ],
+    "src/components/places/PlaceCard.js": [
+      "#e0e0e0",
+      "#ece7df",
+      "#ffffff",
+      "rgba(67,97,238,0.2)"
+    ],
+    "src/components/places/PlaceGroupHeader.js": [
+      "#e8eeff",
+      "#eef2ff",
+      "#f2f7ff"
+    ],
+    "src/components/places/PlacePicture.js": [
+      "#333333",
+      "#ece7df",
+      "#f0f0f0"
+    ],
+    "src/components/places/PlacesAudienceSwitch.js": [
+      "#000000",
+      "#4361ee",
+      "#666666",
+      "#e8f0fe",
+      "#ffffff"
+    ],
     "src/components/places/ShareMemorySheet.js": [
       "#10b981",
       "#1da1f2",
@@ -1465,18 +1488,13 @@
     ],
     "src/screens/PlacesScreen.js": [
       "#333333",
-      "#8a7f6d",
-      "#bcd8ff",
       "#e0e0e0",
       "#e8f0fe",
-      "#ece7df",
       "#eef2ff",
-      "#f0f0f0",
       "#f5f5f5",
-      "#f7faff",
-      "#f97316",
       "#ff3b30",
-      "#ffffff"
+      "#ffffff",
+      "rgba(0,0,0,0.5)"
     ],
     "src/screens/PrivacyQuestions/LivesInScreen.js": [
       "#222222",
