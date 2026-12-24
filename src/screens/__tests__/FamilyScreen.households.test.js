@@ -398,6 +398,32 @@ describe('List: couples as coloured cards (FR-005, US3.1, US3.3)', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('PersonJournal', personRouteParams(listData.families[1].spouse));
   });
 
+  it('078 final review (P3): people on their own keep their place, as on release, but take no household colour -- the first couple has the first colour, as on the web', async () => {
+    const alone = (id, name) => ({ id, name, role: '', avatar: null, linkedUserId: null, spouse: null, children: [] });
+    const families = [alone('kareem', 'Kareem Hassan'), alone('hana', 'Hana Hassan'), ...listData.families, alone('samir', 'Samir Aziz')];
+    useFamilyTree.mockReturnValue({
+      branchData, listData: { families }, peopleData: { people: [] }, unplacedData: [], truncated: false,
+      isLoading: false, isLive: true, error: null, refresh: jest.fn(), clearTree: jest.fn(),
+    });
+    const root = await mount('list');
+    const list = byTestId(root, 'family-list-card');
+    // who is shown, and their order, as release/1.0 (FR-015)
+    expect(list).toHaveLength(5);
+    const firstName = (card) => textOf(card.findAll((n) => n.type === Text)[0]);
+    expect(list.map(firstName).map((t) => t.split(' (')[0])).toEqual(['Kareem Hassan', 'Hana Hassan', 'Layla Hassan', 'Yusuf Aziz', 'Samir Aziz']);
+    // the couples numbered among themselves: Layla's first colour, Yusuf's the second
+    [[2, 0], [3, 1]].forEach(([card, index]) => {
+      const colour = householdColour(white.primary, index, white.surface);
+      expect(flat(list[card]).backgroundColor).toBe(householdTint(colour, white.surface));
+      expect(flat(list[card]).borderColor).toBe(colour);
+    });
+    // a person on their own: a plain card, no household colour
+    [0, 1, 4].forEach((card) => {
+      expect(flat(list[card]).backgroundColor).toBe(white.surface);
+      expect(flat(list[card]).borderColor).toBe(white.lineGrey);
+    });
+  });
+
   it('uses drawn faces, ringed in the household colour', async () => {
     const root = await mount('list');
     const colour1 = householdColour(white.primary, 1, white.surface);
