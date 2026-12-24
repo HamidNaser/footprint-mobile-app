@@ -285,6 +285,12 @@ const TABLE = {
   placesSlate: ['#3a527a', '#3a527a'],
   // White #e8f0fe — backgroundColor:2 in places/placesTheme, PlacesScreen
   placesTint: ['#e8f0fe', '#22386e'],
+  // White #f2f7ff (same as selectedTint) — 079: the soft tray holding an open city's places on the
+  // Places panel (places/PlaceCard PlaceTray). Dark is its own: no existing Dark value is at least
+  // 1.15:1 from the page, the selected card (surface) and the picture paper (fillPaperOnPanel)
+  // while keeping primaryText and textSecondary at 4.5:1 on it (selectedTint's #22386e is 1.09:1
+  // against the paper, fillLight's #1b2638 1.00:1 against the selected card).
+  placesTray: ['#f2f7ff', '#1f335a'],
   // White #dbe4ff — backgroundColor:2 in requests/ChangeWordSheet, requests/RequestCard
   requestTint: ['#dbe4ff', '#36548f'],
   // White rgba(67,97,238,0.14) — backgroundColor:2 in timeline/MomentRow, timeline/TripRow

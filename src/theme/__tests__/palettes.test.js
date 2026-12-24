@@ -44,6 +44,34 @@ describe('palettes', () => {
   });
 });
 
+// 079 T035 (research R7): the one role 079 adds, on purpose, for the Places city tray. White reuses
+// a White value today's code already draws (#f2f7ff), so White gains no new colour; Dark is chosen
+// so the tray, the page, the selected card and the picture paper stay apart and writing reads.
+describe('079 placesTray, the Places city tray', () => {
+  // eslint-disable-next-line global-require
+  const { contrast, parseColour } = require('../testing/lookKit');
+  const c = (a, b) => contrast(parseColour(a), parseColour(b));
+
+  it('is #f2f7ff on White and #1f335a on Dark', () => {
+    expect(palettes.white.placesTray).toBe('#f2f7ff');
+    expect(palettes.dark.placesTray).toBe('#1f335a');
+  });
+
+  it('on Dark is at least 1.15:1 from the page, the selected card and the picture paper', () => {
+    const d = palettes.dark;
+    [d.backgroundBlue, d.surface, d.fillPaperOnPanel].forEach((bg) => {
+      expect([bg, c(d.placesTray, bg) >= 1.15]).toEqual([bg, true]);
+    });
+  });
+
+  it.each(['white', 'dark'])('on %s keeps the Places writing at 4.5:1 or better', (look) => {
+    const p = palettes[look];
+    [p.text, p.textSecondary, p.primaryText].forEach((fg) => {
+      expect([fg, c(fg, p.placesTray) >= 4.5]).toEqual([fg, true]);
+    });
+  });
+});
+
 describe('White covers today\'s colours (T003 inventory)', () => {
   // eslint-disable-next-line global-require
   const { normaliseColour } = require('../../../scripts/colourBaseline');

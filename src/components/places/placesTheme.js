@@ -8,6 +8,12 @@
  * `usePlacesStyles()` is the count badge.
  *   PRIMARY_COLOR  -- the brand blue as a FILL or border (selected chips, buttons)
  *   PRIMARY_TEXT   -- the same blue as TEXT or an icon on the page (lightened on Dark)
+ *   TRAY_COLOR     -- 079 FR-003: the soft tray that holds an open city's places, the one role
+ *                     079 adds (`placesTray`, research R7). On White a faint blue-white just
+ *                     lighter than the panel (BACKGROUND_COLOR, unchanged, FR-008), the white
+ *                     selected card showing on it; on Dark a lifted blue at least 1.15:1 from the
+ *                     page, the selected card's `surface` and the picture paper, with the writing
+ *                     on it at 4.5:1. No existing role met all of these on Dark.
  */
 import { useMemo } from 'react';
 import { useLook } from '../../theme/LookProvider';
@@ -22,6 +28,7 @@ export function placesColours(palette) {
     TEXT_MUTED: palette.textSecondary,
     BORDER_COLOR: palette.lineGrey,
     BACKGROUND_COLOR: palette.backgroundBlue,
+    TRAY_COLOR: palette.placesTray,
   };
 }
 

@@ -170,10 +170,10 @@ function PlaceCard({ node, isSelected = false, onPress, onYearPress, inset = 0 }
 export default memo(PlaceCard);
 
 const useStyles = makeStyles((p) => {
-  const { PRIMARY_COLOR, PRIMARY_TEXT, SURFACE_COLOR, TEXT_COLOR, TEXT_MUTED } = placesColours(p);
+  const { PRIMARY_COLOR, PRIMARY_TEXT, SURFACE_COLOR, TEXT_COLOR, TEXT_MUTED, TRAY_COLOR } = placesColours(p);
   return {
   // 079 FR-003: the tray is a lighter shape on the panel's own colour; no line.
-  tray: { backgroundColor: SURFACE_COLOR, borderRadius: 18, padding: 4 },
+  tray: { backgroundColor: TRAY_COLOR, borderRadius: 18, padding: 4 },
   container: { marginBottom: 4 },
   // 079 FR-005: the selected place is a white card with a soft shadow in the cover colour; it
   // holds the place row and the years. No outline.

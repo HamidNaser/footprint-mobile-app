@@ -37,12 +37,13 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { StyleSheet } from 'react-native';
 import { View } from 'react-native';
-import { renderLook, unmountAll, scan, unreadable } from '../../../theme/testing/lookKit';
+import { renderLook, unmountAll, scan, unreadable, contrast, parseColour } from '../../../theme/testing/lookKit';
 import { palettes } from '../../../theme/palettes';
 import PlacesAudienceSwitch, { PLACE_FILTERS } from '../PlacesAudienceSwitch';
 import PlaceCard, { PlaceTray } from '../PlaceCard';
 import { relativeLuminance } from '../../../theme/journalLook';
 import PlaceGroupHeader from '../PlaceGroupHeader';
+import { placesColours } from '../placesTheme';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -235,6 +236,38 @@ describe("079 T034 an open city's places sit in one soft tray; the thumbnail rou
   it("the place thumbnail is rounded more than 077's 12", async () => {
     const tree = await renderLook(<PlaceCard node={node} onPress={() => {}} onYearPress={() => {}} />, 'white');
     expect(flat(host(tree, 'place-card-photo-p1')).borderRadius).toBeGreaterThan(12);
+  });
+});
+
+// 079 T035 (FR-008, FR-009, FR-010, research R7): the phone's colours for the calm look are
+// palette roles (one role, placesTray, is added for the tray). The tray must read as its own shape in BOTH looks: lighter than the
+// panel, and not the same fill as the selected place's white card inside it (on Dark, `surface`
+// -- the selected card -- would make the card vanish into a `surface` tray).
+describe('079 T035 phone colours: the tray, the selected card and the panel are three shapes in both looks', () => {
+  const tray = () => (
+    <PlaceTray testID="tray">
+      <PlaceCard node={node} isSelected onPress={() => {}} onYearPress={() => {}} />
+    </PlaceTray>
+  );
+
+  it.each(LOOKS)('%s: the tray fill differs from the panel and from the selected card, and is a palette role', async (look) => {
+    const p = palettes[look];
+    const tree = await renderLook(tray(), look);
+    const trayFill = String(flat(host(tree, 'tray')).backgroundColor).toLowerCase();
+    const cardFill = String(flat(host(tree, 'place-card-selected-p1')).backgroundColor).toLowerCase();
+    expect(trayFill).not.toBe(String(p.backgroundBlue).toLowerCase());
+    expect(trayFill).not.toBe(cardFill);
+    expect(Object.values(p).map((c) => String(c).toLowerCase())).toContain(trayFill);
+    // On Dark a fill under 1.15:1 against what it sits on is lost (the screen's faint-fill guard,
+    // move.places): the selected card must still show inside the tray.
+    if (look === 'dark') {
+      expect(contrast(parseColour(cardFill), parseColour(trayFill))).toBeGreaterThanOrEqual(1.15);
+      expect(contrast(parseColour(trayFill), parseColour(p.backgroundBlue))).toBeGreaterThanOrEqual(1.15);
+    }
+  });
+
+  it.each(LOOKS)("%s: the panel's own background is not changed (FR-008)", (look) => {
+    expect(placesColours(palettes[look]).BACKGROUND_COLOR).toBe(palettes[look].backgroundBlue);
   });
 });
 
