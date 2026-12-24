@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { getDatabase } from '../database';
+import { draftPiecesGoneMessage } from '../web/abilities';
 
 /**
  * The unsaved memory, kept on the phone and nowhere else.
@@ -74,6 +75,37 @@ export const TEXT_DEBOUNCE_MS = 500;
 // 076: a browser has no document directory (it is null), so no copy is made and no file is deleted.
 // A piece keeps the blob address the browser gave it, which lasts for this visit.
 const isWeb = () => Platform.OS === 'web';
+
+/** A blob address is dead after a reload: reading it fails. Anything else is taken as readable. */
+async function blobIsReadable(uri) {
+  if (typeof fetch !== 'function') return true;
+  try {
+    await fetch(uri);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 076 (FR-009): on the phone browser, a draft restored from storage may hold photos or recordings
+ * whose blob address died with the old page. Those pieces are dropped from what is handed back and
+ * flagged (`droppedPieces`, `droppedMessage`), so a restored draft never shows broken pieces
+ * silently. The stored row is left as it is until the next change rewrites it.
+ */
+async function withoutDeadBlobs(draft) {
+  const checks = await Promise.all(
+    draft.pieces.map((piece) =>
+      !piece?.remote && typeof piece?.uri === 'string' && piece.uri.startsWith('blob:')
+        ? blobIsReadable(piece.uri)
+        : true
+    )
+  );
+  const pieces = draft.pieces.filter((_, i) => checks[i]);
+  const dropped = draft.pieces.length - pieces.length;
+  if (dropped === 0) return draft;
+  return { ...draft, pieces, droppedPieces: dropped, droppedMessage: draftPiecesGoneMessage(dropped) };
+}
 
 const DRAFTS_ROOT = `${FileSystem.documentDirectory}capture-drafts/`;
 
@@ -307,7 +339,11 @@ async function loadHeld(slot) {
 
   // The draft in hand wins while it is unwritten: the row is then behind it, or not there yet.
   const inHand = unwritten.has(slot) ? cache.get(slot) ?? null : null;
-  const draft = inHand ?? (row ? fromRow(row) : null);
+  let draft = inHand ?? (row ? fromRow(row) : null);
+  // A draft read from the row (a fresh visit) may point at blob addresses the old page took with it.
+  if (draft && !inHand && isWeb()) {
+    draft = await withoutDeadBlobs(draft);
+  }
 
   if (!draft) {
     cache.delete(slot);

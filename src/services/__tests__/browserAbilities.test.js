@@ -103,11 +103,12 @@ describe('browserAbilities (web)', () => {
 
   it('follows navigator.onLine for the connection', () => {
     setEnv({ online: false });
-    expect(web.checkAbility('connection')).toEqual({
-      ability: 'connection',
-      available: false,
-      message: "You're offline. You can carry on, and what you do is sent when you're back online.",
-    });
+    const offline = web.checkAbility('connection');
+    expect(offline).toMatchObject({ ability: 'connection', available: false });
+    // Promises only what is true on the web: what is written stays in this browser's storage.
+    expect(offline.message).toMatch(/^You're offline\./);
+    expect(offline.message).toMatch(/only in this browser/);
+    expect(offline.message).not.toMatch(/is sent|will be sent|sent when/i);
     setEnv({ online: true });
     expect(web.checkAbility('connection').available).toBe(true);
   });

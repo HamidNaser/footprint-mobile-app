@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as WebBrowser from 'expo-web-browser';
 import * as SplashScreen from 'expo-splash-screen';
@@ -11,6 +11,7 @@ import { SyncProvider } from './src/context/SyncContext';
 import { LookProvider, readLook, useLook } from './src/theme/LookProvider';
 import { loadJournalFonts } from './src/theme/fonts';
 import WebErrorBoundary from './src/components/WebErrorBoundary';
+import NoConnectionBanner from './src/components/NoConnectionBanner';
 
 // 076 (FR-007): phone browser only. When Google sends the person back to the page, this closes the
 // sign-in step and hands the result to the screen that asked, so they land in the app signed in.
@@ -79,7 +80,16 @@ export default function App() {
         <AuthProvider>
           <SyncProvider>
             <RealtimeProvider>
-              <AppNavigator />
+              {Platform.OS === 'web' ? (
+                // 076 (FR-009): the phone browser says plainly when there is no connection or the
+                // browser cannot keep what is written. Native keeps its tree exactly as it was.
+                <View style={{ flex: 1 }}>
+                  <NoConnectionBanner />
+                  <AppNavigator />
+                </View>
+              ) : (
+                <AppNavigator />
+              )}
               <LookStatusBar />
             </RealtimeProvider>
           </SyncProvider>

@@ -5,7 +5,38 @@
  * Uses localStorage for persistence across page reloads.
  */
 
+import { checkAbility } from '../web/abilities';
+
 const STORAGE_KEY = 'footprint_db';
+
+// 076 (FR-009): when the browser will not keep what is written (storage full, private mode), the
+// person is told in plain words. `storageProblem` is that message, or null while all is well.
+let storageProblem = null;
+const problemListeners = new Set();
+
+const setStorageProblem = (message) => {
+  if (message === storageProblem) return;
+  storageProblem = message;
+  problemListeners.forEach((cb) => cb(storageProblem));
+};
+
+/** The plain message about browser storage, or null when it is working. */
+export const getStorageProblem = () => storageProblem;
+
+/** Tell `callback` now and on every change. Returns the unsubscribe function. */
+export const onStorageProblem = (callback) => {
+  problemListeners.add(callback);
+  callback(storageProblem);
+  return () => problemListeners.delete(callback);
+};
+
+const FALLBACK_PROBLEM =
+  "Your browser couldn't save that on this device. What you write may be lost when you close this page.";
+
+const checkStorage = () => {
+  const result = checkAbility('storage');
+  setStorageProblem(result.available ? null : result.message);
+};
 
 // In-memory tables
 let tables = {
@@ -37,9 +68,13 @@ const saveToStorage = () => {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(tables));
+      setStorageProblem(null);
     }
   } catch (e) {
     console.warn('[WebDB] Failed to save to localStorage:', e);
+    // The write failed even if the quick check passes (full, not private): still say so.
+    const result = checkAbility('storage');
+    setStorageProblem(result.available ? FALLBACK_PROBLEM : result.message);
   }
 };
 
@@ -279,6 +314,7 @@ export const getDatabase = async () => {
  * @returns {Promise<WebDatabase>} Initialized database instance
  */
 export const initializeDatabase = async () => {
+  checkStorage(); // use the check before relying on browser storage
   const db = await getDatabase();
   console.log('[WebDB] Database initialized (web mode)');
   return db;

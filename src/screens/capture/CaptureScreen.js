@@ -1021,6 +1021,9 @@ export default function CaptureScreen({ route, navigation }) {
         console.warn('[CaptureScreen] could not read the unsaved memory', error);
         return;
       }
+      // 076: on the phone browser, photos or recordings the old page took with it were dropped
+      // from the draft; say so in plain words (native never sets this).
+      if (!cancelled && draft?.droppedMessage) setPermissionNotice(draft.droppedMessage);
       if (cancelled || !draft?.pieces?.length) return;
 
       // Is this the very draft the last save already wrote as a memory, left behind only

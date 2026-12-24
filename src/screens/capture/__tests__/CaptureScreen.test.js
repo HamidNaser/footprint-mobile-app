@@ -2477,6 +2477,32 @@ describe('CaptureScreen: the unsaved memory is written whenever it may be taken 
 });
 
 describe('CaptureScreen: tapping + reopens the unsaved memory with every piece (FR-013)', () => {
+  // 076 T031: on the phone browser the store drops photos the old page took with it and says so.
+  it('shows the stores plain message when it dropped pieces from a restored draft', async () => {
+    CaptureDraftStore.load.mockImplementation(async () => ({
+      ...storedDraft(FOUR_RESTORED_PIECES.slice(0, 1)),
+      droppedPieces: 1,
+      droppedMessage: 'A photo or recording from your draft is gone.',
+    }));
+
+    const tree = await render();
+
+    expect(textAt(tree, 'capture-permission-notice')).toBe('A photo or recording from your draft is gone.');
+    expect(rows(tree)).toHaveLength(1);
+  });
+
+  it('shows the message even when nothing at all is left of the draft', async () => {
+    CaptureDraftStore.load.mockImplementation(async () => ({
+      ...storedDraft([]),
+      droppedPieces: 2,
+      droppedMessage: 'Two photos from your draft are gone.',
+    }));
+
+    const tree = await render();
+
+    expect(textAt(tree, 'capture-permission-notice')).toBe('Two photos from your draft are gone.');
+  });
+
   // US2-3, and the independent test for this story: a note, a clip and the rest are all
   // back. One of each kind, because a restore that handled only the kinds with media -- or
   // only text -- would be the same loss with a narrower blast radius.

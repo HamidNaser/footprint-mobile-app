@@ -42,3 +42,8 @@ export function fileUnreadableMessage() {
 export function importUnavailableMessage() {
   return '';
 }
+
+/** Native keeps captured files on the phone, so no draft piece is ever let go of. */
+export function draftPiecesGoneMessage() {
+  return '';
+}
