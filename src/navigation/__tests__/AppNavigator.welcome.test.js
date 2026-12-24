@@ -87,7 +87,7 @@ const SCREEN_NAMES = [
   'GroupEditScreen', 'GroupPictureScreen', 'JournalLookScreen', 'SharePhotosScreen',
   'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'AccountDeletionDoneScreen',
   'InterviewModeScreen', 'EventsScreen', 'EventDetailScreen', 'EventFormScreen', 'EventGuestsScreen',
-  'PersonProfileScreen', 'MyPrivacyScreen', 'PlaceMemoryScreen',
+  'PersonProfileScreen', 'MyPrivacyScreen', 'PlaceMemoryScreen', 'EventMemoriesScreen', 'AddEventMemoryScreen',
 ];
 
 function mockPlainLeafScreens() {
