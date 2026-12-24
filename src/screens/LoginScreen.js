@@ -130,6 +130,7 @@ export default function LoginScreen() {
     iosClientId: googleAuthConfig.iosClientId,
     androidClientId: googleAuthConfig.androidClientId,
     webClientId: googleAuthConfig.webClientId,
+    redirectUri: googleAuthConfig.redirectUri,
     scopes: GOOGLE_SCOPES,
   });
 

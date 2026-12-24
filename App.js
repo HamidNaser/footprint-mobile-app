@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as WebBrowser from 'expo-web-browser';
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
@@ -8,6 +10,13 @@ import { RealtimeProvider } from './src/context/RealtimeContext';
 import { SyncProvider } from './src/context/SyncContext';
 import { LookProvider, readLook, useLook } from './src/theme/LookProvider';
 import { loadJournalFonts } from './src/theme/fonts';
+
+// 076 (FR-007): phone browser only. When Google sends the person back to the page, this closes the
+// sign-in step and hands the result to the screen that asked, so they land in the app signed in.
+// Once, at the root; a no-op on iOS and Android, which never reach it.
+if (Platform.OS === 'web') {
+  WebBrowser.maybeCompleteAuthSession();
+}
 
 // 059 (FR-006, SC-004): keep the splash up until the saved look is known and the app has laid
 // out in it, so a person who chose Dark never sees a White frame. Called at load, before the
