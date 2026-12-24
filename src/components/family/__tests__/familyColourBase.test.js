@@ -61,7 +61,7 @@ describe('Family household colours: the base is palette.primary (078 T010)', () 
   });
 
   it('the colour module reads no palette role of its own and takes the base as an argument', () => {
-    const src = fs.readFileSync(path.join(SRC, 'theme/householdColours.js'), 'utf8').replace(//*[sS]*?*//g, '');
+    const src = fs.readFileSync(path.join(SRC, 'theme/householdColours.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(src).not.toMatch(/from ['"]\.\/palettes['"]/);
     expect(src).not.toMatch(/useLook/);
   });
