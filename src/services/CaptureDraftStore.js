@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { getDatabase } from '../database';
 
@@ -69,6 +70,10 @@ export const DraftSlot = {
  * is one write rather than forty.
  */
 export const TEXT_DEBOUNCE_MS = 500;
+
+// 076: a browser has no document directory (it is null), so no copy is made and no file is deleted.
+// A piece keeps the blob address the browser gave it, which lasts for this visit.
+const isWeb = () => Platform.OS === 'web';
 
 const DRAFTS_ROOT = `${FileSystem.documentDirectory}capture-drafts/`;
 
@@ -169,6 +174,7 @@ async function ensureSlotDirectory(slot) {
 
 /** True when this store copied the piece's file, and so is the one to delete it. */
 function ownsMedia(slot, piece) {
+  if (isWeb()) return false;
   return !!piece?.uri && !piece.remote && piece.uri.startsWith(slotDirectory(slot));
 }
 
@@ -182,7 +188,7 @@ function ownsMedia(slot, piece) {
  * @throws whatever the copy threw (a full disk, a vanished source). The caller records nothing.
  */
 async function adoptMedia(slot, piece) {
-  if (!piece?.uri || piece.remote) {
+  if (!piece?.uri || piece.remote || isWeb()) {
     return piece;
   }
 
@@ -551,7 +557,7 @@ async function removeHeld(slot) {
   await db.runAsync('DELETE FROM capture_drafts WHERE id = ?', [slot]);
 
   try {
-    await FileSystem.deleteAsync(slotDirectory(slot), { idempotent: true });
+    if (!isWeb()) await FileSystem.deleteAsync(slotDirectory(slot), { idempotent: true });
   } catch (error) {
     // The row is the record, and it has gone. Files nobody lists are unreachable rather than
     // harmful, whereas rejecting here would report an error for a save that succeeded — and the
@@ -702,7 +708,7 @@ export function clearAllDrafts() {
       }
 
       try {
-        await FileSystem.deleteAsync(DRAFTS_ROOT, { idempotent: true });
+        if (!isWeb()) await FileSystem.deleteAsync(DRAFTS_ROOT, { idempotent: true });
       } catch (error) {
         if (!failure) failure = error;
       }

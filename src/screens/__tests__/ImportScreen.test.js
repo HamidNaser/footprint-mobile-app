@@ -636,3 +636,18 @@ describe('ImportScreen', () => {
     });
   });
 });
+
+describe('ImportScreen in a phone browser (076 T027)', () => {
+  it('says the library cannot be scanned and to pick a photo instead, without asking for it', async () => {
+    const { Platform } = require('react-native');
+    const restore = jest.replaceProperty(Platform, 'OS', 'web');
+    try {
+      const tree = await mount();
+      await press(tree, /Choose photos/);
+      expect(shows(tree, /choose a photo instead/i)).toBe(true);
+      expect(MediaLibrary.requestPermissionsAsync).not.toHaveBeenCalled();
+    } finally {
+      restore.restore();
+    }
+  });
+});

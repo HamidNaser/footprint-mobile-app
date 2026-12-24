@@ -41,6 +41,7 @@ import {
   RecordingPresets,
 } from 'expo-audio';
 import * as ImagePicker from 'expo-image-picker';
+import { photoAccess, uploadFailureMessage } from '../utils/photoAccess';
 import MediaApi from '../api/MediaApi';
 import { isEntryId } from '../api/PlacesApi';
 import { createInterviewSession } from '../utils/interviewSession';
@@ -567,9 +568,9 @@ const InterviewModeScreen = () => {
   const handleAddPhoto = async () => {
     setSaveError(null);
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        setSaveError('Photo access was blocked. Allow it in Settings to attach photos.');
+      const access = await photoAccess(ImagePicker);
+      if (!access.ok) {
+        setSaveError(access.message);
         return;
       }
 
@@ -591,7 +592,7 @@ const InterviewModeScreen = () => {
       setPhotos(nextPhotos);
       await sessionRef.current.persist(questions, answers, nextPhotos);
     } catch (e) {
-      setSaveError(e?.message || 'Could not add that photo.');
+      setSaveError(uploadFailureMessage(e));
     } finally {
       setBusy(null);
     }

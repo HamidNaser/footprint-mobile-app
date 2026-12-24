@@ -30,6 +30,7 @@ import {
   Modal,
   Share,
   Alert,
+  Platform,
   ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -158,7 +159,8 @@ const ShareMemorySheet = ({
         throw new Error('There is no photo on this memory to save.');
       }
 
-      const permission = await MediaLibrary.requestPermissionsAsync(true);
+      const onWeb = Platform.OS === 'web';
+      const permission = onWeb ? { granted: true } : await MediaLibrary.requestPermissionsAsync(true);
       if (!permission?.granted) {
         throw new Error('Allow photo library access to save this photo.');
       }
@@ -171,6 +173,16 @@ const ShareMemorySheet = ({
         throw new Error('Could not get this photo right now.');
       }
 
+      if (onWeb) {
+        // 076: a browser has no photo library to save into; hand the photo to the browser's download.
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `share-photo-${mediaId}.jpg`;
+        link.click();
+        onSaved?.();
+        return;
+      }
+
       const dest = `${FileSystem.cacheDirectory}share-photo-${mediaId}-${Date.now()}.jpg`;
       const { uri: localUri } = await FileSystem.downloadAsync(url, dest);
       await MediaLibrary.saveToLibraryAsync(localUri);
@@ -181,7 +193,9 @@ const ShareMemorySheet = ({
       onSaved?.();
     } catch (error) {
       console.error('Error saving photo:', error);
-      Alert.alert('Could not save photo', error?.message || 'Please try again.');
+      if (Platform.OS === 'web') window.alert(`Could not save photo
+${error?.message || 'Please try again.'}`);
+      else Alert.alert('Could not save photo', error?.message || 'Please try again.');
     } finally {
       setSaving(false);
     }

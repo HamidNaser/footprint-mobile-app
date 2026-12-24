@@ -4,12 +4,31 @@
  * Web-compatible stub using HTML file input for basic functionality.
  */
 
-import React, { useRef } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { inkFor } from '../../theme/palettes';
+import { checkAbility } from '../../web/abilities';
+
+export const UNREADABLE_FILE_MESSAGE =
+  "Your browser couldn't open that file. Please choose another one.";
+
+// A file the browser lists but will not hand over (moved, in the cloud only, no permission).
+const canRead = (file) => {
+  try {
+    const part = file.slice(0, 1);
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(true);
+      reader.onerror = () => resolve(false);
+      reader.readAsArrayBuffer(part);
+    });
+  } catch {
+    return Promise.resolve(false);
+  }
+};
 
 export const MediaPickerType = {
   IMAGES: 'images',
@@ -31,10 +50,15 @@ export const pickMedia = async (options = {}) => {
         : 'image/*,video/*';
     input.multiple = options.allowMultiple || false;
 
-    input.onchange = (e) => {
+    input.onchange = async (e) => {
       const files = Array.from(e.target.files || []);
       if (files.length === 0) {
         resolve({ canceled: true, assets: null });
+        return;
+      }
+      const readable = await Promise.all(files.map(canRead));
+      if (readable.some((ok) => !ok)) {
+        resolve({ canceled: true, assets: null, error: UNREADABLE_FILE_MESSAGE });
         return;
       }
 
@@ -89,8 +113,12 @@ export const MediaPicker = ({
   const { palette } = useLook();
   const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
   const primaryInk = inkFor(palette, primaryColor);
+  const [problem, setProblem] = useState(null);
+  const files = checkAbility('files');
   const handleSelectMedia = async () => {
+    setProblem(null);
     const result = await pickMedia({ mediaType, allowMultiple });
+    if (result.error) setProblem(result.error);
     if (!result.canceled && result.assets) {
       onMediaSelected?.(result.assets);
     }
@@ -106,13 +134,17 @@ export const MediaPicker = ({
         <Text style={styles.subtitle}>
           Camera and gallery browsing are limited on web. Use the button below to select files.
         </Text>
-        <TouchableOpacity 
-          style={[styles.selectButton, { backgroundColor: primaryColor }]}
-          onPress={handleSelectMedia}
-        >
-          <Ionicons name="folder-open-outline" size={20} color={palette.onPrimary} />
-          <Text style={styles.selectText}>Choose Files</Text>
-        </TouchableOpacity>
+        {!files.available && <Text style={styles.subtitle}>{files.message}</Text>}
+        {problem && <Text style={styles.subtitle}>{problem}</Text>}
+        {files.available && (
+          <TouchableOpacity
+            style={[styles.selectButton, { backgroundColor: primaryColor }]}
+            onPress={handleSelectMedia}
+          >
+            <Ionicons name="folder-open-outline" size={20} color={palette.onPrimary} />
+            <Text style={styles.selectText}>Choose Files</Text>
+          </TouchableOpacity>
+        )}
         {onCancel && (
           <TouchableOpacity style={styles.cancelButton} onPress={onCancel}>
             <Text style={[styles.cancelText, { color: primaryInk }]}>Cancel</Text>
