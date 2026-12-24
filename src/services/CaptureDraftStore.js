@@ -332,7 +332,7 @@ async function editIsLive(db, entryLocalId) {
  */
 export function load(slot) {
   return withSlotLock(slot, async () => {
-    justDropped.delete(slot);
+    // Not cleared on the way in: a first read inside addPiece or removePiece leaves its count here.
     const draft = await loadHeld(slot);
     const dropped = justDropped.get(slot) ?? 0;
     justDropped.delete(slot);

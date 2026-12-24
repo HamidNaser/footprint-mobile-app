@@ -35,16 +35,17 @@ In either case, make the browser window phone-sized (390 wide, 844 high is the u
 with permission); keep what you write in the browser's own storage; show a plain notice when the
 connection drops.
 
-**What it cannot do, and says so.** Each of these shows a short message in plain words, or offers
-something else (choose a photo, type instead); none fails silently or leaves a blank screen. The
-wording lives in one place, `src/services/browserAbilities.web.js`.
+**What it cannot do.** Most of these show a short message in plain words, or offer something else (choose
+a photo, type instead); none leaves a blank screen. Recording a video and background location show no
+message because the browser version simply does not offer them. The wording lives in one place,
+`src/services/browserAbilities.web.js`.
 
 - Import a whole photo library (it can only open the browser's file chooser).
-- Use the dual shutter camera (front and back at once).
+- Record a video: the browser camera takes photos only (the installed app's camera has a Photo shutter and a Video shutter).
 - Record or use the camera or position when the page is not secure, or the person said no.
 - Keep what is written if the browser's storage is full or switched off (a private window). What is
   written while offline stays in this browser on this phone only.
-- Run in the background, and show a map (a placeholder is shown).
+- Use the position in the background (not offered), and show a map (a placeholder is shown).
 - "Wifi only" sync: it syncs only when the browser says it is on wifi or ethernet. Most browsers do not
   say, so there it does not sync (the person's mobile data is never used by guess). "Cloud sync" mode is
   not affected.
@@ -69,7 +70,7 @@ No real account and no deployed API are needed, and none should be used.
    The address points at nothing on purpose, so no request can reach the real server.
 2. Open the address Expo prints, with the browser window set to 390 wide and 844 high (the browser's
    device toolbar, "iPhone 12 Pro" or a custom size).
-3. What is reachable without an account: the sign-in screen, the error page, and the offline notice
+3. What is reachable without an account: the sign-in screen and the offline notice
    (switch the browser's network to Offline). Screens behind sign-in need a real session, which a review
    does not have; for those, the repository's own fixtures are the evidence. They are plain data
    (`src/services/testFixtures/`, and the `fixtures/` folders beside the tests, such as

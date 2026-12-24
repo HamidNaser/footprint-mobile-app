@@ -127,6 +127,17 @@ describe('CaptureDraftStore on the web', () => {
       expect(third.droppedMessage).toBeUndefined();
     });
 
+    it('keeps the notice for the next load when a first read happened inside addPiece', async () => {
+      await store.clearAllDrafts(); // a cold cache, as on a fresh page
+      mockStoredRow('new', [note, dead, alive]);
+      await store.addPiece('new', { ...note, localId: 'n2' });
+      const draft = await store.load('new');
+      expect(draft.droppedPieces).toBe(1);
+      expect(draft.droppedMessage).toMatch(/photo/i);
+      const again = await store.load('new');
+      expect(again.droppedMessage).toBeUndefined();
+    });
+
     it('leaves a draft with nothing lost exactly as it was, with no flag', async () => {
       mockStoredRow('new', [note, alive]);
       const draft = await store.load('new');

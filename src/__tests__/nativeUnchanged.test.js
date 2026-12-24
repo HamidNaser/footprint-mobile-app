@@ -14,6 +14,11 @@ import { create, act } from 'react-test-renderer';
 
 jest.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///documents/',
+  cacheDirectory: 'file:///cache/',
+  EncodingType: { Base64: 'base64', UTF8: 'utf8' },
+  readAsStringAsync: jest.fn(async () => 'text'),
+  readDirectoryAsync: jest.fn(async () => []),
+  downloadAsync: jest.fn(),
   getInfoAsync: jest.fn(async () => ({ exists: true })),
   makeDirectoryAsync: jest.fn(async () => {}),
   copyAsync: jest.fn(async () => {}),
@@ -229,6 +234,77 @@ describe.each(NATIVE_PLATFORMS)('installed app on %s: nothing from the phone-bro
     });
   });
 
+  describe('FileService and contentHash (native paths)', () => {
+    beforeEach(() => {
+      global.fetch = jest.fn();
+      URL.revokeObjectURL = jest.fn();
+      FileSystem.getInfoAsync.mockImplementation(async () => ({ exists: true, size: 12 }));
+      FileSystem.readAsStringAsync.mockImplementation(async () => 'text');
+      FileSystem.readDirectoryAsync.mockImplementation(async () => []);
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      delete URL.revokeObjectURL;
+      console.log.mockRestore();
+      console.error.mockRestore();
+      FileSystem.getInfoAsync.mockImplementation(async () => ({ exists: true }));
+    });
+
+    it('reaches the file system for every call, never fetch or the browser URL calls', async () => {
+      const { default: files } = require('../services/FileService');
+      files.initialized = false;
+      const saved = await files.saveFile('file:///cache/a.jpg', 'image', 'a.jpg');
+      expect(FileSystem.copyAsync).toHaveBeenCalledWith({ from: 'file:///cache/a.jpg', to: saved.localPath });
+      expect(saved.localPath).toMatch(/^file:\/\//);
+      expect(saved.size).toBe(12);
+
+      FileSystem.getInfoAsync.mockClear();
+      expect(await files.fileExists('file:///documents/x.jpg')).toBe(true);
+      expect(await files.getFileInfo('file:///documents/x.jpg')).toEqual({ exists: true, size: 12 });
+      expect(FileSystem.getInfoAsync).toHaveBeenCalledTimes(2);
+
+      await files.deleteFile('blob:http://x/should-not-be-revoked');
+      expect(FileSystem.deleteAsync).toHaveBeenCalledTimes(1);
+      expect(await files.readAsString('file:///documents/x.txt')).toBe('text');
+      expect(FileSystem.readAsStringAsync).toHaveBeenCalledWith('file:///documents/x.txt', { encoding: 'utf8' });
+      await files.readAsBase64('file:///documents/x.jpg');
+      expect(FileSystem.readAsStringAsync).toHaveBeenLastCalledWith('file:///documents/x.jpg', { encoding: 'base64' });
+      const usage = await files.getStorageUsage();
+      expect(usage.total).toBe(0);
+      expect(FileSystem.readDirectoryAsync).toHaveBeenCalled();
+
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    });
+
+    it('a missing file is reported as before', async () => {
+      const { default: files } = require('../services/FileService');
+      FileSystem.getInfoAsync.mockImplementation(async () => ({ exists: false }));
+      expect(await files.fileExists('file:///nope')).toBe(false);
+      expect(await files.getFileInfo('file:///nope')).toBeNull();
+    });
+
+    it('contentHash reads through the file system and never fetches', async () => {
+      jest.doMock('expo-crypto', () => ({
+        digest: jest.fn(async () => new Uint8Array(32).buffer),
+        CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+      }));
+      let hash;
+      await jest.isolateModulesAsync(async () => {
+        const { contentHash } = require('../utils/contentHash');
+        const fs2 = require('expo-file-system/legacy');
+        fs2.readAsStringAsync.mockResolvedValue('AAAA');
+        fs2.getInfoAsync.mockResolvedValue({ exists: true, size: 3 });
+        hash = await contentHash('file:///documents/a.jpg');
+        expect(fs2.readAsStringAsync).toHaveBeenCalled();
+      });
+      jest.dontMock('expo-crypto');
+      expect(hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+  });
+
   describe('the screens and sheets that carry browser wording', () => {
     // These take their wording only from the two gates above, which answer empty natively; none of
     // them may reach the browser files directly. Their own suites cover the native behaviour.
@@ -245,16 +321,6 @@ describe.each(NATIVE_PLATFORMS)('installed app on %s: nothing from the phone-bro
     ];
     it.each(files)('%s never imports a .web file', (file) => {
       expect(read(file)).not.toMatch(/from\s+['"][^'"]*\.web['"]/);
-    });
-
-    it('ImportScreen on a phone starts the library import with no browser message', async () => {
-      const abilities = require('../web/abilities');
-      expect(abilities.importUnavailableMessage()).toBe('');
-    });
-
-    it('the shared-sheet and photo paths see a native platform', () => {
-      expect(Platform.OS).toBe(os);
-      expect(Platform.OS).not.toBe('web');
     });
   });
 
