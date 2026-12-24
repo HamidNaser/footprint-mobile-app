@@ -19,6 +19,20 @@ function Boom() {
 }
 
 let errorSpy;
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// the icon font finishes loading and re-renders it once the test environment is gone, and the
+// error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
+// a function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+const createTracked = (...args) => {
+  const tree = TestRenderer.create(...args);
+  mounted.push(tree);
+  return tree;
+};
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
+
 beforeEach(() => {
   errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -28,7 +42,7 @@ describe('WebErrorBoundary (web)', () => {
   it('renders its children when nothing throws', () => {
     let r;
     act(() => {
-      r = TestRenderer.create(
+      r = createTracked(
         <WebBoundary>
           <Text>all fine</Text>
         </WebBoundary>,
@@ -40,7 +54,7 @@ describe('WebErrorBoundary (web)', () => {
   it('shows a plain Something went wrong message with a Reload button when a child throws', () => {
     let r;
     act(() => {
-      r = TestRenderer.create(
+      r = createTracked(
         <WebBoundary>
           <Boom />
         </WebBoundary>,
@@ -57,7 +71,7 @@ describe('WebErrorBoundary (web)', () => {
     const onReload = jest.fn();
     let r;
     act(() => {
-      r = TestRenderer.create(
+      r = createTracked(
         <WebBoundary onReload={onReload}>
           <Boom />
         </WebBoundary>,
@@ -75,7 +89,7 @@ describe('WebErrorBoundary (web)', () => {
     try {
       let r;
       act(() => {
-        r = TestRenderer.create(
+        r = createTracked(
           <WebBoundary>
             <Boom />
           </WebBoundary>,
@@ -95,7 +109,7 @@ describe('WebErrorBoundary look', () => {
   const bg = (look) => {
     let r;
     act(() => {
-      r = TestRenderer.create(
+      r = createTracked(
         <WebBoundary look={look}>
           <Boom />
         </WebBoundary>,
@@ -119,7 +133,7 @@ describe('WebErrorBoundary (native)', () => {
   it('renders children unchanged', () => {
     let r;
     act(() => {
-      r = TestRenderer.create(
+      r = createTracked(
         <NativeBoundary>
           <Text>on the phone</Text>
         </NativeBoundary>,

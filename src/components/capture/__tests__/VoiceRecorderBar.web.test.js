@@ -32,10 +32,24 @@ const tapVoice = async (tree) => {
 const mount = (props) => {
   let tree;
   act(() => {
-    tree = renderer.create(<VoiceRecorderBar onClip={jest.fn()} {...props} />);
+    tree = createTracked(<VoiceRecorderBar onClip={jest.fn()} {...props} />);
   });
   return tree;
 };
+
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// the icon font finishes loading and re-renders it once the test environment is gone, and the
+// error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
+// a function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+const createTracked = (...args) => {
+  const tree = renderer.create(...args);
+  mounted.push(tree);
+  return tree;
+};
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
 
 beforeEach(() => {
   jest.clearAllMocks();

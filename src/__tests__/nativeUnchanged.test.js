@@ -62,6 +62,20 @@ const FileSystem = require('expo-file-system/legacy');
 
 const NATIVE_PLATFORMS = ['ios', 'android'];
 
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// the icon font finishes loading and re-renders it once the test environment is gone, and the
+// error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
+// a function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+const createTracked = (...args) => {
+  const tree = create(...args);
+  mounted.push(tree);
+  return tree;
+};
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
+
 describe.each(NATIVE_PLATFORMS)('installed app on %s: nothing from the phone-browser work shows', (os) => {
   let restore;
   beforeEach(() => {
@@ -108,7 +122,7 @@ describe.each(NATIVE_PLATFORMS)('installed app on %s: nothing from the phone-bro
       const { Text } = require('react-native');
       let tree;
       await act(async () => {
-        tree = create(<WebErrorBoundary><Text>fine</Text></WebErrorBoundary>);
+        tree = createTracked(<WebErrorBoundary><Text>fine</Text></WebErrorBoundary>);
       });
       expect(tree.toJSON()).toEqual({ type: 'Text', props: expect.any(Object), children: ['fine'] });
     });
@@ -118,7 +132,7 @@ describe.each(NATIVE_PLATFORMS)('installed app on %s: nothing from the phone-bro
       expect(NoConnectionBanner()).toBeNull();
       let tree;
       await act(async () => {
-        tree = create(<NoConnectionBanner />);
+        tree = createTracked(<NoConnectionBanner />);
       });
       expect(tree.toJSON()).toBeNull();
     });

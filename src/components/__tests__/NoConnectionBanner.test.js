@@ -29,6 +29,20 @@ let act;
 let Banner;
 let NativeBanner;
 let dbWeb;
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// the icon font finishes loading and re-renders it once the test environment is gone, and the
+// error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
+// a function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+const createTracked = (...args) => {
+  const tree = TestRenderer.create(...args);
+  mounted.push(tree);
+  return tree;
+};
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
+
 beforeEach(() => {
   jest.resetModules();
   jest.spyOn(console, 'log').mockImplementation(() => {});
@@ -46,7 +60,7 @@ afterEach(() => jest.restoreAllMocks());
 const mount = async () => {
   let r;
   await act(async () => {
-    r = TestRenderer.create(<Banner />);
+    r = createTracked(<Banner />);
   });
   return r;
 };
@@ -97,7 +111,7 @@ describe('NoConnectionBanner (web)', () => {
     const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
     let r;
     await act(async () => {
-      r = TestRenderer.create(
+      r = createTracked(
         <SafeAreaProvider initialMetrics={metrics}>
           <Banner />
         </SafeAreaProvider>,

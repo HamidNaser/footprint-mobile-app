@@ -111,12 +111,26 @@ const press = async (tree, matcher) => {
 
 async function mount() {
   let tree;
-  await act(async () => { tree = create(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
+  await act(async () => { tree = createTracked(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
   await act(async () => {});
   return tree;
 }
 
 const asset = (id) => ({ id, filename: `${id}.HEIC`, mediaType: 'photo', width: 4032, height: 3024 });
+
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// the icon font finishes loading and re-renders it once the test environment is gone, and the
+// error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
+// a function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+const createTracked = (...args) => {
+  const tree = create(...args);
+  mounted.push(tree);
+  return tree;
+};
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
 
 beforeEach(() => {
   jest.clearAllMocks();

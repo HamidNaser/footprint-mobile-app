@@ -32,11 +32,25 @@ async function launch(os) {
   const restore = jest.replaceProperty(Platform, 'OS', os);
   let tree;
   await act(async () => {
-    tree = create(<App />);
+    tree = createTracked(<App />);
   });
   restore.restore();
   return tree;
 }
+
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// the icon font finishes loading and re-renders it once the test environment is gone, and the
+// error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
+// a function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+const createTracked = (...args) => {
+  const tree = create(...args);
+  mounted.push(tree);
+  return tree;
+};
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
 
 describe('App no-connection notice', () => {
   it('is mounted on the phone browser', async () => {

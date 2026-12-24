@@ -65,6 +65,20 @@ const press = async (t) => {
 
 let restore;
 let alertSpy;
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// the icon font finishes loading and re-renders it once the test environment is gone, and the
+// error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
+// a function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+const createTracked = (...args) => {
+  const tree = renderer.create(...args);
+  mounted.push(tree);
+  return tree;
+};
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   restore = jest.replaceProperty(Platform, 'OS', 'web');
@@ -87,7 +101,7 @@ describe('Save photo in the phone browser (076 T027)', () => {
   const mountSheet = (onSaved) => {
     let t;
     act(() => {
-      t = renderer.create(<ShareMemorySheet visible memory={OWN_MEMORY} onClose={jest.fn()} onSaved={onSaved} />);
+      t = createTracked(<ShareMemorySheet visible memory={OWN_MEMORY} onClose={jest.fn()} onSaved={onSaved} />);
     });
     return t;
   };
@@ -130,7 +144,7 @@ describe('Save photo in the phone browser (076 T027)', () => {
     MediaApi.getMedia.mockResolvedValue({});
     let t;
     act(() => {
-      t = renderer.create(<ShareMemorySheet visible memory={OWN_MEMORY} onClose={jest.fn()} />);
+      t = createTracked(<ShareMemorySheet visible memory={OWN_MEMORY} onClose={jest.fn()} />);
     });
     await press(t);
     expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining('Could not get this photo right now.'));

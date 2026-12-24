@@ -47,6 +47,20 @@ const unreadableFile = () => {
   return f;
 };
 
+// Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
+// the icon font finishes loading and re-renders it once the test environment is gone, and the
+// error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
+// a function"), failing an unrelated suite at random in a full run.
+const mounted = [];
+const createTracked = (...args) => {
+  const tree = TestRenderer.create(...args);
+  mounted.push(tree);
+  return tree;
+};
+afterEach(() => {
+  mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+});
+
 afterEach(() => jest.restoreAllMocks());
 
 describe('MediaPicker (web)', () => {
@@ -82,7 +96,7 @@ describe('MediaPicker (web)', () => {
     const onMediaSelected = jest.fn();
     let r;
     await act(async () => {
-      r = TestRenderer.create(<MediaPicker onMediaSelected={onMediaSelected} />);
+      r = createTracked(<MediaPicker onMediaSelected={onMediaSelected} />);
     });
     await act(async () => {
       r.root.findAll((n) => n.props.onPress && n.props.style)[0].props.onPress();
@@ -96,7 +110,7 @@ describe('MediaPicker (web)', () => {
     checkAbility.mockReturnValueOnce({ ability: 'files', available: false, message: 'Your browser can not open files.' });
     let r;
     await act(async () => {
-      r = TestRenderer.create(<MediaPicker onMediaSelected={jest.fn()} />);
+      r = createTracked(<MediaPicker onMediaSelected={jest.fn()} />);
     });
     expect(texts(r)).toContain('Your browser can not open files.');
   });
@@ -106,7 +120,7 @@ describe('MediaPicker (web)', () => {
     const onMediaSelected = jest.fn();
     let r;
     await act(async () => {
-      r = TestRenderer.create(<MediaPicker onMediaSelected={onMediaSelected} />);
+      r = createTracked(<MediaPicker onMediaSelected={onMediaSelected} />);
     });
     await act(async () => {
       r.root.findAll((n) => n.props.onPress && n.props.style)[0].props.onPress();
