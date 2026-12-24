@@ -182,3 +182,19 @@ describe('CaptureLocation: a browser location problem is passed on in plain word
     expect(listener).not.toHaveBeenCalled();
   });
 });
+
+describe('CaptureLocation: a problem is reported only when no place is had at all (076 T030 fix)', () => {
+  const { onLocationProblem } = require('../CaptureLocation');
+  it('stays quiet when the fresh fix failed but a last known place stands in', async () => {
+    jest.clearAllMocks();
+    clearCachedLocation();
+    setCaptureEnabled(true);
+    const listener = jest.fn();
+    const off = onLocationProblem(listener);
+    LocationService.getCurrentLocation.mockRejectedValue(Object.assign(new Error('x'), { userMessage: 'm' }));
+    LocationService.getLastKnownLocation.mockResolvedValue({ latitude: 1, longitude: 2, accuracy: 3 });
+    expect(await stampLocation()).toEqual({ lat: 1, lng: 2, accuracy: 3 });
+    expect(listener).not.toHaveBeenCalled();
+    off();
+  });
+});

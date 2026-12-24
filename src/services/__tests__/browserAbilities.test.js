@@ -159,3 +159,10 @@ describe('file and import wording (076 T027)', () => {
     expect(native.importUnavailableMessage()).toBe('');
   });
 });
+
+describe('recorderPanelMessage (076 T029 fix)', () => {
+  it('says to type instead in the browser, and nothing on the installed apps', () => {
+    expect(require('../browserAbilities.web').recorderPanelMessage()).toMatch(/type your memory instead/i);
+    expect(require('../browserAbilities').recorderPanelMessage()).toBe('');
+  });
+});

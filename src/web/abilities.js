@@ -5,5 +5,6 @@ export {
   permissionDeniedMessage,
   fileUnreadableMessage,
   importUnavailableMessage,
+  recorderPanelMessage,
   draftPiecesGoneMessage,
 } from '../services/browserAbilities';

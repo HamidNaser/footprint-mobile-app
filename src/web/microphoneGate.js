@@ -13,6 +13,12 @@ export function pickAudioMimeType(recorderClass = typeof MediaRecorder !== 'unde
   return CANDIDATES.find((type) => recorderClass.isTypeSupported(type));
 }
 
+/** The browser-only recorder options: the supported format if any, else left to the browser. */
+export function webRecordingOptions(recorderClass) {
+  const mimeType = pickAudioMimeType(recorderClass);
+  return { ...(mimeType ? { mimeType } : {}), bitsPerSecond: 128000 };
+}
+
 /** Plain-words message when the browser cannot record here; empty when it can (always, natively). */
 export function microphoneUnavailableMessage() {
   if (Platform.OS !== 'web') return '';

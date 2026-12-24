@@ -47,3 +47,8 @@ export function importUnavailableMessage() {
 export function draftPiecesGoneMessage() {
   return '';
 }
+
+/** Native has the real recorder, so the panel has nothing to say. */
+export function recorderPanelMessage() {
+  return '';
+}

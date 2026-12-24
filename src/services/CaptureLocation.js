@@ -102,6 +102,7 @@ export async function stampLocation() {
     return cached;
   }
 
+  let freshError = null;
   try {
     const fresh = await LocationService.getCurrentLocation({
       // Balanced rather than best: a memory needs to know which city, not which doorway,
@@ -119,17 +120,21 @@ export async function stampLocation() {
   } catch (error) {
     // Expected often enough to be unremarkable: permission refused, indoors, aeroplane
     // mode, a cold start that outran the timeout.
-    reportProblem(error);
+    freshError = error;
   }
 
+  let lastKnown = null;
   try {
     // A stale fix beats no fix. Somewhere approximately right is far more useful to a
     // timeline than a memory that happened nowhere.
     const last = await LocationService.getLastKnownLocation();
-    return toCoordinate(last);
+    lastKnown = toCoordinate(last);
   } catch {
-    return null;
+    lastKnown = null;
   }
+  // Said only when there is no place at all; a stand-in place is not a problem for the person.
+  if (!lastKnown) reportProblem(freshError);
+  return lastKnown;
 }
 
 /**

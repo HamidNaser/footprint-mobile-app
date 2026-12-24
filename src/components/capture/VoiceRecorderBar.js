@@ -77,7 +77,7 @@ import {
   AudioQuality,
 } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
-import { pickAudioMimeType, microphoneUnavailableMessage, microphoneDeniedMessage } from '../../web/microphoneGate';
+import { webRecordingOptions, microphoneUnavailableMessage, microphoneDeniedMessage } from '../../web/microphoneGate';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 
@@ -133,7 +133,7 @@ const VOICE_RECORDING_OPTIONS = {
   android: { outputFormat: 'mpeg4', audioEncoder: 'aac' },
   ios: { outputFormat: IOSOutputFormat.MPEG4AAC, audioQuality: AudioQuality.MEDIUM },
   // Browser only: the format this browser can record (webm in Chrome, mp4 in iOS Safari).
-  web: { mimeType: pickAudioMimeType() || 'audio/webm', bitsPerSecond: 128000 },
+  web: webRecordingOptions(),
 };
 
 /**

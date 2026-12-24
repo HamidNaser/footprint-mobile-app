@@ -11,9 +11,8 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
-import { checkAbility } from '../../web/abilities';
+import { checkAbility, recorderPanelMessage } from '../../web/abilities';
 
-const STILL_NOT_HERE = "Recording a voice note isn't available in this panel. You can type your memory instead, or use the Aqrava app.";
 
 export const RecordingQuality = {
   LOW: 'low',
@@ -44,7 +43,7 @@ export const AudioRecorder = ({
       </View>
       <Text style={styles.title}>Audio Recording Not Available</Text>
       <Text style={styles.subtitle}>
-        {checkAbility('microphone').message || STILL_NOT_HERE}
+        {checkAbility('microphone').message || recorderPanelMessage()}
       </Text>
       {onCancel && (
         <TouchableOpacity style={styles.cancelButton} onPress={onCancel}>

@@ -1,12 +1,7 @@
 /**
- * 053 T16 -- InterviewModeScreen: "Record a story".
- *
- * Mounted through a real `@react-navigation/native-stack`, not in isolation -- research R4's bug
- * is specifically that `AppNavigator` registered this screen as a component reading `person`,
- * `place`, `memory`, `onClose` as PROPS it was never given (the real fix is `route.params` and
- * `navigation.goBack()`), which an isolated render driven by hand-built props would never catch:
- * it would happily hand the screen exactly the props it expects and prove nothing about what the
- * navigator actually gives it.
+ * Feature 076 T029 -- InterviewModeScreen recording in a phone browser: the recording format
+ * the browser supports, the microphone check, the message and a typing box when there is no
+ * microphone, and how to allow it when the person says no. Mounted through a real native stack.
  */
 
 jest.mock('react-native-safe-area-context', () => {
@@ -73,7 +68,7 @@ jest.mock('expo-audio', () => ({
   RecordingPresets: { HIGH_QUALITY: { extension: '.m4a', web: { mimeType: 'audio/webm', bitsPerSecond: 128000 } } },
 }));
 jest.mock('../../web/microphoneGate', () => ({
-  pickAudioMimeType: jest.fn(() => 'audio/mp4'),
+  webRecordingOptions: jest.fn(() => ({ mimeType: 'audio/mp4', bitsPerSecond: 128000 })),
   microphoneUnavailableMessage: jest.fn(() => ''),
   microphoneDeniedMessage: jest.fn(() => 'Mic is blocked.'),
 }));
@@ -90,7 +85,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import InterviewModeScreen from '../InterviewModeScreen';
-import { startInterview, updateInterview, completeInterview } from '../../api/PlacesApi';
+import { startInterview } from '../../api/PlacesApi';
 import { useAudioRecorder } from 'expo-audio';
 const gate = require('../../web/microphoneGate');
 

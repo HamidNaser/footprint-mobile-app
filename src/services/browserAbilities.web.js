@@ -130,3 +130,8 @@ export function draftPiecesGoneMessage(count = 1) {
   const what = count === 1 ? 'A photo or recording from your draft is' : `${count} photos or recordings from your draft are`;
   return `${what} gone, because the browser lets go of them when the page reloads. The rest of your draft is kept. Please choose ${count === 1 ? 'it' : 'them'} again.`;
 }
+
+/** The old recorder panel is only a message in the browser; recording is the Voice button. */
+export function recorderPanelMessage() {
+  return "Recording a voice note isn't available in this panel. You can type your memory instead, or use the Aqrava app.";
+}

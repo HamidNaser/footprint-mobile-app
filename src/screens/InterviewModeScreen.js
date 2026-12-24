@@ -44,7 +44,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { photoAccess, uploadFailureMessage } from '../utils/photoAccess';
 import MediaApi from '../api/MediaApi';
 import { isEntryId } from '../api/PlacesApi';
-import { pickAudioMimeType, microphoneUnavailableMessage, microphoneDeniedMessage } from '../web/microphoneGate';
+import { webRecordingOptions, microphoneUnavailableMessage, microphoneDeniedMessage } from '../web/microphoneGate';
 import { createInterviewSession } from '../utils/interviewSession';
 import { INTERVIEW_QUESTIONS } from '../utils/interviewQuestions';
 import { VisibilityOptions, VISIBILITY_CONFIG } from '../components/journal/JournalComposeModal';
@@ -385,9 +385,10 @@ const NavigationButtons = memo(({
 
 // The installed apps' preset, unchanged. In a phone browser it also names the format that browser
 // can record (webm in Chrome, mp4 in iOS Safari), which the preset's fixed webm would miss.
+const { mimeType: _presetMime, ...PRESET_WEB } = RecordingPresets.HIGH_QUALITY.web || {};
 const INTERVIEW_RECORDING_OPTIONS = {
   ...RecordingPresets.HIGH_QUALITY,
-  web: { ...RecordingPresets.HIGH_QUALITY.web, mimeType: pickAudioMimeType() || RecordingPresets.HIGH_QUALITY.web?.mimeType },
+  web: { ...PRESET_WEB, ...webRecordingOptions() },
 };
 
 /**

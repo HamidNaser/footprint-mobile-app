@@ -8,6 +8,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 
 jest.mock('../../../web/abilities', () => ({
   checkAbility: jest.fn(() => ({ ability: 'microphone', available: false, message: 'No mic here. Type instead.' })),
+  recorderPanelMessage: () => "Recording a voice note isn't available. You can type your memory instead.",
 }));
 const { checkAbility } = require('../../../web/abilities');
 const { AudioRecorder } = require('../AudioRecorder.web');

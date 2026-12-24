@@ -64,3 +64,11 @@ describe('microphoneDeniedMessage', () => {
     expect(microphoneDeniedMessage()).toBe('');
   });
 });
+
+describe('the recording format option (no supported type)', () => {
+  it('leaves mimeType out of the options so the browser chooses', () => {
+    const { webRecordingOptions } = require('../microphoneGate');
+    expect(webRecordingOptions({ isTypeSupported: () => false })).toEqual({ bitsPerSecond: 128000 });
+    expect(webRecordingOptions({ isTypeSupported: (t) => t === 'audio/mp4' })).toEqual({ mimeType: 'audio/mp4', bitsPerSecond: 128000 });
+  });
+});

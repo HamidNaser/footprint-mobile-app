@@ -55,10 +55,11 @@ describe('getCurrentLocation', () => {
     expect(geo.getCurrentPosition).not.toHaveBeenCalled();
   });
   it('gives the "not available" message when no position can be found or it takes too long', async () => {
-    checkAbility.mockReturnValueOnce({ available: true, message: '' });
+    const notFound = /couldn't find where you are/;
     geo.getCurrentPosition.mockImplementation((_ok, err) => err({ code: 2 }));
-    checkAbility.mockReturnValue({ ability: 'location', available: true, message: '' });
-    await expect(LocationService.getCurrentLocation()).rejects.toMatchObject({ userMessage: expect.stringMatching(/./) });
+    await expect(LocationService.getCurrentLocation()).rejects.toMatchObject({ userMessage: expect.stringMatching(notFound) });
+    geo.getCurrentPosition.mockImplementation((_ok, err) => err({ code: 3 }));
+    await expect(LocationService.getCurrentLocation()).rejects.toMatchObject({ userMessage: expect.stringMatching(notFound) });
   });
 });
 

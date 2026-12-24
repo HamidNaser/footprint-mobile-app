@@ -114,3 +114,22 @@ describe('constants', () => {
     expect(AnswerType.BOOLEAN).toBe('boolean');
   });
 });
+
+describe('toAnswerDtos: a typed answer to a voice question (076 T029)', () => {
+  const q = [{ id: 'q4', text: 'What do you remember most?', type: 'audio' }];
+
+  it('is kept as a text answer with the typed words, not dropped', () => {
+    const out = toAnswerDtos(q, { q4: { type: 'text', text: 'The sea air' } });
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ questionId: 'q4', questionText: 'What do you remember most?', type: 'text', text: 'The sea air', mediaUrl: null });
+  });
+
+  it('drops a typed answer that is only spaces', () => {
+    expect(toAnswerDtos(q, { q4: { type: 'text', text: '   ' } })).toEqual([]);
+  });
+
+  it('leaves a recording exactly as before', () => {
+    const out = toAnswerDtos(q, { q4: { url: 'https://m/x.m4a', durationSeconds: 4.6 } });
+    expect(out[0]).toMatchObject({ type: 'audio', mediaUrl: 'https://m/x.m4a', durationSeconds: 5, text: null });
+  });
+});

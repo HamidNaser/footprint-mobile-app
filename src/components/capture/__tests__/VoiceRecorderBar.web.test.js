@@ -14,7 +14,7 @@ jest.mock('expo-audio', () => ({
   AudioQuality: { MEDIUM: 'medium' },
 }));
 jest.mock('../../../web/microphoneGate', () => ({
-  pickAudioMimeType: jest.fn(() => 'audio/mp4'),
+  webRecordingOptions: jest.fn(() => ({ mimeType: 'audio/mp4', bitsPerSecond: 128000 })),
   microphoneUnavailableMessage: jest.fn(() => ''),
   microphoneDeniedMessage: jest.fn(() => 'Mic is blocked.'),
 }));
