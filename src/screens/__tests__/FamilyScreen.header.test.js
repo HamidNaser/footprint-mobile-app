@@ -36,7 +36,8 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn(), clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
-jest.mock('../../hooks/useWaitingCount', () => ({ useWaitingCount: () => 9 }));
+const mockWaiting = { count: 9 };
+jest.mock('../../hooks/useWaitingCount', () => ({ useWaitingCount: () => mockWaiting.count }));
 jest.mock('../../services/FamilyOfferService', () => ({ getFamilyOffers: jest.fn(() => Promise.resolve([])), refreshLocalMemories: jest.fn() }));
 jest.mock('../../services/FamilyService', () => ({ getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(),
   getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(),
@@ -113,6 +114,7 @@ async function mount(look = 'white', view = 'me', route) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockWaiting.count = 9;
   navigation = { navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), addListener: jest.fn(() => () => {}) };
   useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Layla', lastName: 'Hassan', avatarUrl: null }, accessToken: 'tok' });
   useFamilyTree.mockReturnValue({
@@ -148,7 +150,6 @@ describe('the view switch (FR-011)', () => {
 
   it('marks the selected view as a pill on a soft track: white on White, a lifted panel on Dark', async () => {
     for (const look of ['white', 'dark']) {
-      const p = palettes[look];
       const root = await mount(look);
       const [track] = byTestId(root, 'family-view-switch');
       const trackFill = flat(track).backgroundColor;
@@ -171,7 +172,6 @@ describe('the view switch (FR-011)', () => {
         const w = o.findAllByType(Text).find((t) => textOf(t).trim() !== '');
         expect(contrast(parseColour(flat(w).color), parseColour(trackFill))).toBeGreaterThanOrEqual(4.5);
       });
-      expect(p).toBeTruthy();
       await unmountAll();
     }
   });
@@ -218,7 +218,6 @@ describe('"Add a relative", "Requests" and "Invite family" on one line at 390 wi
   const EM = 0.55;
   const ids = ['add-relative-button', 'family-requests-banner', 'invite-family-button'];
   const node = (root, id) => byTestId(root, id)[0];
-  const horizontal = (s, side) => (s[`${side}Horizontal`] ?? s[side] ?? 0);
   const sideSum = (s, kind) => (s[`${kind}Left`] ?? s[`${kind}Horizontal`] ?? s[kind] ?? 0)
     + (s[`${kind}Right`] ?? s[`${kind}Horizontal`] ?? s[kind] ?? 0);
 
@@ -268,8 +267,31 @@ describe('"Add a relative", "Requests" and "Invite family" on one line at 390 wi
       used += sideSum(s, 'padding') + sideSum(s, 'margin') + (s.borderWidth ?? 0) * 2
         + textOf(label).length * ts.fontSize * EM;
     });
-    expect(horizontal(rowStyle, 'padding') >= 0).toBe(true);
     expect(used).toBeLessThanOrEqual(WIDTH);
+  });
+
+  it('with 99 waiting the labels may wrap inside their buttons, but nothing is cut off and the three stay in one row', async () => {
+    mockWaiting.count = 99;
+    const root = await mount();
+    expect(textOf(node(root, 'family-requests-banner'))).toBe('Requests 99 ›');
+    const [row] = byTestId(root, 'family-actions');
+    const style = flat(row);
+    expect(style.flexDirection).toBe('row');
+    expect(style.flexWrap === undefined || style.flexWrap === 'nowrap').toBe(true);
+    const inRow = row.findAll((n) => typeof n.type === 'string' && ids.includes(n.props?.testID)).map((n) => n.props.testID);
+    expect([...new Set(inRow)]).toEqual(ids);
+    ids.forEach((id) => {
+      const b = node(root, id);
+      // wrapping is allowed: the button shrinks to share the row instead of overflowing it ...
+      expect(flat(b).flexShrink).toBeGreaterThan(0);
+      expect(flat(b).width).toBeUndefined();
+      // ... and a label that wraps is never truncated
+      b.findAllByType(Text).forEach((t) => {
+        expect(t.props.numberOfLines).toBeUndefined();
+        expect(t.props.ellipsizeMode).toBeUndefined();
+        expect(t.props.adjustsFontSizeToFit).toBeUndefined();
+      });
+    });
   });
 
   it('each still does exactly what it did', async () => {
@@ -349,8 +371,8 @@ describe('household colours stay readable on White and on Dark (FR-019, SC-001)'
 
     it(`${look}: the selected row stands out clearly from its household's tint`, async () => {
       const root = await mount(look);
-      const nora = pressable(root, (pr) => pr.accessibilityLabel === 'Child Two Layla Hassan')[0];
-      await press(nora);
+      const childRow = pressable(root, (pr) => pr.accessibilityLabel === 'Child Two Layla Hassan')[0];
+      await press(childRow);
       await flush();
       const [row] = hosts(root, (pr) => pr.accessibilityState?.selected === true && pr.accessibilityRole !== 'tab');
       expect(row).toBeTruthy();

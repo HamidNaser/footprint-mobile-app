@@ -49,6 +49,7 @@ export function householdsOf(units, palette) {
   return list.map((unit, index) => {
     const colour = householdColour(palette.primary, index, palette.surface);
     const children = Array.isArray(unit.children) ? unit.children : [];
+    const tint = householdTint(colour, palette.surface);
     return {
       key: unit.id,
       name: familyNameOf(unit.name),
@@ -58,9 +59,9 @@ export function householdsOf(units, palette) {
       people: [unit, ...(unit.spouse ? [unit.spouse] : []), ...children],
       index,
       colour,
-      tint: householdTint(colour, palette.surface),
+      tint,
       writing: householdTintWriting(colour, palette),
-      selected: selectedOnTint(colour, householdTint(colour, palette.surface), palette),
+      selected: selectedOnTint(colour, tint, palette),
     };
   });
 }
