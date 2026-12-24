@@ -1,6 +1,7 @@
 name: CI
 
-# Quality gates only -- this workflow never builds or ships anything.
+# Quality gates only -- this workflow never ships anything. It runs the tests and, since feature
+# 076, exports the web build to check it still builds (the export is thrown away, never deployed).
 # Releases are deliberate and live in release.yml (manual trigger).
 on:
   pull_request:

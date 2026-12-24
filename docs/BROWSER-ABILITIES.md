@@ -50,15 +50,36 @@ message because the browser version simply does not offer them. The wording live
   say, so there it does not sync (the person's mobile data is never used by guess). "Cloud sync" mode is
   not affected.
 
-**Not the same as the installed app:** a photo or recording kept in an unsaved draft is lost when the page
-reloads, and the draft says so. Phones with a notch get the whole screen (`viewport-fit=cover`), and the
+**Not the same as the installed app:** an unsaved draft's text comes back after a reload, but a photo or
+recording kept in it is lost when the page reloads, and the draft says so. (Until the final review the
+web database did not keep the `capture_drafts` table at all, so the whole draft, text included, was lost
+silently; it now does, see *The web database* below.) Phones with a notch get the whole screen (`viewport-fit=cover`), and the
 screens pad themselves by the notch as the installed app does.
+
+**One origin, one sign-in.** The phone version and the website are served from the same address
+(`https://aqrava.com`), so they share the browser's storage and the same sign-in keys,
+`footprint_access_token` and `footprint_refresh_token` in `localStorage`: signing in on one signs in the
+other. Signing out is not quite symmetric. The phone version's logout (`AuthContext.logout` and
+`SecureTokenStore.web.js` `clearTokens`) removes both tokens, `footprint_token_expiry` and its own
+profile `@footprint_auth`, but leaves the website's profile `footprint_user`. The website's logout
+(`src/services/authService.js` in `foot-print-web`) removes both tokens and `footprint_user`, but leaves
+the phone version's `@footprint_auth`, `footprint_token_expiry` and its local data `footprint_db`. So a
+stale profile key can remain in the other version after signing out of one; the tokens themselves are
+gone either way.
+
+**Size of the first download.** Measured 2026-12-24 (`npm run build:web`, then the files in
+`dist/_expo/static/js`): two files, 3,432,754 bytes in total (3,387,488 and 45,266), about 929 KB
+gzip-compressed (913,818 and 14,774 with `gzip -9`). The plan's goal is a first screen no slower than
+the website's on the same phone; this figure is the input to that check on a real phone, not the check.
 
 **The deploy is manual.** Nothing deploys by itself. The owner runs the workflow `deploy-web.yml`
 (`.github/workflows/deploy-web.yml`) from the Actions tab and types `deploy` to confirm. It builds the site
 and copies it into the `__phone/` folder of the website's bucket; it never touches the website itself. An
-agent or a builder never runs it. A phone is sent to this build only once the owner has switched the phone
-rule on (it ships switched off).
+agent or a builder never runs it. It runs the test suite before it builds, so a failing build is never
+shipped. It needs the repository secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME`
+and **`CLOUDFRONT_DISTRIBUTION_ID`** (for the `__phone/*` invalidation); adding that last one is the
+owner's step O2. A phone is sent to this build only once the owner has switched the phone rule on (it
+ships switched off).
 
 ## Review stage: how `sskit-review` sees the phone version, T036
 
@@ -136,7 +157,7 @@ this audit also notes because voice is an ability in FR-009.
 | `expo-video-thumbnails` | `media/VideoThumbnail.js` | **Web sibling** (`VideoThumbnail.web.js`). |
 | `expo-location` | `services/LocationService.js`, `hooks/usePlaceRuleCheck.js` | **Works** in principle: expo-location's web code uses `navigator.geolocation`, and only on a secure page. Background permission and background updates do not exist on the web. If the person says no, the library answers "denied" and the app carries on only if the caller handles it. No sibling, no message. Verdict: **works, but nothing tells the person why it failed**; needs the real-phone checklist. |
 | `expo-file-system` (`/legacy`) | `api/MediaApi.js`, `services/FileService.js`, `services/CaptureDraftStore.js`, `services/AccountWipe.js`, `utils/contentHash.js`, `components/places/ShareMemorySheet.js` | `MediaApi` has a **web sibling** (`MediaApi.web.js`, uses `fetch` and `Blob`). The other five have **no sibling**. On web the library's legacy module is a shim where `documentDirectory` and `cacheDirectory` are `null` and the file calls are missing, so `FileService` (paths become `"nullmedia/"`), `CaptureDraftStore` (capture drafts), `contentHash` (hashing a picked photo) and `ShareMemorySheet` (saving a card to share) **crash or silently fail** when reached. `AccountWipe` only runs on sign-out and fails inside its own error handling. |
-| `expo-sqlite` | `database/index.js` | **Web sibling** (`database/index.web.js`, an in-memory store saved to `localStorage`). Works, but it is not the phone's database: it is lost if the person clears site data, private mode may not save it, and `localStorage` is small (a few MB), so many entries or photos' details can fill it. Test files `require('expo-sqlite')` only under jest. |
+| `expo-sqlite` | `database/index.js` | **Web sibling** (`database/index.web.js`, an in-memory store saved to `localStorage`; since the final review it runs the app's own statements, see *The web database* below). Works, but it is not the phone's database: it is lost if the person clears site data, private mode may not save it, and `localStorage` is small (a few MB), so many entries or photos' details can fill it. Test files `require('expo-sqlite')` only under jest. |
 | `@react-native-community/netinfo` | `sync/NetworkMonitor.js`, `screens/LoginScreen.js` (native only: guarded by `Platform.OS !== 'web'`), `data/pendingAnswers.js` | The library has web code (`navigator.onLine` plus the `online` and `offline` events), so **works**. `onLine` is only "a network is attached", not "the internet answers", so it can say online when the server cannot be reached. `NetworkMonitor` has no sibling and does not tell the person when they are offline. |
 | `react-native-maps` | 10 files in `components/map/`, `components/timeline/`, `components/journal/` | Every one has a **web sibling** (placeholder text, "maps are not supported on web"); `EntryGalleryModal.js` also `require`s the library lazily, behind a web check. The placeholder is plain text but does not say what to do instead. |
 
@@ -163,7 +184,34 @@ What the person sees, and what is and is not promised.
 
 - **A small bar at the top** (`src/components/NoConnectionBanner.web.js`, mounted in `App.js` on the web build only; iOS and Android keep their tree) says in plain words when the browser reports no connection (`navigator.onLine`, and the `online` / `offline` events, through `src/sync/NetworkMonitor.web.js`) and when the browser cannot keep what is written. It shows nothing otherwise. It uses the amber fill the app's "Connecting" banner already uses.
 - **"Opening with no connection" means precisely this.** A phone that has never loaded the page cannot get the app at all with no connection: there is no service worker (adding one is out of scope), so the browser shows its own offline page. What this feature covers is the app **once it has loaded, or is reloaded from the browser's own cache**, with no connection: it shows the plain message, not a blank page. A connection lost after loading shows the bar as soon as the browser says so.
-- **What offline writes mean on the web.** What is written while offline is kept only in this browser's storage on this phone (`database/index.web.js` saves to `localStorage`), so the message says to come back to it in the same browser. It does **not** promise it is "sent when you're back online": the web database is a simplified stand-in for the phone's SQLite, and nothing in this task proves the sync queue replays from it. The earlier wording ("what you do is sent when you're back online") was softened for that reason. `BrowserAbilities` `connection` now reads: "You're offline. Some things need a connection. What you write now is kept only in this browser on this phone, so come back to it in the same browser."
+- **What offline writes mean on the web.** What is written while offline is kept only in this browser's storage on this phone (`database/index.web.js` saves to `localStorage`), so the message says to come back to it in the same browser. It does **not** promise it is "sent when you're back online": the web database is a simplified stand-in for the phone's SQLite. (Since the final review the sync queue on it is tested to send each operation once and to leave completed ones out, see *The web database* below, but no real-phone run has shown an offline write replaying.) The earlier wording ("what you do is sent when you're back online") was softened for that reason. `BrowserAbilities` `connection` now reads: "You're offline. Some things need a connection. What you write now is kept only in this browser on this phone, so come back to it in the same browser."
 - **Storage is checked before it is relied on.** `initializeDatabase()` runs the storage check, and every save to `localStorage` that fails (full, or switched off in a private window) raises the plain "Your browser can't keep things on this device right now" message in the same bar, which clears when a later save works. `getStorageProblem()` and `onStorageProblem()` are how the bar reads it.
 - **Unsaved drafts after a reload.** A piece captured in the browser is kept as a `blob:` address, which the browser lets go of when the page reloads. When a draft is restored on the web, `CaptureDraftStore.load` checks each such piece, drops the ones that can no longer be read, and sets `droppedPieces` and `droppedMessage`; the capture screen shows the message in its existing notice. Text pieces and remote media are never checked; iOS and Android are untouched. The notice is handed back once, beside the draft, and not kept on it; the stored row is rewritten without the lost pieces, so the next visit has nothing to report.
 - **Not covered.** "Online" from the browser only means a network is attached, not that the server answers (see the audit row for `@react-native-community/netinfo`). No real-phone checklist run is part of this task.
+
+## The web database, final review
+
+`src/database/index.web.js` used to know six table names and recognise SQL by substring. Three
+things followed, all silent: `INSERT INTO capture_drafts` stored nothing (so an unsaved capture,
+text included, was gone after a reload); `WHERE status = ?` on `sync_queue` returned completed
+operations too, and `UPDATE ... SET` matched on `local_id` and only bumped `updated_at`, so
+`SyncQueue.markCompleted` never took effect and every sync cycle re-sent the same operations; and an
+entry edit (`UPDATE journal_entries SET ...`) never reached the stored row.
+
+Now every table comes from the native schema (`src/database/schema.js`: columns, primary key and
+defaults), and statements run through `src/database/webSql.js`, a small engine for exactly the
+statement shapes the app issues (listed at the top of that file; `index.web.sql.test.js` runs each
+one). It honours `WHERE`, `ORDER BY`, `LIMIT ? OFFSET ?`, `GROUP BY` with `COUNT`, `UPDATE ... SET`,
+`ON CONFLICT ... DO UPDATE`, `INSERT OR REPLACE / IGNORE`, refuses a duplicate primary key as SQLite
+does, and adds `withTransactionAsync` (which `SyncQueue.enqueueBatch` needs). A statement it cannot run
+throws instead of doing nothing. Tables the old web database did not keep, and what writes them:
+`capture_drafts` (CaptureDraftStore, unsaved captures), `media_queue` (DatabaseService.queueMedia:
+capture, PlaceMemory, JournalService, SyncEngine media uploads), `photo_metadata` (savePhotoMetadata:
+import), `sync_metadata` (SyncEngine's pull cursor), `cached_users` (cacheUser) and `cached_comments`
+(declared, no writer found).
+
+The Hub de-duplicates a batch-sync create by its client id (`JournalsController.cs` 1515-1518, a
+unique `(userId, clientId)` index in `MongoDbIndexInitializer.cs` 139-149), so a re-sent batch create
+does not make a second memory; the single-entry create the fallback uses carries no client id and is
+not de-duplicated.
+

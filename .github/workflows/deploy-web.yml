@@ -47,6 +47,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # A manual deploy must not ship a build whose tests fail.
+      - name: Test
+        run: npx jest --silent
+
       - name: Build web bundle
         run: npx expo export --platform web
         env:
