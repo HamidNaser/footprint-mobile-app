@@ -57,10 +57,15 @@ describe('UnplacedCard', () => {
   });
 });
 
-describe('UnplacedCard avatar (final review)', () => {
-  it('draws each person with the app Avatar, not its own initial', () => {
-    const Avatar = require('../../Avatar').default;
+describe('UnplacedCard faces (078)', () => {
+
+  it('shows each person as a drawn face with a ring, never letters or initials (FR-001, FR-002)', () => {
     const r = mount({ people: [rana, sami] });
-    expect(r.root.findAll((n) => n.type === (Avatar.type || Avatar))).toHaveLength(2);
+    const faces = find(r, 'family-face').filter((n) => typeof n.type === 'string');
+    expect(faces).toHaveLength(2);
+    expect(r.root.findAllByType(Text).map((t) => [].concat(t.props.children).join('')))
+      .not.toEqual(expect.arrayContaining(['AR', 'SS', 'A', 'S']));
+    const ring = faces[0].props.style.flat ? faces[0].props.style.flat(Infinity) : [].concat(faces[0].props.style);
+    expect(ring.some((s) => s && s.width >= 48 && s.width <= 64 && s.borderColor)).toBe(true);
   });
 });
