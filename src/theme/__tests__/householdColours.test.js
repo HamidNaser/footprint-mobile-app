@@ -32,11 +32,17 @@ describe('household colours (078 T008)', () => {
     expect(dark.primary).toBe(BASE);
   });
 
-  it.each(Object.entries(LOOKS))('on %s, the first household is the base itself, darkened only as needed', (_n, p) => {
-    const c = householdColour(BASE, 0, p.surface);
-    // #4361ee already reaches 4.5 against white, so it must come back untouched.
+  it('on Dark, the first household is the base itself (already 4.5 to 1 against white writing)', () => {
     expect(contrastRatio('#ffffff', BASE)).toBeGreaterThanOrEqual(4.5);
-    expect(c.toLowerCase()).toBe(BASE);
+    expect(householdColour(BASE, 0, dark.surface)).toBe(BASE);
+  });
+
+  it('on White, the first household is the base darkened only as far as its writing on its tint needs', () => {
+    const c = householdColour(BASE, 0, white.surface);
+    expect(c).not.toBe(BASE);
+    expect(Math.abs(turn(BASE, c))).toBeLessThan(3);
+    expect(contrastRatio(BASE, householdTint(BASE, white.surface))).toBeLessThan(4.5);
+    expect(contrastRatio(c, householdTint(c, white.surface))).toBeGreaterThanOrEqual(4.5);
   });
 
   it('turns the hue by the table and repeats after six', () => {
@@ -82,7 +88,7 @@ describe('household colours (078 T008)', () => {
 
   it('mixes the tint 89 percent toward the surface: white on White, the Dark surface on Dark', () => {
     const c = '#4361ee';
-    expect(householdTint(c, '#ffffff')).toBe('#f1f3fd');
+    expect(householdTint(c, '#ffffff')).toBe('#eaeefd');
     const onDark = householdTint(c, dark.surface);
     expect(onDark).not.toBe(householdTint(c, '#ffffff'));
     // Dark tint is dark: far nearer the Dark surface than white.
