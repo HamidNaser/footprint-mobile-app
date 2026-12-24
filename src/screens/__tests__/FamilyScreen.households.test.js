@@ -223,6 +223,28 @@ describe('Branch: households as cards (FR-003, US1.1, US5.1)', () => {
     });
   });
 
+  it('078 final review (P2): shows the birth year on the partner and child rows where the loaded family has one', async () => {
+    useFamilyTree.mockReturnValue({
+      branchData, listData, unplacedData: [], truncated: false,
+      // the people the screen already loaded (toMembersData): every placed person's birth year
+      peopleData: { people: [
+        { id: 'layla', name: 'Layla Hassan', birthYear: 1994 }, { id: 'omar', name: 'Omar Hassan', birthYear: 1991 },
+        { id: 'sami', name: 'Sami Hassan', birthYear: 2018 }, { id: 'nora', name: 'Nora Hassan', birthYear: 2020 },
+        { id: 'hana', name: 'Hana Hassan', birthYear: null },
+      ] },
+      isLoading: false, isLive: true, error: null, refresh: jest.fn(), clearTree: jest.fn(),
+    });
+    const root = await mount();
+    const textsIn = (label) => rowFor(root, label).findAll((n) => n.type === Text).map(textOf);
+    expect(textsIn('Omar Hassan, husband')).toContain('Born 1991');
+    expect(textsIn('Sami Hassan')).toContain('Born 2018');
+    expect(textsIn('Nora Hassan')).toContain('Born 2020');
+    // no year loaded, no line
+    expect(textsIn('Hana Hassan').some((t) => t.startsWith('Born'))).toBe(false);
+    // the head's own line, as before, once
+    expect(allTexts(root).filter((t) => t === 'Born 1994')).toHaveLength(1);
+  });
+
   it('draws no "Children" heading for a couple with no children', async () => {
     const root = await mount();
     await press(toggles(root)[2]);
