@@ -1,0 +1,109 @@
+/**
+ * Browser abilities, web side (feature 076, FR-009).
+ *
+ * Says, when asked, what this phone browser can do. Nothing is stored: every call looks at the
+ * browser again (constitution II). Messages are short and friendly, speak about the device and
+ * never about the memory, and say what to do instead.
+ *
+ * API:
+ *   checkAbility(name)           -> { ability, available, message }
+ *   permissionDeniedMessage(name) -> { ability, available: false, message }  (after the person says no)
+ */
+
+export const ABILITIES = [
+  'camera',
+  'library',
+  'files',
+  'microphone',
+  'location',
+  'storage',
+  'connection',
+];
+
+const NOT_AVAILABLE = {
+  camera:
+    "Your browser can't use the camera here. You can choose a photo instead, or use the Aqrava app.",
+  microphone:
+    "Your browser can't use the microphone here. You can type your memory instead, or use the Aqrava app.",
+  location:
+    "Your browser can't find where you are here. You can type the place in instead, or use the Aqrava app.",
+  storage:
+    "Your browser can't keep things on this device right now. What you write may be lost when you close this page. Try a normal (not private) window, or use the Aqrava app.",
+  connection: "You're offline. You can carry on, and what you do is sent when you're back online.",
+  library:
+    "Your browser can't open your photos here. You can choose a photo instead, or use the Aqrava app.",
+  files:
+    "Your browser can't open files here. Try again in another browser, or use the Aqrava app.",
+};
+
+const DENIED = {
+  camera:
+    'The camera is blocked for this page. To allow it, tap the lock or settings icon beside the address, choose Camera, then Allow, and reload the page. You can carry on without it: choose a photo instead.',
+  microphone:
+    'The microphone is blocked for this page. To allow it, tap the lock or settings icon beside the address, choose Microphone, then Allow, and reload the page. You can carry on without it: type your memory instead.',
+  location:
+    "Your location is blocked for this page. To allow it, tap the lock or settings icon beside the address, choose Location, then Allow, and reload the page. You can carry on without it: type the place in instead.",
+};
+
+const GENERIC_DENIED =
+  'This is blocked for this page. To allow it, tap the lock or settings icon beside the address and allow it, then reload the page. You can carry on without it.';
+const UNKNOWN = "Your browser can't do this here. You can use the Aqrava app instead.";
+
+function hasMedia() {
+  return (
+    typeof window !== 'undefined' &&
+    window.isSecureContext === true &&
+    typeof navigator !== 'undefined' &&
+    !!navigator.mediaDevices &&
+    typeof navigator.mediaDevices.getUserMedia === 'function'
+  );
+}
+
+function hasLocation() {
+  return typeof navigator !== 'undefined' && !!navigator.geolocation;
+}
+
+function canWriteStorage() {
+  try {
+    const key = '__aqrava_storage_check__';
+    window.localStorage.setItem(key, '1');
+    window.localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isOnline() {
+  return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
+function isAvailable(name) {
+  switch (name) {
+    case 'camera':
+    case 'microphone':
+      return hasMedia();
+    case 'location':
+      return hasLocation();
+    case 'storage':
+      return canWriteStorage();
+    case 'connection':
+      return isOnline();
+    case 'library':
+    case 'files':
+      // A browser always has a file chooser; the app uses it for both.
+      return typeof document !== 'undefined';
+    default:
+      return false;
+  }
+}
+
+export function checkAbility(name) {
+  if (!ABILITIES.includes(name)) return { ability: name, available: false, message: UNKNOWN };
+  const available = isAvailable(name);
+  return { ability: name, available, message: available ? '' : NOT_AVAILABLE[name] };
+}
+
+export function permissionDeniedMessage(name) {
+  return { ability: name, available: false, message: DENIED[name] || GENERIC_DENIED };
+}
