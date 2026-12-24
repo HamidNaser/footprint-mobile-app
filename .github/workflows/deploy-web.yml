@@ -15,6 +15,13 @@ on:
         required: true
         default: ''
 
+# One deploy at a time; a second run waits rather than cancelling the one in flight.
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+# Old hashed bundles under __phone/_expo/static/ are kept on purpose (phones still holding an
+# old page need them) and are never pruned by this workflow.
 env:
   AWS_REGION: us-east-1
   NODE_VERSION: '22'

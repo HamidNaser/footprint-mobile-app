@@ -34,4 +34,10 @@ describe('applyWebRootStyles (native)', () => {
     expect(typeof native.applyWebRootStyles).toBe('function');
     expect(native.applyWebRootStyles()).toBeUndefined();
   });
+
+  it('leaves document.head without the style element the web version adds', () => {
+    document.head.innerHTML = '';
+    native.applyWebRootStyles(document);
+    expect(document.head.querySelectorAll('style')).toHaveLength(0);
+  });
 });
