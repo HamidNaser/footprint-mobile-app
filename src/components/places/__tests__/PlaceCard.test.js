@@ -1,7 +1,13 @@
 /**
- * 077 T034 -- the place card on the phone (FR-005, FR-008 to FR-010, FR-019, FR-024, FR-026).
+ * 077 T034, 079 T027 -- the place card on the phone (077 FR-005, FR-008 to FR-010, FR-019, FR-024;
+ * 079 FR-004 to FR-006, FR-018).
  * The card takes the tree's place node (placesTree.buildPlacesTree), so what it shows is what the
  * tree worked out for the selected chip.
+ *
+ * 079: a place is a flat row -- picture, name, memory count and the small faces at the right end.
+ * No "N people" words and no arrow on screen; the number of people stays in the spoken label (R5).
+ * Only the selected place shows its years, inside its white card, one row per year; a place that
+ * is not selected draws no year rows at all, so they cannot be reached by a screen reader (FR-018).
  */
 jest.mock('@expo/vector-icons', () => {
   const ReactLib = require('react');
@@ -23,7 +29,8 @@ jest.mock('../../media/DerivativeImage', () => {
 
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
-import { Image, Text } from 'react-native';
+import { Image, Text, StyleSheet } from 'react-native';
+import { palettes } from '../../../theme/palettes';
 import PlaceCard from '../PlaceCard';
 import { placeDrawing } from '../../../assets/places';
 
@@ -93,20 +100,40 @@ describe('PlaceCard (077)', () => {
     expect(t.some((x) => x.includes('Lenexa') || x.includes('Kansas'))).toBe(false);
   });
 
-  it('shows four faces, "+2" and "6 people", stacked under the name on the phone (FR-009, FR-026)', () => {
+  // 079 T027 (FR-004): was "shows four faces, "+2" and "6 people", stacked under the name on the
+  // phone (077 FR-026)". The faces now sit at the right end of the row, after the text, and the
+  // words "6 people" are gone from the screen; the number stays in the spoken label (R5).
+  it('shows four faces and "+2" at the right end of the row, beside the text, not under it (079 FR-004)', () => {
     const r = render();
+    const card = pressable(r, 'place-card-p1');
     const textColumn = byId(r, 'place-card-text-p1');
     const faces = byId(r, 'place-card-faces-p1');
     expect(textColumn).toBeTruthy();
     expect(faces).toBeTruthy();
-    // The faces live inside the text column, after the name: under it, not beside it.
-    const order = textColumn.findAll((n) => typeof n.type !== 'string' && (n === faces || (n.type === Text && textOf(n) === place.name)));
-    expect(order[0].type).toBe(Text);
-    expect(order[order.length - 1]).toBe(faces);
+    // Not inside the text column any more: a sibling after it, the last thing in the row.
+    expect(textColumn.findAll((n) => n === faces)).toHaveLength(0);
+    const order = card.findAll((n) => n === faces || n === textColumn);
+    expect(order).toEqual([textColumn, faces]);
+    const rowChildren = card.findAll((n) => typeof n.type !== 'string' && n.props.testID
+      && /^place-card-(photo|text|faces)-p1$/.test(n.props.testID)).map((n) => n.props.testID);
+    expect([...new Set(rowChildren)].pop()).toBe('place-card-faces-p1');
     expect(faces.findAllByType(Image).map((i) => i.props.source.uri)).toEqual([face('h'), face('s')]);
-    const faceTexts = faces.findAllByType(Text).map(textOf);
-    expect(faceTexts).toContain('+2');
-    expect(texts(r)).toContain('6 people');
+    expect(faces.findAllByType(Text).map(textOf)).toContain('+2');
+  });
+
+  it('shows no "N people" words; the number of people is in the spoken label (079 FR-004, R5)', () => {
+    const r = render();
+    expect(texts(r).some((x) => /\b(people|person)\b/.test(x))).toBe(false);
+    expect(pressable(r, 'place-card-p1').props.accessibilityLabel).toBe(`${place.name}, 16 memories, 6 people`);
+  });
+
+  it('draws no arrow and no tick, selected or not (079 FR-004)', () => {
+    [false, true].forEach((isSelected) => {
+      const r = render({ isSelected });
+      const icons = r.root.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('icon-'))
+        .map((n) => n.props.testID);
+      expect(icons.filter((id) => /chevron|arrow|checkmark/.test(id))).toEqual([]);
+    });
   });
 
   it('a person with no photo is a round initial badge, and no name and no photo is "?" (FR-010, edge case)', () => {
@@ -115,9 +142,12 @@ describe('PlaceCard (077)', () => {
     expect(faceTexts).toContain('?');
   });
 
-  it('says "1 person" for one, and shows no "+N" when four or fewer', () => {
+  // 079 T027: was "says "1 person" for one" on screen; it is now said in the spoken label only.
+  it('one person: one face, no "+N", and the label says "1 person" (079 FR-004, edge case)', () => {
     const r = render({ node: node({ contributors: { shown: [people[0]], total: 1, people: [people[0]] } }) });
-    expect(texts(r)).toContain('1 person');
+    expect(byId(r, 'place-card-faces-p1').findAllByType(Image)).toHaveLength(1);
+    expect(texts(r)).not.toContain('1 person');
+    expect(pressable(r, 'place-card-p1').props.accessibilityLabel).toBe(`${place.name}, 16 memories, 1 person`);
     expect(texts(r).some((x) => /^\+\d/.test(x))).toBe(false);
   });
 
@@ -177,18 +207,34 @@ describe('PlaceCard (077)', () => {
     },
   );
 
-  it('shows a selection indicator only when selected', () => {
+  // 079 T027 (FR-005): was "shows a selection indicator only when selected" (a tick). The
+  // selected place is now a white card that holds the place row and its years.
+  it('the selected place is a white card holding its row and its years; others are not (079 FR-005)', () => {
     const sel = (isSelected) => pressable(render({ isSelected }), 'place-card-p1').props.accessibilityState;
     expect(sel(true)).toEqual({ selected: true });
     expect(sel(false)).toEqual({ selected: false });
-    expect(byId(render({ isSelected: true }), 'place-card-selected-p1')).toBeTruthy();
+
+    const r = render({ isSelected: true });
+    const wrap = byId(r, 'place-card-selected-p1');
+    expect(wrap).toBeTruthy();
+    const style = StyleSheet.flatten(wrap.props.style);
+    expect(style.backgroundColor).toBe(palettes.white.surface);
+    expect(style.borderRadius).toBeGreaterThan(0);
+    expect(style.shadowOpacity).toBeGreaterThan(0);
+    expect(style.shadowOpacity).toBeLessThanOrEqual(0.25);
+    expect(style.elevation).toBeGreaterThan(0);
+    expect(wrap.findAll((n) => n.props.testID === 'place-card-p1').length).toBeGreaterThan(0);
+    ['place-year-p1-2026', 'place-year-p1-2025'].forEach((id) => {
+      expect(wrap.findAll((n) => n.props.testID === id).length).toBeGreaterThan(0);
+    });
+
     expect(byId(render({ isSelected: false }), 'place-card-selected-p1')).toBeFalsy();
   });
 
-  it('tapping the card passes the adapted place (all years); a year row passes the place and that year (FR-005, FR-007)', () => {
+  it('tapping the card passes the adapted place (all years); a year row of the selected place passes the place and that year (FR-005, FR-007)', () => {
     const onPress = jest.fn();
     const onYearPress = jest.fn();
-    const r = render({ onPress, onYearPress });
+    const r = render({ onPress, onYearPress, isSelected: true });
     act(() => pressable(r, 'place-card-p1').props.onPress());
     expect(onPress).toHaveBeenCalledWith(place);
     act(() => pressable(r, 'place-year-p1-2025').props.onPress());
@@ -196,9 +242,19 @@ describe('PlaceCard (077)', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
-  it('one row per year, each with the year, that year\'s faces and count; a faceless person is a badge', () => {
-    const r = render();
-    expect(['place-year-p1-2026', 'place-year-p1-2025'].every((id) => pressable(r, id))).toBe(true);
+  // 079 T027 (FR-006, FR-018): was "one row per year" under every place. Now only the selected
+  // place has year rows, each its own row, one under the other.
+  it('the selected place shows one row per year, one under the other, each with the year, that year\'s faces and count', () => {
+    const r = render({ isSelected: true });
+    const ids = r.root.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('place-year-p1-')
+      && typeof n.props.onPress === 'function').map((n) => n.props.testID);
+    expect([...new Set(ids)]).toEqual(['place-year-p1-2026', 'place-year-p1-2025']);
+    // The rows stack: their container is a column, and each row is the full width (no wrap, no row).
+    const list = byId(r, 'place-years-p1');
+    expect(list).toBeTruthy();
+    const listStyle = StyleSheet.flatten(list.props.style) || {};
+    expect(listStyle.flexDirection === undefined || listStyle.flexDirection === 'column').toBe(true);
+    expect(listStyle.flexWrap).toBeUndefined();
     const row = pressable(r, 'place-year-p1-2025');
     const t = row.findAllByType(Text).map(textOf);
     expect(t[0]).toBe('2025');
@@ -206,5 +262,18 @@ describe('PlaceCard (077)', () => {
     expect(row.findAllByType(Image).map((i) => i.props.source.uri)).toEqual([face('h')]);
     expect(t).toContain('L');
     expect(texts(r)).not.toContain('2019–2026');
+  });
+
+  it('a place that is not selected draws no year rows at all, so none can be reached (079 FR-006, FR-018)', () => {
+    const r = render({ isSelected: false });
+    expect(r.root.findAll((n) => typeof n.props.testID === 'string' && n.props.testID.startsWith('place-year'))).toHaveLength(0);
+    expect(texts(r)).not.toContain('2025');
+    expect(texts(r)).not.toContain('2026');
+  });
+
+  it('a selected place with no years draws no empty year list', () => {
+    const r = render({ isSelected: true, node: node({ years: [] }) });
+    expect(byId(r, 'place-years-p1')).toBeFalsy();
+    expect(byId(r, 'place-card-selected-p1')).toBeTruthy();
   });
 });

@@ -320,11 +320,17 @@ describe('PlacesScreen cards and chips (077 FR-005, FR-011, FR-014)', () => {
       .map((n) => n.props.testID)
       .filter((id, i, all) => all.indexOf(id) === i);
     expect(photo()).toEqual(['media-house-everyone']);
-    expect(nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf)).toContain('3 people');
+    // 079 T027 (FR-004, R5): the number of people is no longer written on the card; it is in the
+    // spoken label, and a chip recomputes it there.
+    const peopleShown = () => nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf).filter((x) => /people|person/.test(x));
+    const label = () => byTestID(tree, 'place-card-p-house').props.accessibilityLabel;
+    expect(peopleShown()).toEqual([]);
+    expect(label()).toMatch(/, 3 people$/);
     await tap(tree, 'places-filter-family');
     expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
     expect(photo()).toEqual(['media-house-family']);
-    expect(nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf)).toContain('2 people');
+    expect(peopleShown()).toEqual([]);
+    expect(label()).toMatch(/, 2 people$/);
     expect(nodeById(tree, 'place-card-p-house').findAllByType(Text).map(textOf)).toContain('5 memories');
     expect(getPlacesWithPictures).toHaveBeenCalledTimes(1);
   });
