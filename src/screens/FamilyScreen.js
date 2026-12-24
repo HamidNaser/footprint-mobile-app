@@ -70,6 +70,16 @@ import { householdsOf, listHouseholdsOf, householdKeyOf, faceIdOf, displayName, 
 /** 078 FR-001: the couple's faces, a step up from the children's (the phone's range is 48 to 64). */
 const COUPLE_FACE = 56;
 
+/**
+ * 078 final review (P1): the location button's place (its style below), and the room every
+ * Family scroll view leaves under its last row so that row can scroll clear of it and of the
+ * app's "+" under it (CaptureFab, `bottom: 20`). Without it the last household's chevron and
+ * menus sat under the two buttons.
+ */
+const FAB_BOTTOM = 92;
+const FAB_SIZE = 56;
+const FAB_CLEARANCE = FAB_BOTTOM + FAB_SIZE + 16;
+
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules` use. */
 const capitalise = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
 
@@ -423,7 +433,7 @@ const BranchView = memo(({
   const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]) && !(data?.byWord || []).length;
 
   return (
-    <ScrollView style={styles.branchScrollView} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.branchScrollView} contentContainerStyle={styles.clearOfFabs} showsVerticalScrollIndicator={false}>
       <View style={styles.branchTree}>
         {households.map((household) => (
           <View key={household.key} style={styles.householdGap}>
@@ -623,7 +633,7 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
   }
 
   return (
-    <ScrollView style={styles.listScrollView} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.listScrollView} contentContainerStyle={styles.clearOfFabs} showsVerticalScrollIndicator={false}>
       <View style={styles.membersContainer}>
         {people.map((person) => (
           <TouchableOpacity
@@ -874,7 +884,7 @@ const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, offers, onChoo
   const total = state.rows.length;
 
   return (
-    <ScrollView style={styles.listScrollView} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.listScrollView} contentContainerStyle={styles.clearOfFabs} showsVerticalScrollIndicator={false}>
       <View style={styles.membersContainer}>
         <Text style={styles.memberListMeta}>{total === 1 ? '1 person' : `${total} people`}</Text>
         {groups.map(([heading, rows]) => (
@@ -910,7 +920,7 @@ const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuP
   const households = useMemo(() => listHouseholdsOf(families, palette), [families, palette]);
 
   return (
-    <ScrollView style={styles.listScrollView} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.listScrollView} contentContainerStyle={styles.clearOfFabs} showsVerticalScrollIndicator={false}>
       <View style={styles.listContainer}>
         {families.map((family, i) => (
           <ListFamilyCard
@@ -938,7 +948,7 @@ const LocationFAB = memo(({ onPress }) => {
   const { palette } = useLook();
   const styles = useStyles();
   return (
-    <TouchableOpacity style={styles.fab} onPress={onPress}>
+    <TouchableOpacity testID="family-location-fab" style={styles.fab} onPress={onPress}>
       <Ionicons name="location" size={24} color={palette.onPrimary} />
     </TouchableOpacity>
   );
@@ -1897,6 +1907,10 @@ const useStyles = makeStyles((p) => ({
   branchScrollView: {
     flex: 1,
   },
+  // 078 final review (P1): the last row scrolls clear of the floating buttons.
+  clearOfFabs: {
+    paddingBottom: FAB_CLEARANCE,
+  },
   branchTree: {
     padding: 16,
     paddingTop: 8,
@@ -2148,11 +2162,11 @@ const useStyles = makeStyles((p) => ({
   // moves up to stay clear of it rather than being covered (013 fix round 1).
   fab: {
     position: 'absolute',
-    bottom: 92,
+    bottom: FAB_BOTTOM,
     right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: FAB_SIZE,
+    height: FAB_SIZE,
+    borderRadius: FAB_SIZE / 2,
     backgroundColor: p.orangeFill,
     alignItems: 'center',
     justifyContent: 'center',

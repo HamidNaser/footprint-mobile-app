@@ -500,6 +500,8 @@ describe('078 final review (P1): the last rows scroll clear of the floating butt
   const { ScrollView } = require('react-native');
   for (const view of ['me', 'list', 'members']) {
     it(`${view}: the scroll view's content ends with room above the location button and the "+" below it`, async () => {
+      getEveryone.mockResolvedValue([{ key: 'u-omar', name: 'Omar Hassan', avatar: null, relationship: 'Spouse', notSet: false,
+        group: 'close', note: null, canSetRelationship: false, userId: 'u-omar', boxId: 'omar', linkId: 'l1' }]);
       const root = await mount(view);
       await flush();
       const [fab] = root.root.findAll((n) => typeof n.type === 'string' && n.props?.testID === 'family-location-fab');
