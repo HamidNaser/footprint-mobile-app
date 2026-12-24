@@ -119,3 +119,11 @@ describe('household colours (078 T008)', () => {
     expect(householdTint('#4361ee', dark.surface)).toBe(householdTint('#4361ee', dark.surface));
   });
 });
+
+describe('second cross-app golden set (078 T008)', () => {
+  it('matches the web for the brand blue base #2b7de9 on white', () => {
+    expect([0, 1, 2, 3, 4, 5].map((i) => householdColour('#2b7de9', i, '#ffffff'))).toEqual(
+      ['#2469c4', '#5e2be9', '#16796c', '#b622ba', '#167927', '#c8255b'],
+    );
+  });
+});
