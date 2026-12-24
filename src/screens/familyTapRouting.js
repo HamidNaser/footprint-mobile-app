@@ -18,7 +18,7 @@
  * than a head, and still open that person's own journal.
  */
 
-import { familyNameOf } from '../components/family/households';
+import { familyNameOf } from '../utils/familyName';
 
 /**
  * @param {object} head - the tapped head card (a family unit's head)

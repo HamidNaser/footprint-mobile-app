@@ -11,6 +11,7 @@
 import { householdColour, householdTint, householdTintWriting } from '../../theme/householdColours';
 import { contrastRatio } from '../../theme/journalLook';
 import { shortName } from '../../utils/shortName';
+import { familyNameOf } from '../../utils/familyName';
 
 /**
  * The one id a person's drawn face is picked by, in every view: their account id when they have
@@ -26,15 +27,6 @@ export function faceIdOf(person) {
 export function displayName(name) {
   const { first, rest } = shortName(name);
   return [first, rest].filter(Boolean).join(' ');
-}
-
-/**
- * A household's name, "Layla's Family": the family name the phone already shows -- the household
- * journal's title and group name (`familyTapRouting.householdRouteParams`, the FamilySummary title).
- * One expression, used by all three.
- */
-export function familyNameOf(name) {
-  return `${String(name ?? '').split(' ')[0]}'s Family`;
 }
 
 export const peopleCount = (n) => (n === 1 ? '1 person' : `${n} people`);

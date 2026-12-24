@@ -65,7 +65,8 @@ import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
 import FamilyFace, { MIN_SIZE as MIN_FACE } from '../components/family/FamilyFace';
 import HouseholdCard from '../components/family/HouseholdCard';
-import { householdsOf, listHouseholdsOf, householdKeyOf, faceIdOf, displayName, familyNameOf } from '../components/family/households';
+import { householdsOf, listHouseholdsOf, householdKeyOf, faceIdOf, displayName } from '../components/family/households';
+import { familyNameOf } from '../utils/familyName';
 
 /** 078 FR-001: the couple's faces, a step up from the children's (the phone's range is 48 to 64). */
 const COUPLE_FACE = 56;
