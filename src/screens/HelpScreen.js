@@ -14,12 +14,29 @@
  * `SUPPORT_EMAIL` (config/support.js) is the one place the support address lives (FR-010). An
  * empty string there hides "Still stuck?" and "Email us" entirely -- never a button that opens a
  * mail client with no address to send to.
+ *
+ * 074 T069 (US6, FR-018, SC-008, following T069a's RED tests): a "Getting started" row at the
+ * foot of the list, unconditional for every signed-in account -- new or old, including one that
+ * never owed the welcome -- so there is no `GET welcome` read to decide whether to show it (that
+ * question belongs only to the real `WelcomeScreen` gate, never to this row). "Show the welcome"
+ * never renders `WelcomeScreen` itself: `WelcomeScreen` is already mounted once, permanently, as
+ * a sibling overlay in `AppNavigator.js` (`:516`, "over the app, not instead of it"), so this
+ * screen only *asks*, via `services/welcomeReplayBridge.js`, for whatever is listening above the
+ * routes to open a replay instance. `AppNavigator.js` renders a second,
+ * conditionally-mounted `<WelcomeScreen replay onFinish={...} />` that subscribes to this same
+ * bridge and shows itself once asked -- the exact mirror of web's
+ * `welcomeReplayBridge.js`/`WelcomeReplayHost.jsx` pair (074 T068), chosen for the same
+ * "one already-mounted gate instance that a routed page cannot reach by a prop or a ref of its
+ * own" reason given in `HelpScreen.test.js`'s own header. The replay is client-only: it needs no
+ * network call to open, and (per R17, `WelcomeScreen`'s own `replay` flag) never calls
+ * `welcome/done`.
  */
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SUPPORT_EMAIL } from '../config/support';
+import { requestWelcomeReplay } from '../services/welcomeReplayBridge';
 import { makeStyles } from '../theme/makeStyles';
 
 const QUESTIONS = [
@@ -83,6 +100,19 @@ export default function HelpScreen({ navigation }) {
           </View>
         ))}
 
+        <View style={styles.gettingStarted}>
+          <Text style={styles.gettingStartedLabel}>Getting started</Text>
+          <Text style={styles.gettingStartedText}>Show the three first steps again</Text>
+          <TouchableOpacity
+            testID="help-show-welcome"
+            style={styles.replayButton}
+            onPress={requestWelcomeReplay}
+            accessibilityRole="button"
+          >
+            <Text style={styles.replayButtonText}>Show the welcome</Text>
+          </TouchableOpacity>
+        </View>
+
         {!!SUPPORT_EMAIL && (
           <View style={styles.contact}>
             <Text style={styles.contactPrompt}>Still stuck?</Text>
@@ -115,6 +145,14 @@ const useStyles = makeStyles((p) => ({
   qaItem: { marginBottom: 20 },
   question: { fontSize: 16, fontWeight: '600', color: p.textStrong, marginBottom: 6 },
   answer: { fontSize: 15, color: p.textLabelSecondary, lineHeight: 21 },
+  gettingStarted: { alignItems: 'center', marginTop: 16, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line },
+  gettingStartedLabel: { fontSize: 13, fontWeight: '600', color: p.textStrong, marginBottom: 6 },
+  gettingStartedText: { fontSize: 15, color: p.textLabelSecondary, marginBottom: 12, textAlign: 'center' },
+  replayButton: {
+    backgroundColor: p.primary, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 24,
+    alignItems: 'center',
+  },
+  replayButtonText: { color: p.onPrimary, fontSize: 16, fontWeight: '700' },
   contact: { alignItems: 'center', marginTop: 16, paddingTop: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: p.line },
   contactPrompt: { fontSize: 15, color: p.textLabelSecondary, marginBottom: 12 },
   emailButton: {

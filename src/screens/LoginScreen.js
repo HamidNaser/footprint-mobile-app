@@ -31,6 +31,12 @@ import {
 } from './googleSignInMessages';
 import ForgotPasswordModal from '../components/auth/ForgotPasswordModal';
 import { privacyPolicyUrl, termsUrl } from '../config/web.config';
+// 074 (T055, US2, fix round 1): the code step of a two-step sign-in, rendered in this screen's
+// own place -- the same pattern `ForgotPasswordModal` already uses here (held in local state,
+// shown instead of/over the ordinary form) rather than a separate navigator route. Mirrors the
+// web's `LoginPage.jsx`, which holds `challenge` in its own state and renders `SecondStepForm` in
+// place of the password form while it is set.
+import SecondStepSignInScreen from './SecondStepSignInScreen';
 
 // Complete auth session for web browser redirect
 WebBrowser.maybeCompleteAuthSession();
@@ -42,6 +48,25 @@ const FACEBOOK_SCOPES = ['public_profile', 'email'];
 // The hook cannot be skipped when no app id is set (hooks are unconditional) and it throws
 // without a client id, so it gets an obviously fake one; promptAsync is never called then.
 const FACEBOOK_PLACEHOLDER_APP_ID = 'facebook-not-configured';
+
+/**
+ * 074 FR-012 / US5 Acceptance Scenario 3 (whole-branch review fix, Important 7): "Given the
+ * protected storage cannot be used (the phone refuses it), Then the app does not fall back to
+ * ordinary storage: it asks the person to sign in each time **and says why**."
+ *
+ * The not-falling-back half was built in `SecureTokenStore.js`, which keeps the pair in memory
+ * for the process and nothing else, and reports that through `isMemoryOnly()` -- but nothing
+ * read it, so the person was simply signed out on every launch with no explanation. Said here
+ * because the sign-in screen is where the consequence is met: this is the screen they are sent
+ * back to each time.
+ *
+ * Deliberately says what happens and why in the person's own terms, and never the mechanism --
+ * no Keychain, no Keystore, no "secure storage", no "token". It is shown on both the sign-in and
+ * the sign-up side: the phone is the same phone either way.
+ */
+const SIGN_IN_NOT_KEPT_NOTICE =
+  'This phone would not let FootPrint keep your sign-in, so you will need to sign in each time '
+  + 'you open the app.';
 
 const FACEBOOK_MESSAGES = {
   notAvailable: 'Facebook sign-in is not available yet.',
@@ -87,8 +112,17 @@ export default function LoginScreen() {
   const [notice, setNotice] = useState('');
   const [forgotVisible, setForgotVisible] = useState(false);
   const [error, setError] = useState('');
+  // 074 (T055, US2, fix round 1): set when `login()` returns `{ twoStepRequired, challenge }` --
+  // a correct password on a two-step account, FR-003 -- and cleared on a successful second step
+  // or on "Back to log in". While set, this screen renders `SecondStepSignInScreen` in its place
+  // (see the early return below) instead of the password form.
+  const [challenge, setChallenge] = useState(null);
 
-  const { login, register, loginWithGoogle, loginWithApple, loginWithFacebook } = useAuth();
+  const {
+    login, register, loginWithGoogle, loginWithApple, loginWithFacebook,
+    // FR-012 / US5 AS-3 (whole-branch review fix, Important 7): see `SIGN_IN_NOT_KEPT_NOTICE`.
+    protectedStorageUnavailable,
+  } = useAuth();
 
   // Google Auth Request setup
   const [request, response, promptAsync] = Google.useAuthRequest({
@@ -195,12 +229,18 @@ export default function LoginScreen() {
     }
   };
 
-  // Cross-platform alert that works on web too
+  // Cross-platform alert that works on web too.
+  // 074 T055a fix round 2 (lower-severity item a, applied here too for consistency): on Android,
+  // Alert.alert is dismissible by tapping outside or the hardware back button unless told
+  // otherwise, which calls no button's onPress at all. Nothing here currently chains an action
+  // off this alert's own dismissal, so that gap is not load-bearing today -- but `{ cancelable:
+  // false }` costs nothing and keeps the notice from being swiped away unread before anyone
+  // relies on its dismissal firing something.
   const showAlert = (title, message) => {
     if (Platform.OS === 'web') {
       window.alert(`${title}\n\n${message}`);
     } else {
-      Alert.alert(title, message);
+      Alert.alert(title, message, undefined, { cancelable: false });
     }
   };
 
@@ -313,6 +353,14 @@ export default function LoginScreen() {
         await register(cleanEmail, password, cleanName);
       } else {
         const result = await login(cleanEmail, password);
+        // FR-003: a correct password on a two-step account is a challenge, not a session --
+        // show the code step in this screen's place rather than treating it as either a
+        // success or a failure. `notifyIfDeletionCancelled` only looks at `deletionCancelled`,
+        // which a challenge response never carries, so it is skipped here deliberately.
+        if (result?.twoStepRequired) {
+          setChallenge(result.challenge);
+          return;
+        }
         notifyIfDeletionCancelled(result);
       }
     } catch (err) {
@@ -352,9 +400,27 @@ export default function LoginScreen() {
     }
   };
 
+  // 074 (T055, US2, fix round 1): the code step takes over the whole screen while a challenge is
+  // outstanding -- an early return, not a conditional inside the form below, so none of the
+  // password form's own state (isSignUp, forgotVisible, etc.) has to account for it. A successful
+  // second step flips `isAuthenticated` (via `loginSecondStep`'s own `saveAuth` call), which is
+  // what actually swaps the navigator's stack over to `MainTabs` -- verified against
+  // `AuthContext.js`'s `saveAuth`, which calls `setIsAuthenticated(true)` synchronously with the
+  // rest of the session state. `onSuccess` and `onBack` both clear the local challenge as well, as
+  // a defensive reset for this screen's own state rather than reliance on the unmount.
+  if (challenge) {
+    return (
+      <SecondStepSignInScreen
+        challenge={challenge}
+        onSuccess={() => setChallenge(null)}
+        onBack={() => setChallenge(null)}
+      />
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView 
+      <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >
@@ -374,6 +440,15 @@ export default function LoginScreen() {
           <Text style={styles.title}>
             {isSignUp ? 'Create an account' : 'Welcome back'}
           </Text>
+
+          {/* FR-012 / US5 AS-3 (review fix, Important 7): why a fresh sign-in is being asked
+              for every time. Shown on both sides of this screen -- same phone, same
+              consequence. */}
+          {protectedStorageUnavailable === true && (
+            <Text testID="sign-in-not-kept-notice" style={styles.signInNotKeptNotice}>
+              {SIGN_IN_NOT_KEPT_NOTICE}
+            </Text>
+          )}
 
           {/* Name Input (Sign Up only) */}
           {isSignUp && (
@@ -551,14 +626,20 @@ export default function LoginScreen() {
         visible={forgotVisible}
         initialEmail={email}
         onClose={() => setForgotVisible(false)}
-        onDone={(resetEmail) => {
-          // Drop them back on the sign-in form with the email filled and the password
-          // cleared, which is exactly where they need to be next.
-          setEmail(resetEmail);
-          setPassword('');
-          setIsSignUp(false);
-          setError('Password set. Sign in with your new password.');
-        }}
+        // 074 T055a fix round 2: a successful reset now signs the person in automatically
+        // (FR-019), so there is no "type your new password here" to send anyone back to any
+        // more -- `onDone` no longer receives an email to refill the sign-in form with. It is
+        // called with the finished result/session instead (the same shape `login`'s own result
+        // has), and its only job now is this screen's own `notifyIfDeletionCancelled` -- the
+        // exact function the direct sign-in paths above already use, not a second copy of it.
+        // The modal calls its own `close()` (which fires `onClose` above, hiding this Modal)
+        // immediately before calling `onDone`, synchronously and in that order -- the same
+        // ordering `handleEmailAuth` above already relies on for this same notice (saveAuth
+        // flips isAuthenticated, then notifyIfDeletionCancelled runs synchronously right after)
+        // -- so the alert this raises survives this screen's own impending unmount exactly as
+        // reliably as it already does for a direct sign-in. See `ForgotPasswordModal.js`'s own
+        // header comment for why the notice cannot be raised from inside the modal itself.
+        onDone={(result) => notifyIfDeletionCancelled(result)}
       />
     </SafeAreaView>
   );
@@ -599,6 +680,23 @@ const useStyles = makeStyles((p) => ({
     color: p.textStrong,
     textAlign: 'center',
     marginBottom: 32,
+  },
+  // FR-012 / US5 AS-3 (review fix, Important 7): a quiet notice, not an error -- nothing has
+  // gone wrong with this sign-in attempt.
+  //
+  // `p.textSecondary` (`#666666` on White) rather than `p.textMuted` (`#8e8e93`): 059's
+  // "White is unchanged, file by file" guard (`whiteUnchanged.test.js`) pins the exact set of
+  // colours each file draws on the White look against its release/1.0 baseline, and this screen's
+  // baseline already contains `#666666` and not `#8e8e93` -- so `textMuted` would have been a
+  // real change to White for the sake of one new line, caught by that guard. It is also the
+  // better choice on its own merits: this is a sentence a person has to read, not a hint.
+  signInNotKeptNotice: {
+    fontSize: 14,
+    color: p.textSecondary,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginTop: -16,
+    marginBottom: 24,
   },
   inputContainer: {
     marginBottom: 16,

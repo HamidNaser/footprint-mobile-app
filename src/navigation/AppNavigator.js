@@ -1,4 +1,6 @@
-import React, { useMemo } from 'react';
+import React, {
+  useMemo, useState, useEffect, useRef,
+} from 'react';
 import { DefaultTheme, NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -19,6 +21,13 @@ import TimelineScreen from '../screens/TimelineScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import ChangePasswordScreen from '../screens/ChangePasswordScreen';
+// 074 T056/T058: Settings, Account group, "Two-step sign-in" -- turn on, manage (turn off / new
+// spare codes), and the shared spare-codes display both flows hand off to.
+import SecondStepSetupScreen from '../screens/SecondStepSetupScreen';
+import SecondStepManageScreen from '../screens/SecondStepManageScreen';
+import SpareCodesScreen from '../screens/SpareCodesScreen';
+// 074 T059/T060: Settings, Account group, "Download my memories" (US3).
+import DownloadMemoriesScreen from '../screens/DownloadMemoriesScreen';
 import HelpScreen from '../screens/HelpScreen';
 import RequestsScreen from '../screens/RequestsScreen';
 import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
@@ -67,6 +76,13 @@ import { useStaleLinkRefresh } from '../hooks/useStaleLinkRefresh';
 import { PrivacyStatusProvider } from '../context/PrivacyStatusContext';
 import { usePlaceRuleCheck } from '../hooks/usePlaceRuleCheck';
 import PrivacyQuestionsGate from '../screens/PrivacyQuestions/PrivacyQuestionsGate';
+// 074 (T061/T062, US4): the three-step welcome, held over the app once after a new account's
+// first sign-in. Sits beside PrivacyQuestionsGate, gated behind it (plan.md: "welcome gate beside
+// PrivacyQuestionsGate").
+import WelcomeScreen from '../screens/WelcomeScreen';
+// 074 T069 (US6, FR-018, SC-008): the "Show the welcome" replay Help asks for -- see
+// welcomeReplayBridge.js's own doc comment, and WelcomeReplayGate below.
+import { onWelcomeReplayRequested } from '../services/welcomeReplayBridge';
 // 059: the look (White or Dark) and its palette.
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -92,6 +108,55 @@ function withCaptureFab(ScreenComponent) {
   }
   TabScreenWithCaptureFab.displayName = `withCaptureFab(${ScreenComponent.displayName || ScreenComponent.name || 'Screen'})`;
   return TabScreenWithCaptureFab;
+}
+
+/**
+ * 074 T069 (US6, FR-018, SC-008): the actual mount point for Help's "Show the welcome" replay --
+ * the exact mirror of web's `WelcomeReplayHost.jsx` (074 T068). Renders nothing until
+ * `HelpScreen.js` asks for it via `requestWelcomeReplay()` (`welcomeReplayBridge.js`); once asked,
+ * mounts a second `WelcomeScreen` instance with `replay` set, beside the real one this file
+ * already renders unconditionally while signed in. `replay` makes that instance skip `getStatus()`
+ * and never call `welcome/done` (R17, built into `WelcomeScreen.js` itself since T062) -- this
+ * gate only decides *when* a replay instance exists at all, never what it does once shown.
+ * `onFinish` simply closes this gate again (Skip, or reaching the end of Start), the same contract
+ * the real instance's own internal `status` state uses to hide itself.
+ *
+ * 074 T069 fix round 1 (review finding, Important 1): the real instance's own `status` starts at
+ * `'checking'` and renders nothing until its `getStatus()` call resolves -- a window this gate
+ * used to ignore entirely, since it only listened to the bridge. A replay requested in that
+ * window (plausible: Settings -> Help is reachable before a brand-new account's first
+ * `getStatus()` settles) used to mount a second overlay that, once the real one resolved
+ * `pending: true`, ended up mounted *at the same time* as the real one -- two full-screen
+ * overlays stacked, the replay painting on top, and dismissing it revealing the real one
+ * underneath as an unprompted "second" welcome. Fixed by having `AppNavigatorBody` track the real
+ * instance's own resolved `status` (via the new `onStatusChange` prop on `WelcomeScreen.js`) and
+ * pass down whether it is still unresolved or currently shown (`realWelcomeActive`); this gate
+ * simply no-ops the request while that is true, rather than opening and risking a collision. This
+ * is the simple, defensible reading the review called out as acceptable: if the real welcome is
+ * already showing (or about to), "Show the welcome" from Help is moot anyway -- the person is
+ * either already looking at it or about to be. A due privacy question already no-ops this same
+ * tap for a different, pre-existing reason: `WelcomeScreen.js`'s own `if (due.length > 0) return
+ * null;` makes even a successfully-opened replay instance render nothing while a privacy question
+ * is due, inherited here unchanged.
+ */
+function WelcomeReplayGate({ navigationRef, realWelcomeActive }) {
+  const [open, setOpen] = useState(false);
+
+  // The bridge listener below is registered once (empty deps) and must never close over a stale
+  // `realWelcomeActive` value, so its current value is read through a ref kept in sync every
+  // render rather than captured at subscribe time.
+  const realWelcomeActiveRef = useRef(realWelcomeActive);
+  useEffect(() => { realWelcomeActiveRef.current = realWelcomeActive; }, [realWelcomeActive]);
+
+  useEffect(() => onWelcomeReplayRequested(() => {
+    // No-op while the real instance is still resolving its own status, or is currently shown --
+    // see this component's own doc comment above for why.
+    if (!realWelcomeActiveRef.current) setOpen(true);
+  }), []);
+
+  if (!open) return null;
+
+  return <WelcomeScreen navigationRef={navigationRef} replay onFinish={() => setOpen(false)} />;
 }
 
 const HomeTab = withCaptureFab(HomeScreen);
@@ -197,6 +262,15 @@ function AppNavigatorBody() {
     enabled: isAuthenticated,
   });
 
+  // 074 T069 fix round 1: the real, permanently-mounted `WelcomeScreen` instance's own resolved
+  // status ('checking' | 'shown' | 'hidden', `WelcomeScreen.js`), reported through the new
+  // `onStatusChange` prop so `WelcomeReplayGate` can tell whether it is safe to open a second,
+  // replay instance without ever having both visibly mounted at once. Starts at 'checking' --
+  // the same value the real instance's own `status` state starts at -- so a replay requested
+  // before the very first render settles is blocked by default, not let through by a guess.
+  const [realWelcomeStatus, setRealWelcomeStatus] = useState('checking');
+  const realWelcomeActive = realWelcomeStatus === 'checking' || realWelcomeStatus === 'shown';
+
   // 069 T061: an event link opened while signed out is kept and opened after sign-in.
   useSavedEventLink({ navigationRef, isAuthenticated, isLoading });
 
@@ -273,6 +347,39 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="Help"
               component={HelpScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 074 (T056/T058): Settings, Account group, "Two-step sign-in" -- "Turn on" opens
+                SecondStepSetup; "Make new spare codes"/"Turn off" both open SecondStepManage with
+                {action}; both successful flows hand off to the shared SpareCodes. */}
+            <Stack.Screen
+              name="SecondStepSetup"
+              component={SecondStepSetupScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="SecondStepManage"
+              component={SecondStepManageScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="SpareCodes"
+              component={SpareCodesScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 074 (T059/T060): Settings, Account group, "Download my memories" (US3) -- a real
+                registered screen reached from a plain SettingsRow, like every sibling above. */}
+            <Stack.Screen
+              name="DownloadMemories"
+              component={DownloadMemoriesScreen}
               options={{
                 presentation: 'card',
               }}
@@ -454,9 +561,12 @@ function AppNavigatorBody() {
             options={{ gestureEnabled: false }}
           />
         ) : (
-          // Not authenticated: Show login
-          <Stack.Screen 
-            name="Login" 
+          // Not authenticated: Show login. 074 (T055, US2, fix round 1): the code step of a
+          // two-step sign-in is rendered by `LoginScreen` itself, in its own place -- the same
+          // pattern this screen already uses for `ForgotPasswordModal` -- rather than through a
+          // separate route here, so there is nothing to register for it.
+          <Stack.Screen
+            name="Login"
             component={LoginScreen}
             options={{
               animationTypeForReplace: 'pop',
@@ -468,6 +578,19 @@ function AppNavigatorBody() {
     {/* Over the app, not instead of it: navigation state underneath is kept, so after the last
         answer the person lands where they were going. Only when signed in and something is due. */}
     {isAuthenticated ? <PrivacyQuestionsGate /> : null}
+    {/* 074 (T061/T062, US4): same "over the app" pattern, one line below -- WelcomeScreen itself
+        reads usePrivacyStatus() and renders nothing while PrivacyQuestionsGate has something due,
+        so the two never compete for the same frame. */}
+    {isAuthenticated ? (
+      <WelcomeScreen navigationRef={navigationRef} onStatusChange={setRealWelcomeStatus} />
+    ) : null}
+    {/* 074 T069 (US6, FR-018, SC-008): Help's "Show the welcome" replay -- a second instance,
+        gated on the bridge rather than on authentication alone, so it only ever exists once
+        actually asked for. See WelcomeReplayGate's own doc comment above -- `realWelcomeActive`
+        (fix round 1) is what stops it ever being mounted at the same time as the real one. */}
+    {isAuthenticated ? (
+      <WelcomeReplayGate navigationRef={navigationRef} realWelcomeActive={realWelcomeActive} />
+    ) : null}
     </View>
   );
 }

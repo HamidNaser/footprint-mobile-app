@@ -16,9 +16,27 @@ jest.mock('../../services/HomeService', () => ({ clearHomeCaches: jest.fn() }));
 jest.mock('../../sync/NetworkMonitor', () => ({
   NetworkMonitor: { isOffline: () => false, initialize: jest.fn(async () => {}) },
 }));
+// Self-contained (the mock object is built *inside* the factory, not closed over an
+// out-of-scope variable), per the ordering note in ApiClient.secureStore.test.js: both
+// ApiClient.js and AuthContext.js import SecureTokenStore statically, and a static `import`
+// below is hoisted above any `const mockXxx = {...}` declared textually above it. ApiClient is
+// deliberately the real module in this file (see the doc comment above), so this is the one
+// seam that has to be faked for the initial-load assertion below.
+jest.mock('../../storage/SecureTokenStore', () => {
+  const store = {
+    migrate: jest.fn(async () => {}),
+    getAccessToken: jest.fn(async () => null),
+    getRefreshToken: jest.fn(async () => null),
+    setTokens: jest.fn(async () => {}),
+    clearTokens: jest.fn(async () => {}),
+    isMemoryOnly: jest.fn(() => false),
+  };
+  return { __esModule: true, SecureTokenStore: store, default: store };
+});
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClient } from '../../api/ApiClient';
+import { SecureTokenStore } from '../../storage/SecureTokenStore';
 import { AuthProvider, useAuth } from '../AuthContext';
 
 function deferred() {
@@ -27,12 +45,14 @@ function deferred() {
   return { promise, resolve };
 }
 
+// FR-012 (feature 074 US5): the profile blob carries no token fields any more -- the pair comes
+// back from SecureTokenStore, mocked here, not out of the stored blob.
 async function signedInAuth() {
   AsyncStorage.getItem.mockImplementationOnce(async () => JSON.stringify({
     user: { id: 'u1', email: 'a@b.co' },
-    accessToken: 'old-access',
-    refreshToken: 'old-refresh',
   }));
+  SecureTokenStore.getAccessToken.mockResolvedValueOnce('old-access');
+  SecureTokenStore.getRefreshToken.mockResolvedValueOnce('old-refresh');
   let auth; const Probe = () => { auth = useAuth(); return null; };
   await act(async () => { create(<AuthProvider><Probe /></AuthProvider>); });
   return () => auth;

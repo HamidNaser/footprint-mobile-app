@@ -9,6 +9,7 @@ import { clearPendingAnswers, setAnswerOwner } from '../data/pendingAnswers';
 import { storyBacklogSession } from '../services/storyBacklogSession';
 import { wipeLocalAccount } from '../services/AccountWipe';
 import { STALE_AFTER_MS } from '../hooks/useStaleLinkRefresh';
+import { SecureTokenStore } from '../storage/SecureTokenStore';
 
 const AuthContext = createContext(null);
 
@@ -59,6 +60,34 @@ export function AuthProvider({ children }) {
   const [refreshToken, setRefreshToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  /**
+   * FR-012 / US5 Acceptance Scenario 3, whole-branch review fix (Important 7): this phone would
+   * not let the sign-in be kept in protected storage, so it is held for this run only and a
+   * fresh sign-in is asked for every time the app is opened.
+   *
+   * `SecureTokenStore.isMemoryOnly()` has reported this correctly since T050 and its own header
+   * says it exists so that the screens can "say why a fresh sign-in is being asked for" -- but
+   * nothing outside the store's own tests ever read it, so the "does not fall back to ordinary
+   * storage" half of FR-012 was built and the "says why" half was not. Surfaced here rather than
+   * read straight from the store by a screen because the flag is only meaningful once
+   * `migrate()` has run (its step 1 re-checks `isAvailableAsync()` purely to keep it accurate
+   * for this process), and `loadStoredAuth` below is where that happens: a screen gets a plain
+   * boolean that is already settled by the time anything renders. `LoginScreen.js` is its one
+   * consumer.
+   *
+   * **This is a one-shot snapshot, not a live value.** It is read exactly once, immediately
+   * after `migrate()` in `loadStoredAuth` at startup, and never again. `SecureTokenStore`'s own
+   * `memoryOnly` is a module-level flag it can still flip later in the same session -- `setTokens`
+   * sets it when a write to protected storage fails mid-session, and a later successful write
+   * clears it again -- and none of that reaches this state, because the store offers no
+   * subscription or callback to report a change. So a phone where protected storage was fine at
+   * launch and failed afterwards reads `false` here for the rest of the run. Making it live would
+   * mean adding a change notification to `SecureTokenStore` and subscribing to it here; that is
+   * left undone deliberately, and the flag should be read as "protected storage was unavailable
+   * when the app started", which is exactly what US5 AS-3's "a fresh sign-in is asked for every
+   * time the app is opened" message is about.
+   */
+  const [protectedStorageUnavailable, setProtectedStorageUnavailable] = useState(false);
   // Feature 042 (FR-010): the erase date shown after a deletion request. Held here, above the
   // navigator's signed-in/signed-out swap, so a sign-out underneath the done screen (a
   // session-revoked refresh, say) cannot take the date away: the signed-out side shows it until
@@ -106,30 +135,17 @@ export function AuthProvider({ children }) {
    * carried on working, which made it look like anything but an auth problem.
    */
   useEffect(() => {
-    return ApiClient.onTokensChanged(async ({ accessToken: freshAccess, refreshToken: freshRefresh }) => {
-      // State first, and not contingent on the storage write below: a consumer holding a
-      // stale token is the exact failure this exists to prevent.
+    return ApiClient.onTokensChanged(({ accessToken: freshAccess, refreshToken: freshRefresh }) => {
+      // State only. Persisting a refresh is ApiClient's own job -- its setTokens() already
+      // wrote the pair to SecureTokenStore before this listener runs (FR-012, feature 074 US5;
+      // pinned in api/__tests__/ApiClient.secureStore.test.js). Keeping this bridge to a state
+      // update, with no storage write of its own, is also what keeps it honest about FR-012:
+      // there is nowhere left here that could put a token back into ordinary storage. A
+      // consumer holding a stale token is the exact failure this bridge exists to prevent, so
+      // the update must not wait on anything.
       if (freshAccess) {
         setAccessToken(freshAccess);
         if (freshRefresh) setRefreshToken(freshRefresh);
-      }
-
-      try {
-        const storedData = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
-        // Cleared tokens are a sign-out, and sign-out removes this key itself. Writing a
-        // half-empty record back here would resurrect it.
-        if (!storedData || !freshAccess) return;
-
-        const parsed = JSON.parse(storedData);
-        if (parsed.accessToken === freshAccess && parsed.refreshToken === freshRefresh) return;
-
-        await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
-          ...parsed,
-          accessToken: freshAccess,
-          refreshToken: freshRefresh ?? parsed.refreshToken,
-        }));
-      } catch (error) {
-        console.warn('[AuthContext] Failed to persist refreshed tokens:', error?.message);
       }
     });
   }, []);
@@ -184,22 +200,42 @@ export function AuthProvider({ children }) {
   const loadStoredAuth = async () => {
     let restored = false;
     try {
+      // FR-012 (feature 074 US5): the sign-in itself never lives in this blob any more -- only
+      // the profile does. migrate() runs before any read, idempotently, so a phone already
+      // signed in under the old scheme (tokens still in this blob, or under ApiClient's old
+      // separate keys) has its pair moved into secure storage transparently, and is never asked
+      // to sign in again (SC-006).
+      await SecureTokenStore.migrate();
+      // FR-012 / US5 AS-3 (review fix, Important 7): read immediately after migrate() and before
+      // anything that can fail, so a phone that refuses protected storage still says so even
+      // when the stored-profile read below throws.
+      setProtectedStorageUnavailable(SecureTokenStore.isMemoryOnly() === true);
       const storedData = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
       if (storedData) {
-        const {
-          user: storedUser,
-          accessToken: storedAccessToken,
-          refreshToken: storedRefreshToken,
-          profileFetchedAt,
-        } = JSON.parse(storedData);
-        setUser(storedUser);
-        setAccessToken(storedAccessToken);
-        setRefreshToken(storedRefreshToken);
-        setIsAuthenticated(true);
-        signedInRef.current = true;
-        profileFetchedAtRef.current = typeof profileFetchedAt === 'number' ? profileFetchedAt : null;
-        await bridgeTokensToApiClient(storedAccessToken, storedRefreshToken);
-        restored = true;
+        const { user: storedUser, profileFetchedAt } = JSON.parse(storedData);
+        const [storedAccessToken, storedRefreshToken] = await Promise.all([
+          SecureTokenStore.getAccessToken(),
+          SecureTokenStore.getRefreshToken(),
+        ]);
+        if (!storedAccessToken) {
+          // The profile blob existing is not "signed in" -- the token is the credential, and it
+          // is genuinely gone: secure storage unavailable, an incomplete migration, or a partial
+          // AccountWipe can all leave this blob behind with no token in SecureTokenStore.
+          // Rendering as signed in here would be a stuck state -- every authenticated request
+          // would fail forever with no path back to the sign-in screen. Clear the now-orphaned
+          // blob so a future restore does not repeat this, and leave the person signed out,
+          // exactly as if storedData had never existed.
+          await AsyncStorage.removeItem(AUTH_STORAGE_KEY).catch(() => {});
+        } else {
+          setUser(storedUser);
+          setAccessToken(storedAccessToken);
+          setRefreshToken(storedRefreshToken);
+          setIsAuthenticated(true);
+          signedInRef.current = true;
+          profileFetchedAtRef.current = typeof profileFetchedAt === 'number' ? profileFetchedAt : null;
+          await bridgeTokensToApiClient(storedAccessToken, storedRefreshToken);
+          restored = true;
+        }
       }
     } catch (error) {
       console.error('Error loading stored auth:', error);
@@ -214,11 +250,13 @@ export function AuthProvider({ children }) {
    * 049 T020 (FR-007): read the own profile again so `user.avatarUrl` carries a live link.
    *
    * Through ApiClient, so an expired access token is refreshed and the call retried. Merges the
-   * fields the server returned into the stored user, stamps `profileFetchedAt`, and persists --
-   * on top of the tokens as stored *now* (a refresh during the call has already written new
-   * ones). Offline or failed: the stored copy and `profileFetchedAt` stay, so the next
-   * activation tries again. An answer arriving after a sign-out or a different sign-in is
-   * dropped. One request at a time.
+   * fields the server returned into the stored user, stamps `profileFetchedAt`, and persists.
+   * FR-012 (feature 074 US5): the `@footprint_auth` blob never carries a token field any more --
+   * the pair lives only in SecureTokenStore, which a refresh during the call already updated on
+   * its own (ApiClient.setTokens). This write only ever touches `user`/`profileFetchedAt`, so
+   * there is nothing here to preserve across that refresh. Offline or failed: the stored copy and
+   * `profileFetchedAt` stay, so the next activation tries again. An answer arriving after a
+   * sign-out or a different sign-in is dropped. One request at a time.
    */
   const refreshOwnProfile = async () => {
     if (!signedInRef.current || profileRefreshInFlightRef.current) return;
@@ -238,9 +276,11 @@ export function AuthProvider({ children }) {
       const mergedUser = { ...storedUser, ...data };
       // Issued with no await after the generation check, so a sign-out or sign-in that starts
       // later writes (or removes) the key after this does.
+      // FR-012: no `...parsed` spread -- this blob carries only `user`/`profileFetchedAt` now,
+      // never a token field, matching fetchProfile/updateProfile below.
       const write = AsyncStorage.setItem(
         AUTH_STORAGE_KEY,
-        JSON.stringify({ ...parsed, user: mergedUser, profileFetchedAt: fetchedAt }),
+        JSON.stringify({ user: mergedUser, profileFetchedAt: fetchedAt }),
       );
       profileFetchedAtRef.current = fetchedAt;
       setUser(mergedUser);
@@ -272,12 +312,19 @@ export function AuthProvider({ children }) {
     signedInRef.current = true;
     profileFetchedAtRef.current = null;
     try {
-      const authData = {
-        user: userData,
+      // FR-012 (feature 074 US5): the sign-in itself goes only to SecureTokenStore -- the
+      // profile blob never carries a token value again. Called directly here (not only through
+      // bridgeTokensToApiClient/ApiClient.setTokens below), because this is the one choke point
+      // every sign-in path -- login, register, social, and changePassword's own 200-is-a-new-
+      // sign-in branch -- already funnels through (pinned in
+      // context/__tests__/AuthContext.secureStore.test.js).
+      const authData = { user: userData };
+      await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(authData));
+      await SecureTokenStore.setTokens({
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
-      };
-      await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(authData));
+        expiresIn: getExpiresInSeconds(tokens.accessToken),
+      });
       setUser(userData);
       setAccessToken(tokens.accessToken);
       setRefreshToken(tokens.refreshToken);
@@ -311,11 +358,31 @@ export function AuthProvider({ children }) {
 
   /**
    * Exchange the code for a new password.
+   *
+   * 074 T055a (FR-019, owner decision 074-Q1 option A; contracts/api.md: "Other routes that sign
+   * a person in from a password credential while they are NOT signed in -- reset-password... --
+   * return the same { twoStepRequired, challenge } ... instead of tokens when two-step is on").
+   * Mirrors `login`'s own challenge handling above: a correct code on a two-step account is a
+   * challenge, not a session -- store nothing and hand the challenge back to the caller
+   * (`ForgotPasswordModal`), which shows `SecondStepSignInScreen` in its place, the same way
+   * `LoginScreen` does for `login`'s own challenge. Two-step off is itself a sign-in -- the
+   * response already carries `user`/`accessToken`/`refreshToken` (and `deletionCancelled` when a
+   * pending account erase was cancelled by this reset, exactly the field `login`'s response
+   * carries) -- so this calls `saveAuth` before returning, the same single choke point every
+   * other sign-in path in this file funnels through, instead of leaving the caller to send the
+   * person back to the ordinary sign-in form to type their new password by hand.
+   *
+   * 074 T055a fix round 1 (Important 1): a 200 that is neither a challenge nor carrying a real
+   * `accessToken` throws rather than reaching `saveAuth` -- see the comment at that guard below
+   * for why nothing downstream would otherwise catch it.
    */
   const resetPasswordWithCode = async (email, code, newPassword) => {
     const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/reset-password`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // Feature 074 (US2, FR-003/FR-017): same capability header as `login`'s own call below --
+      // this is a password-credential call too, and on a two-step account the server answers
+      // 426 `update_required` to any caller that never declared it can handle a challenge.
+      headers: { 'Content-Type': 'application/json', 'X-Client-Capabilities': 'second-step' },
       body: JSON.stringify({ email, code, newPassword }),
     });
 
@@ -323,6 +390,36 @@ export function AuthProvider({ children }) {
     if (!response.ok) {
       throw new Error(data.message || 'That code was not accepted. It may have expired.');
     }
+
+    // FR-003/FR-019: a correct code on a two-step account is a challenge, not a session --
+    // store nothing, exactly like `login`'s own challenge branch above.
+    if (data.twoStepRequired) {
+      return { twoStepRequired: true, challenge: data.challenge };
+    }
+
+    // 074 T055a fix round 1 (Important 1): a 200 that is neither a challenge nor carrying a
+    // real access token must never reach `saveAuth`. Nothing downstream would catch it --
+    // `getExpiresInSeconds(undefined)` falls back to 3600 rather than throwing, and
+    // `SecureTokenStore.setTokens` swallows an undefined access-token write in its own
+    // try/catch -- so `saveAuth` would still run to completion and flip `isAuthenticated` to
+    // true with no real credential behind it: signed-in-with-no-session, invisible until the
+    // next request 401s with no route back to sign-in. Concretely reachable the moment a phone
+    // build carrying this change talks to a backend that has not yet deployed 074's
+    // reset-password response shape -- the old `200 { message: 'Password reset successfully' }`
+    // body (the exact fixture already pinned above) has no `accessToken` at all. The password
+    // change itself genuinely succeeded server-side by this point; only the automatic sign-in
+    // continuation is what is missing, so say that rather than implying the reset failed.
+    if (!data.accessToken) {
+      // 074 T055a fix round 2 (lower-severity item b): a `code` marker, not just the message
+      // text, so `ForgotPasswordModal.js` can show this one distinctly (a neutral notice, not a
+      // red/danger error -- the password change itself already succeeded) without matching on
+      // wording that could legitimately change later.
+      const err = new Error('Your password was changed. Please sign in.');
+      err.code = 'PASSWORD_CHANGED_NO_SESSION';
+      throw err;
+    }
+
+    await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
     return data;
   };
 
@@ -332,6 +429,10 @@ export function AuthProvider({ children }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          // Feature 074 (US2, FR-003/FR-017): tells the server this app can be given a
+          // two-step challenge instead of tokens, and can show its own "update the app"
+          // message on a 426 -- an app that never sends this is assumed too old for either.
+          'X-Client-Capabilities': 'second-step',
         },
         body: JSON.stringify({ email, password }),
       });
@@ -350,6 +451,22 @@ export function AuthProvider({ children }) {
       }
 
       if (!response.ok) {
+        // FR-017: fail closed. An app too old to send the capability header above is told
+        // to update, never let in and never given a broken, partial sign-in. Handled before
+        // the generic reason table below: 426's own message is the server's exact wording,
+        // never wrapped in "Login failed (...)" the way an ordinary rejection is, so a
+        // caller can tell this apart from every other sign-in failure.
+        if (response.status === 426) {
+          console.error(
+            '[AuthContext] Login rejected: HTTP 426 (app capability gap)',
+            data.message ?? '(no message from server)'
+          );
+          const updateError = new Error(data.message || 'Update the app to sign in');
+          updateError.status = 426;
+          updateError.code = data.errorCode || 'update_required';
+          throw updateError;
+        }
+
         // Say what actually happened. "Login failed" covered 400, 401, 429 and 500
         // identically, so a rejected password, a malformed request and a backend having a
         // bad minute were indistinguishable -- from the screen and from the logs. The
@@ -380,12 +497,91 @@ export function AuthProvider({ children }) {
         throw error;
       }
 
+      // FR-003: a correct password on a two-step account is a challenge, not a session. Store
+      // nothing -- not SecureTokenStore, not ApiClient, not the AsyncStorage blob -- and hand the
+      // challenge back to the caller -- `LoginScreen.js` (T055) holds it and renders
+      // `SecondStepSignInScreen` in its place -- to run through `loginSecondStep` below. `saveAuth`
+      // is the one place anything could be stored, so this returns before ever calling it.
+      if (data.twoStepRequired) {
+        return { twoStepRequired: true, challenge: data.challenge };
+      }
+
       await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
       return data;
     } catch (error) {
       console.error('Login error:', error);
       throw error;
     }
+  };
+
+  /**
+   * Feature 074 (US2, FR-003/FR-017): the second step of a two-step sign-in -- exchanges the
+   * challenge `login` (or, once T055a wires it in, `resetPasswordWithCode`) returned for a real
+   * session, by posting a 6-digit `code` or an unused `spareCode` alongside it.
+   *
+   * A standalone raw `fetch`, exactly like `login` above and deliberately not routed through
+   * `ApiClient` or any shared helper: nobody is signed in yet when this runs, so a wrong code
+   * (401 `invalid_code`), a locked account (429 `too_many_attempts`) or an expired challenge (401
+   * `challenge_expired`) is a sign-in failure, never a session failure -- it must never clear a
+   * token, sign anyone out, or retry. The three are kept distinguishable by `error.code` (and
+   * `error.retryAfter` for the 429) so the screen can show its own wording for each.
+   *
+   * A success reuses `saveAuth` -- the same one choke point every other sign-in path in this file
+   * funnels through -- so it inherits the SecureTokenStore-only storage already built there.
+   */
+  const loginSecondStep = async (challenge, proof) => {
+    const response = await fetch(`${API_BASE_URL}/api/${API_VERSION}/auth/login/second-step`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challenge, ...proof }),
+    });
+
+    const text = await response.text();
+    let data = {};
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch (e) {
+        throw new Error(`Invalid server response: ${text.substring(0, 100)}`);
+      }
+    }
+
+    if (!response.ok) {
+      const error = new Error(data.message || 'That code was not accepted. Please try again.');
+      error.status = response.status;
+      // Whole-branch review fix (Important 2): the real Auth service serialises its error body from
+      // `Footprint.Auth.Contracts.AuthErrorResponse` -- `{ Code, Message }`, so `code` over the
+      // wire, never `errorCode` (`AuthController.LoginSecondStep` builds exactly
+      // `new AuthErrorResponse { Code = ex.Code, Message = ex.Message }` for all of 401
+      // `invalid_code`/`challenge_expired`, 429 `too_many_attempts` and 503
+      // `second_step_unavailable`). Reading `errorCode` alone left `error.code` undefined against
+      // the real server, collapsing all three into `SecondStepSignInScreen`'s generic fallback
+      // wording -- exactly the distinction FR-017 and this function's own header promise to keep.
+      // The fallback chain is `AccountApi.js`'s own `codeOf`, verbatim, so a server or proxy that
+      // does send `errorCode`/`error` still reads correctly.
+      error.code = data?.code ?? data?.errorCode ?? data?.error;
+      const retryAfter = response.headers?.get ? response.headers.get('Retry-After') : null;
+      if (retryAfter != null) error.retryAfter = retryAfter;
+      throw error;
+    }
+
+    // Whole-branch review fix (Important 8): the same token-less-200 guard `resetPasswordWithCode`
+    // already carries thirty lines above, for the identical reason -- nothing downstream would
+    // catch it. `getExpiresInSeconds(undefined)` falls back to 3600 rather than throwing, and
+    // `SecureTokenStore.setTokens` swallows an undefined access-token write in its own try/catch,
+    // so `saveAuth` would run to completion and flip `isAuthenticated` to true with no real
+    // credential behind it: signed-in-with-no-session, invisible until the next request 401s with
+    // no route back to sign-in. Reachable the moment this build talks to a backend whose
+    // `login/second-step` answers 2xx with anything other than a full `TokenResponse` (an empty
+    // body parses to `{}` here, which is a 2xx with no `accessToken` at all).
+    if (!data.accessToken) {
+      const err = new Error('That code was accepted, but the sign-in did not complete. Please try again.');
+      err.code = 'NO_SESSION_RETURNED';
+      throw err;
+    }
+
+    await saveAuth(data.user, { accessToken: data.accessToken, refreshToken: data.refreshToken });
+    return data;
   };
 
   const register = async (email, password, name) => {
@@ -635,6 +831,9 @@ export function AuthProvider({ children }) {
       clearHomeCaches(); // favourites are per person: the next sign-in must not see these
       clearPendingAnswers(); // unsent invitation answers belong to this person only
       await ApiClient.clearTokens().catch(() => {});
+      // FR-012 (US5.4): the sign-in is removed from protected storage on logout, called
+      // directly rather than only through ApiClient.clearTokens() above.
+      await SecureTokenStore.clearTokens().catch(() => {});
       // Clear local storage
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
       setUser(null);
@@ -659,6 +858,7 @@ export function AuthProvider({ children }) {
       stopSync();
       clearHomeCaches(); // in memory only, and per person: the next sign-in may be someone else
       await ApiClient.clearTokens().catch(() => {});
+      await SecureTokenStore.clearTokens().catch(() => {});
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
     } finally {
       setUser(null);
@@ -692,9 +892,10 @@ export function AuthProvider({ children }) {
       const mergedUser = { ...(user || {}), ...data, ...(etag ? { _etag: etag } : {}) };
       setUser(mergedUser);
       profileFetchedAtRef.current = Date.now(); // a fresh read: its picture link is new too
+      // FR-012: the profile blob never carries a token value -- only the profile moves here.
       await AsyncStorage.setItem(
         AUTH_STORAGE_KEY,
-        JSON.stringify({ user: mergedUser, accessToken, refreshToken, profileFetchedAt: profileFetchedAtRef.current }),
+        JSON.stringify({ user: mergedUser, profileFetchedAt: profileFetchedAtRef.current }),
       );
       return mergedUser;
     } catch (error) {
@@ -741,12 +942,11 @@ export function AuthProvider({ children }) {
     const newEtag = response.headers.get('ETag');
     const mergedUser = { ...(current || {}), ...data, ...(newEtag ? { _etag: newEtag } : {}) };
     setUser(mergedUser);
+    // FR-012: the profile blob never carries a token value -- only the profile moves here.
     await AsyncStorage.setItem(
       AUTH_STORAGE_KEY,
       JSON.stringify({
         user: mergedUser,
-        accessToken,
-        refreshToken,
         // Kept, not dropped: 049 T020 reads it to decide when the picture link is old.
         ...(profileFetchedAtRef.current != null ? { profileFetchedAt: profileFetchedAtRef.current } : {}),
       }),
@@ -759,10 +959,13 @@ export function AuthProvider({ children }) {
     accessToken,
     isLoading,
     isAuthenticated,
+    // FR-012 / US5 AS-3 (review fix, Important 7) -- read by `LoginScreen.js`.
+    protectedStorageUnavailable,
     deletionScheduled,
     noteDeletionScheduled,
     dismissDeletionScheduled,
     login,
+    loginSecondStep,
     requestPasswordReset,
     resetPasswordWithCode,
     getPasswordState,

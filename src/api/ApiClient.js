@@ -5,17 +5,10 @@
  * request retries, and error handling.
  */
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_CONFIG, AUTH_ENDPOINTS, buildUrl } from '../config/api.config';
 import { NetworkMonitor } from '../sync/NetworkMonitor';
 import { subjectOf } from '../utils/jwtSubject';
-
-// Storage keys for tokens
-const TOKEN_KEYS = {
-  ACCESS_TOKEN: '@footprint/access_token',
-  REFRESH_TOKEN: '@footprint/refresh_token',
-  TOKEN_EXPIRY: '@footprint/token_expiry',
-};
+import { SecureTokenStore } from '../storage/SecureTokenStore';
 
 /**
  * HTTP Methods
@@ -157,7 +150,10 @@ class ApiClientClass {
 
   /**
    * Initialize the API client
-   * Loads stored tokens from AsyncStorage
+   * Loads the session from SecureTokenStore (FR-012, feature 074 US5) -- never from
+   * AsyncStorage. `migrate()` runs first and is idempotent: on a phone already signed in under
+   * the old AsyncStorage scheme, it moves the pair into secure storage once, transparently, so
+   * nobody already signed in is asked to sign in again (SC-006).
    */
   async initialize() {
     if (this._initialized) return;
@@ -165,15 +161,18 @@ class ApiClientClass {
     console.log('[ApiClient] Initializing...');
 
     try {
-      const [accessToken, refreshToken, expiry] = await Promise.all([
-        AsyncStorage.getItem(TOKEN_KEYS.ACCESS_TOKEN),
-        AsyncStorage.getItem(TOKEN_KEYS.REFRESH_TOKEN),
-        AsyncStorage.getItem(TOKEN_KEYS.TOKEN_EXPIRY),
+      await SecureTokenStore.migrate();
+      const [accessToken, refreshToken] = await Promise.all([
+        SecureTokenStore.getAccessToken(),
+        SecureTokenStore.getRefreshToken(),
       ]);
 
       this._accessToken = accessToken;
       this._refreshToken = refreshToken;
-      this._tokenExpiry = expiry ? parseInt(expiry, 10) : null;
+      // SecureTokenStore does not read back the persisted expiry -- isTokenExpired() already
+      // treats an unknown expiry as "not expired" and leaves the server as the authority (a
+      // dead token comes back 401 and is retried below), so there is nothing to recover here.
+      this._tokenExpiry = null;
 
       // request() rejects outright when NetworkMonitor reports offline, so make
       // sure it has real state before the first request rather than relying on
@@ -197,6 +196,10 @@ class ApiClientClass {
 
   /**
    * Set authentication tokens (after login)
+   *
+   * Persists only through SecureTokenStore (FR-012) -- never to AsyncStorage. If secure
+   * storage cannot be used, SecureTokenStore keeps the pair in memory for this process rather
+   * than falling back to ordinary storage; there is no fallback path here either.
    * @param {object} tokens - { accessToken, refreshToken, expiresIn }
    */
   async setTokens({ accessToken, refreshToken, expiresIn }) {
@@ -210,16 +213,11 @@ class ApiClientClass {
     const expiryTime = Date.now() + (expiresIn * 1000) - 60000;
     this._tokenExpiry = expiryTime;
 
-    // Persist tokens. setItem rejects a non-string, so a missing refresh token would
-    // otherwise reject the whole batch and leave the three keys inconsistent.
-    const writes = [
-      AsyncStorage.setItem(TOKEN_KEYS.ACCESS_TOKEN, accessToken),
-      AsyncStorage.setItem(TOKEN_KEYS.TOKEN_EXPIRY, expiryTime.toString()),
-    ];
-    if (this._refreshToken) {
-      writes.push(AsyncStorage.setItem(TOKEN_KEYS.REFRESH_TOKEN, this._refreshToken));
-    }
-    await Promise.all(writes);
+    await SecureTokenStore.setTokens({
+      accessToken: this._accessToken,
+      refreshToken: this._refreshToken,
+      expiresIn,
+    });
 
     this._tokenVersion++;
     console.log('[ApiClient] Tokens set, expires:', new Date(expiryTime).toISOString());
@@ -235,11 +233,7 @@ class ApiClientClass {
     this._tokenExpiry = null;
     this._tokenVersion++;
 
-    await Promise.all([
-      AsyncStorage.removeItem(TOKEN_KEYS.ACCESS_TOKEN),
-      AsyncStorage.removeItem(TOKEN_KEYS.REFRESH_TOKEN),
-      AsyncStorage.removeItem(TOKEN_KEYS.TOKEN_EXPIRY),
-    ]);
+    await SecureTokenStore.clearTokens();
 
     console.log('[ApiClient] Tokens cleared');
     this._emitTokensChanged();
