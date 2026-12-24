@@ -6,7 +6,7 @@
  * small round flag, or 077's neutral drawing when it has no known flag; a state and a city draw no
  * picture; the tail groups keep 077's neutral drawing, as the web does (FR-012); no faded landmark
  * is drawn on the right. The pictures 077 approved stay stored and placesTree still hands them over in
- * `pictures` (`{ left, right }`); only the flag among them is drawn. Without `pictures`, a known
+ * `pictures` (`{ left, right }`); only the flag, or the neutral drawing, among them is drawn. Without `pictures`, a known
  * `countryCode` still draws the flag. Each level is indented under its parent. Tapping the row only
  * opens or closes it; it never selects a place (FR-006).
  *

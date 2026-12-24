@@ -115,7 +115,7 @@ describe('PlaceGroupHeader', () => {
 // round flag; a state and a city draw no picture; no faded landmark on the right at any level, even
 // when one is approved (the pictures stay stored, placesTree still hands them over; they are only
 // not drawn). Checked under both phone palettes, White and Dark.
-describe('079 group rows: flag only, no other picture (FR-002)', () => {
+describe('079 group rows: the flag or the neutral drawing, never a state, city or landmark picture (FR-002)', () => {
   const { Image, StyleSheet } = require('react-native');
   const { renderLook, unmountAll } = require('../../../theme/testing/lookKit');
   const { palettes } = require('../../../theme/palettes');
