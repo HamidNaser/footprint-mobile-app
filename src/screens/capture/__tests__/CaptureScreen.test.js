@@ -292,6 +292,11 @@ jest.mock('../../../services/CaptureLocation', () => {
     setCaptureEnabled: jest.fn(),
     isCaptureEnabled: jest.fn(() => true),
     clearCachedLocation: jest.fn(),
+    // The phone browser's location problems arrive here (076 T030); the test calls the listener.
+    onLocationProblem: jest.fn((listener) => {
+      api.__problemListener = listener;
+      return () => { api.__problemListener = null; };
+    }),
   };
 
   return {
@@ -2156,6 +2161,25 @@ describe('CaptureScreen: a capture that could not be kept is reported, earlier p
 // ============================================================
 // A refused permission
 // ============================================================
+
+describe('CaptureScreen: a place the browser could not give is said in plain words (076 T030)', () => {
+  it('shows the message, and the other buttons keep working', async () => {
+    const { Platform } = require('react-native');
+    const original = Platform.OS;
+    Platform.OS = 'web';
+    try {
+      const tree = await render();
+      expect(CaptureLocation.onLocationProblem).toHaveBeenCalled();
+      await act(async () => {
+        CaptureLocation.__problemListener('Your browser cannot find where you are here.');
+      });
+      expect(textAt(tree, 'capture-permission-notice')).toBe('Your browser cannot find where you are here.');
+      expect(pressable(tree, 'capture-type-button').props.disabled).toBeFalsy();
+    } finally {
+      Platform.OS = original;
+    }
+  });
+});
 
 describe('CaptureScreen: the phone browser sends its own microphone message (076 T029)', () => {
   it('shows that message, without an Open Settings button, and Type keeps working', async () => {

@@ -49,6 +49,30 @@ let cachedAt = 0;
 /** Turned off by a user setting; when false nothing is captured and nothing is asked. */
 let enabled = true;
 
+/**
+ * Who wants to hear that a location could not be had, in plain words (feature 076 T030).
+ * Only the phone browser's location service attaches a `userMessage` to its errors, so on the
+ * installed apps nobody is ever told anything and nothing changes.
+ */
+const problemListeners = new Set();
+
+export function onLocationProblem(listener) {
+  problemListeners.add(listener);
+  return () => problemListeners.delete(listener);
+}
+
+function reportProblem(error) {
+  const message = error?.userMessage;
+  if (typeof message !== 'string' || !message) return;
+  problemListeners.forEach((listener) => {
+    try {
+      listener(message);
+    } catch {
+      // A listener's trouble must never cost the memory its save.
+    }
+  });
+}
+
 /** The shape the backend stores, or null. Never a partial. */
 function toCoordinate(location) {
   if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) {
@@ -92,9 +116,10 @@ export async function stampLocation() {
       cachedAt = Date.now();
       return coordinate;
     }
-  } catch {
+  } catch (error) {
     // Expected often enough to be unremarkable: permission refused, indoors, aeroplane
     // mode, a cold start that outran the timeout.
+    reportProblem(error);
   }
 
   try {
@@ -145,4 +170,4 @@ export function clearCachedLocation() {
   cachedAt = 0;
 }
 
-export default { stampLocation, withLocation, setCaptureEnabled, isCaptureEnabled, clearCachedLocation };
+export default { onLocationProblem, stampLocation, withLocation, setCaptureEnabled, isCaptureEnabled, clearCachedLocation };

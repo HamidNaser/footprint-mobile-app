@@ -1641,6 +1641,13 @@ export default function CaptureScreen({ route, navigation }) {
     if (mountedRef.current) setIsRecording(!!recording);
   }, []);
 
+  // Phone browser (feature 076 T030): when the browser could not give a place (blocked, or not
+  // available), say so in plain words. The memory is saved either way, without a place.
+  useEffect(() => {
+    const off = CaptureLocation.onLocationProblem?.((message) => setPermissionNotice(message));
+    return () => off?.();
+  }, []);
+
   const handleMicrophoneDenied = useCallback((message) => {
     // A phone browser sends its own plain-words message; the installed apps send nothing.
     setPermissionNotice(typeof message === 'string' && message ? message : MICROPHONE_DENIED_MESSAGE);
