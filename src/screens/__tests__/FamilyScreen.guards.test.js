@@ -208,6 +208,20 @@ describe('nothing is stored and nothing new is requested (FR-015, FR-018)', () =
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it('078 final review (SC-006): opening and closing a couple\'s relatives on List sends no request', async () => {
+    const root = await mount('white', 'list');
+    const before = requestCount();
+    const chevrons = () => pressables(root, (p) => p.testID === 'family-list-chevron');
+    expect(chevrons().length).toBeGreaterThan(1);
+    await press(chevrons()[1]);
+    await press(chevrons()[1]);
+    await press(chevrons()[0]);
+    await flush();
+    expect(requestCount()).toBe(before);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('switching between Branch and List sends nothing; Everyone loads its people once, as it always did', async () => {
     const root = await mount('white', 'me');
     const before = requestCount();
