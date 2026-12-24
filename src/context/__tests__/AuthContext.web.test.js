@@ -20,11 +20,11 @@ jest.mock('expo-secure-store', () => ({
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
   default: {
-    getItem: jest.fn(async (k) => localStorage.getItem(k)),
-    setItem: jest.fn(async (k, v) => localStorage.setItem(k, v)),
-    removeItem: jest.fn(async (k) => localStorage.removeItem(k)),
-    getAllKeys: jest.fn(async () => Object.keys(localStorage)),
-    multiRemove: jest.fn(async (ks) => ks.forEach((k) => localStorage.removeItem(k))),
+    getItem: jest.fn(async (k) => global.localStorage.getItem(k)),
+    setItem: jest.fn(async (k, v) => global.localStorage.setItem(k, v)),
+    removeItem: jest.fn(async (k) => global.localStorage.removeItem(k)),
+    getAllKeys: jest.fn(async () => Object.keys(global.localStorage)),
+    multiRemove: jest.fn(async (ks) => ks.forEach((k) => global.localStorage.removeItem(k))),
   },
 }));
 jest.mock('../../storage/SecureTokenStore', () => jest.requireActual('../../storage/SecureTokenStore.web'));
