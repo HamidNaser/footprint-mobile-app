@@ -2157,6 +2157,25 @@ describe('CaptureScreen: a capture that could not be kept is reported, earlier p
 // A refused permission
 // ============================================================
 
+describe('CaptureScreen: the phone browser sends its own microphone message (076 T029)', () => {
+  it('shows that message, without an Open Settings button, and Type keeps working', async () => {
+    const { Platform } = require('react-native');
+    const original = Platform.OS;
+    Platform.OS = 'web';
+    try {
+      const tree = await render();
+      await act(async () => {
+        voiceBar.__props().onPermissionDenied('The microphone is blocked for this page.');
+      });
+      expect(textAt(tree, 'capture-permission-notice')).toBe('The microphone is blocked for this page.');
+      expect(tree.root.findAll((n) => n.props?.testID === 'capture-open-settings-button')).toHaveLength(0);
+      expect(pressable(tree, 'capture-type-button').props.disabled).toBeFalsy();
+    } finally {
+      Platform.OS = original;
+    }
+  });
+});
+
 describe('CaptureScreen: a refused permission leaves the other buttons working', () => {
   it('says the microphone was refused, and Type and Camera keep working', async () => {
     const tree = await render();

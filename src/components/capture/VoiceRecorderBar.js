@@ -77,6 +77,7 @@ import {
   AudioQuality,
 } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
+import { pickAudioMimeType, microphoneUnavailableMessage, microphoneDeniedMessage } from '../../web/microphoneGate';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 
@@ -131,7 +132,8 @@ const VOICE_RECORDING_OPTIONS = {
   bitRate: 128000,
   android: { outputFormat: 'mpeg4', audioEncoder: 'aac' },
   ios: { outputFormat: IOSOutputFormat.MPEG4AAC, audioQuality: AudioQuality.MEDIUM },
-  web: { mimeType: 'audio/webm', bitsPerSecond: 128000 },
+  // Browser only: the format this browser can record (webm in Chrome, mp4 in iOS Safari).
+  web: { mimeType: pickAudioMimeType() || 'audio/webm', bitsPerSecond: 128000 },
 };
 
 /**
@@ -382,9 +384,18 @@ export default function VoiceRecorderBar({
     startingRef.current = true;
 
     try {
+      // Phone browser (feature 076): no microphone to give -> say so; typing keeps working.
+      const unavailable = microphoneUnavailableMessage();
+      if (unavailable) {
+        onPermissionDenied?.(unavailable);
+        return;
+      }
+
       const { granted } = await requestRecordingPermissionsAsync();
       if (!granted) {
-        onPermissionDenied?.();
+        const howToAllow = microphoneDeniedMessage();
+        if (howToAllow) onPermissionDenied?.(howToAllow);
+        else onPermissionDenied?.();
         return;
       }
 

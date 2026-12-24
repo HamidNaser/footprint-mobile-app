@@ -1641,8 +1641,9 @@ export default function CaptureScreen({ route, navigation }) {
     if (mountedRef.current) setIsRecording(!!recording);
   }, []);
 
-  const handleMicrophoneDenied = useCallback(() => {
-    setPermissionNotice(MICROPHONE_DENIED_MESSAGE);
+  const handleMicrophoneDenied = useCallback((message) => {
+    // A phone browser sends its own plain-words message; the installed apps send nothing.
+    setPermissionNotice(typeof message === 'string' && message ? message : MICROPHONE_DENIED_MESSAGE);
   }, []);
 
   const openSettings = useCallback(() => {
@@ -2557,15 +2558,17 @@ export default function CaptureScreen({ route, navigation }) {
             <Text testID="capture-permission-notice" style={styles.noticeText}>
               {permissionNotice}
             </Text>
-            <TouchableOpacity
-              testID="capture-open-settings-button"
-              accessibilityRole="button"
-              accessibilityLabel="Open Settings"
-              style={styles.noticeButton}
-              onPress={openSettings}
-            >
-              <Text style={styles.noticeButtonText}>Open Settings</Text>
-            </TouchableOpacity>
+            {Platform.OS !== 'web' && (
+              <TouchableOpacity
+                testID="capture-open-settings-button"
+                accessibilityRole="button"
+                accessibilityLabel="Open Settings"
+                style={styles.noticeButton}
+                onPress={openSettings}
+              >
+                <Text style={styles.noticeButtonText}>Open Settings</Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
 
