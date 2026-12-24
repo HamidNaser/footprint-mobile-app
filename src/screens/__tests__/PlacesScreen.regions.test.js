@@ -195,7 +195,8 @@ describe('PlacesScreen as a tree (025 US1)', () => {
     expect(open[1].startsWith(`${open[0]}/r:`)).toBe(true);
     expect(open[2].startsWith(`${open[1]}/t:`)).toBe(true);
     expect(cardIds(tree).length).toBeGreaterThan(0);
-    expect(tree.root.findAll((n) => n.props.testID === `places-in-${open[2]}`).length).toBeGreaterThan(0);
+    // 079 (FR-001): the open city's cards follow its row directly, with no "Places in <city>" heading.
+    expect(tree.root.findAll((n) => n.props.testID === `places-in-${open[2]}`)).toHaveLength(0);
   });
 
   it('opens Italy, Lazio, Rome to show Rome\'s cards; tapping Italy again hides them (US1.2, US1.3)', async () => {
