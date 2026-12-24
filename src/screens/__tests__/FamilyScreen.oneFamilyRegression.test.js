@@ -80,6 +80,12 @@ const textOf = (n) => [].concat(n.children).map((c) => (typeof c === 'string' ? 
 const allTexts = (root) => root.root.findAllByType(Text).map(textOf);
 const parentTouchable = (node) => { let at = node.parent; while (at && at.type !== TouchableOpacity) at = at.parent; return at; };
 
+/** 078 FR-003/FR-004: on Branch the households after the first start closed; open each by tapping its row (selects nobody). */
+const openHouseholds = async (root) => {
+  const closed = root.root.findAll((n) => n.props?.testID === 'household-toggle' && typeof n.props.onPress === 'function'
+    && !(n.parent && n.parent.props?.onPress === n.props.onPress) && !n.props.accessibilityState?.expanded);
+  for (const t of closed) await act(async () => { t.props.onPress(); });
+};
 async function mount(view) {
   let root;
   await act(async () => {
@@ -90,6 +96,7 @@ async function mount(view) {
     );
   });
   await flush();
+  if ((view ?? 'me') === 'me') await openHouseholds(root);
   return root;
 }
 const menuButtons = (root) => root.root.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'person-menu-button');

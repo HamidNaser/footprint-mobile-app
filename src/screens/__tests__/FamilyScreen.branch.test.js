@@ -100,6 +100,14 @@ async function mount(name, params, handoff, view = 'me') {
   return root;
 }
 const OF = { userId: 'u-yusuf', firstName: 'Yusuf' };
+/** 078 FR-003/FR-004: households after the first start closed; open them by tapping their rows. */
+const openAll = async (r) => {
+  const toggles = r.root.findAll((n) => n.props?.testID === 'household-toggle' && typeof n.props.onPress === 'function'
+    && !(n.parent && n.parent.props?.onPress === n.props.onPress));
+  for (const t of toggles) {
+    if (!t.props.accessibilityState?.expanded) await act(async () => { t.props.onPress(); });
+  }
+};
 
 describe('Yusuf\'s family, seen by Mira', () => {
   it('draws the whole family, and captions Mira\'s line with her own people', async () => {
@@ -113,6 +121,7 @@ describe('Yusuf\'s family, seen by Mira', () => {
 
   it('shows a hand-added box with years and "Added by hand, no account"', async () => {
     const root = await mount('FamilyOf', OF, result());
+    await openAll(root);
     const t = texts(root);
     expect(t).toContain('Born 1921, died 2019');
     expect(t).toContain('Added by hand, no account');

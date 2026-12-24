@@ -98,7 +98,9 @@ const allTexts = (root) => root.root.findAllByType(Text).map(textOf);
 const says = (root, what) => allTexts(root).includes(what);
 const byTestId = (root, id) => root.root.findAll((n) => typeof n.type === 'string' && n.props?.testID === id);
 /** The pressable (composite) node for a testID or accessibilityLabel -- the one tests press. */
-const pressable = (root, match) => root.root.findAll((n) => typeof n.props?.onPress === 'function' && match(n.props));
+const pressable = (root, match) => root.root.findAll((n) => typeof n.props?.onPress === 'function' && match(n.props)
+  // a pressable renders a child carrying the same onPress; keep the outermost one only
+  && !(n.parent && n.parent.props?.onPress === n.props.onPress));
 const cards = (root) => byTestId(root, 'household-card');
 const toggles = (root) => pressable(root, (p) => p.testID === 'household-toggle');
 const isOpen = (toggle) => toggle.props.accessibilityState?.expanded === true;
@@ -167,7 +169,7 @@ describe('Branch: households as cards (FR-003, US1.1, US5.1)', () => {
     const root = await mount();
     expect(cards(root)).toHaveLength(3);
     expect(toggles(root).map((t) => t.props.accessibilityLabel)).toEqual([
-      'Hassan household, 7 people', 'Aziz household, 4 people', 'Nasser household, 2 people',
+      'Hassan household, 7 people', 'Aziz household, 3 people', 'Nasser household, 2 people',
     ]);
   });
 
@@ -186,12 +188,12 @@ describe('Branch: households as cards (FR-003, US1.1, US5.1)', () => {
     expect(says(root, 'Hassan household')).toBe(true);
     expect(says(root, '7 people')).toBe(true);
     expect(says(root, 'Aziz household')).toBe(true);
-    expect(says(root, '4 people')).toBe(true);
+    expect(says(root, '3 people')).toBe(true);
     expect(says(root, '2 people')).toBe(true);
     const rows = byTestId(root, 'household-faces');
     expect(rows).toHaveLength(3);
     const facesIn = (row) => row.findAll((n) => typeof n.type === 'string' && n.props?.testID === 'family-face');
-    expect(rows.map((r) => facesIn(r).length)).toEqual([5, 4, 2]);
+    expect(rows.map((r) => facesIn(r).length)).toEqual([5, 3, 2]);
   });
 
   it('labels one person "1 person"', async () => {
@@ -205,14 +207,15 @@ describe('Branch: households as cards (FR-003, US1.1, US5.1)', () => {
   it('when open shows the couple as two rows, then "Children · N" with the children on a branch line', async () => {
     const root = await mount();
     const first = cards(root)[0];
-    const inFirst = (label) => first.findAll((n) => n.props?.accessibilityLabel === label && typeof n.props.onPress === 'function');
+    const outer = (n) => typeof n.props?.onPress === 'function' && !(n.parent && n.parent.props?.onPress === n.props.onPress);
+    const inFirst = (label) => first.findAll((n) => n.props?.accessibilityLabel === label && outer(n));
     expect(inFirst('Layla Hassan, born 1994')).toHaveLength(1);
     expect(inFirst('Omar Hassan, husband')).toHaveLength(1);
     expect(first.findAll((n) => n.type === Text && textOf(n) === 'Children · 5')).toHaveLength(1);
     const line = first.findAll((n) => typeof n.type === 'string' && n.props?.testID === 'household-children');
     expect(line).toHaveLength(1);
     ['Sami Hassan', 'Nora Hassan', 'Hana Hassan', 'Kareem Hassan', 'Rima Hassan'].forEach((name) => {
-      expect(line[0].findAll((n) => n.props?.accessibilityLabel === name && typeof n.props.onPress === 'function')).toHaveLength(1);
+      expect(line[0].findAll((n) => n.props?.accessibilityLabel === name && outer(n))).toHaveLength(1);
     });
   });
 
@@ -472,8 +475,8 @@ describe('the same person keeps the same face in every view (FR-014)', () => {
       .map((n) => n.props.id);
     expect(faceIdIn(branch, 'Nora Hassan')).toContain('u-nora');
     expect(faceIdIn(branch, 'Sami Hassan')).toContain('sami');
+    // The viewer's own couple starts with its relatives open on List, as today.
     const list = await mount('list');
-    await press(pressable(list, (p) => p.testID === 'family-list-chevron')[0]);
     expect(faceIdIn(list, 'Nora Hassan')).toContain('u-nora');
   });
 });

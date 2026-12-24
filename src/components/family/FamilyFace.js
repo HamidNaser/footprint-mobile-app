@@ -30,6 +30,7 @@ const FamilyFace = memo(({ id, name = '', photo, size = 56, ringColor, style }) 
 
   return (
     <View
+      testID="family-face"
       accessible
       accessibilityLabel={name}
       style={[

@@ -39,7 +39,6 @@ import {
 import { useFamilyTree } from '../hooks/useFamilyTree';
 import { subscribeFamilyChanged, subscribeFamilyChangedDebounced } from '../services/familyChanged';
 import { useFamilyView } from '../context/FamilyViewContext';
-import Avatar from '../components/Avatar';
 import { useConnectionStars } from '../hooks/useConnectionStars';
 import { shortName } from '../utils/shortName';
 import PersonSheet from '../components/family/PersonSheet';
@@ -63,6 +62,12 @@ import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts, answerProba
 import { putFamilyOfData, takeFamilyOfData } from './familyOfHandoff';
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
+import FamilyFace, { MIN_SIZE as MIN_FACE } from '../components/family/FamilyFace';
+import HouseholdCard from '../components/family/HouseholdCard';
+import { householdsOf, householdKeyOf, faceIdOf, displayName } from '../components/family/households';
+
+/** 078 FR-001: the couple's faces, a step up from the children's (the phone's range is 48 to 64). */
+const COUPLE_FACE = 56;
 
 /** "Salma Haddad" -> "Salma"; matches the fallback `PersonSheet`/`personMenuRules` use. */
 const capitalise = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
@@ -164,25 +169,38 @@ const HandBadge = ({ person }) => {
 };
 
 /**
- * Family Member Row - Used in spouse/children list
+ * 078: one person as a row on Family -- their face (photo, else a drawn face; never initials) in
+ * the household's ring, the name (wrapping, never cut off), and what today's rows show beside it.
+ * `selected` marks the person last chosen (FR-004); it changes nothing about what a tap opens.
  *
  * `readOnly` (038 T013, FR-013): somebody else's family carries no add button.
  */
-const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, readOnly }) => {
+const FamilyMemberRow = memo(({
+  member, role, onPress, renderStar, onMenuPress, readOnly, ringColor, size = MIN_FACE, selected, label, lines,
+}) => {
+  const { palette } = useLook();
   const styles = useStyles();
-  const { first, rest } = shortName(member.name);
   return (
     <TouchableOpacity
-      style={styles.memberRow}
+      style={[styles.memberRow, selected && [styles.memberRowSelected, { borderColor: ringColor || palette.primary }]]}
       onPress={() => onPress?.(member)}
-      accessibilityLabel={role ? `${member.name}, ${role}` : member.name}
+      accessibilityLabel={label || (role ? `${member.name}, ${role}` : member.name)}
+      accessibilityState={selected ? { selected: true } : undefined}
     >
-      <Avatar src={member.avatar} name={member.name} size={36} style={styles.memberAvatar} />
+      <FamilyFace
+        id={faceIdOf(member)}
+        name={member.name || ''}
+        photo={member.avatar}
+        size={size}
+        ringColor={ringColor || palette.primary}
+        style={styles.faceGap}
+      />
       <View style={styles.memberNameColumn}>
-        <Text style={styles.memberName} numberOfLines={1}>{[first, rest].filter(Boolean).join(' ')}</Text>
+        <Text style={styles.memberName}>{displayName(member.name)}</Text>
         {role ? <Text style={styles.roleLabel}>({role})</Text> : null}
-        {member.with ? <Text testID="branch-caption" style={styles.captionText} numberOfLines={1}>with {member.with}</Text> : null}
-        {member.addedByHand && yearsLine(member) ? <Text style={styles.captionText}>{yearsLine(member)}</Text> : null}
+        {(lines || []).map((line) => <Text key={line} style={styles.captionText}>{line}</Text>)}
+        {member.with ? <Text testID="branch-caption" style={styles.captionText}>with {member.with}</Text> : null}
+        {!lines && member.addedByHand && yearsLine(member) ? <Text style={styles.captionText}>{yearsLine(member)}</Text> : null}
         <HandBadge person={member} />
       </View>
       {renderStar?.(member)}
@@ -191,114 +209,103 @@ const FamilyMemberRow = memo(({ member, role, onPress, renderStar, onMenuPress, 
   );
 });
 
-/**
- * Family Head Card - Left side card showing head of family unit
- * Tapping this opens the WHOLE FAMILY's journal (group mode)
- */
-const FamilyHeadCard = memo(({ head, onFamilyPress, renderStar, onMenuPress, readOnly }) => {
-  const styles = useStyles();
-  const { first: firstName, rest: lastName } = shortName(head.name);
-
-  return (
-    <View style={styles.headCardWrapper}>
-      {/* Head Card - Tap for family journal */}
-      <TouchableOpacity
-        style={[styles.headCard, head.isMe && styles.headCardMe]}
-        onPress={() => onFamilyPress?.(head)}
-        accessibilityLabel={head.birthYear ? `${head.name}, born ${head.birthYear}` : head.name}
-      >
-
-        {/* The head person's star (028): the person's, while the card still opens the household */}
-        {renderStar?.(head, styles.headStar)}
-
-        <Avatar src={head.avatar} name={head.name} size={50} style={styles.headAvatar} />
-        <Text style={styles.headFirstName}>{firstName}</Text>
-        {lastName ? <Text style={styles.headLastName}>{lastName}</Text> : null}
-        {yearsLine(head) ? <Text style={styles.headBirthYear}>{yearsLine(head)}</Text> : null}
-        <HandBadge person={head} />
-
-        <PersonMenuButton person={head} onPress={onMenuPress} style={styles.headMenuButton} />
-      </TouchableOpacity>
-
-      {/* Vertical connector to the next card up, only where a real parent link exists */}
-      {head.linksDown && <View testID="branch-connector" style={styles.verticalConnector} />}
-    </View>
-  );
-});
+/** What a household's head is called in its row's accessibility label (027 FR-012). */
+const headLabel = (head) => (head.birthYear ? `${head.name}, born ${head.birthYear}` : head.name);
+const spouseRole = (spouse) => (spouse.gender === 'female' ? 'wife' : spouse.gender === 'male' ? 'husband' : undefined);
 
 /**
- * Family Branch Members - Right side showing spouse and children
+ * 078 FR-003: an open household on Branch -- the couple as two rows, then "Children · N" with the
+ * children on a branch line in the household colour.
+ * - Tap the head = what the head card always opened (the household, or the owner's own journal)
+ * - Tap the partner or a child = that person's own journal
  */
-const FamilyBranchMembers = memo(({ spouse, children, onMemberPress, renderStar, onMenuPress, readOnly }) => {
+const HouseholdBody = memo(({
+  household, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly, selectedId,
+}) => {
   const styles = useStyles();
+  const { head, spouse, children, colour } = household;
   return (
-    <View testID="branch-box" style={styles.branchMembersContainer}>
-      {/* Horizontal connector line */}
-      <View style={styles.horizontalConnector} />
-
-      <View style={styles.branchMembersList}>
-        {/* Spouse */}
-        {spouse && (
-          <FamilyMemberRow
-            member={spouse}
-            role={spouse.gender === 'female' ? 'wife' : spouse.gender === 'male' ? 'husband' : undefined}
-            onPress={onMemberPress}
-            renderStar={renderStar}
-            onMenuPress={onMenuPress}
-            readOnly={readOnly}
-          />
-        )}
-
-        {/* Children label */}
-        {children && children.length > 0 && (
-          <>
-            <Text style={styles.childrenLabel}>Children</Text>
-            {children.map((child) => (
-              <FamilyMemberRow
-                key={child.id}
-                member={child}
-                onPress={onMemberPress}
-                renderStar={renderStar}
-                onMenuPress={onMenuPress}
-                readOnly={readOnly}
-              />
-            ))}
-          </>
-        )}
-      </View>
-    </View>
-  );
-});
-
-/**
- * Family Head Group - Complete family unit (head + spouse + children)
- * - Tap head card = view family journal (group)
- * - Tap spouse/children = view individual journal
- */
-const FamilyHeadGroup = memo(({ head, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
-  const styles = useStyles();
-  return (
-    <View style={styles.headGroup}>
-      <FamilyHeadCard
-        head={head}
-        onFamilyPress={onFamilyPress}
+    <>
+      <FamilyMemberRow
+        member={head}
+        label={headLabel(head)}
+        lines={yearsLine(head) ? [yearsLine(head)] : []}
+        onPress={onFamilyPress}
         renderStar={renderStar}
         onMenuPress={onMenuPress}
         readOnly={readOnly}
+        ringColor={colour}
+        size={COUPLE_FACE}
+        selected={selectedId === head.id}
       />
-      {(head.spouse || head.children?.length > 0) && (
-        <FamilyBranchMembers
-          spouse={head.spouse}
-          children={head.children}
-          onMemberPress={onMemberPress}
-          renderStar={renderStar}
-          onMenuPress={onMenuPress}
-          readOnly={readOnly}
-        />
+      {(spouse || children.length > 0) && (
+        <View testID="branch-box">
+          {spouse && (
+            <FamilyMemberRow
+              member={spouse}
+              role={spouseRole(spouse)}
+              onPress={onMemberPress}
+              renderStar={renderStar}
+              onMenuPress={onMenuPress}
+              readOnly={readOnly}
+              ringColor={colour}
+              size={COUPLE_FACE}
+              selected={selectedId === spouse.id}
+            />
+          )}
+          {children.length > 0 && (
+            <>
+              <Text style={styles.childrenLabel}>{`Children · ${children.length}`}</Text>
+              <View testID="household-children" style={[styles.branchLine, { borderLeftColor: colour }]}>
+                {children.map((child) => (
+                  <FamilyMemberRow
+                    key={child.id}
+                    member={child}
+                    onPress={onMemberPress}
+                    renderStar={renderStar}
+                    onMenuPress={onMenuPress}
+                    readOnly={readOnly}
+                    ringColor={colour}
+                    size={MIN_FACE}
+                    selected={selectedId === child.id}
+                  />
+                ))}
+              </View>
+            </>
+          )}
+        </View>
       )}
-    </View>
+    </>
   );
 });
+
+/**
+ * 078 FR-004: which households are open -- screen-only state, never stored. At start the first is
+ * open, and the selected person's household is open whenever Family shows (`visit` changes each time
+ * the viewer comes back), so open/closed is never remembered between visits. Toggling selects nobody.
+ */
+function useOpenHouseholds(households, selectedId, visit, firstOpen = true) {
+  const selectedKey = householdKeyOf(households, selectedId);
+  const startState = () => (selectedKey != null ? { [selectedKey]: true } : {});
+  const [toggled, setToggled] = useState(startState);
+  const lastVisit = useRef(visit);
+  useEffect(() => {
+    if (lastVisit.current === visit) return;
+    lastVisit.current = visit;
+    setToggled(startState());
+  }, [visit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const firstKey = households[0]?.key;
+  const isOpen = useCallback((key) => (
+    toggled[key] !== undefined ? toggled[key] : firstOpen && key === firstKey
+  ), [toggled, firstKey, firstOpen]);
+  const toggle = useCallback((key) => {
+    setToggled((t) => {
+      const now = t[key] !== undefined ? t[key] : firstOpen && key === firstKey;
+      return { ...t, [key]: !now };
+    });
+  }, [firstKey, firstOpen]);
+  return [isOpen, toggle];
+}
 
 /** 072 FR-006: how a "probably" word reads in the question ("AuntOrUncle" is the neutral pair). */
 const PROBABLE_WORDS = { AuntOrUncle: 'aunt or uncle', NieceOrNephew: 'niece or nephew' };
@@ -339,7 +346,7 @@ const ProbableBox = memo(({ member, accessToken }) => {
 
   return (
     <View testID="probable-box" style={styles.probableBox}>
-      <Avatar src={member.avatar} name={member.name} size={40} />
+      <FamilyFace id={faceIdOf(member)} name={member.name || ''} photo={member.avatar} size={MIN_FACE} ringColor={palette.textGrey} />
       <View style={styles.probableBody}>
         <Text style={styles.memberName}>{`${first}, probably your ${probableWordText(word)}?`}</Text>
         {member.birthYear ? <Text style={styles.captionText}>{`Born ${member.birthYear}`}</Text> : null}
@@ -405,10 +412,19 @@ const ProbableBox = memo(({ member, accessToken }) => {
  */
 const BranchView = memo(({
   data, onFamilyPress, onMemberPress, renderStar, isLoading, error, onRetry, standInOwner, onMenuPress,
-  readOnly, footer, accessToken,
+  readOnly, footer, accessToken, selectedId, visit,
 }) => {
   const { palette } = useLook();
   const styles = useStyles();
+  const fromTree = data?.branches || [];
+  // The tree has no entry for the owner (or nothing at all): show the owner from the account (R4).
+  // `standInOwner` is the *viewer*, so there is deliberately none in `FamilyOf` mode (038 T013):
+  // drawing the viewer's own card inside somebody else's family would be a lie about whose
+  // family is on screen. Nothing is shown there instead.
+  const branches = fromTree.length > 0 ? fromTree : standInOwner ? [standInOwner] : [];
+  // 078: each card is a household, coloured by its place in this list (same order as the web's).
+  const households = useMemo(() => householdsOf(branches, palette), [branches, palette]);
+  const [isOpen, toggle] = useOpenHouseholds(households, selectedId, visit);
   // 027 FR-017..FR-020 (research R3): the tab is never blank.
   if (!data && isLoading) {
     return (
@@ -435,27 +451,29 @@ const BranchView = memo(({
     );
   }
 
-  const fromTree = data?.branches || [];
-  // The tree has no entry for the owner (or nothing at all): show the owner from the account (R4).
-  // `standInOwner` is the *viewer*, so there is deliberately none in `FamilyOf` mode (038 T013):
-  // drawing the viewer's own card inside somebody else's family would be a lie about whose
-  // family is on screen. Nothing is shown there instead.
-  const branches = fromTree.length > 0 ? fromTree : standInOwner ? [standInOwner] : [];
   const ownerAlone = branches.length === 1 && isOwnLoneCard(branches[0]) && !(data?.byWord || []).length;
 
   return (
     <ScrollView style={styles.branchScrollView} showsVerticalScrollIndicator={false}>
       <View style={styles.branchTree}>
-        {branches.map((head) => (
-          <FamilyHeadGroup
-            key={head.id}
-            head={head}
-            onFamilyPress={onFamilyPress}
-            onMemberPress={onMemberPress}
-            renderStar={renderStar}
-            onMenuPress={onMenuPress}
-            readOnly={readOnly}
-          />
+        {households.map((household) => (
+          <View key={household.key} style={styles.householdGap}>
+            <HouseholdCard household={household} open={isOpen(household.key)} onToggle={toggle}>
+              <HouseholdBody
+                household={household}
+                onFamilyPress={onFamilyPress}
+                onMemberPress={onMemberPress}
+                renderStar={renderStar}
+                onMenuPress={onMenuPress}
+                readOnly={readOnly}
+                selectedId={selectedId}
+              />
+            </HouseholdCard>
+            {/* The line up to the next household, only where a real parent link exists (072 FR-004) */}
+            {household.head.linksDown && (
+              <View testID="branch-connector" style={[styles.verticalConnector, { borderLeftColor: household.colour }]} />
+            )}
+          </View>
         ))}
         {/* 072: people placed by a word, no line: a question until ticked, then an ordinary row with the word. */}
         {(data?.byWord || []).map((m) => (m.probable && !readOnly ? (
@@ -469,6 +487,7 @@ const BranchView = memo(({
             renderStar={renderStar}
             onMenuPress={onMenuPress}
             readOnly={readOnly}
+            selected={selectedId === m.id}
           />
         )))}
         {ownerAlone && <Text style={styles.membersEmptyHint}>No family recorded yet.</Text>}
@@ -479,79 +498,116 @@ const BranchView = memo(({
 });
 
 /**
- * List View Family Card - Expandable card for list view
- * - Tap primary (head) = view family journal (group)
- * - Tap spouse/children = view individual journal
+ * List View Family Card (078 FR-005) - one couple as a card in its household colour: the first
+ * person on top, the second below with the chevron that opens or closes their relatives.
+ * - Tap primary (head) = view family journal (group), as today
+ * - Tap spouse/children = view individual journal, as today
+ * - The chevron only opens or closes; it selects nobody. Open or closed is this card's own state,
+ *   never stored: the viewer's own couple (or the selected person's) starts open, and the card
+ *   starts again whenever Family shows (`visit`).
  */
-const ListFamilyCard = memo(({ family, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
-  const { palette } = useLook();
+const ListFamilyCard = memo(({
+  family, household, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly, selectedId, visit,
+}) => {
   const styles = useStyles();
-  const [expanded, setExpanded] = useState(family.isMe || false);
   const hasChildren = family.children && family.children.length > 0;
+  const startOpen = () => !!family.isMe || (hasChildren && family.children.some((c) => c.id === selectedId));
+  const [expanded, setExpanded] = useState(startOpen);
+  const lastVisit = useRef(visit);
+  useEffect(() => {
+    if (lastVisit.current === visit) return;
+    lastVisit.current = visit;
+    setExpanded(startOpen());
+  }, [visit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { colour, tint, writing } = household;
+
+  const chevron = hasChildren ? (
+    <TouchableOpacity
+      testID="family-list-chevron"
+      style={styles.chevronButton}
+      onPress={() => setExpanded((e) => !e)}
+      accessibilityRole="button"
+      accessibilityLabel={expanded ? 'Hide relatives' : 'Show relatives'}
+      accessibilityState={{ expanded }}
+    >
+      <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={writing} />
+    </TouchableOpacity>
+  ) : null;
+
+  const face = (person, size) => (
+    <FamilyFace
+      id={faceIdOf(person)}
+      name={person.name || ''}
+      photo={person.avatar}
+      size={size}
+      ringColor={colour}
+      style={styles.faceGap}
+    />
+  );
+  const selectedStyle = (person) => (selectedId === person.id ? [styles.memberRowSelected, { borderColor: colour }] : null);
+  const selectedState = (person) => (selectedId === person.id ? { selected: true } : undefined);
 
   return (
-    <View style={[styles.listCard, family.isMe && styles.listCardMe]}>
+    <View testID="family-list-card" style={[styles.listCard, { backgroundColor: tint, borderColor: colour }]}>
       {/* Primary member - Tap for family journal */}
       <TouchableOpacity
-        style={styles.listMemberRow}
+        style={[styles.listMemberRow, selectedStyle(family)]}
         onPress={() => onFamilyPress?.(family)}
+        accessibilityLabel={family.name}
+        accessibilityState={selectedState(family)}
       >
-        <Image source={{ uri: family.avatar }} style={styles.listMemberAvatar} />
-        <Text style={styles.listMemberName} numberOfLines={1}>
+        {face(family, COUPLE_FACE)}
+        <Text style={styles.listMemberName}>
           {family.name}
           {family.role && <Text style={styles.roleLabel}> ({family.role})</Text>}
         </Text>
         {/* The head person's star (028); the row's tap still opens the household */}
         {renderStar?.(family)}
+        {!family.spouse && chevron}
         <PersonMenuButton person={family} onPress={onMenuPress} />
       </TouchableOpacity>
 
-      {/* Spouse */}
+      {/* Spouse, with the chevron for the couple's relatives */}
       {family.spouse && (
         <TouchableOpacity
-          style={[styles.listMemberRow, styles.listMemberRowIndent]}
+          style={[styles.listMemberRow, selectedStyle(family.spouse)]}
           onPress={() => onMemberPress?.(family.spouse)}
+          accessibilityLabel={family.spouse.role ? `${family.spouse.name}, ${family.spouse.role}` : family.spouse.name}
+          accessibilityState={selectedState(family.spouse)}
         >
-          <Image source={{ uri: family.spouse.avatar }} style={styles.listMemberAvatar} />
-          <Text style={styles.listMemberName} numberOfLines={1}>
+          {face(family.spouse, COUPLE_FACE)}
+          <Text style={styles.listMemberName}>
             {family.spouse.name}
             <Text style={styles.roleLabel}> ({family.spouse.role})</Text>
           </Text>
           {renderStar?.(family.spouse)}
-          {hasChildren && (
-            <TouchableOpacity
-              style={styles.chevronButton}
-              onPress={() => setExpanded(!expanded)}
-            >
-              <Ionicons
-                name={expanded ? 'chevron-up' : 'chevron-down'}
-                size={18}
-                color={palette.textGrey}
-              />
-            </TouchableOpacity>
-          )}
+          {chevron}
           <PersonMenuButton person={family.spouse} onPress={onMenuPress} />
         </TouchableOpacity>
       )}
 
-      {/* Children (expanded) */}
+      {/* Children (expanded), on a branch line in the household colour */}
       {hasChildren && expanded && (
         <View style={styles.listChildrenSection}>
           <Text style={styles.listChildrenLabel}>Children</Text>
-          {family.children.map((child) => (
-            <TouchableOpacity
-              key={child.id}
-              style={[styles.listMemberRow, styles.listMemberRowIndent]}
-              onPress={() => onMemberPress?.(child)}
-            >
-              <Image source={{ uri: child.avatar }} style={styles.listMemberAvatar} />
-              <Text style={styles.listMemberName} numberOfLines={1}>
-                {child.name}
-              </Text>
-              {renderStar?.(child)}
-              <PersonMenuButton person={child} onPress={onMenuPress} />
-            </TouchableOpacity>
-          ))}
+          <View style={[styles.branchLine, { borderLeftColor: colour }]}>
+            {family.children.map((child) => (
+              <TouchableOpacity
+                key={child.id}
+                style={[styles.listMemberRow, selectedStyle(child)]}
+                onPress={() => onMemberPress?.(child)}
+                accessibilityLabel={child.name}
+                accessibilityState={selectedState(child)}
+              >
+                {face(child, MIN_FACE)}
+                <Text style={styles.listMemberName}>
+                  {child.name}
+                </Text>
+                {renderStar?.(child)}
+                <PersonMenuButton person={child} onPress={onMenuPress} />
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
       )}
     </View>
@@ -607,9 +663,9 @@ const MembersView = memo(({ data, onMemberPress, isLoading, renderStar, onMenuPr
             onPress={() => onMemberPress?.(person)}
             activeOpacity={0.7}
           >
-            <Avatar src={person.avatar} name={person.name} size={44} />
+            <FamilyFace id={faceIdOf(person)} name={person.name || ''} photo={person.avatar} size={MIN_FACE} ringColor={palette.primary} />
             <View style={styles.memberListIdentity}>
-              <Text style={styles.memberListName} numberOfLines={1}>
+              <Text style={styles.memberListName}>
                 {person.name}
                 {person.isMe ? ' (you)' : ''}
               </Text>
@@ -646,7 +702,7 @@ const relationOf = (item) => (item.notSet
   ? 'Relationship not set'
   : item.relationship ? capitalise(wordText(item.relationship)) : null);
 
-const EveryoneRow = memo(({ item, count, offer, onChoose, onOpen, renderStar, onMenuPress }) => {
+const EveryoneRow = memo(({ item, count, offer, onChoose, onOpen, renderStar, onMenuPress, isViewer, selected }) => {
   const { palette } = useLook();
   const styles = useStyles();
   const name = item.name?.trim() || 'Unknown';
@@ -658,14 +714,18 @@ const EveryoneRow = memo(({ item, count, offer, onChoose, onOpen, renderStar, on
   return (
     <TouchableOpacity
       testID={`everyone-row-${item.key}`}
-      style={styles.memberListRow}
+      style={[styles.memberListRow, selected && [styles.memberRowSelected, { borderColor: palette.primary }]]}
       onPress={() => onOpen?.(item)}
       disabled={!person && !item.userId}
       activeOpacity={0.7}
+      accessibilityState={selected ? { selected: true } : undefined}
     >
-      <Avatar src={item.avatar} name={name} size={44} />
+      <FamilyFace id={faceIdOf(item)} name={name} photo={item.avatar} size={MIN_FACE} ringColor={palette.primary} />
       <View style={styles.memberListIdentity}>
-        <Text style={styles.memberListName} numberOfLines={1}>{name}</Text>
+        <View style={styles.everyoneNameLine}>
+          <Text style={styles.memberListName}>{name}</Text>
+          {isViewer ? <Text testID="everyone-you" style={styles.youTag}>you</Text> : null}
+        </View>
         {relation ? <Text style={styles.memberListMeta} numberOfLines={1}>{relation}</Text> : null}
         {item.note ? <Text style={styles.memberListMeta} numberOfLines={1}>{item.note}</Text> : null}
         {typeof count === 'number' ? (
@@ -775,7 +835,7 @@ const FamilyOfferCards = memo(({ accessToken, offers, generations, hidden, reloa
   );
 });
 
-const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, offers, onChooseOffer, onOpen, renderStar, onMenuPress, onAddFamily }) => {
+const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, offers, onChooseOffer, onOpen, renderStar, onMenuPress, onAddFamily, viewerId, selectedId }) => {
   const { palette } = useLook();
   const styles = useStyles();
   const [state, setState] = useState({ status: 'loading', rows: [] });
@@ -850,7 +910,7 @@ const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, offers, onChoo
         <Text style={styles.memberListMeta}>{total === 1 ? '1 person' : `${total} people`}</Text>
         {groups.map(([heading, rows]) => (
           <View key={heading} style={styles.everyoneGroup}>
-            <Text style={styles.memberListMeta}>{heading}</Text>
+            <Text style={styles.everyoneHeading}>{`${heading} · ${rows.length}`}</Text>
             {rows.map((item) => (
               <EveryoneRow
                 key={item.key}
@@ -861,6 +921,8 @@ const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, offers, onChoo
                 onOpen={onOpen}
                 renderStar={renderStar}
                 onMenuPress={onMenuPress}
+                isViewer={viewerId != null && item.userId === viewerId}
+                selected={selectedId != null && (item.boxId ?? item.userId) === selectedId}
               />
             ))}
           </View>
@@ -870,18 +932,23 @@ const EveryoneView = memo(({ accessToken, treeVersion, reloadKey, offers, onChoo
   );
 });
 
-
-const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly }) => {
+const ListView = memo(({ data, onFamilyPress, onMemberPress, renderStar, onMenuPress, readOnly, selectedId, visit }) => {
+  const { palette } = useLook();
   const styles = useStyles();
   const families = data?.families || [];
+  // 078 FR-005: each couple coloured by its place in this list, by the same rule as Branch.
+  const households = useMemo(() => householdsOf(families, palette), [families, palette]);
 
   return (
     <ScrollView style={styles.listScrollView} showsVerticalScrollIndicator={false}>
       <View style={styles.listContainer}>
-        {families.map((family) => (
+        {families.map((family, i) => (
           <ListFamilyCard
             key={family.id}
             family={family}
+            household={households[i]}
+            selectedId={selectedId}
+            visit={visit}
             onFamilyPress={onFamilyPress}
             onMemberPress={onMemberPress}
             renderStar={renderStar}
@@ -941,6 +1008,9 @@ export default function FamilyScreen({ navigation, route }) {
   // chose. Outside that stack (and with no provider over it) the hook keeps the tab in this
   // screen's own state, which is exactly what it did before.
   const { activeView, setActiveView } = useFamilyView();
+  // 078 FR-004: the person last chosen on this screen -- marked, and their household kept open. Screen
+  // state only: never stored, gone when the screen is.
+  const [selectedId, setSelectedId] = useState(null);
 
   // Stars (028 US5, research R8): who may be starred, and the fail-closed rule, live in
   // useConnectionStars, shared with the Friends screen. Here a person is keyed by their account
@@ -1381,6 +1451,7 @@ export default function FamilyScreen({ navigation, route }) {
   // Handle tapping head card - opens family journal (group)
   const handleFamilyPress = useCallback((head) => {
     console.log('Selected family:', head.name);
+    setSelectedId(head?.id ?? null);
 
     // Tapping your own head card means "show me my whole immediate family," which is a
     // different view from the group journal: sections per person rather than one merged
@@ -1419,6 +1490,7 @@ export default function FamilyScreen({ navigation, route }) {
   // card must never take the group-mode household path; today every chain card has an `id` and goes to FamilySummary.
   const handleChainCardPress = useCallback((head) => {
     if (isOwnLoneCard(head)) {
+      setSelectedId(head?.id ?? null);
       navigation.navigate('PersonJournal', { ...ownJournalRouteParams(head, user?.id), ...treeOwnerIdParam });
       return;
     }
@@ -1428,6 +1500,7 @@ export default function FamilyScreen({ navigation, route }) {
   // Handle tapping spouse/children - opens individual journal
   const handleMemberPress = useCallback((member) => {
     console.log('Selected member:', member.name);
+    setSelectedId(member?.id ?? null);
     // Navigate to PersonJournalScreen to view their individual journal. personRouteParams
     // adds a top-level `userId` (the real account id, or null) beside today's unchanged
     // `person`, so the screen can tell "no account" from "no memories". `treeOwnerIdParam`
@@ -1452,6 +1525,7 @@ export default function FamilyScreen({ navigation, route }) {
   }, [navigation]);
 
   const handleEveryonePress = useCallback((item) => {
+    setSelectedId(item.boxId ?? item.userId ?? null);
     if (!item.userId) {
       if (item.boxId) {
         handleMemberPress({ id: item.boxId, name: item.name?.trim() || 'Unknown', avatar: item.avatar, linkedUserId: null, isMe: false });
@@ -1636,6 +1710,8 @@ export default function FamilyScreen({ navigation, route }) {
           onMenuPress={handleMenuPress}
           readOnly={isFamilyOf}
           accessToken={accessToken}
+          selectedId={selectedId}
+          visit={everyoneReload}
           footer={!isFamilyOf && (
             <>
               <UnplacedCard people={unplacedData} viewerId={user?.id} onPlace={handlePlaceBox} onPlaceAccount={handlePlaceAccount} />
@@ -1656,6 +1732,8 @@ export default function FamilyScreen({ navigation, route }) {
           renderStar={renderStar}
           onMenuPress={handleMenuPress}
           readOnly={isFamilyOf}
+          selectedId={selectedId}
+          visit={everyoneReload}
         />
       )}
       {familyOfReady && activeView === 'members' && (isFamilyOf ? (
@@ -1682,6 +1760,8 @@ export default function FamilyScreen({ navigation, route }) {
           renderStar={renderStar}
           onMenuPress={handleMenuPress}
           onAddFamily={() => setInviteOpen(true)}
+          viewerId={user?.id}
+          selectedId={selectedId}
         />
       ))}
 
@@ -1842,72 +1922,6 @@ const useStyles = makeStyles((p) => ({
     paddingTop: 8,
   },
 
-  // Head Group
-  headGroup: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 16,
-  },
-
-  // Head Card Wrapper
-  headCardWrapper: {
-    alignItems: 'center',
-  },
-
-  // Head Card
-  headCard: {
-    backgroundColor: p.surface,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: p.lineGrey,
-    padding: 12,
-    alignItems: 'center',
-    width: 100,
-    position: 'relative',
-  },
-  headCardMe: {
-    borderColor: p.primary,
-  },
-  headBadge: {
-    position: 'absolute',
-    top: -8,
-    right: -8,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: p.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1,
-  },
-  // The head person's star, in the card's free top corner (the badge holds the other).
-  headStar: {
-    position: 'absolute',
-    top: 2,
-    left: 2,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-    zIndex: 1,
-  },
-  headAvatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    marginBottom: 8,
-  },
-  headFirstName: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: p.text,
-    textAlign: 'center',
-  },
-  headLastName: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: p.text,
-    textAlign: 'center',
-    marginBottom: 4,
-  },
   captionText: {
     fontSize: 11,
     color: p.textGrey,
@@ -1948,43 +1962,35 @@ const useStyles = makeStyles((p) => ({
     fontSize: 11,
     color: p.textGrey,
   },
-  headBirthYear: {
-    fontSize: 11,
-    color: p.textGrey,
-  },
 
-  // Vertical Connector (dashed line between heads)
+  // Vertical Connector (dashed line between households, 078: in the household colour)
   verticalConnector: {
     width: 0,
-    height: 80,
+    height: 14,
     borderLeftWidth: 2,
     borderLeftColor: p.lineGrey,
     borderStyle: 'dashed',
-    marginTop: 4,
+    marginLeft: 34,
   },
-
-  // Branch Members (spouse + children)
-  branchMembersContainer: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingTop: 20,
+  // 078: the space between a face and the name beside it
+  faceGap: { marginRight: 10 },
+  // 078: one household card and the line below it
+  householdGap: {
+    marginBottom: 12,
   },
-  horizontalConnector: {
-    width: 16,
-    height: 0,
-    borderTopWidth: 2,
-    borderTopColor: p.lineGrey,
-    borderStyle: 'dashed',
-    marginTop: 25,
+  // 078 FR-003: the children hang on a line in the household colour
+  branchLine: {
+    marginLeft: 26,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderLeftColor: p.lineGrey,
   },
-  branchMembersList: {
-    flex: 1,
+  // 078 FR-004: the person last chosen
+  memberRowSelected: {
     backgroundColor: p.surface,
+    borderWidth: 2,
+    borderColor: p.primary,
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: p.lineGrey,
-    padding: 8,
   },
 
   // Member Row
@@ -1993,14 +1999,6 @@ const useStyles = makeStyles((p) => ({
     alignItems: 'center',
     paddingVertical: 6,
     paddingHorizontal: 4,
-  },
-  memberAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    marginRight: 10,
-    borderWidth: 1,
-    borderColor: p.lineGrey,
   },
   memberNameColumn: {
     flex: 1,
@@ -2015,14 +2013,6 @@ const useStyles = makeStyles((p) => ({
     color: p.textGrey,
     fontSize: 12,
   },
-  memberActionButton: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: p.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 
   // The ⋮ (038 T011, FR-001): beside every person but the signed-in one.
   menuButton: {
@@ -2031,13 +2021,6 @@ const useStyles = makeStyles((p) => ({
     marginLeft: 4,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  // On a head card, there is no row to sit beside -- it sits inside the card itself, clear of
-  // the "+" badge (top-right corner) and the star (top-left corner).
-  headMenuButton: {
-    position: 'absolute',
-    bottom: 4,
-    right: 4,
   },
 
   // Children Label
@@ -2075,6 +2058,18 @@ const useStyles = makeStyles((p) => ({
     borderColor: p.linePaper,
   },
   everyoneGroup: { gap: 8, marginTop: 8 },
+  everyoneHeading: {
+    marginTop: 4,
+    fontSize: 13,
+    fontWeight: '600',
+    color: p.primaryText,
+  },
+  everyoneNameLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  youTag: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: p.primaryText,
+  },
   memberListIdentity: {
     flex: 1,
   },
@@ -2148,14 +2143,6 @@ const useStyles = makeStyles((p) => ({
   },
   listMemberRowIndent: {
     marginLeft: 16,
-  },
-  listMemberAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    marginRight: 10,
-    borderWidth: 1,
-    borderColor: p.lineGrey,
   },
   listMemberName: {
     flex: 1,

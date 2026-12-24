@@ -111,10 +111,17 @@ afterEach(() => jest.restoreAllMocks());
 
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
+/** 078 FR-003/FR-004: on Branch the households after the first start closed; open each by tapping its row (selects nobody). */
+const openHouseholds = async (root) => {
+  const closed = root.root.findAll((n) => n.props?.testID === 'household-toggle' && typeof n.props.onPress === 'function'
+    && !(n.parent && n.parent.props?.onPress === n.props.onPress) && !n.props.accessibilityState?.expanded);
+  for (const t of closed) await act(async () => { t.props.onPress(); });
+};
 async function mount(view) {
   let root;
   await act(async () => { root = renderer.create(<FamilyScreen navigation={navigation} />); });
   await flush();
+  if (!view) await openHouseholds(root);
   if (view) {
     const toggle = root.root.findAll((n) => n.type === Text && n.props.children === view)[0];
     await act(async () => { parentTouchable(toggle).props.onPress(); });
@@ -182,7 +189,8 @@ describe('FamilyScreen menu: a ⋮ beside every person but the signed-in one (FR
 
   it('does not change what tapping a card or name does', async () => {
     const root = await mount();
-    const karimCard = parentTouchable(root.root.findAll((n) => n.type === Text && n.props.children === 'Karim')[0]);
+    // 078: a head is a row now, showing the whole short name (was "Karim" over "Nasser").
+    const karimCard = parentTouchable(root.root.findAll((n) => n.type === Text && n.props.children === 'Karim Nasser')[0]);
     act(() => { karimCard.props.onPress(); });
     expect(navigation.navigate).toHaveBeenCalledWith('FamilySummary', expect.objectContaining({ memberId: 'n-karim' }));
   });
@@ -403,7 +411,7 @@ async function tapShowFamilyFor(root, name) {
 }
 
 function stillShowsOwnFamily(root) {
-  expect(root.root.findAll((n) => n.type === Text && n.props.children === 'Karim').length)
+  expect(root.root.findAll((n) => n.type === Text && n.props.children === 'Karim Nasser').length)
     .toBeGreaterThan(0);
 }
 

@@ -68,6 +68,20 @@ const boxLines = (tree) =>
 
 const navigation = { navigate: jest.fn() };
 
+/**
+ * 078 FR-003/FR-004: Branch draws each household as a card, the first open and the rest closed
+ * rows; a closed household's people are drawn as faces only. Opens every closed household, the way
+ * a person would, by tapping its row (which selects nobody).
+ */
+const householdToggles = (tree) =>
+  tree.root.findAll((n) => n.props?.testID === 'household-toggle' && typeof n.props.onPress === 'function'
+    && !(n.parent && n.parent.props?.onPress === n.props.onPress));
+const openAll = async (tree) => {
+  for (const t of householdToggles(tree)) {
+    if (!t.props.accessibilityState?.expanded) await act(async () => { t.props.onPress(); });
+  }
+};
+
 const household = {
   id: 'father',
   name: 'Karim Haddad',
@@ -97,9 +111,9 @@ describe('FamilyScreen Me tab harness', () => {
   it('renders the household head from release/1.0-shaped branchData', async () => {
     const tree = await mount({ branchData: { branches: [household] } });
 
-    expect(saysSomething(tree, 'Karim')).toBe(true);
-    expect(saysSomething(tree, 'Haddad')).toBe(true);
-    expect(textByContent(tree, 'Karim')).toHaveLength(1);
+    // 078: one row per person, the name on one line (it wraps rather than being cut off).
+    expect(saysSomething(tree, 'Karim Haddad')).toBe(true);
+    expect(textByContent(tree, 'Karim Haddad')).toHaveLength(1);
     expect(byLabel(tree, 'nothing-has-this-label')).toHaveLength(0);
   });
 });
@@ -109,10 +123,11 @@ describe('Me tab: owner card first, no empty box (FR-001, FR-008)', () => {
 
   it('shows the owner card first', async () => {
     const tree = await mount({ branchData: branchData() });
-    const names = textByContent(tree, 'Sami');
+    await openAll(tree);
+    const names = textByContent(tree, 'Sami Haddad');
     expect(names).toHaveLength(1);
-    const firstName = allText(tree).find((t) => t === 'Sami' || t === 'Karim');
-    expect(firstName).toBe('Sami');
+    const firstName = allText(tree).find((t) => t === 'Sami Haddad' || t === 'Karim Haddad');
+    expect(firstName).toBe('Sami Haddad');
   });
 
   it('draws no box beside the owner card', async () => {
@@ -129,8 +144,13 @@ describe('Me tab: order and connectors (FR-004, SC-001)', () => {
 
   it('shows owner, father, grandfather in that order for the example family', async () => {
     const tree = await mount({ branchData: toBranchData(adapted(exampleFamily())) });
-    const order = allText(tree).filter((t) => ['Sami', 'Karim', 'Yusuf'].includes(t));
-    expect(order).toEqual(['Sami', 'Karim', 'Yusuf']);
+    // 078: one household per card, in the same order; they share a surname, so each is named by its head.
+    expect(householdToggles(tree).map((t) => t.props.accessibilityLabel)).toEqual([
+      'Sami Haddad household, 1 person', 'Karim Haddad household, 4 people', 'Yusuf Haddad household, 1 person',
+    ]);
+    await openAll(tree);
+    const order = allText(tree).filter((t) => ['Sami Haddad', 'Karim Haddad', 'Yusuf Haddad'].includes(t));
+    expect(order).toEqual(['Sami Haddad', 'Karim Haddad', 'Yusuf Haddad']);
   });
 
   it('draws two connectors for the example family, none under the grandfather', async () => {
@@ -162,9 +182,9 @@ describe('Me tab: boxes and cards without the old faults (FR-007 to FR-011, FR-0
   const kid = (id, name, avatar = null) => ({ id, name, avatar, linkedUserId: null });
   const wife = (gender) => ({ id: 'w', name: 'Lina Haddad', avatar: null, linkedUserId: null, gender });
 
-  it('reads "Children" over the children and "Childrens" nowhere', async () => {
+  it('reads "Children · N" over the children and "Childrens" nowhere', async () => {
     const tree = await mount({ branchData: { branches: [card({ children: [kid('k', 'Omar Haddad')] })] } });
-    expect(saysSomething(tree, 'Children')).toBe(true);
+    expect(saysSomething(tree, 'Children · 1')).toBe(true);
     expect(saysSomething(tree, 'Childrens', true)).toBe(false);
   });
 
@@ -205,15 +225,17 @@ describe('Me tab: boxes and cards without the old faults (FR-007 to FR-011, FR-0
     expect(saysSomething(tree, '(', true)).toBe(false);
   });
 
-  it('shows initials, not a photo, for a person with no avatar', async () => {
+  it('shows a drawn face, never initials, for a person with no avatar (078 FR-001, R4)', async () => {
     const tree = await mount({
       branchData: { branches: [card({ name: 'Adila Zuhdi Murar', spouse: wife('female'), children: [kid('k', 'Omar Haddad')] })] },
     });
-    expect(textByContent(tree, 'AM').length).toBeGreaterThan(0);
-    expect(textByContent(tree, 'LH').length).toBeGreaterThan(0);
-    expect(textByContent(tree, 'OH').length).toBeGreaterThan(0);
-    // The only Image left is the one in the screen header.
-    expect(tree.root.findAllByType(Image)).toHaveLength(1);
+    expect(textByContent(tree, 'AM')).toHaveLength(0);
+    expect(textByContent(tree, 'LH')).toHaveLength(0);
+    expect(textByContent(tree, 'OH')).toHaveLength(0);
+    // Each face is an Image: three on the closed-row face stack, three in the open rows, one header.
+    const faces = tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'family-face');
+    expect(faces).toHaveLength(6);
+    expect(tree.root.findAllByType(Image)).toHaveLength(7);
   });
 
   it('draws no decorative "+" on cards or box rows (039 T048 removed them; Invite family is the way in)', async () => {
@@ -227,16 +249,18 @@ describe('Me tab: boxes and cards without the old faults (FR-007 to FR-011, FR-0
 describe('Me tab: the example family end to end (MVP checkpoint)', () => {
   it('shows the father box with the mother, the children and no owner, and no "Born 0"', async () => {
     const tree = await mount({ branchData: toBranchData(adapted(exampleFamily())) });
+    await openAll(tree);
 
     // Owner has no box, the father has one, the grandfather has none.
     expect(boxLines(tree)).toHaveLength(1);
     expect(textByContent(tree, 'Lina Haddad').length).toBeGreaterThan(0);
     expect(textByContent(tree, '(wife)')).toHaveLength(1);
-    expect(textByContent(tree, 'Children')).toHaveLength(1);
+    expect(textByContent(tree, 'Children · 2')).toHaveLength(1);
     expect(textByContent(tree, 'Omar Haddad').length).toBeGreaterThan(0);
     expect(textByContent(tree, 'Dana Haddad').length).toBeGreaterThan(0);
-    // The owner is a card, never a row in the father's box.
-    expect(textByContent(tree, 'Sami Haddad')).toHaveLength(0);
+    // The owner is a household of their own, never a row in the father's box.
+    expect(textByContent(tree, 'Sami Haddad')).toHaveLength(1);
+    expect(boxLines(tree)[0].findAll((n) => n.type === Text && textOf(n) === 'Sami Haddad')).toHaveLength(0);
     expect(allText(tree).some((t) => t.startsWith('Born 0'))).toBe(false);
   });
 });
@@ -254,7 +278,7 @@ describe('Me tab: what each tap opens (FR-013 to FR-015, FR-021, SC-003)', () =>
 
   it('opens only the owner journal from the owner lone card', async () => {
     const tree = await mount({ branchData: toBranchData(family()) });
-    pressText(tree, (t) => t === 'Sami');
+    pressText(tree, (t) => t === 'Sami Haddad');
     expect(navigation.navigate).toHaveBeenCalledTimes(1);
     const [screen, params] = navigation.navigate.mock.calls[0];
     expect(screen).toBe('PersonJournal');
@@ -264,7 +288,8 @@ describe('Me tab: what each tap opens (FR-013 to FR-015, FR-021, SC-003)', () =>
 
   it('opens the household summary from the father card, as today', async () => {
     const tree = await mount({ branchData: toBranchData(family()) });
-    pressText(tree, (t) => t === 'Karim');
+    await openAll(tree);
+    pressText(tree, (t) => t === 'Karim Haddad');
     expect(navigation.navigate).toHaveBeenCalledWith('FamilySummary', expect.objectContaining({ memberId: 'father' }));
   });
 
@@ -272,6 +297,7 @@ describe('Me tab: what each tap opens (FR-013 to FR-015, FR-021, SC-003)', () =>
     const data = toBranchData(family());
     const tree = await mount({ branchData: data });
     const brother = data.branches.find((b) => b.id === 'father').children.find((c) => c.id === 'brother');
+    await openAll(tree);
     pressText(tree, (t) => t === 'Omar Haddad');
     expect(navigation.navigate).toHaveBeenCalledWith('PersonJournal', personRouteParams(brother));
   });
@@ -292,17 +318,16 @@ describe('Me tab: short names (FR-012, SC-006)', () => {
     spouse: null, children: [], linksDown: false, ...extra,
   });
 
-  it('shows "Adila" and "Z. Murar" as two lines on a card', async () => {
+  // 078: the head is a row like the others now, so the short name sits on one line (and wraps).
+  it('shows "Adila Z. Murar" on a head row', async () => {
     const tree = await mount({ branchData: { branches: [card('Adila Zuhdi Murar')] } });
-    expect(textByContent(tree, 'Adila')).toHaveLength(1);
-    expect(textByContent(tree, 'Z. Murar')).toHaveLength(1);
-    expect(textByContent(tree, 'Zuhdi')).toHaveLength(0);
+    expect(textByContent(tree, 'Adila Z. Murar')).toHaveLength(1);
+    expect(allText(tree).some((t) => t.includes('Zuhdi'))).toBe(false);
   });
 
-  it('shows "Mahmoud" and "A. Awad" for a four-part name', async () => {
+  it('shows "Mahmoud A. Awad" for a four-part name', async () => {
     const tree = await mount({ branchData: { branches: [card('Mahmoud Abdelrahman Naser Awad')] } });
-    expect(textByContent(tree, 'Mahmoud')).toHaveLength(1);
-    expect(textByContent(tree, 'A. Awad')).toHaveLength(1);
+    expect(textByContent(tree, 'Mahmoud A. Awad')).toHaveLength(1);
   });
 
   it('shows one line and no empty second line for a one-part name', async () => {
@@ -382,7 +407,7 @@ describe('Me tab: never blank (FR-001, FR-017 to FR-020, SC-007, contract C5)', 
 
   it('keeps the cards, with no failure text, when a refresh fails after data was shown', async () => {
     const tree = await mount({ branchData: { branches: [household] }, error: 'x' });
-    expect(saysSomething(tree, 'Karim')).toBe(true);
+    expect(saysSomething(tree, 'Karim Haddad')).toBe(true);
     expect(saysSomething(tree, "Couldn't load your family")).toBe(false);
     expect(saysSomething(tree, 'Try again')).toBe(false);
   });
@@ -392,18 +417,17 @@ describe('Me tab: never blank (FR-001, FR-017 to FR-020, SC-007, contract C5)', 
     ['no data, no error, not loading', { branchData: null, isLoading: false, error: null }],
   ])('shows the owner from the account and "No family recorded yet." (%s)', async (_n, hook) => {
     const tree = await mount(hook);
-    expect(saysSomething(tree, 'Sami')).toBe(true);
-    expect(saysSomething(tree, 'Haddad')).toBe(true);
-    expect(textByContent(tree, 'SH').length).toBeGreaterThan(0);
+    expect(saysSomething(tree, 'Sami Haddad')).toBe(true);
+    expect(textByContent(tree, 'SH')).toHaveLength(0); // 078: a drawn face, never initials
     expect(byLabel(tree, 'Sami Haddad').length).toBeGreaterThan(0);
     expect(saysSomething(tree, 'No family recorded yet.')).toBe(true);
     const all = allText(tree);
-    expect(all.indexOf('Sami')).toBeLessThan(all.indexOf('No family recorded yet.'));
+    expect(all.indexOf('Sami Haddad')).toBeLessThan(all.indexOf('No family recorded yet.'));
   });
 
   it('shows the owner card alone with "No family recorded yet."', async () => {
     const tree = await mount({ branchData: { branches: [lone()] } });
-    expect(saysSomething(tree, 'Sami')).toBe(true);
+    expect(saysSomething(tree, 'Sami Haddad')).toBe(true);
     expect(saysSomething(tree, 'No family recorded yet.')).toBe(true);
   });
 
@@ -414,7 +438,7 @@ describe('Me tab: never blank (FR-001, FR-017 to FR-020, SC-007, contract C5)', 
 
   it('opens the owner journal when the stand-in card is pressed', async () => {
     const tree = await mount({ branchData: { branches: [] } });
-    pressByText(tree, 'Sami');
+    pressByText(tree, 'Sami Haddad');
     expect(navigation.navigate).toHaveBeenCalledTimes(1);
     const [screen, params] = navigation.navigate.mock.calls[0];
     expect(screen).toBe('PersonJournal');

@@ -66,6 +66,12 @@ beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+/** 078 FR-003/FR-004: on Branch the households after the first start closed; open each by tapping its row (selects nobody). */
+const openHouseholds = async (root) => {
+  const closed = root.root.findAll((n) => n.props?.testID === 'household-toggle' && typeof n.props.onPress === 'function'
+    && !(n.parent && n.parent.props?.onPress === n.props.onPress) && !n.props.accessibilityState?.expanded);
+  for (const t of closed) await act(async () => { t.props.onPress(); });
+};
 async function mount(name = 'FamilyHome', params) {
   let root;
   await act(async () => {
@@ -74,6 +80,7 @@ async function mount(name = 'FamilyHome', params) {
     );
   });
   await flush();
+  await openHouseholds(root);
   mounted.push(root);
   return root;
 }
