@@ -7,7 +7,7 @@
  */
 
 // Current schema version - increment when making breaking changes
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /**
  * SQL statements to create all tables
@@ -253,6 +253,32 @@ export const CREATE_TABLES = {
       created_at TEXT NOT NULL,
       updated_at TEXT,
       completed_at TEXT
+    );
+  `,
+
+  /**
+   * The photographs chosen for an import that has not finished (080 FR-021, FR-024).
+   * One row per photograph per person, deleted as each is registered. Belongs to the person who
+   * started it; wiped with everything else on sign-out. "How many left" is COUNT(*), never stored.
+   */
+  import_continue: `
+    CREATE TABLE IF NOT EXISTS import_continue (
+      user_id TEXT NOT NULL,
+      asset_id TEXT NOT NULL,
+      PRIMARY KEY (user_id, asset_id)
+    );
+  `,
+
+  /**
+   * One row per person with an unfinished import: how many were chosen and where they were going.
+   * A row with no import_continue rows left means everything is uploaded but grouping is not done.
+   */
+  import_continue_meta: `
+    CREATE TABLE IF NOT EXISTS import_continue_meta (
+      user_id TEXT PRIMARY KEY,
+      total INTEGER NOT NULL,
+      journal_id TEXT,
+      started_at INTEGER NOT NULL
     );
   `,
 
