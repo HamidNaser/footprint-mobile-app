@@ -33,7 +33,7 @@ const SCREEN_NAMES = [
   'ProfileScreen',
   'SettingsScreen',
   'DeleteAccountScreen',
-  'ImportScreen',
+  'ImportScreen', 'ChoosePhotosScreen',
   'SharePhotosScreen',
   'UndatedPhotosScreen', 'StoryBacklogScreen',
   'LoginScreen',

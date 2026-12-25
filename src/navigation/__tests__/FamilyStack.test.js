@@ -702,7 +702,7 @@ describe('sign-out resets the Family stack; leaving and returning to the Family 
   const NON_FAMILY_SCREENS = [
     'HomeScreen', 'JournalScreen', 'PersonJournalScreen', 'FamilySummaryScreen',
     'FriendsScreen', 'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen', 'DeleteAccountScreen',
-    'ImportScreen', 'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'InterviewModeScreen',
+    'ImportScreen', 'ChoosePhotosScreen', 'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'InterviewModeScreen',
     'EventsScreen', 'EventDetailScreen', 'EventFormScreen', 'EventMemoriesScreen', 'AddEventMemoryScreen', 'capture/CaptureScreen',
     'PersonProfileScreen', 'MyPrivacyScreen', 'PlaceMemoryScreen',
   ];
