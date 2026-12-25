@@ -196,8 +196,8 @@ class DatabaseServiceClass {
    *
    * `left` is a row count, never a stored number. The record is kept when `left` is 0: that is
    * "everything uploaded, grouping not done", which the screen offers as "Finish your import". Rows
-   * with no record are not an import (null). `ids` come back sorted, not in the order chosen: the
-   * caller re-orders them by date.
+   * with no record are not an import (null). `ids` come back sorted by asset id, not in the order
+   * chosen, and no caller re-orders them: a Continue uploads in asset-id order.
    */
   async readImportContinue(userId) {
     if (!userId) return null;
