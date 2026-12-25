@@ -11,6 +11,13 @@ describe('app.json: expo-media-library plugin (080)', () => {
     expect(entry[1].granularPermissions).toEqual(['photo']);
   });
 
+  it('declares ACCESS_MEDIA_LOCATION, without which Android 10+ cannot read a chosen photograph', () => {
+    // expo-media-library's Android getAssetInfoAsync always reads EXIF location through
+    // MediaStore.setRequireOriginal, which throws without ACCESS_MEDIA_LOCATION. With the permission
+    // in the manifest, requestPermissionsAsync(false, ['photo']) asks for it automatically.
+    expect(entry[1].isAccessMediaLocationEnabled).toBe(true);
+  });
+
   it('leaves the iPhone photo-library text exactly as it was', () => {
     expect(entry[1].photosPermission).toBe(APP.expo.ios.infoPlist.NSPhotoLibraryUsageDescription);
     // Without savePhotosPermission the plugin would add its own default "save photos" text.
