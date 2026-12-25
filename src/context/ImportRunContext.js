@@ -25,8 +25,9 @@
  * <li><b>The unfinished import is remembered</b> (FR-021 to FR-024, FR-036; data-model.md,
  * "Unfinished import"). `start` writes the chosen ids for the signed-in person before the runner
  * is handed them; each page the server accepts (`onFlushed`) is dropped from the list; the record
- * is forgotten only when a run is complete (not stopped, or stopped with nothing left, and
- * `incomplete: false`). A stop, an `incomplete` result, a failure or a kill keeps it. The screen
+ * is forgotten only when a run is complete (not stopped, or stopped with nothing left,
+ * `incomplete: false`, and no photograph failed). A stop, an `incomplete` result, a photograph
+ * that failed, a failure or a kill keeps it. The screen
  * reads `unfinished` (`{ left, total, done, groupingPending }` or null, the signed-in person's
  * only, read again after every run and whenever the person changes), and calls
  * `continueImport()` (the remembered ids, into the remembered journal) or `finish()` (the grouping
@@ -145,9 +146,12 @@ function offerOf(record) {
  * Whether a run that returned leaves the import complete, so the record can go. A run that
  * uploaded and grouped to the end is; so is a stop that left nothing to upload. A finish (the
  * grouping step alone) completes it only when no photograph is still waiting to be uploaded.
+ * A run with photographs that failed is not (FR-021: complete means every photograph uploaded
+ * and grouped): the failed ids were never dropped, so "Continue your import" retries them.
  */
 function isComplete(outcome, record) {
   if (!outcome || outcome.incomplete) return false;
+  if (outcome.failed > 0) return false;
   const nothingLeft = !record || record.left === 0;
   if (outcome.finishedOnly || outcome.stopped) return nothingLeft;
   return true;

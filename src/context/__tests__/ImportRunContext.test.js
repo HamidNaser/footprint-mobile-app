@@ -463,6 +463,24 @@ describe('ImportRunContext', () => {
       expect(seen.outcome).toMatchObject({ stopped: false, uploaded: 2 });
     });
 
+    it('a finished run with photographs that failed keeps them: "Continue your import — N left" retries them (FR-021)', async () => {
+      const calls = holdRunner();
+      await mountRead();
+      await begin({ assetIds: ['a', 'b', 'c'], journalId: 'j1' });
+      // 'c' failed to upload, so it was never in an accepted page and never dropped.
+      await act(async () => { calls[0].args.onFlushed(['a', 'b']); });
+
+      await act(async () => {
+        calls[0].resolve({
+          stopped: false, total: 3, uploaded: 2, failed: 1, entriesCreated: 1, incomplete: false,
+        });
+      });
+
+      expect(DatabaseService.clearImportContinue).not.toHaveBeenCalled();
+      expect(snapshot().u1.ids).toEqual(['c']);
+      expect(seen.unfinished).toEqual({ left: 1, total: 3, done: 2, groupingPending: false });
+    });
+
     it('a stopped run keeps what is left, and says how many of the whole choice are done', async () => {
       const calls = holdRunner();
       await mountRead();
