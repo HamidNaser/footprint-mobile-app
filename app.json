@@ -74,7 +74,14 @@
         }
       ],
       "expo-video",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-media-library",
+        {
+          "granularPermissions": ["photo"],
+          "photosPermission": "FootPrint needs photo library access to save and share your memories."
+        }
+      ]
     ]
   }
 }
