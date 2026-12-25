@@ -684,4 +684,118 @@ describe('runPhotoImport', () => {
       expect(d.finalizeBatch).toHaveBeenCalled();
     });
   });
+
+  describe('already uploaded in an earlier import (FR-023, US4 scenario 3)', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const daysAgo = (n) => new Date(Date.now() - n * DAY).toISOString();
+
+    /**
+     * The server's list of batches: `in_progress` answers the open batch only, no status answers
+     * every batch the person started. A stopped import is grouped to the end, so the server marks
+     * its batch `completed` and it is no longer open.
+     */
+    const batches = (all) => jest.fn(async (status) => (
+      status ? all.filter((b) => b.status === status) : all
+    ));
+    const photosByBatch = (map) => jest.fn(async (batchId) => {
+      if (!(batchId in map)) throw new Error(`unexpected read of ${batchId}`);
+      return { photos: map[batchId].map((contentHash) => ({ contentHash })) };
+    });
+
+    it('a stopped import whose batch came back completed: choosing the same photos again uploads none of those it holds', async () => {
+      const onFlushed = jest.fn();
+      const d = deps({
+        listBatches: batches([{ batchId: 'stopped-1', status: 'completed', createdAt: daysAgo(1) }]),
+        listBatchPhotos: photosByBatch({ 'stopped-1': ['hash-a', 'hash-b'] }),
+      });
+
+      const summary = await runPhotoImport({
+        journalId: 'j1', assetIds: ['a', 'b', 'c'], onFlushed, deps: d,
+      });
+
+      expect(uploadedIds(d)).toEqual(['c']);
+      expect(summary).toMatchObject({ total: 3, uploaded: 1, skipped: 2 });
+      // Nothing is open, so the rest goes into a new batch; the completed one is only read.
+      expect(d.createBatch).toHaveBeenCalledTimes(1);
+      expect(d.registerPhotos.mock.calls[0][0]).toBe('b1');
+      // The skipped ids are done, so the continue list drops them too.
+      expect(onFlushed.mock.calls.flat(2).sort()).toEqual(['a', 'b', 'c']);
+    });
+
+    it('reads the open batch and every batch started in the last 30 days; uploads still go into the open batch', async () => {
+      const d = deps({
+        listBatches: batches([
+          { batchId: 'open-1', status: 'in_progress', createdAt: daysAgo(3) },
+          { batchId: 'recent-1', status: 'completed', createdAt: daysAgo(29) },
+          { batchId: 'failed-1', status: 'failed', createdAt: daysAgo(10) },
+        ]),
+        listBatchPhotos: photosByBatch({ 'open-1': ['hash-a'], 'recent-1': ['hash-b'], 'failed-1': ['hash-c'] }),
+      });
+
+      const summary = await runPhotoImport({
+        journalId: 'j1', assetIds: ['a', 'b', 'c', 'd'], deps: d,
+      });
+
+      expect(uploadedIds(d)).toEqual(['d']);
+      expect(summary).toMatchObject({ uploaded: 1, skipped: 3 });
+      expect(d.createBatch).not.toHaveBeenCalled();
+      expect(d.registerPhotos.mock.calls[0][0]).toBe('open-1');
+      // Each batch is read once, even the open one listed twice.
+      expect(d.listBatchPhotos.mock.calls.map(([id]) => id).sort()).toEqual(['failed-1', 'open-1', 'recent-1']);
+    });
+
+    it('does not read a batch started more than 30 days ago', async () => {
+      const d = deps({
+        listBatches: batches([
+          { batchId: 'old-1', status: 'completed', createdAt: daysAgo(31) },
+          { batchId: 'recent-1', status: 'completed', createdAt: daysAgo(2) },
+        ]),
+        listBatchPhotos: photosByBatch({ 'recent-1': ['hash-b'] }),
+      });
+
+      await runPhotoImport({ journalId: 'j1', assetIds: ['a', 'b'], deps: d });
+
+      expect(d.listBatchPhotos.mock.calls.map(([id]) => id)).toEqual(['recent-1']);
+      expect(uploadedIds(d)).toEqual(['a']);
+    });
+
+    it('a failure to list the earlier batches does not block the import: the open batch alone is read', async () => {
+      const d = deps({
+        listBatches: jest.fn(async (status) => {
+          if (status === 'in_progress') return OPEN;
+          throw new Error('network');
+        }),
+        listBatchPhotos: photosByBatch({ 'open-1': ['hash-a'] }),
+      });
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: CHOSEN, deps: d });
+
+      expect(uploadedIds(d)).toEqual(['b']);
+      expect(summary).toMatchObject({ uploaded: 1, skipped: 1, failed: 0 });
+      expect(d.registerPhotos.mock.calls[0][0]).toBe('open-1');
+    });
+
+    it('one earlier batch that cannot be read does not stop the others being skipped', async () => {
+      const d = deps({
+        listBatches: batches([
+          { batchId: 'broken-1', status: 'completed', createdAt: daysAgo(5) },
+          { batchId: 'recent-1', status: 'completed', createdAt: daysAgo(6) },
+        ]),
+        listBatchPhotos: photosByBatch({ 'recent-1': ['hash-b'] }),
+      });
+
+      await runPhotoImport({ journalId: 'j1', assetIds: ['a', 'b'], deps: d });
+
+      expect(uploadedIds(d)).toEqual(['a']);
+    });
+
+    it('lists the batches only for a choice: the finish path reads no earlier batch', async () => {
+      const d = deps({ listBatches: batches(OPEN) });
+
+      await runPhotoImport({ journalId: 'j1', assetIds: [], deps: d });
+
+      expect(d.listBatches.mock.calls).toEqual([['in_progress']]);
+      expect(d.listBatchPhotos).not.toHaveBeenCalled();
+    });
+  });
 });

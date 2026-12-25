@@ -43,25 +43,61 @@ export const MAX_FINALIZE_PAGES = 200;
  */
 export const OPEN_BATCH_UNFINISHED = 'open-batch-unfinished';
 
+/** How far back "already uploaded" looks: batches the person started in the last 30 days. */
+export const ALREADY_UPLOADED_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The content hashes one batch holds; an unreadable batch holds none as far as we know. */
+async function hashesIn(batchId, listBatchPhotos) {
+  try {
+    const registered = await listBatchPhotos(batchId);
+    return (registered?.photos ?? []).map((p) => p.contentHash).filter(Boolean);
+  } catch {
+    // A batch that cannot be read must not stop somebody importing at all. Falling back to
+    // re-offering its photographs costs uploads the server will deduplicate; refusing costs
+    // them the feature.
+    return [];
+  }
+}
+
 /**
- * What an interrupted run already got through (FR-011).
+ * What earlier imports already got through (FR-011, FR-023), read once at the start of a run.
  *
+ * <p>
  * The diff is by **content hash**, because it is the only thing the two sides can compare: the
  * server knows media ids for what it holds, and the phone is holding assets it has never
  * uploaded and has no id for.
+ * </p>
+ *
+ * <p>
+ * Not the open batch alone. A stopped import is grouped to the end, and the server then marks its
+ * batch completed, so after a Stop nothing is open; reading only the open batch would upload the
+ * whole choice again. "Already uploaded" is therefore what the open batch holds plus what every
+ * batch the person started in the last {@link ALREADY_UPLOADED_DAYS} days holds, completed or not.
+ * A batch with no readable `createdAt` is not read (only the open one is, whatever its date).
+ * </p>
  */
-async function alreadyUploaded(open, listBatchPhotos) {
-  if (!open) return new Set();
+async function alreadyUploaded(open, { listBatches, listBatchPhotos }) {
+  const batchIds = new Set(open ? [open.batchId] : []);
 
   try {
-    const registered = await listBatchPhotos(open.batchId);
-    return new Set((registered?.photos ?? []).map((p) => p.contentHash).filter(Boolean));
+    const since = Date.now() - ALREADY_UPLOADED_DAYS * DAY_MS;
+    for (const batch of (await listBatches()) ?? []) {
+      const created = Date.parse(batch?.createdAt);
+      if (batch?.batchId && Number.isFinite(created) && created >= since) batchIds.add(batch.batchId);
+    }
   } catch {
-    // A batch that cannot be read must not stop somebody importing at all. Falling back to
-    // re-offering everything costs uploads the server will deduplicate; refusing costs them
-    // the feature.
-    return new Set();
+    // The earlier batches could not be listed. That must not block the import: fall back to the
+    // open batch alone. The cost is re-uploading photographs an earlier, finished import already
+    // holds, which the server deduplicates at registration.
   }
+
+  const known = new Set();
+  for (const batchId of batchIds) {
+    for (const hash of await hashesIn(batchId, listBatchPhotos)) known.add(hash);
+  }
+  return known;
 }
 
 /**
@@ -98,12 +134,12 @@ async function groupAll(batchId, finalizeBatch, summary, onProgress) {
  *   each photograph starts; `{ phase: 'grouping', entriesCreated, remaining }`; `{ phase: 'done' }`.
  * @param {(assetIds: string[]) => void} [args.onFlushed] told, after the server accepts each
  *   registration page, the asset ids that page covered, so the continue list can drop them. Ids
- *   skipped since the last page as already in the open batch are reported with it (after the
+ *   skipped since the last page as already uploaded are reported with it (after the
  *   page's own ids), and at the end even when there was nothing left to register.
  * @param {object} args.deps every side effect, injected. `assetInfo(id)` takes an asset id.
  * @returns the summary: `{ stopped, total, uploaded, entriesCreated, registered, duplicates, held,
  *   skipped, failed, incomplete }`. `total` is how many were chosen; `uploaded` how many this run
- *   uploaded (not those skipped as already in the open batch, nor those that failed).
+ *   uploaded (not those skipped as already uploaded, nor those that failed).
  */
 export async function runPhotoImport({
   journalId, assetIds = [], signal = { aborted: false }, onProgress = () => {}, onFlushed = () => {}, deps,
@@ -153,12 +189,14 @@ export async function runPhotoImport({
     }
   }
 
+  // Read before a new batch is created, so the list holds only earlier imports.
+  const known = await alreadyUploaded(open, { listBatches, listBatchPhotos });
   const batchId = open?.batchId ?? (await createBatch(journalId)).batchId;
-  const known = await alreadyUploaded(open, listBatchPhotos);
 
   let seen = 0;
   let pending = [];
-  // Skipped as already in the open batch: done, because the server holds them. Reported with the
+  // Skipped as already uploaded (in the open batch or an earlier one): done, because the server
+  // holds them. Reported with the
   // next accepted page (after that page's own ids) so the continue list drops them too, and its
   // "N left" does not over-count after a stop.
   let skippedIds = [];
