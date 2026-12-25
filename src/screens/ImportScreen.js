@@ -344,7 +344,7 @@ export default function ImportScreen({ navigation }) {
         <View style={styles.progress}>
           <ActivityIndicator color={palette.storyPrimary} />
           <Text style={styles.progressText}>
-            {progress?.phase === 'reading' && `Reading and uploading ${progress.done}…`}
+            {progress?.phase === 'uploading' && `Reading and uploading ${progress.done}…`}
             {progress?.phase === 'grouping' && `Grouping — ${progress.entriesCreated} entries so far`}
             {!progress && 'Starting…'}
           </Text>

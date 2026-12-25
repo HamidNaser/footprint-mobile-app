@@ -523,7 +523,9 @@ describe('runPhotoImport', () => {
       expect(uploadedIds(d)).toEqual(SIX);
       expect(d.registerPhotos).toHaveBeenCalledTimes(1);
       expect(d.finalizeBatch).toHaveBeenCalled();
-      expect(summary).toMatchObject({ total: 6, uploaded: 6, registered: 6 });
+      // Nothing was left unstarted, so the run is simply finished: a "stopped" run with nothing
+      // left would offer a continue with nothing in it.
+      expect(summary).toMatchObject({ stopped: false, total: 6, uploaded: 6, registered: 6 });
     });
 
     it('a stop before the first photograph registers nothing, groups nothing, and says nothing was uploaded', async () => {

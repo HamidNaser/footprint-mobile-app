@@ -34,6 +34,16 @@ export const REGISTRATION_PAGE_SIZE = 500;
 export const MAX_FINALIZE_PAGES = 200;
 
 /**
+ * The code on the error thrown when an open batch cannot be grouped before a new import starts.
+ *
+ * An unfinished import is grouped first (FR-036), and a new one does not go on top of it until
+ * that has worked: a failure there is thrown, before anything is uploaded. It carries this code
+ * (and the original failure as `cause`) so the screen can tell it from any other failure and
+ * offer "Finish your import" rather than a bare error.
+ */
+export const OPEN_BATCH_UNFINISHED = 'open-batch-unfinished';
+
+/**
  * What an interrupted run already got through (FR-011).
  *
  * The diff is by **content hash**, because it is the only thing the two sides can compare: the
@@ -81,10 +91,21 @@ async function groupAll(batchId, finalizeBatch, summary, onProgress) {
  * @param {string} args.journalId where the entries go. Settled by `resolveImportJournal`.
  * @param {string[]} args.assetIds the chosen photographs, in the order to upload. Only these
  *   are read and uploaded. Empty means "finish what is open": group an open batch, upload nothing.
- * @param {(progress: object) => void} [args.onProgress]
+ * @param {{ aborted: boolean }} [args.signal] Stop (FR-016), read before each photograph starts,
+ *   so the one in flight finishes and no new one starts. Never read during grouping (Question 14):
+ *   everything uploaded is registered and grouped all the same (FR-017).
+ * @param {(progress: object) => void} [args.onProgress] `{ phase: 'uploading', done, total }` as
+ *   each photograph starts; `{ phase: 'grouping', entriesCreated, remaining }`; `{ phase: 'done' }`.
+ * @param {(assetIds: string[]) => void} [args.onFlushed] told, after the server accepts each
+ *   registration page, the asset ids that page covered, so the continue list can drop them.
  * @param {object} args.deps every side effect, injected. `assetInfo(id)` takes an asset id.
+ * @returns the summary: `{ stopped, total, uploaded, entriesCreated, registered, duplicates, held,
+ *   skipped, failed, incomplete }`. `total` is how many were chosen; `uploaded` how many this run
+ *   uploaded (not those skipped as already in the open batch, nor those that failed).
  */
-export async function runPhotoImport({ journalId, assetIds = [], onProgress = () => {}, deps }) {
+export async function runPhotoImport({
+  journalId, assetIds = [], signal = { aborted: false }, onProgress = () => {}, onFlushed = () => {}, deps,
+}) {
   const {
     assetInfo, hashOf, uploadImage, buildPhotoMetadata,
     createBatch, registerPhotos, finalizeBatch, listBatches, listBatchPhotos,
@@ -111,13 +132,23 @@ export async function runPhotoImport({ journalId, assetIds = [], onProgress = ()
   }
 
   const summary = {
+    stopped: false, total: ids.length, uploaded: 0,
     entriesCreated: 0, registered: 0, duplicates: 0, held: 0,
     skipped: 0, failed: 0, incomplete: false,
   };
 
-  // An unfinished import is grouped first, so a later import finishes it (FR-036).
-  if (open) {
-    await groupAll(open.batchId, finalizeBatch, summary, onProgress);
+  // An unfinished import is grouped first, so a later import finishes it (FR-036). Not when the
+  // run was stopped before it began: a stop before the first photograph groups nothing. A
+  // failure here stops the run before any upload, under a code the screen can recognise.
+  if (open && !signal.aborted) {
+    try {
+      await groupAll(open.batchId, finalizeBatch, summary, onProgress);
+    } catch (cause) {
+      throw Object.assign(
+        new Error('The unfinished import has to be finished before a new one can start.'),
+        { code: OPEN_BATCH_UNFINISHED, cause },
+      );
+    }
   }
 
   const batchId = open?.batchId ?? (await createBatch(journalId)).batchId;
@@ -131,6 +162,7 @@ export async function runPhotoImport({ journalId, assetIds = [], onProgress = ()
     if (pending.length === 0) return;
 
     const counts = await registerPhotos(batchId, pending.map((p) => p.registration));
+    const flushed = pending.map((p) => p.assetId);
     summary.registered += counts.registered ?? 0;
     summary.duplicates += counts.duplicates ?? 0;
     summary.held += counts.held ?? 0;
@@ -149,11 +181,28 @@ export async function runPhotoImport({ journalId, assetIds = [], onProgress = ()
     }
 
     pending = [];
+
+    // Told only after the server accepted the page, and only the ids in it: one that failed
+    // to upload stays on the continue list. A failure here must not cost the import; the ids
+    // then stay on the list, and a continue skips them by content hash.
+    try {
+      onFlushed(flushed);
+    } catch {
+      // The safe direction, as above.
+    }
   };
 
   for (const assetId of ids) {
+    // Cooperative Stop (FR-016): read before each photograph, so the one in flight has
+    // finished and no new one starts. A flush at a page boundary runs before this check, so
+    // a stop seen during it is honoured here too.
+    if (signal.aborted) {
+      summary.stopped = true;
+      break;
+    }
+
     seen += 1;
-    onProgress({ phase: 'reading', done: seen });
+    onProgress({ phase: 'uploading', done: seen, total: ids.length });
 
     try {
       // Read before uploading: the metadata has to come off the original while the phone
@@ -190,6 +239,7 @@ export async function runPhotoImport({ journalId, assetIds = [], onProgress = ()
       }
 
       const media = await uploadImage({ asset: full, metadata });
+      summary.uploaded += 1;
       pending.push({
         assetId,
         registration: { mediaId: media.mediaId, metadata },
@@ -205,13 +255,19 @@ export async function runPhotoImport({ journalId, assetIds = [], onProgress = ()
     }
   }
 
+  // `stopped` means the stop left photographs unstarted. A stop pressed during the very last
+  // photograph leaves nothing behind, so that run is simply finished: reporting it as stopped
+  // would leave a "continue" with nothing in it (spec edge case "Stop at the very end").
+  // Whatever was uploaded is registered, stopped or not (FR-017).
   await flush();
 
-  const hasMore = await groupAll(batchId, finalizeBatch, summary, onProgress);
-
-  // Reported rather than thrown: the entries that were created are real and worth keeping,
-  // and the person needs to know the rest are not done.
-  summary.incomplete = hasMore;
+  // Stopped before the first photograph started: nothing was uploaded, so nothing is grouped
+  // (contract item 5). Otherwise group to the end; a stop does not interrupt grouping.
+  if (seen > 0) {
+    // Reported rather than thrown: the entries that were created are real and worth keeping,
+    // and the person needs to know the rest are not done.
+    summary.incomplete = await groupAll(batchId, finalizeBatch, summary, onProgress);
+  }
 
   onProgress({ phase: 'done', ...summary });
   return summary;
