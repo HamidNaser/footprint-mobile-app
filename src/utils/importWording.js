@@ -26,3 +26,8 @@ export function stoppedMessage({ imported, total, entries }) {
 }
 
 export const continueLabel = (left) => `Continue your import — ${n(left)} left`;
+
+// FR-007, phone only (the website names set-aside files its own way): the Library page and
+// Review say how many videos will not be imported, and nothing when there are none.
+export const videosNotImportedLine = (count) =>
+  (count > 0 ? `${n(count)} ${count === 1 ? 'video' : 'videos'} will not be imported.` : null);

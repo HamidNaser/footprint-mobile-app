@@ -6,6 +6,7 @@ import {
   bigImportLine,
   stoppedMessage,
   continueLabel,
+  videosNotImportedLine,
 } from '../importWording';
 
 // 080 FR-034 / FR-012: the binding wording. The website keeps the same strings in
@@ -49,5 +50,12 @@ describe('import wording (080 FR-034)', () => {
     expect(line).toContain('may take a long time');
     expect(line).toContain('Keep FootPrint open and your phone charged');
     expect(line).toContain('stop any time or continue later');
+  });
+
+  // FR-007, phone only: the Library page and Review (T037) both read this.
+  it('the videos line: "N videos will not be imported", singular for 1, nothing for 0', () => {
+    expect(videosNotImportedLine(1924)).toBe('1,924 videos will not be imported.');
+    expect(videosNotImportedLine(1)).toBe('1 video will not be imported.');
+    expect(videosNotImportedLine(0)).toBeNull();
   });
 });

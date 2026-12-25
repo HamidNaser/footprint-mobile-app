@@ -427,6 +427,6 @@ describe('Choose photos: the videos line (T020, FR-007)', () => {
     const ids = chosenIds(selectionStore.getSelection());
     expect(ids).not.toContain('vid-1');
     expect(ids).not.toContain('vid-2');
-    expect(ids).toHaveLength(9);
+    expect(ids).toHaveLength(8); // 2025's 7 and 2023's 1; the album's 3 are among them
   });
 });
