@@ -35,6 +35,9 @@ jest.mock('../../services/AccountWipe', () => ({
   wipeLocalAccount: jest.fn(async ({ logout }) => { await logout(); return { complete: true, failures: [] }; }),
 }));
 
+jest.mock('../ImportRunContext', () => ({ abandonImportRun: jest.fn() }));
+
+import { abandonImportRun } from '../ImportRunContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClient } from '../../api/ApiClient';
 import { wipeLocalAccount } from '../../services/AccountWipe';
@@ -113,5 +116,11 @@ describe('AuthContext when the session is revoked by the server', () => {
     expect(ApiClient.clearTokens).toHaveBeenCalled();
     expect(AsyncStorage.removeItem).toHaveBeenCalledWith('@footprint_auth');
     expect(ref.auth.isAuthenticated).toBe(false);
+  });
+
+  it('abandons a running import when the session simply ran out (080, FR-020)', async () => {
+    await mount();
+    await act(async () => { await ApiClient.__fire(EXPIRED); });
+    expect(abandonImportRun).toHaveBeenCalledTimes(1);
   });
 });

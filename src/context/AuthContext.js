@@ -7,6 +7,7 @@ import { startSync, stopSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
 import { clearPendingAnswers, setAnswerOwner } from '../data/pendingAnswers';
 import { clear as clearImportSelection } from '../utils/importSelectionStore';
+import { abandonImportRun } from './ImportRunContext';
 import { storyBacklogSession } from '../services/storyBacklogSession';
 import { wipeLocalAccount } from '../services/AccountWipe';
 import { STALE_AFTER_MS } from '../hooks/useStaleLinkRefresh';
@@ -812,6 +813,7 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     sessionGenRef.current += 1; // drop any profile refresh still in flight
     signedInRef.current = false;
+    abandonImportRun(); // 080 (FR-020): first, so a running import reaches nothing more under this person
     try {
       // Call logout endpoint if needed
       if (refreshToken) {
@@ -856,6 +858,7 @@ export function AuthProvider({ children }) {
   const endSessionKeepingData = async () => {
     sessionGenRef.current += 1; // drop any profile refresh still in flight
     signedInRef.current = false;
+    abandonImportRun(); // 080 (FR-020): a running import must not carry over to the next person
     try {
       stopSync();
       clearHomeCaches(); // in memory only, and per person: the next sign-in may be someone else
