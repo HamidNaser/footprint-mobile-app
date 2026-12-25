@@ -113,13 +113,14 @@ describe('ImportRunContext', () => {
     expect(seen).toMatchObject({ running: false, phase: 'done', outcome: result, error: null });
   });
 
-  it('says what failed when the run fails, with its code', async () => {
+  it('says what failed when the run fails, with its code, and drops the stale upload count', async () => {
     const calls = holdRunner();
     mount();
     act(() => { seen.start({ assetIds: ['a'], journalId: 'j1' }); });
+    act(() => calls[0].args.onProgress({ phase: 'uploading', done: 1, total: 2 }));
 
     await act(async () => { calls[0].reject(Object.assign(new Error('offline'), { code: 'x-code' })); });
-    expect(seen).toMatchObject({ running: false, error: 'offline', errorCode: 'x-code', outcome: null });
+    expect(seen).toMatchObject({ running: false, error: 'offline', errorCode: 'x-code', outcome: null, phase: null, progress: null });
   });
 
   describe('one run at a time (FR-018)', () => {
@@ -294,6 +295,33 @@ describe('ImportRunContext', () => {
 
       await act(async () => { calls[1].resolve({ stopped: false, total: 1, uploaded: 1 }); });
       expect(seen).toMatchObject({ running: false, outcome: { uploaded: 1 } });
+    });
+
+    it('clears a finished run result at sign-out, so the next person does not see it', async () => {
+      const calls = holdRunner();
+      mount();
+      act(() => { seen.start({ assetIds: ['a'], journalId: 'j1' }); });
+      act(() => calls[0].args.onProgress({ phase: 'uploading', done: 1, total: 1 }));
+      await act(async () => { calls[0].resolve({ stopped: false, total: 1, uploaded: 1 }); });
+      expect(seen.outcome).not.toBeNull();
+
+      act(() => { abandonImportRun(); });
+
+      expect(seen).toMatchObject({
+        running: false, phase: null, progress: null, stopRequested: false, outcome: null, error: null, errorCode: null,
+      });
+    });
+
+    it('clears a failed run error at sign-out', async () => {
+      const calls = holdRunner();
+      mount();
+      act(() => { seen.start({ assetIds: ['a'], journalId: 'j1' }); });
+      await act(async () => { calls[0].reject(Object.assign(new Error('offline'), { code: 'x-code' })); });
+      expect(seen.error).toBe('offline');
+
+      act(() => { abandonImportRun(); });
+
+      expect(seen).toMatchObject({ running: false, phase: null, progress: null, outcome: null, error: null, errorCode: null });
     });
 
     it('does nothing when no run is going', () => {

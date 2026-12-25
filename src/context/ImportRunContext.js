@@ -141,7 +141,9 @@ export function ImportRunProvider({ children }) {
       } catch (failure) {
         if (live()) {
           setState((s) => ({
-            ...s, running: false, phase: null, error: failure?.message ?? String(failure), errorCode: failure?.code ?? null,
+            // progress is reset with phase: a stale upload count beside a null phase would
+            // read as a run still uploading.
+            ...s, running: false, phase: null, progress: null, error: failure?.message ?? String(failure), errorCode: failure?.code ?? null,
           }));
         }
       } finally {
@@ -164,12 +166,15 @@ export function ImportRunProvider({ children }) {
 
   useEffect(() => {
     const abandon = () => {
-      const run = current.current;
-      if (!run) return;
+      // Always: a run that already ended leaves its outcome / error in state, and that must not
+      // reach the next person. Only the signal and the busy hold need a run going.
       generation.current += 1; // the run's side effects and reports are dead from here on
-      run.signal.aborted = true;
-      run.release();
-      current.current = null;
+      const run = current.current;
+      if (run) {
+        run.signal.aborted = true;
+        run.release();
+        current.current = null;
+      }
       setState(IDLE);
     };
     abandonHandlers.add(abandon);
