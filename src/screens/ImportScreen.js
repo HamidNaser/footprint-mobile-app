@@ -33,7 +33,8 @@ import { resolveImportJournal } from '../utils/resolveImportJournal';
 import {
   clear as clearSelection, getSelection, update as updateSelection, useImportSelection,
 } from '../utils/importSelectionStore';
-import { stoppedMessage } from '../utils/importWording';
+import { stoppedMessage, continueLabel, FINISH_IMPORT_LABEL } from '../utils/importWording';
+import { OPEN_BATCH_UNFINISHED } from '../utils/runPhotoImport';
 import {
   chosenIds, chosenCount, reviewRows, removeGroup, tick, untick, isChosen, isCollecting,
 } from '../utils/importSelection';
@@ -81,6 +82,16 @@ import { importUnavailableMessage } from '../web/abilities';
  * set is cleared when a run ends with a result (finished or stopped), and when the person leaves
  * Import with no run going; not when Import opens the chooser and comes back (FR-006).
  * </p>
+ *
+ * <p>
+ * 080 (T055): the signed-in person's unfinished import (`unfinished`, from the context, theirs
+ * only: FR-024) is offered on Import home and on the Stopped view, pull-only: "Continue your
+ * import — N left" runs the remembered photographs (FR-022), and "Finish your import" takes its
+ * place when nothing is left to upload but grouping is not complete, or when an open batch has to
+ * be finished before a new import can start (FR-036); it runs the grouping step alone. A finish
+ * uses no choice, so it does not clear one. The Stopped message counts the whole choice: M is the
+ * remembered total, N of it is M minus what is left.
+ * </p>
  */
 const NO_NETWORK = { shouldDownloadFromNetwork: false };
 const PREVIEW_COUNT = 4;
@@ -121,7 +132,7 @@ export default function ImportScreen({ navigation }) {
   const selection = useImportSelection();
   const chosen = chosenCount(selection);
   const run = useImportRun();
-  const { running, outcome: result } = run;
+  const { running, outcome: result, unfinished } = run;
   const [error, setError] = useState(null);
   // The journal is being settled before the run starts: Import is held, a second press refused.
   const [preparing, setPreparing] = useState(false);
@@ -129,7 +140,8 @@ export default function ImportScreen({ navigation }) {
   const [videos, setVideos] = useState(null);
   const [seeingAll, setSeeingAll] = useState(null); // the ids "See all" shows, fixed when it opened
   // A result not yet seen is about to clear the choice: Review is not drawn again for it meanwhile.
-  const clearing = Boolean(result) && !handledOutcomes.has(result);
+  // A finish (the grouping step alone) used no choice, so it clears none.
+  const clearing = Boolean(result) && !result.finishedOnly && !handledOutcomes.has(result);
   const reviewing = chosen > 0 && !running && !clearing;
   const busy = running || preparing;
 
@@ -137,7 +149,7 @@ export default function ImportScreen({ navigation }) {
   useEffect(() => {
     if (!result || handledOutcomes.has(result)) return;
     handledOutcomes.add(result);
-    clearSelection();
+    if (!result.finishedOnly) clearSelection();
   }, [result]);
   const rows = useMemo(() => reviewRows(selection), [selection]);
   const previewIds = useMemo(() => firstChosen(selection, PREVIEW_COUNT), [selection]);
@@ -223,7 +235,9 @@ export default function ImportScreen({ navigation }) {
     navigation.navigate('ChoosePhotos');
   };
 
-  const { start: startRun, stop: stopRun } = run;
+  const {
+    start: startRun, stop: stopRun, continueImport, finish: finishRun,
+  } = run;
   const runImport = useCallback(async () => {
     if (preparingRef.current) return;
     preparingRef.current = true;
@@ -396,6 +410,37 @@ export default function ImportScreen({ navigation }) {
 
   const shownError = error ?? run.error;
 
+  /*
+   * FR-022, FR-036: what the signed-in person can pick up. "Finish your import" in the place of
+   * Continue when nothing is left to upload, or when the open batch has to be finished before
+   * anything else can start. Pull-only: nothing reminds the person.
+   */
+  const mustFinishFirst = run.errorCode === OPEN_BATCH_UNFINISHED;
+  const offerFinish = mustFinishFirst || Boolean(unfinished?.groupingPending);
+  const offerContinue = !offerFinish && unfinished?.left > 0;
+  const offerButton = (offerFinish || offerContinue) ? (
+    <TouchableOpacity
+      style={[styles.button, busy && styles.buttonDisabled]}
+      onPress={offerFinish ? finishRun : continueImport}
+      disabled={busy}
+      accessibilityRole="button"
+    >
+      <Text style={styles.buttonText}>
+        {offerFinish ? FINISH_IMPORT_LABEL : continueLabel(unfinished.left)}
+      </Text>
+    </TouchableOpacity>
+  ) : null;
+  let offerNote = null;
+  if (offerContinue) {
+    offerNote = `${fmt(unfinished.left)} of ${fmt(unfinished.total)} photographs are left. `
+      + 'The ones already uploaded will not be sent again.';
+  } else if (unfinished?.groupingPending) {
+    const all = unfinished.total === 1 ? 'The 1 photograph is' : `All ${fmt(unfinished.total)} photographs are`;
+    offerNote = `${all} uploaded. The last step, making the entries, did not finish. Nothing will be uploaded again.`;
+  } else if (offerFinish) {
+    offerNote = 'An earlier import\'s last step, making the entries, did not finish. Finishing it uploads nothing.';
+  }
+
   // What happened, under Review or under Import home.
   const outcome = (
     <>
@@ -408,14 +453,22 @@ export default function ImportScreen({ navigation }) {
 
       {shownError && <Text style={styles.error}>{shownError}</Text>}
 
+      {/* FR-036: under Review, the open batch is finished first; the choice is kept for after. */}
+      {reviewing && mustFinishFirst && offerButton}
+
       {/* A previous run's summary belongs to Import home, never under a new choice's Review. */}
-      {result && !reviewing && !result.stopped && !result.finishedOnly && (
+      {result && !reviewing && !result.stopped && (
         <View style={styles.summary}>
           <Text style={styles.summaryTitle}>Done</Text>
           <Text style={styles.summaryLine}>{result.entriesCreated} entries created</Text>
-          <Text style={styles.summaryLine}>{result.duplicates} already in your library</Text>
+          {/* A finish uploads nothing, so it has no library or date counts to give. */}
+          {!result.finishedOnly && (
+            <Text style={styles.summaryLine}>{result.duplicates} already in your library</Text>
+          )}
           {/* Waiting, not lost: a held photograph needs a date only a person can supply. */}
-          <Text style={styles.summaryLine}>{result.held} waiting for a date</Text>
+          {!result.finishedOnly && (
+            <Text style={styles.summaryLine}>{result.held} waiting for a date</Text>
+          )}
           {result.skipped > 0 && (
             <Text style={styles.summaryLine}>{result.skipped} already uploaded earlier</Text>
           )}
@@ -433,11 +486,16 @@ export default function ImportScreen({ navigation }) {
     </>
   );
 
-  // FR-017: after a stop, what arrived and what did not. From the runner's result only.
+  // FR-017: after a stop, what arrived and what did not. From the runner's result only. The
+  // counts are of the whole choice when it is remembered (a continue's run holds only what was
+  // left): M the remembered total, N of it what is no longer left.
+  const wholeChoice = unfinished
+    ? { imported: unfinished.done, total: unfinished.total }
+    : { imported: result?.uploaded, total: result?.total };
   const stoppedCard = result?.stopped ? (
     <View style={styles.summary}>
       <Text style={styles.summaryLine}>
-        {stoppedMessage({ imported: result.uploaded, total: result.total, entries: result.entriesCreated })}
+        {stoppedMessage({ ...wholeChoice, entries: result.entriesCreated })}
       </Text>
       {result.duplicates > 0 && (
         <Text style={styles.cardNote}>{`${fmt(result.duplicates)} already in your library`}</Text>
@@ -485,6 +543,7 @@ export default function ImportScreen({ navigation }) {
       <ScrollView contentContainerStyle={styles.body}>
         {stoppedCard}
         {shownError && <Text style={styles.error}>{shownError}</Text>}
+        {offerButton}
         <TouchableOpacity style={styles.secondaryButton} onPress={choosePhotos} accessibilityRole="button">
           <Text style={styles.secondaryButtonText}>Choose photos again</Text>
         </TouchableOpacity>
@@ -504,12 +563,22 @@ export default function ImportScreen({ navigation }) {
             : 'A journal will be created for these entries.'}
         </Text>
 
+        {/* FR-022: the unfinished import first, then choosing photographs again beside it. */}
+        {offerButton && (
+          <View style={[styles.card, styles.offerCard]}>
+            <Text style={styles.cardTitle}>You have an import to finish</Text>
+            <Text style={[styles.cardNote, styles.offerNote]}>{offerNote}</Text>
+            {offerButton}
+          </View>
+        )}
+
         <TouchableOpacity
-          style={[styles.button, busy && styles.buttonDisabled]}
+          style={offerButton ? styles.secondaryButton : [styles.button, busy && styles.buttonDisabled]}
           onPress={choosePhotos}
           disabled={busy}
+          accessibilityRole="button"
         >
-          <Text style={styles.buttonText}>Choose photos</Text>
+          <Text style={offerButton ? styles.secondaryButtonText : styles.buttonText}>Choose photos</Text>
         </TouchableOpacity>
 
         {outcome}
@@ -579,6 +648,8 @@ const useStyles = makeStyles((p) => ({
   card: { backgroundColor: p.surface, borderRadius: 10, padding: 16, marginBottom: 16 },
   cardTitle: { fontSize: 17, fontWeight: '700', color: p.textLabel, marginBottom: 10 },
   cardNote: { fontSize: 13, color: p.textLabelTertiary, lineHeight: 18 },
+  offerCard: { borderWidth: 1, borderColor: p.storyPrimary },
+  offerNote: { marginBottom: 12 },
   barTrack: {
     height: 6, borderRadius: 3, backgroundColor: p.sheetHandle, overflow: 'hidden', marginBottom: 10,
   },
@@ -589,7 +660,7 @@ const useStyles = makeStyles((p) => ({
   },
   secondaryButton: {
     borderWidth: 1, borderColor: p.storyPrimary, backgroundColor: p.surface, borderRadius: 10,
-    paddingVertical: 14, alignItems: 'center',
+    paddingVertical: 14, alignItems: 'center', marginBottom: 16,
   },
   secondaryButtonText: { color: p.storyPrimary, fontSize: 16, fontWeight: '600' },
   summaryTitle: { fontSize: 16, fontWeight: '700', marginBottom: 8, color: p.textLabel },
