@@ -27,16 +27,16 @@
  *
  * <p>
  * The real implementations are supplied here (they were the Import screen's). `expo-media-library`,
- * the APIs and `DatabaseService` are required <b>lazily, inside each call</b>, not imported at
- * the top: they throw when loaded under jest, and `AuthContext` imports this file for
- * `abandonImportRun`, so a top-level import would break every test that loads `AuthContext`.
+ * the APIs, `DatabaseService`, `contentHash` and `photoMetadata` are required <b>lazily, inside
+ * each call</b>, not imported at the top: several throw when loaded under jest, and `AuthContext`
+ * imports this file for `abandonImportRun` (and `App.js` for the provider), so a top-level import
+ * would break every test that loads either.
  * </p>
  */
 import React, {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
 } from 'react';
 import { hold as holdBusy } from '../services/busyRegistry';
-import { buildPhotoMetadata } from '../utils/photoMetadata';
 import { runPhotoImport } from '../utils/runPhotoImport';
 
 const IDLE = Object.freeze({
@@ -70,6 +70,9 @@ const importApi = () => require('../api/ImportApi').default;
 const mediaApi = () => require('../api/MediaApi').default;
 const database = () => require('../services/DatabaseService').default;
 const hashFile = (uri) => require('../utils/contentHash').contentHash(uri);
+// Pure, but it loads the location service and with it `expo-location`, which fails to load in a
+// test that has not set Expo up (App.webAuth.test.js) -- so lazy as well.
+const buildPhotoMetadata = (...args) => require('../utils/photoMetadata').buildPhotoMetadata(...args);
 
 /** The real side effects, each refusing to run once `live()` is false (an abandoned run). */
 function realDeps(live) {
