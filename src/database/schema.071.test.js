@@ -43,11 +43,11 @@ const { JournalRepository } = require('../repositories/JournalRepository');
 const { DatabaseService } = require('../services/DatabaseService');
 
 /**
- * The schema version on origin/release/1.0, from
- * `git show origin/release/1.0:src/database/schema.js` (`export const SCHEMA_VERSION = 15;`).
+ * The schema version 071 must leave alone. It was 15 on release/1.0; 080 added the unfinished-
+ * import tables as v16 on top, so the latest is now 16 and 071 still adds no version of its own.
  * Hard-coded on purpose: 071 must not move it.
  */
-const RELEASE_1_0_SCHEMA_VERSION = 15;
+const RELEASE_1_0_SCHEMA_VERSION = 16;
 
 /** expo-sqlite's async surface, as far as the database layer uses it, over node:sqlite. */
 function adapter(raw) {

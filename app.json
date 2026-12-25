@@ -74,7 +74,16 @@
         }
       ],
       "expo-video",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-media-library",
+        {
+          "granularPermissions": ["photo"],
+          "isAccessMediaLocationEnabled": true,
+          "photosPermission": "FootPrint needs photo library access to save and share your memories.",
+          "savePhotosPermission": "FootPrint needs photo library access to save and share your memories."
+        }
+      ]
     ]
   }
 }

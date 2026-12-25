@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, SafeAreaView, Platform,
 } from 'react-native';
@@ -18,20 +20,25 @@ import { Ionicons } from '@expo/vector-icons';
  */
 import * as MediaLibrary from 'expo-media-library/legacy';
 
-import ImportApi from '../api/ImportApi';
-import MediaApi from '../api/MediaApi';
 import JournalApi from '../api/JournalApi';
 import { getPeopleSettings, setPeopleEnabled } from '../api/PeopleApi';
 import { useAuth } from '../context/AuthContext';
+import { useImportRun } from '../context/ImportRunContext';
 import { useBusyWhile } from '../services/busyRegistry';
 import FindPeopleSheet from '../components/people/FindPeopleSheet';
+import ImportReview, { ChosenPhotosPage } from '../components/import/ImportReview';
 import { decideFindPeople, ASK, GO } from '../components/people/findPeopleQuestion';
 import { COULD_NOT_TURN_ON_TEXT, COULD_NOT_CHECK_TEXT } from '../components/people/findPeopleWording';
-import DatabaseService from '../services/DatabaseService';
-import { contentHash } from '../utils/contentHash';
-import { buildPhotoMetadata } from '../utils/photoMetadata';
 import { resolveImportJournal } from '../utils/resolveImportJournal';
-import { runPhotoImport, LIBRARY_PAGE_SIZE } from '../utils/runPhotoImport';
+import {
+  clear as clearSelection, getSelection, update as updateSelection, useImportSelection,
+} from '../utils/importSelectionStore';
+import { stoppedMessage, continueLabel, FINISH_IMPORT_LABEL } from '../utils/importWording';
+import { OPEN_BATCH_UNFINISHED } from '../utils/runPhotoImport';
+import {
+  chosenIds, chosenCount, reviewRows, removeGroup, tick, untick, isChosen, isCollecting,
+} from '../utils/importSelection';
+import { createLibraryIndex } from '../utils/libraryIndex';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
 import { importUnavailableMessage } from '../web/abilities';
@@ -43,32 +50,163 @@ import { importUnavailableMessage } from '../web/abilities';
  * <p>
  * The counterpart of the web client's Settings → Import panel, reached the same way and
  * following the same contract. What differs is only the door: a browser is handed a folder,
- * and a phone enumerates a library it never holds all of at once.
+ * and a phone is handed the photographs the person ticked in the chooser (080, `ChoosePhotos`),
+ * which leaves them in the shared selection store.
  * </p>
  *
  * <p>
- * <b>Deliberately thin.</b> Every rule lives in `runPhotoImport`, which imports none of the
- * modules above — `expo-media-library`, `ApiClient` and `DatabaseService` all throw the moment
- * they load under jest, so anything sharing a file with them cannot be tested. This file is
- * the wiring: it supplies the real implementations and shows what happened. It is the part
- * that has to be checked on a device, because it is the part no test can reach.
+ * <b>Deliberately thin.</b> Every rule lives in `runPhotoImport`, and the run itself lives in
+ * `ImportRunContext` (080, T045), above the screens, which supplies the real side effects. This
+ * file starts it, stops it and shows it: leaving Import does not stop a run, and coming back
+ * shows where it is (FR-019).
  * </p>
  *
  * <p>
  * Reading the journal list happens on mount; <b>creating one waits for the button</b>. Opening
  * a screen is not consent to write anything.
  * </p>
+ *
+ * <p>
+ * 080 (T038): once the shared selection holds photographs this screen is Review
+ * (`ImportReview`): the groups, the total, the journal, the videos line, thumbnails and "See all"
+ * (a full page drawn in place of this one), "Change choice" back to the chooser with the ticks
+ * kept, and "Import N photographs", which runs the people question (052) and then the import.
+ * Review only reads: the video count and the thumbnails (FR-013).
+ * </p>
+ *
+ * <p>
+ * 080 (T045): while a run goes this screen is the importing view: "Uploading N of M", a bar, the
+ * keep-open line and Stop (FR-015); while grouping, "Grouping — N entries so far" and no Stop
+ * (Question 14). "Stopped." is shown only when the runner's result says so (`outcome.stopped`),
+ * never because Stop was pressed: a stop during the last photograph finishes normally. The chosen
+ * set is cleared when a run ends with a result (finished or stopped), and when the person leaves
+ * Import with no run going; not when Import opens the chooser and comes back (FR-006).
+ * </p>
+ *
+ * <p>
+ * 080 (T055): the signed-in person's unfinished import (`unfinished`, from the context, theirs
+ * only: FR-024) is offered on Import home and on the Stopped view, pull-only: "Continue your
+ * import — N left" runs the remembered photographs (FR-022), and "Finish your import" takes its
+ * place when nothing is left to upload but grouping is not complete, or when an open batch has to
+ * be finished before a new import can start (FR-036); it runs the grouping step alone. A finish
+ * uses no choice, so it does not clear one. The Stopped message counts the whole choice: M is the
+ * remembered total, N of it is M minus what is left.
+ * </p>
  */
+const NO_NETWORK = { shouldDownloadFromNetwork: false };
+const PREVIEW_COUNT = 4;
+const KEEP_OPEN_TEXT = 'Keep FootPrint open and your phone charged. You can leave this page; the import keeps going.';
+
+const fmt = (count) => (count ?? 0).toLocaleString('en-US');
+
+/*
+ * The runs whose result has already cleared the choice. Module-level, not state: a run can end
+ * while this screen is not mounted (the person left Import, FR-019), and its result must still
+ * clear the choice when they come back, once, and never clear a choice made after it.
+ */
+const handledOutcomes = new WeakSet();
+
+// A thumbnail must not fetch a photograph from iCloud just to be drawn small.
+const loadThumbnail = (assetId) => MediaLibrary.getAssetInfoAsync(assetId, NO_NETWORK);
+
+// The first few chosen ids, in chosenIds' order, without listing every chosen photograph: this
+// screen stays mounted under the chooser and re-reads on every tick there.
+function firstChosen(sel, count) {
+  const out = [];
+  const seen = new Set();
+  const take = (ids) => {
+    for (const id of ids) {
+      if (out.length >= count) return;
+      if (!seen.has(id) && !sel.unticked.has(id)) { seen.add(id); out.push(id); }
+    }
+  };
+  take(sel.singles);
+  for (const g of sel.groups.values()) take(g.ids);
+  return out;
+}
+
 export default function ImportScreen({ navigation }) {
   const styles = useStyles();
   const { palette } = useLook();
   const [journalName, setJournalName] = useState(null);
-  const [library, setLibrary] = useState(null);
-  const [permission, setPermission] = useState(null);
-  const [progress, setProgress] = useState(null);
-  const [summary, setSummary] = useState(null);
+  const selection = useImportSelection();
+  const chosen = chosenCount(selection);
+  const run = useImportRun();
+  const { running, outcome: result, unfinished } = run;
   const [error, setError] = useState(null);
-  const [running, setRunning] = useState(false);
+  // The journal is being settled before the run starts: Import is held, a second press refused.
+  const [preparing, setPreparing] = useState(false);
+  const preparingRef = useRef(false);
+  const [videos, setVideos] = useState(null);
+  const [seeingAll, setSeeingAll] = useState(null); // the ids "See all" shows, fixed when it opened
+  // A result not yet seen is about to clear the choice: Review is not drawn again for it meanwhile.
+  // A finish (the grouping step alone) used no choice, so it clears none.
+  const clearing = Boolean(result) && !result.finishedOnly && !handledOutcomes.has(result);
+  const reviewing = chosen > 0 && !running && !clearing;
+  const busy = running || preparing;
+
+  // A run that ended with a result (finished or stopped) has used the choice up.
+  useEffect(() => {
+    if (!result || handledOutcomes.has(result)) return;
+    handledOutcomes.add(result);
+    if (!result.finishedOnly) clearSelection();
+  }, [result]);
+  const rows = useMemo(() => reviewRows(selection), [selection]);
+  const previewIds = useMemo(() => firstChosen(selection, PREVIEW_COUNT), [selection]);
+
+  // FR-007: Review repeats how many videos will not be imported. Counted once, when Review first
+  // shows; a count that fails is no line rather than a wrong one.
+  const videosAsked = useRef(false);
+  useEffect(() => {
+    if (!reviewing || videosAsked.current || Platform.OS === 'web') return undefined;
+    videosAsked.current = true;
+    let live = true;
+    createLibraryIndex(MediaLibrary).videoCount()
+      .then((count) => live && setVideos(count))
+      .catch(() => live && setVideos(0));
+    return () => { live = false; };
+  }, [reviewing]);
+
+  // Leaving Import with no run going drops the choice (data-model.md). A run going keeps it until
+  // its result clears it; opening the chooser removes no route, so the ticks are kept (FR-006).
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const leaving = () => {
+    if (!busyRef.current) clearSelection();
+  };
+
+  // The system back (gesture, Android button) on "See all" returns to Review, not out of Import.
+  const seeingAllRef = useRef(seeingAll);
+  seeingAllRef.current = seeingAll;
+  useEffect(() => navigation.addListener?.('beforeRemove', (event) => {
+    if (seeingAllRef.current) {
+      event.preventDefault();
+      setSeeingAll(null);
+      return;
+    }
+    leaving();
+  }), [navigation]);
+
+  const goBack = () => {
+    leaving();
+    navigation.goBack();
+  };
+
+  // ✕ on the single photographs: the ones no group holds are no longer chosen.
+  const removeSingles = () => updateSelection((sel) => {
+    let next = sel;
+    for (const id of sel.singles) {
+      let held = false;
+      for (const g of sel.groups.values()) if (g.ids.has(id)) { held = true; break; }
+      if (!held) next = untick(next, id);
+    }
+    return next;
+  });
+
+  const toggleOne = useCallback((id) => {
+    updateSelection((s) => (isChosen(s, id) ? untick(s, id) : tick(s, id)));
+  }, []);
+  const isChosenNow = useCallback((id) => isChosen(selection, id), [selection]);
 
   // Read-only. `resolveImportJournal` is what can create one, and it is not called here.
   useEffect(() => {
@@ -84,95 +222,40 @@ export default function ImportScreen({ navigation }) {
   }, []);
 
   /**
-   * Ask for the library and count what is in it, so somebody sees the size of the job before
-   * agreeing to it — and sees that the videos are being left alone rather than lost.
+   * 080: the chooser asks for the library, counts it and holds the ticks (FR-001). Import home
+   * neither asks nor counts; opening the chooser writes nothing (FR-013).
    */
-  const inspect = useCallback(async () => {
+  const choosePhotos = () => {
     setError(null);
     if (Platform.OS === 'web') {
       // 076: a browser cannot scan a photo library; it can only open its own file chooser.
       setError(importUnavailableMessage());
       return;
     }
-    const granted = await MediaLibrary.requestPermissionsAsync();
-    setPermission(granted.status);
+    navigation.navigate('ChoosePhotos');
+  };
 
-    if (granted.status !== 'granted') {
-      return;
-    }
-
-    try {
-      const [photos, videos] = await Promise.all([
-        MediaLibrary.getAssetsAsync({ first: 1, mediaType: MediaLibrary.MediaType.photo }),
-        MediaLibrary.getAssetsAsync({ first: 1, mediaType: MediaLibrary.MediaType.video }),
-      ]);
-      setLibrary({ photos: photos.totalCount ?? 0, videos: videos.totalCount ?? 0 });
-    } catch (failure) {
-      setError(failure.message);
-    }
-  }, []);
-
+  const {
+    start: startRun, stop: stopRun, continueImport, finish: finishRun,
+  } = run;
   const runImport = useCallback(async () => {
-    setRunning(true);
+    if (preparingRef.current) return;
+    preparingRef.current = true;
+    setPreparing(true);
     setError(null);
-    setSummary(null);
-
     try {
       const journal = await resolveImportJournal();
       setJournalName(journal.name);
-
-      setSummary(await runPhotoImport({
-        journalId: journal.id,
-        onProgress: setProgress,
-        deps: {
-          listAssets: ({ first, after }) => MediaLibrary.getAssetsAsync({
-            first: first ?? LIBRARY_PAGE_SIZE,
-            after: after ?? undefined,
-            mediaType: MediaLibrary.MediaType.photo,
-            /*
-             * Oldest first. `true` is ascending — the library builds the string as
-             * `${key} ${asc ? 'ASC' : 'DESC'}`, so `false` here would mean newest first and
-             * every new photograph taken mid-import would shift the pages underneath the
-             * cursor, which is exactly what resume must not depend on.
-             */
-            sortBy: [[MediaLibrary.SortBy.creationTime, true]],
-          }),
-          // `getAssetInfoAsync` is the only call that returns EXIF and a readable `localUri`;
-          // the asset from the page listing has neither.
-          assetInfo: (asset) => MediaLibrary.getAssetInfoAsync(asset),
-          hashOf: (asset) => contentHash(asset.localUri ?? asset.uri),
-          buildPhotoMetadata,
-          uploadImage: ({ asset, metadata }) => MediaApi.uploadMedia({
-            localUri: asset.localUri ?? asset.uri,
-            type: 'image',
-            filename: asset.filename,
-            width: asset.width,
-            height: asset.height,
-            photoMetadata: metadata,
-          }),
-          createBatch: (journalId) => ImportApi.createBatch(journalId),
-          registerPhotos: (batchId, photos) => ImportApi.registerPhotos(batchId, photos),
-          finalizeBatch: (batchId) => ImportApi.finalizeBatch(batchId),
-          listBatches: (status) => ImportApi.listBatches(status),
-          listBatchPhotos: (batchId) => ImportApi.listBatchPhotos(batchId),
-          // The durable local copy, finally wired up: the table and these methods have
-          // existed since schema v4 with nothing calling them.
-          savePhotoMetadata: (assetId, metadata) => DatabaseService.savePhotoMetadata(assetId, metadata),
-          confirmPhotoMetadata: (assetId) => DatabaseService.confirmPhotoMetadata(assetId),
-          countVideos: async () => {
-            const videos = await MediaLibrary.getAssetsAsync({
-              first: 1, mediaType: MediaLibrary.MediaType.video,
-            });
-            return videos.totalCount ?? 0;
-          },
-        },
-      }));
+      // Exactly what the person chose, read at the press (SC-002). The context refuses a second
+      // run while one is going (FR-018).
+      startRun({ journalId: journal.id, assetIds: chosenIds(getSelection()) });
     } catch (failure) {
       setError(failure.message);
     } finally {
-      setRunning(false);
+      preparingRef.current = false;
+      setPreparing(false);
     }
-  }, []);
+  }, [startRun]);
 
   /*
    * 052 (User Story 1, FR-002 to FR-005): before the journal is resolved or made, and before
@@ -217,7 +300,7 @@ export default function ImportScreen({ navigation }) {
   };
 
   const start = async () => {
-    if (pending.current || running) return;
+    if (pending.current || busyRef.current) return;
     const press = { userId };
     pending.current = press;
     setError(null);
@@ -272,16 +355,201 @@ export default function ImportScreen({ navigation }) {
     setAskError(null);
   };
 
-  return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Import photos</Text>
-        <View style={{ width: 26 }} />
+  if (seeingAll) {
+    return (
+      <ChosenPhotosPage
+        ids={seeingAll}
+        loadAsset={loadThumbnail}
+        isChosen={isChosenNow}
+        onToggle={toggleOne}
+        extraData={selection}
+        onBack={() => setSeeingAll(null)}
+      />
+    );
+  }
+
+  // The run, in place of Review or Import home (FR-015, FR-019).
+  const uploading = run.phase !== 'grouping' && run.progress?.total != null;
+  // `done` counts photographs started, so the one in flight is not yet counted as uploaded: the
+  // line and the bar both show the photographs finished (FR-015), starting at "Uploading 0 of M".
+  const finished = uploading ? Math.max(0, run.progress.done - 1) : 0;
+  let runLine = 'Starting…';
+  if (run.phase === 'grouping') runLine = `Grouping — ${fmt(run.progress?.entriesCreated)} entries so far`;
+  else if (uploading) runLine = `Uploading ${fmt(finished)} of ${fmt(run.progress.total)}`;
+  const share = uploading && run.progress.total > 0 ? finished / run.progress.total : 0;
+
+  const importing = (
+    <ScrollView contentContainerStyle={styles.body}>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>{runLine}</Text>
+        {uploading ? (
+          <View style={styles.barTrack} testID="import-progress-bar">
+            <View style={[styles.barFill, { width: `${Math.round(share * 100)}%` }]} testID="import-progress-fill" />
+          </View>
+        ) : (
+          <ActivityIndicator style={styles.spinner} color={palette.storyPrimary} />
+        )}
+        <Text style={styles.cardNote}>{KEEP_OPEN_TEXT}</Text>
       </View>
 
+      {/* Question 14: grouping is not stoppable, so there is no Stop to press. A second press of
+          Stop is refused by the run itself (FR-018); the button is also held once pressed. */}
+      {run.phase !== 'grouping' && (
+        <TouchableOpacity
+          style={[styles.stopButton, run.stopRequested && styles.buttonDisabled]}
+          onPress={stopRun}
+          disabled={run.stopRequested}
+          accessibilityRole="button"
+          testID="import-stop"
+        >
+          <Text style={styles.buttonText}>{run.stopRequested ? 'Stopping…' : 'Stop'}</Text>
+        </TouchableOpacity>
+      )}
+    </ScrollView>
+  );
+
+  const shownError = error ?? run.error;
+
+  /*
+   * FR-022, FR-036: what the signed-in person can pick up. "Finish your import" in the place of
+   * Continue when nothing is left to upload, or when the open batch has to be finished before
+   * anything else can start. Pull-only: nothing reminds the person.
+   */
+  const mustFinishFirst = run.errorCode === OPEN_BATCH_UNFINISHED;
+  const offerFinish = mustFinishFirst || Boolean(unfinished?.groupingPending);
+  const offerContinue = !offerFinish && unfinished?.left > 0;
+  const offerButton = (offerFinish || offerContinue) ? (
+    <TouchableOpacity
+      style={[styles.button, busy && styles.buttonDisabled]}
+      onPress={offerFinish ? finishRun : continueImport}
+      disabled={busy}
+      accessibilityRole="button"
+    >
+      <Text style={styles.buttonText}>
+        {offerFinish ? FINISH_IMPORT_LABEL : continueLabel(unfinished.left)}
+      </Text>
+    </TouchableOpacity>
+  ) : null;
+  let offerNote = null;
+  if (offerContinue) {
+    offerNote = `${fmt(unfinished.left)} of ${fmt(unfinished.total)} photographs are left. `
+      + 'The ones already uploaded will not be sent again.';
+  } else if (unfinished?.groupingPending) {
+    const all = unfinished.total === 1 ? 'The 1 photograph is' : `All ${fmt(unfinished.total)} photographs are`;
+    offerNote = `${all} uploaded. The last step, making the entries, did not finish. Nothing will be uploaded again.`;
+  } else if (offerFinish) {
+    offerNote = 'An earlier import\'s last step, making the entries, did not finish. Finishing it uploads nothing.';
+  }
+
+  // An incomplete run's warning points at "Finish your import" when that button is offered for it.
+  const ungroupedWarning = `Some photographs are still ungrouped. ${
+    offerFinish ? `Press ${FINISH_IMPORT_LABEL} to finish them` : 'Import again to finish them'
+  } — nothing already created will be duplicated.`;
+
+  // What happened, under Review or under Import home.
+  const outcome = (
+    <>
+      {busy && !running && (
+        <View style={styles.progress}>
+          <ActivityIndicator color={palette.storyPrimary} />
+          <Text style={styles.progressText}>Starting…</Text>
+        </View>
+      )}
+
+      {shownError && <Text style={styles.error}>{shownError}</Text>}
+
+      {/* FR-036: under Review, the open batch is finished first; the choice is kept for after. */}
+      {reviewing && mustFinishFirst && offerButton}
+
+      {/* A previous run's summary belongs to Import home, never under a new choice's Review. */}
+      {result && !reviewing && !result.stopped && (
+        <View style={styles.summary}>
+          <Text style={styles.summaryTitle}>Done</Text>
+          <Text style={styles.summaryLine}>{result.entriesCreated} entries created</Text>
+          {/* A finish uploads nothing, so it has no library or date counts to give. */}
+          {!result.finishedOnly && (
+            <Text style={styles.summaryLine}>{result.duplicates} already in your library</Text>
+          )}
+          {/* Waiting, not lost: a held photograph needs a date only a person can supply. */}
+          {!result.finishedOnly && (
+            <Text style={styles.summaryLine}>{result.held} waiting for a date</Text>
+          )}
+          {result.skipped > 0 && (
+            <Text style={styles.summaryLine}>{result.skipped} already uploaded earlier</Text>
+          )}
+          {result.failed > 0 && (
+            <Text style={styles.summaryLine}>{result.failed} could not be read or uploaded</Text>
+          )}
+          {result.incomplete && (
+            <Text style={styles.error}>{ungroupedWarning}</Text>
+          )}
+        </View>
+      )}
+    </>
+  );
+
+  // FR-017: after a stop, what arrived and what did not. From the runner's result only. The
+  // counts are of the whole choice when it is remembered (a continue's run holds only what was
+  // left): M the remembered total, N of it what is no longer left.
+  const wholeChoice = unfinished
+    ? { imported: unfinished.done, total: unfinished.total }
+    : { imported: result?.uploaded, total: result?.total };
+  const stoppedCard = result?.stopped ? (
+    <View style={styles.summary}>
+      <Text style={styles.summaryLine}>
+        {stoppedMessage({ ...wholeChoice, entries: result.entriesCreated })}
+      </Text>
+      {result.duplicates > 0 && (
+        <Text style={styles.cardNote}>{`${fmt(result.duplicates)} already in your library`}</Text>
+      )}
+      {result.failed > 0 && (
+        <Text style={styles.cardNote}>{`${fmt(result.failed)} could not be read or uploaded`}</Text>
+      )}
+      {result.incomplete && (
+        <Text style={styles.error}>{ungroupedWarning}</Text>
+      )}
+    </View>
+  ) : null;
+  const stoppedView = Boolean(stoppedCard) && !running && !reviewing;
+
+  let title = 'Import photos';
+  if (reviewing) title = 'Review';
+  else if (stoppedView) title = 'Import stopped';
+
+  let body;
+  if (running) {
+    body = importing;
+  } else if (reviewing) {
+    body = (
+      <ImportReview
+        rows={rows}
+        journalName={journalName}
+        videos={videos}
+        previewIds={previewIds}
+        loadAsset={loadThumbnail}
+        collecting={isCollecting(selection)}
+        busy={busy}
+        onRemoveGroup={(id) => updateSelection((sel) => removeGroup(sel, id))}
+        onRemoveSingles={removeSingles}
+        onSeeAll={() => setSeeingAll(chosenIds(getSelection()))}
+        onImport={start}
+      >
+        {outcome}
+      </ImportReview>
+    );
+  } else if (stoppedView) {
+    body = (
+      <ScrollView contentContainerStyle={styles.body}>
+        {stoppedCard}
+        {shownError && <Text style={styles.error}>{shownError}</Text>}
+        {offerButton}
+        <TouchableOpacity style={styles.secondaryButton} onPress={choosePhotos} accessibilityRole="button">
+          <Text style={styles.secondaryButtonText}>Choose photos again</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    );
+  } else {
+    body = (
       <ScrollView contentContainerStyle={styles.body}>
         <Text style={styles.lede}>
           Your photographs will be grouped into entries by where and when they were taken.
@@ -294,83 +562,52 @@ export default function ImportScreen({ navigation }) {
             : 'A journal will be created for these entries.'}
         </Text>
 
-        {permission === null && (
-          <TouchableOpacity style={styles.button} onPress={inspect} disabled={running}>
-            <Text style={styles.buttonText}>Choose photos</Text>
-          </TouchableOpacity>
-        )}
-
-        {permission === 'denied' && (
-          <Text style={styles.error}>
-            FootPrint needs access to your photos to import them. You can grant it in Settings.
-          </Text>
-        )}
-
-        {library && (
-          <View style={styles.found}>
-            <Text style={styles.foundCount}>
-              {`${library.photos.toLocaleString()} ${library.photos === 1 ? 'photograph' : 'photographs'}`}
-            </Text>
-            {/* Named, not hidden. Videos are not photographs and are not silently treated
-                as them — saying so is the difference between "not supported yet" and
-                "where did those go". */}
-            {library.videos > 0 && (
-              <Text style={styles.foundAside}>
-                {`${library.videos.toLocaleString()} ${library.videos === 1 ? 'video' : 'videos'} will not be imported.`}
-              </Text>
-            )}
+        {/* FR-022: the unfinished import first, then choosing photographs again beside it. */}
+        {offerButton && (
+          <View style={[styles.card, styles.offerCard]}>
+            <Text style={styles.cardTitle}>You have an import to finish</Text>
+            <Text style={[styles.cardNote, styles.offerNote]}>{offerNote}</Text>
+            {offerButton}
           </View>
         )}
 
-        {library && (
-          <TouchableOpacity
-            style={[styles.button, (running || library.photos === 0) && styles.buttonDisabled]}
-            onPress={start}
-            disabled={running || library.photos === 0}
-          >
-            <Text style={styles.buttonText}>{running ? 'Importing…' : 'Import'}</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          style={offerButton ? styles.secondaryButton : [styles.button, busy && styles.buttonDisabled]}
+          onPress={choosePhotos}
+          disabled={busy}
+          accessibilityRole="button"
+        >
+          <Text style={offerButton ? styles.secondaryButtonText : styles.buttonText}>Choose photos</Text>
+        </TouchableOpacity>
 
-        {/* Twenty thousand photographs with no progress looks like a frozen app. */}
-        {running && (
-          <View style={styles.progress}>
-            <ActivityIndicator color={palette.storyPrimary} />
-            <Text style={styles.progressText}>
-              {progress?.phase === 'reading' && `Reading and uploading ${progress.done}…`}
-              {progress?.phase === 'grouping' && `Grouping — ${progress.entriesCreated} entries so far`}
-              {!progress && 'Starting…'}
-            </Text>
-          </View>
-        )}
-
-        {error && <Text style={styles.error}>{error}</Text>}
-
-        {summary && (
-          <View style={styles.summary}>
-            <Text style={styles.summaryTitle}>Done</Text>
-            <Text style={styles.summaryLine}>{summary.entriesCreated} entries created</Text>
-            <Text style={styles.summaryLine}>{summary.duplicates} already in your library</Text>
-            {/* Waiting, not lost: a held photograph needs a date only a person can supply. */}
-            <Text style={styles.summaryLine}>{summary.held} waiting for a date</Text>
-            {summary.skipped > 0 && (
-              <Text style={styles.summaryLine}>{summary.skipped} already uploaded earlier</Text>
-            )}
-            {summary.videos > 0 && (
-              <Text style={styles.summaryLine}>{summary.videos} videos were not imported</Text>
-            )}
-            {summary.failed > 0 && (
-              <Text style={styles.summaryLine}>{summary.failed} could not be read or uploaded</Text>
-            )}
-            {summary.incomplete && (
-              <Text style={styles.error}>
-                Some photographs are still ungrouped. Import again to finish them — nothing
-                already created will be duplicated.
-              </Text>
-            )}
-          </View>
-        )}
+        {outcome}
       </ScrollView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <View style={styles.header}>
+        {reviewing ? (
+          <TouchableOpacity
+            style={styles.headerSide}
+            onPress={busy ? undefined : choosePhotos}
+            disabled={busy}
+            accessibilityRole="button"
+          >
+            <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
+            <Text style={styles.headerLink}>Change choice</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={styles.headerSide} onPress={goBack} testID="import-back">
+            <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
+          </TouchableOpacity>
+        )}
+        <Text style={styles.headerTitle}>{title}</Text>
+        <View style={styles.headerSide} />
+      </View>
+
+      {body}
 
       <FindPeopleSheet
         visible={asking}
@@ -392,6 +629,8 @@ const useStyles = makeStyles((p) => ({
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.sheetHandle,
   },
   headerTitle: { fontSize: 17, fontWeight: '600', color: p.textLabel },
+  headerSide: { flexDirection: 'row', alignItems: 'center', minWidth: 120 },
+  headerLink: { fontSize: 16, color: p.textLabel },
   body: { padding: 16 },
   lede: { fontSize: 15, color: p.textLabelSecondary, lineHeight: 21, marginBottom: 16 },
   destination: { fontSize: 14, color: p.textLabelTertiary, marginBottom: 20 },
@@ -401,15 +640,28 @@ const useStyles = makeStyles((p) => ({
   },
   buttonDisabled: { backgroundColor: p.photoPlaceholder },
   buttonText: { color: p.onPrimary, fontSize: 16, fontWeight: '600' },
-  found: {
-    backgroundColor: p.surface, borderRadius: 10, padding: 16, marginBottom: 16,
-  },
-  foundCount: { fontSize: 17, fontWeight: '600', color: p.textLabel },
-  foundAside: { fontSize: 13, color: p.textMuted, marginTop: 6 },
   progress: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
   progressText: { fontSize: 14, color: p.textLabelSecondary },
   error: { color: p.dangerDeep, fontSize: 14, marginBottom: 12 },
-  summary: { backgroundColor: p.surface, borderRadius: 10, padding: 16 },
+  summary: { backgroundColor: p.surface, borderRadius: 10, padding: 16, marginBottom: 16 },
+  card: { backgroundColor: p.surface, borderRadius: 10, padding: 16, marginBottom: 16 },
+  cardTitle: { fontSize: 17, fontWeight: '700', color: p.textLabel, marginBottom: 10 },
+  cardNote: { fontSize: 13, color: p.textLabelTertiary, lineHeight: 18 },
+  offerCard: { borderWidth: 1, borderColor: p.storyPrimary },
+  offerNote: { marginBottom: 12 },
+  barTrack: {
+    height: 6, borderRadius: 3, backgroundColor: p.sheetHandle, overflow: 'hidden', marginBottom: 10,
+  },
+  barFill: { height: 6, borderRadius: 3, backgroundColor: p.storyPrimary },
+  spinner: { alignSelf: 'flex-start', marginBottom: 10 },
+  stopButton: {
+    backgroundColor: p.dangerDeep, borderRadius: 10, paddingVertical: 14, alignItems: 'center',
+  },
+  secondaryButton: {
+    borderWidth: 1, borderColor: p.storyPrimary, backgroundColor: p.surface, borderRadius: 10,
+    paddingVertical: 14, alignItems: 'center', marginBottom: 16,
+  },
+  secondaryButtonText: { color: p.storyPrimary, fontSize: 16, fontWeight: '600' },
   summaryTitle: { fontSize: 16, fontWeight: '700', marginBottom: 8, color: p.textLabel },
   summaryLine: { fontSize: 14, color: p.textLabelSecondary, marginBottom: 4 },
 }));

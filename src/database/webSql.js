@@ -736,8 +736,12 @@ export function tableDefinition(createSql) {
   const columns = [];
   const defaults = {};
   let primaryKey = null;
+  // A table-level `PRIMARY KEY (a, b)` (import_continue, 080): the key is every column listed.
+  let primaryKeys = null;
   for (const raw of parts) {
     const part = raw.trim();
+    const composite = /^PRIMARY\s+KEY\s*\(([^)]*)\)/i.exec(part);
+    if (composite) primaryKeys = composite[1].split(',').map((c) => c.trim()).filter(Boolean);
     if (!part || /^(FOREIGN|PRIMARY|UNIQUE|CHECK|CONSTRAINT)\b/i.test(part)) continue;
     const name = part.split(/\s+/)[0];
     columns.push(name);
@@ -748,7 +752,7 @@ export function tableDefinition(createSql) {
       defaults[name] = v.startsWith("'") ? v.slice(1, -1).replace(/''/g, "'") : /^NULL$/i.test(v) ? null : Number(v);
     }
   }
-  return { columns, primaryKey, defaults };
+  return { columns, primaryKey, primaryKeys: primaryKeys ?? (primaryKey ? [primaryKey] : []), defaults };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -855,7 +859,7 @@ function runInsert(tables, definition, statement, params, nextRowId, sql) {
 
   const keys = statement.conflict?.target?.length
     ? statement.conflict.target
-    : definition.primaryKey ? [definition.primaryKey] : [];
+    : definition.primaryKeys ?? (definition.primaryKey ? [definition.primaryKey] : []);
   const existingIndex = keys.length === 0 || keys.some((k) => row[k] === null || row[k] === undefined)
     ? -1
     : rows.findIndex((candidate) => keys.every((k) => candidate[k] !== null && candidate[k] !== undefined

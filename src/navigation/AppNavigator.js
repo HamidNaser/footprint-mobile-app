@@ -33,6 +33,8 @@ import RequestsScreen from '../screens/RequestsScreen';
 import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
 import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
+// 080 (T029): the full-page chooser that "Choose photos" on the Import screen opens.
+import ChoosePhotosScreen from '../screens/ChoosePhotosScreen';
 import PeopleScreen from '../screens/PeopleScreen';
 import FacePersonScreen from '../screens/FacePersonScreen';
 // 071 (T011): Settings, Sharing section, "Groups" -- the list and the one edit screen.
@@ -424,6 +426,13 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="Import"
               component={ImportScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="ChoosePhotos"
+              component={ChoosePhotosScreen}
               options={{
                 presentation: 'card',
               }}

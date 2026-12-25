@@ -6,6 +6,8 @@ import { ApiClient } from '../api/ApiClient';
 import { startSync, stopSync, teardownLocalData } from '../sync/SyncBootstrap';
 import { clearHomeCaches } from '../services/HomeService';
 import { clearPendingAnswers, setAnswerOwner } from '../data/pendingAnswers';
+import { clear as clearImportSelection } from '../utils/importSelectionStore';
+import { abandonImportRun } from './ImportRunContext';
 import { storyBacklogSession } from '../services/storyBacklogSession';
 import { wipeLocalAccount } from '../services/AccountWipe';
 import { STALE_AFTER_MS } from '../hooks/useStaleLinkRefresh';
@@ -811,6 +813,7 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     sessionGenRef.current += 1; // drop any profile refresh still in flight
     signedInRef.current = false;
+    abandonImportRun(); // 080 (FR-020): first, so a running import reaches nothing more under this person
     try {
       // Call logout endpoint if needed
       if (refreshToken) {
@@ -830,6 +833,7 @@ export function AuthProvider({ children }) {
       storyBacklogSession.reset(); // the writing list is per person too
       clearHomeCaches(); // favourites are per person: the next sign-in must not see these
       clearPendingAnswers(); // unsent invitation answers belong to this person only
+      clearImportSelection(); // the photos chosen for import belong to this person only
       await ApiClient.clearTokens().catch(() => {});
       // FR-012 (US5.4): the sign-in is removed from protected storage on logout, called
       // directly rather than only through ApiClient.clearTokens() above.
@@ -854,9 +858,11 @@ export function AuthProvider({ children }) {
   const endSessionKeepingData = async () => {
     sessionGenRef.current += 1; // drop any profile refresh still in flight
     signedInRef.current = false;
+    abandonImportRun(); // 080 (FR-020): a running import must not carry over to the next person
     try {
       stopSync();
       clearHomeCaches(); // in memory only, and per person: the next sign-in may be someone else
+      clearImportSelection(); // a chosen set must not carry over to the next person
       await ApiClient.clearTokens().catch(() => {});
       await SecureTokenStore.clearTokens().catch(() => {});
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);

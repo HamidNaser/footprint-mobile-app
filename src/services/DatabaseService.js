@@ -11,6 +11,9 @@ import { getDatabase, initializeDatabase, getDatabaseStats, clearDatabase } from
 import { SyncStatus, UploadStatus, EntityType, SyncOperation } from '../database/schema';
 import { dayKeyOf, filterRange, isDescending } from '../utils/calendarModel';
 import { timeOfDayToWire, timeOfDayFromWire } from '../utils/timeOfDay';
+/** Ids written or dropped per batch for the unfinished-import list (080). */
+const IMPORT_CONTINUE_BATCH = 500;
+
 
 class DatabaseServiceClass {
   constructor() {
@@ -151,6 +154,94 @@ class DatabaseServiceClass {
     const db = await this.getDb();
 
     await db.runAsync('DELETE FROM photo_metadata WHERE confirmed_at IS NOT NULL');
+  }
+
+  // ---- The unfinished import, remembered per person (080, FR-021, FR-022, FR-024) ----
+  //
+  // `import_continue` holds one row per chosen photograph not yet registered; `import_continue_meta`
+  // one row per person. Every statement is keyed by `user_id`, so a person never reads or touches
+  // another's rows. The statements are single-row inserts and `IN` lists on purpose: the browser
+  // backend's SQL (webSql.js) has no multi-row VALUES and no rowid, so the same code runs on both.
+
+  /** Remember a chosen list. Replaces anything this person had, in one transaction. */
+  async saveImportContinue(userId, ids, total, journalId) {
+    if (!userId) throw new Error('saveImportContinue needs the signed-in person.');
+    const db = await this.getDb();
+    const unique = [...new Set(ids)];
+
+    const write = async () => {
+      await db.runAsync('DELETE FROM import_continue WHERE user_id = ?', [userId]);
+      for (let i = 0; i < unique.length; i += IMPORT_CONTINUE_BATCH) {
+        for (const assetId of unique.slice(i, i + IMPORT_CONTINUE_BATCH)) {
+          if (typeof assetId !== 'string') throw new Error('An import list holds asset ids (text).');
+          await db.runAsync(
+            'INSERT OR IGNORE INTO import_continue (user_id, asset_id) VALUES (?, ?)',
+            [userId, assetId]
+          );
+        }
+      }
+      await db.runAsync(
+        `INSERT OR REPLACE INTO import_continue_meta (user_id, total, journal_id, started_at)
+         VALUES (?, ?, ?, ?)`,
+        [userId, total, journalId ?? null, Date.now()]
+      );
+    };
+
+    if (typeof db.withTransactionAsync === 'function') await db.withTransactionAsync(write);
+    else await write();
+  }
+
+  /**
+   * The person's unfinished import, or null when they have none.
+   *
+   * `left` is a row count, never a stored number. The record is kept when `left` is 0: that is
+   * "everything uploaded, grouping not done", which the screen offers as "Finish your import". Rows
+   * with no record are not an import (null). `ids` come back sorted by asset id, not in the order
+   * chosen, and no caller re-orders them: a Continue uploads in asset-id order.
+   */
+  async readImportContinue(userId) {
+    if (!userId) return null;
+    const db = await this.getDb();
+    const meta = await db.getFirstAsync(
+      'SELECT total, journal_id FROM import_continue_meta WHERE user_id = ?',
+      [userId]
+    );
+    if (!meta) return null;
+    const rows = await db.getAllAsync(
+      'SELECT asset_id FROM import_continue WHERE user_id = ? ORDER BY asset_id',
+      [userId]
+    );
+    const count = await db.getFirstAsync(
+      'SELECT COUNT(*) AS n FROM import_continue WHERE user_id = ?',
+      [userId]
+    );
+    return {
+      left: count.n,
+      total: meta.total,
+      journalId: meta.journal_id ?? null,
+      ids: rows.map((row) => row.asset_id),
+    };
+  }
+
+  /** Forget photographs the server has registered. Only these ids, only this person's. */
+  async dropImportContinued(userId, ids) {
+    if (!userId || !ids?.length) return;
+    const db = await this.getDb();
+    for (let i = 0; i < ids.length; i += IMPORT_CONTINUE_BATCH) {
+      const batch = ids.slice(i, i + IMPORT_CONTINUE_BATCH);
+      await db.runAsync(
+        `DELETE FROM import_continue WHERE user_id = ? AND asset_id IN (${batch.map(() => '?').join(', ')})`,
+        [userId, ...batch]
+      );
+    }
+  }
+
+  /** The import is complete: forget the list and the record, for this person only. */
+  async clearImportContinue(userId) {
+    if (!userId) return;
+    const db = await this.getDb();
+    await db.runAsync('DELETE FROM import_continue WHERE user_id = ?', [userId]);
+    await db.runAsync('DELETE FROM import_continue_meta WHERE user_id = ?', [userId]);
   }
 
   async insertEntry(entry) {

@@ -6,6 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 import { AuthProvider } from './src/context/AuthContext';
+import { ImportRunProvider } from './src/context/ImportRunContext';
 import { RealtimeProvider } from './src/context/RealtimeContext';
 import { SyncProvider } from './src/context/SyncContext';
 import { LookProvider, readLook, useLook } from './src/theme/LookProvider';
@@ -78,6 +79,9 @@ export default function App() {
     <LookProvider initialLook={initialLook}>
       <SafeAreaProvider onLayout={onLayout}>
         <AuthProvider>
+          {/* 080 (FR-019, FR-020): the import run lives above the screens, so leaving Import does
+              not stop it; inside AuthProvider, which abandons it at sign-out. */}
+          <ImportRunProvider>
           <SyncProvider>
             <RealtimeProvider>
               {Platform.OS === 'web' ? (
@@ -93,6 +97,7 @@ export default function App() {
               <LookStatusBar />
             </RealtimeProvider>
           </SyncProvider>
+          </ImportRunProvider>
         </AuthProvider>
       </SafeAreaProvider>
     </LookProvider>
