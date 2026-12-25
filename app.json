@@ -79,7 +79,8 @@
         "expo-media-library",
         {
           "granularPermissions": ["photo"],
-          "photosPermission": "FootPrint needs photo library access to save and share your memories."
+          "photosPermission": "FootPrint needs photo library access to save and share your memories.",
+          "savePhotosPermission": "FootPrint needs photo library access to save and share your memories."
         }
       ]
     ]

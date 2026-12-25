@@ -13,6 +13,8 @@ describe('app.json: expo-media-library plugin (080)', () => {
 
   it('leaves the iPhone photo-library text exactly as it was', () => {
     expect(entry[1].photosPermission).toBe(APP.expo.ios.infoPlist.NSPhotoLibraryUsageDescription);
+    // Without savePhotosPermission the plugin would add its own default "save photos" text.
+    expect(entry[1].savePhotosPermission).toBe(APP.expo.ios.infoPlist.NSPhotoLibraryUsageDescription);
     expect(APP.expo.ios.infoPlist.NSPhotoLibraryUsageDescription).toBe(
       'FootPrint needs photo library access to save and share your memories.',
     );
