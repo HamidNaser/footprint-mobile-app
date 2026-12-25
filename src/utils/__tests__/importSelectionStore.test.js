@@ -81,7 +81,7 @@ describe('importSelectionStore', () => {
     let c;
     await act(async () => { c = create(<Probe name="c" />); });
     expect(seen.c).toBe(1);
-    b.unmount(); c.unmount();
+    await act(async () => { b.unmount(); c.unmount(); });
   });
 
   test('clear() empties the choice, notifies, and cancels collections still running', () => {
