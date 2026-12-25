@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, SafeAreaView, Platform,
 } from 'react-native';
@@ -25,6 +27,7 @@ import { getPeopleSettings, setPeopleEnabled } from '../api/PeopleApi';
 import { useAuth } from '../context/AuthContext';
 import { useBusyWhile } from '../services/busyRegistry';
 import FindPeopleSheet from '../components/people/FindPeopleSheet';
+import ImportReview, { ChosenPhotosPage } from '../components/import/ImportReview';
 import { decideFindPeople, ASK, GO } from '../components/people/findPeopleQuestion';
 import { COULD_NOT_TURN_ON_TEXT, COULD_NOT_CHECK_TEXT } from '../components/people/findPeopleWording';
 import DatabaseService from '../services/DatabaseService';
@@ -32,8 +35,11 @@ import { contentHash } from '../utils/contentHash';
 import { buildPhotoMetadata } from '../utils/photoMetadata';
 import { resolveImportJournal } from '../utils/resolveImportJournal';
 import { runPhotoImport } from '../utils/runPhotoImport';
-import { getSelection, useImportSelection } from '../utils/importSelectionStore';
-import { chosenIds, chosenCount } from '../utils/importSelection';
+import { getSelection, update as updateSelection, useImportSelection } from '../utils/importSelectionStore';
+import {
+  chosenIds, chosenCount, reviewRows, removeGroup, tick, untick, isChosen, isCollecting,
+} from '../utils/importSelection';
+import { createLibraryIndex } from '../utils/libraryIndex';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
 import { importUnavailableMessage } from '../web/abilities';
@@ -61,7 +67,37 @@ import { importUnavailableMessage } from '../web/abilities';
  * Reading the journal list happens on mount; <b>creating one waits for the button</b>. Opening
  * a screen is not consent to write anything.
  * </p>
+ *
+ * <p>
+ * 080 (T038): once the shared selection holds photographs this screen is Review
+ * (`ImportReview`): the groups, the total, the journal, the videos line, thumbnails and "See all"
+ * (a full page drawn in place of this one), "Change choice" back to the chooser with the ticks
+ * kept, and "Import N photographs", which runs the people question (052) and then the import.
+ * Review only reads: the video count and the thumbnails (FR-013).
+ * </p>
  */
+const NO_NETWORK = { shouldDownloadFromNetwork: false };
+const PREVIEW_COUNT = 4;
+
+// A thumbnail must not fetch a photograph from iCloud just to be drawn small.
+const loadThumbnail = (assetId) => MediaLibrary.getAssetInfoAsync(assetId, NO_NETWORK);
+
+// The first few chosen ids, in chosenIds' order, without listing every chosen photograph: this
+// screen stays mounted under the chooser and re-reads on every tick there.
+function firstChosen(sel, count) {
+  const out = [];
+  const seen = new Set();
+  const take = (ids) => {
+    for (const id of ids) {
+      if (out.length >= count) return;
+      if (!seen.has(id) && !sel.unticked.has(id)) { seen.add(id); out.push(id); }
+    }
+  };
+  take(sel.singles);
+  for (const g of sel.groups.values()) take(g.ids);
+  return out;
+}
+
 export default function ImportScreen({ navigation }) {
   const styles = useStyles();
   const { palette } = useLook();
@@ -72,6 +108,49 @@ export default function ImportScreen({ navigation }) {
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
   const [running, setRunning] = useState(false);
+  const [videos, setVideos] = useState(null);
+  const [seeingAll, setSeeingAll] = useState(null); // the ids "See all" shows, fixed when it opened
+  const reviewing = chosen > 0;
+  const rows = useMemo(() => reviewRows(selection), [selection]);
+  const previewIds = useMemo(() => firstChosen(selection, PREVIEW_COUNT), [selection]);
+
+  // FR-007: Review repeats how many videos will not be imported. Counted once, when Review first
+  // shows; a count that fails is no line rather than a wrong one.
+  const videosAsked = useRef(false);
+  useEffect(() => {
+    if (!reviewing || videosAsked.current || Platform.OS === 'web') return undefined;
+    videosAsked.current = true;
+    let live = true;
+    createLibraryIndex(MediaLibrary).videoCount()
+      .then((count) => live && setVideos(count))
+      .catch(() => live && setVideos(0));
+    return () => { live = false; };
+  }, [reviewing]);
+
+  // The system back (gesture, Android button) on "See all" returns to Review, not out of Import.
+  const seeingAllRef = useRef(seeingAll);
+  seeingAllRef.current = seeingAll;
+  useEffect(() => navigation.addListener?.('beforeRemove', (event) => {
+    if (!seeingAllRef.current) return;
+    event.preventDefault();
+    setSeeingAll(null);
+  }), [navigation]);
+
+  // ✕ on the single photographs: the ones no group holds are no longer chosen.
+  const removeSingles = () => updateSelection((sel) => {
+    let next = sel;
+    for (const id of sel.singles) {
+      let held = false;
+      for (const g of sel.groups.values()) if (g.ids.has(id)) { held = true; break; }
+      if (!held) next = untick(next, id);
+    }
+    return next;
+  });
+
+  const toggleOne = useCallback((id) => {
+    updateSelection((s) => (isChosen(s, id) ? untick(s, id) : tick(s, id)));
+  }, []);
+  const isChosenNow = useCallback((id) => isChosen(selection, id), [selection]);
 
   // Read-only. `resolveImportJournal` is what can create one, and it is not called here.
   useEffect(() => {
@@ -244,79 +323,122 @@ export default function ImportScreen({ navigation }) {
     setAskError(null);
   };
 
+  if (seeingAll) {
+    return (
+      <ChosenPhotosPage
+        ids={seeingAll}
+        loadAsset={loadThumbnail}
+        isChosen={isChosenNow}
+        onToggle={toggleOne}
+        extraData={selection}
+        onBack={() => setSeeingAll(null)}
+      />
+    );
+  }
+
+  // What happened, under Review or under Import home.
+  const outcome = (
+    <>
+      {/* Twenty thousand photographs with no progress looks like a frozen app. */}
+      {running && (
+        <View style={styles.progress}>
+          <ActivityIndicator color={palette.storyPrimary} />
+          <Text style={styles.progressText}>
+            {progress?.phase === 'reading' && `Reading and uploading ${progress.done}…`}
+            {progress?.phase === 'grouping' && `Grouping — ${progress.entriesCreated} entries so far`}
+            {!progress && 'Starting…'}
+          </Text>
+        </View>
+      )}
+
+      {error && <Text style={styles.error}>{error}</Text>}
+
+      {summary && (
+        <View style={styles.summary}>
+          <Text style={styles.summaryTitle}>Done</Text>
+          <Text style={styles.summaryLine}>{summary.entriesCreated} entries created</Text>
+          <Text style={styles.summaryLine}>{summary.duplicates} already in your library</Text>
+          {/* Waiting, not lost: a held photograph needs a date only a person can supply. */}
+          <Text style={styles.summaryLine}>{summary.held} waiting for a date</Text>
+          {summary.skipped > 0 && (
+            <Text style={styles.summaryLine}>{summary.skipped} already uploaded earlier</Text>
+          )}
+          {summary.failed > 0 && (
+            <Text style={styles.summaryLine}>{summary.failed} could not be read or uploaded</Text>
+          )}
+          {summary.incomplete && (
+            <Text style={styles.error}>
+              Some photographs are still ungrouped. Import again to finish them — nothing
+              already created will be duplicated.
+            </Text>
+          )}
+        </View>
+      )}
+    </>
+  );
+
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Import photos</Text>
-        <View style={{ width: 26 }} />
-      </View>
-
-      <ScrollView contentContainerStyle={styles.body}>
-        <Text style={styles.lede}>
-          Your photographs will be grouped into entries by where and when they were taken.
-          Nothing is published — every entry is private until you say otherwise.
-        </Text>
-
-        <Text style={styles.destination}>
-          {journalName
-            ? `Entries will go into ${journalName}.`
-            : 'A journal will be created for these entries.'}
-        </Text>
-
-        <TouchableOpacity style={styles.button} onPress={choosePhotos} disabled={running}>
-          <Text style={styles.buttonText}>Choose photos</Text>
-        </TouchableOpacity>
-
-        {/* 080: what was chosen is imported. Review (T038) takes this place. */}
-        {chosen > 0 && (
+        {reviewing ? (
           <TouchableOpacity
-            style={[styles.button, running && styles.buttonDisabled]}
-            onPress={start}
+            style={styles.headerSide}
+            onPress={running ? undefined : choosePhotos}
             disabled={running}
+            accessibilityRole="button"
           >
-            <Text style={styles.buttonText}>{running ? 'Importing…' : 'Import'}</Text>
+            <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
+            <Text style={styles.headerLink}>Change choice</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={styles.headerSide} onPress={() => navigation.goBack()}>
+            <Ionicons name="chevron-back" size={26} color={palette.textLabel} />
           </TouchableOpacity>
         )}
+        <Text style={styles.headerTitle}>{reviewing ? 'Review' : 'Import photos'}</Text>
+        <View style={styles.headerSide} />
+      </View>
 
-        {/* Twenty thousand photographs with no progress looks like a frozen app. */}
-        {running && (
-          <View style={styles.progress}>
-            <ActivityIndicator color={palette.storyPrimary} />
-            <Text style={styles.progressText}>
-              {progress?.phase === 'reading' && `Reading and uploading ${progress.done}…`}
-              {progress?.phase === 'grouping' && `Grouping — ${progress.entriesCreated} entries so far`}
-              {!progress && 'Starting…'}
-            </Text>
-          </View>
-        )}
+      {reviewing ? (
+        <ImportReview
+          rows={rows}
+          journalName={journalName}
+          videos={videos}
+          previewIds={previewIds}
+          loadAsset={loadThumbnail}
+          collecting={isCollecting(selection)}
+          busy={running}
+          onRemoveGroup={(id) => updateSelection((sel) => removeGroup(sel, id))}
+          onRemoveSingles={removeSingles}
+          onSeeAll={() => setSeeingAll(chosenIds(getSelection()))}
+          onImport={start}
+        >
+          {outcome}
+        </ImportReview>
+      ) : (
+        <ScrollView contentContainerStyle={styles.body}>
+          <Text style={styles.lede}>
+            Your photographs will be grouped into entries by where and when they were taken.
+            Nothing is published — every entry is private until you say otherwise.
+          </Text>
 
-        {error && <Text style={styles.error}>{error}</Text>}
+          <Text style={styles.destination}>
+            {journalName
+              ? `Entries will go into ${journalName}.`
+              : 'A journal will be created for these entries.'}
+          </Text>
 
-        {summary && (
-          <View style={styles.summary}>
-            <Text style={styles.summaryTitle}>Done</Text>
-            <Text style={styles.summaryLine}>{summary.entriesCreated} entries created</Text>
-            <Text style={styles.summaryLine}>{summary.duplicates} already in your library</Text>
-            {/* Waiting, not lost: a held photograph needs a date only a person can supply. */}
-            <Text style={styles.summaryLine}>{summary.held} waiting for a date</Text>
-            {summary.skipped > 0 && (
-              <Text style={styles.summaryLine}>{summary.skipped} already uploaded earlier</Text>
-            )}
-            {summary.failed > 0 && (
-              <Text style={styles.summaryLine}>{summary.failed} could not be read or uploaded</Text>
-            )}
-            {summary.incomplete && (
-              <Text style={styles.error}>
-                Some photographs are still ungrouped. Import again to finish them — nothing
-                already created will be duplicated.
-              </Text>
-            )}
-          </View>
-        )}
-      </ScrollView>
+          <TouchableOpacity
+            style={[styles.button, running && styles.buttonDisabled]}
+            onPress={choosePhotos}
+            disabled={running}
+          >
+            <Text style={styles.buttonText}>Choose photos</Text>
+          </TouchableOpacity>
+
+          {outcome}
+        </ScrollView>
+      )}
 
       <FindPeopleSheet
         visible={asking}
@@ -338,6 +460,8 @@ const useStyles = makeStyles((p) => ({
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: p.sheetHandle,
   },
   headerTitle: { fontSize: 17, fontWeight: '600', color: p.textLabel },
+  headerSide: { flexDirection: 'row', alignItems: 'center', minWidth: 120 },
+  headerLink: { fontSize: 16, color: p.textLabel },
   body: { padding: 16 },
   lede: { fontSize: 15, color: p.textLabelSecondary, lineHeight: 21, marginBottom: 16 },
   destination: { fontSize: 14, color: p.textLabelTertiary, marginBottom: 20 },
