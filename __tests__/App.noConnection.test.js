@@ -16,7 +16,7 @@ jest.mock('expo-splash-screen', () => ({
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('expo-web-browser', () => ({ maybeCompleteAuthSession: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: ({ children }) => children }));
-jest.mock('../src/context/AuthContext', () => ({ AuthProvider: ({ children }) => children }));
+jest.mock('../src/context/AuthContext', () => ({ AuthProvider: ({ children }) => children, useAuth: () => ({ user: null }) }));
 jest.mock('../src/context/SyncContext', () => ({ SyncProvider: ({ children }) => children }));
 jest.mock('../src/context/RealtimeContext', () => ({ RealtimeProvider: ({ children }) => children }));
 jest.mock('../src/navigation/AppNavigator', () => function MockNavigator() { return null; });

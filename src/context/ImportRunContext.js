@@ -5,8 +5,9 @@
  * <p>
  * Leaving the Import page must not stop an import, and coming back must show where it is
  * (FR-019), so the run lives here, mounted once inside `AuthProvider`, not in the screen. The
- * screen calls `start({ assetIds, journalId })` and `stop()` and reads `running`, `phase`,
- * `progress`, `stopRequested`, `outcome`, `error` (data-model.md, "Import run").
+ * screen calls `start({ assetIds, journalId })`, `stop()`, `continueImport()` and `finish()`, and
+ * reads `running`, `phase`, `progress`, `stopRequested`, `outcome`, `error`, `errorCode` and
+ * `unfinished` (data-model.md, "Import run" and "Unfinished import").
  * </p>
  *
  * <ul>
@@ -21,6 +22,16 @@
  * on (so nothing reaches the server, the library or the local store under the next person), and
  * whatever it reports later is ignored. The state goes back to idle and a later `start` is a
  * fresh run.</li>
+ * <li><b>The unfinished import is remembered</b> (FR-021 to FR-024, FR-036; data-model.md,
+ * "Unfinished import"). `start` writes the chosen ids for the signed-in person before the runner
+ * is handed them; each page the server accepts (`onFlushed`) is dropped from the list; the record
+ * is forgotten only when a run is complete (not stopped, or stopped with nothing left, and
+ * `incomplete: false`). A stop, an `incomplete` result, a failure or a kill keeps it. The screen
+ * reads `unfinished` (`{ left, total, done, groupingPending }` or null, the signed-in person's
+ * only, read again after every run and whenever the person changes), and calls
+ * `continueImport()` (the remembered ids, into the remembered journal) or `finish()` (the grouping
+ * step alone: nothing chosen, against the open batch). `total` is the whole choice, so a
+ * continue's "N of M" is `done` of `total`.</li>
  * <li><b>Busy while running</b> (049). The run holds the busy registry so the 20-hour link
  * refresh does not reload the app mid-import; let go in a `finally`, and at sign-out.</li>
  * </ul>
@@ -47,6 +58,7 @@ const IDLE = Object.freeze({
   outcome: null,
   error: null,
   errorCode: null,
+  unfinished: null,
 });
 
 /** The mounted providers' abandon handlers. One in the app; a Set so tests may mount more. */
@@ -102,26 +114,76 @@ function realDeps(live) {
   };
 }
 
+/*
+ * The signed-in person, read through `useAuth`. Required lazily for the reason in the header:
+ * `AuthContext` imports this file, so a top-level import is a require cycle.
+ */
+const useSignedInId = () => require('./AuthContext').useAuth()?.user?.id ?? null;
+
+/** The person's record, or null. A record that cannot be read is no offer, never a wrong one. */
+async function readRecord(userId) {
+  if (!userId) return null;
+  try {
+    return (await database().readImportContinue(userId)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** What the screen shows of a record: "N left" of the whole choice, or "Finish" when none are. */
+function offerOf(record) {
+  if (!record) return null;
+  return {
+    left: record.left,
+    total: record.total,
+    done: Math.max(0, record.total - record.left),
+    groupingPending: record.left === 0,
+  };
+}
+
+/**
+ * Whether a run that returned leaves the import complete, so the record can go. A run that
+ * uploaded and grouped to the end is; so is a stop that left nothing to upload. A finish (the
+ * grouping step alone) completes it only when no photograph is still waiting to be uploaded.
+ */
+function isComplete(outcome, record) {
+  if (!outcome || outcome.incomplete) return false;
+  const nothingLeft = !record || record.left === 0;
+  if (outcome.finishedOnly || outcome.stopped) return nothingLeft;
+  return true;
+}
+
 const ImportRunContext = createContext(null);
 
 export function ImportRunProvider({ children }) {
   const [state, setState] = useState(IDLE);
+  const userId = useSignedInId();
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
+  // Mirrors `state.unfinished`, so continue and finish decide within the render they are pressed.
+  const unfinishedRef = useRef(null);
+  unfinishedRef.current = state.unfinished;
   const generation = useRef(0);
   // The run going now, or null: { gen, signal, release, phase, stopRequested }. Read by start
   // and stop so a second press within one render is still seen.
   const current = useRef(null);
 
-  const start = useCallback(({ assetIds, journalId } = {}) => {
+  /**
+   * One run. `prepare(userId, live)` settles what to run (`{ assetIds, journalId }`) and does any
+   * remembering first; the runner is handed the run only after it.
+   */
+  const launch = useCallback((prepare) => {
     if (current.current) return false;
 
     generation.current += 1;
     const gen = generation.current;
     const live = () => generation.current === gen;
+    const owner = userIdRef.current; // the record belongs to who started the run (FR-024)
     const run = {
       gen, signal: { aborted: false }, release: holdBusy('import'), phase: 'starting', stopRequested: false,
     };
     current.current = run;
-    setState({ ...IDLE, running: true, phase: 'starting' });
+    setState((s) => ({ ...IDLE, unfinished: s.unfinished, running: true, phase: 'starting' }));
 
     const onProgress = ({ phase, ...rest }) => {
       if (!live() || phase === 'done') return;
@@ -132,18 +194,53 @@ export function ImportRunProvider({ children }) {
       setState((s) => ({ ...s, phase, progress }));
     };
 
+    // The drops, in order. Awaited before the run's end is read, so "N left" counts them all.
+    let writes = Promise.resolve();
+    const onFlushed = (ids) => {
+      writes = writes.then(async () => {
+        if (!live() || !owner) return;
+        await database().dropImportContinued(owner, ids);
+      }).catch(() => {
+        // The ids stay on the list; a continue skips them by content hash (FR-023).
+      });
+    };
+
+    /** After the run: forget a complete import, and say what is left. */
+    const settle = async (outcome) => {
+      await writes;
+      if (!live()) return null;
+      const record = await readRecord(owner);
+      if (!isComplete(outcome, record)) return offerOf(record);
+      if (!live()) return null; // signed out during the read: the record is not this run's to touch
+      try {
+        if (owner) await database().clearImportContinue(owner);
+        return null;
+      } catch {
+        return offerOf(await readRecord(owner));
+      }
+    };
+
     (async () => {
       try {
+        const { assetIds, journalId } = await prepare(owner, live);
         const outcome = await runPhotoImport({
-          journalId, assetIds, signal: run.signal, onProgress, deps: realDeps(live),
+          journalId, assetIds, signal: run.signal, onProgress, onFlushed, deps: realDeps(live),
         });
-        if (live()) setState((s) => ({ ...s, running: false, phase: 'done', outcome }));
+        const unfinished = await settle(outcome);
+        if (live()) setState((s) => ({ ...s, running: false, phase: 'done', outcome, unfinished }));
       } catch (failure) {
+        const unfinished = await settle(null);
         if (live()) {
           setState((s) => ({
             // progress is reset with phase: a stale upload count beside a null phase would
             // read as a run still uploading.
-            ...s, running: false, phase: null, progress: null, error: failure?.message ?? String(failure), errorCode: failure?.code ?? null,
+            ...s,
+            running: false,
+            phase: null,
+            progress: null,
+            error: failure?.message ?? String(failure),
+            errorCode: failure?.code ?? null,
+            unfinished,
           }));
         }
       } finally {
@@ -155,6 +252,39 @@ export function ImportRunProvider({ children }) {
     return true;
   }, []);
 
+  /** A new choice: remembered first (replacing any earlier one), then run. */
+  const start = useCallback(({ assetIds, journalId } = {}) => launch(async (owner, live) => {
+    const ids = Array.isArray(assetIds) ? assetIds : [];
+    if (owner && live()) {
+      try {
+        await database().saveImportContinue(owner, ids, new Set(ids).size, journalId);
+      } catch {
+        // Not remembering costs the continue offer; refusing would cost the import itself.
+      }
+    }
+    return { assetIds: ids, journalId };
+  }), [launch]);
+
+  /** "Continue your import": the remembered photographs only, into the remembered journal. */
+  const continueImport = useCallback(() => {
+    if (!(unfinishedRef.current?.left > 0)) return false;
+    return launch(async (owner) => {
+      const record = await readRecord(owner);
+      if (!record || record.left === 0) throw new Error('There is no unfinished import to continue.');
+      return { assetIds: record.ids, journalId: record.journalId };
+    });
+  }, [launch]);
+
+  /** "Finish your import" (FR-036): the grouping step alone. Nothing is chosen or uploaded. */
+  const finish = useCallback(() => {
+    if (!unfinishedRef.current) return false;
+    return launch(async (owner) => {
+      const record = await readRecord(owner);
+      if (!record) throw new Error('There is no unfinished import to finish.');
+      return { assetIds: [], journalId: record.journalId };
+    });
+  }, [launch]);
+
   const stop = useCallback(() => {
     const run = current.current;
     if (!run || run.stopRequested || run.phase === 'grouping') return false;
@@ -163,6 +293,21 @@ export function ImportRunProvider({ children }) {
     setState((s) => ({ ...s, stopRequested: true }));
     return true;
   }, []);
+
+  // The signed-in person's record, read whenever the person changes (and at launch). Another
+  // person's record is never shown: the offer is cleared first, and a late read for someone who
+  // is no longer signed in is dropped (FR-024).
+  useEffect(() => {
+    let alive = true;
+    // Only when something changes: a no-op update still re-renders every reader.
+    if (unfinishedRef.current !== null) setState((s) => ({ ...s, unfinished: null }));
+    readRecord(userId).then((record) => {
+      if (!alive || userIdRef.current !== userId) return;
+      const unfinished = offerOf(record);
+      if (unfinished !== null || unfinishedRef.current !== null) setState((s) => ({ ...s, unfinished }));
+    });
+    return () => { alive = false; };
+  }, [userId]);
 
   useEffect(() => {
     const abandon = () => {
@@ -181,7 +326,10 @@ export function ImportRunProvider({ children }) {
     return () => { abandonHandlers.delete(abandon); };
   }, []);
 
-  const value = useMemo(() => ({ ...state, start, stop }), [state, start, stop]);
+  const value = useMemo(
+    () => ({ ...state, start, stop, continueImport, finish }),
+    [state, start, stop, continueImport, finish],
+  );
   return <ImportRunContext.Provider value={value}>{children}</ImportRunContext.Provider>;
 }
 

@@ -16,7 +16,11 @@ jest.mock('expo-splash-screen', () => ({
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('expo-web-browser', () => ({ maybeCompleteAuthSession: jest.fn() }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: ({ children }) => children }));
-jest.mock('../src/context/AuthContext', () => ({ AuthProvider: function MockAuthProvider({ children }) { return children; } }));
+jest.mock('../src/context/AuthContext', () => ({
+  AuthProvider: function MockAuthProvider({ children }) { return children; },
+  // 080 T054: the run holder reads the signed-in person for the remembered import.
+  useAuth: () => ({ user: null }),
+}));
 jest.mock('../src/context/SyncContext', () => ({ SyncProvider: ({ children }) => children }));
 jest.mock('../src/context/RealtimeContext', () => ({ RealtimeProvider: ({ children }) => children }));
 jest.mock('../src/navigation/AppNavigator', () => {

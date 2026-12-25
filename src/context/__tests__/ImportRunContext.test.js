@@ -100,7 +100,7 @@ function mount(children = <Consumer />) {
   return tree;
 }
 
-const flush = () => act(async () => { await Promise.resolve(); });
+const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
 /** Mounts and lets the read of the signed-in person's record land. */
 async function mountRead(children = <Consumer />) {
@@ -187,6 +187,7 @@ describe('ImportRunContext', () => {
         seen.start({ assetIds: ['a'], journalId: 'j1' });
         second = seen.start({ assetIds: ['b'], journalId: 'j1' });
       });
+      await flush();
 
       expect(second).toBe(false);
       expect(calls).toHaveLength(1);
@@ -201,6 +202,7 @@ describe('ImportRunContext', () => {
         start({ assetIds: ['a'], journalId: 'j1' });
         start({ assetIds: ['a'], journalId: 'j1' });
       });
+      await flush();
       expect(calls).toHaveLength(1);
     });
 
