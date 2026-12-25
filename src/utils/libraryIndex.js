@@ -13,14 +13,31 @@
 // is, so a count is one call with `first: 1`.
 //
 // Library calls, bounded:
-//   years()      2 (oldest and newest photograph) + one count per calendar year between them
+//   years()      1 (newest photograph) + 2 per populated year (its count, then the newest photograph
+//                before it), however wide the gaps; a photograph dated 1970 costs 2 calls, not 56
 //   months(y)    12
-//   albums()     1 (the album list) + one photograph count per album
+//   albums()     1 (the album list) + one photograph count per album, at most 4 running at once
 //   videoCount() 1
 //   collecting   ceil(photographs in the group / 500)
 import { selectGroup, addGroupIds, finishGroup, removeGroup } from './importSelection';
 
 export const PAGE_SIZE = 500;
+const ALBUM_COUNT_CONCURRENCY = 4;
+
+// Like Promise.all(items.map(fn)) but with at most `limit` calls running at once; order kept.
+async function mapLimited(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      results[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 // Local midnight on the 1st of a month, built from calendar parts (never by adding 24-hour
 // blocks), so a daylight-saving change cannot move a boundary. setFullYear keeps years < 100.
@@ -54,8 +71,11 @@ export function createLibraryIndex(lib) {
     return page.totalCount ?? 0;
   };
 
-  const edgePhoto = async (ascending) => {
-    const page = await lib.getAssetsAsync({ mediaType: photo, first: 1, sortBy: byCreation(ascending) });
+  // The newest photograph, optionally only those created before `createdBefore` (exclusive).
+  const newestPhoto = async (createdBefore) => {
+    const page = await lib.getAssetsAsync({
+      mediaType: photo, first: 1, sortBy: byCreation(false), ...(createdBefore == null ? {} : { createdBefore }),
+    });
     return page.assets?.[0] ?? null;
   };
 
@@ -74,14 +94,18 @@ export function createLibraryIndex(lib) {
 
     // [{ year, count }], newest first; years with no photographs are left out.
     async years() {
-      const [oldest, newest] = await Promise.all([edgePhoto(true), edgePhoto(false)]);
-      if (!oldest || !newest) return [];
-      const first = new Date(oldest.creationTime).getFullYear();
-      const last = new Date(newest.creationTime).getFullYear();
       const years = [];
-      for (let y = last; y >= first; y -= 1) years.push(y);
-      const counts = await Promise.all(years.map((year) => countPhotos(periodBounds({ kind: 'year', year }))));
-      return years.map((year, i) => ({ year, count: counts[i] })).filter((r) => r.count > 0);
+      let edge = await newestPhoto();
+      while (edge) {
+        const year = new Date(edge.creationTime).getFullYear();
+        const bounds = periodBounds({ kind: 'year', year });
+        years.push({ year, count: await countPhotos(bounds) });
+        const next = await newestPhoto(bounds.createdAfter + 1);
+        // Guard against a library that ignores createdBefore: never revisit a year.
+        if (next && new Date(next.creationTime).getFullYear() >= year) break;
+        edge = next;
+      }
+      return years.filter((r) => r.count > 0);
     },
 
     // [{ year, month (0-11), count }], newest first; empty months are left out.
@@ -96,7 +120,7 @@ export function createLibraryIndex(lib) {
     // no photographs offer nothing to choose and are left out.
     async albums() {
       const list = await lib.getAlbumsAsync({ includeSmartAlbums: false });
-      const counts = await Promise.all(list.map((album) => countPhotos({ album: album.id })));
+      const counts = await mapLimited(list, ALBUM_COUNT_CONCURRENCY, (album) => countPhotos({ album: album.id }));
       return list
         .map((album, i) => ({ id: album.id, title: album.title, count: counts[i] }))
         .filter((a) => a.count > 0);

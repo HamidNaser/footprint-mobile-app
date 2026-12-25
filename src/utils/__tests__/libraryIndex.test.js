@@ -80,13 +80,33 @@ describe('years and months', () => {
     for (const o of assetCalls(lib)) expect(o.mediaType).toBe('photo');
   });
 
-  test('the number of library calls is bounded: oldest, newest, then one count per year in the range', async () => {
+  test('the number of library calls is bounded: about two per populated year', async () => {
     const lib = fakeLibrary(Array.from({ length: 2000 }, (_, i) => photo(at(2019 + (i % 5), i % 12, 3))));
-    await createLibraryIndex(lib).years();
+    expect(await createLibraryIndex(lib).years()).toHaveLength(5);
     const calls = assetCalls(lib);
-    expect(calls).toHaveLength(2 + 5);
+    // Per year: its count, then the newest photograph before it (the last finds none).
+    expect(calls).toHaveLength(1 + 2 * 5);
     // Nothing pages through the photographs to count them (FR-008).
     for (const o of calls) expect(o.first).toBe(1);
+  });
+
+  test('a photograph with creationTime 0 does not cost a call per calendar year', async () => {
+    const lib = fakeLibrary([
+      photo(0), photo(at(2024, 2, 1)), photo(at(2025, 4, 1)), photo(at(2026, 1, 1)),
+    ]);
+    const years = await createLibraryIndex(lib).years();
+    expect(years.map((r) => r.count)).toEqual([1, 1, 1, 1]);
+    expect(years.map((r) => r.year).slice(0, 3)).toEqual([2026, 2025, 2024]);
+    expect(assetCalls(lib)).toHaveLength(1 + 2 * 4);
+  });
+
+  test('a wider gap between years does not add calls', async () => {
+    const near = fakeLibrary([photo(at(2024, 2, 1)), photo(at(2025, 4, 1))]);
+    const far = fakeLibrary([photo(at(1850, 2, 1)), photo(at(2025, 4, 1))]);
+    await createLibraryIndex(near).years();
+    const result = await createLibraryIndex(far).years();
+    expect(result.map((r) => r.year)).toEqual([2025, 1850]);
+    expect(assetCalls(far)).toHaveLength(assetCalls(near).length);
   });
 
   test('an empty library has no years', async () => {
@@ -104,6 +124,27 @@ describe('years and months', () => {
     const months = await createLibraryIndex(lib).months(2024);
     expect(months).toEqual([{ year: 2024, month: 6, count: 1 }, { year: 2024, month: 0, count: 2 }]);
     expect(assetCalls(lib)).toHaveLength(12);
+  });
+});
+
+describe('albums', () => {
+  test('album counts run at most 4 at a time', async () => {
+    const albums = Array.from({ length: 11 }, (_, i) => ({ id: `a${i}`, title: `Album ${i}` }));
+    const lib = fakeLibrary(albums.map((a) => photo(at(2024, 1, 1), a.id)), albums);
+    const inner = lib.getAssetsAsync.getMockImplementation();
+    let running = 0;
+    let peak = 0;
+    lib.getAssetsAsync.mockImplementation(async (o) => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 5));
+      try { return await inner(o); } finally { running -= 1; }
+    });
+    const result = await createLibraryIndex(lib).albums();
+    expect(result).toHaveLength(11);
+    expect(result.map((a) => a.id)).toEqual(albums.map((a) => a.id));
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
   });
 });
 
