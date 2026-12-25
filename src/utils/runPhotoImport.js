@@ -10,10 +10,9 @@
  * </p>
  *
  * <p>
- * What differs is the source. A browser is handed a list of files; a phone enumerates a
- * library it never holds all of at once, so this pages through with a cursor and does the
- * resume diff against a set of hashes rather than against an up-front list. Same rule,
- * streamed.
+ * What differs is the source. A browser is handed a list of files; a phone is handed the ids of
+ * the photographs the person chose (feature 080) and imports exactly those, nothing else. The
+ * resume diff is against a set of content hashes, because the server holds no asset ids.
  * </p>
  *
  * <p>
@@ -22,13 +21,6 @@
  * it. Everything is injected; the screen supplies the real implementations.
  * </p>
  */
-
-/**
- * Photographs per library page. Large enough that a twenty-thousand-photograph library is a
- * few hundred round trips rather than twenty thousand, small enough that one page's worth of
- * asset info is not a memory problem on an older phone.
- */
-export const LIBRARY_PAGE_SIZE = 100;
 
 /** Registrations per call. Matches the web client's `REGISTRATION_PAGE_SIZE`. */
 export const REGISTRATION_PAGE_SIZE = 500;
@@ -63,39 +55,74 @@ async function alreadyUploaded(open, listBatchPhotos) {
 }
 
 /**
+ * The finalize loop: repeatedly, until the server says there is nothing ungrouped left. This is
+ * the loop the whole import depends on finishing. Returns whether the server still had more.
+ */
+async function groupAll(batchId, finalizeBatch, summary, onProgress) {
+  let pages = 0;
+  let hasMore = true;
+  while (hasMore && pages < MAX_FINALIZE_PAGES) {
+    const page = await finalizeBatch(batchId);
+    summary.entriesCreated += page.entriesCreated ?? 0;
+    hasMore = Boolean(page.hasMore);
+    pages += 1;
+
+    onProgress({
+      phase: 'grouping',
+      entriesCreated: summary.entriesCreated,
+      remaining: page.photosRemaining,
+    });
+  }
+  return hasMore;
+}
+
+/**
  * @param {object} args
  * @param {string} args.journalId where the entries go. Settled by `resolveImportJournal`.
+ * @param {string[]} args.assetIds the chosen photographs, in the order to upload. Only these
+ *   are read and uploaded. Empty means "finish what is open": group an open batch, upload nothing.
  * @param {(progress: object) => void} [args.onProgress]
- * @param {object} args.deps every side effect, injected.
+ * @param {object} args.deps every side effect, injected. `assetInfo(id)` takes an asset id.
  */
-export async function runPhotoImport({ journalId, onProgress = () => {}, deps }) {
+export async function runPhotoImport({ journalId, assetIds = [], onProgress = () => {}, deps }) {
   const {
-    listAssets, assetInfo, hashOf, uploadImage, buildPhotoMetadata,
+    assetInfo, hashOf, uploadImage, buildPhotoMetadata,
     createBatch, registerPhotos, finalizeBatch, listBatches, listBatchPhotos,
-    savePhotoMetadata, confirmPhotoMetadata, countVideos,
+    savePhotoMetadata, confirmPhotoMetadata,
   } = deps;
-
-  const summary = {
-    entriesCreated: 0, registered: 0, duplicates: 0, held: 0,
-    skipped: 0, failed: 0, videos: 0, incomplete: false,
-  };
 
   if (!journalId) {
     throw new Error('An import needs a journal to put its entries in.');
   }
 
-  // Counted, never imported. Videos are not photographs and are not silently treated as
-  // them; saying how many there are is the difference between "not supported yet" and
-  // "where did those go".
-  summary.videos = await countVideos().catch(() => 0);
-
+  const ids = Array.isArray(assetIds) ? assetIds : [];
   const open = (await listBatches('in_progress').catch(() => []))
     ?.find((b) => b.status === 'in_progress');
+
+  // Nothing chosen: the finish path (FR-036). Group an open batch and upload nothing; with no
+  // open batch there is nothing to do, and nothing is created.
+  if (ids.length === 0) {
+    const finished = { finishedOnly: true, entriesCreated: 0, incomplete: false };
+    if (open) {
+      finished.incomplete = await groupAll(open.batchId, finalizeBatch, finished, onProgress);
+    }
+    onProgress({ phase: 'done', ...finished });
+    return finished;
+  }
+
+  const summary = {
+    entriesCreated: 0, registered: 0, duplicates: 0, held: 0,
+    skipped: 0, failed: 0, incomplete: false,
+  };
+
+  // An unfinished import is grouped first, so a later import finishes it (FR-036).
+  if (open) {
+    await groupAll(open.batchId, finalizeBatch, summary, onProgress);
+  }
+
   const batchId = open?.batchId ?? (await createBatch(journalId)).batchId;
   const known = await alreadyUploaded(open, listBatchPhotos);
 
-  let cursor = null;
-  let hasNextPage = true;
   let seen = 0;
   let pending = [];
 
@@ -124,82 +151,63 @@ export async function runPhotoImport({ journalId, onProgress = () => {}, deps })
     pending = [];
   };
 
-  while (hasNextPage) {
-    const page = await listAssets({ first: LIBRARY_PAGE_SIZE, after: cursor });
-    cursor = page.endCursor;
-    hasNextPage = Boolean(page.hasNextPage);
+  for (const assetId of ids) {
+    seen += 1;
+    onProgress({ phase: 'reading', done: seen });
 
-    for (const asset of page.assets ?? []) {
-      seen += 1;
-      onProgress({ phase: 'reading', done: seen, fileName: asset.filename });
+    try {
+      // Read before uploading: the metadata has to come off the original while the phone
+      // still has it. An id the library no longer has (deleted since it was chosen) comes
+      // back empty, and counts as one that could not be read (FR-033).
+      const full = await assetInfo(assetId);
+      if (!full) throw new Error('This photograph is no longer in the library.');
 
+      // Unhashable is not the same as already uploaded. Erring towards re-offering costs
+      // an upload the server deduplicates; erring the other way loses a photograph.
+      const hash = await hashOf(full).catch(() => null);
+      if (hash && known.has(hash)) {
+        summary.skipped += 1;
+        continue;
+      }
+
+      const metadata = buildPhotoMetadata(full, { captureRoute: 'import', contentHash: hash });
+
+      /*
+       * Durable before the network. The OS kills the app to reclaim memory and anything held
+       * only in memory goes with it.
+       *
+       * A try/catch rather than `.catch()`, deliberately. The intent is that a failed local
+       * write never costs the photograph — and `.catch()` only absorbs a rejection, so a
+       * synchronous throw (or a stub that returns no promise) escaped to the per-photograph
+       * handler and marked the photograph failed, skipping the upload entirely. The net has to
+       * be wider than the failure it is there for.
+       */
       try {
-        // Read before uploading: the metadata has to come off the original while the phone
-        // still has it.
-        const full = await assetInfo(asset);
-
-        // Unhashable is not the same as already uploaded. Erring towards re-offering costs
-        // an upload the server deduplicates; erring the other way loses a photograph.
-        const hash = await hashOf(full).catch(() => null);
-        if (hash && known.has(hash)) {
-          summary.skipped += 1;
-          continue;
-        }
-
-        const metadata = buildPhotoMetadata(full, { captureRoute: 'import', contentHash: hash });
-
-        /*
-         * Durable before the network. The OS kills the app to reclaim memory and anything held
-         * only in memory goes with it.
-         *
-         * A try/catch rather than `.catch()`, deliberately. The intent is that a failed local
-         * write never costs the photograph — and `.catch()` only absorbs a rejection, so a
-         * synchronous throw (or a stub that returns no promise) escaped to the per-photograph
-         * handler and marked the photograph failed, skipping the upload entirely. The net has to
-         * be wider than the failure it is there for.
-         */
-        try {
-          await savePhotoMetadata(asset.id, metadata);
-        } catch {
-          // Losing the durable copy is bad; losing the photograph because the copy failed is
-          // worse.
-        }
-
-        const media = await uploadImage({ asset: full, metadata });
-        pending.push({
-          assetId: asset.id,
-          registration: { mediaId: media.mediaId, metadata },
-        });
+        await savePhotoMetadata(assetId, metadata);
       } catch {
-        // One bad photograph out of twenty thousand must not abandon the rest. Counted and
-        // reported rather than silently skipped.
-        summary.failed += 1;
+        // Losing the durable copy is bad; losing the photograph because the copy failed is
+        // worse.
       }
 
-      if (pending.length >= REGISTRATION_PAGE_SIZE) {
-        await flush();
-      }
+      const media = await uploadImage({ asset: full, metadata });
+      pending.push({
+        assetId,
+        registration: { mediaId: media.mediaId, metadata },
+      });
+    } catch {
+      // One bad photograph out of twenty thousand must not abandon the rest. Counted and
+      // reported rather than silently skipped.
+      summary.failed += 1;
+    }
+
+    if (pending.length >= REGISTRATION_PAGE_SIZE) {
+      await flush();
     }
   }
 
   await flush();
 
-  // Repeatedly, until the server says there is nothing ungrouped left. This is the loop the
-  // whole import depends on finishing.
-  let pages = 0;
-  let hasMore = true;
-  while (hasMore && pages < MAX_FINALIZE_PAGES) {
-    const page = await finalizeBatch(batchId);
-    summary.entriesCreated += page.entriesCreated ?? 0;
-    hasMore = Boolean(page.hasMore);
-    pages += 1;
-
-    onProgress({
-      phase: 'grouping',
-      entriesCreated: summary.entriesCreated,
-      remaining: page.photosRemaining,
-    });
-  }
+  const hasMore = await groupAll(batchId, finalizeBatch, summary, onProgress);
 
   // Reported rather than thrown: the entries that were created are real and worth keeping,
   // and the person needs to know the rest are not done.
