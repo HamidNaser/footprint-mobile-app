@@ -430,3 +430,128 @@ describe('Choose photos: the videos line (T020, FR-007)', () => {
     expect(ids).toHaveLength(8); // 2025's 7 and 2023's 1; the album's 3 are among them
   });
 });
+
+// ---- T031 --------------------------------------------------------------------------------------
+
+const barText = (tree) => texts(tree).find((t) => /chosen · Review$/.test(t));
+const reviewButton = (tree) => tree.root.findAll((n) => n.props?.testID === 'chooser-review' && 'onPress' in n.props)[0];
+const pressReview = async (tree) => {
+  await act(async () => { reviewButton(tree).props.onPress?.(); });
+  await settle();
+};
+const chooseIds = (ids) => selectionStore.update((s) => ({ ...s, singles: new Set(ids) }));
+
+describe('Choose photos: the bottom bar on every level (T031, FR-009)', () => {
+  it('the years show "N chosen · Review" once something is chosen', async () => {
+    const tree = await mount();
+    await press(tree, /^Select all 7$/);
+    expect(barText(tree)).toBe('7 chosen · Review');
+  });
+
+  it('a year with its months, and its photographs, shows the bar', async () => {
+    const tree = await mount();
+    await press(tree, /^2025$/);
+    await tapTile(tree, 'feb25-1');
+    expect(shows(tree, /^February 2025$/)).toBe(true);
+    expect(barText(tree)).toBe('1 chosen · Review');
+    await press(tree, /^Select all 5$/);
+    expect(barText(tree)).toBe('6 chosen · Review');
+  });
+
+  it('Albums shows the bar', async () => {
+    const tree = await mount();
+    await press(tree, /^Albums$/);
+    await press(tree, /^Select all 3$/);
+    expect(shows(tree, /^Lisbon trip$/)).toBe(true);
+    expect(barText(tree)).toBe('3 chosen · Review');
+  });
+
+  it('with nothing chosen Review is inert on every level', async () => {
+    const tree = await mount();
+    const inert = async () => {
+      const button = reviewButton(tree);
+      if (!button) return; // absent is allowed too
+      expect(button.props.disabled).toBe(true);
+      await pressReview(tree);
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      expect(navigation.navigate).not.toHaveBeenCalled();
+    };
+    await inert();
+    await press(tree, /^2025$/);
+    await inert();
+    await press(tree, /^Albums$/);
+    await inert();
+  });
+
+  it('tapping Review from the years returns to Import', async () => {
+    const tree = await mount();
+    await press(tree, /^Select all 1$/);
+    await pressReview(tree);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('tapping Review from inside a year returns to Import, not to the years', async () => {
+    const tree = await mount();
+    await press(tree, /^2025$/);
+    await tapTile(tree, 'mar25-2');
+    await pressReview(tree);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    // The navigator then removes the page; the year must not hold it back.
+    const leaving = { preventDefault: jest.fn() };
+    await act(async () => { beforeRemove(leaving); });
+    expect(leaving.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('tapping Review from Albums returns to Import', async () => {
+    const tree = await mount();
+    await press(tree, /^Albums$/);
+    await press(tree, /^Select all 3$/);
+    await pressReview(tree);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---- T032 --------------------------------------------------------------------------------------
+
+describe('Choose photos: the big-import line (T032, FR-012)', () => {
+  const bigLine = (tree) => texts(tree).find((t) => /big import/.test(t));
+  const ids = (count) => Array.from({ length: count }, (_, i) => `many-${i}`);
+
+  it('at 999 chosen there is no big-import line', async () => {
+    chooseIds(ids(999));
+    const tree = await mount();
+    expect(barText(tree)).toBe('999 chosen · Review');
+    expect(bigLine(tree)).toBeUndefined();
+  });
+
+  it('at 1,000 the line shows on every level, as text on the page and not a popup', async () => {
+    const { Alert, Modal } = require('react-native');
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    chooseIds(ids(1000));
+    const tree = await mount();
+    const check = () => {
+      const line = bigLine(tree);
+      expect(line).toMatch(/big import/);
+      expect(line).toMatch(/may take a long time/);
+      expect(line).toMatch(/Keep FootPrint open and your phone charged/);
+      expect(line).toMatch(/stop any time or continue later/);
+      expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+    };
+    check();
+    await press(tree, /^2025$/);
+    check();
+    await press(tree, /^Albums$/);
+    check();
+    expect(alert).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  it('has no upper limit: 8,886 chosen still enables Review', async () => {
+    chooseIds(ids(8886));
+    const tree = await mount();
+    expect(barText(tree)).toBe('8,886 chosen · Review');
+    expect(reviewButton(tree).props.disabled).toBe(false);
+    await pressReview(tree);
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+  });
+});
