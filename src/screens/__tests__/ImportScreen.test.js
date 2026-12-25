@@ -79,7 +79,9 @@ import { contentHash } from '../../utils/contentHash';
 import { getPeopleSettings, setPeopleEnabled } from '../../api/PeopleApi';
 import { useAuth } from '../../context/AuthContext';
 import * as selectionStore from '../../utils/importSelectionStore';
-import { tick } from '../../utils/importSelection';
+import {
+  tick, selectGroup, addGroupIds, finishGroup, chosenIds,
+} from '../../utils/importSelection';
 import ImportScreen from '../ImportScreen';
 
 function texts(tree) {
@@ -107,6 +109,9 @@ function pressable(tree, matcher) {
 
   return matches[0];
 }
+
+// 080 T038: Import is Review's button, and it states the number it will import.
+const IMPORT = /^Import [\d,]+ photographs?$/;
 
 const press = async (tree, matcher) => {
   await act(async () => { pressable(tree, matcher).props.onPress(); });
@@ -146,7 +151,7 @@ afterEach(() => {
 beforeEach(() => {
   jest.clearAllMocks();
   selectionStore.clear();
-  navigation = { goBack: jest.fn(), navigate: jest.fn() };
+  navigation = { goBack: jest.fn(), navigate: jest.fn(), addListener: jest.fn(() => () => {}) };
 
   JournalApi.listJournals.mockResolvedValue([{ id: 'j1', name: 'Family' }]);
   resolveImportJournal.mockResolvedValue({ id: 'j1', name: 'Family', created: false });
@@ -227,23 +232,25 @@ describe('ImportScreen', () => {
     expect(MediaLibrary.getAssetsAsync).not.toHaveBeenCalled();
     expect(shows(tree, /\d+ photographs?$/)).toBe(false);
     expect(shows(tree, /videos? will not be imported/)).toBe(false);
-    expect(shows(tree, /^Import$/)).toBe(false);
+    expect(shows(tree, IMPORT)).toBe(false);
     expect(resolveImportJournal).not.toHaveBeenCalled();
     expect(ImportApi.createBatch).not.toHaveBeenCalled();
   });
 
-  // 080 T021. Replaces "says how many videos it will leave alone": the line comes from the
-  // library count in the chooser and on Review (T020). The import does not count videos, so its
-  // summary has no video line of its own.
-  it('does not count videos, and its summary has no video line', async () => {
+  // 080 T021, then T038. Replaces "says how many videos it will leave alone": the line comes from
+  // the library count in the chooser and on Review (T020, T037), which counts them before the
+  // press. The run itself counts no videos, and its summary has no video line of its own.
+  it('the run does not count videos, and its summary has no video line', async () => {
     const tree = await mount();
     choose('a', 'b');
+    await act(async () => {});
+    MediaLibrary.getAssetsAsync.mockClear();
 
-    await press(tree, /^Import$/);
+    await press(tree, IMPORT);
 
     expect(MediaLibrary.getAssetsAsync).not.toHaveBeenCalled();
     expect(shows(tree, /1 entries created/)).toBe(true);
-    expect(shows(tree, /videos? (were|will) not be imported/)).toBe(false);
+    expect(shows(tree, /videos? were not imported/)).toBe(false);
   });
 
   it('uploads nothing until asked', async () => {
@@ -258,10 +265,15 @@ describe('ImportScreen', () => {
 
   describe('running the import', () => {
     // 080 T021: the person chose a and b in the chooser, then pressed Import.
+    // 080 T038: Review reads its few thumbnails and the video count when it is shown; that is
+    // forgotten here so the assertions below are about what the run reads.
     const run = async (...ids) => {
       const tree = await mount();
       choose(...(ids.length ? ids : ['a', 'b']));
-      await press(tree, /^Import$/);
+      await act(async () => {});
+      MediaLibrary.getAssetInfoAsync.mockClear();
+      MediaLibrary.getAssetsAsync.mockClear();
+      await press(tree, IMPORT);
       return tree;
     };
 
@@ -426,7 +438,7 @@ describe('ImportScreen', () => {
       getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
 
       expect(sheetShown(tree)).toBe(true);
       expect(shows(tree, /Find the people in your photos\?/)).toBe(true);
@@ -440,7 +452,7 @@ describe('ImportScreen', () => {
       resolveImportJournal.mockImplementation(async () => { order.push('journal'); return { id: 'j1', name: 'Family' }; });
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       expect(order).toEqual(['settings']);
 
       await tap(tree, 'find-people-not-now');
@@ -454,7 +466,7 @@ describe('ImportScreen', () => {
       resolveImportJournal.mockImplementation(async () => { order.push('journal'); return { id: 'j1', name: 'Family' }; });
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       await tap(tree, 'find-people-yes');
 
       expect(setPeopleEnabled).toHaveBeenCalledWith(true);
@@ -467,7 +479,7 @@ describe('ImportScreen', () => {
       getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       await tap(tree, 'find-people-not-now');
 
       expect(setPeopleEnabled).toHaveBeenCalledWith(false);
@@ -480,7 +492,7 @@ describe('ImportScreen', () => {
       setPeopleEnabled.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       await tap(tree, 'find-people-not-now');
 
       expect(sheetShown(tree)).toBe(false);
@@ -495,7 +507,7 @@ describe('ImportScreen', () => {
       getPeopleSettings.mockResolvedValue(settings);
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
 
       expect(sheetShown(tree)).toBe(false);
       expect(setPeopleEnabled).not.toHaveBeenCalled();
@@ -505,8 +517,8 @@ describe('ImportScreen', () => {
     it('reads the choice on every press, nothing cached', async () => {
       const tree = await ready();
 
-      await press(tree, /^Import$/);
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
+      await press(tree, IMPORT);
 
       expect(getPeopleSettings).toHaveBeenCalledTimes(2);
     });
@@ -515,14 +527,14 @@ describe('ImportScreen', () => {
       getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       await closeSheet(tree);
 
       expect(sheetShown(tree)).toBe(false);
       expect(setPeopleEnabled).not.toHaveBeenCalled();
       nothingImported();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       expect(getPeopleSettings).toHaveBeenCalledTimes(2);
       expect(sheetShown(tree)).toBe(true);
     });
@@ -533,7 +545,7 @@ describe('ImportScreen', () => {
       getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
       const tree = await ready();
       expect(isBusy()).toBe(false);
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       expect(sheetShown(tree)).toBe(true);
       expect(reasons()).toContain('asking');
       await closeSheet(tree);
@@ -545,7 +557,7 @@ describe('ImportScreen', () => {
       getPeopleSettings.mockResolvedValue({ enabled: false, available: false, answered: false });
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
 
       expect(sheetShown(tree)).toBe(false);
       imported();
@@ -555,7 +567,7 @@ describe('ImportScreen', () => {
       getPeopleSettings.mockRejectedValue(Object.assign(new Error('internal detail'), { status: 503 }));
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
 
       expect(sheetShown(tree)).toBe(false);
       expect(shows(tree, /^We couldn't check just now\. Try again\.$/)).toBe(true);
@@ -564,7 +576,7 @@ describe('ImportScreen', () => {
 
       // Pressing again tries again.
       getPeopleSettings.mockResolvedValue({ enabled: false, available: true, answered: true });
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       expect(shows(tree, /We couldn't check just now/)).toBe(false);
       imported();
     });
@@ -574,7 +586,7 @@ describe('ImportScreen', () => {
       setPeopleEnabled.mockRejectedValue(Object.assign(new Error('internal detail'), { status: 500 }));
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       await tap(tree, 'find-people-yes');
 
       expect(sheetShown(tree)).toBe(true);
@@ -596,7 +608,7 @@ describe('ImportScreen', () => {
       setPeopleEnabled.mockRejectedValue(Object.assign(new Error('conflict'), { status: 409 }));
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       await tap(tree, 'find-people-yes');
 
       expect(sheetShown(tree)).toBe(false);
@@ -610,7 +622,7 @@ describe('ImportScreen', () => {
       setPeopleEnabled.mockReturnValue(save.promise);
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       await tap(tree, 'find-people-yes');
 
       expect(byTestId(tree, 'find-people-yes').props.disabled).toBe(true);
@@ -625,7 +637,7 @@ describe('ImportScreen', () => {
       const read = deferred();
       getPeopleSettings.mockReturnValue(read.promise);
       const tree = await ready();
-      const importButton = pressable(tree, /^Import$/);
+      const importButton = pressable(tree, IMPORT);
 
       await act(async () => { importButton.props.onPress(); });
       await act(async () => { importButton.props.onPress(); });
@@ -640,7 +652,7 @@ describe('ImportScreen', () => {
     it('a second press while the page is open does nothing', async () => {
       getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
       const tree = await ready();
-      const importButton = pressable(tree, /^Import$/);
+      const importButton = pressable(tree, IMPORT);
 
       await act(async () => { importButton.props.onPress(); });
       await act(async () => { importButton.props.onPress(); });
@@ -654,7 +666,7 @@ describe('ImportScreen', () => {
       getPeopleSettings.mockReturnValue(read.promise);
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       useAuth.mockReturnValue({ user: { id: 'u2' } });
       await act(async () => { tree.update(<ImportScreen navigation={navigation} />); });
       await act(async () => { read.resolve({ enabled: false, available: true, answered: true }); });
@@ -668,7 +680,7 @@ describe('ImportScreen', () => {
       getPeopleSettings.mockResolvedValue(NEVER_CHOSE);
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       expect(sheetShown(tree)).toBe(true);
       useAuth.mockReturnValue({ user: { id: 'u2' } });
       await act(async () => { tree.update(<ImportScreen navigation={navigation} />); });
@@ -683,7 +695,7 @@ describe('ImportScreen', () => {
       setPeopleEnabled.mockReturnValue(save.promise);
       const tree = await ready();
 
-      await press(tree, /^Import$/);
+      await press(tree, IMPORT);
       await tap(tree, 'find-people-yes');
       useAuth.mockReturnValue({ user: { id: 'u2' } });
       await act(async () => { tree.update(<ImportScreen navigation={navigation} />); });
@@ -692,6 +704,188 @@ describe('ImportScreen', () => {
 
       nothingImported();
     });
+  });
+});
+
+/*
+ * 080 T033, T034: Review on the Import screen (FR-010 to FR-014). The choice is seeded in the real
+ * store the way the chooser leaves it: a Select all is a group with its ids, a tap is a single.
+ */
+describe('Review', () => {
+  const { Modal } = require('react-native');
+
+  /** A Select all whose ids have all arrived (or, with `loading`, are still arriving). */
+  const chooseGroup = (id, { kind, label, ids, loading = false }) => {
+    act(() => {
+      selectionStore.update((sel) => {
+        let next = selectGroup(sel, id, { kind, label, total: ids.length });
+        next = addGroupIds(next, id, ids);
+        return loading ? next : finishGroup(next, id);
+      });
+    });
+  };
+
+  const byTestId = (tree, id) => tree.root.findAll((n) => n.props?.testID === id && typeof n.props.onPress === 'function')[0];
+  const tap = async (tree, id) => { await act(async () => { byTestId(tree, id).props.onPress(); }); };
+  const importButton = (tree) => tree.root.findAll((n) => n.props?.testID === 'review-import' && n.props.accessibilityRole === 'button')[0];
+  const nothingWritten = () => {
+    expect(resolveImportJournal).not.toHaveBeenCalled();
+    expect(ImportApi.createBatch).not.toHaveBeenCalled();
+    expect(ImportApi.registerPhotos).not.toHaveBeenCalled();
+    expect(ImportApi.finalizeBatch).not.toHaveBeenCalled();
+    expect(MediaApi.uploadMedia).not.toHaveBeenCalled();
+    expect(DatabaseService.savePhotoMetadata).not.toHaveBeenCalled();
+    expect(DatabaseService.confirmPhotoMetadata).not.toHaveBeenCalled();
+    expect(setPeopleEnabled).not.toHaveBeenCalled();
+  };
+
+  const reviewWithYearAndSingle = async () => {
+    const tree = await mount();
+    chooseGroup('year:2025', { kind: 'year', label: '2025', ids: ['a', 'b', 'c'] });
+    choose('z');
+    await act(async () => {});
+    return tree;
+  };
+
+  it('shows the groups with counts, the total, the journal and "Import N photographs"', async () => {
+    const tree = await reviewWithYearAndSingle();
+
+    expect(shows(tree, /^Review$/)).toBe(true);
+    expect(shows(tree, /^Year 2025$/)).toBe(true);
+    expect(shows(tree, /^3 photographs$/)).toBe(true);
+    expect(shows(tree, /^1 single photograph$/)).toBe(true);
+    expect(shows(tree, /^4 photographs$/)).toBe(true);
+    expect(shows(tree, /will be imported into Family\./)).toBe(true);
+    expect(shows(tree, /^Import 4 photographs$/)).toBe(true);
+  });
+
+  it('repeats how many videos will not be imported', async () => {
+    const tree = await reviewWithYearAndSingle();
+
+    expect(shows(tree, /^37 videos will not be imported\.$/)).toBe(true);
+  });
+
+  it('✕ on a group removes it and the total updates (FR-011)', async () => {
+    const tree = await reviewWithYearAndSingle();
+
+    await tap(tree, 'review-remove-year:2025');
+
+    expect(shows(tree, /Year 2025/)).toBe(false);
+    expect(shows(tree, /^Import 1 photograph$/)).toBe(true);
+    expect(chosenIds(selectionStore.getSelection())).toEqual(['z']);
+  });
+
+  it('removing everything leaves Review for Import home', async () => {
+    const tree = await reviewWithYearAndSingle();
+
+    await tap(tree, 'review-remove-year:2025');
+    await tap(tree, 'review-remove-singles');
+
+    expect(shows(tree, /^Review$/)).toBe(false);
+    expect(shows(tree, IMPORT)).toBe(false);
+    expect(shows(tree, /^Choose photos$/)).toBe(true);
+  });
+
+  it('a photograph held by two groups is counted, and imported, once (FR-005)', async () => {
+    const tree = await mount();
+    chooseGroup('year:2025', { kind: 'year', label: '2025', ids: ['a', 'b'] });
+    chooseGroup('album:lisbon', { kind: 'album', label: 'Lisbon trip', ids: ['b', 'c'] });
+    await act(async () => {});
+
+    expect(shows(tree, /^Import 3 photographs$/)).toBe(true);
+
+    await press(tree, IMPORT);
+    expect(MediaApi.uploadMedia).toHaveBeenCalledTimes(3);
+  });
+
+  it('"See all" opens every chosen photograph as a full page, not a popup, and Back returns', async () => {
+    const tree = await reviewWithYearAndSingle();
+
+    await tap(tree, 'review-see-all');
+    await act(async () => {});
+
+    expect(shows(tree, /^Chosen photos$/)).toBe(true);
+    expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+    ['z', 'a', 'b', 'c'].forEach((id) => {
+      expect(tree.root.findAll((n) => n.props?.testID === `photo-${id}`).length).toBeGreaterThan(0);
+    });
+    expect(shows(tree, IMPORT)).toBe(false);
+
+    await tap(tree, 'chosen-back');
+    expect(shows(tree, /^Chosen photos$/)).toBe(false);
+    expect(shows(tree, /^Import 4 photographs$/)).toBe(true);
+  });
+
+  it('the system back on "See all" returns to Review rather than leaving Import', async () => {
+    const tree = await reviewWithYearAndSingle();
+    await tap(tree, 'review-see-all');
+
+    const listeners = navigation.addListener.mock.calls.filter(([name]) => name === 'beforeRemove');
+    const event = { preventDefault: jest.fn() };
+    await act(async () => { listeners[listeners.length - 1][1](event); });
+
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(shows(tree, /^Chosen photos$/)).toBe(false);
+    expect(shows(tree, /^Review$/)).toBe(true);
+  });
+
+  it('"Change choice" returns to the chooser with the ticks kept (FR-011, FR-006)', async () => {
+    const tree = await reviewWithYearAndSingle();
+    const before = selectionStore.getSelection();
+
+    await press(tree, /Change choice/);
+
+    expect(navigation.navigate).toHaveBeenCalledWith('ChoosePhotos');
+    expect(selectionStore.getSelection()).toBe(before);
+    expect(chosenIds(selectionStore.getSelection()).sort()).toEqual(['a', 'b', 'c', 'z']);
+  });
+
+  it('opening Review, See all, Change choice and leaving writes nothing (FR-013)', async () => {
+    const tree = await reviewWithYearAndSingle();
+    await tap(tree, 'review-see-all');
+    await act(async () => {});
+    await tap(tree, 'chosen-back');
+    await press(tree, /Change choice/);
+    act(() => tree.unmount());
+    mounted.splice(mounted.indexOf(tree), 1);
+
+    nothingWritten();
+    expect(getPeopleSettings).not.toHaveBeenCalled();
+    // Only reads: the thumbnails, without fetching anything from the network.
+    MediaLibrary.getAssetInfoAsync.mock.calls.forEach(([, options]) => {
+      expect(options).toEqual({ shouldDownloadFromNetwork: false });
+    });
+  });
+
+  it('holds Import while a Select all is still gathering, so a partial choice is never imported', async () => {
+    const tree = await mount();
+    chooseGroup('year:2025', { kind: 'year', label: '2025', ids: ['a', 'b'], loading: true });
+    await act(async () => {});
+
+    expect(importButton(tree).props.disabled).toBe(true);
+    expect(shows(tree, /Still gathering your photographs/)).toBe(true);
+    await act(async () => { importButton(tree).props.onPress?.(); });
+    expect(getPeopleSettings).not.toHaveBeenCalled();
+    nothingWritten();
+
+    act(() => { selectionStore.update((sel) => finishGroup(sel, 'year:2025')); });
+    expect(importButton(tree).props.disabled).toBe(false);
+    expect(shows(tree, /Still gathering/)).toBe(false);
+  });
+
+  // T034 (FR-014): the 052 question still comes first, now reached from Review's button.
+  it('Import on Review asks "Find the people in your photos?" first for somebody who never chose', async () => {
+    getPeopleSettings.mockResolvedValue({ enabled: false, available: true, answered: false });
+    const tree = await reviewWithYearAndSingle();
+
+    await press(tree, /^Import 4 photographs$/);
+
+    expect(shows(tree, /Find the people in your photos\?/)).toBe(true);
+    nothingWritten();
+
+    await tap(tree, 'find-people-not-now');
+    expect(setPeopleEnabled).toHaveBeenCalledWith(false);
+    expect(MediaApi.uploadMedia).toHaveBeenCalledTimes(4);
   });
 });
 
