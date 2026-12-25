@@ -19,7 +19,12 @@ export function tick(sel, id) {
   if (sel.unticked.has(id)) {
     const unticked = new Set(sel.unticked);
     unticked.delete(id);
-    return { ...sel, unticked };
+    // An untick made while a group collected may name an id no group ended up holding: then
+    // only a single brings it back.
+    if (heldByAnyGroup(sel, id) || sel.singles.has(id)) return { ...sel, unticked };
+    const singles = new Set(sel.singles);
+    singles.add(id);
+    return { ...sel, unticked, singles };
   }
   if (sel.singles.has(id)) return sel;
   const singles = new Set(sel.singles);
@@ -33,7 +38,9 @@ export function untick(sel, id) {
     singles = new Set(singles);
     singles.delete(id);
   }
-  if (!unticked.has(id) && heldByAnyGroup(sel, id)) {
+  // While a group is still collecting, its page may yet bring this id: note the untick even
+  // though no group holds the id now, or that page would re-tick it.
+  if (!unticked.has(id) && (heldByAnyGroup(sel, id) || isCollecting(sel))) {
     unticked = new Set(unticked);
     unticked.add(id);
   }

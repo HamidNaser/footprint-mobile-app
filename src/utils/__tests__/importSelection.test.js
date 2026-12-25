@@ -121,6 +121,40 @@ describe('importSelection model', () => {
     expect(chosenCount(s)).toBe(2);
   });
 
+  test('a single unticked while a group containing it is still collecting is not re-ticked when its page arrives', () => {
+    let s = tick(createSelection(), 'x');
+    s = selectGroup(s, 'y', { kind: 'year', label: '2024', total: 3 });
+    s = untick(s, 'x'); // no group holds x yet: its page has not arrived
+    s = addGroupIds(s, 'y', ['x', 'a', 'b']);
+    s = finishGroup(s, 'y');
+    expect(isChosen(s, 'x')).toBe(false);
+    expect(chosenIds(s).sort()).toEqual(['a', 'b']);
+  });
+
+  test('a single unticked while an unrelated group collects can be ticked again', () => {
+    let s = tick(createSelection(), 'x');
+    s = selectGroup(s, 'y', { kind: 'year', label: '2024', total: 2 });
+    s = untick(s, 'x');
+    s = addGroupIds(s, 'y', ['a', 'b']);
+    s = finishGroup(s, 'y');
+    expect(isChosen(s, 'x')).toBe(false);
+    expect(chosenCount(s)).toBe(2);
+    s = tick(s, 'x');
+    expect(isChosen(s, 'x')).toBe(true);
+    expect(chosenCount(s)).toBe(3);
+    expect(reviewRows(s).singles).toBe(1);
+  });
+
+  test('removing the group prunes an untick made while it collected', () => {
+    let s = tick(createSelection(), 'x');
+    s = selectGroup(s, 'y', { kind: 'year', label: '2024', total: 2 });
+    s = untick(s, 'x');
+    s = addGroupIds(s, 'y', ['x', 'a']);
+    s = removeGroup(s, 'y');
+    expect(s.unticked.size).toBe(0);
+    expect(chosenCount(s)).toBe(0);
+  });
+
   test('a group still collecting reports a rising count', () => {
     let s = selectGroup(createSelection(), 'y', { kind: 'year', label: '2024', total: 1000 });
     expect(chosenCount(s)).toBe(0);
