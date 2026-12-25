@@ -603,6 +603,66 @@ describe('runPhotoImport', () => {
       expect(summary).toMatchObject({ stopped: false, total: 2, uploaded: 1, skipped: 1 });
     });
 
+    it('tells onFlushed the photographs skipped as already in the open batch, with the next page', async () => {
+      // A skipped photograph is done: the server already holds it. Left off onFlushed, it would
+      // stay on the continue list and "N left" would over-count after a stop.
+      const onFlushed = jest.fn();
+      const d = deps({
+        listBatches: jest.fn(async () => OPEN),
+        listBatchPhotos: jest.fn(async () => ({ photos: [{ contentHash: 'hash-a' }] })),
+      });
+
+      await runPhotoImport({ journalId: 'j1', assetIds: CHOSEN, onFlushed, deps: d });
+
+      expect(d.registerPhotos).toHaveBeenCalledTimes(1);
+      expect(d.registerPhotos.mock.calls[0][1]).toHaveLength(1);
+      expect(onFlushed.mock.calls).toEqual([[['b', 'a']]]);
+    });
+
+    it('tells onFlushed the skipped photographs even when nothing was left to register', async () => {
+      const onFlushed = jest.fn();
+      const d = deps({
+        listBatches: jest.fn(async () => OPEN),
+        listBatchPhotos: jest.fn(async () => ({ photos: [{ contentHash: 'hash-a' }, { contentHash: 'hash-b' }] })),
+      });
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: CHOSEN, onFlushed, deps: d });
+
+      expect(d.registerPhotos).not.toHaveBeenCalled();
+      expect(onFlushed.mock.calls).toEqual([[['a', 'b']]]);
+      expect(summary).toMatchObject({ skipped: 2, uploaded: 0 });
+    });
+
+    it('tells onFlushed the skipped photographs before a stop, and not the unstarted ones', async () => {
+      const onFlushed = jest.fn();
+      const signal = { aborted: false };
+      const d = deps({
+        listBatches: jest.fn(async () => OPEN),
+        listBatchPhotos: jest.fn(async () => ({ photos: [{ contentHash: 'hash-a' }] })),
+        hashOf: jest.fn(async (a) => {
+          if (a.id === 'b') signal.aborted = true;
+          return `hash-${a.id}`;
+        }),
+      });
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: ['a', 'b', 'c'], signal, onFlushed, deps: d });
+
+      expect(summary).toMatchObject({ stopped: true, skipped: 1, uploaded: 1 });
+      expect(onFlushed.mock.calls).toEqual([[['b', 'a']]]);
+    });
+
+    it('does not tell onFlushed the skipped photographs when the server refuses the page', async () => {
+      const onFlushed = jest.fn();
+      const d = deps({
+        listBatches: jest.fn(async () => OPEN),
+        listBatchPhotos: jest.fn(async () => ({ photos: [{ contentHash: 'hash-a' }] })),
+        registerPhotos: jest.fn(async () => { throw new Error('offline'); }),
+      });
+
+      await expect(runPhotoImport({ journalId: 'j1', assetIds: CHOSEN, onFlushed, deps: d })).rejects.toThrow(/offline/);
+      expect(onFlushed).not.toHaveBeenCalled();
+    });
+
     it('tells onFlushed nothing when the server refuses the page', async () => {
       const onFlushed = jest.fn();
       const d = deps({ registerPhotos: jest.fn(async () => { throw new Error('offline'); }) });

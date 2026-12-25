@@ -97,7 +97,9 @@ async function groupAll(batchId, finalizeBatch, summary, onProgress) {
  * @param {(progress: object) => void} [args.onProgress] `{ phase: 'uploading', done, total }` as
  *   each photograph starts; `{ phase: 'grouping', entriesCreated, remaining }`; `{ phase: 'done' }`.
  * @param {(assetIds: string[]) => void} [args.onFlushed] told, after the server accepts each
- *   registration page, the asset ids that page covered, so the continue list can drop them.
+ *   registration page, the asset ids that page covered, so the continue list can drop them. Ids
+ *   skipped since the last page as already in the open batch are reported with it (after the
+ *   page's own ids), and at the end even when there was nothing left to register.
  * @param {object} args.deps every side effect, injected. `assetInfo(id)` takes an asset id.
  * @returns the summary: `{ stopped, total, uploaded, entriesCreated, registered, duplicates, held,
  *   skipped, failed, incomplete }`. `total` is how many were chosen; `uploaded` how many this run
@@ -156,16 +158,22 @@ export async function runPhotoImport({
 
   let seen = 0;
   let pending = [];
+  // Skipped as already in the open batch: done, because the server holds them. Reported with the
+  // next accepted page (after that page's own ids) so the continue list drops them too, and its
+  // "N left" does not over-count after a stop.
+  let skippedIds = [];
 
   /** Register what is queued, and only then let the durable local rows go. */
   const flush = async () => {
-    if (pending.length === 0) return;
+    if (pending.length === 0 && skippedIds.length === 0) return;
 
-    const counts = await registerPhotos(batchId, pending.map((p) => p.registration));
-    const flushed = pending.map((p) => p.assetId);
-    summary.registered += counts.registered ?? 0;
-    summary.duplicates += counts.duplicates ?? 0;
-    summary.held += counts.held ?? 0;
+    if (pending.length > 0) {
+      const counts = await registerPhotos(batchId, pending.map((p) => p.registration));
+      summary.registered += counts.registered ?? 0;
+      summary.duplicates += counts.duplicates ?? 0;
+      summary.held += counts.held ?? 0;
+    }
+    const flushed = [...pending.map((p) => p.assetId), ...skippedIds];
 
     // Only now. A row confirmed before the server holds it is a row the purge will delete,
     // taking with it the only durable copy of something that cannot be read again.
@@ -181,6 +189,7 @@ export async function runPhotoImport({
     }
 
     pending = [];
+    skippedIds = [];
 
     // Told only after the server accepted the page, and only the ids in it: one that failed
     // to upload stays on the continue list. A failure here must not cost the import; the ids
@@ -216,6 +225,7 @@ export async function runPhotoImport({
       const hash = await hashOf(full).catch(() => null);
       if (hash && known.has(hash)) {
         summary.skipped += 1;
+        skippedIds.push(assetId);
         continue;
       }
 
