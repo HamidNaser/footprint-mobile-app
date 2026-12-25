@@ -10,7 +10,7 @@
  * <p>
  * <b>`runPhotoImport` is deliberately NOT mocked.</b> It is the thing this screen exists to wire
  * up, so letting it run for real against substituted boundaries is what actually tests the
- * wiring — whether `listAssets` gets a cursor, whether `uploadImage` is handed the right fields,
+ * wiring — whether only the chosen ids are read, whether `uploadImage` is handed the right fields,
  * whether the local metadata row is written before the upload. Stubbing it would test nothing but
  * that a function was called.
  * </p>
@@ -65,6 +65,7 @@ jest.mock('../../web/abilities', () => ({
   importUnavailableMessage: () => "Your browser can't import a whole library. You can choose a photo instead.",
 }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
+// 080 T023: the shared chosen set is real here; the tests seed it the way the chooser would.
 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
@@ -77,6 +78,8 @@ import { resolveImportJournal } from '../../utils/resolveImportJournal';
 import { contentHash } from '../../utils/contentHash';
 import { getPeopleSettings, setPeopleEnabled } from '../../api/PeopleApi';
 import { useAuth } from '../../context/AuthContext';
+import * as selectionStore from '../../utils/importSelectionStore';
+import { tick } from '../../utils/importSelection';
 import ImportScreen from '../ImportScreen';
 
 function texts(tree) {
@@ -109,12 +112,19 @@ const press = async (tree, matcher) => {
   await act(async () => { pressable(tree, matcher).props.onPress(); });
 };
 
+let navigation;
+
 async function mount() {
   let tree;
-  await act(async () => { tree = createTracked(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
+  await act(async () => { tree = createTracked(<ImportScreen navigation={navigation} />); });
   await act(async () => {});
   return tree;
 }
+
+/** What the chooser leaves behind (080): the person ticked these photographs. */
+const choose = (...ids) => {
+  act(() => { selectionStore.update((sel) => ids.reduce((s, id) => tick(s, id), sel)); });
+};
 
 const asset = (id) => ({ id, filename: `${id}.HEIC`, mediaType: 'photo', width: 4032, height: 3024 });
 
@@ -130,23 +140,28 @@ const createTracked = (...args) => {
 };
 afterEach(() => {
   mounted.splice(0).forEach((tree) => act(() => tree.unmount()));
+  selectionStore.clear();
 });
 
 beforeEach(() => {
   jest.clearAllMocks();
+  selectionStore.clear();
+  navigation = { goBack: jest.fn(), navigate: jest.fn() };
 
   JournalApi.listJournals.mockResolvedValue([{ id: 'j1', name: 'Family' }]);
   resolveImportJournal.mockResolvedValue({ id: 'j1', name: 'Family', created: false });
   MediaLibrary.requestPermissionsAsync.mockResolvedValue({ status: 'granted' });
 
-  // Counts first (photo then video), then the paged walk during the import itself.
-  MediaLibrary.getAssetsAsync.mockImplementation(async ({ mediaType, first }) => {
-    if (mediaType === 'video') return { assets: [], totalCount: 37, hasNextPage: false, endCursor: null };
-    if (first === 1) return { assets: [asset('a')], totalCount: 2, hasNextPage: false, endCursor: null };
-    return { assets: [asset('a'), asset('b')], totalCount: 2, hasNextPage: false, endCursor: null };
-  });
-  MediaLibrary.getAssetInfoAsync.mockImplementation(async (a) => ({
-    ...a, localUri: `file:///${a.id}`, exif: { DateTimeOriginal: '2018:07:04 15:22:00', Make: 'Apple' },
+  // 080: the import never lists the library; the chooser did that. Answering here only so a
+  // listing would be noticed by the tests that assert there is none.
+  MediaLibrary.getAssetsAsync.mockImplementation(async ({ mediaType }) => (
+    mediaType === 'video'
+      ? { assets: [], totalCount: 37, hasNextPage: false, endCursor: null }
+      : { assets: [asset('a'), asset('b')], totalCount: 2, hasNextPage: false, endCursor: null }
+  ));
+  // By id, the way the runner asks (080): the library's own asset, with EXIF and a readable uri.
+  MediaLibrary.getAssetInfoAsync.mockImplementation(async (id) => ({
+    ...asset(id), localUri: `file:///${id}`, exif: { DateTimeOriginal: '2018:07:04 15:22:00', Make: 'Apple' },
   }));
 
   contentHash.mockImplementation(async (uri) => `hash-${uri}`);
@@ -179,52 +194,73 @@ describe('ImportScreen', () => {
     expect(resolveImportJournal).not.toHaveBeenCalled();
   });
 
-  it('asks for the library only when somebody asks it to', async () => {
-    // Opening a screen is not a reason to raise a system permission dialog.
+  // 080 T019. Replaces "asks for the library only when somebody asks it to": the permission
+  // question moved to the chooser (T018); Import home never raises it, even when pressed.
+  it('"Choose photos" opens the chooser, and asks for nothing itself', async () => {
     const tree = await mount();
 
-    expect(MediaLibrary.requestPermissionsAsync).not.toHaveBeenCalled();
-
     await press(tree, /Choose photos/);
-    expect(MediaLibrary.requestPermissionsAsync).toHaveBeenCalled();
+
+    expect(navigation.navigate).toHaveBeenCalledWith('ChoosePhotos');
+    expect(MediaLibrary.requestPermissionsAsync).not.toHaveBeenCalled();
   });
 
-  it('says what to do when permission is refused, rather than looking broken', async () => {
+  // 080 T019. Replaces "says what to do when permission is refused, rather than looking
+  // broken": a refusal is the chooser's to explain (T018). Here a refused permission makes no
+  // difference, because Import home neither asks nor reads the library.
+  it('leaves a refused permission to the chooser: Import home still just opens it', async () => {
     MediaLibrary.requestPermissionsAsync.mockResolvedValue({ status: 'denied' });
     const tree = await mount();
 
     await press(tree, /Choose photos/);
 
-    expect(shows(tree, /needs access to your photos/i)).toBe(true);
+    expect(navigation.navigate).toHaveBeenCalledWith('ChoosePhotos');
+    expect(shows(tree, /needs access to your photos/i)).toBe(false);
   });
 
-  it('counts the library before asking anybody to commit to it', async () => {
+  // 080 T019. Replaces "counts the library before asking anybody to commit to it": totals now
+  // belong to the chooser, so Import home states none and starts nothing.
+  it('states nothing about the library\'s totals and starts nothing', async () => {
     const tree = await mount();
     await press(tree, /Choose photos/);
 
-    expect(shows(tree, /2 photographs/)).toBe(true);
+    expect(MediaLibrary.getAssetsAsync).not.toHaveBeenCalled();
+    expect(shows(tree, /\d+ photographs?$/)).toBe(false);
+    expect(shows(tree, /videos? will not be imported/)).toBe(false);
+    expect(shows(tree, /^Import$/)).toBe(false);
+    expect(resolveImportJournal).not.toHaveBeenCalled();
+    expect(ImportApi.createBatch).not.toHaveBeenCalled();
   });
 
-  it('says how many videos it will leave alone', async () => {
-    // Videos are not photographs and are not silently treated as them. Saying so is the
-    // difference between "not supported yet" and "where did those go".
+  // 080 T021. Replaces "says how many videos it will leave alone": the line comes from the
+  // library count in the chooser and on Review (T020). The import does not count videos, so its
+  // summary has no video line of its own.
+  it('does not count videos, and its summary has no video line', async () => {
     const tree = await mount();
-    await press(tree, /Choose photos/);
+    choose('a', 'b');
 
-    expect(shows(tree, /37 videos will not be imported/)).toBe(true);
+    await press(tree, /^Import$/);
+
+    expect(MediaLibrary.getAssetsAsync).not.toHaveBeenCalled();
+    expect(shows(tree, /1 entries created/)).toBe(true);
+    expect(shows(tree, /videos? (were|will) not be imported/)).toBe(false);
   });
 
   it('uploads nothing until asked', async () => {
     const tree = await mount();
     await press(tree, /Choose photos/);
+    choose('a', 'b');
+    await act(async () => {});
 
     expect(MediaApi.uploadMedia).not.toHaveBeenCalled();
+    expect(ImportApi.createBatch).not.toHaveBeenCalled();
   });
 
   describe('running the import', () => {
-    const run = async () => {
+    // 080 T021: the person chose a and b in the chooser, then pressed Import.
+    const run = async (...ids) => {
       const tree = await mount();
-      await press(tree, /Choose photos/);
+      choose(...(ids.length ? ids : ['a', 'b']));
       await press(tree, /^Import$/);
       return tree;
     };
@@ -316,34 +352,36 @@ describe('ImportScreen', () => {
       expect(shows(tree, /no journal like that/)).toBe(true);
     });
 
-    it('walks the library by cursor rather than asking for page one forever', async () => {
-      const seen = [];
-      MediaLibrary.getAssetsAsync.mockImplementation(async ({ mediaType, first, after }) => {
-        if (mediaType === 'video') return { assets: [], totalCount: 0, hasNextPage: false, endCursor: null };
-        if (first === 1) return { assets: [asset('a')], totalCount: 2, hasNextPage: false, endCursor: null };
-        seen.push(after ?? null);
-        return after === 'cursor-1'
-          ? { assets: [asset('b')], totalCount: 2, hasNextPage: false, endCursor: null }
-          : { assets: [asset('a')], totalCount: 2, hasNextPage: true, endCursor: 'cursor-1' };
-      });
+    // 080 T021. Replaces "walks the library by cursor rather than asking for page one
+    // forever": there is no walk. Exactly the chosen ids are read and uploaded (SC-002).
+    it('uploads exactly the chosen photographs and nothing else', async () => {
+      await run('b', 'd');
 
-      await run();
-
-      expect(seen).toEqual([null, 'cursor-1']);
-      expect(MediaApi.uploadMedia).toHaveBeenCalledTimes(2);
+      expect(MediaLibrary.getAssetInfoAsync.mock.calls.map(([id]) => id)).toEqual(['b', 'd']);
+      expect(MediaApi.uploadMedia.mock.calls.map(([info]) => info.filename)).toEqual(['b.HEIC', 'd.HEIC']);
+      expect(MediaLibrary.getAssetsAsync).not.toHaveBeenCalled();
     });
 
-    it('asks the library for photographs only, oldest first', async () => {
-      // Oldest first is what keeps a resumed run's pages stable: a new photograph appends at
-      // the far end rather than shifting everything under the cursor.
-      await run();
+    // 080 T021. Replaces "asks the library for photographs only, oldest first": the import asks
+    // the library for nothing but the chosen photographs' own details (the chooser lists
+    // photographs only, libraryIndex.test.js), uploads each as a photograph, in the order given.
+    it('uploads each chosen photograph as a photograph, in the order chosen', async () => {
+      await run('c', 'a', 'b');
 
-      const walk = MediaLibrary.getAssetsAsync.mock.calls
-        .map(([options]) => options)
-        .find((options) => options.first !== 1 && options.mediaType === 'photo');
+      expect(MediaLibrary.getAssetsAsync).not.toHaveBeenCalled();
+      expect(MediaApi.uploadMedia.mock.calls.map(([info]) => info.type)).toEqual(['image', 'image', 'image']);
+      expect(MediaApi.uploadMedia.mock.calls.map(([info]) => info.filename)).toEqual(['c.HEIC', 'a.HEIC', 'b.HEIC']);
+    });
 
-      expect(walk.mediaType).toBe('photo');
-      expect(walk.sortBy).toEqual([['creationTime', true]]);
+    it('counts a chosen photograph deleted since it was chosen, and imports the rest', async () => {
+      // FR-033: the library answers null for an id it no longer holds.
+      MediaLibrary.getAssetInfoAsync.mockImplementation(async (id) => (
+        id === 'gone' ? null : { ...asset(id), localUri: `file:///${id}`, exif: {} }
+      ));
+      const tree = await run('a', 'gone', 'b');
+
+      expect(MediaApi.uploadMedia).toHaveBeenCalledTimes(2);
+      expect(shows(tree, /1 could not be read or uploaded/)).toBe(true);
     });
   });
 
@@ -354,9 +392,11 @@ describe('ImportScreen', () => {
   describe('asking about the people in the photos first', () => {
     const NEVER_CHOSE = { enabled: false, available: true, answered: false };
 
+    // 080 T021: how a test reaches Import changes (the person chose a and b); every assertion
+    // below is 052's, unchanged.
     const ready = async () => {
       const tree = await mount();
-      await press(tree, /Choose photos/);
+      choose('a', 'b');
       return tree;
     };
 
@@ -616,7 +656,7 @@ describe('ImportScreen', () => {
 
       await press(tree, /^Import$/);
       useAuth.mockReturnValue({ user: { id: 'u2' } });
-      await act(async () => { tree.update(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
+      await act(async () => { tree.update(<ImportScreen navigation={navigation} />); });
       await act(async () => { read.resolve({ enabled: false, available: true, answered: true }); });
       await act(async () => {});
 
@@ -631,7 +671,7 @@ describe('ImportScreen', () => {
       await press(tree, /^Import$/);
       expect(sheetShown(tree)).toBe(true);
       useAuth.mockReturnValue({ user: { id: 'u2' } });
-      await act(async () => { tree.update(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
+      await act(async () => { tree.update(<ImportScreen navigation={navigation} />); });
 
       expect(sheetShown(tree)).toBe(false);
       nothingImported();
@@ -646,7 +686,7 @@ describe('ImportScreen', () => {
       await press(tree, /^Import$/);
       await tap(tree, 'find-people-yes');
       useAuth.mockReturnValue({ user: { id: 'u2' } });
-      await act(async () => { tree.update(<ImportScreen navigation={{ goBack: jest.fn() }} />); });
+      await act(async () => { tree.update(<ImportScreen navigation={navigation} />); });
       await act(async () => { save.resolve({}); });
       await act(async () => {});
 
@@ -664,6 +704,8 @@ describe('ImportScreen in a phone browser (076 T027)', () => {
       await press(tree, /Choose photos/);
       expect(shows(tree, /choose a photo instead/i)).toBe(true);
       expect(MediaLibrary.requestPermissionsAsync).not.toHaveBeenCalled();
+      // 080: the chooser needs the phone's library, so a browser is not sent to it.
+      expect(navigation.navigate).not.toHaveBeenCalled();
     } finally {
       restore.restore();
     }
