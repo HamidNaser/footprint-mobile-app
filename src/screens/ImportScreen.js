@@ -441,6 +441,11 @@ export default function ImportScreen({ navigation }) {
     offerNote = 'An earlier import\'s last step, making the entries, did not finish. Finishing it uploads nothing.';
   }
 
+  // An incomplete run's warning points at "Finish your import" when that button is offered for it.
+  const ungroupedWarning = `Some photographs are still ungrouped. ${
+    offerFinish ? `Press ${FINISH_IMPORT_LABEL} to finish them` : 'Import again to finish them'
+  } — nothing already created will be duplicated.`;
+
   // What happened, under Review or under Import home.
   const outcome = (
     <>
@@ -476,10 +481,7 @@ export default function ImportScreen({ navigation }) {
             <Text style={styles.summaryLine}>{result.failed} could not be read or uploaded</Text>
           )}
           {result.incomplete && (
-            <Text style={styles.error}>
-              Some photographs are still ungrouped. Import again to finish them — nothing
-              already created will be duplicated.
-            </Text>
+            <Text style={styles.error}>{ungroupedWarning}</Text>
           )}
         </View>
       )}
@@ -504,10 +506,7 @@ export default function ImportScreen({ navigation }) {
         <Text style={styles.cardNote}>{`${fmt(result.failed)} could not be read or uploaded`}</Text>
       )}
       {result.incomplete && (
-        <Text style={styles.error}>
-          Some photographs are still ungrouped. Import again to finish them — nothing
-          already created will be duplicated.
-        </Text>
+        <Text style={styles.error}>{ungroupedWarning}</Text>
       )}
     </View>
   ) : null;

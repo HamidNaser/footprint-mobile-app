@@ -1487,6 +1487,23 @@ describe('Continue and Finish', () => {
       expect(shows(tree, /Some photographs are still ungrouped/)).toBe(true);
       expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(true);
       expect(shows(tree, CONTINUE)).toBe(false);
+      // The warning points at the button offered for exactly this, not at importing again.
+      expect(shows(tree, /Press Finish your import to finish them/)).toBe(true);
+      expect(shows(tree, /Import again/)).toBe(false);
+    });
+
+    it('with no Finish offer (the choice could not be remembered), the ungrouped warning still says to import again', async () => {
+      DatabaseService.saveImportContinue.mockRejectedValueOnce(new Error('disk full'));
+      ImportApi.finalizeBatch.mockResolvedValue({ entriesCreated: 0, photosRemaining: 1, hasMore: true });
+      const tree = await mountAndRead();
+      choose('a');
+      await act(async () => {});
+      await press(tree, IMPORT);
+      await settle();
+      await finishUpload(0);
+
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(false);
+      expect(shows(tree, /Import again to finish them/)).toBe(true);
     });
 
     it('a later import groups the open batch first, before anything is uploaded (FR-036)', async () => {
