@@ -97,6 +97,30 @@ describe('importSelection model', () => {
     expect(chosenIds(s)).toEqual(['d']);
   });
 
+  test('selecting a group re-ticks its earlier unticks; an untick made after the select still holds', () => {
+    let s = withGroup(createSelection(), 'y', { kind: 'year', label: '2024', total: 3 }, ['a', 'b', 'c']);
+    s = untick(s, 'a');
+    s = untick(s, 'c');
+    s = selectGroup(s, 'm', { kind: 'month', label: 'March 2024', total: 2 });
+    s = untick(s, 'c'); // already unticked: stays unticked, after the select
+    s = addGroupIds(s, 'm', ['a', 'b']);
+    expect(isChosen(s, 'a')).toBe(true);
+    expect(isChosen(s, 'c')).toBe(false);
+    expect(chosenCount(s)).toBe(2);
+    s = untick(s, 'b');
+    s = addGroupIds(s, 'm', ['b']);
+    expect(isChosen(s, 'b')).toBe(false);
+  });
+
+  test('an untick made while a group is still collecting survives the ids that arrive later', () => {
+    let s = withGroup(createSelection(), 'y', { kind: 'year', label: '2024', total: 3 }, ['a', 'b', 'c']);
+    s = selectGroup(s, 'm', { kind: 'month', label: 'March 2024', total: 2 });
+    s = untick(s, 'a');
+    s = addGroupIds(s, 'm', ['a', 'b']);
+    expect(isChosen(s, 'a')).toBe(false);
+    expect(chosenCount(s)).toBe(2);
+  });
+
   test('a group still collecting reports a rising count', () => {
     let s = selectGroup(createSelection(), 'y', { kind: 'year', label: '2024', total: 1000 });
     expect(chosenCount(s)).toBe(0);

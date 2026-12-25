@@ -242,6 +242,19 @@ describe('Choose photos: Library and Albums (T017)', () => {
     expect(shows(tree, /^Select all 5$/)).toBe(true);
   });
 
+  it('Select all on a month re-ticks a photograph unticked after the year was selected (US1 scenario 3)', async () => {
+    const tree = await mount();
+    await press(tree, /^Select all 7$/);
+    await press(tree, /^2025$/);
+    await tapTile(tree, 'mar25-3');
+    expect(ticked(tree, 'mar25-3')).toBe(false);
+
+    await press(tree, /^Select all 5$/);
+    expect(ticked(tree, 'mar25-3')).toBe(true);
+    expect(shows(tree, /^Unselect all 5$/)).toBe(true);
+    expect(chosen()).toBe(7);
+  });
+
   it('a year row has Select all, usable without opening the year', async () => {
     const tree = await mount();
 

@@ -38,14 +38,22 @@ export function untick(sel, id) {
     unticked.add(id);
   }
   if (singles === sel.singles && unticked === sel.unticked) return sel;
-  return { ...sel, singles, unticked };
+  // A group still collecting must not re-tick this id when its page arrives: note the untick.
+  let groups = sel.groups;
+  for (const [gid, g] of sel.groups) {
+    if (!g.loading) continue;
+    if (groups === sel.groups) groups = new Map(sel.groups);
+    groups.set(gid, { ...g, kept: new Set(g.kept).add(id) });
+  }
+  return { ...sel, singles, unticked, groups };
 }
 
-// Select all: the group is added at once, still collecting; ids arrive with addGroupIds.
+// Select all: the group is added at once, still collecting; ids arrive with addGroupIds, which
+// re-ticks the ones unticked before the select (an untick made since is kept in group.kept).
 export function selectGroup(sel, groupId, { kind, label, total }) {
   if (sel.groups.has(groupId)) return sel;
   const groups = new Map(sel.groups);
-  groups.set(groupId, { kind, label, total, ids: new Set(), loading: true });
+  groups.set(groupId, { kind, label, total, ids: new Set(), loading: true, kept: new Set() });
   return { ...sel, groups };
 }
 
@@ -54,11 +62,18 @@ export function addGroupIds(sel, groupId, pageIds) {
   const group = sel.groups.get(groupId);
   if (!group) return sel;
   const next = new Set(group.ids);
-  for (const id of pageIds) next.add(id);
-  if (next.size === group.ids.size) return sel;
+  let unticked = sel.unticked;
+  for (const id of pageIds) {
+    next.add(id);
+    if (unticked.has(id) && !group.kept.has(id)) {
+      if (unticked === sel.unticked) unticked = new Set(unticked);
+      unticked.delete(id);
+    }
+  }
+  if (next.size === group.ids.size && unticked === sel.unticked) return sel;
   const groups = new Map(sel.groups);
   groups.set(groupId, { ...group, ids: next });
-  return { ...sel, groups };
+  return { ...sel, groups, unticked };
 }
 
 export function finishGroup(sel, groupId) {
