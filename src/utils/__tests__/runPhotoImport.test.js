@@ -1,4 +1,4 @@
-import { runPhotoImport } from '../runPhotoImport';
+import { runPhotoImport, OPEN_BATCH_UNFINISHED, REGISTRATION_PAGE_SIZE } from '../runPhotoImport';
 
 /**
  * Importing a phone's photograph library (User Story 3, FR-001, FR-009, FR-011).
@@ -77,7 +77,7 @@ describe('runPhotoImport', () => {
 
   // Replaces "asks for the next page from where the last one ended".
   it('reads each photograph by its id, in the order given', async () => {
-    // The order is the caller's (oldest first), so a resume's order is stable.
+    // The order is the order given: the caller owns it, so a resume's order is stable.
     const d = deps();
 
     await runPhotoImport({ journalId: 'j1', assetIds: ['c', 'a', 'b'], deps: d });
@@ -308,9 +308,23 @@ describe('runPhotoImport', () => {
 
     await runPhotoImport({ journalId: 'j1', assetIds: CHOSEN, deps: d, onProgress: (p) => phases.push(p.phase) });
 
-    expect(phases).toContain('reading');
+    expect(phases).toContain('uploading');
     expect(phases).toContain('grouping');
     expect(phases[phases.length - 1]).toBe('done');
+  });
+
+  it('counts each photograph out of the total it was given', async () => {
+    // "Uploading N of M" (FR-015) needs the total from the runner, not a guess by the screen.
+    const progress = [];
+    const d = deps();
+
+    await runPhotoImport({ journalId: 'j1', assetIds: ['a', 'b', 'c'], deps: d, onProgress: (p) => progress.push(p) });
+
+    expect(progress.filter((p) => p.phase === 'uploading')).toEqual([
+      { phase: 'uploading', done: 1, total: 3 },
+      { phase: 'uploading', done: 2, total: 3 },
+      { phase: 'uploading', done: 3, total: 3 },
+    ]);
   });
 
   it('refuses to start without somewhere to put the entries', async () => {
@@ -381,6 +395,23 @@ describe('runPhotoImport', () => {
       expect(summary.finishedOnly).toBeUndefined();
     });
 
+    it('a failure grouping the open batch first is a named error, and nothing is uploaded', async () => {
+      // FR-036: the open batch must be finished before a new import goes on top of it. The
+      // screen needs to tell this apart from any other failure, to offer "Finish your import".
+      const d = deps({
+        listBatches: jest.fn(async () => OPEN),
+        finalizeBatch: jest.fn(async () => { throw new Error('offline'); }),
+      });
+
+      const failure = await runPhotoImport({ journalId: 'j1', assetIds: CHOSEN, deps: d }).catch((e) => e);
+
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure.code).toBe(OPEN_BATCH_UNFINISHED);
+      expect(failure.cause?.message).toBe('offline');
+      expect(d.uploadImage).not.toHaveBeenCalled();
+      expect(d.registerPhotos).not.toHaveBeenCalled();
+    });
+
     it('a run with no open batch does not group before uploading', async () => {
       const order = [];
       const d = deps({
@@ -391,6 +422,204 @@ describe('runPhotoImport', () => {
       await runPhotoImport({ journalId: 'j1', assetIds: CHOSEN, deps: d });
 
       expect(order).toEqual(['up:a', 'up:b', 'group']);
+    });
+  });
+
+  describe('stop', () => {
+    // FR-016, FR-017, SC-003, US3 scenarios 2 and 3 (contracts/runner-contract.md items 3 to 5).
+    const SIX = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
+
+    /** Stop is pressed while photograph `id` is uploading: it is in flight when the signal flips. */
+    function stopDuring(id, signal, overrides = {}) {
+      return deps({
+        uploadImage: jest.fn(async (a) => {
+          if (a.asset.id === id) signal.aborted = true;
+          return { mediaId: `media-${a.asset.id}` };
+        }),
+        registerPhotos: jest.fn(async (_b, photos) => ({ registered: photos.length, duplicates: 0, held: 0 })),
+        ...overrides,
+      });
+    }
+
+    it('starts no photograph after the one in flight, which finishes', async () => {
+      const signal = { aborted: false };
+      const d = stopDuring('p3', signal);
+
+      await runPhotoImport({ journalId: 'j1', assetIds: SIX, signal, deps: d });
+
+      expect(d.assetInfo.mock.calls.map(([id]) => id)).toEqual(['p1', 'p2', 'p3']);
+      expect(uploadedIds(d)).toEqual(['p1', 'p2', 'p3']);
+      expect(d.savePhotoMetadata.mock.calls.map(([id]) => id)).toEqual(['p1', 'p2', 'p3']);
+    });
+
+    it('registers what was uploaded, and tells onFlushed which photographs it covered', async () => {
+      const signal = { aborted: false };
+      const onFlushed = jest.fn();
+      const d = stopDuring('p3', signal);
+
+      await runPhotoImport({ journalId: 'j1', assetIds: SIX, signal, onFlushed, deps: d });
+
+      expect(d.registerPhotos).toHaveBeenCalledTimes(1);
+      expect(d.registerPhotos.mock.calls[0][1].map((r) => r.mediaId)).toEqual(['media-p1', 'media-p2', 'media-p3']);
+      expect(onFlushed.mock.calls).toEqual([[['p1', 'p2', 'p3']]]);
+      expect(d.confirmPhotoMetadata).toHaveBeenCalledTimes(3);
+    });
+
+    it('tells onFlushed only the photographs the server accepted', async () => {
+      // One that failed to upload is not in the page, so the continue list keeps it.
+      const signal = { aborted: false };
+      const onFlushed = jest.fn();
+      const d = stopDuring('p3', signal, {
+        uploadImage: jest.fn(async (a) => {
+          if (a.asset.id === 'p2') throw new Error('upload failed');
+          if (a.asset.id === 'p3') signal.aborted = true;
+          return { mediaId: `media-${a.asset.id}` };
+        }),
+      });
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: SIX, signal, onFlushed, deps: d });
+
+      expect(onFlushed.mock.calls).toEqual([[['p1', 'p3']]]);
+      expect(summary.failed).toBe(1);
+      expect(summary.uploaded).toBe(2);
+    });
+
+    it('still groups everything uploaded, to the end; a stop does not interrupt grouping', async () => {
+      // FR-017 and Question 14: once grouping starts, the signal is not read.
+      const signal = { aborted: false };
+      const finalizes = [
+        { entriesCreated: 1, photosRemaining: 2, hasMore: true },
+        { entriesCreated: 1, photosRemaining: 1, hasMore: true },
+        { entriesCreated: 1, photosRemaining: 0, hasMore: false },
+      ];
+      const d = stopDuring('p3', signal, { finalizeBatch: jest.fn(async () => finalizes.shift()) });
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: SIX, signal, deps: d });
+
+      expect(d.finalizeBatch).toHaveBeenCalledTimes(3);
+      expect(summary.entriesCreated).toBe(3);
+      expect(summary.incomplete).toBe(false);
+    });
+
+    it('says it stopped, out of how many, and how many were uploaded', async () => {
+      const signal = { aborted: false };
+      const phases = [];
+      const d = stopDuring('p3', signal);
+
+      const summary = await runPhotoImport({
+        journalId: 'j1', assetIds: SIX, signal, deps: d, onProgress: (p) => phases.push(p),
+      });
+
+      expect(summary).toMatchObject({ stopped: true, total: 6, uploaded: 3, registered: 3, failed: 0 });
+      expect(phases[phases.length - 1]).toMatchObject({ phase: 'done', stopped: true, total: 6, uploaded: 3 });
+    });
+
+    it('a stop on the last photograph still ends consistently, with the counts', async () => {
+      const signal = { aborted: false };
+      const d = stopDuring('p6', signal);
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: SIX, signal, deps: d });
+
+      expect(uploadedIds(d)).toEqual(SIX);
+      expect(d.registerPhotos).toHaveBeenCalledTimes(1);
+      expect(d.finalizeBatch).toHaveBeenCalled();
+      expect(summary).toMatchObject({ total: 6, uploaded: 6, registered: 6 });
+    });
+
+    it('a stop before the first photograph registers nothing, groups nothing, and says nothing was uploaded', async () => {
+      const signal = { aborted: true };
+      const onFlushed = jest.fn();
+      const d = deps();
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: SIX, signal, onFlushed, deps: d });
+
+      expect(d.createBatch).toHaveBeenCalledTimes(1);
+      expect(d.assetInfo).not.toHaveBeenCalled();
+      expect(d.uploadImage).not.toHaveBeenCalled();
+      expect(d.registerPhotos).not.toHaveBeenCalled();
+      expect(d.finalizeBatch).not.toHaveBeenCalled();
+      expect(onFlushed).not.toHaveBeenCalled();
+      expect(summary).toMatchObject({ stopped: true, total: 6, uploaded: 0, entriesCreated: 0 });
+    });
+
+    it('a stop before the first photograph reuses an open batch rather than starting a second', async () => {
+      const signal = { aborted: true };
+      const d = deps({ listBatches: jest.fn(async () => OPEN) });
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: SIX, signal, deps: d });
+
+      expect(d.createBatch).not.toHaveBeenCalled();
+      expect(d.uploadImage).not.toHaveBeenCalled();
+      expect(d.finalizeBatch).not.toHaveBeenCalled();
+      expect(summary).toMatchObject({ stopped: true, uploaded: 0 });
+    });
+
+    it('honours a stop seen at a registration page boundary', async () => {
+      // The signal flips while page one is being registered: photograph 501 never starts.
+      const ids = Array.from({ length: REGISTRATION_PAGE_SIZE + 2 }, (_, i) => `p${i + 1}`);
+      const signal = { aborted: false };
+      const onFlushed = jest.fn();
+      const d = deps({
+        registerPhotos: jest.fn(async (_b, photos) => {
+          signal.aborted = true;
+          return { registered: photos.length, duplicates: 0, held: 0 };
+        }),
+      });
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: ids, signal, onFlushed, deps: d });
+
+      expect(d.uploadImage).toHaveBeenCalledTimes(REGISTRATION_PAGE_SIZE);
+      expect(d.registerPhotos).toHaveBeenCalledTimes(1);
+      expect(onFlushed).toHaveBeenCalledTimes(1);
+      expect(onFlushed.mock.calls[0][0]).toEqual(ids.slice(0, REGISTRATION_PAGE_SIZE));
+      expect(d.finalizeBatch).toHaveBeenCalled();
+      expect(summary).toMatchObject({ stopped: true, total: REGISTRATION_PAGE_SIZE + 2, uploaded: REGISTRATION_PAGE_SIZE });
+    });
+
+    it('without a stop, tells onFlushed after every accepted page and reports stopped: false', async () => {
+      const ids = Array.from({ length: REGISTRATION_PAGE_SIZE + 1 }, (_, i) => `p${i + 1}`);
+      const onFlushed = jest.fn();
+      const d = deps();
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: ids, signal: { aborted: false }, onFlushed, deps: d });
+
+      expect(onFlushed.mock.calls.map(([page]) => page)).toEqual([
+        ids.slice(0, REGISTRATION_PAGE_SIZE),
+        ids.slice(REGISTRATION_PAGE_SIZE),
+      ]);
+      expect(summary).toMatchObject({ stopped: false, total: ids.length, uploaded: ids.length });
+    });
+
+    it('does not count a photograph skipped as already uploaded as uploaded now', async () => {
+      const d = deps({
+        listBatches: jest.fn(async () => OPEN),
+        listBatchPhotos: jest.fn(async () => ({ photos: [{ contentHash: 'hash-a' }] })),
+      });
+
+      const summary = await runPhotoImport({ journalId: 'j1', assetIds: CHOSEN, deps: d });
+
+      expect(summary).toMatchObject({ stopped: false, total: 2, uploaded: 1, skipped: 1 });
+    });
+
+    it('tells onFlushed nothing when the server refuses the page', async () => {
+      const onFlushed = jest.fn();
+      const d = deps({ registerPhotos: jest.fn(async () => { throw new Error('offline'); }) });
+
+      await expect(runPhotoImport({ journalId: 'j1', assetIds: CHOSEN, onFlushed, deps: d })).rejects.toThrow(/offline/);
+      expect(onFlushed).not.toHaveBeenCalled();
+    });
+
+    it('a failing onFlushed does not stop the import', async () => {
+      // The continue list then keeps those ids, which is the safe direction: a continue skips
+      // them by content hash.
+      const d = deps({ registerPhotos: jest.fn(async (_b, photos) => ({ registered: photos.length })) });
+
+      const summary = await runPhotoImport({
+        journalId: 'j1', assetIds: CHOSEN, onFlushed: () => { throw new Error('database is locked'); }, deps: d,
+      });
+
+      expect(summary).toMatchObject({ registered: 2, uploaded: 2, failed: 0 });
+      expect(d.finalizeBatch).toHaveBeenCalled();
     });
   });
 });
