@@ -31,7 +31,9 @@ import DatabaseService from '../services/DatabaseService';
 import { contentHash } from '../utils/contentHash';
 import { buildPhotoMetadata } from '../utils/photoMetadata';
 import { resolveImportJournal } from '../utils/resolveImportJournal';
-import { runPhotoImport, LIBRARY_PAGE_SIZE } from '../utils/runPhotoImport';
+import { runPhotoImport } from '../utils/runPhotoImport';
+import { getSelection, useImportSelection } from '../utils/importSelectionStore';
+import { chosenIds, chosenCount } from '../utils/importSelection';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
 import { importUnavailableMessage } from '../web/abilities';
@@ -43,7 +45,8 @@ import { importUnavailableMessage } from '../web/abilities';
  * <p>
  * The counterpart of the web client's Settings → Import panel, reached the same way and
  * following the same contract. What differs is only the door: a browser is handed a folder,
- * and a phone enumerates a library it never holds all of at once.
+ * and a phone is handed the photographs the person ticked in the chooser (080, `ChoosePhotos`),
+ * which leaves them in the shared selection store.
  * </p>
  *
  * <p>
@@ -63,8 +66,8 @@ export default function ImportScreen({ navigation }) {
   const styles = useStyles();
   const { palette } = useLook();
   const [journalName, setJournalName] = useState(null);
-  const [library, setLibrary] = useState(null);
-  const [permission, setPermission] = useState(null);
+  const selection = useImportSelection();
+  const chosen = chosenCount(selection);
   const [progress, setProgress] = useState(null);
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState(null);
@@ -84,33 +87,18 @@ export default function ImportScreen({ navigation }) {
   }, []);
 
   /**
-   * Ask for the library and count what is in it, so somebody sees the size of the job before
-   * agreeing to it — and sees that the videos are being left alone rather than lost.
+   * 080: the chooser asks for the library, counts it and holds the ticks (FR-001). Import home
+   * neither asks nor counts; opening the chooser writes nothing (FR-013).
    */
-  const inspect = useCallback(async () => {
+  const choosePhotos = () => {
     setError(null);
     if (Platform.OS === 'web') {
       // 076: a browser cannot scan a photo library; it can only open its own file chooser.
       setError(importUnavailableMessage());
       return;
     }
-    const granted = await MediaLibrary.requestPermissionsAsync();
-    setPermission(granted.status);
-
-    if (granted.status !== 'granted') {
-      return;
-    }
-
-    try {
-      const [photos, videos] = await Promise.all([
-        MediaLibrary.getAssetsAsync({ first: 1, mediaType: MediaLibrary.MediaType.photo }),
-        MediaLibrary.getAssetsAsync({ first: 1, mediaType: MediaLibrary.MediaType.video }),
-      ]);
-      setLibrary({ photos: photos.totalCount ?? 0, videos: videos.totalCount ?? 0 });
-    } catch (failure) {
-      setError(failure.message);
-    }
-  }, []);
+    navigation.navigate('ChoosePhotos');
+  };
 
   const runImport = useCallback(async () => {
     setRunning(true);
@@ -123,23 +111,13 @@ export default function ImportScreen({ navigation }) {
 
       setSummary(await runPhotoImport({
         journalId: journal.id,
+        // Exactly what the person chose, read at the press (SC-002).
+        assetIds: chosenIds(getSelection()),
         onProgress: setProgress,
         deps: {
-          listAssets: ({ first, after }) => MediaLibrary.getAssetsAsync({
-            first: first ?? LIBRARY_PAGE_SIZE,
-            after: after ?? undefined,
-            mediaType: MediaLibrary.MediaType.photo,
-            /*
-             * Oldest first. `true` is ascending — the library builds the string as
-             * `${key} ${asc ? 'ASC' : 'DESC'}`, so `false` here would mean newest first and
-             * every new photograph taken mid-import would shift the pages underneath the
-             * cursor, which is exactly what resume must not depend on.
-             */
-            sortBy: [[MediaLibrary.SortBy.creationTime, true]],
-          }),
-          // `getAssetInfoAsync` is the only call that returns EXIF and a readable `localUri`;
-          // the asset from the page listing has neither.
-          assetInfo: (asset) => MediaLibrary.getAssetInfoAsync(asset),
+          // `getAssetInfoAsync` is the only call that returns EXIF and a readable `localUri`.
+          // It takes the id; for one the library no longer holds it answers null (FR-033).
+          assetInfo: (assetId) => MediaLibrary.getAssetInfoAsync(assetId),
           hashOf: (asset) => contentHash(asset.localUri ?? asset.uri),
           buildPhotoMetadata,
           uploadImage: ({ asset, metadata }) => MediaApi.uploadMedia({
@@ -159,12 +137,6 @@ export default function ImportScreen({ navigation }) {
           // existed since schema v4 with nothing calling them.
           savePhotoMetadata: (assetId, metadata) => DatabaseService.savePhotoMetadata(assetId, metadata),
           confirmPhotoMetadata: (assetId) => DatabaseService.confirmPhotoMetadata(assetId),
-          countVideos: async () => {
-            const videos = await MediaLibrary.getAssetsAsync({
-              first: 1, mediaType: MediaLibrary.MediaType.video,
-            });
-            return videos.totalCount ?? 0;
-          },
         },
       }));
     } catch (failure) {
@@ -294,39 +266,16 @@ export default function ImportScreen({ navigation }) {
             : 'A journal will be created for these entries.'}
         </Text>
 
-        {permission === null && (
-          <TouchableOpacity style={styles.button} onPress={inspect} disabled={running}>
-            <Text style={styles.buttonText}>Choose photos</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity style={styles.button} onPress={choosePhotos} disabled={running}>
+          <Text style={styles.buttonText}>Choose photos</Text>
+        </TouchableOpacity>
 
-        {permission === 'denied' && (
-          <Text style={styles.error}>
-            FootPrint needs access to your photos to import them. You can grant it in Settings.
-          </Text>
-        )}
-
-        {library && (
-          <View style={styles.found}>
-            <Text style={styles.foundCount}>
-              {`${library.photos.toLocaleString()} ${library.photos === 1 ? 'photograph' : 'photographs'}`}
-            </Text>
-            {/* Named, not hidden. Videos are not photographs and are not silently treated
-                as them — saying so is the difference between "not supported yet" and
-                "where did those go". */}
-            {library.videos > 0 && (
-              <Text style={styles.foundAside}>
-                {`${library.videos.toLocaleString()} ${library.videos === 1 ? 'video' : 'videos'} will not be imported.`}
-              </Text>
-            )}
-          </View>
-        )}
-
-        {library && (
+        {/* 080: what was chosen is imported. Review (T038) takes this place. */}
+        {chosen > 0 && (
           <TouchableOpacity
-            style={[styles.button, (running || library.photos === 0) && styles.buttonDisabled]}
+            style={[styles.button, running && styles.buttonDisabled]}
             onPress={start}
-            disabled={running || library.photos === 0}
+            disabled={running}
           >
             <Text style={styles.buttonText}>{running ? 'Importing…' : 'Import'}</Text>
           </TouchableOpacity>
@@ -355,9 +304,6 @@ export default function ImportScreen({ navigation }) {
             <Text style={styles.summaryLine}>{summary.held} waiting for a date</Text>
             {summary.skipped > 0 && (
               <Text style={styles.summaryLine}>{summary.skipped} already uploaded earlier</Text>
-            )}
-            {summary.videos > 0 && (
-              <Text style={styles.summaryLine}>{summary.videos} videos were not imported</Text>
             )}
             {summary.failed > 0 && (
               <Text style={styles.summaryLine}>{summary.failed} could not be read or uploaded</Text>
@@ -401,11 +347,6 @@ const useStyles = makeStyles((p) => ({
   },
   buttonDisabled: { backgroundColor: p.photoPlaceholder },
   buttonText: { color: p.onPrimary, fontSize: 16, fontWeight: '600' },
-  found: {
-    backgroundColor: p.surface, borderRadius: 10, padding: 16, marginBottom: 16,
-  },
-  foundCount: { fontSize: 17, fontWeight: '600', color: p.textLabel },
-  foundAside: { fontSize: 13, color: p.textMuted, marginTop: 6 },
   progress: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
   progressText: { fontSize: 14, color: p.textLabelSecondary },
   error: { color: p.dangerDeep, fontSize: 14, marginBottom: 12 },
