@@ -959,7 +959,8 @@ describe('Importing and Stopped', () => {
   it('while uploading shows "Uploading N of M", a bar, the keep-open line and Stop (FR-015, US3.1)', async () => {
     const tree = await startImport('a', 'b', 'c');
 
-    expect(shows(tree, /^Uploading 1 of 3$/)).toBe(true);
+    // FR-015: the number uploaded, so it starts at none.
+    expect(shows(tree, /^Uploading 0 of 3$/)).toBe(true);
     expect(byTestId(tree, 'import-progress-bar').length).toBeGreaterThan(0);
     expect(shows(tree, /Keep FootPrint open/)).toBe(true);
     expect(stopButton(tree)).toBeTruthy();
@@ -968,14 +969,14 @@ describe('Importing and Stopped', () => {
     expect(shows(tree, IMPORT)).toBe(false);
 
     await finishUpload(0);
-    expect(shows(tree, /^Uploading 2 of 3$/)).toBe(true);
+    expect(shows(tree, /^Uploading 1 of 3$/)).toBe(true);
   });
 
-  it('the bar counts photographs finished, not started: it is not full while the last one uploads', async () => {
+  it('the line and the bar count photographs uploaded, not started: neither is full while the last one uploads', async () => {
     const tree = await startImport('a', 'b');
     await finishUpload(0);
 
-    expect(shows(tree, /^Uploading 2 of 2$/)).toBe(true);
+    expect(shows(tree, /^Uploading 1 of 2$/)).toBe(true);
     const [fill] = byTestId(tree, 'import-progress-fill');
     expect(StyleSheetFlatten(fill.props.style).width).toBe('50%');
     expect(stopButton(tree)).toBeTruthy();
@@ -1078,7 +1079,7 @@ describe('Importing and Stopped', () => {
 
     expect(resolveImportJournal).toHaveBeenCalledTimes(1);
     expect(ImportApi.createBatch).toHaveBeenCalledTimes(1);
-    expect(shows(tree, /^Uploading 1 of 2$/)).toBe(true);
+    expect(shows(tree, /^Uploading 0 of 2$/)).toBe(true);
   });
 
   it('leaving Import does not stop the run, and coming back shows its progress (FR-019, US3.5)', async () => {
@@ -1093,7 +1094,7 @@ describe('Importing and Stopped', () => {
     expect(chosenNow()).toEqual(['a', 'b', 'c']); // a run is going: the choice is not dropped
 
     await act(async () => { tree.update(screen()); });
-    expect(shows(tree, /^Uploading 2 of 3$/)).toBe(true);
+    expect(shows(tree, /^Uploading 1 of 3$/)).toBe(true);
     expect(stopButton(tree)).toBeTruthy();
   });
 
@@ -1117,6 +1118,34 @@ describe('Importing and Stopped', () => {
 
     expect(chosenNow()).toEqual([]);
     expect(shows(tree, /^Choose photos$/)).toBe(true);
+  });
+
+  it("a previous run's 'Done' summary does not show under a new choice's Review", async () => {
+    const tree = await startImport('a', 'b');
+    await finishUpload(0);
+    await finishUpload(1);
+    expect(shows(tree, /^Done$/)).toBe(true);
+
+    choose('c');
+    await act(async () => {});
+
+    expect(shows(tree, /^Review$/)).toBe(true);
+    expect(shows(tree, /^Import 1 photograph$/)).toBe(true);
+    expect(shows(tree, /^Done$/)).toBe(false);
+    expect(shows(tree, /entries created$/)).toBe(false);
+  });
+
+  it("a previous stop's message does not show under a new choice's Review", async () => {
+    const tree = await startImport('a', 'b', 'c');
+    await act(async () => { stopButton(tree).props.onPress(); });
+    await finishUpload(0);
+    expect(shows(tree, /^Stopped\./)).toBe(true);
+
+    choose('d');
+    await act(async () => {});
+
+    expect(shows(tree, /^Review$/)).toBe(true);
+    expect(shows(tree, /^Stopped\./)).toBe(false);
   });
 
   it('clears the choice when a run is stopped', async () => {

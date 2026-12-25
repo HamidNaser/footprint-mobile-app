@@ -356,11 +356,12 @@ export default function ImportScreen({ navigation }) {
 
   // The run, in place of Review or Import home (FR-015, FR-019).
   const uploading = run.phase !== 'grouping' && run.progress?.total != null;
+  // `done` counts photographs started, so the one in flight is not yet counted as uploaded: the
+  // line and the bar both show the photographs finished (FR-015), starting at "Uploading 0 of M".
+  const finished = uploading ? Math.max(0, run.progress.done - 1) : 0;
   let runLine = 'Starting…';
   if (run.phase === 'grouping') runLine = `Grouping — ${fmt(run.progress?.entriesCreated)} entries so far`;
-  else if (uploading) runLine = `Uploading ${fmt(run.progress.done)} of ${fmt(run.progress.total)}`;
-  // `done` counts photographs started, so the one in flight is not yet counted as uploaded.
-  const finished = uploading ? Math.max(0, run.progress.done - 1) : 0;
+  else if (uploading) runLine = `Uploading ${fmt(finished)} of ${fmt(run.progress.total)}`;
   const share = uploading && run.progress.total > 0 ? finished / run.progress.total : 0;
 
   const importing = (
@@ -407,7 +408,8 @@ export default function ImportScreen({ navigation }) {
 
       {shownError && <Text style={styles.error}>{shownError}</Text>}
 
-      {result && !result.stopped && !result.finishedOnly && (
+      {/* A previous run's summary belongs to Import home, never under a new choice's Review. */}
+      {result && !reviewing && !result.stopped && !result.finishedOnly && (
         <View style={styles.summary}>
           <Text style={styles.summaryTitle}>Done</Text>
           <Text style={styles.summaryLine}>{result.entriesCreated} entries created</Text>
