@@ -46,8 +46,21 @@ jest.mock('../../api/ImportApi', () => ({
 jest.mock('../../api/JournalApi', () => ({ __esModule: true, default: { listJournals: jest.fn() } }));
 jest.mock('../../services/DatabaseService', () => ({
   __esModule: true,
-  default: { savePhotoMetadata: jest.fn(), confirmPhotoMetadata: jest.fn() },
+  default: {
+    savePhotoMetadata: jest.fn(),
+    confirmPhotoMetadata: jest.fn(),
+    // 080 US4: the unfinished import, remembered per person (a fake store in beforeEach).
+    saveImportContinue: jest.fn(),
+    readImportContinue: jest.fn(),
+    dropImportContinued: jest.fn(),
+    clearImportContinue: jest.fn(),
+  },
 }));
+// 080 US4: the continue offer is pull-only. The app has no notifications dependency; this stands
+// in so a reminder scheduled by the import would be seen.
+jest.mock('expo-notifications', () => ({
+  scheduleNotificationAsync: jest.fn(), presentNotificationAsync: jest.fn(),
+}), { virtual: true });
 jest.mock('../../utils/resolveImportJournal', () => ({ resolveImportJournal: jest.fn() }));
 jest.mock('../../utils/contentHash', () => ({ contentHash: jest.fn() }));
 jest.mock('../../api/PeopleApi', () => {
@@ -83,7 +96,7 @@ import {
   tick, selectGroup, addGroupIds, finishGroup, chosenIds,
 } from '../../utils/importSelection';
 import { ImportRunProvider } from '../../context/ImportRunContext';
-import { stoppedMessage } from '../../utils/importWording';
+import { stoppedMessage, continueLabel, FINISH_IMPORT_LABEL } from '../../utils/importWording';
 import ImportScreen from '../ImportScreen';
 
 function texts(tree) {
@@ -138,6 +151,31 @@ const choose = (...ids) => {
 
 const asset = (id) => ({ id, filename: `${id}.HEIC`, mediaType: 'photo', width: 4032, height: 3024 });
 
+/*
+ * The device's unfinished-import store (080 US4), standing in for DatabaseService's four calls
+ * with the same rules as ImportRunContext.test.js: per person, a save replaces, `left` is the
+ * number of ids still held, a drop removes only the ids given, a clear removes the record.
+ */
+let continueStore;
+const remember = (userId, ids, total, journalId) => {
+  continueStore.set(userId, { ids: new Set(ids), total, journalId });
+};
+function fakeContinueStore() {
+  continueStore = new Map();
+  DatabaseService.saveImportContinue.mockImplementation(async (userId, ids, total, journalId) => {
+    remember(userId, ids, total, journalId);
+  });
+  DatabaseService.readImportContinue.mockImplementation(async (userId) => {
+    const r = continueStore.get(userId);
+    return r ? { left: r.ids.size, total: r.total, journalId: r.journalId, ids: [...r.ids] } : null;
+  });
+  DatabaseService.dropImportContinued.mockImplementation(async (userId, ids) => {
+    const r = continueStore.get(userId);
+    if (r) ids.forEach((id) => r.ids.delete(id));
+  });
+  DatabaseService.clearImportContinue.mockImplementation(async (userId) => { continueStore.delete(userId); });
+}
+
 // Every tree is unmounted after its test. A tree left mounted keeps working after the file ends:
 // the icon font finishes loading and re-renders it once the test environment is gone, and the
 // error that throws lands in whichever file this worker runs next ("window.dispatchEvent is not
@@ -180,6 +218,7 @@ beforeEach(() => {
   // `.catch()` fragility in `runPhotoImport` was found.
   DatabaseService.savePhotoMetadata.mockResolvedValue(undefined);
   DatabaseService.confirmPhotoMetadata.mockResolvedValue(undefined);
+  fakeContinueStore();
   MediaApi.uploadMedia.mockImplementation(async (info) => ({ mediaId: `media-${info.filename}` }));
   ImportApi.createBatch.mockResolvedValue({ batchId: 'b1' });
   ImportApi.listBatches.mockResolvedValue([]);
@@ -1224,6 +1263,304 @@ describe('Importing and Stopped', () => {
     expect(MediaApi.uploadMedia).not.toHaveBeenCalled();
     expect(chosenNow()).toEqual(['a', 'b']);
     expect(shows(tree, IMPORT)).toBe(true);
+  });
+});
+
+/*
+ * 080 T050, T051 (the screen's half), T055: the continue offer and "Finish your import"
+ * (FR-022 to FR-024, FR-036, US4). The remembered import is the fake store above; the run is the
+ * real ImportRunProvider and runner. Uploads are held until a test lets each one finish.
+ */
+describe('Continue and Finish', () => {
+  let uploads;
+
+  const settle = async () => {
+    for (let i = 0; i < 8; i += 1) await act(async () => {});
+  };
+  const finishUpload = async (index) => {
+    await act(async () => { uploads[index](); });
+    await settle();
+  };
+  const byTestId = (tree, id) => tree.root.findAll((n) => n.props?.testID === id);
+  const stopButton = (tree) => byTestId(tree, 'import-stop').find((n) => typeof n.props.onPress === 'function');
+  const chosenNow = () => chosenIds(selectionStore.getSelection());
+  const exactly = (text) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  const CONTINUE = /^Continue your import — /;
+  const uploadedNames = () => MediaApi.uploadMedia.mock.calls.map(([info]) => info.filename);
+
+  const mountAndRead = async () => {
+    const tree = await mount();
+    await settle();
+    return tree;
+  };
+
+  beforeEach(() => {
+    uploads = [];
+    MediaApi.uploadMedia.mockImplementation((info) => new Promise((resolve) => {
+      uploads.push(() => resolve({ mediaId: `media-${info.filename}` }));
+    }));
+  });
+
+  describe('Continue (T050)', () => {
+    it('with an unfinished import Import home offers "Continue your import — N left" beside "Choose photos" (FR-022, US4.1)', async () => {
+      remember('u1', ['b', 'c'], 3, 'j9');
+      const tree = await mountAndRead();
+
+      expect(shows(tree, exactly(continueLabel(2)))).toBe(true);
+      expect(shows(tree, /^You have an import to finish$/)).toBe(true);
+      expect(shows(tree, /^2 of 3 photographs are left\. The ones already uploaded will not be sent again\.$/)).toBe(true);
+      expect(shows(tree, /^Choose photos$/)).toBe(true);
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(false);
+    });
+
+    it('Continue starts the run with the remembered photographs only, into the remembered journal (US4.2)', async () => {
+      remember('u1', ['b', 'c'], 3, 'j9');
+      const tree = await mountAndRead();
+
+      await press(tree, CONTINUE);
+      await settle();
+
+      expect(shows(tree, /^Uploading 0 of 2$/)).toBe(true);
+      expect(resolveImportJournal).not.toHaveBeenCalled();
+      expect(ImportApi.createBatch).toHaveBeenCalledWith('j9');
+      await finishUpload(0);
+      await finishUpload(1);
+      expect(uploadedNames().sort()).toEqual(['b.HEIC', 'c.HEIC']);
+      // Complete: the record is forgotten and the offer is gone.
+      expect(continueStore.has('u1')).toBe(false);
+      expect(shows(tree, CONTINUE)).toBe(false);
+      expect(shows(tree, /^Done$/)).toBe(true);
+    });
+
+    it('with no unfinished import there is no offer (US4.4)', async () => {
+      const tree = await mountAndRead();
+
+      expect(shows(tree, CONTINUE)).toBe(false);
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(false);
+      expect(shows(tree, /You have an import to finish/)).toBe(false);
+      expect(shows(tree, /^Choose photos$/)).toBe(true);
+    });
+
+    it('after an import finishes, no offer is shown (US4.4)', async () => {
+      const tree = await mountAndRead();
+      choose('a', 'b');
+      await act(async () => {});
+      await press(tree, IMPORT);
+      await settle();
+      await finishUpload(0);
+      await finishUpload(1);
+
+      expect(shows(tree, CONTINUE)).toBe(false);
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(false);
+    });
+
+    it('after a stop the Stopped view offers "Continue your import — K left" above "Choose photos again"', async () => {
+      ImportApi.registerPhotos.mockResolvedValue({ registered: 1, duplicates: 0, held: 0 });
+      const tree = await mountAndRead();
+      choose('a', 'b', 'c');
+      await act(async () => {});
+      await press(tree, IMPORT);
+      await settle();
+      await act(async () => { stopButton(tree).props.onPress(); });
+      await finishUpload(0);
+
+      expect(shows(tree, /^Import stopped$/)).toBe(true);
+      expect(shows(tree, exactly(stoppedMessage({ imported: 1, total: 3, entries: 1 })))).toBe(true);
+      const all = texts(tree);
+      const offer = all.findIndex((t) => t === continueLabel(2));
+      expect(offer).toBeGreaterThan(-1);
+      expect(all.indexOf('Choose photos again')).toBeGreaterThan(offer);
+    });
+
+    it('the Stopped message after a continue counts the whole choice: N of M, M the remembered total', async () => {
+      ImportApi.registerPhotos.mockResolvedValue({ registered: 1, duplicates: 0, held: 0 });
+      remember('u1', ['b', 'c', 'd'], 5, 'j9');
+      const tree = await mountAndRead();
+      await press(tree, CONTINUE);
+      await settle();
+      await act(async () => { stopButton(tree).props.onPress(); });
+      await finishUpload(0);
+
+      // 2 of 5 were uploaded before this run, 1 during it: 3 of 5, 2 left.
+      expect(shows(tree, exactly(stoppedMessage({ imported: 3, total: 5, entries: 1 })))).toBe(true);
+      expect(shows(tree, exactly(continueLabel(2)))).toBe(true);
+    });
+
+    it('the offer is pull-only: nothing is scheduled to remind the person', async () => {
+      const Notifications = require('expo-notifications');
+      remember('u1', ['b', 'c'], 3, 'j9');
+      const tree = await mountAndRead();
+      await press(tree, CONTINUE);
+      await settle();
+      await act(async () => { stopButton(tree).props.onPress(); });
+      await finishUpload(0);
+      act(() => tree.unmount());
+      mounted.splice(mounted.indexOf(tree), 1);
+
+      expect(Notifications.scheduleNotificationAsync).not.toHaveBeenCalled();
+      expect(Notifications.presentNotificationAsync).not.toHaveBeenCalled();
+    });
+
+    it('a different signed-in person is not offered it (FR-024, US4.5)', async () => {
+      remember('u1', ['b', 'c'], 3, 'j9');
+      useAuth.mockReturnValue({ user: { id: 'u2' } });
+      const tree = await mountAndRead();
+
+      expect(shows(tree, CONTINUE)).toBe(false);
+      expect(shows(tree, /You have an import to finish/)).toBe(false);
+    });
+
+    it('the offer goes when another person signs in on the same phone (FR-024)', async () => {
+      remember('u1', ['b', 'c'], 3, 'j9');
+      const tree = await mountAndRead();
+      expect(shows(tree, exactly(continueLabel(2)))).toBe(true);
+
+      useAuth.mockReturnValue({ user: { id: 'u2' } });
+      await act(async () => { tree.update(screen()); });
+      await settle();
+
+      expect(shows(tree, CONTINUE)).toBe(false);
+    });
+
+    it('choosing again replaces the remembered list, and photographs already uploaded are still skipped (FR-023, US4.3)', async () => {
+      remember('u1', ['b', 'c'], 3, 'j9');
+      // The earlier import's batch is still open and holds "a".
+      ImportApi.listBatches.mockResolvedValue([{ batchId: 'old', status: 'in_progress' }]);
+      ImportApi.listBatchPhotos.mockResolvedValue({ photos: [{ contentHash: 'hash-file:///a' }] });
+      const tree = await mountAndRead();
+      expect(shows(tree, exactly(continueLabel(2)))).toBe(true);
+
+      choose('a', 'd');
+      await act(async () => {});
+      await press(tree, IMPORT);
+      await settle();
+
+      expect(DatabaseService.saveImportContinue).toHaveBeenCalledWith('u1', ['a', 'd'], 2, 'j1');
+      await finishUpload(0);
+      expect(uploadedNames()).toEqual(['d.HEIC']);
+      expect(chosenNow()).toEqual([]);
+      expect(shows(tree, CONTINUE)).toBe(false);
+    });
+  });
+
+  describe('Finish your import (T051, the screen\'s half)', () => {
+    it('when every photograph is uploaded but grouping is not complete, Import home offers "Finish your import" in the place of Continue (FR-036, US4.6)', async () => {
+      remember('u1', [], 3, 'j1');
+      const tree = await mountAndRead();
+
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(true);
+      expect(shows(tree, CONTINUE)).toBe(false);
+      expect(shows(tree, /^You have an import to finish$/)).toBe(true);
+      expect(shows(tree, /^All 3 photographs are uploaded\. The last step, making the entries, did not finish\. Nothing will be uploaded again\.$/)).toBe(true);
+      expect(shows(tree, /^Choose photos$/)).toBe(true);
+    });
+
+    it('one tap runs only the grouping step and uploads nothing; afterwards the offer is gone, and the summary has no "undefined"', async () => {
+      remember('u1', [], 3, 'j1');
+      ImportApi.listBatches.mockResolvedValue([{ batchId: 'old', status: 'in_progress' }]);
+      ImportApi.finalizeBatch.mockResolvedValue({ entriesCreated: 2, photosRemaining: 0, hasMore: false });
+      const tree = await mountAndRead();
+
+      await press(tree, exactly(FINISH_IMPORT_LABEL));
+      await settle();
+
+      expect(ImportApi.finalizeBatch).toHaveBeenCalledWith('old');
+      expect(MediaApi.uploadMedia).not.toHaveBeenCalled();
+      expect(ImportApi.createBatch).not.toHaveBeenCalled();
+      expect(ImportApi.registerPhotos).not.toHaveBeenCalled();
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(false);
+      expect(continueStore.has('u1')).toBe(false);
+      expect(shows(tree, /^Done$/)).toBe(true);
+      expect(shows(tree, /^2 entries created$/)).toBe(true);
+      expect(texts(tree).some((t) => /undefined|NaN/.test(t))).toBe(false);
+    });
+
+    it('a run whose grouping did not complete (incomplete) offers "Finish your import" afterwards', async () => {
+      ImportApi.finalizeBatch.mockResolvedValue({ entriesCreated: 0, photosRemaining: 1, hasMore: true });
+      const tree = await mountAndRead();
+      choose('a');
+      await act(async () => {});
+      await press(tree, IMPORT);
+      await settle();
+      await finishUpload(0);
+
+      expect(shows(tree, /Some photographs are still ungrouped/)).toBe(true);
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(true);
+      expect(shows(tree, CONTINUE)).toBe(false);
+    });
+
+    it('a later import groups the open batch first, before anything is uploaded (FR-036)', async () => {
+      remember('u1', [], 3, 'j1');
+      ImportApi.listBatches.mockResolvedValue([{ batchId: 'old', status: 'in_progress' }]);
+      const tree = await mountAndRead();
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(true);
+
+      choose('a');
+      await act(async () => {});
+      await press(tree, IMPORT);
+      await settle();
+      await finishUpload(0);
+
+      const firstFinalize = ImportApi.finalizeBatch.mock.invocationCallOrder[0];
+      expect(ImportApi.finalizeBatch.mock.calls[0]).toEqual(['old']);
+      expect(firstFinalize).toBeLessThan(MediaApi.uploadMedia.mock.invocationCallOrder[0]);
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(false);
+    });
+
+    it('a different signed-in person is not offered it (FR-024)', async () => {
+      remember('u1', [], 3, 'j1');
+      useAuth.mockReturnValue({ user: { id: 'u2' } });
+      const tree = await mountAndRead();
+
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(false);
+    });
+
+    it('when the unfinished import has to be finished first, Review offers "Finish your import", which groups it and keeps the choice (FR-036)', async () => {
+      ImportApi.listBatches.mockResolvedValue([{ batchId: 'old', status: 'in_progress' }]);
+      ImportApi.finalizeBatch.mockRejectedValueOnce(new Error('server down'));
+      const tree = await mountAndRead();
+      choose('a', 'b');
+      await act(async () => {});
+      await press(tree, IMPORT);
+      await settle();
+
+      expect(shows(tree, /^The unfinished import has to be finished before a new one can start\.$/)).toBe(true);
+      expect(shows(tree, IMPORT)).toBe(true);
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(true);
+
+      ImportApi.finalizeBatch.mockResolvedValue({ entriesCreated: 1, photosRemaining: 0, hasMore: false });
+      await press(tree, exactly(FINISH_IMPORT_LABEL));
+      await settle();
+
+      expect(ImportApi.finalizeBatch).toHaveBeenLastCalledWith('old');
+      expect(MediaApi.uploadMedia).not.toHaveBeenCalled();
+      expect(chosenNow()).toEqual(['a', 'b']);
+      expect(shows(tree, /^The unfinished import has to be finished/)).toBe(false);
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(false);
+      expect(shows(tree, IMPORT)).toBe(true);
+    });
+
+    it('when a continue finds the unfinished import has to be finished first, Import home offers "Finish your import" in its place', async () => {
+      remember('u1', ['b', 'c'], 3, 'j9');
+      ImportApi.listBatches.mockResolvedValue([{ batchId: 'old', status: 'in_progress' }]);
+      ImportApi.finalizeBatch.mockRejectedValueOnce(new Error('server down'));
+      const tree = await mountAndRead();
+
+      await press(tree, CONTINUE);
+      await settle();
+
+      expect(shows(tree, /^The unfinished import has to be finished before a new one can start\.$/)).toBe(true);
+      expect(shows(tree, exactly(FINISH_IMPORT_LABEL))).toBe(true);
+      expect(shows(tree, CONTINUE)).toBe(false);
+
+      ImportApi.finalizeBatch.mockResolvedValue({ entriesCreated: 1, photosRemaining: 0, hasMore: false });
+      await press(tree, exactly(FINISH_IMPORT_LABEL));
+      await settle();
+
+      // The open batch is grouped; the two still waiting are offered again.
+      expect(MediaApi.uploadMedia).not.toHaveBeenCalled();
+      expect(shows(tree, exactly(continueLabel(2)))).toBe(true);
+    });
   });
 });
 
