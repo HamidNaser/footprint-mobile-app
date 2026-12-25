@@ -6,11 +6,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import PhotoGrid from '../components/import/PhotoGrid';
+import ChooserBar from '../components/import/ChooserBar';
 import { createLibraryIndex, selectAll, groupId } from '../utils/libraryIndex';
 import * as selectionStore from '../utils/importSelectionStore';
 import { useImportSelection } from '../utils/importSelectionStore';
 import {
-  tick, untick, isChosen, isGroupSelected, removeGroup,
+  tick, untick, isChosen, isGroupSelected, removeGroup, chosenCount,
 } from '../utils/importSelection';
 import { videosNotImportedLine } from '../utils/importWording';
 import { makeStyles } from '../theme/makeStyles';
@@ -216,6 +217,18 @@ export default function ChoosePhotosScreen({ navigation }) {
     else navigation.goBack();
   };
 
+  // The bar's Review (T036, FR-009): back to the Import screen, which opened this page and whose
+  // Review shows the choice. From inside a year it leaves the page too, so the year is closed
+  // first and the system back's listener does not hold the page.
+  const review = () => {
+    if (chosenCount(selectionStore.getSelection()) === 0) return;
+    if (yearRef.current != null) {
+      yearRef.current = null;
+      closeYear();
+    }
+    navigation.goBack();
+  };
+
   const switchView = (next) => {
     if (year != null) closeYear();
     setView(next);
@@ -417,6 +430,7 @@ export default function ChoosePhotosScreen({ navigation }) {
       {limitedHint}
       {errorLine}
       <View style={styles.content}>{content}</View>
+      {library && <ChooserBar count={chosenCount(selection)} onReview={review} />}
     </SafeAreaView>
   );
 }
