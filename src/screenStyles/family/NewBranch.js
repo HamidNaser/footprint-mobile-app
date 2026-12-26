@@ -33,6 +33,7 @@ import { displayName, peopleCount } from '../../components/family/households';
 import { useOpenHouseholds } from '../../hooks/useOpenHouseholds';
 import { isOwnLoneCard } from '../../screens/familyTapRouting';
 import { familyNameOf } from '../../utils/familyName';
+import { rowKeyOf, useInlineActions } from './inlineActions';
 
 const LINE = 2;
 const DOT = 10;
@@ -69,6 +70,9 @@ const layout = {
   upright: { position: 'absolute', left: UPRIGHT_LEFT, top: -1, bottom: 0, width: LINE },
   // The last child's upright ends at the row's middle plus 2: its bottom edge at 50%, pushed 2 down.
   uprightLast: { position: 'absolute', left: UPRIGHT_LEFT, top: -1, bottom: '50%', marginBottom: -2, width: LINE },
+  // T021: a child's open actions, aligned with the row; the upright runs on through them.
+  childActions: { paddingLeft: CHILD_INSET - ROW_PAD, paddingBottom: 4 },
+  uprightThrough: { position: 'absolute', left: UPRIGHT_LEFT, top: 0, bottom: 0, width: LINE },
   branch: { position: 'absolute', left: UPRIGHT_LEFT, top: '50%', marginTop: -LINE / 2, width: BRANCH_LENGTH, height: LINE },
   hint: { fontSize: 11, opacity: 0.75, textAlign: 'center', paddingVertical: 12 },
 };
@@ -122,17 +126,29 @@ function Gutter({ above, below, gapBelow }) {
   );
 }
 
-/** One child row with its upright and its branch. */
-function ChildLines({ last, children }) {
+/**
+ * One child row with its upright and its branch. Its open actions (T021) sit below the row, outside
+ * the lined part, so the branch stays level with the row; the upright goes on past them to the
+ * next child, and stops at the last child's middle as before.
+ */
+function ChildLines({ last, actions, children }) {
   const { panel } = useFrameColours();
   const colour = { backgroundColor: panel.connector };
   return (
-    <View testID="new-branch-child" style={layout.childRow}>
-      {children}
-      {/* After the row, so they are drawn above it (a selected row's fill never hides the branch);
-          they take no touches, so the row under them stays pressable. */}
-      <View testID={last ? 'new-branch-upright-last' : 'new-branch-upright'} pointerEvents="none" style={[last ? layout.uprightLast : layout.upright, colour]} />
-      <View testID="new-branch-branch" pointerEvents="none" style={[layout.branch, colour]} />
+    <View testID="new-branch-child-item">
+      <View testID="new-branch-child" style={layout.childRow}>
+        {children}
+        {/* After the row, so they are drawn above it (a selected row's fill never hides the branch);
+            they take no touches, so the row under them stays pressable. */}
+        <View testID={last ? 'new-branch-upright-last' : 'new-branch-upright'} pointerEvents="none" style={[last ? layout.uprightLast : layout.upright, colour]} />
+        <View testID="new-branch-branch" pointerEvents="none" style={[layout.branch, colour]} />
+      </View>
+      {actions ? (
+        <View testID="new-branch-child-actions" style={layout.childActions}>
+          {actions}
+          {last ? null : <View testID="new-branch-upright-through" pointerEvents="none" style={[layout.uprightThrough, colour]} />}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -146,14 +162,14 @@ function HouseholdBody({ household, model, rowProps }) {
     <>
       <Rule />
       <NewPersonRow
-        {...rowProps(head, model.people.onChainCardPress)}
+        {...rowProps(head, model.people.onChainCardPress, household.key)}
         lines={linesOf(head, { years: yearsLine(head) })}
       />
       {spouse ? (
         <>
           <Rule />
           <NewPersonRow
-            {...rowProps(spouse, model.people.onMemberPress)}
+            {...rowProps(spouse, model.people.onMemberPress, household.key)}
             lines={linesOf(spouse, { role: spouseRole(spouse), years: yearsOf(spouse) })}
           />
         </>
@@ -164,15 +180,14 @@ function HouseholdBody({ household, model, rowProps }) {
           <Text testID="new-branch-children-label" style={[layout.childrenLabel, { color: panel.text }]}>
             {`Children · ${children.length}`}
           </Text>
-          {children.map((child, i) => (
-            <ChildLines key={child.id ?? i} last={i === children.length - 1}>
-              <NewPersonRow
-                {...rowProps(child, model.people.onMemberPress)}
-                small
-                lines={linesOf(child, { years: yearsOf(child) })}
-              />
-            </ChildLines>
-          ))}
+          {children.map((child, i) => {
+            const { children: actions, ...props } = rowProps(child, model.people.onMemberPress, household.key);
+            return (
+              <ChildLines key={child.id ?? i} last={i === children.length - 1} actions={actions}>
+                <NewPersonRow {...props} small lines={linesOf(child, { years: yearsOf(child) })} />
+              </ChildLines>
+            );
+          })}
         </>
       ) : null}
     </>
@@ -217,16 +232,18 @@ export default function NewBranch({ model }) {
   const [isOpen, toggle] = useOpenHouseholds(households, selectedId, model.everyone.everyoneReload);
   const glyphStyle = useMemo(() => ({ fontSize: 17, color: panel.text }), [panel.text]);
 
-  // The one place a row's three dots act. T022 replaces this with the inline actions.
-  const openActions = model.menu.open;
+  // T021: the dots open the person's actions under the row; the key is household plus person.
+  const actions = useInlineActions(model);
 
-  // What every row shares: today's star and dots (never on your own row), the tap, the selection.
-  const rowProps = (person, onTap) => ({
+  // What every row shares: today's star and dots (never on your own row), the tap, the selection,
+  // and the open actions as the row's inline area.
+  const rowProps = (person, onTap, householdKey) => ({
     name: person.name || '',
     displayName: displayName(person.name || ''),
     uri: person.avatar ?? null,
     star: !person.isMe && starFor ? starFor(person.linkedUserId, person.name, STAR_TARGET, glyphStyle) : null,
-    onDots: person.isMe ? undefined : () => openActions(person),
+    onDots: person.isMe ? undefined : actions.dotsFor(rowKeyOf(householdKey, person.id), person),
+    children: person.isMe ? null : actions.panelFor(rowKeyOf(householdKey, person.id)),
     selected: selectedId != null && selectedId === person.id,
     onPress: () => onTap(person),
   });

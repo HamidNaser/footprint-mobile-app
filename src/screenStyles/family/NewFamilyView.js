@@ -5,6 +5,8 @@
  * own family, or today's `ViewingBar` on someone else's. The body is chosen by tab.
  *
  * Branch draws `NewBranch` (T014) and Everyone `NewEveryone` (T015) at the `BODIES` seam below.
+ * The person actions under a row (T021) are held here, one at a time, and provided to both
+ * bodies; switching tab closes them.
  */
 import React from 'react';
 import { ScrollView, View } from 'react-native';
@@ -21,6 +23,7 @@ import NewByWord from './NewByWord';
 import NewNotices from './NewNotices';
 import NewUnplaced from './NewUnplaced';
 import { NewFamilyState } from './NewFamilyState';
+import { InlineActionsContext, useInlineActionsState } from './inlineActions';
 
 export { NewFamilyState };
 
@@ -78,6 +81,11 @@ export default function NewFamilyView({ model }) {
   const activeId = tab.activeView === 'members' ? 'members' : 'me';
   const Body = BODIES[activeId];
   const waiting = extras.waitingCount > 0 ? extras.waitingCount : null;
+  const inlineActions = useInlineActionsState(model);
+  const changeTab = (id) => {
+    if (inlineActions.open) inlineActions.close();
+    tab.setActiveView(id);
+  };
 
   const actions = [
     { label: 'Add a relative', renderIcon: (p) => <AddRelativeIcon {...p} />, onPress: extras.openAddRelative },
@@ -90,7 +98,7 @@ export default function NewFamilyView({ model }) {
       <NewHeader title="Family" />
       <View style={layout.content}>
         <View style={layout.tabsGap}>
-          <UnderlineTabs tabs={TABS} activeId={activeId} onChange={tab.setActiveView} />
+          <UnderlineTabs tabs={TABS} activeId={activeId} onChange={changeTab} />
         </View>
         {who.isFamilyOf ? (
           <ViewingBar
@@ -106,12 +114,21 @@ export default function NewFamilyView({ model }) {
           </View>
         )}
       </View>
-      <ScrollView style={layout.body} contentContainerStyle={layout.bodyContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        style={layout.body}
+        contentContainerStyle={layout.bodyContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         <NewNotices model={model} />
         {who.isFamilyOf && !who.familyOfTree && who.familyOfLoading ? (
           <NewFamilyState text={`Loading ${who.familyOfFirstName}'s family…`} />
         ) : null}
-        {who.familyOfReady ? <Body model={model} /> : null}
+        {who.familyOfReady ? (
+          <InlineActionsContext.Provider value={inlineActions}>
+            <Body model={model} />
+          </InlineActionsContext.Provider>
+        ) : null}
       </ScrollView>
     </NewPage>
   );

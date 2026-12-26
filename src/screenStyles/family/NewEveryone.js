@@ -19,8 +19,11 @@ import { displayName, peopleCount } from '../../components/family/households';
 import { useEveryoneRows } from '../../hooks/useEveryoneRows';
 import { wordText } from '../../components/requests/requestsWording';
 import { NewFamilyState } from './NewFamilyState';
+import { rowKeyOf, useInlineActions } from './inlineActions';
 
 const HEADING_SIZE = 10.5;
+// Everyone has no households: each person is there once, under this one key.
+const EVERYONE_KEY = 'everyone';
 
 const layout = {
   total: { fontSize: 11, opacity: 0.75, paddingBottom: 4 },
@@ -46,12 +49,14 @@ function useRowParts(model) {
   const { panel } = useFrameColours();
   const { starFor, selectedId } = model.people;
   const glyphStyle = useMemo(() => ({ fontSize: 17, color: panel.text }), [panel.text]);
-  // The one place a row's three dots act. T022 replaces this with the inline actions.
-  const openActions = model.menu.open;
+  // T021: the dots open the person's actions under the row (one at a time across the screen).
+  const actions = useInlineActions(model);
+  const keyOf = (person) => rowKeyOf(EVERYONE_KEY, person.id);
   const starOf = (person) => (person.isMe || !starFor
     ? null : starFor(person.linkedUserId, person.name, STAR_TARGET, glyphStyle));
-  const dotsOf = (person) => (person.isMe ? undefined : () => openActions(person));
-  return { starOf, dotsOf, selectedId };
+  const dotsOf = (person) => (person.isMe ? undefined : actions.dotsFor(keyOf(person), person));
+  const actionsOf = (person) => (person && !person.isMe ? actions.panelFor(keyOf(person)) : null);
+  return { starOf, dotsOf, actionsOf, selectedId };
 }
 
 function OfferLink({ offer, item, onChoose }) {
@@ -98,6 +103,7 @@ function OwnRow({ item, count, offer, model, parts }) {
         onPress={openable ? () => open(item) : undefined}
       >
         {offer ? <OfferLink offer={offer} item={item} onChoose={model.extras.onChooseOffer} /> : null}
+        {parts.actionsOf(person)}
       </NewPersonRow>
     </Card>
   );
@@ -173,7 +179,9 @@ function TheirEveryone({ model }) {
               onDots={parts.dotsOf(person)}
               chevron
               onPress={() => model.people.onMemberPress(person)}
-            />
+            >
+              {parts.actionsOf(person)}
+            </NewPersonRow>
           </Card>
         );
       })}

@@ -1466,6 +1466,19 @@ export default function FamilyScreen({ navigation, route, newLook: NewLook }) {
         onWordClose: handleWordClose,
         removeTarget,
         onRemoveClose: handleRemoveClose,
+        // 088 T021: the inline actions keep the menu open, so they read the link from it: the same
+        // person `PersonSheet` gets, with the link's id and waiting word Classic hands its sheets.
+        actionPerson: menuPerson
+          ? { ...menuPerson, linkId: menuLink?.id ?? null, pendingWord: proposedWordOf(menuLink) }
+          : null,
+        // Classic's remove (`handleRemoveWhy`) on the open menu's link: the request, the saved tree
+        // cleared, the family read again.
+        onRemoveInline: async (reason) => {
+          const result = await deleteFamilyLink(accessToken, menuLink?.id, reason);
+          await clearTree();
+          refresh();
+          return result;
+        },
       },
       extras: {
         joins,
