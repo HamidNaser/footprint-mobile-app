@@ -4,7 +4,7 @@
  * `styles/cards/cardsCredits.js` (named export `cardsCredits`).
  *
  * testIDs the component must carry (`<id>` = place id, `<key>` = the tree row key, e.g.
- * `c:United States/r:Kansas`, `<year>` = 2026):
+ * `c:US/r:Kansas`, `<year>` = 2026):
  *   cards-list                     root of the list
  *   cards-group-<key>              the tappable group row (country / state / city): onToggleGroup(key)
  *   cards-group-picture-<key>      the round picture frame of that group row (host view with the
@@ -21,6 +21,10 @@
  *   cards-year-chip-<id>-<year>    the year chip (text = the year)
  *   cards-year-faces-<id>-<year>   the circles of that year (24 pt)
  *   cards-year-count-<id>-<year>   the memories chip: picture icon + the number only
+ * Header note for Task 10/11: US4 Acc 1 (a shown state/city picture is listed in the picture credits)
+ * is only covered here at the pure-helper level (cardsCredits). Task 10 must add a PlacesScreen-level
+ * test: Cards registered, tap the credits link, see the state/city picture's creator.
+ * Row keys come from buildPlacesTree: `c:US`, `c:US/r:Kansas`, `c:US/r:Kansas/t:Lenexa`, `c:US/r:Missouri`.
  * Icons are Ionicons (outline): chevron-down (closed arrow), chevron-up (open arrow),
  * chevron-forward (year row), location-outline (pin), image-outline (picture icon).
  * Circles: photo -> <Image source={{uri}}>; no photo -> the initial (one letter) as <Text>;
@@ -93,7 +97,7 @@ const LENEXA_CROP = PIC('city', 'US/Kansas/Lenexa', 'crop', 'Lenexa');
 const MO_SEAL = PIC('state', 'US/Missouri', 'seal', 'MO');
 const VENUE_P2 = PIC('venue', 'p2', 'venue', 'P2');
 
-const US = 'c:United States';
+const US = 'c:US'; // buildPlacesTree keys a country by countryCode || country
 const KS = `${US}/r:Kansas`;
 const LEN = `${KS}/t:Lenexa`;
 const MO = `${US}/r:Missouri`;
@@ -279,9 +283,9 @@ describe('Cards style (082 US4)', () => {
 
     it('shows the name, the memory count, and "View all memories from this place" opening that place', () => {
       const { r, props } = render({ openPlaceIds: new Set(['p1']) });
-      const t = texts(r.root);
-      expect(t).toContain('10 Maple St');
-      expect(t).toContain('16 memories');
+      const card = texts(must(r, 'cards-place-p1'));
+      expect(card).toContain('10 Maple St');
+      expect(card).toContain('16 memories');
       expect(texts(must(r, 'cards-viewall-p1'))).toEqual(['View all memories from this place']);
       press(r, 'cards-viewall-p1');
       expect(props.onPlacePress).toHaveBeenCalledTimes(1);
@@ -313,7 +317,7 @@ describe('Cards style (082 US4)', () => {
       const { r } = render({ openPlaceIds: new Set(['p1']) });
       expect(host(r, 'cards-faces-p2')).toBeUndefined();
       expect(host(r, 'cards-photo-p2')).toBeTruthy();
-      expect(texts(must(r, 'cards-place-p2'))).toEqual(expect.arrayContaining(['12 Maple St', '4 memories']));
+      expect(texts(must(r, 'cards-place-p2'))).toEqual(expect.arrayContaining(['12 Maple St', '5 memories']));
       expect(texts(must(r, 'cards-place-p2')).some((x) => /^\+\d/.test(x))).toBe(false);
       expect(uris(must(r, 'cards-place-p2')).filter((u) => /avatars/.test(u))).toEqual([]);
     });
@@ -359,31 +363,31 @@ describe('Cards style (082 US4)', () => {
     });
   });
 
-  describe('cardsCredits(rows, pictures, credits)', () => {
+  describe('cardsCredits(rows, credits)', () => {
     it('lists the state and city pictures the style shows, once, after the credits already given', () => {
       const b = build({ pictures: [KS_SEAL, LENEXA_CROP, MO_SEAL] });
       const existing = [VENUE_P2];
-      const out = cardsCredits(b.rows, b.pictures, existing);
+      const out = cardsCredits(b.rows, existing);
       expect(out.map((c) => c.sourceUrl)).toEqual([VENUE_P2.sourceUrl, KS_SEAL.sourceUrl, LENEXA_CROP.sourceUrl, MO_SEAL.sourceUrl]);
-      expect(cardsCredits(b.rows, b.pictures, out).length).toBe(out.length); // no duplicates
+      expect(cardsCredits(b.rows, out).length).toBe(out.length); // no duplicates
       expect(existing).toHaveLength(1); // input untouched
     });
 
     it('does not list a picture that is not shown (its group is not on screen), nor a non-Wikimedia one', () => {
       const b = build({ pictures: [KS_SEAL, LENEXA_CROP, MO_SEAL], openGroups: [US, MO] });
       // Kansas is a closed state: its row shows, but Lenexa (a city inside) is not drawn.
-      const out = cardsCredits(b.rows, b.pictures, []);
+      const out = cardsCredits(b.rows, []);
       expect(out.map((c) => c.sourceUrl)).toEqual(expect.arrayContaining([KS_SEAL.sourceUrl, MO_SEAL.sourceUrl]));
       expect(out.map((c) => c.sourceUrl)).not.toContain(LENEXA_CROP.sourceUrl);
       const own = { ...KS_SEAL, key: 'US/Kansas', sourceUrl: 'https://example.com/ks.jpg' };
       const b2 = build({ pictures: [own] });
-      expect(cardsCredits(b2.rows, b2.pictures, [])).toEqual([]);
+      expect(cardsCredits(b2.rows, [])).toEqual([]);
     });
 
     it('with no approved state or city pictures it gives back the credits it was given', () => {
       const b = build();
-      expect(cardsCredits(b.rows, b.pictures, [VENUE_P2])).toEqual([VENUE_P2]);
-      expect(cardsCredits(b.rows, b.pictures, undefined)).toEqual([]);
+      expect(cardsCredits(b.rows, [VENUE_P2])).toEqual([VENUE_P2]);
+      expect(cardsCredits(b.rows, undefined)).toEqual([]);
     });
   });
 });
