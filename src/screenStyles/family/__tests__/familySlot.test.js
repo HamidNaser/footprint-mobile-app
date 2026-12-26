@@ -2,7 +2,7 @@
 // tab draws for each saved choice: Classic, a missing or unknown choice show today's screen; a
 // choice still being read shows nothing (no flash of either style); New shows the New view.
 import React from 'react';
-import { Text } from 'react-native';
+import { Image, Text, View } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u-1' } }) }));
@@ -146,12 +146,20 @@ describe('the Family Preview', () => {
     expect(texts).toContain("Maya's Family");
   });
 
-  it('uses invented people with initials and no pictures', async () => {
+  const networkPictures = (root) => root
+    .findAll((n) => n.type === Image)
+    .map((n) => n.props.source?.uri)
+    .filter((u) => typeof u === 'string' && /^https?:/i.test(u));
+
+  it('the picture detector does find a network picture (positive control)', async () => {
+    await draw(<Image source={{ uri: 'https://example.com/a.png' }} />);
+    expect(networkPictures(tree.root)).toEqual(['https://example.com/a.png']);
+  });
+
+  it('uses invented people with initials and no network pictures', async () => {
     await draw(<family.Preview width={74} height={104} />);
-    const images = tree.root.findAll((n) => n.type === 'Image' || n.type?.displayName === 'Image' || n.type?.name === 'Image');
-    const uris = images.map((n) => n.props.source?.uri).filter(Boolean);
-    expect(uris).toEqual([]);
-    expect(uris.some((u) => /^https?:/i.test(u))).toBe(false);
+    expect(networkPictures(tree.root)).toEqual([]);
+    expect(tree.root.findAll((n) => n.props?.source?.uri)).toEqual([]);
   });
 
   it('makes no service call and no request', async () => {
@@ -177,13 +185,14 @@ describe('the Family Preview', () => {
   it('sets no timer', async () => {
     jest.useFakeTimers();
     try {
-      // A synchronous act, which leaves no timer of the test renderer's own: any left is the Preview's.
-      act(() => { tree = renderer.create(<family.Preview width={74} height={104} />); });
+      // The baseline: what a bare View leaves after an async act (the test renderer's own timer).
+      await draw(<View />);
+      const baseline = jest.getTimerCount();
+      act(() => tree.unmount());
+      jest.clearAllTimers();
       expect(jest.getTimerCount()).toBe(0);
-      // Let the colour cache's local read settle; an async act leaves one timer of its own (measured
-      // on a bare View), so more than one would be the Preview's.
-      await act(async () => {});
-      expect(jest.getTimerCount()).toBeLessThanOrEqual(1);
+      await draw(<family.Preview width={74} height={104} />);
+      expect(jest.getTimerCount()).toBe(baseline);
     } finally {
       jest.useRealTimers();
     }
