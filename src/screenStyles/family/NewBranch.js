@@ -88,8 +88,8 @@ function linesOf(person, { role, years }) {
   ];
 }
 
-/** Households from the branches, in order: what `useOpenHouseholds` reads (a key and the people). */
 // Not `householdsOf`: that one also works out a colour and tint per household, which New has none of.
+/** Households from the branches, in order: what `useOpenHouseholds` reads (a key and the people). */
 function householdsFrom(branches) {
   return branches.map((unit) => {
     const children = Array.isArray(unit.children) ? unit.children : [];
@@ -115,9 +115,9 @@ function Gutter({ above, below, gapBelow }) {
   const colour = { backgroundColor: panel.connector };
   return (
     <View style={layout.gutter}>
-      {above ? <View testID="new-branch-rail-above" style={[layout.railAbove, colour]} /> : null}
-      {below ? <View testID="new-branch-rail-below" style={[layout.railBelow, gapBelow ? layout.railThroughGap : null, colour]} /> : null}
-      <View testID="new-branch-dot" style={[layout.dot, colour]} />
+      {above ? <View testID="new-branch-rail-above" pointerEvents="none" style={[layout.railAbove, colour]} /> : null}
+      {below ? <View testID="new-branch-rail-below" pointerEvents="none" style={[layout.railBelow, gapBelow ? layout.railThroughGap : null, colour]} /> : null}
+      <View testID="new-branch-dot" pointerEvents="none" style={[layout.dot, colour]} />
     </View>
   );
 }
@@ -129,9 +129,10 @@ function ChildLines({ last, children }) {
   return (
     <View testID="new-branch-child" style={layout.childRow}>
       {children}
-      {/* After the row, so they are drawn above it: a selected row's fill never hides the branch. */}
-      <View testID={last ? 'new-branch-upright-last' : 'new-branch-upright'} style={[last ? layout.uprightLast : layout.upright, colour]} />
-      <View testID="new-branch-branch" style={[layout.branch, colour]} />
+      {/* After the row, so they are drawn above it (a selected row's fill never hides the branch);
+          they take no touches, so the row under them stays pressable. */}
+      <View testID={last ? 'new-branch-upright-last' : 'new-branch-upright'} pointerEvents="none" style={[last ? layout.uprightLast : layout.upright, colour]} />
+      <View testID="new-branch-branch" pointerEvents="none" style={[layout.branch, colour]} />
     </View>
   );
 }

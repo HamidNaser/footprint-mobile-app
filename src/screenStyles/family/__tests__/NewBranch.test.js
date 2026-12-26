@@ -332,6 +332,14 @@ describe.each(['white', 'dark'])('New Branch (%s)', (look) => {
     });
   });
 
+  it('no line, dot or rail view takes a touch', async () => {
+    const root = await draw(makeModel({ tree: { branchData: { branches: [{ ...ME, linksDown: true }, PARENTS] } }, people: { selectedId: 'dad' } }));
+    const ids = ['new-branch-upright', 'new-branch-upright-last', 'new-branch-branch', 'new-branch-dot', 'new-branch-rail-above', 'new-branch-rail-below'];
+    const views = ids.flatMap((id) => hosts(root, id));
+    expect(views.length).toBeGreaterThanOrEqual(7);
+    views.forEach((v) => expect(v.props.pointerEvents).toBe('none'));
+  });
+
   describe('household dots and rail (FR-026)', () => {
     it('a 10px dot at each household; a rail only where `linksDown`', async () => {
       const a = { ...ME, linksDown: true };
