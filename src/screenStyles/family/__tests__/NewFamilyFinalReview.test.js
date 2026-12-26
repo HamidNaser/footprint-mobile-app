@@ -341,6 +341,29 @@ describe.each(['white', 'dark'])('New Family final review fixes (%s)', (look) =>
       expect(lastModel.menu.wordTarget).toBeNull();
     });
 
+    it('the latest tap wins: dots opened while the link is on its way keep the actions, and no word area shows', async () => {
+      // Only the Place lookup waits; the menu's own lookup for Nour answers at once.
+      let resolveLink;
+      findFamilyLink.mockImplementation((userId) => (userId === 'u-acc'
+        ? new Promise((r) => { resolveLink = r; })
+        : Promise.resolve(userId === 'u-nour' ? NOUR_LINK : null)));
+      const root = await mount();
+      await press(byId(root, 'unplaced-place-x2'));
+      expect(anyArea(root)).toHaveLength(0);
+      await press(dotsIn(byWordRow(root, 'Nour')));
+      expect(hosts(byWordRow(root, 'Nour'), 'person-actions')).toHaveLength(1);
+      await act(async () => { resolveLink(ACC_LINK); });
+      await flush();
+      expect(anyArea(root)).toHaveLength(1);
+      expect(hosts(byWordRow(root, 'Nour'), 'person-actions')).toHaveLength(1);
+      expect(hosts(root, 'inline-change-word')).toHaveLength(0);
+      expect(lastModel.menu.wordTarget).toBeNull();
+      // Closing the actions afterwards does not bring the word area back.
+      expect(pressBack()).toBe(true);
+      await flush();
+      expect(anyArea(root)).toHaveLength(0);
+    });
+
     it('a tab switch closes it, and nothing is open back on Branch', async () => {
       const root = await mount();
       await press(byId(root, 'unplaced-place-x2'));

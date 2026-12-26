@@ -36,13 +36,19 @@ export default function NewUnplaced({ people, viewerId, onPlace, onPlaceAccount,
   const actions = useContext(InlineActionsContext);
   // The account row whose "Place in the tree" was pressed: the change-word area goes under it.
   const [placingId, setPlacingId] = useState(null);
-  const placing = wordTarget ? (people || []).find((p) => p.id === placingId && p.name === wordTarget.name) : null;
+  // The latest tap wins: Place closes any open actions, so actions open when the link arrives were
+  // opened after it (dots tapped while the link was on its way). They stay; the word area is dropped.
+  const actionsOpen = !!actions?.open;
+  const placing = wordTarget && !actionsOpen
+    ? (people || []).find((p) => p.id === placingId && p.name === wordTarget.name) : null;
 
   // The row gone (or this card no longer drawn) while the area is open: close it, so nothing
   // invisible stays open.
   const latest = useRef({ wordTarget, onWordClose });
   latest.current = { wordTarget, onWordClose };
   const rowGone = !!wordTarget && !!placingId && !placing;
+  // Also covers the actions being open: the word area is closed, not just hidden, so it never
+  // comes back when they close.
   useEffect(() => { if (rowGone) onWordClose?.(); }, [rowGone, onWordClose]);
   useEffect(() => () => { if (latest.current.wordTarget) latest.current.onWordClose?.(); }, []);
 
