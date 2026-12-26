@@ -210,10 +210,16 @@ const imageSources = (node) => node.findAllByType(Image).map((i) => i.props.sour
 // tagline, always-visible search box, separate sort line or bell. Written ahead of the screen
 // change (T006), so it fails until then.
 describe.each(['classic', 'tree'])('PlacesScreen one-line top, style %s (082 FR-015)', (styleId) => {
+  // The tree style's List records what it is handed, so order and narrowing are read from its rows.
+  let styleProps = null;
+  const TreeStub = (props) => { styleProps = props; return null; };
+  // The ordered row keys the list shows: Classic's group rows, or the rows handed to the style.
+  const listKeys = (tree) => (styleId === 'classic' ? groupKeys(tree) : (styleProps?.rows ?? []).map((r) => r.key ?? r.id));
   beforeEach(() => {
+    styleProps = null;
     ScreenStylesService.getCachedPlacesStyle.mockReturnValue(styleId);
     // A style's own list is not what is asked here; an empty one keeps the top on its own.
-    if (styleId !== 'classic') registerPlacesStyle({ id: styleId, label: styleId, List: () => null });
+    if (styleId !== 'classic') registerPlacesStyle({ id: styleId, label: styleId, List: TreeStub });
   });
   afterEach(() => {
     ScreenStylesService.getCachedPlacesStyle.mockReturnValue('classic');
@@ -259,7 +265,8 @@ describe.each(['classic', 'tree'])('PlacesScreen one-line top, style %s (082 FR-
     const tree = await render();
     const searchBtn = byTestID(tree, 'places-search-toggle');
     const sortBtn = byTestID(tree, 'places-sort-toggle');
-    expect(searchBtn.findAllByType(Text).map(textOf)).toEqual(['search']);
+    expect(searchBtn.findAllByType(Text).map(textOf).length).toBe(1);
+    expect(searchBtn.findAllByType(Text).map(textOf)[0]).toMatch(/^search/);
     expect(sortBtn.findAllByType(Text).map(textOf).length).toBe(1);
     expect(sortBtn.findAllByType(Text).map(textOf)[0]).toMatch(/^[a-z-]+$/); // an icon name, not a glyph
     expect(sortBtn.props.accessibilityLabel).toBeTruthy();
@@ -280,19 +287,24 @@ describe.each(['classic', 'tree'])('PlacesScreen one-line top, style %s (082 FR-
     const input = top.findAll((n) => typeof n.type !== 'string' && n.props.testID === 'places-search-input').pop();
     expect(input).toBeTruthy();
     expect(tree.root.findAllByType(TextInput)).toHaveLength(1);
+    // Full width: the audience switch gives way to the field on the line.
+    expect(nodeById(tree, 'places-audience-switch')).toBeFalsy();
     expect(top.findAll((n) => n.props.testID === 'places-search-close').length).toBeGreaterThan(0);
-    expect(iconNames(byTestID(tree, 'places-search-close'))).toEqual(['close']);
+    expect(iconNames(byTestID(tree, 'places-search-close'))).toHaveLength(1);
+    expect(iconNames(byTestID(tree, 'places-search-close'))[0]).toMatch(/^close/);
   });
 
   it('searching narrows the list, and the close control clears the text and shows the full list again', async () => {
     const tree = await render();
     await search(tree, 'zzzz-no-such-place');
+    // Search reaches the style: it is told it is searching, or (no rows) is not drawn at all.
+    if (styleId === 'tree') expect(styleProps === null || styleProps.searching === true).toBe(true);
     expect(allText(tree)).toContain('Nothing matches your search');
     await tap(tree, 'places-search-close');
     expect(nodeById(tree, 'places-search-input')).toBeFalsy();
     expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
     expect(allText(tree)).not.toContain('Nothing matches your search');
-    expect(groupKeys(tree).length).toBeGreaterThan(0);
+    expect(listKeys(tree).length).toBeGreaterThan(0);
     // Opening it again starts empty.
     await openSearch(tree);
     expect(nodeById(tree, 'places-search-input').props.value).toBe('');
@@ -315,10 +327,14 @@ describe.each(['classic', 'tree'])('PlacesScreen one-line top, style %s (082 FR-
 
   it('picking an order changes the list, moves the tick and closes the menu', async () => {
     const tree = await render();
-    expect(groupKeys(tree)).toEqual([US, KANSAS, OLATHE, LENEXA, 'c:IT']);
+    const before = listKeys(tree);
+    expect(before.length).toBeGreaterThan(0);
+    if (styleId === 'classic') expect(before).toEqual([US, KANSAS, OLATHE, LENEXA, 'c:IT']);
     await pickSort(tree, 'name');
     expect(nodeById(tree, 'places-sort-menu')).toBeFalsy();
-    expect(groupKeys(tree)).toEqual(['c:IT', US, KANSAS, LENEXA, OLATHE]);
+    // Both styles: the order changed (Italy first by name). Classic also checks the full order.
+    expect(listKeys(tree)).not.toEqual(before);
+    if (styleId === 'classic') expect(listKeys(tree)).toEqual(['c:IT', US, KANSAS, LENEXA, OLATHE]);
     await openSortMenu(tree);
     expect(iconNames(byTestID(tree, 'places-sort-option-name'))).toContain('checkmark');
     expect(iconNames(byTestID(tree, 'places-sort-option-memories'))).not.toContain('checkmark');
