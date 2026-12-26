@@ -1,7 +1,8 @@
 /**
  * 088 T007: one person in a New list: circle, name (13px semibold), a second line (11px at 75%),
  * optional extra, star, three dots and chevron; `children` is the inline area under the row.
- * It draws no card surface (the host wraps it in `Card`). The row, the star and the dots each do
+ * It draws no card surface (the host wraps it in `Card`). `displayName` (default `name`) is the
+ * name shown; `name` stays the full name in the row's and the dots' accessible names. The row, the star and the dots each do
  * only their own action. A selected row has the selected fill and the strong edge.
  */
 import React from 'react';
@@ -22,9 +23,10 @@ const layout = {
 };
 
 export function NewPersonRow({
-  name, uri, you, lines, extra, star, onDots, selected, onPress, chevron, small, children, hideName, lineTestID,
+  name, displayName, uri, you, lines, extra, star, onDots, selected, onPress, chevron, small, children, hideName, lineTestID,
 }) {
   const { panel } = useFrameColours();
+  const shown = displayName || name;
   const second = (lines || [])
     .map((part) => (typeof part === 'string' ? part.trim() : part))
     .filter(Boolean)
@@ -38,7 +40,7 @@ export function NewPersonRow({
       <View style={layout.body}>
         {hideName ? null : (
           <Text testID="new-person-name" numberOfLines={1} style={[layout.name, { color: panel.text }]}>
-            {you ? `${name} (you)` : name}
+            {you ? `${shown} (you)` : shown}
           </Text>
         )}
         {second ? (

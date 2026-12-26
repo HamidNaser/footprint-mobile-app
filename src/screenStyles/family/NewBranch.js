@@ -29,7 +29,7 @@ import { useFrameColours } from '../frame/useFrameColours';
 import { NewPersonRow } from '../../components/newLook/NewPersonRow';
 import { ChevronDownIcon, ChevronUpIcon } from '../../components/newLook/icons';
 import { yearsLine } from '../../components/family/yearsLine';
-import { peopleCount } from '../../components/family/households';
+import { displayName, peopleCount } from '../../components/family/households';
 import { useOpenHouseholds } from '../../hooks/useOpenHouseholds';
 import { isOwnLoneCard } from '../../screens/familyTapRouting';
 import { familyNameOf } from '../../utils/familyName';
@@ -55,6 +55,9 @@ const layout = {
   dot: { position: 'absolute', top: DOT_TOP, left: DOT_LEFT, width: DOT, height: DOT, borderRadius: DOT / 2 },
   railAbove: { position: 'absolute', top: 0, height: DOT_TOP + DOT / 2, left: RAIL_LEFT, width: LINE },
   railBelow: { position: 'absolute', top: DOT_TOP + DOT / 2, bottom: 0, left: RAIL_LEFT, width: LINE },
+  // The gutter stretches to the card only, not into the row's gap below it: the rail goes on
+  // through the gap to the row's outer edge, where the next household's rail above starts.
+  railThroughGap: { bottom: -CARD_GAP },
   card: { flex: 1, paddingVertical: 6, paddingHorizontal: 8 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   titles: { flex: 1 },
@@ -86,6 +89,7 @@ function linesOf(person, { role, years }) {
 }
 
 /** Households from the branches, in order: what `useOpenHouseholds` reads (a key and the people). */
+// Not `householdsOf`: that one also works out a colour and tint per household, which New has none of.
 function householdsFrom(branches) {
   return branches.map((unit) => {
     const children = Array.isArray(unit.children) ? unit.children : [];
@@ -106,13 +110,13 @@ function Rule() {
 }
 
 /** The dot and the rail pieces at a household's left. */
-function Gutter({ above, below }) {
+function Gutter({ above, below, gapBelow }) {
   const { panel } = useFrameColours();
   const colour = { backgroundColor: panel.connector };
   return (
     <View style={layout.gutter}>
       {above ? <View testID="new-branch-rail-above" style={[layout.railAbove, colour]} /> : null}
-      {below ? <View testID="new-branch-rail-below" style={[layout.railBelow, colour]} /> : null}
+      {below ? <View testID="new-branch-rail-below" style={[layout.railBelow, gapBelow ? layout.railThroughGap : null, colour]} /> : null}
       <View testID="new-branch-dot" style={[layout.dot, colour]} />
     </View>
   );
@@ -124,9 +128,10 @@ function ChildLines({ last, children }) {
   const colour = { backgroundColor: panel.connector };
   return (
     <View testID="new-branch-child" style={layout.childRow}>
+      {children}
+      {/* After the row, so they are drawn above it: a selected row's fill never hides the branch. */}
       <View testID={last ? 'new-branch-upright-last' : 'new-branch-upright'} style={[last ? layout.uprightLast : layout.upright, colour]} />
       <View testID="new-branch-branch" style={[layout.branch, colour]} />
-      {children}
     </View>
   );
 }
@@ -217,6 +222,7 @@ export default function NewBranch({ model }) {
   // What every row shares: today's star and dots (never on your own row), the tap, the selection.
   const rowProps = (person, onTap) => ({
     name: person.name || '',
+    displayName: displayName(person.name || ''),
     uri: person.avatar ?? null,
     star: !person.isMe && starFor ? starFor(person.linkedUserId, person.name, STAR_TARGET, glyphStyle) : null,
     onDots: person.isMe ? undefined : () => openActions(person),
@@ -234,7 +240,11 @@ export default function NewBranch({ model }) {
           testID="new-household"
           style={[layout.household, i < households.length - 1 ? layout.gap : null]}
         >
-          <Gutter above={i > 0 && households[i - 1].head.linksDown === true} below={household.head.linksDown === true} />
+          <Gutter
+            above={i > 0 && households[i - 1].head.linksDown === true}
+            below={household.head.linksDown === true}
+            gapBelow={i < households.length - 1}
+          />
           <HouseholdCard household={household} open={isOpen(household.key)} onToggle={toggle}>
             <HouseholdBody household={household} model={model} rowProps={rowProps} />
           </HouseholdCard>
