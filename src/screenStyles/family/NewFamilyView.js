@@ -48,6 +48,7 @@ function BranchBody({ model }) {
   if (!branchData && error) return <NewFamilyState text="Couldn't load your family" onRetry={refresh} />;
   const { unplacedData } = model.tree;
   const { onPlaceBox, onPlaceAccount, linkMissing } = model.extras;
+  const { wordTarget, onWordClose } = model.menu;
   return (
     <>
       <NewBranch model={model} />
@@ -59,6 +60,8 @@ function BranchBody({ model }) {
           onPlace={onPlaceBox}
           onPlaceAccount={onPlaceAccount}
           linkMissing={linkMissing}
+          wordTarget={wordTarget}
+          onWordClose={onWordClose}
         />
       )}
     </>
@@ -115,6 +118,7 @@ export default function NewFamilyView({ model }) {
         contentContainerStyle={layout.bodyContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
       >
         <NewNotices model={model} />
         {who.isFamilyOf && !who.familyOfTree && who.familyOfLoading ? (

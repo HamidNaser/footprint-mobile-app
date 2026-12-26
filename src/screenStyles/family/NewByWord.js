@@ -3,7 +3,8 @@
  * households. On your own family a "probably" person is a question, "First, probably your W?", with
  * a tick and a cross (and Aunt / Uncle or Niece / Nephew with a back arrow), "Born Y" and "worked
  * out from Z's family", and today's two error lines; everyone else is a row with their word.
- * The answers and failures are `useProbableAnswer`'s, so New makes Classic's requests.
+ * The answers and failures are `useProbableAnswer`'s, so New makes Classic's requests. The three
+ * dots open the person actions inline under the row (`inlineActions`), as Classic's PersonSheet.
  */
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -18,6 +19,10 @@ import { yearsLine } from '../../components/family/yearsLine';
 import { wordText } from '../../components/requests/requestsWording';
 import { useProbableAnswer } from '../../hooks/useProbableAnswer';
 import { shortName } from '../../utils/shortName';
+import { rowKeyOf, useInlineActions } from './inlineActions';
+
+// The person actions' row key for these rows (household plus person, as Branch and Everyone).
+const BYWORD_KEY = 'byword';
 
 const PROBABLE_WORDS = { AuntOrUncle: 'aunt or uncle', NieceOrNephew: 'niece or nephew' };
 const NEUTRAL_CHOICES = { AuntOrUncle: ['Aunt', 'Uncle'], NieceOrNephew: ['Niece', 'Nephew'] };
@@ -129,6 +134,8 @@ export default function NewByWord({ model }) {
   const { isFamilyOf, accessToken } = model.who;
   const { selectedId, starFor, onMemberPress } = model.people;
   const glyphStyle = React.useMemo(() => ({ fontSize: 17, color: panel.text }), [panel.text]);
+  const actions = useInlineActions(model);
+  const keyOf = (m) => rowKeyOf(BYWORD_KEY, m.id);
   const byWord = branchData?.byWord || [];
   if (byWord.length === 0) return null;
   return (
@@ -143,10 +150,12 @@ export default function NewByWord({ model }) {
             uri={m.avatar ?? null}
             lines={linesOf(m, m.relationWord ? wordText(m.relationWord) : null)}
             star={!m.isMe && starFor ? starFor(m.linkedUserId, m.name, STAR_TARGET, glyphStyle) : null}
-            onDots={m.isMe ? undefined : () => model.menu.open(m)}
+            onDots={m.isMe ? undefined : actions.dotsFor(keyOf(m), m)}
             selected={selectedId != null && selectedId === m.id}
             onPress={() => onMemberPress(m)}
-          />
+          >
+            {m.isMe ? null : actions.panelFor(keyOf(m))}
+          </NewPersonRow>
         </Card>
       )))}
     </View>

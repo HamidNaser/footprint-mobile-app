@@ -3,15 +3,22 @@
  * that could not be found. The conditions are Classic's `UnplacedCard`: nothing when nobody is
  * waiting; "Place in the tree" only for a person with an account (`onPlaceAccount`) or a box you
  * typed yourself (`onPlace`). Own family only (the caller decides).
+ *
+ * A person with an account: when their link is found the screen sets `wordTarget` (Classic opens
+ * ChangeWordSheet on it), and New draws the change-word area inline under the row that was pressed,
+ * with Classic's requests; `onWordClose` closes it as Classic's sheet closes. It is one at a time
+ * with the person actions, and closes when its row stops being drawn.
  */
-import React from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Card } from '../frame/Card';
 import { useFrameColours } from '../frame/useFrameColours';
 import { NewPersonRow } from '../../components/newLook/NewPersonRow';
 import { InlineButton } from '../../components/newLook/inlineKit';
+import { NewInlineChangeWord } from '../../components/newLook/NewInlineChangeWord';
 import { displayName } from '../../components/family/households';
+import { InlineActionsContext } from './inlineActions';
 
 const TITLE = 'Family, connection not known yet';
 const HINT = 'You know they are family. Place them in the tree when you know how.';
@@ -24,8 +31,31 @@ const layout = {
   missing: { fontSize: 11, opacity: 0.75, textAlign: 'center', paddingVertical: 12 },
 };
 
-export default function NewUnplaced({ people, viewerId, onPlace, onPlaceAccount, linkMissing }) {
+export default function NewUnplaced({ people, viewerId, onPlace, onPlaceAccount, linkMissing, wordTarget, onWordClose }) {
   const { panel } = useFrameColours();
+  const actions = useContext(InlineActionsContext);
+  // The account row whose "Place in the tree" was pressed: the change-word area goes under it.
+  const [placingId, setPlacingId] = useState(null);
+  const placing = wordTarget ? (people || []).find((p) => p.id === placingId && p.name === wordTarget.name) : null;
+
+  // The row gone (or this card no longer drawn) while the area is open: close it, so nothing
+  // invisible stays open.
+  const latest = useRef({ wordTarget, onWordClose });
+  latest.current = { wordTarget, onWordClose };
+  const rowGone = !!wordTarget && !!placingId && !placing;
+  useEffect(() => { if (rowGone) onWordClose?.(); }, [rowGone, onWordClose]);
+  useEffect(() => () => { if (latest.current.wordTarget) latest.current.onWordClose?.(); }, []);
+
+  const place = (p, account) => {
+    if (wordTarget) onWordClose?.();
+    actions?.close?.();
+    if (account) {
+      setPlacingId(p.id);
+      onPlaceAccount?.(p);
+    } else {
+      onPlace?.(p);
+    }
+  };
   return (
     <>
       {people && people.length > 0 ? (
@@ -50,9 +80,12 @@ export default function NewUnplaced({ people, viewerId, onPlace, onPlaceAccount,
                         testID={`unplaced-place-${p.id}`}
                         label="Place in the tree"
                         accessibilityLabel={`Place ${p.name} in the tree`}
-                        onPress={() => (account ? onPlaceAccount?.(p) : onPlace?.(p))}
+                        onPress={() => place(p, account)}
                       />
                     </View>
+                  ) : null}
+                  {placing && placing.id === p.id ? (
+                    <NewInlineChangeWord target={wordTarget} pendingWord={wordTarget.pendingWord} onClose={onWordClose} />
                   ) : null}
                 </NewPersonRow>
               );

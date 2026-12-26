@@ -12,6 +12,8 @@
  * (the listener is added on focus and removed on blur; it handles the press only while something
  * is open). When the row holding the open actions stops being drawn (a household collapsed or
  * reset, a tab switch, the row gone), the actions close too, so nothing invisible stays open.
+ * The unplaced card's change-word area (`menu.wordTarget`, see `NewUnplaced`) counts as open for
+ * Back, and closes when actions open.
  *
  * Remove: the request goes at once, but Classic's follow-up (the saved tree cleared, the family read
  * again, `menu.afterRemove`) waits until the result has been read: the actions closing for any
@@ -44,6 +46,10 @@ export function useInlineActionsState(model) {
   openRef.current = open;
   const menuClose = menu.close;
   const menuOpen = menu.open;
+  // The unplaced card's change-word area (the screen's `wordTarget`): one at a time with the
+  // actions, and Android Back closes it as it closes Classic's ChangeWordSheet.
+  const wordRef = useRef(null);
+  wordRef.current = { target: menu.wordTarget, close: menu.onWordClose };
 
   // A removal whose follow-up is held until its result has been read.
   const removedRef = useRef(false);
@@ -68,9 +74,15 @@ export function useInlineActionsState(model) {
 
   useFocusEffect(useCallback(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!openRef.current) return false;
-      close();
-      return true;
+      if (openRef.current) {
+        close();
+        return true;
+      }
+      if (wordRef.current.target) {
+        wordRef.current.close?.();
+        return true;
+      }
+      return false;
     });
     return () => sub.remove();
   }, [close]));
@@ -80,6 +92,7 @@ export function useInlineActionsState(model) {
       close();
       return;
     }
+    if (wordRef.current.target) wordRef.current.close?.();
     setOpen({ rowKey, view: 'list' });
     menuOpen?.(person);
   }, [close, menuOpen]);
