@@ -36,6 +36,8 @@ import '../components/places/styles/tree';
 import '../components/places/styles/cards';
 import { PlaceGroupHeader, PlaceCard, PlaceTray } from '../components/places';
 import { usePlacesColours } from '../components/places/placesTheme';
+import OptionRow from '../screenStyles/picker/OptionRow';
+import UseButton from '../screenStyles/picker/UseButton';
 import { buildPlacesTree, visibleRows, groupPlaceRuns } from '../utils/placesTree';
 
 // ---- The invented places every preview draws ------------------------------------------------
@@ -239,25 +241,16 @@ export default function ScreenStylesScreen({ navigation }) {
           const isSelected = option.id === selected;
           const isInUse = option.id === inUse;
           return (
-            <TouchableOpacity
+            <OptionRow
               key={option.id}
-              testID={`screen-styles-option-${option.id}`}
-              style={[styles.option, isSelected && styles.optionSelected]}
+              rowTestID={`screen-styles-option-${option.id}`}
+              inUseTestID={`screen-styles-in-use-${option.id}`}
+              label={option.label}
+              selected={isSelected}
+              inUse={isInUse}
               onPress={() => onPick(option.id)}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: isSelected }}
-              accessibilityLabel={isInUse ? `${option.label}, in use` : option.label}
-              activeOpacity={0.7}
-            >
-              <StylePreview styleId={option.id} data={data} viewer={viewer} look={look} />
-              <Text style={styles.optionName}>{option.label}</Text>
-              {isInUse ? (
-                <View testID={`screen-styles-in-use-${option.id}`} style={styles.inUse}>
-                  <Ionicons name="checkmark-circle" size={18} color={palette.primaryText} />
-                  <Text style={styles.inUseText}>In use</Text>
-                </View>
-              ) : null}
-            </TouchableOpacity>
+              preview={<StylePreview styleId={option.id} data={data} viewer={viewer} look={look} />}
+            />
           );
         })}
       </ScrollView>
@@ -270,17 +263,7 @@ export default function ScreenStylesScreen({ navigation }) {
       )}
 
       <View style={styles.footer}>
-        <TouchableOpacity
-          testID="screen-styles-use"
-          style={[styles.useButton, saving && styles.useButtonBusy]}
-          onPress={onUse}
-          disabled={saving}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: saving, busy: saving }}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.useLabel}>{saving ? 'Saving…' : 'Use this style'}</Text>
-        </TouchableOpacity>
+        <UseButton buttonTestID="screen-styles-use" onPress={onUse} saving={saving} />
       </View>
     </SafeAreaView>
   );
@@ -332,21 +315,6 @@ const useStyles = makeStyles((p) => ({
     marginTop: 4,
     marginBottom: 12,
   },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 44,
-    padding: 10,
-    marginBottom: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: p.line,
-    backgroundColor: p.surface,
-  },
-  optionSelected: {
-    borderColor: p.primary,
-    borderWidth: 2,
-  },
   previewFrame: {
     width: FRAME_WIDTH,
     height: FRAME_HEIGHT,
@@ -366,23 +334,6 @@ const useStyles = makeStyles((p) => ({
     padding: 8,
     transform: [{ scale: PREVIEW_SCALE }],
   },
-  optionName: {
-    flex: 1,
-    marginLeft: 16,
-    fontSize: 16,
-    fontWeight: '600',
-    color: p.textStrong,
-  },
-  inUse: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  inUseText: {
-    marginLeft: 4,
-    fontSize: 15,
-    fontWeight: '600',
-    color: p.primaryText,
-  },
   message: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -401,21 +352,5 @@ const useStyles = makeStyles((p) => ({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: p.line,
     backgroundColor: p.surface,
-  },
-  useButton: {
-    minHeight: 48,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: p.primary,
-  },
-  useButtonBusy: {
-    opacity: 0.6,
-  },
-  useLabel: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: p.onPrimary,
   },
 }));
