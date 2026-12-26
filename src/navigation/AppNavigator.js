@@ -99,12 +99,12 @@ const Stack = createNativeStackNavigator();
  * each time, and React would remount the tab (and lose its state) whenever `MainTabs`
  * re-rendered.
  */
-function withCaptureFab(ScreenComponent) {
+function withCaptureFab(ScreenComponent, { fab = true } = {}) {
   function TabScreenWithCaptureFab(props) {
     return (
       <View style={styles.tabScreenContainer}>
         <ScreenComponent {...props} />
-        <CaptureFab />
+        {fab ? <CaptureFab /> : null}
       </View>
     );
   }
@@ -168,7 +168,8 @@ const JournalTab = withCaptureFab(JournalScreen);
 // stays visible (038 FR-010, FR-015, research R1).
 const FamilyTab = withCaptureFab(FamilyStack);
 const FriendsTab = withCaptureFab(FriendsScreen);
-const PlacesTab = withCaptureFab(PlacesScreen);
+// 082 (FR-015): no add button on the Places tab (its top is one line); every other tab keeps it.
+const PlacesTab = withCaptureFab(PlacesScreen, { fab: false });
 const TimelineTab = withCaptureFab(TimelineScreen);
 
 function MainTabs() {

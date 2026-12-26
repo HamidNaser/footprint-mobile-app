@@ -196,6 +196,13 @@ describe('PlacesScreen style seam (082 T004)', () => {
   });
 });
 
+const press = (tree, id) => tree.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === id && typeof n.props.onPress === 'function').pop().props.onPress();
+// 082 T006: the sort is a menu now -- open it, pick an order.
+const pickSort = async (tree, key) => {
+  await act(async () => { press(tree, 'places-sort-toggle'); });
+  await act(async () => { press(tree, `places-sort-option-${key}`); });
+};
+
 describe('open addresses (082 FR-010)', () => {
   const open = () => [...lastProps.openPlaceIds].sort();
   beforeEach(() => mockGetAppearance.mockResolvedValue({ placesStyle: 'tree' }));
@@ -212,7 +219,7 @@ describe('open addresses (082 FR-010)', () => {
     await act(async () => { lastProps.onTogglePlaceOpen('p-zoo'); });
     expect(open()).toEqual(['p-house']);
     // A refresh (the places arrive again) never reopens the one that was closed.
-    await act(async () => { tree.root.findByProps({ testID: 'places-sort' }).props.onChange(SORTS[0]); });
+    await pickSort(tree, SORTS[0]);
     expect(open()).toEqual(['p-house']);
   });
 
@@ -221,8 +228,9 @@ describe('open addresses (082 FR-010)', () => {
     await act(async () => { lastProps.onTogglePlaceOpen('p-house'); });
     await act(async () => { tree.root.findAll((n) => n.props.testID === 'places-filter-family' && typeof n.props.onPress === 'function').pop().props.onPress(); });
     expect(open()).toEqual(['p-house', 'p-zoo']);
-    await act(async () => { tree.root.findByProps({ testID: 'places-sort' }).props.onChange(SORTS[SORTS.length - 1]); });
+    await pickSort(tree, SORTS[SORTS.length - 1]);
     expect(open()).toEqual(['p-house', 'p-zoo']);
+    await act(async () => { press(tree, 'places-search-toggle'); });
     await act(async () => { tree.root.findAllByType(TextInput)[0].props.onChangeText('Aardvark'); });
     expect(lastProps.searching).toBe(true);
     expect(open()).toEqual(['p-house', 'p-zoo']);
