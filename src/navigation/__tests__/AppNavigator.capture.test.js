@@ -77,6 +77,12 @@ const TABS = [
 ];
 
 /**
+ * 082 T005 (FR-015, FR-018): Places has no add button -- its top is one line with no room for it.
+ * Every other tab keeps its own.
+ */
+const TABS_WITHOUT_FAB = ['Places'];
+
+/**
  * Every screen AppNavigator imports, replaced with a one-line stand-in.
  *
  * `capture/CaptureScreen` is in here as of T030. It needed no stand-in while it was T013's
@@ -160,7 +166,7 @@ describe('MainTabs: the six tabs, and the capture entry point over them', () => 
     });
   });
 
-  it('renders a CaptureFab on every one of the six tabs, not just the one shown first (FR-001)', async () => {
+  it('renders a CaptureFab on every tab except Places, not just the one shown first (FR-001, 082 FR-015)', async () => {
     const { BottomTabBar } = require('@react-navigation/bottom-tabs');
 
     let tree;
@@ -173,30 +179,34 @@ describe('MainTabs: the six tabs, and the capture entry point over them', () => 
     // than asserting against whatever a previous tab left behind.
     const { navigation } = tree.root.findByType(BottomTabBar).props;
 
-    for (const [routeName, screenModuleName] of TABS) {
+    try {
+      for (const [routeName, screenModuleName] of TABS) {
+        await act(async () => {
+          navigation.navigate(routeName);
+        });
+
+        // Scoped to *this* tab's own wrapper -- not the whole tree -- so a FAB left mounted
+        // by an earlier tab (lazy screens stay mounted once visited) can't be mistaken for
+        // this one having its own. `withCaptureFab`'s wrapper carries the wrapped screen's
+        // module name in its displayName, which is how it's found here.
+        const wrapper = tree.root.find(
+          (node) => node.type && node.type.displayName === `withCaptureFab(${screenModuleName})`
+        );
+
+        // { deep: false }: TouchableOpacity forwards `testID` through several of its own
+        // internal layers (checked directly: SimpleFAB itself, two TouchableOpacity fibers,
+        // Animated.View, two host Views all carry the same testID for one logical button),
+        // so a deep findAllByProps would report 6 for a single FAB. `deep: false` stops
+        // descending once it matches the outermost one, which is what "exactly one FAB" means.
+        // Compared as a number so a failure prints a count, not a navigation element tree.
+        expect([routeName, fabsIn(wrapper).length]).toEqual([routeName, TABS_WITHOUT_FAB.includes(routeName) ? 0 : 1]);
+      }
+
+    } finally {
       await act(async () => {
-        navigation.navigate(routeName);
+        tree.unmount();
       });
-
-      // Scoped to *this* tab's own wrapper -- not the whole tree -- so a FAB left mounted
-      // by an earlier tab (lazy screens stay mounted once visited) can't be mistaken for
-      // this one having its own. `withCaptureFab`'s wrapper carries the wrapped screen's
-      // module name in its displayName, which is how it's found here.
-      const wrapper = tree.root.find(
-        (node) => node.type && node.type.displayName === `withCaptureFab(${screenModuleName})`
-      );
-
-      // { deep: false }: TouchableOpacity forwards `testID` through several of its own
-      // internal layers (checked directly: SimpleFAB itself, two TouchableOpacity fibers,
-      // Animated.View, two host Views all carry the same testID for one logical button),
-      // so a deep findAllByProps would report 6 for a single FAB. `deep: false` stops
-      // descending once it matches the outermost one, which is what "exactly one FAB" means.
-      expect(fabsIn(wrapper)).toHaveLength(1);
     }
-
-    await act(async () => {
-      tree.unmount();
-    });
   });
 
   it('opens Capture with { mode: "new" } when the FAB is pressed (FR-001)', async () => {

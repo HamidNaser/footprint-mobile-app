@@ -2,7 +2,7 @@
  * 077 T034 -- the Places screen on the phone after the redesign (US6, FR-026), changed by 079 T028
  * (the calm look, FR-001, FR-002, FR-015).
  *
- * The panel top (title, line, search, chips and ONE panel sort -- no decorative picture), group
+ * The panel top (082 T005: ONE line -- switch, search, sort menu, avatar; was title, line, search, chips and sort), group
  * rows as slim text rows (the country keeps its flag; no state, city or landmark picture, although
  * getPlacesWithPictures still hands them over), an open city's places with no "Places in <city>"
  * heading and no sort of its own, the row arrow that toggles without selecting, chips that
@@ -74,12 +74,14 @@ jest.mock('@react-navigation/native', () => {
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { ActivityIndicator, Image, Linking, Modal, Text, TextInput } from 'react-native';
+import { ActivityIndicator, Image, Linking, Modal, StyleSheet, Text, TextInput } from 'react-native';
 
 import PlacesScreen from '../PlacesScreen';
 import { placeDrawing } from '../../assets/places';
 import { getPlaces, getPlace, getPlacesWithPictures } from '../../api/PlacesApi';
 import { YearMemoriesModal } from '../../components/places';
+import { ScreenStylesService } from '../../services/ScreenStylesService';
+import { registerPlacesStyle, unregisterPlacesStyle } from '../../components/places/styles/registry';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -187,40 +189,219 @@ const openLenexa = async (tree) => {
   if (byTestID(tree, `places-group-${OLATHE}`).props.accessibilityState?.expanded) await tap(tree, `places-group-${OLATHE}`);
 };
 
-const sortControls = (tree) => {
-  const seen = [];
-  tree.root
-    .findAll((n) => typeof n.type !== 'string' && typeof n.props.testID === 'string'
-      && /sort/.test(n.props.testID) && typeof n.props.onPress === 'function')
-    .forEach((n) => { if (!seen.includes(n.props.testID)) seen.push(n.props.testID); });
-  return seen;
+const SORT_LABELS = { memories: 'Most memories', recent: 'Recently visited', name: 'A to Z' };
+// 082 T005: the one-line top. Icons are drawn (Ionicons), so a test reads them by name, never by
+// a typed glyph. The icon mock above renders each icon as a Text holding its name.
+const iconNames = (node) => node.findAllByType(Text).map(textOf);
+const openSearch = async (tree) => { await tap(tree, 'places-search-toggle'); };
+const search = async (tree, text) => {
+  if (!nodeById(tree, 'places-search-input')) await openSearch(tree);
+  await act(async () => { nodeById(tree, 'places-search-input').props.onChangeText(text); });
+};
+const openSortMenu = async (tree) => { await tap(tree, 'places-sort-toggle'); };
+const pickSort = async (tree, key) => {
+  if (!nodeById(tree, 'places-sort-menu')) await openSortMenu(tree);
+  await tap(tree, `places-sort-option-${key}`);
 };
 const imageSources = (node) => node.findAllByType(Image).map((i) => i.props.source);
 
-describe('PlacesScreen panel top (077 FR-001, 079 FR-001)', () => {
-  it('shows "Your Places" and the line, with no decorative header picture (079 FR-001)', async () => {
+// 082 T005 (FR-015, FR-009; US2): the top of Places is ONE line in every style. The switch has no
+// icons, search and sort are drawn icon buttons, the avatar is the photo or initial; no title,
+// tagline, always-visible search box, separate sort line or bell. Written ahead of the screen
+// change (T006), so it fails until then.
+describe.each(['classic', 'tree'])('PlacesScreen one-line top, style %s (082 FR-015)', (styleId) => {
+  // The tree style's List records what it is handed, so order and narrowing are read from its rows.
+  let styleProps = null;
+  const TreeStub = (props) => { styleProps = props; return null; };
+  // The ordered row keys the list shows: Classic's group rows, or the rows handed to the style.
+  const listKeys = (tree) => (styleId === 'classic' ? groupKeys(tree) : (styleProps?.rows ?? []).map((r) => r.key ?? r.id));
+  beforeEach(() => {
+    styleProps = null;
+    ScreenStylesService.getCachedPlacesStyle.mockReturnValue(styleId);
+    // A style's own list is not what is asked here; an empty one keeps the top on its own.
+    if (styleId !== 'classic') registerPlacesStyle({ id: styleId, label: styleId, List: TreeStub });
+  });
+  afterEach(() => {
+    ScreenStylesService.getCachedPlacesStyle.mockReturnValue('classic');
+    if (styleId !== 'classic') unregisterPlacesStyle(styleId);
+  });
+
+  it('is one line holding the audience switch, a search button, a sort button and the avatar', async () => {
+    const tree = await render();
+    const top = nodeById(tree, 'places-top');
+    expect(top).toBeTruthy();
+    for (const id of ['places-audience-switch', 'places-search-toggle', 'places-sort-toggle', 'places-avatar']) {
+      expect(top.findAll((n) => n.props.testID === id).length).toBeGreaterThan(0);
+    }
+    for (const chip of ['everyone', 'family', 'friends']) {
+      expect(top.findAll((n) => n.props.testID === `places-filter-${chip}`).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('has no title line, tagline, separate search box, sort line or bell', async () => {
     const tree = await render();
     const t = allText(tree);
-    expect(t).toContain('Your Places');
-    expect(t).toContain("Every place has a story. Explore the memories you've made.");
+    expect(t).not.toContain('Your Places');
+    expect(t).not.toContain("Every place has a story. Explore the memories you've made.");
+    expect(t.some((x) => x.startsWith('Sort by'))).toBe(false);
+    expect(nodeById(tree, 'places-sort')).toBeFalsy();
+    // The search field is not drawn until the search button is tapped.
+    expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+    expect(t).not.toContain('Search countries, cities or places...');
+    expect(t).not.toContain('notifications-outline');
     expect(nodeById(tree, 'places-decor')).toBeFalsy();
-    // The drawing 077 put beside the line is drawn nowhere on the screen.
     expect(imageSources(tree.root)).not.toContain(placeDrawing('city'));
   });
 
-  it('has ONE "Sort by" for the whole panel, even with a city open (079 FR-001)', async () => {
+  it('keeps the three audience options in the switch, drawn without icons (FR-009)', async () => {
     const tree = await render();
-    await openLenexa(tree);
-    expect(sortControls(tree)).toEqual(['places-sort']);
-    expect(allText(tree).filter((x) => x.startsWith('Sort by'))).toHaveLength(1);
+    const sw = nodeById(tree, 'places-audience-switch');
+    expect(sw.findAllByType(Text).map(textOf)).toEqual(['Everyone', 'Family', 'Friends']);
+    for (const name of ['globe-outline', 'heart-outline', 'people-outline']) expect(iconNames(sw)).not.toContain(name);
+    expect(sw.findAllByType(Image)).toHaveLength(0);
   });
 
-  it('keeps the search box, the three chips and the panel sort control', async () => {
+  it('draws search and sort as icons, not typed characters (FR-009)', async () => {
     const tree = await render();
+    const searchBtn = byTestID(tree, 'places-search-toggle');
+    const sortBtn = byTestID(tree, 'places-sort-toggle');
+    expect(searchBtn.findAllByType(Text).map(textOf).length).toBe(1);
+    expect(searchBtn.findAllByType(Text).map(textOf)[0]).toMatch(/^search/);
+    expect(sortBtn.findAllByType(Text).map(textOf).length).toBe(1);
+    expect(sortBtn.findAllByType(Text).map(textOf)[0]).toMatch(/^[a-z-]+$/); // an icon name, not a glyph
+    expect(sortBtn.props.accessibilityLabel).toBeTruthy();
+    expect(searchBtn.props.accessibilityLabel).toBeTruthy();
+  });
+
+  it('the audience switch still recomputes without a request', async () => {
+    const tree = await render();
+    await tap(tree, 'places-filter-family');
+    expect(byTestID(tree, 'places-filter-family').props.accessibilityState.selected).toBe(true);
+    expect(getPlacesWithPictures).toHaveBeenCalledTimes(1);
+  });
+
+  it('tapping the search button opens a full-width field on the same line, with a close control', async () => {
+    const tree = await render();
+    await openSearch(tree);
+    const top = nodeById(tree, 'places-top');
+    const input = top.findAll((n) => typeof n.type !== 'string' && n.props.testID === 'places-search-input').pop();
+    expect(input).toBeTruthy();
     expect(tree.root.findAllByType(TextInput)).toHaveLength(1);
-    for (const chip of ['everyone', 'family', 'friends']) expect(byTestID(tree, `places-filter-${chip}`)).toBeTruthy();
-    expect(byTestID(tree, 'places-sort')).toBeTruthy();
-    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('Most memories');
+    // Full width: the audience switch gives way to the field on the line.
+    expect(nodeById(tree, 'places-audience-switch')).toBeFalsy();
+    expect(top.findAll((n) => n.props.testID === 'places-search-close').length).toBeGreaterThan(0);
+    expect(iconNames(byTestID(tree, 'places-search-close'))).toHaveLength(1);
+    expect(iconNames(byTestID(tree, 'places-search-close'))[0]).toMatch(/^close/);
+  });
+
+  it('searching narrows the list, and the close control clears the text and shows the full list again', async () => {
+    const tree = await render();
+    styleProps = null; // only what the style receives once the search is typed counts
+    await search(tree, 'zzzz-no-such-place');
+    // Search reaches the style: it is told it is searching, or (no rows) is not drawn at all.
+    if (styleId === 'tree') expect(styleProps === null || styleProps.searching === true).toBe(true);
+    expect(allText(tree)).toContain('Nothing matches your search');
+    await tap(tree, 'places-search-close');
+    expect(nodeById(tree, 'places-search-input')).toBeFalsy();
+    expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+    expect(allText(tree)).not.toContain('Nothing matches your search');
+    expect(listKeys(tree).length).toBeGreaterThan(0);
+    // Opening it again starts empty.
+    await openSearch(tree);
+    expect(nodeById(tree, 'places-search-input').props.value).toBe('');
+  });
+
+  it('tapping the sort button opens a menu of the three orders with a tick on the current one', async () => {
+    const tree = await render();
+    expect(nodeById(tree, 'places-sort-menu')).toBeFalsy();
+    await openSortMenu(tree);
+    const menu = nodeById(tree, 'places-sort-menu');
+    expect(menu).toBeTruthy();
+    for (const [key, label] of Object.entries(SORT_LABELS)) {
+      expect(byTestID(tree, `places-sort-option-${key}`).findAllByType(Text).map(textOf)).toContain(label);
+    }
+    // Today's default order is Most memories, and only that one carries the tick.
+    expect(iconNames(byTestID(tree, 'places-sort-option-memories'))).toContain('checkmark');
+    expect(iconNames(byTestID(tree, 'places-sort-option-recent'))).not.toContain('checkmark');
+    expect(iconNames(byTestID(tree, 'places-sort-option-name'))).not.toContain('checkmark');
+  });
+
+  it('each audience option in the one-line top is itself at least 44 high', async () => {
+    const tree = await render();
+    for (const id of ['everyone', 'family', 'friends']) {
+      const style = StyleSheet.flatten(byTestID(tree, `places-filter-${id}`).props.style);
+      expect(style.minHeight).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it('082 T013: search, sort, avatar, close and every sort option are at least 44 x 44 (FR-019)', async () => {
+    const tree = await render();
+    const size = (id) => {
+      const style = StyleSheet.flatten(byTestID(tree, id).props.style) || {};
+      return [id, Math.max(style.width || 0, style.minWidth || 0) >= 44, Math.max(style.height || 0, style.minHeight || 0) >= 44];
+    };
+    for (const id of ['places-search-toggle', 'places-sort-toggle', 'places-avatar']) {
+      expect(size(id)).toEqual([id, true, true]);
+    }
+    await openSortMenu(tree);
+    for (const key of ['memories', 'recent', 'name']) {
+      const style = StyleSheet.flatten(byTestID(tree, `places-sort-option-${key}`).props.style) || {};
+      expect(Math.max(style.height || 0, style.minHeight || 0)).toBeGreaterThanOrEqual(44);
+    }
+    await tap(tree, 'places-sort-backdrop');
+    await openSearch(tree);
+    expect(size('places-search-close')).toEqual(['places-search-close', true, true]);
+  });
+
+  it('the sort menu is an overlay outside the top line: tapping the backdrop closes it and changes nothing', async () => {
+    const tree = await render();
+    const before = listKeys(tree);
+    await openSortMenu(tree);
+    expect(tree.root.findAllByType(Modal).some((m) => m.props.visible && m.props.transparent)).toBe(true);
+    await tap(tree, 'places-sort-backdrop');
+    expect(nodeById(tree, 'places-sort-menu')).toBeFalsy();
+    expect(listKeys(tree)).toEqual(before);
+    await openSortMenu(tree);
+    expect(iconNames(byTestID(tree, 'places-sort-option-memories'))).toContain('checkmark');
+  });
+
+  it('picking an order changes the list, moves the tick and closes the menu', async () => {
+    const tree = await render();
+    const before = listKeys(tree);
+    expect(before.length).toBeGreaterThan(0);
+    if (styleId === 'classic') expect(before).toEqual([US, KANSAS, OLATHE, LENEXA, 'c:IT']);
+    await pickSort(tree, 'name');
+    expect(nodeById(tree, 'places-sort-menu')).toBeFalsy();
+    // Both styles: the order changed (Italy first by name). Classic also checks the full order.
+    expect(listKeys(tree)).not.toEqual(before);
+    if (styleId === 'classic') expect(listKeys(tree)).toEqual(['c:IT', US, KANSAS, LENEXA, OLATHE]);
+    await openSortMenu(tree);
+    expect(iconNames(byTestID(tree, 'places-sort-option-name'))).toContain('checkmark');
+    expect(iconNames(byTestID(tree, 'places-sort-option-memories'))).not.toContain('checkmark');
+    await tap(tree, 'places-sort-option-recent');
+    expect(nodeById(tree, 'places-sort-menu')).toBeFalsy();
+    await openSortMenu(tree);
+    expect(iconNames(byTestID(tree, 'places-sort-option-recent'))).toContain('checkmark');
+  });
+
+  it('shows the person\'s initial when there is no photo, and tapping it opens Profile', async () => {
+    const tree = await render();
+    const avatar = byTestID(tree, 'places-avatar');
+    expect(avatar.findAllByType(Text).map(textOf)).toContain('N');
+    await tap(tree, 'places-avatar');
+    expect(mockNavigate).toHaveBeenCalledWith('Profile');
+  });
+});
+
+describe('PlacesScreen panel (077 FR-001, 079 FR-001)', () => {
+  it('has ONE sort for the whole panel, even with a city open (079 FR-001)', async () => {
+    const tree = await render();
+    await openLenexa(tree);
+    // Only the top's one sort button -- no per-city sort control.
+    const ids = tree.root.findAll((n) => typeof n.type !== 'string' && typeof n.props.testID === 'string'
+      && /sort/.test(n.props.testID) && typeof n.props.onPress === 'function').map((n) => n.props.testID);
+    expect([...new Set(ids)]).toEqual(['places-sort-toggle']);
+    expect(nodeById(tree, `places-city-sort-${LENEXA}`)).toBeFalsy();
   });
 
   it('reads the places and the approved pictures in one request (FR-021)', async () => {
@@ -313,10 +494,9 @@ describe('PlacesScreen group rows (077 FR-003, FR-004; 079 FR-002)', () => {
     await openLenexa(tree);
     // Most memories: Willow house (6) before Shopping and activities (2).
     expect(cardIds(tree)).toEqual(['p-house', 'p-shops']);
-    await tap(tree, 'places-sort'); // Recently visited: 2025 before 2023
+    await pickSort(tree, 'recent'); // Recently visited: 2025 before 2023
     expect(cardIds(tree)).toEqual(['p-house', 'p-shops']);
-    await tap(tree, 'places-sort'); // A to Z
-    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('A to Z');
+    await pickSort(tree, 'name'); // A to Z
     expect(cardIds(tree)).toEqual(['p-shops', 'p-house']);
   });
 
@@ -324,12 +504,16 @@ describe('PlacesScreen group rows (077 FR-003, FR-004; 079 FR-002)', () => {
     const tree = await render();
     // The first load opens the path to the first place (United States > Kansas > Olathe).
     expect(groupKeys(tree)).toEqual([US, KANSAS, OLATHE, LENEXA, 'c:IT']);
-    // Most memories -> Recently visited -> A to Z (the web's wording, FR-026).
-    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('Most memories');
-    await tap(tree, 'places-sort');
-    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('Recently visited');
-    await tap(tree, 'places-sort');
-    expect(byTestID(tree, 'places-sort').findAllByType(Text).map(textOf).join(' ')).toContain('A to Z');
+    // Most memories -> Recently visited -> A to Z (the web's wording, FR-026), now picked from the menu.
+    await openSortMenu(tree);
+    expect(iconNames(byTestID(tree, 'places-sort-option-memories'))).toContain('checkmark');
+    await pickSort(tree, 'recent');
+    await openSortMenu(tree);
+    expect(iconNames(byTestID(tree, 'places-sort-option-recent'))).toContain('checkmark');
+    await pickSort(tree, 'name');
+    await openSortMenu(tree);
+    expect(iconNames(byTestID(tree, 'places-sort-option-name'))).toContain('checkmark');
+    await tap(tree, 'places-sort-option-name');
     expect(groupKeys(tree)).toEqual(['c:IT', US, KANSAS, LENEXA, OLATHE]);
     await ensureOpen(tree, US);
     await ensureOpen(tree, KANSAS);
@@ -452,10 +636,6 @@ describe('PlacesScreen credits (077 FR-022, 079 FR-015)', () => {
 });
 
 describe('PlacesScreen empty states (077 US4 scenario 3, FR-015, FR-026)', () => {
-  const search = async (tree, text) => {
-    await act(async () => { tree.root.findByType(TextInput).props.onChangeText(text); });
-  };
-
   it('a search with no match says "Nothing matches your search" with a hint, not "No places yet"', async () => {
     const tree = await render();
     await search(tree, 'zzzz-no-such-place');

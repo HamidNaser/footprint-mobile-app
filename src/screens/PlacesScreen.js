@@ -28,6 +28,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Linking,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -50,36 +51,36 @@ import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
 import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
 import { useLook } from '../theme/LookProvider';
+import { ScreenStylesService } from '../services/ScreenStylesService';
+import { getPlacesStyle } from '../components/places/styles/registry';
+// 082 style registrations: one import line per style, each registers itself (FR-004).
+import '../components/places/styles/tree';
+import '../components/places/styles/cards';
+import { cardsCredits } from '../components/places/styles/cards/cardsCredits';
 import { makeStyles } from '../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // 077 (FR-016): the three orders, in the order a tap on a sort control steps through them.
 const SORT_LABELS = { memories: 'Most memories', recent: 'Recently visited', name: 'A to Z' };
-const nextSort = (sort) => SORTS[(SORTS.indexOf(sort) + 1) % SORTS.length];
-
-/** A sort control: "Sort by: <order>", a tap moves to the next order. */
-const SortButton = memo(({ sort, onChange, testID, accessibilityLabel }) => {
-  const { TEXT_MUTED } = usePlacesColours();
-  const styles = useStyles();
-  return (
-    <TouchableOpacity
-      testID={testID}
-      style={styles.sortButton}
-      onPress={() => onChange(nextSort(sort))}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel || `Sort by ${SORT_LABELS[sort]}`}
-    >
-      <Text style={styles.sortText}>Sort by: {SORT_LABELS[sort]}</Text>
-      <Ionicons name="chevron-down" size={14} color={TEXT_MUTED} />
-    </TouchableOpacity>
-  );
-});
 
 // A Wikimedia source page: commons.wikimedia.org, any other *.wikimedia.org or *.wikipedia.org host.
 const WIKIMEDIA = /^https?:\/\/([^/]+\.)?(wikimedia|wikipedia)\.org\//i;
 // A licence page is opened only when it is a plain web address (FR-022), as the source link is.
 const WEB_URL = /^https?:\/\//i;
+// 082: the id of the first place in a tree, in the order the tree lists them.
+const firstPlaceId = (tree) => {
+  const walk = (nodes) => {
+    for (const node of nodes) {
+      if (node.kind === 'place') return node.place?.id ?? null;
+      const found = walk(node.children || []);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(tree.children);
+};
+
 /**
  * The Wikimedia pictures (FR-022) of the drawn rows. Every candidate of each drawn place photo
  * list is credited, so a picture drawn after a fallback is credited too. 079 (FR-015): group rows
@@ -105,47 +106,134 @@ const shownCredits = (rows) => {
 };
 
 /**
- * Header with search and avatar
+ * 082 (FR-015, FR-009, FR-019): the one-line top of Places, the same in every style. The audience
+ * switch (text only), then a search button, a sort button and the avatar. Search opens a full-width
+ * field on the same line (the switch gives way to it); closing clears the text. Sort opens a small
+ * menu of the three orders with a tick on the current one. Every control is at least 44 by 44.
  */
-const Header = memo(({ user, searchQuery, onSearchChange, onAvatarPress }) => {
+const PlacesTop = memo(({ user, button, onButtonChange, searchQuery, onSearchChange, sort, onSortChange, onAvatarPress }) => {
   const { palette } = useLook();
-  const { TEXT_MUTED, PRIMARY_TEXT } = usePlacesColours();
+  const { TEXT_MUTED } = usePlacesColours();
   const styles = useStyles();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  // Where the menu sits: just below the top line. It is drawn in a Modal (outside the top's
+  // bounds, so Android delivers its touches); the anchor is measured when it opens.
+  const topRef = useRef(null);
+  const [menuTop, setMenuTop] = useState(110);
+  const toggleSort = useCallback(() => {
+    if (!sortOpen && topRef.current && typeof topRef.current.measureInWindow === 'function') {
+      topRef.current.measureInWindow((x, y, w, h) => {
+        if (Number.isFinite(y) && Number.isFinite(h) && h > 0) setMenuTop(y + h);
+      });
+    }
+    setSortOpen((open) => !open);
+  }, [sortOpen]);
+
+  const closeSearch = useCallback(() => {
+    onSearchChange('');
+    setSearchOpen(false);
+  }, [onSearchChange]);
+  const openSearch = useCallback(() => {
+    setSortOpen(false);
+    setSearchOpen(true);
+  }, []);
+  const pickSort = useCallback((key) => {
+    onSortChange(key);
+    setSortOpen(false);
+  }, [onSortChange]);
+
   return (
-    <View style={styles.header}>
-      <View style={styles.headerTop}>
-        <View style={styles.headerTitleRow}>
-          <Ionicons name="location" size={22} color={PRIMARY_TEXT} />
-          <Text style={styles.headerTitle}>Your Places</Text>
-        </View>
-        <View style={styles.headerRight}>
-          <TouchableOpacity style={styles.headerIcon}>
-            <Ionicons name="notifications-outline" size={24} color={palette.text} />
-          </TouchableOpacity>
-          <TouchableOpacity onPress={onAvatarPress}>
-            {/* The signed-in person's own avatar: initials when there is no photo, never a
-                stranger's face (055 User Story 3 item 5). */}
-            <Avatar src={user?.avatarUrl} name={user?.name} size={36} style={styles.headerAvatar} />
-          </TouchableOpacity>
-        </View>
+    <View testID="places-top" style={styles.top} ref={topRef} collapsable={false}>
+      <View style={styles.topLine}>
+        {searchOpen ? (
+          <>
+            <View style={styles.searchField}>
+              <Ionicons name="search" size={18} color={TEXT_MUTED} style={styles.searchIcon} />
+              <TextInput
+                testID="places-search-input"
+                style={styles.searchInput}
+                placeholder="Search countries, cities or places..."
+                placeholderTextColor={TEXT_MUTED}
+                value={searchQuery}
+                onChangeText={onSearchChange}
+                autoFocus
+              />
+            </View>
+            <TouchableOpacity
+              testID="places-search-close"
+              style={styles.topButton}
+              onPress={closeSearch}
+              accessibilityRole="button"
+              accessibilityLabel="Close search"
+            >
+              <Ionicons name="close" size={22} color={palette.text} />
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <View style={styles.topSwitch}>
+              <PlacesAudienceSwitch value={button} onChange={onButtonChange} compact />
+            </View>
+            <TouchableOpacity
+              testID="places-search-toggle"
+              style={styles.topButton}
+              onPress={openSearch}
+              accessibilityRole="button"
+              accessibilityLabel="Search places"
+            >
+              <Ionicons name="search" size={22} color={palette.text} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="places-sort-toggle"
+              style={styles.topButton}
+              onPress={toggleSort}
+              accessibilityRole="button"
+              accessibilityLabel={`Sort places, now ${SORT_LABELS[sort]}`}
+              accessibilityState={{ expanded: sortOpen }}
+            >
+              <Ionicons name="swap-vertical" size={22} color={palette.text} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              testID="places-avatar"
+              style={styles.topButton}
+              onPress={onAvatarPress}
+              accessibilityRole="button"
+              accessibilityLabel="Your profile"
+            >
+              {/* The signed-in person's own avatar: initials when there is no photo, never a
+                  stranger's face (055 User Story 3 item 5). */}
+              <Avatar src={user?.avatarUrl} name={user?.name} size={36} style={styles.headerAvatar} />
+            </TouchableOpacity>
+          </>
+        )}
       </View>
-
-      {/* 077 FR-001: the line under the title (079 FR-001: no decorative picture). */}
-      <View style={styles.taglineRow}>
-        <Text style={styles.tagline}>Every place has a story. Explore the memories you've made.</Text>
-      </View>
-
-      {/* Search Box */}
-      <View style={styles.searchContainer}>
-        <Ionicons name="search" size={18} color={TEXT_MUTED} style={styles.searchIcon} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search countries, cities or places..."
-          placeholderTextColor={TEXT_MUTED}
-          value={searchQuery}
-          onChangeText={onSearchChange}
-        />
-      </View>
+      {sortOpen && !searchOpen ? (
+        <Modal transparent visible animationType="none" onRequestClose={() => setSortOpen(false)} statusBarTranslucent>
+          <Pressable
+            testID="places-sort-backdrop"
+            style={styles.sortBackdrop}
+            onPress={() => setSortOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close sort menu"
+          />
+          <View testID="places-sort-menu" style={[styles.sortMenu, { top: menuTop }]} accessibilityRole="menu">
+            {SORTS.map((key) => (
+              <TouchableOpacity
+                key={key}
+                testID={`places-sort-option-${key}`}
+                style={styles.sortOption}
+                onPress={() => pickSort(key)}
+                accessibilityRole="menuitem"
+                accessibilityState={{ selected: sort === key }}
+              >
+                <Text style={[styles.sortOptionText, sort === key && styles.sortOptionTextCurrent]}>{SORT_LABELS[key]}</Text>
+                {sort === key ? <Ionicons name="checkmark" size={18} color={palette.text} /> : null}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </Modal>
+      ) : null}
     </View>
   );
 });
@@ -405,7 +493,7 @@ const PlaceDetailModal = memo(({
 
 
 export default function PlacesScreen() {
-  const { palette } = useLook();
+  const { palette, look } = useLook();
   const { PRIMARY_TEXT, TEXT_MUTED } = usePlacesColours();
   const styles = useStyles();
   const navigation = useNavigation();
@@ -417,6 +505,10 @@ export default function PlacesScreen() {
   // the first place (077 US1 scenario 1, as the web's openPathTo); after that only the person
   // opens or closes them, and a refetch or refresh never reopens or closes one (FR-006).
   const [openKeys, setOpenKeys] = useState(() => new Set());
+  // 082 FR-010: the addresses (places) open in Tree and Cards -- several at once, each closed by
+  // its own arrow. Used only by the new styles; Classic keeps its single selected place. The
+  // first address is opened once, on the first load; after that only the person changes it.
+  const [openPlaceIds, setOpenPlaceIds] = useState(() => new Set());
   // 077 (FR-016): the panel's one order. 079 (FR-001): there is no per-city order any more.
   const [sort, setSort] = useState(SORTS[0]);
   const [showCredits, setShowCredits] = useState(false);
@@ -489,6 +581,29 @@ export default function PlacesScreen() {
   // without attaching a debugger. Keep the reason and show it.
   const [loadError, setLoadError] = useState(null);
 
+  // 082: the account's Places style. Only ever read from the service's cache for THIS account
+  // (a late or other-account answer is discarded there and never reaches the screen).
+  const ownerUserId = user?.id;
+  const [placesStyleId, setPlacesStyleId] = useState(() =>
+    ScreenStylesService.getCachedPlacesStyle(ownerUserId));
+  useEffect(() => {
+    let alive = true;
+    const sync = () => { if (alive) setPlacesStyleId(ScreenStylesService.getCachedPlacesStyle(ownerUserId)); };
+    sync();
+    const unsubscribe = ScreenStylesService.addListener(sync);
+    // After an app restart the style is on disk, not in memory yet.
+    ScreenStylesService.loadCached().then(sync, () => {});
+    return () => { alive = false; unsubscribe(); };
+  }, [ownerUserId]);
+  // Ask the server whenever Places gains focus, so a style chosen on another device shows up.
+  useFocusEffect(
+    useCallback(() => {
+      if (!ownerUserId) return;
+      ScreenStylesService.fetchPlacesStyle(ownerUserId).catch(() => {});
+    }, [ownerUserId]),
+  );
+  const StyleList = getPlacesStyle(placesStyleId).List;
+
   const mountedRef = useRef(true);
   const hasLoadedRef = useRef(false);
   // Orders overlapping loads (refocus + pull-to-refresh): only the latest request's answer counts.
@@ -526,6 +641,11 @@ export default function PlacesScreen() {
         // Only on the first load: a group the person closed later is never reopened.
         return firstLoad ? new Set([...kept, ...firstPlacePath(everyone)]) : kept;
       });
+      // 082 FR-010: on the first load, the first address is open (as Classic opens its path).
+      if (firstLoad) {
+        const firstId = firstPlaceId(everyone);
+        if (firstId) setOpenPlaceIds((prev) => new Set([...prev, firstId]));
+      }
       hasLoadedRef.current = true;
     } catch (err) {
       console.warn('[PlacesScreen] Failed to load places:', err?.status, err?.code, err?.message);
@@ -587,7 +707,11 @@ export default function PlacesScreen() {
     () => visibleRows(tree, openKeys, { searching }),
     [tree, openKeys, searching],
   );
-  const credits = useMemo(() => shownCredits(rows), [rows]);
+  // 082 US4: Cards also draws the state and city pictures, so it also credits them.
+  const credits = useMemo(
+    () => (placesStyleId === 'cards' ? cardsCredits(rows, shownCredits(rows)) : shownCredits(rows)),
+    [rows, placesStyleId],
+  );
   // 079 FR-003: an open city's own places gathered into one tray row each.
   const drawnRows = useMemo(() => groupPlaceRuns(rows), [rows]);
 
@@ -602,6 +726,16 @@ export default function PlacesScreen() {
       return next;
     });
   }, [searching]);
+
+  // 082: the arrow on one address opens or closes just that one.
+  const onTogglePlaceOpen = useCallback((placeId) => {
+    setOpenPlaceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(placeId)) next.delete(placeId);
+      else next.add(placeId);
+      return next;
+    });
+  }, []);
 
   const handleAvatarPress = useCallback(() => {
     navigation.navigate('Profile');
@@ -628,7 +762,8 @@ export default function PlacesScreen() {
 
   const handleYearPress = useCallback((place, year) => {
     setSelectedPlace(place);
-    setSelectedYear(year);
+    // The new styles pass the year row; Classic passes the number.
+    setSelectedYear(typeof year === 'object' && year ? year.year : year);
     setShowYearMemories(true);
     enrichSelectedPlace(place);
   }, [enrichSelectedPlace]);
@@ -698,23 +833,32 @@ export default function PlacesScreen() {
     if (selectedPlace) enrichSelectedPlace(selectedPlace);
   }, [selectedPlace, enrichSelectedPlace]);
 
+  // FR-022: the credits for the Wikimedia pictures on screen (every style).
+  const openCredits = useCallback(() => setShowCredits(true), []);
+  const creditsLink = (
+    <TouchableOpacity
+      testID="places-credits-link"
+      style={styles.creditsLink}
+      onPress={openCredits}
+      accessibilityRole="link"
+    >
+      <Text style={styles.creditsLinkText}>Place pictures: credits</Text>
+    </TouchableOpacity>
+  );
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Header with Search */}
-      <Header 
-        user={user} 
+      {/* 082 FR-015: the one-line top -- switch, search, sort menu, avatar */}
+      <PlacesTop
+        user={user}
+        button={button}
+        onButtonChange={setButton}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        onAvatarPress={handleAvatarPress} 
+        sort={sort}
+        onSortChange={setSort}
+        onAvatarPress={handleAvatarPress}
       />
-
-      {/* Filter Tabs: 077 T044, a soft segmented switch of the Places screen's own (FR-030) */}
-      <PlacesAudienceSwitch value={button} onChange={setButton} />
-
-      {/* 077 FR-016: the panel's own order (countries, states, cities). */}
-      <View style={styles.sortBar}>
-        <SortButton testID="places-sort" sort={sort} onChange={setSort} />
-      </View>
 
       {/* Places List */}
       <ViewportScrollView 
@@ -744,6 +888,30 @@ export default function PlacesScreen() {
               <Text style={styles.retryButtonText}>Try again</Text>
             </TouchableOpacity>
           </View>
+        ) : rows.length > 0 && StyleList ? (
+          // 082: a registered style draws the list; loading, error and empty states stay here.
+          <>
+            <StyleList
+              tree={tree}
+              rows={rows}
+              drawnRows={drawnRows}
+              openKeys={openKeys}
+              onToggleGroup={toggleGroup}
+              searching={searching}
+              openPlaceIds={openPlaceIds}
+              onTogglePlaceOpen={onTogglePlaceOpen}
+              onPlacePress={handlePlacePress}
+              onYearPress={handleYearPress}
+              selectedPlaceId={selectedPlace?.id ?? null}
+              pictures={pictures}
+              credits={credits}
+              onShowCredits={openCredits}
+              viewer={user}
+              themeName={look}
+              button={button}
+            />
+            {creditsLink}
+          </>
         ) : rows.length > 0 ? (
           <>
             {drawnRows.map((row) => {
@@ -795,15 +963,7 @@ export default function PlacesScreen() {
                 />
               );
             })}
-            {/* FR-022: the credits for the Wikimedia pictures on screen. */}
-            <TouchableOpacity
-              testID="places-credits-link"
-              style={styles.creditsLink}
-              onPress={() => setShowCredits(true)}
-              accessibilityRole="link"
-            >
-              <Text style={styles.creditsLinkText}>Place pictures: credits</Text>
-            </TouchableOpacity>
+            {creditsLink}
           </>
         ) : loadError ? (
           <View style={styles.emptyState}>
@@ -973,32 +1133,26 @@ const useStyles = makeStyles((p) => {
     backgroundColor: BACKGROUND_COLOR,
   },
 
-  // Header
-  header: {
+  // 082: the one-line top (56 high, controls at least 44 by 44).
+  top: {
     backgroundColor: SURFACE_COLOR,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: BORDER_COLOR,
+    zIndex: 10,
   },
-  headerTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: TEXT_COLOR,
-  },
-  headerRight: {
+  topLine: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    paddingHorizontal: 16,
+    gap: 2,
   },
-  headerIcon: {
-    padding: 4,
+  topSwitch: { flex: 1, marginRight: 4 },
+  topButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerAvatar: {
     width: 36,
@@ -1007,15 +1161,14 @@ const useStyles = makeStyles((p) => {
     borderWidth: 2,
     borderColor: PRIMARY_COLOR,
   },
-
-  // Search
-  searchContainer: {
+  searchField: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: p.fillGreyOnPanel,
     borderRadius: 10,
     paddingHorizontal: 12,
-    height: 40,
+    height: 44,
   },
   searchIcon: {
     marginRight: 8,
@@ -1025,6 +1178,34 @@ const useStyles = makeStyles((p) => {
     fontSize: 14,
     color: TEXT_COLOR,
   },
+  sortBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  sortMenu: {
+    position: 'absolute',
+    right: 16,
+    minWidth: 190,
+    backgroundColor: SURFACE_COLOR,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: BORDER_COLOR,
+    paddingVertical: 4,
+    elevation: 6,
+  },
+  sortOption: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+  },
+  sortOptionText: { fontSize: 14, color: TEXT_COLOR },
+  sortOptionTextCurrent: { fontWeight: '700' },
 
   // Places List
   placesList: {
@@ -1274,40 +1455,7 @@ const useStyles = makeStyles((p) => {
     color: TEXT_MUTED,
   },
 
-  // 077: the panel top, the sort control and the picture credits.
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  // 079 FR-001: the line alone, with no picture beside it any more.
-  taglineRow: {
-    marginBottom: 12,
-  },
-  tagline: {
-    fontSize: 13,
-    fontStyle: 'italic',
-    color: TEXT_MUTED,
-  },
-  sortBar: {
-    backgroundColor: SURFACE_COLOR,
-    paddingHorizontal: 16,
-    paddingBottom: 8,
-    alignItems: 'flex-end',
-    borderBottomWidth: 1,
-    borderBottomColor: BORDER_COLOR,
-  },
-  sortButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 4,
-  },
-  sortText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: TEXT_MUTED,
-  },
+  // 077: the picture credits.
   creditsLink: {
     alignSelf: 'center',
     paddingVertical: 8,

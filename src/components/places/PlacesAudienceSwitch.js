@@ -22,25 +22,28 @@ export const PLACE_FILTERS = [
   { id: 'friends', label: 'Friends', icon: 'people-outline' },
 ];
 
-function PlacesAudienceSwitch({ value, onChange }) {
+/** `compact`: the one-line Places top (082) -- text only, no outer padding, fills its slot. */
+function PlacesAudienceSwitch({ value, onChange, compact = false }) {
   const { palette } = useLook();
   const styles = useStyles();
   return (
-    <View style={styles.container}>
-      <View testID="places-audience-switch" style={styles.track} accessibilityRole="tablist">
+    <View style={compact ? undefined : styles.container}>
+      <View testID="places-audience-switch" style={[styles.track, compact && styles.trackCompact]} accessibilityRole="tablist">
         {PLACE_FILTERS.map((filter) => {
           const selected = value === filter.id;
           return (
             <TouchableOpacity
               key={filter.id}
               testID={`places-filter-${filter.id}`}
-              style={[styles.option, selected && styles.optionSelected]}
+              style={[styles.option, compact && styles.optionCompact, selected && styles.optionSelected]}
               onPress={() => onChange(filter.id)}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               accessibilityLabel={filter.label}
             >
-              <Ionicons name={filter.icon} size={15} color={selected ? palette.primaryText : palette.textSecondary} />
+              {compact ? null : (
+                <Ionicons name={filter.icon} size={15} color={selected ? palette.primaryText : palette.textSecondary} />
+              )}
               <Text style={[styles.label, selected && styles.labelSelected]}>{filter.label}</Text>
             </TouchableOpacity>
           );
@@ -61,6 +64,7 @@ const useStyles = makeStyles((p) => ({
     borderRadius: 999,
     backgroundColor: p.placesTint,
   },
+  trackCompact: { padding: 0 },
   option: {
     flex: 1,
     flexDirection: 'row',
@@ -70,6 +74,7 @@ const useStyles = makeStyles((p) => ({
     paddingVertical: 7,
     borderRadius: 999,
   },
+  optionCompact: { minHeight: 44, paddingVertical: 0 },
   optionSelected: {
     backgroundColor: p.surface,
     shadowColor: p.shadow,

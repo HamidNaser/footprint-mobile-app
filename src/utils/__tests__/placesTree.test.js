@@ -861,3 +861,45 @@ describe('firstPlacePath (077 US1 scenario 1: open the path to the first place o
     ]);
   });
 });
+
+describe('082 visibleCircles and newestFirst', () => {
+  const { visibleCircles, newestFirst } = require('../placesTree');
+  const pp = (userId, relations, memoryCount) => ({ userId, relations, memoryCount, avatar: `${userId}.jpg` });
+
+  it('puts the viewer first, then the others in the order given', () => {
+    const r = visibleCircles([pp('a', ['friend'], 9), pp('me', ['self'], 1), pp('b', ['family'], 3)]);
+    expect(r.shown.map((x) => x.userId)).toEqual(['me', 'a', 'b']);
+    expect(r.extra).toBe(0);
+  });
+  it('shows at most three and counts the rest as extra', () => {
+    const people = [pp('a', ['friend'], 9), pp('b', ['friend'], 8), pp('me', ['self'], 1), pp('c', ['friend'], 7), pp('d', ['friend'], 6)];
+    const r = visibleCircles(people);
+    expect(r.shown.map((x) => x.userId)).toEqual(['me', 'a', 'b']);
+    expect(r.extra).toBe(2);
+  });
+  it('one, two or three people give that many circles and no extra', () => {
+    for (const n of [1, 2, 3]) {
+      const r = visibleCircles(Array.from({ length: n }, (_, i) => pp(`u${i}`, ['friend'], 1)));
+      expect(r.shown).toHaveLength(n);
+      expect(r.extra).toBe(0);
+    }
+  });
+  it('drops people with no memories there, the viewer included', () => {
+    const r = visibleCircles([pp('me', ['self'], 0), pp('a', ['family'], 0), pp('b', ['friend'], 2)]);
+    expect(r.shown.map((x) => x.userId)).toEqual(['b']);
+    expect(r.extra).toBe(0);
+  });
+  it('honours max and tolerates nothing', () => {
+    expect(visibleCircles([pp('a', [], 1), pp('b', [], 1)], { max: 1 })).toEqual({ shown: [expect.objectContaining({ userId: 'a' })], extra: 1 });
+    expect(visibleCircles(undefined)).toEqual({ shown: [], extra: 0 });
+  });
+  it('sorts years newest first without changing the input', () => {
+    const years = [{ year: 2019 }, { year: 2023 }, { year: 2020 }];
+    expect(newestFirst(years).map((y) => y.year)).toEqual([2023, 2020, 2019]);
+    expect(years.map((y) => y.year)).toEqual([2019, 2023, 2020]);
+  });
+  it('leaves contributorsOf with four circles', () => {
+    const people = ['a', 'b', 'c', 'd', 'e'].map((u) => pp(u, ['friend'], 1));
+    expect(contributorsOf({ years: [{ year: 2020, people }] }, 'everyone').shown).toHaveLength(4);
+  });
+});

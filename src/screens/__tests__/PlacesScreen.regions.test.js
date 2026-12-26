@@ -453,7 +453,11 @@ describe('PlacesScreen counts mean memories (025 US3)', () => {
 });
 
 describe('PlacesScreen search inside the tree (025 US4)', () => {
+  // 082 T006: the search field opens from the top's search button, so open it first if needed.
   const type = async (tree, text) => {
+    if (!tree.root.findAllByType(TextInput).length) {
+      await act(async () => { byTestID(tree, 'places-search-toggle').props.onPress(); });
+    }
     await act(async () => {
       tree.root.findByType(TextInput).props.onChangeText(text);
     });
@@ -528,10 +532,12 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
     expect(allText(tree)).toContain('Try a different search');
   });
 
-  it('switching button while searching keeps the search and applies the new counts', async () => {
+  it('picking the audience and then searching applies the search and the audience counts together', async () => {
     const tree = await render();
-    await type(tree, 'col');
+    // 082 T006: the switch gives way to the search field while it is open, so pick the audience
+    // first, then search; the search and the audience's counts still apply together.
     await tap(tree, 'places-filter-friends');
+    await type(tree, 'col');
     expect(tree.root.findByType(TextInput).props.value).toBe('col');
     expect(cardIds(tree)).toEqual(['p-colosseum']);
     // Friends: Colosseum 2019 is 9 (FR-013) plus 2023's 4.

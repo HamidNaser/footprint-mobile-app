@@ -24,6 +24,9 @@ import { StyleSheet } from 'react-native';
 import { renderLook, unmountAll } from '../../../theme/testing/lookKit';
 import PlaceCard from '../PlaceCard';
 import PlaceGroupHeader from '../PlaceGroupHeader';
+import TreeStyleList from '../styles/tree/TreeStyleList';
+import CardsStyleList from '../styles/cards/CardsStyleList';
+import { buildPlacesTree, visibleRows, groupPlaceRuns } from '../../../utils/placesTree';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -85,5 +88,64 @@ describe.each(LOOKS)('079 T029 every tappable row is at least 44 points tall (%s
       const s = flat(tappable(tree, `place-year-p1-${year}`));
       expect([year, s.minHeight >= TOUCH]).toEqual([year, true]);
     });
+  });
+});
+
+/**
+ * 082 T013 (FR-019) -- the Tree and Cards lists: every group row, address arrow, year row and
+ * "View all" button asks for at least 44 x 44 by itself (no hitSlop to lean on). The top line,
+ * the sort menu and the Screen styles page are measured in PlacesScreen.panelTop.test.js and
+ * ScreenStylesScreen.test.js.
+ */
+const lenexa = { country: 'United States', countryCode: 'US', region: 'Kansas', city: 'Lenexa' };
+const styledPlaces = [
+  {
+    id: 'p1', name: '10 Maple St', subtitle: '', geography: lenexa,
+    years: [{ year: 2026, people: [person('a'), person('b')] }, { year: 2021, people: [person('a')] }],
+  },
+  { id: 'p2', name: '12 Maple St', subtitle: '', geography: lenexa, years: [{ year: 2020, people: [person('b')] }] },
+];
+const GROUPS = ['c:US', 'c:US/r:Kansas', 'c:US/r:Kansas/t:Lenexa'];
+const listProps = (look) => {
+  const tree = buildPlacesTree(styledPlaces, { button: 'everyone', pictures: [] });
+  const openKeys = new Set(GROUPS);
+  const rows = visibleRows(tree, openKeys);
+  return {
+    tree, rows, drawnRows: groupPlaceRuns(rows), openKeys, onToggleGroup: () => {}, searching: false,
+    openPlaceIds: new Set(['p1']), onTogglePlaceOpen: () => {}, onPlacePress: () => {}, onYearPress: () => {},
+    selectedPlaceId: null, pictures: [], credits: [], onShowCredits: () => {}, viewer: { id: 'a', name: 'A' },
+    themeName: look, button: 'everyone',
+  };
+};
+const size = (tree, id) => {
+  const s = flat(tappable(tree, id));
+  return { h: Math.max(s.height || 0, s.minHeight || 0), w: Math.max(s.width || 0, s.minWidth || 0) };
+};
+const reaches = (tree, id, { width = false } = {}) => {
+  const { h, w } = size(tree, id);
+  expect([id, h >= TOUCH]).toEqual([id, true]);
+  if (width) expect([id, w >= TOUCH]).toEqual([id, true]);
+};
+
+describe.each(LOOKS)('082 T013 Tree and Cards controls are at least 44 points (%s, FR-019)', (look) => {
+  it('Tree: group rows, address row, arrow (44 x 44) and year rows', async () => {
+    const tree = await renderLook(<TreeStyleList {...listProps(look)} />, look);
+    GROUPS.forEach((key) => reaches(tree, `tree-group-${key}`));
+    reaches(tree, 'tree-place-p1');
+    reaches(tree, 'tree-place-p2');
+    reaches(tree, 'tree-arrow-p1', { width: true });
+    reaches(tree, 'tree-arrow-p2', { width: true });
+    [2026, 2021].forEach((y) => reaches(tree, `tree-year-p1-${y}`));
+  });
+
+  it('Cards: group rows, address card, round arrow (44 x 44), year rows and "View all"', async () => {
+    const tree = await renderLook(<CardsStyleList {...listProps(look)} />, look);
+    GROUPS.forEach((key) => reaches(tree, `cards-group-${key}`));
+    reaches(tree, 'cards-place-p1');
+    reaches(tree, 'cards-place-p2');
+    reaches(tree, 'cards-arrow-p1', { width: true });
+    reaches(tree, 'cards-arrow-p2', { width: true });
+    [2026, 2021].forEach((y) => reaches(tree, `cards-year-p1-${y}`));
+    reaches(tree, 'cards-viewall-p1');
   });
 });
