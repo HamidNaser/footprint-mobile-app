@@ -1,0 +1,46 @@
+/**
+ * 084 T012: the heading row (contract section 4): the heading in 10.5px bold capitals with
+ * letter spacing .16em, an optional note, round icon buttons (`actions` are `RoundIconButton`
+ * props) and optional `children`. The row keeps its height with no actions.
+ */
+import React from 'react';
+import { Text, View } from 'react-native';
+
+import { useFrameColours } from './useFrameColours';
+import { RoundIconButton } from './RoundIconButton';
+
+const HEADING_SIZE = 10.5;
+
+const layout = {
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 32, paddingHorizontal: 16, paddingVertical: 4, gap: 9 },
+  text: { flex: 1 },
+  title: { fontSize: HEADING_SIZE, fontWeight: '700', textTransform: 'uppercase', letterSpacing: HEADING_SIZE * 0.16 },
+  note: { fontSize: 11, marginTop: 1 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+};
+
+export function HeadingRow({ title, note, actions = [], children }) {
+  const { panel } = useFrameColours();
+  return (
+    <View testID="heading-row" style={layout.row}>
+      <View style={layout.text}>
+        <Text accessibilityRole="header" testID="heading-row-title" style={[layout.title, { color: panel.text }]}>
+          {title}
+        </Text>
+        {note ? (
+          <Text testID="heading-row-note" style={[layout.note, { color: panel.text, opacity: 0.75 }]}>{note}</Text>
+        ) : null}
+      </View>
+      {children}
+      {actions.length > 0 ? (
+        <View style={layout.actions}>
+          {actions.map((action) => (
+            <RoundIconButton key={action.label} {...action} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export default HeadingRow;
