@@ -39,15 +39,21 @@ const DETAILS = [
 
 const presentValue = (value) => (typeof value === 'string' ? value.trim() : value);
 
+/** The lines a friend shows, as "Label value" strings, only for values present. */
+const detailLinesOf = (friend) => DETAILS
+  .map(([key, label]) => [label, presentValue(friend[key])])
+  .filter(([, value]) => value)
+  .map(([label, value]) => `${label} ${value}`);
+
 function FriendDetails({ friend, onPress }) {
   const { panel } = useFrameColours();
-  const lines = DETAILS
-    .map(([key, label]) => [label, presentValue(friend[key])])
-    .filter(([, value]) => value);
+  const lines = detailLinesOf(friend);
   if (lines.length === 0) return null;
   return (
     // The whole card opens the journal, as Classic's did: the lines call the same handler as the
-    // row, hidden from screen readers so each friend stays one button (the row's).
+    // row. The row's button speaks them (its accessibility hint carries them; its label stays the name), so each line's Text is hidden
+    // from screen readers (Android no-hide-descendants, iOS accessibilityElementsHidden) and each
+    // friend stays one button.
     <Pressable
       testID="friend-detail-lines"
       onPress={onPress ? () => onPress(friend) : undefined}
@@ -55,9 +61,16 @@ function FriendDetails({ friend, onPress }) {
       importantForAccessibility="no"
       style={layout.details}
     >
-      {lines.map(([label, value]) => (
-        <Text key={label} testID="friend-detail-line" numberOfLines={1} style={[layout.line, { color: panel.text }]}>
-          {`${label} ${value}`}
+      {lines.map((text) => (
+        <Text
+          key={text}
+          testID="friend-detail-line"
+          numberOfLines={1}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          style={[layout.line, { color: panel.text }]}
+        >
+          {text}
         </Text>
       ))}
     </Pressable>
@@ -80,6 +93,7 @@ export function FriendCardList({
               onPress={onFriendPress}
               onDots={onDots}
               starFor={starFor}
+              hint={detailLinesOf(friend).join(', ') || undefined}
             >
               <FriendDetails friend={friend} onPress={onFriendPress} />
               {renderUnder ? renderUnder(friend) : null}

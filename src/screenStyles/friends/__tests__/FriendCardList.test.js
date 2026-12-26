@@ -169,4 +169,24 @@ describe.each(['white', 'dark'])('FriendCardList (%s)', (look) => {
     const t = mount(<FriendCardList friends={FRIENDS} />);
     t.root.findAll((n) => n.type === Text).forEach((n) => expect(styleOf(n).color).toBeTruthy());
   });
+
+  it('each friend button speaks the name and every detail line', () => {
+    const t = mount(<FriendCardList friends={[PRIYA, NOBODY]} onFriendPress={() => {}} />);
+    const buttons = pressers(t, 'new-person-press');
+    expect(buttons[0].props.accessibilityLabel).toBe('Priya Shah');
+    expect(buttons[0].props.accessibilityHint).toBe('Lives in Seattle, Born March 4, Went to MIT, Works at Microsoft');
+    const last = buttons[buttons.length - 1];
+    expect(last.props.accessibilityLabel).toBe('Sam Lee');
+    expect(last.props.accessibilityHint).toBeUndefined();
+  });
+
+  it('the detail Text pieces are hidden from screen readers', () => {
+    const t = mount(<FriendCardList friends={[PRIYA]} />);
+    const lines = hosts(t, 'friend-detail-line');
+    expect(lines).toHaveLength(4);
+    lines.forEach((n) => {
+      expect(n.props.importantForAccessibility).toBe('no-hide-descendants');
+      expect(n.props.accessibilityElementsHidden).toBe(true);
+    });
+  });
 });

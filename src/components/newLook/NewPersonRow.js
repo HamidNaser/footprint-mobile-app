@@ -3,7 +3,8 @@
  * optional extra, star, three dots and chevron; `children` is the inline area under the row.
  * It draws no card surface (the host wraps it in `Card`). `displayName` (default `name`) is the
  * name shown; `name` stays the full name in the row's and the dots' accessible names. The row, the star and the dots each do
- * only their own action. A selected row has the selected fill and the strong edge, unless
+ * only their own action. `hint` (092, optional string) is the row button's accessibility hint, for details a host
+ * draws under the row. A selected row has the selected fill and the strong edge, unless
  * `selectedSurface={false}` (092: the host's selected `Card` is the highlight, so the row only
  * reports the selected state and draws no second surface inside it).
  */
@@ -26,7 +27,7 @@ const layout = {
 
 export function NewPersonRow({
   name, displayName, uri, you, lines, extra, star, onDots, selected, onPress, chevron, small, children, hideName, lineTestID,
-  selectedSurface = true,
+  selectedSurface = true, hint,
 }) {
   const { panel } = useFrameColours();
   const shown = displayName || name;
@@ -62,6 +63,7 @@ export function NewPersonRow({
             testID="new-person-press"
             accessibilityRole="button"
             accessibilityLabel={label}
+            accessibilityHint={hint}
             accessibilityState={{ selected: !!selected }}
             onPress={onPress}
             style={layout.main}

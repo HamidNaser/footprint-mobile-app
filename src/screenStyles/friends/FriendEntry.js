@@ -21,7 +21,7 @@ import { useFrameColours } from '../frame/useFrameColours';
 const STAR_TARGET = { minWidth: 44, minHeight: 44 };
 
 export function FriendEntry({
-  friend, small, selected, selectedSurface, onPress, onDots, starFor, star, children,
+  friend, small, selected, selectedSurface, onPress, onDots, starFor, star, hint, children,
 }) {
   const { panel } = useFrameColours();
   const glyphStyle = useMemo(() => ({ fontSize: 17, color: panel.text }), [panel.text]);
@@ -39,6 +39,7 @@ export function FriendEntry({
       star={shownStar}
       selected={selected}
       selectedSurface={selectedSurface}
+      hint={hint}
       onPress={onPress ? () => onPress(friend) : undefined}
       onDots={friend.id && onDots ? () => onDots(friend) : undefined}
     >
