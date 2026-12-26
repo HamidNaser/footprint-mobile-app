@@ -4,7 +4,7 @@
  * share it. The whole row is the tap target that picks the style.
  *
  * `preview` is whatever draws the picture (Places: a live preview; a screen section: a box).
- * `selectedColour` is an optional picked-border colour. `framed` (084 T019, from
+ * `framed` (084 T019, from
  * `usePickerLook()`) draws the restyled row of brief "Screen styles picker": white (Dark: card),
  * 12px corners, 9px padding, 14px gap, 8px below, 10px side margin; picked 2px in `c`, others 1px
  * line; name 13.5 bold; "✓ In use" 12.5 semibold. Without it the row looks as it always has.
@@ -17,7 +17,7 @@ import { useLook } from '../../theme/LookProvider';
 import { makeStyles } from '../../theme/makeStyles';
 
 export default function OptionRow({
-  rowTestID, inUseTestID, label, selected, inUse, onPress, preview, selectedColour, framed,
+  rowTestID, inUseTestID, label, selected, inUse, onPress, preview, framed,
 }) {
   const { palette } = useLook();
   const styles = useStyles();
@@ -52,7 +52,7 @@ export default function OptionRow({
   return (
     <TouchableOpacity
       testID={rowTestID}
-      style={[styles.option, selected && styles.optionSelected, selected && selectedColour ? { borderColor: selectedColour } : null]}
+      style={[styles.option, selected && styles.optionSelected]}
       onPress={onPress}
       accessibilityRole="radio"
       accessibilityState={{ selected }}

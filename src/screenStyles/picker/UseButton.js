@@ -1,7 +1,7 @@
 /**
  * 084 T016 -- the "Use this style" button, extracted unchanged from today's Places footer.
  * Disabled only while saving unless the caller says otherwise (`disabled`, T018's "pick equals
- * what is in use"). `colour` is an optional fill. `framed` (084 T019, from `usePickerLook()`)
+ * what is in use"). `framed` (084 T019, from `usePickerLook()`)
  * draws the restyled button of brief "Screen styles picker": full width, 12px corners, fill `c`
  * (40% opacity while off, i.e. the pick is not different or a save is running), white 13px
  * semibold, 10px padding, at least 44 high.
@@ -11,7 +11,7 @@ import { Pressable, Text, TouchableOpacity } from 'react-native';
 
 import { makeStyles } from '../../theme/makeStyles';
 
-export default function UseButton({ buttonTestID, onPress, saving, disabled, colour, framed }) {
+export default function UseButton({ buttonTestID, onPress, saving, disabled, framed }) {
   const styles = useStyles();
   const off = !!saving || !!disabled;
   if (framed) {
@@ -35,7 +35,7 @@ export default function UseButton({ buttonTestID, onPress, saving, disabled, col
   return (
     <TouchableOpacity
       testID={buttonTestID}
-      style={[styles.useButton, (saving || disabled) && styles.useButtonBusy, colour ? { backgroundColor: colour } : null]}
+      style={[styles.useButton, (saving || disabled) && styles.useButtonBusy]}
       onPress={onPress}
       disabled={off}
       accessibilityRole="button"
