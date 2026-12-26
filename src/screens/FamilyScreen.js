@@ -806,7 +806,7 @@ const LocationFAB = memo(({ onPress }) => {
 /**
  * Main FamilyScreen Component
  */
-export default function FamilyScreen({ navigation, route }) {
+export default function FamilyScreen({ navigation, route, newLook: NewLook }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { user, accessToken } = useAuth();
@@ -1004,6 +1004,8 @@ export default function FamilyScreen({ navigation, route }) {
   const peopleForAdd = useMemo(
     () => (peopleData?.people ?? []).map((p) => ({ id: p.id, name: p.name, isMe: p.isMe === true })), [peopleData],
   );
+  // 088 T013: the New look opens its own add page in the tab; Classic keeps `AddRelative`.
+  const addRelativeRoute = NewLook ? 'NewAddRelative' : 'AddRelative';
 
   // The ⋮ sheet (038 T011, FR-001/FR-006): who it is open for, and the advisory access check
   // for an account holder, fed into `menuFor` once it resolves.
@@ -1125,7 +1127,7 @@ export default function FamilyScreen({ navigation, route }) {
     const person = menuPerson;
     if (!person) return;
     handleMenuClose();
-    navigation.navigate('AddRelative', {
+    navigation.navigate(addRelativeRoute, {
       people: peopleForAdd,
       edit: {
         id: person.id,
@@ -1135,7 +1137,7 @@ export default function FamilyScreen({ navigation, route }) {
         hasDied: person.hasDied === true || (person.deathYear ?? 0) > 0,
       },
     });
-  }, [menuPerson, navigation, handleMenuClose, peopleForAdd]);
+  }, [menuPerson, navigation, handleMenuClose, peopleForAdd, addRelativeRoute]);
 
   // 072 T024 (US4.6): the person's way to "Joined into one person", for a kept join too.
   const handleOpenJoined = useCallback(() => {
@@ -1254,7 +1256,7 @@ export default function FamilyScreen({ navigation, route }) {
   // 072 T018: "Place in the tree" on the unplaced card. A hand box opens the connection page; a person with an
   // account has no box to PATCH, so it goes to the word sheet on their link (or says the link was not found).
   const [linkMissing, setLinkMissing] = useState(false);
-  const handlePlaceBox = useCallback((p) => navigation.navigate('AddRelative', { place: { id: p.id, name: p.name }, people: peopleForAdd }), [navigation, peopleForAdd]);
+  const handlePlaceBox = useCallback((p) => navigation.navigate(addRelativeRoute, { place: { id: p.id, name: p.name }, people: peopleForAdd }), [navigation, peopleForAdd, addRelativeRoute]);
   const handlePlaceAccount = useCallback(async (p) => {
     setLinkMissing(false);
     let link = null;
@@ -1394,6 +1396,99 @@ export default function FamilyScreen({ navigation, route }) {
     console.log('Location FAB pressed');
     // TODO: Show family members on map
   }, []);
+
+  // 088 T013: the New look, after every hook. It gets what this screen already computes, grouped
+  // as in data-model.md, and draws everything itself: no sheet, no location button, no switch.
+  // Everyone's rows are read by the New Everyone body itself (`useEveryoneRows`, as Classic's
+  // `EveryoneView` does), so they are read only while Everyone shows, exactly as today.
+  if (NewLook) {
+    const model = {
+      who: {
+        navigation,
+        route,
+        user,
+        accessToken,
+        isFamilyOf,
+        familyOfUserId,
+        familyOfTree,
+        familyOfLoading,
+        familyOfReady,
+        familyOfFirstName,
+        backLabel,
+        treeOwnerIdParam,
+        familyNotice,
+        familyNoticeText: familyNotice ? familyNoticeText(familyNotice) : null,
+        goBack: () => navigation.goBack?.(),
+        goHome: () => navigation.popToTop?.(),
+      },
+      tab: { activeView: activeView === 'members' ? 'members' : 'me', setActiveView },
+      tree: {
+        branchData: branchSource,
+        peopleData: peopleSource,
+        unplacedData: isFamilyOf ? [] : unplacedData,
+        truncated: isFamilyOf ? familyOfTree?.truncated === true : ownTruncated === true,
+        isLoading: isFamilyOf ? false : isLoading,
+        error: isFamilyOf ? null : error,
+        refresh,
+        standInOwner: isFamilyOf ? null : standInOwner,
+        birthYears,
+      },
+      everyone: { accessToken, treeVersion: peopleData, everyoneReload },
+      people: {
+        selectedId,
+        starFor,
+        renderStar,
+        onFamilyPress: handleFamilyPress,
+        onChainCardPress: handleChainCardPress,
+        onMemberPress: handleMemberPress,
+        onEveryonePress: handleEveryonePress,
+      },
+      menu: {
+        menuPerson,
+        menuRows,
+        menuDetails,
+        menuLink,
+        menuJoin,
+        open: handleMenuPress,
+        close: handleMenuClose,
+        onShowFamily: handleShowFamily,
+        onViewProfile: handleViewProfile,
+        onBlock: handleBlock,
+        onChangeWord: handleChangeWord,
+        onRemove: handleRemove,
+        onRemoveWhy: handleRemoveWhy,
+        onEdit: handleEditBox,
+        onSuggest: handleSuggestBox,
+        onJoined: handleOpenJoined,
+        blockTarget,
+        onBlockClose: handleBlockClose,
+        wordTarget,
+        onWordClose: handleWordClose,
+        removeTarget,
+        onRemoveClose: handleRemoveClose,
+      },
+      extras: {
+        joins,
+        offers,
+        offersFailed,
+        reloadOffers,
+        offerGenerations,
+        offersHidden,
+        onOfferDone: handleOfferDone,
+        onChooseOffer: handleChooseOffer,
+        waitingCount,
+        peopleForAdd,
+        onPlaceBox: handlePlaceBox,
+        onPlaceAccount: handlePlaceAccount,
+        linkMissing,
+        openAddRelative: () => navigation.navigate('NewAddRelative', { people: peopleForAdd }),
+        openInvite: () => navigation.navigate('NewInvite', { kind: 'family' }),
+        openRequests: () => navigation.navigate('NewRequests', { returnTab: 'Family' }),
+        openJoined: (join) => navigation.navigate('JoinedIntoOne', { join }),
+      },
+    };
+    return <NewLook model={model} />;
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
