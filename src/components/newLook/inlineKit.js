@@ -45,7 +45,7 @@ export function InlineFailed({ children, testID }) {
   return <Text testID={testID} accessibilityRole="alert" style={[layout.text, { color: palette.dangerStrong }]}>{children}</Text>;
 }
 
-export function InlineButton({ label, onPress, primary = false, disabled = false, testID }) {
+export function InlineButton({ label, onPress, primary = false, disabled = false, testID, accessibilityLabel }) {
   const { panel } = useFrameColours();
   const { palette } = useLook();
   const fill = primary ? { backgroundColor: panel.strong, borderColor: panel.strong } : { backgroundColor: panel.card[0], borderColor: panel.line };
@@ -54,7 +54,7 @@ export function InlineButton({ label, onPress, primary = false, disabled = false
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel || label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}

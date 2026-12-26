@@ -232,23 +232,32 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       act(() => tree.unmount());
       jest.clearAllMocks();
       await mount();
-      // Classic's second `getEveryone` is its offer cards above the tabs (`useOfferCards`), which
-      // New does not draw here; the Everyone body's own requests are the same as Classic's.
+      // 088 T016: New draws the offer cards too (`useOfferCards`), so New makes exactly Classic's requests.
       expect(classic[0]).toBe(2);
-      expect([getEveryone.mock.calls.length, getMemoryCounts.mock.calls.length, getFamilyOffers.mock.calls.length]).toEqual([1, classic[1], classic[2]]);
+      expect([getEveryone.mock.calls.length, getMemoryCounts.mock.calls.length, getFamilyOffers.mock.calls.length]).toEqual(classic);
       expect(getEveryone).toHaveBeenCalledWith('tok');
     });
 
-    it('rows are not read while Branch shows', async () => {
-      await act(async () => {
-        tree = renderer.create(
-          <FamilyViewProvider initialView="me">
-            <FamilyScreen navigation={mockNav} route={{ name: 'FamilyHome', key: 'k-home' }} newLook={NewFamilyView} />
-          </FamilyViewProvider>,
-        );
-      });
-      await flush();
-      expect(getEveryone).not.toHaveBeenCalled();
+    it('rows are not read while Branch shows: New reads exactly what Classic reads on Branch', async () => {
+      const onBranch = async (newLook) => {
+        await act(async () => {
+          tree = renderer.create(
+            <FamilyViewProvider initialView="me">
+              <FamilyScreen navigation={mockNav} route={{ name: 'FamilyHome', key: 'k-home' }} newLook={newLook} />
+            </FamilyViewProvider>,
+          );
+        });
+        await flush();
+        const calls = [getEveryone.mock.calls.length, getMemoryCounts.mock.calls.length];
+        act(() => tree.unmount());
+        tree = null;
+        jest.clearAllMocks();
+        return calls;
+      };
+      const classic = await onBranch(null);
+      // Classic's only Branch read is the offer cards' names; the rows (counts) are not read.
+      expect(classic[1]).toBe(0);
+      expect(await onBranch(NewFamilyView)).toEqual(classic);
     });
   });
 
@@ -264,9 +273,10 @@ describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
       getEveryone.mockRejectedValueOnce(new Error('x'));
       const root = await mount();
       expect(texts(root)).toContain("Couldn't load your family");
+      const before = getEveryone.mock.calls.length; // the rows' read and, as in Classic, the offer cards'
       await press(byLabel(root, 'Try again'));
       await flush();
-      expect(getEveryone).toHaveBeenCalledTimes(2);
+      expect(getEveryone).toHaveBeenCalledTimes(before + 1);
       expect(rowsOf(root)).toHaveLength(6);
     });
 

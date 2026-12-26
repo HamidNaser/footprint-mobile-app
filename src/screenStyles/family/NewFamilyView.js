@@ -7,17 +7,19 @@
  * Branch draws `NewBranch` (T014) and Everyone `NewEveryone` (T015) at the `BODIES` seam below.
  */
 import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { NewPage } from '../frame/NewPage';
 import { NewHeader } from '../frame/NewHeader';
 import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { HeadingRow } from '../frame/HeadingRow';
-import { useFrameColours } from '../frame/useFrameColours';
 import ViewingBar from '../../components/family/ViewingBar';
 import { AddRelativeIcon, InviteIcon, RequestsIcon } from './icons';
 import NewBranch from './NewBranch';
 import NewEveryone from './NewEveryone';
+import NewByWord from './NewByWord';
+import NewNotices from './NewNotices';
+import NewUnplaced from './NewUnplaced';
 import { NewFamilyState } from './NewFamilyState';
 
 export { NewFamilyState };
@@ -30,15 +32,34 @@ const layout = {
   headingGap: { marginBottom: 8 },
   body: { flex: 1 },
   bodyContent: { paddingHorizontal: 10, paddingBottom: 16 },
-  row: { paddingVertical: 6, fontSize: 13 },
 };
 
-/** Branch: today's loading and failed states, then `NewBranch` (T014). */
+/**
+ * Branch: today's loading and failed states, then `NewBranch` (T014), the people placed by a word
+ * (T016) and, on your own family, the unplaced card and the link-missing line. "No family recorded
+ * yet." (inside `NewBranch`) appears only with nobody placed by a word, so it never competes.
+ */
 function BranchBody({ model }) {
   const { branchData, isLoading, error, refresh } = model.tree;
   if (!branchData && isLoading) return <NewFamilyState text="Loading your family…" />;
   if (!branchData && error) return <NewFamilyState text="Couldn't load your family" onRetry={refresh} />;
-  return <NewBranch model={model} />;
+  const { unplacedData } = model.tree;
+  const { onPlaceBox, onPlaceAccount, linkMissing } = model.extras;
+  return (
+    <>
+      <NewBranch model={model} />
+      <NewByWord model={model} />
+      {model.who.isFamilyOf ? null : (
+        <NewUnplaced
+          people={unplacedData}
+          viewerId={model.who.user?.id}
+          onPlace={onPlaceBox}
+          onPlaceAccount={onPlaceAccount}
+          linkMissing={linkMissing}
+        />
+      )}
+    </>
+  );
 }
 
 function EveryoneBody({ model }) {
@@ -53,7 +74,6 @@ function requestsLabel(count) {
 }
 
 export default function NewFamilyView({ model }) {
-  const { panel } = useFrameColours();
   const { who, tab, extras } = model;
   const activeId = tab.activeView === 'members' ? 'members' : 'me';
   const Body = BODIES[activeId];
@@ -87,13 +107,11 @@ export default function NewFamilyView({ model }) {
         )}
       </View>
       <ScrollView style={layout.body} contentContainerStyle={layout.bodyContent} showsVerticalScrollIndicator={false}>
+        <NewNotices model={model} />
         {who.isFamilyOf && !who.familyOfTree && who.familyOfLoading ? (
           <NewFamilyState text={`Loading ${who.familyOfFirstName}'s family…`} />
         ) : null}
         {who.familyOfReady ? <Body model={model} /> : null}
-        {who.familyNoticeText ? (
-          <Text style={[layout.row, { color: panel.text }]}>{who.familyNoticeText}</Text>
-        ) : null}
       </ScrollView>
     </NewPage>
   );
