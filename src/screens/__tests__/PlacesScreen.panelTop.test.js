@@ -334,6 +334,25 @@ describe.each(['classic', 'tree'])('PlacesScreen one-line top, style %s (082 FR-
     }
   });
 
+  it('082 T013: search, sort, avatar, close and every sort option are at least 44 x 44 (FR-019)', async () => {
+    const tree = await render();
+    const size = (id) => {
+      const style = StyleSheet.flatten(byTestID(tree, id).props.style) || {};
+      return [id, Math.max(style.width || 0, style.minWidth || 0) >= 44, Math.max(style.height || 0, style.minHeight || 0) >= 44];
+    };
+    for (const id of ['places-search-toggle', 'places-sort-toggle', 'places-avatar']) {
+      expect(size(id)).toEqual([id, true, true]);
+    }
+    await openSortMenu(tree);
+    for (const key of ['memories', 'recent', 'name']) {
+      const style = StyleSheet.flatten(byTestID(tree, `places-sort-option-${key}`).props.style) || {};
+      expect(Math.max(style.height || 0, style.minHeight || 0)).toBeGreaterThanOrEqual(44);
+    }
+    await tap(tree, 'places-sort-backdrop');
+    await openSearch(tree);
+    expect(size('places-search-close')).toEqual(['places-search-close', true, true]);
+  });
+
   it('the sort menu is an overlay outside the top line: tapping the backdrop closes it and changes nothing', async () => {
     const tree = await render();
     const before = listKeys(tree);
