@@ -78,9 +78,17 @@ jest.mock('../../api/SettingsApi', () => ({
   },
 }));
 
-jest.mock('../../services/SettingsService', () => ({
-  SettingsService: { getUserId: async () => 'u-owner' },
-}));
+// The current user (ScreenStylesService checks an answer still belongs to them) and what
+// LookProvider reads for the look.
+jest.mock('../../services/SettingsService', () => {
+  const service = {
+    getUserId: async () => 'u-owner',
+    getTheme: async () => null,
+    setTheme: async () => {},
+    addListener: () => () => {},
+  };
+  return { __esModule: true, SettingsService: service, default: service };
+});
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
@@ -105,6 +113,7 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0))
 
 const inUseIds = (tree) => IDS.filter((id) => !!byId(tree, `screen-styles-in-use-${id}`));
 
+const mounted = [];
 const render = async ({ look = 'white', navigation = { goBack: jest.fn(), navigate: jest.fn() } } = {}) => {
   let tree;
   await act(async () => {
@@ -115,6 +124,7 @@ const render = async ({ look = 'white', navigation = { goBack: jest.fn(), naviga
     );
   });
   await flush();
+  mounted.push(tree);
   return tree;
 };
 
@@ -122,6 +132,11 @@ const press = async (node) => {
   await act(async () => { node.props.onPress(); });
   await flush();
 };
+
+// Unmounted after each test, so the next test's clear() tells no screen left over from this one.
+afterEach(() => {
+  act(() => { mounted.splice(0).forEach((t) => t.unmount()); });
+});
 
 beforeEach(async () => {
   Object.keys(mockStore).forEach((k) => delete mockStore[k]);

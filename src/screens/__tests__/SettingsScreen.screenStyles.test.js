@@ -61,6 +61,13 @@ jest.mock('../../context', () => ({
   useSync: () => ({ pendingCount: 0, failedCount: 0, isSyncing: false, triggerSync: jest.fn() }),
 }));
 
+// Two-step sign-in status: off (unstubbed it reaches the network and warns).
+jest.mock('../../api/SecondStepApi', () => ({
+  __esModule: true,
+  getStatus: async () => ({ enabled: false }),
+  default: { getStatus: async () => ({ enabled: false }) },
+}));
+
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
