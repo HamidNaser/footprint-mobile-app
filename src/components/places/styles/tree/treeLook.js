@@ -80,8 +80,8 @@ const build = (c) => ({
   nameLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 3 },
   pin: { marginTop: 3 },
   addressName: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: c.text },
-  // The arrow: 32 wide plus 6 each side of hitSlop = 44, and 44 high (FR-019).
-  arrow: { width: 32, height: 44, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  // The arrow: 44 wide and 44 high by itself, no hitSlop (FR-019).
+  arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
 
   // ---- the open card: two shades (outer card, inner lighter years box) ----
   // No gradient library is installed (no expo-linear-gradient): the 135deg cardFrom -> cardTo

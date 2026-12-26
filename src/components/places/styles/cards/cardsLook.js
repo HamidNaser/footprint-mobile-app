@@ -85,7 +85,7 @@ const build = (c) => {
     arrowOpen: { marginTop: 4 },
 
     // The open card's ONE row: circles | pin "City, State". Never wrapped.
-    meta: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', marginTop: 8 },
+    meta: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', paddingHorizontal: 10, paddingBottom: 8 },
     bar: { width: 1, height: 18, backgroundColor: c.strongEdge, marginHorizontal: 8 },
     city: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0 },
     cityText: { fontSize: 12, color: c.text, marginLeft: 3, flexShrink: 1 },
@@ -121,6 +121,7 @@ const build = (c) => {
       paddingHorizontal: 6,
     },
     yearRow: { flexDirection: 'row', alignItems: 'center', minHeight: 45, paddingRight: 2 },
+    yearBody: { flex: 1, flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
     yearDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.edge },
     // The dot on one unbroken line: each row draws its piece of the line through its full height
     // (half on the first and last rows), so the pieces meet with no gap.

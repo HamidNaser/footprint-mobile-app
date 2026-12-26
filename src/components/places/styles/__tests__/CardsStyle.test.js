@@ -281,6 +281,43 @@ describe('Cards style (082 US4)', () => {
       expect(texts(city)).toEqual(['Lenexa, Kansas']);
     });
 
+    it('draws the faces and city row under the photo at the full card width, not in the narrow text column', () => {
+      const { r } = render({ openPlaceIds: new Set(['p1']) });
+      const meta = must(r, 'cards-meta-p1');
+      // Not inside the photo-and-name press area (where only ~54pt is left for the city) ...
+      expect(must(r, 'cards-place-p1').findAll((n) => n === meta).length).toBe(0);
+      // ... but a direct child of the card itself, so it spans the card's width.
+      expect(must(r, 'cards-card-p1').findAll((n) => n.props.testID === 'cards-meta-p1').length).toBeGreaterThan(0);
+      const city = flat(must(r, 'cards-city-p1'));
+      expect(city.flexShrink).toBe(1);
+      expect(must(r, 'cards-city-p1').findAllByType(Text).filter((n) => n.props.numberOfLines === 1 && n.props.ellipsizeMode === 'tail')).toHaveLength(1);
+    });
+
+    it('draws no divider bar in the meta row when there are no circles, and none when there is no city', () => {
+      const CardsPlaceCard = require('../cards/CardsPlaceCard').default;
+      const mk = (geography, people) => {
+        let r;
+        act(() => {
+          r = TestRenderer.create(
+            <CardsPlaceCard
+              node={{ place: { id: 'q', name: 'Q', geography }, count: 1, photos: [], contributors: { people }, years: [] }}
+              open
+              onTogglePlaceOpen={() => {}}
+              onPlacePress={() => {}}
+              onYearPress={() => {}}
+              themeName="white"
+            />,
+          );
+        });
+        return r;
+      };
+      const geo = { city: 'Lenexa', region: 'Kansas', country: 'United States' };
+      expect(host(mk(geo, [ann]), 'cards-bar-q')).toBeTruthy();
+      expect(host(mk(geo, []), 'cards-bar-q')).toBeUndefined();
+      expect(host(mk(geo, [zero]), 'cards-bar-q')).toBeUndefined();
+      expect(host(mk({ country: '' }, [ann]), 'cards-bar-q')).toBeUndefined();
+    });
+
     it('shows the name, the memory count, and "View all memories from this place" opening that place', () => {
       const { r, props } = render({ openPlaceIds: new Set(['p1']) });
       const card = texts(must(r, 'cards-place-p1'));

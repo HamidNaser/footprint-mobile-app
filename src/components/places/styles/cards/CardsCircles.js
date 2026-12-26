@@ -38,7 +38,7 @@ function CardsCircles({ people, themeName, testID }) {
           key={person.userId || i}
           style={[styles.ring, i > 0 && styles.ringOverlap, { zIndex: shown.length - i + 1 }]}
         >
-          <Face person={person} styles={styles} />
+          <Face key={person.avatar || 'none'} person={person} styles={styles} />
         </View>
       ))}
       {extra > 0 ? (

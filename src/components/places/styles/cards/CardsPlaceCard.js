@@ -3,8 +3,10 @@
  *
  * Closed: a bordered row -- the address photo (66 x 45), the name (wrapping, never cut off), the
  * memory count and the round chevron (down). No circles, as drawn.
- * Open: a card -- the large photo (108 x 86), the name, the count, then ONE row: circles (24) | pin
- * "City, State" (the city shortened with "..." when very long, the row never wraps); under it the
+ * Open: a card -- the large photo (108 x 86), the name, the count; then, on its own line at the
+ * card's FULL width under that block (beside the photo only ~54 points are left on a phone, which
+ * cut an ordinary city off), ONE row: circles (24) | pin "City, State" (the city shortened with
+ * "..." only when very long, the row never wraps); under it the
  * years box (newest first) and "View all memories from this place". The chevron is up.
  *
  * The arrow has its own 44-point target and only opens or closes this address; the rest of the
@@ -17,7 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import PlacePicture from '../../PlacePicture';
 import IWasHereIndicator from '../../IWasHereIndicator';
 import { memoriesLabel } from '../../PlaceCard';
-import { newestFirst } from '../../../../utils/placesTree';
+import { newestFirst, visibleCircles } from '../../../../utils/placesTree';
 import CardsCircles from './CardsCircles';
 import CardsYearRow from './CardsYearRow';
 import { cardsLook } from './cardsLook';
@@ -38,6 +40,7 @@ function CardsPlaceCard({ node, open, onTogglePlaceOpen, onPlacePress, onYearPre
   const years = useMemo(() => (open ? newestFirst(node.years) : []), [open, node.years]);
   const city = open ? cityLine(place) : '';
   const people = contributors ? contributors.people || contributors.shown : [];
+  const hasCircles = open && visibleCircles(people).shown.length > 0;
 
   return (
     <View testID={`cards-card-${id}`} style={[styles.card, open ? styles.cardOpen : styles.cardClosed]}>
@@ -61,20 +64,6 @@ function CardsPlaceCard({ node, open, onTogglePlaceOpen, onPlacePress, onYearPre
           <View style={styles.textColumn}>
             <Text style={[styles.placeName, open && styles.placeNameOpen, { color: colours.text }]}>{place.name}</Text>
             <Text style={[styles.placeCount, { color: colours.textSecondary }]}>{memoriesLabel(count)}</Text>
-            {open ? (
-              <View testID={`cards-meta-${id}`} style={styles.meta}>
-                <CardsCircles testID={`cards-faces-${id}`} people={people} themeName={themeName} />
-                {city ? (
-                  <>
-                    <View style={styles.bar} />
-                    <View testID={`cards-city-${id}`} style={styles.city}>
-                      <Ionicons name="location-outline" size={14} color={colours.textSecondary} />
-                      <Text style={[styles.cityText, { color: colours.text }]} numberOfLines={1} ellipsizeMode="tail">{city}</Text>
-                    </View>
-                  </>
-                ) : null}
-              </View>
-            ) : null}
           </View>
         </TouchableOpacity>
         <TouchableOpacity
@@ -90,6 +79,27 @@ function CardsPlaceCard({ node, open, onTogglePlaceOpen, onPlacePress, onYearPre
           </View>
         </TouchableOpacity>
       </View>
+
+      {open && (hasCircles || city) ? (
+        <TouchableOpacity
+          testID={`cards-meta-${id}`}
+          style={styles.meta}
+          onPress={pressCard}
+          activeOpacity={0.7}
+          accessible={false}
+        >
+          <CardsCircles testID={`cards-faces-${id}`} people={people} themeName={themeName} />
+          {city ? (
+            <>
+              {hasCircles ? <View testID={`cards-bar-${id}`} style={styles.bar} /> : null}
+              <View testID={`cards-city-${id}`} style={styles.city}>
+                <Ionicons name="location-outline" size={14} color={colours.textSecondary} />
+                <Text style={[styles.cityText, { color: colours.text }]} numberOfLines={1} ellipsizeMode="tail">{city}</Text>
+              </View>
+            </>
+          ) : null}
+        </TouchableOpacity>
+      ) : null}
 
       {open && years.length ? (
         <View testID={`cards-years-${id}`} style={styles.years}>

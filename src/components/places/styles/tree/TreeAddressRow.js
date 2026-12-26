@@ -19,7 +19,6 @@ import TreeYears from './TreeYears';
 import { INDENT, treeLook } from './treeLook';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const ARROW_SLOP = { left: 6, right: 6, top: 0, bottom: 0 };
 
 function TreeAddressRow({ node, open, look, onPlacePress, onTogglePlaceOpen, onYearPress, onRowLayout }) {
   const { c, s } = treeLook(look);
@@ -69,7 +68,6 @@ function TreeAddressRow({ node, open, look, onPlacePress, onTogglePlaceOpen, onY
     <Pressable
       testID={`tree-arrow-${id}`}
       style={s.arrow}
-      hitSlop={ARROW_SLOP}
       onPress={onArrow}
       accessibilityRole="button"
       accessibilityState={{ expanded: open }}

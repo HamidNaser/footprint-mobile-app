@@ -18,7 +18,7 @@ function CardsYearRow({ place, view, first, last, onYearPress, themeName }) {
   return (
     <TouchableOpacity
       testID={`cards-year-${id}-${view.year}`}
-      style={[styles.yearRow, !first && styles.yearDivider]}
+      style={styles.yearRow}
       onPress={press}
       accessibilityRole="button"
       accessibilityLabel={`${view.year}, ${memoriesLabel(view.count)}`}
@@ -29,17 +29,19 @@ function CardsYearRow({ place, view, first, last, onYearPress, themeName }) {
         )}
         <View style={styles.railDot} />
       </View>
-      <View testID={`cards-year-chip-${id}-${view.year}`} style={styles.yearChip}>
-        <Text style={[styles.yearChipText, { color: colours.text }]}>{String(view.year)}</Text>
-      </View>
-      <CardsCircles testID={`cards-year-faces-${id}-${view.year}`} people={view.people} themeName={themeName} />
-      <View style={styles.yearSpacer} />
-      <View testID={`cards-year-count-${id}-${view.year}`} style={styles.memoriesChip}>
-        <Ionicons name="image-outline" size={14} color={colours.onMemoriesChip} />
-        <Text style={[styles.memoriesChipText, { color: colours.onMemoriesChip }]}>{String(view.count)}</Text>
-      </View>
-      <View style={styles.yearChevron}>
-        <Ionicons name="chevron-forward" size={16} color={colours.textSecondary} />
+      <View style={[styles.yearBody, !first && styles.yearDivider]}>
+        <View testID={`cards-year-chip-${id}-${view.year}`} style={styles.yearChip}>
+          <Text style={[styles.yearChipText, { color: colours.text }]}>{String(view.year)}</Text>
+        </View>
+        <CardsCircles testID={`cards-year-faces-${id}-${view.year}`} people={view.people} themeName={themeName} />
+        <View style={styles.yearSpacer} />
+        <View testID={`cards-year-count-${id}-${view.year}`} style={styles.memoriesChip}>
+          <Ionicons name="image-outline" size={14} color={colours.onMemoriesChip} />
+          <Text style={[styles.memoriesChipText, { color: colours.onMemoriesChip }]}>{String(view.count)}</Text>
+        </View>
+        <View style={styles.yearChevron}>
+          <Ionicons name="chevron-forward" size={16} color={colours.textSecondary} />
+        </View>
       </View>
     </TouchableOpacity>
   );

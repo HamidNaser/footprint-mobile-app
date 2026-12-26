@@ -159,6 +159,20 @@ const centre = (rect) => rect.y + rect.height / 2;
 
 // ---- tests ----------------------------------------------------------------------------------
 
+describe('TreeStyleList: address arrow target', () => {
+  it('the arrow is itself 44 wide and 44 high, with no reliance on hitSlop outside its row', () => {
+    const r = render(propsFor({ openPlaceIds: new Set(['p1']) }));
+    for (const id of ['tree-arrow-p1', 'tree-arrow-p3']) {
+      const node = find(r, id);
+      const host = hostsOf(r, id)[0] || node;
+      const st = StyleSheet.flatten(host.props.style) || {};
+      expect(st.width).toBeGreaterThanOrEqual(44);
+      expect(st.height).toBeGreaterThanOrEqual(44);
+      expect(node.props.hitSlop || host.props.hitSlop).toBeUndefined();
+    }
+  });
+});
+
 describe('TreeStyleList: several addresses open', () => {
   it('draws both open addresses with their years, and each arrow toggles only its own id', () => {
     const props = propsFor({ openPlaceIds: new Set(['p1', 'p2']) });
