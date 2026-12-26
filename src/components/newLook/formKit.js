@@ -50,7 +50,7 @@ export function TextField({ testID, value, onChangeText, placeholder, ...rest })
 }
 
 /** A field that opens its list below it. `options` is [{ value, label }]. */
-export function InlineSelect({ fieldID, value, options, placeholder, open, onToggle, onPick, optionTestID }) {
+export function InlineSelect({ fieldID, value, options, placeholder, open, onToggle, onPick, optionTestID, disabled = false }) {
   const { panel } = useFrameColours();
   const { palette } = useLook();
   const chosen = options.find((o) => o.value === value);
@@ -59,7 +59,8 @@ export function InlineSelect({ fieldID, value, options, placeholder, open, onTog
       <Pressable
         testID={fieldID}
         accessibilityRole="button"
-        accessibilityState={{ expanded: !!open }}
+        accessibilityState={{ expanded: !!open, disabled }}
+        disabled={disabled}
         onPress={onToggle}
         style={formLayout.touch}
       >

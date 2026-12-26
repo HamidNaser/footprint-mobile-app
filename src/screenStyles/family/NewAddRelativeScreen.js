@@ -87,6 +87,7 @@ export default function NewAddRelativeScreen({ navigation, route }) {
                 value={F.word}
                 options={wordOptions}
                 placeholder={CHOOSE_WORD_PLACEHOLDER}
+                disabled={F.busy}
                 open={open === 'word'}
                 onToggle={() => toggle('word')}
                 onPick={(v) => { F.setWord(v); setOpen(null); }}
@@ -100,6 +101,7 @@ export default function NewAddRelativeScreen({ navigation, route }) {
                     value={F.personId}
                     options={personOptions}
                     placeholder={CHOOSE_WORD_PLACEHOLDER}
+                    disabled={F.busy}
                     open={open === 'person'}
                     onToggle={() => toggle('person')}
                     onPick={(v) => { F.setRelatedToId(v); setOpen(null); }}
@@ -131,7 +133,7 @@ export default function NewAddRelativeScreen({ navigation, route }) {
 
           <View style={layout.buttons}>
             <InlineButton testID="new-relative-cancel" label={CANCEL_BUTTON} disabled={F.busy} onPress={() => navigation.goBack()} />
-            <InlineButton testID="new-relative-save" label="Save" primary disabled={!F.canSave} onPress={F.handleSave} />
+            <InlineButton testID="new-relative-save" label="Save" primary busy={F.busy} disabled={!F.canSave} onPress={F.handleSave} />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

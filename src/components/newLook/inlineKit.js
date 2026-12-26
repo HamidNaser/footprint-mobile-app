@@ -4,7 +4,7 @@
  * and an error line. Colours come from the frame and the theme only.
  */
 import React from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
 import { useLook } from '../../theme/LookProvider';
@@ -45,7 +45,7 @@ export function InlineFailed({ children, testID }) {
   return <Text testID={testID} accessibilityRole="alert" style={[layout.text, { color: palette.dangerStrong }]}>{children}</Text>;
 }
 
-export function InlineButton({ label, onPress, primary = false, disabled = false, testID, accessibilityLabel }) {
+export function InlineButton({ label, onPress, primary = false, disabled = false, busy = false, testID, accessibilityLabel }) {
   const { panel } = useFrameColours();
   const { palette } = useLook();
   const fill = primary ? { backgroundColor: panel.strong, borderColor: panel.strong } : { backgroundColor: panel.card[0], borderColor: panel.line };
@@ -60,7 +60,7 @@ export function InlineButton({ label, onPress, primary = false, disabled = false
       onPress={onPress}
       style={[layout.button, { borderWidth: 1 }, fill, disabled && { opacity: 0.5 }]}
     >
-      <Text style={[layout.buttonText, { color: ink }]}>{label}</Text>
+      {busy ? <ActivityIndicator testID={testID && `${testID}-busy`} color={ink} /> : <Text style={[layout.buttonText, { color: ink }]}>{label}</Text>}
     </Pressable>
   );
 }

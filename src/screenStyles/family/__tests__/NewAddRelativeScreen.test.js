@@ -275,6 +275,26 @@ describe.each(['white', 'dark'])('NewAddRelativeScreen (%s)', (look) => {
     });
   });
 
+  describe('while saving', () => {
+    it('disables both lists and shows a spinner on Save, then restores them', async () => {
+      let finish;
+      addRelative.mockReturnValue(new Promise((r) => { finish = r; }));
+      const root = mount();
+      type(root, 'new-relative-name', 'Rana');
+      await press(root, 'new-relative-word');
+      await press(root, 'new-relative-word-Parent');
+      expect(has(root, 'new-relative-save-busy')).toBe(false);
+      await press(root, 'new-relative-save');
+      expect(pressable(root, 'new-relative-word').props.disabled).toBe(true);
+      expect(pressable(root, 'new-relative-person').props.disabled).toBe(true);
+      expect(has(root, 'new-relative-save-busy')).toBe(true);
+      expect(byId(root, 'new-relative-save').props.disabled).toBe(true);
+      await act(async () => { finish({ id: 'b1' }); });
+      expect(pressable(root, 'new-relative-word').props.disabled).toBe(false);
+      expect(has(root, 'new-relative-save-busy')).toBe(false);
+    });
+  });
+
   describe('edit', () => {
     const edit = { id: 'b1', name: 'Hamza Sample', birthYear: 1921, deathYear: 2019, hasDied: true };
 
