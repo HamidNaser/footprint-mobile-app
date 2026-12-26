@@ -25,7 +25,11 @@ export function NewPersonRow({
   name, uri, you, lines, extra, star, onDots, selected, onPress, chevron, small, children,
 }) {
   const { panel } = useFrameColours();
-  const second = (lines || []).filter((part) => typeof part === 'string' ? part.trim() : part).join(' · ');
+  const second = (lines || [])
+    .map((part) => (typeof part === 'string' ? part.trim() : part))
+    .filter(Boolean)
+    .join(' \u00b7 ');
+  const label = [you ? `${name} (you)` : name, second].filter(Boolean).join(', ');
   const surface = selected ? [layout.selected, { backgroundColor: panel.selected, borderColor: panel.strongEdge }] : null;
 
   const body = (
@@ -44,13 +48,13 @@ export function NewPersonRow({
   );
 
   return (
-    <View testID="new-person-row" selected={!!selected} style={surface}>
+    <View testID="new-person-row" style={surface}>
       <View style={layout.row}>
         {onPress ? (
           <Pressable
             testID="new-person-press"
             accessibilityRole="button"
-            accessibilityLabel={name}
+            accessibilityLabel={label}
             accessibilityState={{ selected: !!selected }}
             onPress={onPress}
             style={layout.main}
@@ -72,7 +76,15 @@ export function NewPersonRow({
             <VerticalDotsIcon color={panel.text} />
           </Pressable>
         ) : null}
-        {chevron ? <ChevronRightIcon color={panel.text} /> : null}
+        {chevron ? (
+          onPress ? (
+            <Pressable testID="new-person-chevron" onPress={onPress} importantForAccessibility="no" style={layout.dots}>
+              <ChevronRightIcon color={panel.text} />
+            </Pressable>
+          ) : (
+            <ChevronRightIcon color={panel.text} />
+          )
+        ) : null}
       </View>
       {children}
     </View>

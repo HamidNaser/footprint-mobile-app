@@ -80,6 +80,15 @@ describe.each(['white', 'dark'])('shared New parts (%s)', (look) => {
     expect(t.root.findAllByProps({ testID: 'icon-chevron-right' }).length).toBeGreaterThan(0);
   });
 
+  it('row: label carries the second line, lines are trimmed, the chevron presses the row', () => {
+    const onPress = jest.fn();
+    const t = mount(<NewPersonRow name="Sarah" you lines={['  Wife ', ' ']} chevron onPress={onPress} />);
+    expect(text(t, 'new-person-lines')).toBe('Wife');
+    expect(byLabel(t, 'Sarah (you), Wife')).toBeTruthy();
+    press(t.root.findByProps({ testID: 'new-person-chevron' }));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
   it('row: dots touch area is 44; no dots, chevron or press unless asked; children sit under the row', () => {
     const t = mount(<NewPersonRow name="A" lines={[]} onDots={() => {}} />);
     const s = flat(byLabel(t, 'More options for A').props.style);
