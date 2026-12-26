@@ -152,7 +152,8 @@ describe('PlacesScreen style seam (082 T004)', () => {
   });
 
   it('draws Classic for a saved style the app has no list for', async () => {
-    mockGetAppearance.mockResolvedValue({ placesStyle: 'cards' }); // not registered here
+    unregisterPlacesStyle('cards'); // the app has no list for it
+    mockGetAppearance.mockResolvedValue({ placesStyle: 'cards' });
     const tree = await render();
     expect(has(tree, 'test-style-list')).toBe(false);
     expect(has(tree, 'places-group-c:US')).toBe(true);

@@ -53,7 +53,9 @@ import { useLook } from '../theme/LookProvider';
 import { ScreenStylesService } from '../services/ScreenStylesService';
 import { getPlacesStyle } from '../components/places/styles/registry';
 // 082 style registrations: one import line per style, each registers itself (FR-004).
-// (Tree: T008, Cards: T010 -- add their import lines here.)
+import '../components/places/styles/tree';
+import '../components/places/styles/cards';
+import { cardsCredits } from '../components/places/styles/cards/cardsCredits';
 import { makeStyles } from '../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -683,7 +685,11 @@ export default function PlacesScreen() {
     () => visibleRows(tree, openKeys, { searching }),
     [tree, openKeys, searching],
   );
-  const credits = useMemo(() => shownCredits(rows), [rows]);
+  // 082 US4: Cards also draws the state and city pictures, so it also credits them.
+  const credits = useMemo(
+    () => (placesStyleId === 'cards' ? cardsCredits(rows, shownCredits(rows)) : shownCredits(rows)),
+    [rows, placesStyleId],
+  );
   // 079 FR-003: an open city's own places gathered into one tray row each.
   const drawnRows = useMemo(() => groupPlaceRuns(rows), [rows]);
 
@@ -734,7 +740,8 @@ export default function PlacesScreen() {
 
   const handleYearPress = useCallback((place, year) => {
     setSelectedPlace(place);
-    setSelectedYear(year);
+    // The new styles pass the year row; Classic passes the number.
+    setSelectedYear(typeof year === 'object' && year ? year.year : year);
     setShowYearMemories(true);
     enrichSelectedPlace(place);
   }, [enrichSelectedPlace]);
