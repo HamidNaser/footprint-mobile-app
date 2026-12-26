@@ -1275,12 +1275,18 @@ export default function FamilyScreen({ navigation, route, newLook: NewLook }) {
     handleMenuClose();
     setRemoveTarget({ linkId, name: person.name, avatar: person.avatar });
   }, [menuPerson, menuLink, handleMenuClose]);
-  const handleRemoveWhy = useCallback(async (reason) => {
-    const result = await deleteFamilyLink(accessToken, removeTarget.linkId, reason);
+  // 088 T021: a removal's two halves, shared with New's inline Remove, which holds the second half
+  // until its result has been read (Done, or the actions closing), so the result stays on screen.
+  const removeLink = useCallback((linkId, reason) => deleteFamilyLink(accessToken, linkId, reason), [accessToken]);
+  const afterRemove = useCallback(async () => {
     await clearTree();
     refresh();
+  }, [clearTree, refresh]);
+  const handleRemoveWhy = useCallback(async (reason) => {
+    const result = await removeLink(removeTarget.linkId, reason);
+    await afterRemove();
     return result;
-  }, [accessToken, removeTarget, clearTree, refresh]);
+  }, [removeLink, removeTarget, afterRemove]);
   const handleRemoveClose = useCallback(() => setRemoveTarget(null), []);
 
   // Handle tapping head card - opens family journal (group)
@@ -1469,16 +1475,17 @@ export default function FamilyScreen({ navigation, route, newLook: NewLook }) {
         // 088 T021: the inline actions keep the menu open, so they read the link from it: the same
         // person `PersonSheet` gets, with the link's id and waiting word Classic hands its sheets.
         actionPerson: menuPerson
-          ? { ...menuPerson, linkId: menuLink?.id ?? null, pendingWord: proposedWordOf(menuLink) }
+          ? {
+            ...menuPerson,
+            userId: menuPerson.linkedUserId ?? null,
+            linkId: menuLink?.id ?? null,
+            pendingWord: proposedWordOf(menuLink),
+          }
           : null,
-        // Classic's remove (`handleRemoveWhy`) on the open menu's link: the request, the saved tree
-        // cleared, the family read again.
-        onRemoveInline: async (reason) => {
-          const result = await deleteFamilyLink(accessToken, menuLink?.id, reason);
-          await clearTree();
-          refresh();
-          return result;
-        },
+        // Classic's remove (`handleRemoveWhy`) in its two halves: the request on the open menu's
+        // link now; the saved tree cleared and the family read again once the result is read.
+        onRemoveInline: (reason) => removeLink(menuLink?.id, reason),
+        afterRemove,
       },
       extras: {
         joins,

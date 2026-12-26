@@ -81,6 +81,13 @@ import { FamilyViewProvider } from '../../../context/FamilyViewContext';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
+// The New view, keeping the model the screen hands it, so a test can read the screen's menu state.
+let lastModel;
+function CapturingNewFamilyView(props) {
+  lastModel = props.model;
+  return <NewFamilyView {...props} />;
+}
+
 const ME = {
   id: 'me', name: 'Hamid Naser', birthYear: 1994, avatar: null, linkedUserId: 'u-me', isMe: true,
   spouse: { id: 'sp', name: 'Sarah Naser', gender: 'female', avatar: null, linkedUserId: 'u-sarah' },
@@ -207,11 +214,11 @@ describe.each(['white', 'dark'])('New Family inline actions (%s)', (look) => {
   });
   afterEach(() => { act(() => tree?.unmount()); tree = null; jest.restoreAllMocks(); });
 
-  const mount = async ({ newLook = NewFamilyView, view = 'me' } = {}) => {
+  const mount = async ({ newLook = CapturingNewFamilyView, view = 'me', route = { name: 'FamilyHome', key: 'k-home' } } = {}) => {
     await act(async () => {
       tree = renderer.create(
         <FamilyViewProvider initialView={view}>
-          <FamilyScreen navigation={mockNav} route={{ name: 'FamilyHome', key: 'k-home' }} newLook={newLook || undefined} />
+          <FamilyScreen navigation={mockNav} route={route} newLook={newLook || undefined} />
         </FamilyViewProvider>,
       );
     });
@@ -337,14 +344,70 @@ describe.each(['white', 'dark'])('New Family inline actions (%s)', (look) => {
       expect(anyArea(root)).toHaveLength(0);
     });
 
-    it('switching tab closes what is open', async () => {
+    const tabNamed = (root, label) => root.findAll((n) => typeof n.type !== 'string' && typeof n.props.onPress === 'function'
+      && n.findAllByType(Text).some((t) => textOf(t) === label)).pop();
+
+    it('switching tab closes what is open, the screen\'s menu too; nothing is open back on Branch', async () => {
       const root = await mount();
       await newDots(root, 'Sarah');
-      const everyoneTab = comps(root, (n) => n.props.accessibilityLabel === 'Everyone' || textOf(n) === 'Everyone')[0]
-        || root.findAll((n) => typeof n.type !== 'string' && typeof n.props.onPress === 'function'
-          && n.findAllByType(Text).some((t) => textOf(t) === 'Everyone'))[0];
-      await press(everyoneTab);
+      expect(lastModel.menu.menuPerson?.id).toBe('sp');
+      await press(tabNamed(root, 'Everyone'));
       expect(pressBack()).toBe(false);
+      expect(lastModel.menu.menuPerson).toBeNull();
+      await press(tabNamed(root, 'Branch'));
+      expect(rowsNamed(root, 'Sarah')).toHaveLength(1);
+      expect(anyArea(root)).toHaveLength(0);
+      expect(pressBack()).toBe(false);
+    });
+
+    it('collapsing the household holding the open actions closes them, the screen\'s menu too', async () => {
+      const root = await mount();
+      await newDots(root, 'Zain');
+      expect(lastModel.menu.menuPerson?.id).toBe('c1');
+      const own = comps(root, (n) => n.props.testID === 'new-household-toggle')[0];
+      await press(own);
+      expect(rowsNamed(root, 'Zain')).toHaveLength(0);
+      expect(pressBack()).toBe(false);
+      expect(lastModel.menu.menuPerson).toBeNull();
+      await press(comps(root, (n) => n.props.testID === 'new-household-toggle')[0]);
+      expect(anyArea(root)).toHaveLength(0);
+    });
+
+    it('a household reset on return closes the actions in a household it closes', async () => {
+      const root = await mount();
+      await newDots(root, 'Mona');
+      expect(openAreas(root)).toHaveLength(1);
+      // Leaving and coming back: the households go back to today's rule (only the first open).
+      const fire = (event) => mockNav.addListener.mock.calls.filter(([e]) => e === event).forEach(([, fn]) => fn());
+      await act(async () => { fire('blur'); fire('focus'); });
+      await flush();
+      expect(rowsNamed(root, 'Mona')).toHaveLength(0);
+      expect(pressBack()).toBe(false);
+      expect(lastModel.menu.menuPerson).toBeNull();
+    });
+
+    it("on someone else's family (Everyone): the actions open under the person, one at a time", async () => {
+      getFamilyOf.mockResolvedValue({
+        status: 'ok', ownerUserId: 'u-omar', ownerName: 'Omar Awad', sharedAs: null, members: [],
+        branch: { branches: [] }, list: { families: [] }, truncated: false,
+        people: { people: [
+          { id: 'o', name: 'Omar Awad', avatar: null, linkedUserId: 'u-omar' },
+          { id: 'me', name: 'Hamid Naser', avatar: null, linkedUserId: 'u-me', isMe: true },
+          { id: 'z', name: 'Zed Awad', avatar: null, linkedUserId: null },
+        ] },
+      });
+      const root = await mount({ view: 'members', route: { name: 'FamilyOf', key: 'k-of', params: { userId: 'u-omar', firstName: 'Omar' } } });
+      expect(dotsIn(rowsNamed(root, 'Hamid')[0])).toBeUndefined();
+      await press(dotsIn(rowsNamed(root, 'Omar')[0]));
+      expect(hosts(under(root, 'Omar'), 'person-actions')).toHaveLength(1);
+      expect(getFamilyAccess).toHaveBeenCalledWith('tok', 'u-omar');
+      await press(dotsIn(rowsNamed(root, 'Zed')[0]));
+      expect(openAreas(root)).toHaveLength(1);
+      expect(hosts(under(root, 'Zed'), 'person-actions')).toHaveLength(1);
+      expect(root.findAllByType(Modal)).toHaveLength(0);
+      expect(pressBack()).toBe(true);
+      await flush();
+      expect(anyArea(root)).toHaveLength(0);
     });
 
     it('the host list keeps taps with the keyboard up', async () => {
@@ -462,6 +525,8 @@ describe.each(['white', 'dark'])('New Family inline actions (%s)', (look) => {
       await press(byId(classic, classicLast));
       const classicCall = deleteFamilyLink.mock.calls[0];
       expect(classicCall).toEqual(['tok', 'l-sarah', reason]);
+      const classicFollowUp = [treeState.clearTree.mock.calls.length, treeState.refresh.mock.calls.length];
+      expect(classicFollowUp).toEqual([1, 1]);
       act(() => tree.unmount());
       tree = null;
       deleteFamilyLink.mockClear();
@@ -474,11 +539,49 @@ describe.each(['white', 'dark'])('New Family inline actions (%s)', (look) => {
       expect(hosts(under(root, 'Sarah', 0), 'inline-remove')).toHaveLength(1);
       for (const step of newSteps) await press(byId(root, step));
       expect(deleteFamilyLink.mock.calls).toEqual([classicCall]);
-      expect(treeState.clearTree).toHaveBeenCalledTimes(1);
-      expect(treeState.refresh).toHaveBeenCalledTimes(1);
-      expect(hosts(root, 'inline-remove-done')).toHaveLength(1);
+      // The result stays to be read: "Removed." and Done under the person, the follow-up held.
+      const done = hosts(under(root, 'Sarah', 0), 'inline-remove-done');
+      expect(done).toHaveLength(1);
+      expect(done[0].findAllByType(Text).map(textOf).join(' ')).toMatch(/^Removed\./);
+      expect(byId(root, 'inline-remove-done-button')).toBeTruthy();
+      expect(treeState.clearTree).not.toHaveBeenCalled();
+      expect(treeState.refresh).not.toHaveBeenCalled();
       await press(byId(root, 'inline-remove-done-button'));
       expect(anyArea(root)).toHaveLength(0);
+      expect([treeState.clearTree.mock.calls.length, treeState.refresh.mock.calls.length]).toEqual(classicFollowUp);
+      expect(treeState.clearTree.mock.invocationCallOrder[0]).toBeLessThan(treeState.refresh.mock.invocationCallOrder[0]);
+      expect(deleteFamilyLink.mock.calls).toEqual([classicCall]);
+    });
+
+    it.each([
+      ['Android Back', async (root) => { pressBack(); await flush(); }],
+      ['a tab switch', async (root) => { await press(root.findAll((n) => typeof n.type !== 'string' && typeof n.props.onPress === 'function'
+        && n.findAllByType(Text).some((t) => textOf(t) === 'Everyone')).pop()); }],
+      ['collapsing the household', async (root) => { await press(comps(root, (n) => n.props.testID === 'new-household-toggle')[0]); }],
+      ['the screen going away', async () => { act(() => tree.unmount()); tree = null; }],
+    ])('Remove: the held follow-up runs once when the result leaves by %s', async (_l, leave) => {
+      const root = await mount();
+      await newDots(root, 'Sarah');
+      await press(rowButton(root, 'removeFamily'));
+      await press(byId(root, 'inline-remove-ended'));
+      expect(hosts(root, 'inline-remove-done')).toHaveLength(1);
+      expect(treeState.refresh).not.toHaveBeenCalled();
+      await leave(root);
+      await flush();
+      expect(treeState.clearTree).toHaveBeenCalledTimes(1);
+      expect(treeState.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it('Remove: a failed request holds nothing back and refreshes nothing', async () => {
+      deleteFamilyLink.mockRejectedValueOnce(new Error('offline'));
+      const root = await mount();
+      await newDots(root, 'Sarah');
+      await press(rowButton(root, 'removeFamily'));
+      await press(byId(root, 'inline-remove-ended'));
+      expect(hosts(root, 'inline-remove-failed')).toHaveLength(1);
+      await press(byId(root, 'inline-remove-cancel'));
+      expect(treeState.clearTree).not.toHaveBeenCalled();
+      expect(treeState.refresh).not.toHaveBeenCalled();
     });
 
     it('Block: under the person, blocks the account, clears the tree cache, refreshes, closes', async () => {

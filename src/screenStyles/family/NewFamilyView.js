@@ -6,7 +6,7 @@
  *
  * Branch draws `NewBranch` (T014) and Everyone `NewEveryone` (T015) at the `BODIES` seam below.
  * The person actions under a row (T021) are held here, one at a time, and provided to both
- * bodies; switching tab closes them.
+ * bodies; they close when their row stops being drawn (a tab switch, a collapsed household).
  */
 import React from 'react';
 import { ScrollView, View } from 'react-native';
@@ -82,10 +82,6 @@ export default function NewFamilyView({ model }) {
   const Body = BODIES[activeId];
   const waiting = extras.waitingCount > 0 ? extras.waitingCount : null;
   const inlineActions = useInlineActionsState(model);
-  const changeTab = (id) => {
-    if (inlineActions.open) inlineActions.close();
-    tab.setActiveView(id);
-  };
 
   const actions = [
     { label: 'Add a relative', renderIcon: (p) => <AddRelativeIcon {...p} />, onPress: extras.openAddRelative },
@@ -98,7 +94,7 @@ export default function NewFamilyView({ model }) {
       <NewHeader title="Family" />
       <View style={layout.content}>
         <View style={layout.tabsGap}>
-          <UnderlineTabs tabs={TABS} activeId={activeId} onChange={changeTab} />
+          <UnderlineTabs tabs={TABS} activeId={activeId} onChange={tab.setActiveView} />
         </View>
         {who.isFamilyOf ? (
           <ViewingBar
