@@ -35,6 +35,12 @@ describe('screen registry (084 T003)', () => {
     });
   });
 
+  it('lists the same screens, in the same order, as the service that saves the choice', () => {
+    // The service is stubbed for every suite in jest.setup.js; this reads the real one.
+    const { SCREEN_IDS: serviceIds } = jest.requireActual('../../services/ScreenStylesService');
+    expect(serviceIds).toEqual(SCREEN_IDS);
+  });
+
   it('each real stub is null or a { Screen, Preview } entry whose routes pass the route checks', () => {
     SCREEN_IDS.forEach((id) => {
       const stub = realStubs[id];
