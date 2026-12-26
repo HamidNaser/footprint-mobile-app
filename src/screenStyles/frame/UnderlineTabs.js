@@ -12,10 +12,13 @@ import { Pressable, Text, View } from 'react-native';
 import { useFrameColours } from './useFrameColours';
 import { RoundIconButton } from './RoundIconButton';
 
+const TAB_SLOP = 6; // about 32 high (13px text, padding 7, 2.5 line) + 6 + 6 = 44
+const HIT_SLOP = { top: TAB_SLOP, bottom: TAB_SLOP };
+
 const layout = {
   row: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1 },
   tabs: { flex: 1, flexDirection: 'row' },
-  tab: { flex: 1, paddingVertical: 7, paddingHorizontal: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  tab: { flex: 1, minHeight: 32, paddingVertical: 7, paddingHorizontal: 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
   label: { fontSize: 13 },
   badge: { borderRadius: 9, paddingHorizontal: 5, minWidth: 18, alignItems: 'center', justifyContent: 'center' },
   badgeText: { fontSize: 10, fontWeight: '700' },
@@ -33,6 +36,7 @@ export function UnderlineTabs({ tabs, activeId, onChange, trailing }) {
             <Pressable
               key={tab.id}
               testID={`underline-tab-${tab.id}`}
+              hitSlop={HIT_SLOP}
               accessibilityRole="tab"
               accessibilityState={{ selected: chosen }}
               onPress={() => onChange(tab.id)}

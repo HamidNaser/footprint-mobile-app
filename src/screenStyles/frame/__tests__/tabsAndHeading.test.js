@@ -86,6 +86,15 @@ describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
     });
   });
 
+  it('gives each tab a touch area of at least 44 while keeping padding 7', () => {
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} />);
+    tabs.forEach((t) => {
+      const tab = press(tree, `underline-tab-${t.id}`);
+      expect(touch(tab).h).toBeGreaterThanOrEqual(44);
+      expect(flat(tab.props.style).paddingVertical).toBe(7);
+    });
+  });
+
   it('calls onChange with the tab id', () => {
     const onChange = jest.fn();
     const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={onChange} />);
@@ -183,14 +192,16 @@ describe.each(['white', 'dark'])('HeadingRow (%s)', (look) => {
     expect(style.letterSpacing).toBeCloseTo(10.5 * 0.16, 5);
   });
 
-  it('keeps its height with no actions, and when it has actions', () => {
+  it('keeps its height with no actions: room for a 32px button plus its own padding, and no invented side padding', () => {
     const bare = flat(byId(mount(<HeadingRow title="X" />), 'heading-row')[0].props.style);
     const withActions = flat(byId(
       mount(<HeadingRow title="X" actions={[{ label: 'Add', renderIcon: () => null, onPress: () => {} }]} />),
       'heading-row',
     )[0].props.style);
-    expect(bare.minHeight).toBeGreaterThanOrEqual(32);
+    const need = 32 + 2 * (bare.paddingVertical || 0);
+    expect(bare.minHeight).toBeGreaterThanOrEqual(need);
     expect(bare.minHeight).toBe(withActions.minHeight);
+    expect(bare.paddingHorizontal).toBeUndefined();
   });
 
   it('draws a round button per action, a note and children', () => {

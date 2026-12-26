@@ -12,7 +12,7 @@ import { RoundIconButton } from './RoundIconButton';
 const HEADING_SIZE = 10.5;
 
 const layout = {
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 32, paddingHorizontal: 16, paddingVertical: 4, gap: 9 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingVertical: 4, gap: 9 },
   text: { flex: 1 },
   title: { fontSize: HEADING_SIZE, fontWeight: '700', textTransform: 'uppercase', letterSpacing: HEADING_SIZE * 0.16 },
   note: { fontSize: 11, marginTop: 1 },
