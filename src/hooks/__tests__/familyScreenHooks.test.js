@@ -106,6 +106,22 @@ describe('useOpenHouseholds', () => {
     rerender({ visit: 2 });
     expect(ref.current[0]('k2')).toBe(false);
   });
+  const people = [{ key: 'k1', people: [{ id: 'a' }] }, { key: 'k2', people: [{ id: 'b' }] }];
+  it('opens the selected household at start, and again on a new visit', () => {
+    const { ref, rerender } = mount((p) => useOpenHouseholds(people, 'b', p.visit), { visit: 1 });
+    expect(ref.current[0]('k2')).toBe(true);
+    expect(ref.current[0]('k1')).toBe(true); // the first household is still open too
+    act(() => ref.current[1]('k2'));
+    expect(ref.current[0]('k2')).toBe(false);
+    rerender({ visit: 2 });
+    expect(ref.current[0]('k2')).toBe(true);
+  });
+  it('opens nothing at start when firstOpen is false', () => {
+    const { ref } = mount(() => useOpenHouseholds(people, null, 1, false), {});
+    expect(ref.current[0]('k1')).toBe(false);
+    act(() => ref.current[1]('k1'));
+    expect(ref.current[0]('k1')).toBe(true);
+  });
 });
 
 describe('yearsLine', () => {
@@ -126,6 +142,29 @@ describe('useOfferCards', () => {
     const { ref } = mount(() => useOfferCards({ accessToken: 't', offers, hidden: { p2: true }, reloadKey: 0 }), {});
     expect(ref.current.cards).toEqual([]);
     await flush();
+    expect(ref.current.cards.map((c) => c.personId)).toEqual(['p1']);
+  });
+  it('keeps an engaged card after its offer leaves the list, in first-seen order, until done', async () => {
+    getEveryone.mockResolvedValue([{ userId: 'p1', name: 'Sam' }, { userId: 'p2', name: 'Al' }]);
+    const both = [{ personId: 'p1', count: 2 }, { personId: 'p2', count: 1 }];
+    const { ref, rerender } = mount((p) => useOfferCards({ accessToken: 't', offers: p.offers, hidden: {}, reloadKey: 0 }), { offers: both });
+    await flush();
+    expect(ref.current.cards.map((c) => c.personId)).toEqual(['p1', 'p2']);
+    const snapshot = { personId: 'p1', count: 2 };
+    act(() => ref.current.setEngaged({ p1: snapshot }));
+    rerender({ offers: [{ personId: 'p2', count: 1 }] }); // p1's offer is gone
+    expect(ref.current.cards.map((c) => c.personId)).toEqual(['p1', 'p2']); // p1 stays, order kept
+    expect(ref.current.cards[0]).toBe(snapshot);
+    act(() => ref.current.setEngaged({ p1: null }));
+    expect(ref.current.cards.map((c) => c.personId)).toEqual(['p2']);
+  });
+  it('shows a hidden card while it is engaged', async () => {
+    getEveryone.mockResolvedValue([{ userId: 'p1', name: 'Sam' }]);
+    const offers = [{ personId: 'p1', count: 2 }];
+    const { ref } = mount(() => useOfferCards({ accessToken: 't', offers, hidden: { p1: true }, reloadKey: 0 }), {});
+    await flush();
+    expect(ref.current.cards).toEqual([]);
+    act(() => ref.current.setEngaged({ p1: offers[0] }));
     expect(ref.current.cards.map((c) => c.personId)).toEqual(['p1']);
   });
 });
