@@ -1,0 +1,162 @@
+/**
+ * 084 T017 -- one screen's section of the Screen styles picker.
+ *
+ * Heading "<NAME> SCREEN", a Classic row and a New row (the registry's `Preview`, drawn at
+ * 74 x 104, not touchable and hidden from screen readers), "In use" on the row in use, and one
+ * "Use this style" button. The section owns its picked, saving and message state, so saving one
+ * screen never touches another. Picking saves nothing; the button calls
+ * `ScreenStylesService.saveScreenStyle(owner, screen, picked)` for this screen only. A failed
+ * save leaves the cache as it was and says which style is kept. For now the rows look as
+ * Places' rows do; T019 restyles them once a New screen is registered.
+ */
+import React, { useCallback, useEffect, useState } from 'react';
+import { Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+
+import { useAuth } from '../../context/AuthContext';
+import { useLook } from '../../theme/LookProvider';
+import { makeStyles } from '../../theme/makeStyles';
+import { ScreenStylesService } from '../../services/ScreenStylesService';
+import { SCREEN_LABELS, getNewScreen } from '../registry';
+import OptionRow from './OptionRow';
+import UseButton from './UseButton';
+
+const BOX_WIDTH = 74;
+const BOX_HEIGHT = 104;
+const LABELS = { classic: 'Classic', new: 'New' };
+
+export default function ScreenSection({ screen }) {
+  const { palette } = useLook();
+  const styles = useStyles();
+  const { user } = useAuth();
+  const ownerUserId = user?.id;
+  const name = SCREEN_LABELS[screen] ?? screen;
+  const NewPreview = getNewScreen(screen)?.Preview;
+
+  const [inUse, setInUse] = useState(() => ScreenStylesService.getCachedScreenStyle(ownerUserId, screen));
+  // null = nothing picked yet: the row in use is the picked one.
+  const [picked, setPicked] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    const sync = () => { if (alive) setInUse(ScreenStylesService.getCachedScreenStyle(ownerUserId, screen)); };
+    sync();
+    const unsubscribe = ScreenStylesService.addListener(sync);
+    return () => { alive = false; unsubscribe(); };
+  }, [ownerUserId, screen]);
+
+  const selected = picked ?? inUse;
+
+  const onPick = useCallback((id) => {
+    setPicked(id);
+    setMessage(null);
+  }, []);
+
+  const onUse = useCallback(async () => {
+    if (saving || !ownerUserId) return;
+    const previous = inUse;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const saved = await ScreenStylesService.saveScreenStyle(ownerUserId, screen, selected);
+      setInUse(saved);
+      setPicked(null);
+    } catch {
+      setMessage(`Your choice could not be saved. ${name} keeps the ${LABELS[previous] ?? LABELS.classic} style. Please try again.`);
+    } finally {
+      setSaving(false);
+    }
+  }, [saving, ownerUserId, inUse, selected, screen, name]);
+
+  const row = (id, preview) => (
+    <OptionRow
+      rowTestID={`screen-styles-${screen}-option-${id}`}
+      inUseTestID={`screen-styles-${screen}-in-use-${id}`}
+      label={LABELS[id]}
+      selected={selected === id}
+      inUse={inUse === id}
+      onPress={() => onPick(id)}
+      preview={preview}
+    />
+  );
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.heading}>{`${name} SCREEN`.toUpperCase()}</Text>
+      {row('classic', (
+        <View testID={`screen-styles-${screen}-preview-classic`} style={styles.box}>
+          <Text style={styles.boxText}>Today's screen</Text>
+        </View>
+      ))}
+      {row('new', (
+        <View
+          testID={`screen-styles-${screen}-preview-new`}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={styles.box}
+        >
+          {NewPreview ? <NewPreview /> : null}
+        </View>
+      ))}
+      {!!message && (
+        <View testID={`screen-styles-${screen}-message`} style={styles.message}>
+          <Ionicons name="alert-circle-outline" size={18} color={palette.danger} />
+          <Text style={styles.messageText}>{message}</Text>
+        </View>
+      )}
+      <UseButton
+        buttonTestID={`screen-styles-${screen}-use`}
+        onPress={onUse}
+        saving={saving}
+        disabled={selected === inUse}
+      />
+    </View>
+  );
+}
+
+const useStyles = makeStyles((p) => ({
+  section: {
+    marginBottom: 20,
+  },
+  heading: {
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+    color: p.textMuted,
+    marginBottom: 8,
+  },
+  box: {
+    width: BOX_WIDTH,
+    height: BOX_HEIGHT,
+    borderRadius: 8,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: p.line,
+    backgroundColor: p.background,
+  },
+  boxText: {
+    fontSize: 10,
+    textAlign: 'center',
+    color: p.textMuted,
+  },
+  message: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    marginBottom: 8,
+    borderRadius: 12,
+    backgroundColor: p.dangerTint,
+  },
+  messageText: {
+    flex: 1,
+    marginLeft: 8,
+    fontSize: 14,
+    color: p.danger,
+  },
+}));

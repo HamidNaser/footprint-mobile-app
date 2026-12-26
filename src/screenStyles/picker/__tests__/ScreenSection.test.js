@@ -1,0 +1,141 @@
+/**
+ * 084 T017 -- one screen's section of the Screen styles picker (FR-002, US1).
+ * Heading "<NAME> SCREEN"; a Classic row and a New row (the registry's Preview, not touchable,
+ * hidden from screen readers); "In use" on the row in use; picking saves nothing; the button
+ * saves only this screen; a failed save says which style is kept.
+ */
+jest.mock('@expo/vector-icons', () => {
+  const ReactLib = require('react');
+  const { Text } = require('react-native');
+  const Icon = ({ name }) => ReactLib.createElement(Text, null, name ?? '');
+  return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
+});
+
+jest.mock('../../../context/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'u-owner' } }),
+}));
+
+import React from 'react';
+import renderer, { act } from 'react-test-renderer';
+import { StyleSheet, Text } from 'react-native';
+
+import ScreenSection from '../ScreenSection';
+import { ScreenStylesService } from '../../../services/ScreenStylesService';
+import { registerNewScreenForTests } from '../../registry';
+import { LookProvider } from '../../../theme/LookProvider';
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const textOf = (node) =>
+  [].concat(node.children).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+const allText = (node) => node.findAllByType(Text).map(textOf);
+const host = (tree, id) => tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id)[0];
+const any = (tree, id) => tree.root.findAll((n) => n.props.testID === id)[0];
+const has = (tree, id) => !!host(tree, id);
+const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const press = async (node) => { await act(async () => { node.props.onPress(); }); await flush(); };
+const flat = (node) => StyleSheet.flatten(node.props.style) || {};
+
+const FakePreview = () => <Text testID="fake-preview" style={{ color: 'red' }}>new</Text>;
+
+let undo;
+let listener;
+const mounted = [];
+const render = async (screen = 'home') => {
+  let tree;
+  await act(async () => {
+    tree = renderer.create(<LookProvider initialLook="white"><ScreenSection screen={screen} /></LookProvider>);
+  });
+  await flush();
+  mounted.push(tree);
+  return tree;
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  undo = registerNewScreenForTests('home', { Screen: () => null, Preview: FakePreview });
+  ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'classic');
+  ScreenStylesService.addListener.mockImplementation((fn) => { listener = fn; return () => {}; });
+});
+afterEach(() => {
+  act(() => { mounted.splice(0).forEach((t) => t.unmount()); });
+  undo();
+});
+
+describe('ScreenSection', () => {
+  it('shows the heading, both rows, and "In use" on Classic', async () => {
+    const tree = await render('home');
+    expect(allText(tree.root)).toContain('HOME SCREEN');
+    expect(allText(tree.root)).toContain('Classic');
+    expect(allText(tree.root)).toContain('New');
+    expect(allText(tree.root)).toContain("Today's screen");
+    expect(has(tree, 'screen-styles-home-in-use-classic')).toBe(true);
+    expect(has(tree, 'screen-styles-home-in-use-new')).toBe(false);
+    expect(ScreenStylesService.getCachedScreenStyle).toHaveBeenCalledWith('u-owner', 'home');
+  });
+
+  it('draws the registry Preview in a 74 x 104 box that is not touchable and hidden from readers', async () => {
+    const tree = await render('home');
+    const box = host(tree, 'screen-styles-home-preview-new');
+    expect(box.props.pointerEvents).toBe('none');
+    expect(box.props.accessibilityElementsHidden).toBe(true);
+    expect(box.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(flat(box)).toMatchObject({ width: 74, height: 104 });
+    expect(box.findAll((n) => n.props.testID === 'fake-preview').length).toBeGreaterThan(0);
+    expect(flat(host(tree, 'screen-styles-home-preview-classic'))).toMatchObject({ width: 74, height: 104 });
+  });
+
+  it('picking saves nothing, and the button is off until the pick differs from what is in use', async () => {
+    const tree = await render('home');
+    expect(host(tree, 'screen-styles-home-use').props.accessibilityState.disabled).toBe(true);
+    await press(any(tree, 'screen-styles-home-option-new'));
+    expect(host(tree, 'screen-styles-home-option-new').props.accessibilityState.selected).toBe(true);
+    expect(ScreenStylesService.saveScreenStyle).not.toHaveBeenCalled();
+    expect(host(tree, 'screen-styles-home-use').props.accessibilityState.disabled).toBe(false);
+    expect(flat(host(tree, 'screen-styles-home-use')).minHeight).toBeGreaterThanOrEqual(44);
+  });
+
+  it('saves only this screen and moves "In use"', async () => {
+    const tree = await render('home');
+    await press(any(tree, 'screen-styles-home-option-new'));
+    await press(any(tree, 'screen-styles-home-use'));
+    expect(ScreenStylesService.saveScreenStyle).toHaveBeenCalledTimes(1);
+    expect(ScreenStylesService.saveScreenStyle).toHaveBeenCalledWith('u-owner', 'home', 'new');
+    expect(has(tree, 'screen-styles-home-in-use-new')).toBe(true);
+    expect(has(tree, 'screen-styles-home-in-use-classic')).toBe(false);
+    expect(has(tree, 'screen-styles-home-message')).toBe(false);
+  });
+
+  it('says which style is kept when saving fails', async () => {
+    ScreenStylesService.saveScreenStyle.mockRejectedValueOnce(new Error('offline'));
+    const tree = await render('home');
+    await press(any(tree, 'screen-styles-home-option-new'));
+    await press(any(tree, 'screen-styles-home-use'));
+    expect(allText(host(tree, 'screen-styles-home-message')).pop())
+      .toBe('Your choice could not be saved. Home keeps the Classic style. Please try again.');
+    expect(has(tree, 'screen-styles-home-in-use-classic')).toBe(true);
+  });
+
+  it('names New when New is in use and the save fails', async () => {
+    ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'new');
+    ScreenStylesService.saveScreenStyle.mockRejectedValueOnce(new Error('offline'));
+    const tree = await render('home');
+    await press(any(tree, 'screen-styles-home-option-classic'));
+    await press(any(tree, 'screen-styles-home-use'));
+    expect(allText(host(tree, 'screen-styles-home-message')).pop())
+      .toBe('Your choice could not be saved. Home keeps the New style. Please try again.');
+  });
+
+  it('follows the service when another device changes the style', async () => {
+    const tree = await render('home');
+    ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'new');
+    await act(async () => { listener(); });
+    expect(has(tree, 'screen-styles-home-in-use-new')).toBe(true);
+  });
+
+  it('uses the screen label for other screens', async () => {
+    const tree = await render('timeline');
+    expect(allText(tree.root)).toContain('TIMELINE SCREEN');
+    expect(has(tree, 'screen-styles-timeline-use')).toBe(true);
+  });
+});
