@@ -111,6 +111,17 @@ class SettingsApiClass {
       textColour: look?.textColour ?? null,
     });
   }
+
+  /**
+   * Save the account's Places screen style (082; `PUT /settings/appearance/screen-styles`).
+   * Answers with the appearance response, whose `placesStyle` is what was stored. A 400
+   * `invalid_value` (or a 404 before the server change ships) surfaces as an `ApiError`.
+   * @param {'classic'|'tree'|'cards'} places
+   */
+  async updateScreenStyles(places) {
+    const url = buildUrl(this.baseUrl, SETTINGS_ENDPOINTS.UPDATE_APPEARANCE_SCREEN_STYLES);
+    return ApiClient.put(url, { places });
+  }
 }
 
 export const SettingsApi = new SettingsApiClass();

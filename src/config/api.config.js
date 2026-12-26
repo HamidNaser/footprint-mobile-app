@@ -229,6 +229,8 @@ export const SETTINGS_ENDPOINTS = {
   // writes only journalType and backgroundId and deliberately leaves the other three alone.
   GET_APPEARANCE: '/settings/appearance',
   UPDATE_APPEARANCE_LOOK: '/settings/appearance/look',
+  // Feature 082: the Places screen style (`placesStyle` rides on GET_APPEARANCE).
+  UPDATE_APPEARANCE_SCREEN_STYLES: '/settings/appearance/screen-styles',
 };
 
 /**

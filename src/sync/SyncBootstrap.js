@@ -24,6 +24,7 @@ import * as CaptureDraftStore from '../services/CaptureDraftStore';
 // in neither the database nor `SettingsService`'s keys -- it is a module singleton plus its own
 // AsyncStorage key. Both wipes below clear it; see `LookService.clear`.
 import { LookService } from '../services/LookService';
+import { ScreenStylesService } from '../services/ScreenStylesService';
 
 let _started = false;
 /** Bumped by every stopSync; a start that sees it change stops (042-Q1 item 4). */
@@ -121,6 +122,8 @@ async function ensureFreshLocalStore(userId) {
     // by the next person's Journal and, worse, saved back onto their account by the Journal look
     // screen before their own read lands. `clear()` never throws, so it cannot strand a sign-in.
     await LookService.clear();
+    // And their Places screen style (082): its own cache, same reasoning as the look.
+    await ScreenStylesService.clear();
   }
   // Record the current owner of the local store -- only once it is really theirs.
   await SettingsService.setUserId(userId);
@@ -235,6 +238,7 @@ export async function teardownLocalData() {
   // way -- it belongs to the account being signed out of, not to the phone. `clear()` guards
   // itself and never throws, like every other step of a sign-out.
   await LookService.clear();
+  await ScreenStylesService.clear(); // 082: the Places screen style belongs to the account too.
   try {
     await DatabaseService.clearLocalData();
   } catch (error) {
