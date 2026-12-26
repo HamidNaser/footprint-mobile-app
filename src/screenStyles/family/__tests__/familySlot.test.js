@@ -8,6 +8,22 @@ import renderer, { act } from 'react-test-renderer';
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u-1' } }) }));
 jest.mock('@react-navigation/native', () => ({ useFocusEffect: () => {}, useNavigation: () => ({ navigate: jest.fn() }) }));
 // Today's screen, standing in so this file checks only which screen is drawn and with what.
+let mockLook = 'white';
+let mockSafeAreaCalls = 0;
+jest.mock('../../../theme/LookProvider', () => ({
+  useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
+}));
+jest.mock('react-native-safe-area-context', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return {
+    SafeAreaView: ({ children, ...rest }) => { mockSafeAreaCalls += 1; return ReactLib.createElement(View, rest, children); },
+    SafeAreaProvider: ({ children }) => children,
+    useSafeAreaInsets: () => { mockSafeAreaCalls += 1; return { top: 0, bottom: 0, left: 0, right: 0 }; },
+  };
+});
+jest.mock('../../../services/FamilyService');
+jest.mock('../../../services/FamilyOfferService');
 jest.mock('../../../screens/FamilyScreen', () => {
   const ReactLib = require('react');
   const { Text: T } = require('react-native');
@@ -23,6 +39,7 @@ const FamilyScreen = require('../../../screens/FamilyScreen').default;
 const NewFamilyView = require('../NewFamilyView').default;
 const NewRequestsScreen = require('../../../screens/NewRequestsScreen').default;
 const NewInviteScreen = require('../../../screens/NewInviteScreen').default;
+const { screenStyleColours } = require('../../../theme/screenStyleColours');
 const { getNewScreen, getStackRoutes } = require('../../registry');
 const { withScreenStyle } = require('../../withScreenStyle');
 
@@ -93,5 +110,114 @@ describe('which screen the Family tab draws', () => {
     ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'new');
     await mount();
     expect(tree.root.findAllByType(Text)).toHaveLength(0);
+  });
+});
+
+// 088 T017: the picker's preview. 74 x 104, real New cards with invented people, and inert.
+describe('the Family Preview', () => {
+  const services = [
+    '../../../services/FamilyService',
+    '../../../services/CoverColourService',
+    '../../../services/ScreenStylesService',
+  ];
+  const draw = async (element) => { await act(async () => { tree = renderer.create(element); }); return tree; };
+  const flat = (style) => Object.assign({}, ...[].concat(style || []).flat(Infinity).filter(Boolean));
+  const byId = (id) => tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id);
+
+  it('is 74 x 104 and clips what it scales', async () => {
+    await draw(<family.Preview width={74} height={104} />);
+    const box = byId('new-family-preview-box')[0];
+    expect(flat(box.props.style)).toMatchObject({ width: 74, height: 104, overflow: 'hidden' });
+    expect(box.props.pointerEvents).toBe('none');
+  });
+
+  it('draws the script title, both tabs, the heading row and real New household cards', async () => {
+    await draw(<family.Preview width={74} height={104} />);
+    const texts = tree.root.findAllByType(Text).map((n) => [].concat(n.props.children).join(''));
+    expect(texts).toContain('Family');
+    expect(byId('underline-tabs')).toHaveLength(1);
+    expect(byId('underline-tab-me')).toHaveLength(1);
+    expect(byId('underline-tab-members')).toHaveLength(1);
+    expect(byId('heading-row')).toHaveLength(1);
+    expect(byId('new-household')).toHaveLength(2);
+    expect(byId('new-person-row').length).toBeGreaterThanOrEqual(3);
+    expect(byId('new-branch-dot')).toHaveLength(2);
+    expect(byId('new-branch-branch').length).toBeGreaterThan(0);
+    expect(texts).toContain("Maya's Family");
+  });
+
+  it('uses invented people with initials and no pictures', async () => {
+    await draw(<family.Preview width={74} height={104} />);
+    const images = tree.root.findAll((n) => n.type === 'Image' || n.type?.displayName === 'Image' || n.type?.name === 'Image');
+    const uris = images.map((n) => n.props.source?.uri).filter(Boolean);
+    expect(uris).toEqual([]);
+    expect(uris.some((u) => /^https?:/i.test(u))).toBe(false);
+  });
+
+  it('makes no service call and no request', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(() => Promise.reject(new Error('no requests')));
+    const { CoverColourService } = require('../../../services/CoverColourService');
+    const mocked = [require('../../../services/FamilyService'), require('../../../services/FamilyOfferService')];
+    const fns = (mod) => Object.values(mod).flatMap((v) => (typeof v === 'function' ? [v] : v && typeof v === 'object' ? Object.values(v).filter((f) => jest.isMockFunction(f)) : []));
+    const all = mocked.flatMap(fns).filter((f) => jest.isMockFunction(f));
+    expect(all.length).toBeGreaterThan(0); // the services really are mocked, so a call would be counted
+    all.forEach((f) => f.mockClear());
+    [CoverColourService.refresh, ScreenStylesService.saveScreenStyle, ScreenStylesService.loadCached, ScreenStylesService.fetchPlacesStyle]
+      .forEach((f) => f.mockClear());
+    await draw(<family.Preview width={74} height={104} />);
+    expect(all.reduce((n, f) => n + f.mock.calls.length, 0)).toBe(0);
+    expect(CoverColourService.refresh).not.toHaveBeenCalled();
+    expect(ScreenStylesService.saveScreenStyle).not.toHaveBeenCalled();
+    expect(ScreenStylesService.loadCached).not.toHaveBeenCalled();
+    expect(ScreenStylesService.fetchPlacesStyle).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('sets no timer', async () => {
+    jest.useFakeTimers();
+    try {
+      // A synchronous act, which leaves no timer of the test renderer's own: any left is the Preview's.
+      act(() => { tree = renderer.create(<family.Preview width={74} height={104} />); });
+      expect(jest.getTimerCount()).toBe(0);
+      // Let the colour cache's local read settle; an async act leaves one timer of its own (measured
+      // on a bare View), so more than one would be the Preview's.
+      await act(async () => {});
+      expect(jest.getTimerCount()).toBeLessThanOrEqual(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('reads no safe area and no navigator', async () => {
+    const safeArea = require('react-native-safe-area-context');
+    mockSafeAreaCalls = 0;
+    const nav = require('@react-navigation/native');
+    const navigation = jest.spyOn(nav, 'useNavigation');
+    const focus = jest.spyOn(nav, 'useFocusEffect');
+    await draw(<family.Preview width={74} height={104} />);
+    mockSafeAreaCalls = 0;
+    await draw(<family.Preview width={74} height={104} />);
+    expect(mockSafeAreaCalls).toBe(0);
+    expect(navigation).not.toHaveBeenCalled();
+    expect(focus).not.toHaveBeenCalled();
+    expect(tree.root.findAll((n) => n.type === safeArea.SafeAreaView)).toHaveLength(0);
+    jest.restoreAllMocks();
+  });
+
+  it.each([['white'], ['dark']])('draws in %s with its own colours', async (look) => {
+    mockLook = look;
+    try {
+      await draw(<family.Preview width={74} height={104} />);
+      const colours = screenStyleColours(look, null);
+      expect(byId('new-household')).toHaveLength(2);
+      expect(flat(byId('new-family-preview')[0].props.style).backgroundColor).toBe(colours.page);
+      const name = tree.root.findAllByType(Text).find((n) => [].concat(n.props.children).join('') === "Maya's Family");
+      expect(flat(name.props.style).color).toBe(colours.panel.text);
+      const bare = tree.root.findAllByType(Text).filter((n) => !flat(n.props.style).color);
+      expect(bare).toHaveLength(0);
+    } finally {
+      mockLook = 'white';
+    }
   });
 });

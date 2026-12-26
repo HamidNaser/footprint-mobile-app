@@ -3,7 +3,7 @@
  *
  * `Screen` is today's `FamilyScreen` with the New-only `newLook` prop, so the loading, taps and
  * menu rules stay in one place. `routes` are the pages New Family opens inside the Family tab;
- * `NewAddRelative` joins them in T019. `Preview` is a minimal stand-in until T017 builds it.
+ * `NewAddRelative` joins them in T019. `Preview` is the scaled Branch with invented people (T017).
  */
 import React from 'react';
 
