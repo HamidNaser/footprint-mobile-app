@@ -10,6 +10,7 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput,
 
 import { useAuth } from '../context/AuthContext';
 import { InlineButton, InlineFailed } from '../components/newLook/inlineKit';
+import { InlineSelect, Label, TextField } from '../components/newLook/formKit';
 import { NewBackHeader } from '../components/newLook/NewBackHeader';
 import { senderNameOf } from '../components/requests/invitationShare';
 import { useAddSomeone, ELSE } from '../components/requests/useAddSomeone';
@@ -23,7 +24,6 @@ import {
 import { NewPage } from '../screenStyles/frame/NewPage';
 import { useFrameColours } from '../screenStyles/frame/useFrameColours';
 import { useLook } from '../theme/LookProvider';
-import { placeholderColour } from '../theme/placeholderColour';
 
 const OR_TEXT = 'or';
 const ALREADY_HEADING = 'Already on Aqrava?';
@@ -34,12 +34,6 @@ const LINK_TERMS = 'It works once and lasts 7 days. You confirm who opened it be
 const layout = {
   body: { paddingHorizontal: 10, paddingBottom: 24 },
   intro: { fontSize: 11, marginBottom: 8, opacity: 0.75 },
-  label: { fontSize: 11.5, fontWeight: '600', marginHorizontal: 0, marginBottom: 3, marginTop: 8 },
-  field: { borderWidth: 1, borderRadius: 9, minHeight: 44, paddingHorizontal: 10, fontSize: 13, justifyContent: 'center' },
-  fieldText: { fontSize: 13 },
-  list: { borderWidth: 1, borderRadius: 9, marginTop: 4, overflow: 'hidden' },
-  option: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
-  optionText: { fontSize: 13 },
   buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 9 },
   wide: { borderRadius: 19, paddingVertical: 11, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   wideText: { fontSize: 12.5, fontWeight: '600' },
@@ -47,63 +41,6 @@ const layout = {
   heading: { fontSize: 11, marginBottom: 4 },
   sent: { fontSize: 12.5, marginBottom: 10 },
 };
-
-/** A field that opens its list below it, inside the page. `options` is [{ value, label }]. */
-function InlineSelect({ fieldID, value, options, placeholder, open, onToggle, onPick, optionTestID }) {
-  const { panel } = useFrameColours();
-  const { palette } = useLook();
-  const chosen = options.find((o) => o.value === value);
-  return (
-    <View>
-      <Pressable
-        testID={fieldID}
-        accessibilityRole="button"
-        onPress={onToggle}
-        style={[layout.field, { borderColor: panel.line, backgroundColor: palette.surface }]}
-      >
-        <Text style={[layout.fieldText, { color: panel.text }]}>{chosen ? chosen.label : placeholder}</Text>
-      </Pressable>
-      {open && (
-        <View style={[layout.list, { borderColor: panel.line, backgroundColor: palette.surface }]}>
-          {options.map((o) => (
-            <Pressable
-              key={String(o.value)}
-              testID={optionTestID(o.value)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: o.value === value }}
-              onPress={() => onPick(o.value)}
-              style={[layout.option, o.value === value && { backgroundColor: panel.selected }]}
-            >
-              <Text style={[layout.optionText, { color: panel.text }]}>{o.label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
-    </View>
-  );
-}
-
-function Label({ children }) {
-  const { panel } = useFrameColours();
-  return <Text style={[layout.label, { color: panel.text }]}>{children}</Text>;
-}
-
-function TextField({ testID, value, onChangeText, placeholder, ...rest }) {
-  const { panel } = useFrameColours();
-  const { look, palette } = useLook();
-  return (
-    <TextInput
-      testID={testID}
-      style={[layout.field, { color: panel.text, borderColor: panel.line, backgroundColor: palette.surface }]}
-      value={value}
-      onChangeText={onChangeText}
-      placeholder={placeholder}
-      placeholderTextColor={placeholderColour({ look, palette })}
-      accessibilityLabel={placeholder}
-      {...rest}
-    />
-  );
-}
 
 function WideButton({ label, onPress, testID }) {
   const { panel } = useFrameColours();

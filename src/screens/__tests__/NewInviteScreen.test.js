@@ -157,6 +157,25 @@ describe.each(['white', 'dark'])('NewInviteScreen (%s)', (look) => {
       expect(has(root, 'new-invite-sent-invitation')).toBe(false);
     });
 
+    it('Skip in the word list sends no word', async () => {
+      const root = mount();
+      type(root, 'new-invite-identifier', 'a@b.co');
+      press(root, 'new-invite-word');
+      press(root, 'new-invite-word-Parent');
+      press(root, 'new-invite-word');
+      press(root, 'new-invite-word-skip');
+      press(root, 'new-invite-send');
+      await flush();
+      expect(sendFamily).toHaveBeenCalledWith({ relatedUserIdentifier: 'a@b.co' }, 'tok');
+    });
+
+    it('the select says whether its list is open', () => {
+      const root = mount();
+      expect(byId(root, 'new-invite-word').props.accessibilityState.expanded).toBe(false);
+      press(root, 'new-invite-word');
+      expect(byId(root, 'new-invite-word').props.accessibilityState.expanded).toBe(true);
+    });
+
     it('shows Sending… while the request is out', async () => {
       let release;
       sendFamily.mockReturnValue(new Promise((r) => { release = r; }));
