@@ -1,5 +1,6 @@
 // 084 T006: the cover colour cache. `{ownerUserId, colour}` under @footprint/cover_colour,
 // written only from a server answer with a conclusive accent; owner-checked; wiped on clear().
+jest.unmock('../CoverColourService');
 const mockStore = {};
 let mockLook; // what LookService.getLookWithSource answers
 let mockLookListeners;

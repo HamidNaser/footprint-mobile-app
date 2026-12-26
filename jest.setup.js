@@ -110,6 +110,29 @@ jest.mock('./src/services/ScreenStylesService', () => {
 });
 
 /**
+ * `CoverColourService` (084), stubbed to "no cached colour, nothing to fetch", for the same reason
+ * as `ScreenStylesService` above: a screen with a New style asks it for the cover colour, and
+ * unstubbed that reaches LookService -> ApiClient -> NetInfo, absent under jest. A suite that tests
+ * the service, or a screen's use of it, opts out with `jest.unmock('<path>/services/CoverColourService')`.
+ */
+jest.mock('./src/services/CoverColourService', () => {
+  const service = {
+    isLoaded: jest.fn(() => true),
+    getCachedColour: jest.fn(() => null),
+    loadCached: jest.fn(async () => {}),
+    refresh: jest.fn(async () => null),
+    addListener: jest.fn(() => () => {}),
+    clear: jest.fn(async () => {}),
+  };
+  return {
+    __esModule: true,
+    COVER_COLOUR_CACHE_KEY: '@footprint/cover_colour',
+    CoverColourService: service,
+    default: service,
+  };
+});
+
+/**
  * `react-native-maps`, for the same reason and in the same spirit.
  *
  * It is native-only: importing it under jest reaches `TurboModuleRegistry.getEnforcing` and
