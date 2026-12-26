@@ -224,4 +224,80 @@ describe('084: navigators hold New screens and their pages', () => {
       expect(classicShown('FamilyScreen')).toBe(false);
     });
   });
+  describe('T015: the add button follows the chosen style', () => {
+    const COVER = '#5a3a26';
+    let listeners;
+    const SimpleFABType = () => require('../../components/journal/FloatingActionButton').SimpleFAB;
+    const wrapperFor = (inner) => tree.root.find(byName(`withCaptureFab(${inner})`));
+    const fabCount = (inner) => fabsIn(wrapperFor(inner)).length;
+    const fabColour = (inner) => wrapperFor(inner).findByType(SimpleFABType()).props.primaryColor;
+    const notify = async () => { await act(async () => { [...listeners].forEach((l) => l()); }); };
+
+    beforeEach(() => {
+      listeners = new Set();
+      ScreenStylesService.addListener.mockImplementation((cb) => { listeners.add(cb); return () => listeners.delete(cb); });
+      const { CoverColourService } = require('../../services/CoverColourService');
+      CoverColourService.getCachedColour.mockImplementation((owner) => (owner === 'u-1' ? COVER : null));
+      ['home', 'journal', 'family', 'friends', 'timeline'].forEach((id) => register(id, {
+        Screen: standIn(React, `New-${id}`), Preview: () => null,
+        ...(['home', 'family', 'friends'].includes(id) ? { routes: [{ name: `Page-${id}`, component: standIn(React, `Page-${id}`) }] } : {}),
+      }));
+    });
+
+    const TABS = [['Home', 'HomeStack'], ['Journal', 'JournalScreen'], ['Family', 'FamilyStack'],
+      ['Friends', 'FriendsStack'], ['Places', 'PlacesScreen'], ['Timeline', 'TimelineScreen']];
+
+    it('New Home, Family, Friends and Timeline have no add button; New Journal keeps it in the frame strong colour', async () => {
+      choose({ home: 'new', journal: 'new', family: 'new', friends: 'new', timeline: 'new' });
+      await mount();
+      const counts = [];
+      for (const [tab, inner] of TABS) {
+        await goToTab(tab);
+        counts.push([tab, fabCount(inner)]);
+      }
+      expect(counts).toEqual([['Home', 0], ['Journal', 1], ['Family', 0], ['Friends', 0], ['Places', 0], ['Timeline', 0]]);
+      const { screenStyleColours } = require('../../theme/screenStyleColours');
+      const strong = screenStyleColours('white', COVER).panel.strong;
+      expect(fabColour('JournalScreen')).toBe(strong);
+    });
+
+    it('New Family has no add button on any of its pages', async () => {
+      choose({ family: 'new' });
+      await mount();
+      await goToTab('Family');
+      const first = tree.root.findAll(byName('New-family'))[0];
+      await act(async () => { first.props.navigation.push('FamilyOf', { userId: 'u-2', firstName: 'Salma' }); });
+      expect(fabCount('FamilyStack')).toBe(0);
+      await act(async () => { first.props.navigation.navigate('Page-family'); });
+      expect(tree.root.findAll(byName('Page-family')).length).toBeGreaterThan(0);
+      expect(fabCount('FamilyStack')).toBe(0);
+    });
+
+    it('switching back to Classic brings the add button back, in its usual colour', async () => {
+      choose({ home: 'new', journal: 'new' });
+      await mount();
+      expect(fabCount('HomeStack')).toBe(0);
+      await goToTab('Journal');
+      expect(fabColour('JournalScreen')).toBeDefined();
+
+      choose({});
+      await notify();
+      expect(fabCount('JournalScreen')).toBe(1);
+      expect(fabColour('JournalScreen')).toBeUndefined();
+      await goToTab('Home');
+      expect(fabCount('HomeStack')).toBe(1);
+      expect(fabColour('HomeStack')).toBeUndefined();
+    });
+
+    it('Classic keeps today\'s add button on every tab but Places', async () => {
+      await mount();
+      const counts = [];
+      for (const [tab, inner] of TABS) {
+        await goToTab(tab);
+        counts.push([tab, fabCount(inner), inner === 'PlacesScreen' ? undefined : fabColour(inner)]);
+      }
+      expect(counts).toEqual([['Home', 1, undefined], ['Journal', 1, undefined], ['Family', 1, undefined],
+        ['Friends', 1, undefined], ['Places', 0, undefined], ['Timeline', 1, undefined]]);
+    });
+  });
 });
