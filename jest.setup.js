@@ -77,6 +77,35 @@ jest.mock('./src/api/MediaApi', () => {
 });
 
 /**
+ * `ScreenStylesService` (082), stubbed to "no saved style, nothing to fetch".
+ *
+ * The Places screen asks it for the account's style every time it gains focus. Unstubbed, that
+ * reaches ApiClient -> NetInfo, whose native module is absent under jest, and it fails an
+ * unrelated test after it has finished. Every PlacesScreen suite written before 082 would need
+ * the same stub, so it lives here once. A suite that tests the service, or the screen's use of
+ * it, opts out with `jest.unmock('<path>/services/ScreenStylesService')`.
+ */
+jest.mock('./src/services/ScreenStylesService', () => {
+  const service = {
+    getCachedPlacesStyle: jest.fn(() => 'classic'),
+    loadCached: jest.fn(async () => {}),
+    fetchPlacesStyle: jest.fn(async () => 'classic'),
+    savePlacesStyle: jest.fn(async (_owner, style) => style),
+    addListener: jest.fn(() => () => {}),
+    clear: jest.fn(async () => {}),
+  };
+  return {
+    __esModule: true,
+    STYLE_CACHE_KEY: '@footprint/screen_styles',
+    PLACES_STYLES: { CLASSIC: 'classic', TREE: 'tree', CARDS: 'cards' },
+    DEFAULT_PLACES_STYLE: 'classic',
+    normalizePlacesStyle: (v) => (['classic', 'tree', 'cards'].includes(v) ? v : 'classic'),
+    ScreenStylesService: service,
+    default: service,
+  };
+});
+
+/**
  * `react-native-maps`, for the same reason and in the same spirit.
  *
  * It is native-only: importing it under jest reaches `TurboModuleRegistry.getEnforcing` and

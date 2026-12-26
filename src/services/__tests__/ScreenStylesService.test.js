@@ -1,5 +1,6 @@
 // 082 T002: the account's Places screen style, cached per owner, saved through
 // PUT /settings/appearance/screen-styles. Unknown / missing / null reads as Classic.
+jest.unmock('../ScreenStylesService');
 const mockStore = {};
 let mockGetAppearance;
 let mockUpdate;

@@ -50,6 +50,10 @@ import Avatar from '../components/Avatar';
 import DerivativeImage from '../components/media/DerivativeImage';
 import { ViewportScrollView, ViewportTile } from '../components/media/ViewportLists';
 import { useLook } from '../theme/LookProvider';
+import { ScreenStylesService } from '../services/ScreenStylesService';
+import { getPlacesStyle } from '../components/places/styles/registry';
+// 082 style registrations: one import line per style, each registers itself (FR-004).
+// (Tree: T008, Cards: T010 -- add their import lines here.)
 import { makeStyles } from '../theme/makeStyles';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -86,6 +90,19 @@ const WEB_URL = /^https?:\/\//i;
  * draw only the country flag (no picture to credit), so the state, city and landmark pictures that
  * stay stored are not listed.
  */
+// 082: the id of the first place in a tree, in the order the tree lists them.
+const firstPlaceId = (tree) => {
+  const walk = (nodes) => {
+    for (const node of nodes) {
+      if (node.kind === 'place') return node.place?.id ?? null;
+      const found = walk(node.children || []);
+      if (found) return found;
+    }
+    return null;
+  };
+  return walk(tree.children);
+};
+
 const shownCredits = (rows) => {
   const seen = new Set();
   const credits = [];
@@ -405,7 +422,7 @@ const PlaceDetailModal = memo(({
 
 
 export default function PlacesScreen() {
-  const { palette } = useLook();
+  const { palette, look } = useLook();
   const { PRIMARY_TEXT, TEXT_MUTED } = usePlacesColours();
   const styles = useStyles();
   const navigation = useNavigation();
@@ -417,6 +434,10 @@ export default function PlacesScreen() {
   // the first place (077 US1 scenario 1, as the web's openPathTo); after that only the person
   // opens or closes them, and a refetch or refresh never reopens or closes one (FR-006).
   const [openKeys, setOpenKeys] = useState(() => new Set());
+  // 082 FR-010: the addresses (places) open in Tree and Cards -- several at once, each closed by
+  // its own arrow. Used only by the new styles; Classic keeps its single selected place. The
+  // first address is opened once, on the first load; after that only the person changes it.
+  const [openPlaceIds, setOpenPlaceIds] = useState(() => new Set());
   // 077 (FR-016): the panel's one order. 079 (FR-001): there is no per-city order any more.
   const [sort, setSort] = useState(SORTS[0]);
   const [showCredits, setShowCredits] = useState(false);
@@ -489,6 +510,29 @@ export default function PlacesScreen() {
   // without attaching a debugger. Keep the reason and show it.
   const [loadError, setLoadError] = useState(null);
 
+  // 082: the account's Places style. Only ever read from the service's cache for THIS account
+  // (a late or other-account answer is discarded there and never reaches the screen).
+  const ownerUserId = user?.id;
+  const [placesStyleId, setPlacesStyleId] = useState(() =>
+    ScreenStylesService.getCachedPlacesStyle(ownerUserId));
+  useEffect(() => {
+    let alive = true;
+    const sync = () => { if (alive) setPlacesStyleId(ScreenStylesService.getCachedPlacesStyle(ownerUserId)); };
+    sync();
+    const unsubscribe = ScreenStylesService.addListener(sync);
+    // After an app restart the style is on disk, not in memory yet.
+    ScreenStylesService.loadCached().then(sync, () => {});
+    return () => { alive = false; unsubscribe(); };
+  }, [ownerUserId]);
+  // Ask the server whenever Places gains focus, so a style chosen on another device shows up.
+  useFocusEffect(
+    useCallback(() => {
+      if (!ownerUserId) return;
+      ScreenStylesService.fetchPlacesStyle(ownerUserId).catch(() => {});
+    }, [ownerUserId]),
+  );
+  const StyleList = getPlacesStyle(placesStyleId).List;
+
   const mountedRef = useRef(true);
   const hasLoadedRef = useRef(false);
   // Orders overlapping loads (refocus + pull-to-refresh): only the latest request's answer counts.
@@ -526,6 +570,11 @@ export default function PlacesScreen() {
         // Only on the first load: a group the person closed later is never reopened.
         return firstLoad ? new Set([...kept, ...firstPlacePath(everyone)]) : kept;
       });
+      // 082 FR-010: on the first load, the first address is open (as Classic opens its path).
+      if (firstLoad) {
+        const firstId = firstPlaceId(everyone);
+        if (firstId) setOpenPlaceIds((prev) => new Set([...prev, firstId]));
+      }
       hasLoadedRef.current = true;
     } catch (err) {
       console.warn('[PlacesScreen] Failed to load places:', err?.status, err?.code, err?.message);
@@ -602,6 +651,16 @@ export default function PlacesScreen() {
       return next;
     });
   }, [searching]);
+
+  // 082: the arrow on one address opens or closes just that one.
+  const onTogglePlaceOpen = useCallback((placeId) => {
+    setOpenPlaceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(placeId)) next.delete(placeId);
+      else next.add(placeId);
+      return next;
+    });
+  }, []);
 
   const handleAvatarPress = useCallback(() => {
     navigation.navigate('Profile');
@@ -698,6 +757,18 @@ export default function PlacesScreen() {
     if (selectedPlace) enrichSelectedPlace(selectedPlace);
   }, [selectedPlace, enrichSelectedPlace]);
 
+  // FR-022: the credits for the Wikimedia pictures on screen (every style).
+  const creditsLink = (
+    <TouchableOpacity
+      testID="places-credits-link"
+      style={styles.creditsLink}
+      onPress={() => setShowCredits(true)}
+      accessibilityRole="link"
+    >
+      <Text style={styles.creditsLinkText}>Place pictures: credits</Text>
+    </TouchableOpacity>
+  );
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Header with Search */}
@@ -744,6 +815,30 @@ export default function PlacesScreen() {
               <Text style={styles.retryButtonText}>Try again</Text>
             </TouchableOpacity>
           </View>
+        ) : rows.length > 0 && StyleList ? (
+          // 082: a registered style draws the list; loading, error and empty states stay here.
+          <>
+            <StyleList
+              tree={tree}
+              rows={rows}
+              drawnRows={drawnRows}
+              openKeys={openKeys}
+              onToggleGroup={toggleGroup}
+              searching={searching}
+              openPlaceIds={openPlaceIds}
+              onTogglePlaceOpen={onTogglePlaceOpen}
+              onPlacePress={handlePlacePress}
+              onYearPress={handleYearPress}
+              selectedPlaceId={selectedPlace?.id ?? null}
+              pictures={pictures}
+              credits={credits}
+              onShowCredits={() => setShowCredits(true)}
+              viewer={user}
+              themeName={look}
+              button={button}
+            />
+            {creditsLink}
+          </>
         ) : rows.length > 0 ? (
           <>
             {drawnRows.map((row) => {
@@ -795,15 +890,7 @@ export default function PlacesScreen() {
                 />
               );
             })}
-            {/* FR-022: the credits for the Wikimedia pictures on screen. */}
-            <TouchableOpacity
-              testID="places-credits-link"
-              style={styles.creditsLink}
-              onPress={() => setShowCredits(true)}
-              accessibilityRole="link"
-            >
-              <Text style={styles.creditsLinkText}>Place pictures: credits</Text>
-            </TouchableOpacity>
+            {creditsLink}
           </>
         ) : loadError ? (
           <View style={styles.emptyState}>
