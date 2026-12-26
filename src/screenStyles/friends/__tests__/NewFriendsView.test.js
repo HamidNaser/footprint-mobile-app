@@ -422,3 +422,267 @@ describe.each(['white', 'dark'])('New Friends colours (%s)', (look) => {
     }
   });
 });
+
+// 092 T013 (FR-017, SC-002, SC-003): the three dots open today's "View profile", "Remove" and
+// "Block" inline under the friend (List card, Tree box row, the ungrouped row), one at a time, with
+// no sheet, Modal or dimmed background. Rows equal Classic's sheet for the same friend. Remove keeps
+// both reasons, "Are you sure", the result (still shown after the list reloads), the failure and
+// Cancel, through the screen's removeFriendNow. Block keeps its explanation, the reminder, the
+// failure and Cancel; the family tree cache is cleared only on success and the list is reloaded.
+describe.each(['white', 'dark'])('New Friends inline person actions (%s)', (look) => {
+  const { findFriendLinkId, block, getSent } = require('../../../services/RequestsService');
+  const { removeFriend } = require('../../../services/ProfileService');
+  const { clearFamilyTreeCache } = require('../../../hooks/useFamilyTree');
+
+  beforeEach(() => {
+    mockCover = '#0066ad';
+    setUp(look);
+    findFriendLinkId.mockResolvedValue('fl-priya');
+    removeFriend.mockResolvedValue({ stillConnected: null });
+    block.mockResolvedValue(undefined);
+    getSent.mockResolvedValue([]);
+  });
+  afterEach(() => { act(() => tree?.unmount()); tree = undefined; jest.restoreAllMocks(); });
+
+  const SHEETS = ['person-sheet', 'remove-sheet', 'block-person-sheet', 'block-sheet'];
+  const dotsFor = (name) => tree.root.findAll((n) => typeof n.type !== 'string' && typeof n.props.onPress === 'function'
+    && n.props.accessibilityLabel === `More options for ${name}`)[0];
+  const openAreas = () => hostsById(tree, 'person-actions');
+  const anyArea = () => ['person-actions', 'inline-remove', 'inline-remove-done', 'inline-block'].flatMap((id) => hostsById(tree, id));
+  const pressId = async (id) => {
+    const node = tree.root.findAll((n) => typeof n.type !== 'string' && typeof n.props.onPress === 'function' && n.props.testID === id)[0];
+    expect(node).toBeTruthy();
+    await act(async () => { await node.props.onPress(); });
+    await flush();
+  };
+  const openDots = async (name, index = 0) => {
+    const all = tree.root.findAll((n) => typeof n.type !== 'string' && typeof n.props.onPress === 'function'
+      && n.props.accessibilityLabel === `More options for ${name}`);
+    await act(async () => { all[index].props.onPress(); });
+    await flush();
+  };
+  /** The nearest host whose testID is one of `ids`, above `node`. */
+  const holder = (node, ids) => {
+    for (let p = node.parent; p; p = p.parent) if (typeof p.type === 'string' && ids.includes(p.props.testID)) return p;
+    return null;
+  };
+  const namesIn = (node) => node.findAll((n) => typeof n.type === 'string' && n.props.testID === 'new-person-name').map(textOf);
+  const rowsOfArea = () => {
+    const seen = new Map();
+    openAreas()[0].findAll((n) => typeof n.type !== 'string' && typeof n.props.onPress === 'function'
+      && /^person-actions-row-/.test(n.props.testID || ''))
+      .forEach((n) => {
+        const kind = n.props.testID.replace('person-actions-row-', '');
+        if (!seen.has(kind)) seen.set(kind, { kind, label: n.props.accessibilityLabel, disabled: !!n.props.disabled });
+      });
+    return [...seen.values()];
+  };
+  const noOverlay = () => {
+    expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+    SHEETS.forEach((id) => expect(has(tree, id)).toBe(false));
+  };
+
+  it('List: dots on every friend with an account; they open the three rows under that card, as Classic\'s sheet', async () => {
+    // Classic's sheet for the same friend.
+    await act(async () => {
+      tree = renderer.create(<FriendsScreen navigation={mockNav} route={{ name: 'FriendsHome', key: 'k' }} />);
+    });
+    await flush();
+    const classicDots = tree.root.findAll((n) => n.props.testID === 'friend-menu-button' && typeof n.props.onPress === 'function')[0];
+    await act(async () => { classicDots.props.onPress(); });
+    const classic = [];
+    tree.root.findAll((n) => typeof n.type !== 'string' && typeof n.props.onPress === 'function'
+      && /^person-sheet-row-[a-zA-Z]+$/.test(n.props.testID || ''))
+      .forEach((n) => {
+        const kind = n.props.testID.replace('person-sheet-row-', '');
+        if (!classic.some((r) => r.kind === kind)) classic.push({ kind, label: n.props.accessibilityLabel, disabled: !!n.props.disabled });
+      });
+    act(() => tree.unmount());
+
+    await mount();
+    expect(dotsFor('Priya Shah')).toBeTruthy();
+    expect(dotsFor('Lina Haddad')).toBeTruthy();
+    expect(anyArea()).toHaveLength(0);
+    await openDots('Priya Shah');
+    expect(openAreas()).toHaveLength(1);
+    const card = holder(openAreas()[0], ['frame-card']);
+    expect(namesIn(card)).toEqual(['Priya Shah']);
+    expect(rowsOfArea()).toEqual([
+      { kind: 'viewProfile', label: 'View profile', disabled: false },
+      { kind: 'removeFriend', label: 'Remove', disabled: false },
+      { kind: 'block', label: 'Block', disabled: false },
+    ]);
+    expect(rowsOfArea()).toEqual(classic);
+    noOverlay();
+  });
+
+  it('one list at a time: another friend\'s dots move it, the same dots close it, a tab change closes it', async () => {
+    await mount();
+    await openDots('Priya Shah');
+    await openDots('Lina Haddad');
+    expect(openAreas()).toHaveLength(1);
+    expect(namesIn(holder(openAreas()[0], ['frame-card']))).toEqual(['Lina Haddad']);
+    await openDots('Lina Haddad');
+    expect(anyArea()).toHaveLength(0);
+
+    await openDots('Priya Shah');
+    await chooseTab(tree, 'tree');
+    expect(anyArea()).toHaveLength(0);
+    await chooseTab(tree, 'list');
+    expect(anyArea()).toHaveLength(0);
+  });
+
+  it('Tree: under the box row tapped only (the same friend in another box stays closed), and under the ungrouped row', async () => {
+    getFriends.mockResolvedValue([PRIYA, LINA, NOEL]);
+    await mount();
+    await chooseTab(tree, 'tree');
+    // Priya is in the MIT box and the Microsoft box.
+    const priyaDots = tree.root.findAll((n) => typeof n.type !== 'string' && typeof n.props.onPress === 'function'
+      && n.props.accessibilityLabel === 'More options for Priya Shah');
+    expect(priyaDots.length).toBeGreaterThanOrEqual(2);
+    await openDots('Priya Shah', 0);
+    expect(openAreas()).toHaveLength(1);
+    const row = holder(openAreas()[0], ['friends-tree-friend']);
+    expect(namesIn(row)).toEqual(['Priya Shah']);
+    expect(holder(openAreas()[0], ['friends-tree-box'])).toBeTruthy();
+    expect(rowsOfArea().map((r) => r.label)).toEqual(['View profile', 'Remove', 'Block']);
+    noOverlay();
+
+    await openDots('Noel Park');
+    expect(openAreas()).toHaveLength(1);
+    expect(holder(openAreas()[0], ['friends-tree-ungrouped'])).toBeTruthy();
+    expect(namesIn(holder(openAreas()[0], ['friends-tree-friend']))).toEqual(['Noel Park']);
+  });
+
+  it('Cancel closes the list', async () => {
+    await mount();
+    await openDots('Priya Shah');
+    await pressId('person-actions-cancel');
+    expect(anyArea()).toHaveLength(0);
+  });
+
+  it('View profile opens PersonProfile as today (viewProfile) and closes the list', async () => {
+    await mount();
+    await openDots('Priya Shah');
+    await pressId('person-actions-row-viewProfile');
+    expect(mockNav.navigate).toHaveBeenLastCalledWith('PersonProfile', { userId: 'u-priya', name: 'Priya', from: 'Friends' });
+    expect(anyArea()).toHaveLength(0);
+  });
+
+  it('Remove, "End the connection": removeFriendNow\'s request, tree cache cleared, list reloaded; the result stays until Done', async () => {
+    await mount();
+    await openDots('Priya Shah');
+    await pressId('person-actions-row-removeFriend');
+    expect(hostsById(tree, 'inline-remove')).toHaveLength(1);
+    expect(holder(hostsById(tree, 'inline-remove')[0], ['frame-card'])).toBeTruthy();
+    expect(texts(tree)).toContain('Remove Priya Shah?');
+    expect(texts(tree)).toContain('Priya isn\'t told which you pick.');
+    expect(texts(tree)).toContain('I added the wrong person');
+    expect(texts(tree)).toContain('End the connection');
+    noOverlay();
+
+    getFriends.mockClear();
+    getFriends.mockResolvedValue([LINA]);
+    await pressId('inline-remove-ended');
+    expect(findFriendLinkId).toHaveBeenCalledWith('u-priya', 'tok');
+    expect(removeFriend).toHaveBeenCalledWith('tok', 'fl-priya', 'ended');
+    expect(clearFamilyTreeCache).toHaveBeenCalledTimes(1);
+    expect(getFriends).toHaveBeenCalledTimes(1);
+    // The list has been read again without Priya, but the result is still shown under her card.
+    expect(hostsById(tree, 'inline-remove-done')).toHaveLength(1);
+    expect(texts(tree)).toContain('Removed. You both keep what was already shared.');
+    noOverlay();
+    await pressId('inline-remove-done-button');
+    expect(anyArea()).toHaveLength(0);
+    expect(texts(tree)).not.toContain('Priya Shah');
+    expect(texts(tree)).toContain('Lina Haddad');
+  });
+
+  it('Remove, "I added the wrong person": "Are you sure", Back, then Yes sends wrong_person', async () => {
+    await mount();
+    await openDots('Priya Shah');
+    await pressId('person-actions-row-removeFriend');
+    await pressId('inline-remove-wrong');
+    expect(texts(tree)).toContain('Are you sure it was the wrong person?');
+    await pressId('inline-remove-back');
+    expect(texts(tree)).toContain('Remove Priya Shah?');
+    await pressId('inline-remove-wrong');
+    await pressId('inline-remove-yes');
+    expect(removeFriend).toHaveBeenCalledWith('tok', 'fl-priya', 'wrong_person');
+    expect(texts(tree)).toContain('Removed. You won\'t see each other\'s memories.');
+  });
+
+  it('Remove failure: today\'s failure line, nothing cleared or reloaded; Cancel closes', async () => {
+    await mount();
+    removeFriend.mockRejectedValue(new Error('down'));
+    getFriends.mockClear();
+    await openDots('Priya Shah');
+    await pressId('person-actions-row-removeFriend');
+    await pressId('inline-remove-ended');
+    expect(hostsById(tree, 'inline-remove-failed')).toHaveLength(1);
+    expect(texts(tree)).toContain('Couldn\'t remove \u2014 try again');
+    expect(clearFamilyTreeCache).not.toHaveBeenCalled();
+    expect(getFriends).not.toHaveBeenCalled();
+    await pressId('inline-remove-cancel');
+    expect(anyArea()).toHaveLength(0);
+    expect(texts(tree)).toContain('Priya Shah');
+  });
+
+  it('Block: explanation, the Sent by you reminder; blocks the friend, clears the tree cache, reloads and closes', async () => {
+    getSent.mockResolvedValue([{ type: 'invitation', expired: false }]);
+    await mount();
+    await openDots('Priya Shah');
+    await pressId('person-actions-row-block');
+    expect(hostsById(tree, 'inline-block')).toHaveLength(1);
+    expect(holder(hostsById(tree, 'inline-block')[0], ['frame-card'])).toBeTruthy();
+    expect(texts(tree)).toContain('Block Priya Shah?');
+    expect(texts(tree)).toContain('You won\'t see each other\'s memories or comments, and Priya can\'t find you or send you requests. Priya isn\'t told.');
+    expect(texts(tree)).toContain('Did you send them an invitation? Withdraw it in Sent by you.');
+    noOverlay();
+
+    getFriends.mockClear();
+    getFriends.mockResolvedValue([LINA]);
+    await pressId('inline-block-confirm');
+    expect(block).toHaveBeenCalledWith('u-priya', 'tok');
+    expect(clearFamilyTreeCache).toHaveBeenCalledTimes(1);
+    expect(getFriends).toHaveBeenCalledTimes(1);
+    expect(anyArea()).toHaveLength(0);
+    expect(texts(tree)).not.toContain('Priya Shah');
+  });
+
+  it('Block failure: today\'s failure line, the tree cache is not cleared and nothing reloads; Cancel closes', async () => {
+    await mount();
+    block.mockRejectedValue(new Error('down'));
+    getFriends.mockClear();
+    await openDots('Priya Shah');
+    await pressId('person-actions-row-block');
+    expect(texts(tree)).not.toContain('Did you send them an invitation? Withdraw it in Sent by you.');
+    await pressId('inline-block-confirm');
+    expect(hostsById(tree, 'inline-block-failed')).toHaveLength(1);
+    expect(texts(tree)).toContain('Couldn\'t block \u2014 try again');
+    expect(clearFamilyTreeCache).not.toHaveBeenCalled();
+    expect(getFriends).not.toHaveBeenCalled();
+    await pressId('inline-block-cancel');
+    expect(anyArea()).toHaveLength(0);
+  });
+
+  it('Block from a Tree box row acts on that friend', async () => {
+    await mount();
+    await chooseTab(tree, 'tree');
+    await openDots('Lina Haddad');
+    await pressId('person-actions-row-block');
+    await pressId('inline-block-confirm');
+    expect(block).toHaveBeenCalledWith('u-lina', 'tok');
+  });
+
+  it('SC-003: every action of today\'s friend menu is reachable from both tabs', async () => {
+    await mount();
+    for (const tab of ['list', 'tree']) {
+      await chooseTab(tree, tab);
+      await openDots('Priya Shah');
+      expect(rowsOfArea().map((r) => r.kind)).toEqual(['viewProfile', 'removeFriend', 'block']);
+      expect(rowsOfArea().every((r) => !r.disabled)).toBe(true);
+      await openDots('Priya Shah');
+    }
+  });
+});

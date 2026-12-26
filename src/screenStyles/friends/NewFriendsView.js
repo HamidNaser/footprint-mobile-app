@@ -15,8 +15,20 @@
  * After the first load the friends are read again, silently, whenever the screen takes focus (a
  * friend confirmed on Requests appears on return). `FriendsScreen` itself only loads on mount.
  *
- * `rowActions` (below) is the seam for the inline actions under an entry: `onDots(friend,
- * placeKey)` and `renderUnder(friend, placeKey)`, provided to both bodies. Empty for now (T013).
+ * T013 (FR-017, SC-002): the three dots open today's "View profile", "Remove" and "Block"
+ * (Classic's `FRIEND_MENU_ROWS`, all enabled) inline under the friend tapped, through `rowActions`
+ * (`onDots(friend, placeKey)` and `renderUnder(friend, placeKey)`, both bodies): 088's
+ * `NewPersonActions kind="friend"`, which draws `NewInlineRemove` and `NewInlineBlock` in place. One
+ * at a time (`useOpenActions`: the same dots again, Android Back or a tab change close it); no
+ * sheet, `Modal` or dim. View profile is the screen's `viewProfile(friend)`; Remove is its
+ * `removeFriendNow(friend, reason)` (tree cache cleared, list reloaded); Block blocks the friend's
+ * account (`userId` = `friend.id`, as Classic's block target), clears the tree cache only on success
+ * and reloads the list (`loadFriends`, Classic's `onBlocked`).
+ *
+ * Remove reloads the list at once, which would take the removed friend's row, and the result line
+ * under it, away before it is read. So from the moment Remove is sent until the actions close, the
+ * bodies draw the friends as they were (`held`), as Family holds its follow-up until the result has
+ * been read. Closing for any reason lets the reloaded list through.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, View } from 'react-native';
@@ -28,9 +40,12 @@ import { HeadingRow } from '../frame/HeadingRow';
 import { useFrameColours } from '../frame/useFrameColours';
 import { useWaitingCount } from '../../hooks/useWaitingCount';
 import { NewFamilyState as NewState } from '../family/NewFamilyState';
+import { NewPersonActions } from '../../components/newLook/NewPersonActions';
+import { FRIEND_MENU_ROWS } from '../../screens/FriendsScreen';
 import { FriendCardList } from './FriendCardList';
 import { FriendTree } from './FriendTree';
 import { InviteIcon, RequestsIcon } from './icons';
+import { openKeyOf, useOpenActions } from './useOpenActions';
 
 const TABS = [{ id: 'list', label: 'List' }, { id: 'tree', label: 'Tree' }];
 
@@ -105,6 +120,67 @@ function TreeBody({ model, rowActions }) {
 /** The seam: which body each tab draws. */
 const BODIES = { list: ListBody, tree: TreeBody };
 
+/** The open area; when it stops being drawn while still the open one (its row gone), it closes. */
+function OpenArea({ openKey, onGone, children }) {
+  useEffect(() => () => onGone(openKey), [openKey, onGone]);
+  return children;
+}
+
+/**
+ * The inline person actions: which friend's are open (`useOpenActions`), which step they show
+ * (`list`, `remove`, `block`), and the friends held while a removal's result is shown.
+ */
+function useFriendActions(model, tab) {
+  const { viewProfile, removeFriendNow, loadFriends } = model;
+  const { openKey, isOpen, toggle, close } = useOpenActions(tab);
+  const [view, setView] = useState('list');
+  const [held, setHeld] = useState(null);
+  const openRef = useRef(openKey);
+  openRef.current = openKey;
+  const shownRef = useRef(null);
+  shownRef.current = { friends: model.friends, treeData: model.treeData, ungrouped: model.ungrouped };
+
+  // A new open friend starts on the list; closing (or moving) lets a held list go.
+  useEffect(() => { setView('list'); setHeld(null); }, [openKey]);
+
+  const onGone = useCallback((key) => { if (openRef.current === key) close(); }, [close]);
+
+  const onDots = useCallback((friend, placeKey = 'card') => toggle(placeKey, friend.id), [toggle]);
+
+  const renderUnder = (friend, placeKey = 'card') => {
+    if (!isOpen(placeKey, friend.id)) return null;
+    const key = openKeyOf(placeKey, friend.id);
+    const handlers = {
+      onViewProfile: () => { close(); viewProfile?.(friend); },
+      onRemove: async (reason) => {
+        setHeld((current) => current || shownRef.current);
+        try {
+          return await removeFriendNow(friend, reason);
+        } catch (err) {
+          setHeld(null);
+          throw err;
+        }
+      },
+      onBlocked: () => { loadFriends?.(); },
+    };
+    return (
+      <OpenArea openKey={key} onGone={onGone}>
+        <NewPersonActions
+          person={{ ...friend, userId: friend.id }}
+          kind="friend"
+          rows={FRIEND_MENU_ROWS}
+          view={view}
+          onView={setView}
+          handlers={handlers}
+          onClose={close}
+        />
+      </OpenArea>
+    );
+  };
+
+  return { held, rowActions: { onDots, renderUnder } };
+}
+
 /** Read the friends again, silently, each time the screen takes focus after the first load. */
 function useReloadOnFocus(navigation, loading, loadFriends) {
   const loadedOnce = useRef(false);
@@ -137,8 +213,9 @@ export default function NewFriendsView({ model }) {
     { label: requestsLabel(waiting), renderIcon: (p) => <RequestsIcon {...p} />, onPress: openRequests, badge: waiting },
   ];
 
-  // T013: the inline actions under an entry plug in here, for both tabs.
-  const rowActions = { onDots: undefined, renderUnder: undefined };
+  // T013: the inline actions under an entry, for both tabs.
+  const { held, rowActions } = useFriendActions({ ...model, friends }, tab);
+  const shown = held ? { ...model, ...held } : { ...model, friends };
 
   const Body = BODIES[tab];
   const strong = colours.panel.strong;
@@ -167,7 +244,7 @@ export default function NewFriendsView({ model }) {
             <RefreshControl refreshing={!!refreshing} onRefresh={handleRefresh} tintColor={strong} colors={[strong]} />
           )}
         >
-          <Body model={{ ...model, friends }} rowActions={rowActions} />
+          <Body model={shown} rowActions={rowActions} />
         </ScrollView>
       )}
     </NewPage>

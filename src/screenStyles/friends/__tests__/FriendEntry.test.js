@@ -161,3 +161,46 @@ describe('friends icons', () => {
     });
   });
 });
+
+// 092 T013 (FR-017, SC-002): the person actions sit under the friend, inside the entry, as the
+// host's children: 088's NewPersonActions kind "friend" with today's View profile, Remove and Block,
+// all enabled. The dots only report the friend; nothing slides over or pops up.
+describe.each(['white', 'dark'])('FriendEntry with its inline actions (%s)', (look) => {
+  const { Modal } = require('react-native');
+  const { NewPersonActions } = require('../../../components/newLook/NewPersonActions');
+  const ROWS = [
+    { kind: 'viewProfile', enabled: true, reason: null },
+    { kind: 'removeFriend', enabled: true, reason: null },
+    { kind: 'block', enabled: true, reason: null },
+  ];
+  beforeEach(() => { mockLook = look; });
+
+  const actionLabels = (t) => {
+    const seen = [];
+    t.root.findAll((n) => typeof n.type === 'string' && /^person-actions-row-/.test(n.props.testID || ''))
+      .forEach((n) => { if (!seen.includes(n.props.accessibilityLabel)) seen.push(n.props.accessibilityLabel); });
+    return seen;
+  };
+
+  it.each([[false], [true]])('drawn under the row (small %p), in the same entry, with the three rows enabled; no Modal', (small) => {
+    const onDots = jest.fn();
+    const t = mount(
+      <FriendEntry friend={PRIYA} small={small} onDots={onDots}>
+        <NewPersonActions person={{ ...PRIYA, userId: PRIYA.id }} kind="friend" rows={ROWS} handlers={{}} onClose={() => {}} />
+      </FriendEntry>,
+    );
+    const [row] = hosts(t, 'new-person-row');
+    const [area] = hosts(t, 'person-actions');
+    expect(area).toBeTruthy();
+    let inRow = false;
+    for (let p = area.parent; p; p = p.parent) if (p === row) inRow = true;
+    expect(inRow).toBe(true);
+    expect(actionLabels(t)).toEqual(['View profile', 'Remove', 'Block']);
+    t.root.findAll((n) => typeof n.type === 'string' && /^person-actions-row-/.test(n.props.testID || ''))
+      .forEach((n) => expect(n.props.accessibilityState).toEqual({ disabled: false }));
+    expect(t.root.findAllByType(Modal)).toHaveLength(0);
+
+    act(() => { t.root.findByProps({ testID: 'new-person-dots' }).props.onPress(); });
+    expect(onDots).toHaveBeenCalledWith(PRIYA);
+  });
+});

@@ -50,7 +50,7 @@ function firstNameOf(name) {
 // Family's `menuFor` there is no access check and no "Show family" row -- a friend is not a
 // family-tree person, so there is no family of theirs to show. The row is a fixed constant
 // rather than something computed per-friend.
-const FRIEND_MENU_ROWS = [
+export const FRIEND_MENU_ROWS = [
   { kind: 'viewProfile', enabled: true, reason: null },
   // 039 T056 (FR-032): Remove friend -- the list holds confirmed friends only.
   { kind: 'removeFriend', enabled: true, reason: null },
