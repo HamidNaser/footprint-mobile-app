@@ -36,8 +36,11 @@ import '../components/places/styles/tree';
 import '../components/places/styles/cards';
 import { PlaceGroupHeader, PlaceCard, PlaceTray } from '../components/places';
 import { usePlacesColours } from '../components/places/placesTheme';
+import { CoverColourService } from '../services/CoverColourService';
 import OptionRow from '../screenStyles/picker/OptionRow';
 import UseButton from '../screenStyles/picker/UseButton';
+import ScreenSection from '../screenStyles/picker/ScreenSection';
+import { getNewScreen, hasAnyNewScreen } from '../screenStyles/registry';
 import { buildPlacesTree, visibleRows, groupPlaceRuns } from '../utils/placesTree';
 
 // ---- The invented places every preview draws ------------------------------------------------
@@ -156,6 +159,12 @@ function StylePreview({ styleId, data, viewer, look }) {
   );
 }
 
+// 084 T018: once any New screen is registered, the page explains every screen and lists the
+// registered ones around Places in this order (FR-002). With nothing registered it is today's.
+const NEW_DESCRIPTION = 'Choose how each screen is shown. It changes the look only, and follows you to your other devices.';
+const BEFORE_PLACES = ['home', 'journal', 'family', 'friends'];
+const AFTER_PLACES = ['timeline', 'events'];
+
 // ---- The screen ------------------------------------------------------------------------------
 
 export default function ScreenStylesScreen({ navigation }) {
@@ -164,6 +173,7 @@ export default function ScreenStylesScreen({ navigation }) {
   const { user } = useAuth();
   const ownerUserId = user?.id;
 
+  const anyNew = hasAnyNewScreen();
   const options = useMemo(() => listPlacesStyles(), []);
   const data = useMemo(buildPreviewData, []);
   const viewer = useMemo(() => ({ id: YOU.userId }), []);
@@ -188,7 +198,9 @@ export default function ScreenStylesScreen({ navigation }) {
     useCallback(() => {
       if (!ownerUserId) return;
       ScreenStylesService.fetchPlacesStyle(ownerUserId).catch(() => {});
-    }, [ownerUserId]),
+      // The sections and their buttons are drawn in the cover colour only once a New exists.
+      if (anyNew) CoverColourService.refresh(ownerUserId);
+    }, [ownerUserId, anyNew]),
   );
 
   const selected = picked ?? inUse;
@@ -215,6 +227,34 @@ export default function ScreenStylesScreen({ navigation }) {
     }
   }, [saving, ownerUserId, inUse, selected]);
 
+  const placesRows = options.map((option) => {
+    const isSelected = option.id === selected;
+    const isInUse = option.id === inUse;
+    return (
+      <OptionRow
+        key={option.id}
+        rowTestID={`screen-styles-option-${option.id}`}
+        inUseTestID={`screen-styles-in-use-${option.id}`}
+        label={option.label}
+        selected={isSelected}
+        inUse={isInUse}
+        onPress={() => onPick(option.id)}
+        preview={<StylePreview styleId={option.id} data={data} viewer={viewer} look={look} />}
+      />
+    );
+  });
+
+  const placesMessage = message ? (
+    <View testID="screen-styles-message" style={anyNew ? styles.sectionMessage : styles.message}>
+      <Ionicons name="alert-circle-outline" size={18} color={palette.danger} />
+      <Text style={styles.messageText}>{message}</Text>
+    </View>
+  ) : null;
+
+  const sections = (ids) => ids
+    .filter((id) => getNewScreen(id) != null)
+    .map((id) => <ScreenSection key={id} screen={id} />);
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
@@ -231,40 +271,41 @@ export default function ScreenStylesScreen({ navigation }) {
         <View style={styles.headerSpacer} />
       </View>
 
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        <Text style={styles.sectionTitle}>Places screen</Text>
-        <Text style={styles.intro}>
-          Choose how your places are shown. It changes the look only, and follows you to your other devices.
-        </Text>
-
-        {options.map((option) => {
-          const isSelected = option.id === selected;
-          const isInUse = option.id === inUse;
-          return (
-            <OptionRow
-              key={option.id}
-              rowTestID={`screen-styles-option-${option.id}`}
-              inUseTestID={`screen-styles-in-use-${option.id}`}
-              label={option.label}
-              selected={isSelected}
-              inUse={isInUse}
-              onPress={() => onPick(option.id)}
-              preview={<StylePreview styleId={option.id} data={data} viewer={viewer} look={look} />}
+      {anyNew ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          <Text style={styles.intro}>{NEW_DESCRIPTION}</Text>
+          {sections(BEFORE_PLACES)}
+          <View style={styles.section}>
+            <Text style={styles.heading}>PLACES SCREEN</Text>
+            {placesRows}
+            {placesMessage}
+            <UseButton
+              buttonTestID="screen-styles-use"
+              onPress={onUse}
+              saving={saving}
+              disabled={selected === inUse || !ownerUserId}
             />
-          );
-        })}
-      </ScrollView>
+          </View>
+          {sections(AFTER_PLACES)}
+        </ScrollView>
+      ) : (
+        <>
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+            <Text style={styles.sectionTitle}>Places screen</Text>
+            <Text style={styles.intro}>
+              Choose how your places are shown. It changes the look only, and follows you to your other devices.
+            </Text>
 
-      {!!message && (
-        <View testID="screen-styles-message" style={styles.message}>
-          <Ionicons name="alert-circle-outline" size={18} color={palette.danger} />
-          <Text style={styles.messageText}>{message}</Text>
-        </View>
+            {placesRows}
+          </ScrollView>
+
+          {placesMessage}
+
+          <View style={styles.footer}>
+            <UseButton buttonTestID="screen-styles-use" onPress={onUse} saving={saving} />
+          </View>
+        </>
       )}
-
-      <View style={styles.footer}>
-        <UseButton buttonTestID="screen-styles-use" onPress={onUse} saving={saving} />
-      </View>
     </SafeAreaView>
   );
 }
@@ -333,6 +374,26 @@ const useStyles = makeStyles((p) => ({
     overflow: 'hidden',
     padding: 8,
     transform: [{ scale: PREVIEW_SCALE }],
+  },
+  // 084 T018: the Places section once a New screen is registered (as ScreenSection's).
+  section: {
+    marginBottom: 20,
+  },
+  heading: {
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 1.4,
+    color: p.textMuted,
+    marginBottom: 8,
+  },
+  sectionMessage: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    marginBottom: 8,
+    borderRadius: 12,
+    backgroundColor: p.dangerTint,
   },
   message: {
     flexDirection: 'row',
