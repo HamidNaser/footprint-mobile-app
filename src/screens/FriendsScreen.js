@@ -520,7 +520,7 @@ const LocationFAB = memo(({ onPress }) => {
 /**
  * Main FriendsScreen Component
  */
-export default function FriendsScreen({ navigation }) {
+export default function FriendsScreen({ navigation, route, newLook: NewLook }) {
   const { palette } = useLook();
   const styles = useStyles();
   const { user, accessToken } = useAuth();
@@ -663,15 +663,21 @@ export default function FriendsScreen({ navigation }) {
     handleMenuClose();
     setRemoveTarget({ id: friend.id, name: friend.name, avatar: friend.avatar });
   }, [menuFriend, handleMenuClose]);
-  const handleRemoveWhy = useCallback(async (reason) => {
-    const linkId = await findFriendLinkId(removeTarget.id, accessToken);
+  // 092 T002: the removal itself takes the friend as an argument, so New (which has no sheet) and
+  // Classic's why sheet share it. Classic passes the sheet's friend, exactly as before.
+  const removeFriendNow = useCallback(async (friend, reason) => {
+    const linkId = await findFriendLinkId(friend.id, accessToken);
     if (!linkId) throw new Error('link not found');
     const result = await removeFriend(accessToken, linkId, reason);
     // FR-017: a tree box linked to a separated person shows the typed name only -- drop the saved copy.
     await clearFamilyTreeCache();
     loadFriends();
     return result;
-  }, [removeTarget, accessToken, loadFriends]);
+  }, [accessToken, loadFriends]);
+  const handleRemoveWhy = useCallback(
+    (reason) => removeFriendNow(removeTarget, reason),
+    [removeTarget, removeFriendNow],
+  );
   const handleRemoveClose = useCallback(() => setRemoveTarget(null), []);
 
   // "View profile" (038 T022, FR-005): opens the same read-only PersonProfile screen Family's
@@ -679,10 +685,10 @@ export default function FriendsScreen({ navigation }) {
   // own goBack both return here. The sheet closes the moment the choice is made, same as
   // Family's handleViewProfile. Nothing about this screen's own state (`activeView`,
   // `selectedFriend`) is touched, so a goBack pop lands back on whichever tab was showing.
-  const handleViewProfile = useCallback(() => {
-    const friend = menuFriend;
+  // 092 T002: the navigation takes the friend as an argument (New has no sheet); Classic's sheet
+  // row closes the sheet and passes its friend, exactly as before.
+  const viewProfile = useCallback((friend) => {
     if (!friend?.id) return;
-    handleMenuClose();
     navigation.navigate('PersonProfile', {
       userId: friend.id,
       // First name only -- PersonProfileScreen's pre-load failure Notice renders this as
@@ -692,7 +698,40 @@ export default function FriendsScreen({ navigation }) {
       name: firstNameOf(friend.name),
       from: 'Friends',
     });
-  }, [menuFriend, navigation, handleMenuClose]);
+  }, [navigation]);
+  const handleViewProfile = useCallback(() => {
+    const friend = menuFriend;
+    if (!friend?.id) return;
+    handleMenuClose();
+    viewProfile(friend);
+  }, [menuFriend, handleMenuClose, viewProfile]);
+
+  // 092 T002 (FR-001, FR-005): the New look, after every hook. It gets what this screen already
+  // holds and draws everything itself: no sheet, no location button, no switch. Without the prop,
+  // today's output below, unchanged.
+  if (NewLook) {
+    const model = {
+      navigation,
+      route,
+      user,
+      accessToken,
+      friends,
+      treeData,
+      ungrouped,
+      loading,
+      failed,
+      refreshing,
+      loadFriends,
+      handleRefresh,
+      starFor,
+      selectedFriend,
+      onFriendPress: handleFriendPress,
+      onOrgPress: handleOrgPress,
+      viewProfile,
+      removeFriendNow,
+    };
+    return <NewLook model={model} />;
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
