@@ -92,6 +92,23 @@ export const contributorsOf = (place, button) => {
   return { shown: people.slice(0, 4), total: people.length, people };
 };
 
+/**
+ * 082 FR-011: the circles the Tree and Cards styles draw (Classic keeps contributorsOf's four).
+ * People with no memory there are not visitors (a relative's birth year comes with 0) and are
+ * dropped, the viewer goes first, the others keep the order given (today's ranking), and at most
+ * `max` are shown; `extra` is how many more ("+N"; 0 for one, two or three people).
+ * @param {Array} people contributorsOf(...).people or a yearView's `people`
+ * @returns {{shown: Array, extra: number}}
+ */
+export const visibleCircles = (people, { max = 3 } = {}) => {
+  const present = (people || []).filter((p) => (p.memoryCount || 0) > 0);
+  const ordered = [...present.filter(isViewer), ...present.filter((p) => !isViewer(p))];
+  return { shown: ordered.slice(0, max), extra: Math.max(0, ordered.length - max) };
+};
+
+/** 082: year rows newest first (a copy; the input is left as it is). */
+export const newestFirst = (years) => [...(years || [])].sort((a, b) => b.year - a.year);
+
 // ---- Approved pictures (data-model PlacePicture: kind, key, role; keys compare without case) ----
 
 const norm = (s) => String(s).trim().toLowerCase();
