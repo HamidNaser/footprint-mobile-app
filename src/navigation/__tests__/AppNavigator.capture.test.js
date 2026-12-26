@@ -66,12 +66,16 @@ const SCREEN_NAMES = [
  * its own (`FamilyHome` + `FamilyOf`) so that re-centring on somebody else's family pushes inside
  * the tab and the tab bar stays visible. Only the *name this file looks the wrapper up by*
  * changed -- what is being asserted about it, one capture FAB per tab, is untouched.
+ *
+ * 084 T014 changed Home's and Friends' the same way, on purpose: those tabs now hold `HomeStack`
+ * and `FriendsStack` (first routes `HomeMain` / `FriendsHome`), so a New screen's own pages open
+ * inside the tab. One capture FAB per tab is still what is asserted.
  */
 const TABS = [
-  ['Home', 'HomeScreen'],
+  ['Home', 'HomeStack'],
   ['Journal', 'JournalScreen'],
   ['Family', 'FamilyStack'],
-  ['Friends', 'FriendsScreen'],
+  ['Friends', 'FriendsStack'],
   ['Places', 'PlacesScreen'],
   ['Timeline', 'TimelineScreen'],
 ];

@@ -66,7 +66,9 @@ describe('screen registry (084 T003)', () => {
 
   it('reserves every root, tab and built-in stack route name', () => {
     const app = nav('AppNavigator.js');
-    const names = [...routeNames(app), ...routeNames(nav('FamilyStack.js')), 'HomeMain', 'FriendsHome'];
+    const names = [...routeNames(app), ...routeNames(nav('FamilyStack.js')),
+      ...routeNames(nav('HomeStack.js')), ...routeNames(nav('FriendsStack.js'))];
+    expect(names).toEqual(expect.arrayContaining(['HomeMain', 'FriendsHome']));
     expect(names.length).toBeGreaterThan(40);
     ['Home', 'Journal', 'Family', 'Friends', 'Places', 'Timeline', 'MainTabs', 'Events', 'Requests', 'FamilyHome', 'FamilyOf', 'AddRelative'].forEach(
       (n) => expect(names).toContain(n),

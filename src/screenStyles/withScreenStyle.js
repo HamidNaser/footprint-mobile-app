@@ -14,7 +14,7 @@ import { getNewScreen } from './registry';
 import { useScreenStyle } from './useScreenStyle';
 
 export function withScreenStyle(id, ClassicScreen) {
-  function ScreenWithStyle(props) {
+  function StyledScreen(props) {
     const style = useScreenStyle(id);
     if (style === null) return null;
     if (style === 'new') {
@@ -22,6 +22,13 @@ export function withScreenStyle(id, ClassicScreen) {
       if (New) return <New {...props} />;
     }
     return <ClassicScreen {...props} />;
+  }
+  // With no New registered the wrapper is a plain pass-through: no hook runs at all, so a
+  // Classic screen mounted outside a navigator (or with a stood-in navigation module) behaves
+  // exactly as before (084 T014). A registration happens before rendering, never during it.
+  function ScreenWithStyle(props) {
+    if (getNewScreen(id) == null) return <ClassicScreen {...props} />;
+    return <StyledScreen {...props} />;
   }
   ScreenWithStyle.displayName = ClassicScreen.displayName || ClassicScreen.name || 'Screen';
   return ScreenWithStyle;

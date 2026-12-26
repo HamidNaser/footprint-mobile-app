@@ -10,12 +10,10 @@ import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { linkingConfig, useSavedEventLink } from './eventLink';
 
 // Screen imports
-import HomeScreen from '../screens/HomeScreen';
 import JournalScreen from '../screens/JournalScreen';
 import PersonJournalScreen from '../screens/PersonJournalScreen';
 import FamilySummaryScreen from '../screens/FamilySummaryScreen';
 import FamilyOfferScreen from '../screens/FamilyOfferScreen';
-import FriendsScreen from '../screens/FriendsScreen';
 import PlacesScreen from '../screens/PlacesScreen';
 import TimelineScreen from '../screens/TimelineScreen';
 import ProfileScreen from '../screens/ProfileScreen';
@@ -72,6 +70,10 @@ import CaptureFab from '../components/capture/CaptureFab';
 
 // The Family tab is a stack of its own (038 R1), not a single screen.
 import FamilyStack from './FamilyStack';
+// 084 T014: Home and Friends hold small stacks too, so a New screen's own pages open inside the tab.
+import HomeStack from './HomeStack';
+import FriendsStack from './FriendsStack';
+import { withScreenStyle } from '../screenStyles/withScreenStyle';
 
 // Auth context
 import { useAuth } from '../context/AuthContext';
@@ -163,16 +165,21 @@ function WelcomeReplayGate({ navigationRef, realWelcomeActive }) {
   return <WelcomeScreen navigationRef={navigationRef} replay onFinish={() => setOpen(false)} />;
 }
 
-const HomeTab = withCaptureFab(HomeScreen);
-const JournalTab = withCaptureFab(JournalScreen);
+// 084 T014: each screen that has a New style is drawn through `withScreenStyle` (Classic until a
+// New is registered and chosen). Home and Friends hold `HomeStack` / `FriendsStack`; tab names are
+// unchanged. Made once, at module level, so the components keep their identity.
+const HomeTab = withCaptureFab(HomeStack);
+const JournalTab = withCaptureFab(withScreenStyle('journal', JournalScreen));
 // The Family tab holds `FamilyStack` (`FamilyHome` + `FamilyOf`), so re-centring on somebody
 // else's family pushes *inside* the tab: the phone's Back steps one family and the bottom tab bar
 // stays visible (038 FR-010, FR-015, research R1).
 const FamilyTab = withCaptureFab(FamilyStack);
-const FriendsTab = withCaptureFab(FriendsScreen);
+const FriendsTab = withCaptureFab(FriendsStack);
 // 082 (FR-015): no add button on the Places tab (its top is one line); every other tab keeps it.
 const PlacesTab = withCaptureFab(PlacesScreen, { fab: false });
-const TimelineTab = withCaptureFab(TimelineScreen);
+const TimelineTab = withCaptureFab(withScreenStyle('timeline', TimelineScreen));
+// The root Events page (opened from every calendar button), Classic or New.
+const EventsRoot = withScreenStyle('events', EventsScreen);
 
 function MainTabs() {
   const { palette } = useLook();
@@ -528,7 +535,7 @@ function AppNavigatorBody() {
             />
             <Stack.Screen
               name="Events"
-              component={EventsScreen}
+              component={EventsRoot}
               options={{
                 presentation: 'card',
               }}

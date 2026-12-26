@@ -19,6 +19,10 @@
  *
  * The chosen tab is provided above the navigator, not inside it, so it is not re-created by a
  * push or a pop (see `FamilyViewContext`).
+ *
+ * 084 T014: `FamilyHome` and `FamilyOf` use one module-level wrapped `FamilyScreen`, drawn Classic
+ * or New (`withScreenStyle`), and the pages a New Family screen registers in its stub
+ * (`getStackRoutes('family')`) are appended, so they open inside the tab.
  */
 
 import React from 'react';
@@ -29,21 +33,29 @@ import AddRelativeScreen from '../screens/AddRelativeScreen';
 import SuggestCorrectionScreen from '../screens/SuggestCorrectionScreen';
 import JoinedIntoOneScreen from '../screens/JoinedIntoOneScreen';
 import { FamilyViewProvider } from '../context/FamilyViewContext';
+import { withScreenStyle } from '../screenStyles/withScreenStyle';
+import { getStackRoutes } from '../screenStyles/registry';
 
 const Stack = createNativeStackNavigator();
+
+const FamilyStyledScreen = withScreenStyle('family', FamilyScreen);
 
 export default function FamilyStack() {
   return (
     <FamilyViewProvider>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="FamilyHome" component={FamilyScreen} />
-        <Stack.Screen name="FamilyOf" component={FamilyScreen} />
+        <Stack.Screen name="FamilyHome" component={FamilyStyledScreen} />
+        <Stack.Screen name="FamilyOf" component={FamilyStyledScreen} />
         {/* 072 T015: add (or edit) a relative by hand -- a full page, not a popup. */}
         <Stack.Screen name="AddRelative" component={AddRelativeScreen} />
         {/* 072 T024: two boxes joined into one person: Undo the join / Keep it (screen 17). */}
         <Stack.Screen name="JoinedIntoOne" component={JoinedIntoOneScreen} />
         {/* 072 T027: suggest a correction to a box someone else added (screen 19). */}
         <Stack.Screen name="SuggestCorrection" component={SuggestCorrectionScreen} />
+        {/* 084 T014: the New Family screen's own pages. */}
+        {getStackRoutes('family').map(({ name, component }) => (
+          <Stack.Screen key={name} name={name} component={component} />
+        ))}
       </Stack.Navigator>
     </FamilyViewProvider>
   );
