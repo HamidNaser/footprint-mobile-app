@@ -265,6 +265,16 @@ describe('084: navigators hold New screens and their pages', () => {
       expect(fabColour('JournalScreen')).toBe(strong);
     });
 
+    it('one focus of a tab with a New screen asks the server for the choice once, not once more for its add button', async () => {
+      choose({ journal: 'new' });
+      await mount();
+      ScreenStylesService.fetchPlacesStyle.mockClear();
+      await goToTab('Journal');
+      expect(fabCount('JournalScreen')).toBe(1);
+      expect(ScreenStylesService.fetchPlacesStyle).toHaveBeenCalledTimes(1);
+      expect(ScreenStylesService.fetchPlacesStyle).toHaveBeenCalledWith('u-1');
+    });
+
     it('New Family has no add button on any of its pages', async () => {
       choose({ family: 'new' });
       await mount();

@@ -107,7 +107,8 @@ const Stack = createNativeStackNavigator();
  * to choose runs no extra hook.
  */
 function StyledCaptureFab({ screen }) {
-  const style = useScreenStyle(screen);
+  // The screen beside it already fetches the choice on focus; this only reads and follows it.
+  const style = useScreenStyle(screen, { fetch: false });
   if (style === null) return null;
   if (style === 'new') return screen === 'journal' ? <NewJournalCaptureFab /> : null;
   return <CaptureFab />;

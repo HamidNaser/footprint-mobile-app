@@ -171,6 +171,26 @@ describe('useScreenStyle (084 T004)', () => {
   });
 });
 
+describe('useScreenStyle with { fetch: false } (084 review fix)', () => {
+  const NoFetchProbe = ({ id, sink }) => {
+    sink.value = useScreenStyle(id, { fetch: false });
+    return null;
+  };
+
+  it('reads the cached choice and follows a change, but never asks the server', async () => {
+    undo = registerNewScreenForTests('home', newEntry);
+    const sink = {};
+    await mount(<NoFetchProbe id="home" sink={sink} />);
+    await flush();
+    expect(sink.value).toBe('new');
+    expect(ScreenStylesService.loadCached).toHaveBeenCalled();
+    store.screens.home = 'classic';
+    await notify();
+    expect(sink.value).toBe('classic');
+    expect(ScreenStylesService.fetchPlacesStyle).not.toHaveBeenCalled();
+  });
+});
+
 describe('withScreenStyle (084 T004)', () => {
   const nav = { tag: 'nav-1' };
   const route = { params: { x: 7 } };

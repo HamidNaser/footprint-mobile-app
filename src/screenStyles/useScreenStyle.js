@@ -13,6 +13,8 @@
  * - The choice is fetched each time the screen gains focus. A failed fetch keeps the cache (the
  *   service never throws). A save, or a fetch from anywhere, tells the listener and the screen
  *   re-reads the cache, so a change shows without restarting the app.
+ * - `{ fetch: false }` (084 review fix): read and follow the cache only, never fetch. For a second
+ *   reader on the same screen (the tab's add button), so one focus sends one choice request.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -23,7 +25,7 @@ import { ScreenStylesService } from '../services/ScreenStylesService';
 import { CoverColourService } from '../services/CoverColourService';
 import { getNewScreen } from './registry';
 
-export function useScreenStyle(id) {
+export function useScreenStyle(id, { fetch = true } = {}) {
   const { user } = useAuth();
   const ownerUserId = user?.id ?? null;
   const active = !!id && getNewScreen(id) != null;
@@ -42,9 +44,9 @@ export function useScreenStyle(id) {
 
   useFocusEffect(
     useCallback(() => {
-      if (!active || !ownerUserId) return;
+      if (!active || !fetch || !ownerUserId) return;
       ScreenStylesService.fetchPlacesStyle(ownerUserId).catch(() => {});
-    }, [active, ownerUserId]),
+    }, [active, fetch, ownerUserId]),
   );
 
   if (!active) return 'classic';
