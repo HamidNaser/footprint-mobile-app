@@ -1159,10 +1159,6 @@ const useStyles = makeStyles((p) => {
     borderWidth: 1,
     borderColor: BORDER_COLOR,
     paddingVertical: 4,
-    shadowColor: p.shadow,
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
     elevation: 6,
   },
   sortOption: {

@@ -57,7 +57,7 @@ export default memo(PlacesAudienceSwitch);
 
 const useStyles = makeStyles((p) => ({
   container: { backgroundColor: p.surface, paddingHorizontal: 16, paddingVertical: 8 },
-  containerCompact: { backgroundColor: 'transparent' },
+  containerCompact: {},
   track: {
     flexDirection: 'row',
     padding: 3,
