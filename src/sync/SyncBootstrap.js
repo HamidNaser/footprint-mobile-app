@@ -25,6 +25,7 @@ import * as CaptureDraftStore from '../services/CaptureDraftStore';
 // AsyncStorage key. Both wipes below clear it; see `LookService.clear`.
 import { LookService } from '../services/LookService';
 import { ScreenStylesService } from '../services/ScreenStylesService';
+import { CoverColourService } from '../services/CoverColourService';
 
 let _started = false;
 /** Bumped by every stopSync; a start that sees it change stops (042-Q1 item 4). */
@@ -124,6 +125,8 @@ async function ensureFreshLocalStore(userId) {
     await LookService.clear();
     // And their Places screen style (082): its own cache, same reasoning as the look.
     await ScreenStylesService.clear();
+    // And their cover colour (084): the New screen frame is tinted by it, so it goes with the choice.
+    await CoverColourService.clear();
   }
   // Record the current owner of the local store -- only once it is really theirs.
   await SettingsService.setUserId(userId);
@@ -239,6 +242,7 @@ export async function teardownLocalData() {
   // itself and never throws, like every other step of a sign-out.
   await LookService.clear();
   await ScreenStylesService.clear(); // 082: the Places screen style belongs to the account too.
+  await CoverColourService.clear(); // 084: and so does the cover colour that tints the New frame.
   try {
     await DatabaseService.clearLocalData();
   } catch (error) {

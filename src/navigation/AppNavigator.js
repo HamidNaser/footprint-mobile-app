@@ -10,12 +10,10 @@ import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { linkingConfig, useSavedEventLink } from './eventLink';
 
 // Screen imports
-import HomeScreen from '../screens/HomeScreen';
 import JournalScreen from '../screens/JournalScreen';
 import PersonJournalScreen from '../screens/PersonJournalScreen';
 import FamilySummaryScreen from '../screens/FamilySummaryScreen';
 import FamilyOfferScreen from '../screens/FamilyOfferScreen';
-import FriendsScreen from '../screens/FriendsScreen';
 import PlacesScreen from '../screens/PlacesScreen';
 import TimelineScreen from '../screens/TimelineScreen';
 import ProfileScreen from '../screens/ProfileScreen';
@@ -72,6 +70,13 @@ import CaptureFab from '../components/capture/CaptureFab';
 
 // The Family tab is a stack of its own (038 R1), not a single screen.
 import FamilyStack from './FamilyStack';
+// 084 T014: Home and Friends hold small stacks too, so a New screen's own pages open inside the tab.
+import HomeStack from './HomeStack';
+import FriendsStack from './FriendsStack';
+import { withScreenStyle } from '../screenStyles/withScreenStyle';
+import { useScreenStyle } from '../screenStyles/useScreenStyle';
+import { getNewScreen } from '../screenStyles/registry';
+import { useFrameColours } from '../screenStyles/frame/useFrameColours';
 
 // Auth context
 import { useAuth } from '../context/AuthContext';
@@ -95,18 +100,46 @@ const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
 /**
+ * 084 T015: the add button on a tab whose screen has a New style (FR-008, US2 acceptance 2).
+ * Classic: today's button. New: none -- except Journal, which keeps it in the frame's `strong`
+ * colour. While the choice is still being read the screen draws nothing, and so does this, so
+ * neither flashes. Mounted only when a New is registered for the screen, so a phone with nothing
+ * to choose runs no extra hook.
+ */
+function StyledCaptureFab({ screen }) {
+  // The screen beside it already fetches the choice on focus; this only reads and follows it.
+  const style = useScreenStyle(screen, { fetch: false });
+  if (style === null) return null;
+  if (style === 'new') return screen === 'journal' ? <NewJournalCaptureFab /> : null;
+  return <CaptureFab />;
+}
+
+function NewJournalCaptureFab() {
+  const colours = useFrameColours();
+  return <CaptureFab color={colours.panel.strong} />;
+}
+
+/**
  * Wraps a tab's screen with the capture FAB (FR-001). Defined once per screen, outside
  * `MainTabs`, so `Tab.Screen`'s `component` prop keeps the same identity across renders --
  * an inline wrapper recreated on every render of `MainTabs` would be a new component type
  * each time, and React would remount the tab (and lose its state) whenever `MainTabs`
  * re-rendered.
+ *
+ * 084 T015: `screen` names the screen-style id the tab shows; the button then follows that
+ * screen's chosen style (see `StyledCaptureFab`). On Home, Family and Friends it covers the whole
+ * tab, so it is hidden on every page of a New screen's stack too.
  */
-function withCaptureFab(ScreenComponent, { fab = true } = {}) {
+function withCaptureFab(ScreenComponent, { fab = true, screen = null } = {}) {
   function TabScreenWithCaptureFab(props) {
+    let button = null;
+    if (fab) {
+      button = screen && getNewScreen(screen) != null ? <StyledCaptureFab screen={screen} /> : <CaptureFab />;
+    }
     return (
       <View style={styles.tabScreenContainer}>
         <ScreenComponent {...props} />
-        {fab ? <CaptureFab /> : null}
+        {button}
       </View>
     );
   }
@@ -163,16 +196,21 @@ function WelcomeReplayGate({ navigationRef, realWelcomeActive }) {
   return <WelcomeScreen navigationRef={navigationRef} replay onFinish={() => setOpen(false)} />;
 }
 
-const HomeTab = withCaptureFab(HomeScreen);
-const JournalTab = withCaptureFab(JournalScreen);
+// 084 T014: each screen that has a New style is drawn through `withScreenStyle` (Classic until a
+// New is registered and chosen). Home and Friends hold `HomeStack` / `FriendsStack`; tab names are
+// unchanged. Made once, at module level, so the components keep their identity.
+const HomeTab = withCaptureFab(HomeStack, { screen: 'home' });
+const JournalTab = withCaptureFab(withScreenStyle('journal', JournalScreen), { screen: 'journal' });
 // The Family tab holds `FamilyStack` (`FamilyHome` + `FamilyOf`), so re-centring on somebody
 // else's family pushes *inside* the tab: the phone's Back steps one family and the bottom tab bar
 // stays visible (038 FR-010, FR-015, research R1).
-const FamilyTab = withCaptureFab(FamilyStack);
-const FriendsTab = withCaptureFab(FriendsScreen);
+const FamilyTab = withCaptureFab(FamilyStack, { screen: 'family' });
+const FriendsTab = withCaptureFab(FriendsStack, { screen: 'friends' });
 // 082 (FR-015): no add button on the Places tab (its top is one line); every other tab keeps it.
 const PlacesTab = withCaptureFab(PlacesScreen, { fab: false });
-const TimelineTab = withCaptureFab(TimelineScreen);
+const TimelineTab = withCaptureFab(withScreenStyle('timeline', TimelineScreen), { screen: 'timeline' });
+// The root Events page (opened from every calendar button), Classic or New.
+const EventsRoot = withScreenStyle('events', EventsScreen);
 
 function MainTabs() {
   const { palette } = useLook();
@@ -528,7 +566,7 @@ function AppNavigatorBody() {
             />
             <Stack.Screen
               name="Events"
-              component={EventsScreen}
+              component={EventsRoot}
               options={{
                 presentation: 'card',
               }}

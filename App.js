@@ -11,6 +11,7 @@ import { RealtimeProvider } from './src/context/RealtimeContext';
 import { SyncProvider } from './src/context/SyncContext';
 import { LookProvider, readLook, useLook } from './src/theme/LookProvider';
 import { loadJournalFonts } from './src/theme/fonts';
+import { loadScriptFont } from './src/theme/scriptFont';
 import WebErrorBoundary from './src/components/WebErrorBoundary';
 import NoConnectionBanner from './src/components/NoConnectionBanner';
 
@@ -33,6 +34,9 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // blocking anything, so there is nothing for the first paint to wait on. `loadJournalFonts`
 // itself never throws or rejects.
 loadJournalFonts();
+
+// 084 T010: Dancing Script for the New screens' headers; same rule, never awaited, never rejects.
+loadScriptFont();
 
 const LOOK_READ_TIMEOUT_MS = 1500;
 

@@ -88,6 +88,9 @@ jest.mock('./src/api/MediaApi', () => {
 jest.mock('./src/services/ScreenStylesService', () => {
   const service = {
     getCachedPlacesStyle: jest.fn(() => 'classic'),
+    getCachedScreenStyle: jest.fn(() => 'classic'),
+    isLoaded: jest.fn(() => true),
+    saveScreenStyle: jest.fn(async (_owner, _screen, value) => value),
     loadCached: jest.fn(async () => {}),
     fetchPlacesStyle: jest.fn(async () => 'classic'),
     savePlacesStyle: jest.fn(async (_owner, style) => style),
@@ -99,11 +102,48 @@ jest.mock('./src/services/ScreenStylesService', () => {
     STYLE_CACHE_KEY: '@footprint/screen_styles',
     PLACES_STYLES: { CLASSIC: 'classic', TREE: 'tree', CARDS: 'cards' },
     DEFAULT_PLACES_STYLE: 'classic',
+    SCREEN_IDS: ['home', 'journal', 'family', 'friends', 'timeline', 'events'],
     normalizePlacesStyle: (v) => (['classic', 'tree', 'cards'].includes(v) ? v : 'classic'),
     ScreenStylesService: service,
     default: service,
   };
 });
+
+/**
+ * `CoverColourService` (084), stubbed to "no cached colour, nothing to fetch", for the same reason
+ * as `ScreenStylesService` above: a screen with a New style asks it for the cover colour, and
+ * unstubbed that reaches LookService -> ApiClient -> NetInfo, absent under jest. A suite that tests
+ * the service, or a screen's use of it, opts out with `jest.unmock('<path>/services/CoverColourService')`.
+ */
+jest.mock('./src/services/CoverColourService', () => {
+  const service = {
+    isLoaded: jest.fn(() => true),
+    getCachedColour: jest.fn(() => null),
+    loadCached: jest.fn(async () => {}),
+    refresh: jest.fn(async () => null),
+    addListener: jest.fn(() => () => {}),
+    clear: jest.fn(async () => {}),
+  };
+  return {
+    __esModule: true,
+    COVER_COLOUR_CACHE_KEY: '@footprint/cover_colour',
+    CoverColourService: service,
+    default: service,
+  };
+});
+
+/**
+ * `scriptFont` (084 T010), stubbed so importing `App.js` (which calls `loadScriptFont()` at load)
+ * never reaches the native `expo-font` module, absent under jest. The family reads as not loaded.
+ * `src/theme/__tests__/scriptFont.test.js` opts out with `jest.unmock('../scriptFont')`.
+ */
+jest.mock('./src/theme/scriptFont', () => ({
+  __esModule: true,
+  SCRIPT_FONT_FAMILY: 'DancingScript',
+  loadScriptFont: jest.fn(() => Promise.resolve()),
+  useScriptFont: () => undefined,
+  default: () => undefined,
+}));
 
 /**
  * `react-native-maps`, for the same reason and in the same spirit.

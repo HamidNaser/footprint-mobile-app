@@ -122,6 +122,17 @@ class SettingsApiClass {
     const url = buildUrl(this.baseUrl, SETTINGS_ENDPOINTS.UPDATE_APPEARANCE_SCREEN_STYLES);
     return ApiClient.put(url, { places });
   }
+
+  /**
+   * Save one or more per-screen styles (084), same route as the Places save. The body is a
+   * partial: only the keys given change (e.g. `{ home: 'new' }`); the answer is the appearance
+   * response with the resulting `<screen>Style` values.
+   * @param {Partial<Record<'home'|'journal'|'family'|'friends'|'timeline'|'events', 'classic'|'new'|null>>} changes
+   */
+  async updateScreenStyle(changes) {
+    const url = buildUrl(this.baseUrl, SETTINGS_ENDPOINTS.UPDATE_APPEARANCE_SCREEN_STYLES);
+    return ApiClient.put(url, changes);
+  }
 }
 
 export const SettingsApi = new SettingsApiClass();

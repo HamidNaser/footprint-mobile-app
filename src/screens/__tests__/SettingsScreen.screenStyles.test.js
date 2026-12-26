@@ -73,6 +73,7 @@ import renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
 
 import SettingsScreen from '../SettingsScreen';
+import { registerNewScreenForTests, resetNewScreensForTests } from '../../screenStyles/registry';
 
 const textOf = (node) =>
   [].concat(node.children).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
@@ -81,6 +82,11 @@ const pressRow = async (tree, title) => {
   const row = tree.root.findAll((n) => n.props.onPress && n.findAllByType(Text).some((t) => textOf(t) === title))[0];
   await act(async () => { row.props.onPress(); });
 };
+
+// Every screen starts with no New version, whatever the real stubs hold (SC-003).
+let undoReset;
+beforeEach(() => { undoReset = resetNewScreensForTests(); });
+afterEach(() => { undoReset(); });
 
 describe('SettingsScreen: Screen styles row (082 T011)', () => {
   it('shows "Screen styles" in APPEARANCE, after Journal look and before NOTIFICATIONS', async () => {
@@ -107,5 +113,34 @@ describe('SettingsScreen: Screen styles row (082 T011)', () => {
     });
     await pressRow(tree, 'Screen styles');
     expect(navigate).toHaveBeenCalledWith('ScreenStyles');
+  });
+});
+
+describe('SettingsScreen: Screen styles subtitle (084 T020, FR-004, SC-001)', () => {
+  const renderTexts = async () => {
+    let tree;
+    await act(async () => {
+      tree = renderer.create(<SettingsScreen navigation={{ goBack: jest.fn(), navigate: jest.fn() }} />);
+    });
+    const texts = tree.root.findAllByType(Text).map(textOf);
+    act(() => tree.unmount());
+    return texts;
+  };
+
+  it("keeps today's subtitle while no New screen exists", async () => {
+    const texts = await renderTexts();
+    expect(texts).toContain('How your Places screen looks');
+    expect(texts).not.toContain('How your screens look');
+  });
+
+  it('reads "How your screens look" once any New screen exists', async () => {
+    const undo = registerNewScreenForTests('events', { Screen: () => null, Preview: () => null });
+    try {
+      const texts = await renderTexts();
+      expect(texts).toContain('How your screens look');
+      expect(texts).not.toContain('How your Places screen looks');
+    } finally {
+      undo();
+    }
   });
 });

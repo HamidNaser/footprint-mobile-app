@@ -1,0 +1,226 @@
+// 084 T012: underline tabs, heading row and round icon button. Sizes, lines and colours from the
+// brief's "Exact look" (Tabs and heading row) and contract section 4; White and Dark.
+import React from 'react';
+import { Text } from 'react-native';
+import renderer, { act } from 'react-test-renderer';
+
+import { screenStyleColours } from '../../../theme/screenStyleColours';
+
+let mockLook = 'white';
+const mockCover = '#0066ad';
+
+jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook }) }));
+jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
+jest.mock('@expo/vector-icons', () => {
+  const { Text: T } = require('react-native');
+  return { Ionicons: ({ name }) => <T style={{ color: '#000' }}>{name}</T> };
+});
+
+const { UnderlineTabs } = require('../UnderlineTabs');
+const { HeadingRow } = require('../HeadingRow');
+const { RoundIconButton } = require('../RoundIconButton');
+
+const mount = (el) => {
+  let tree;
+  act(() => { tree = renderer.create(el); });
+  return tree;
+};
+const flat = (style) => Object.assign({}, ...[].concat(style).flat(Infinity).filter(Boolean));
+const byId = (tree, id) => tree.root.findAll((n) => n.props.testID === id && typeof n.type === 'string');
+const press = (tree, id) => tree.root.findAll((n) => n.props.testID === id && typeof n.type !== 'string')[0];
+const byLabel = (tree, label) => tree.root.findAll(
+  (n) => n.props.accessibilityLabel === label && typeof n.type !== 'string',
+)[0];
+const touch = (node) => {
+  const s = flat(node.props.style);
+  const slop = node.props.hitSlop || {};
+  return {
+    w: Math.max(s.width ?? 0, s.minWidth ?? 0) + (slop.left || 0) + (slop.right || 0),
+    h: Math.max(s.height ?? 0, s.minHeight ?? 0) + (slop.top || 0) + (slop.bottom || 0),
+  };
+};
+const textOf = (node) => node.findAllByType(Text).map((t) => [].concat(t.props.children).join('')).join('|');
+
+const tabs = [
+  { id: 'a', label: 'Family', count: 3 },
+  { id: 'b', label: 'Requests', count: 0 },
+  { id: 'c', label: 'Groups' },
+  { id: 'd', label: 'Other', count: null },
+];
+
+describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
+  beforeEach(() => { mockLook = look; });
+  const c = () => screenStyleColours(look, mockCover).panel;
+
+  it('draws equal-width tabs with 13px text, padding 7, no box, and a 1px line rule under the row', () => {
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} />);
+    const row = flat(byId(tree, 'underline-tabs')[0].props.style);
+    expect(row).toMatchObject({ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c().line });
+    tabs.forEach((t) => {
+      const tab = flat(byId(tree, `underline-tab-${t.id}`)[0].props.style);
+      expect(tab).toMatchObject({ flex: 1, paddingVertical: 7 });
+      expect(tab.backgroundColor).toBeUndefined();
+      const label = flat(byId(tree, `underline-tab-label-${t.id}`)[0].props.style);
+      expect(label.fontSize).toBe(13);
+      expect(label.color).toBeTruthy();
+    });
+  });
+
+  it('marks the chosen tab with a 2.5px underline in strong and bold text; others have none', () => {
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="b" onChange={() => {}} />);
+    const chosen = flat(byId(tree, 'underline-tab-b')[0].props.style);
+    expect(chosen).toMatchObject({ borderBottomWidth: 2.5, borderBottomColor: c().strong });
+    expect(flat(byId(tree, 'underline-tab-label-b')[0].props.style).fontWeight).toBe('700');
+    const other = flat(byId(tree, 'underline-tab-a')[0].props.style);
+    expect(other.borderBottomWidth ?? 0).toBeLessThanOrEqual(2.5);
+    expect(other.borderBottomColor).not.toBe(c().strong);
+    expect(flat(byId(tree, 'underline-tab-label-a')[0].props.style).fontWeight).not.toBe('700');
+  });
+
+  it('gives each tab the tab role with a selected state', () => {
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="c" onChange={() => {}} />);
+    tabs.forEach((t) => {
+      const node = byId(tree, `underline-tab-${t.id}`)[0];
+      expect(node.props.accessibilityRole).toBe('tab');
+      expect(node.props.accessibilityState).toMatchObject({ selected: t.id === 'c' });
+    });
+  });
+
+  it('gives each tab a touch area of at least 44 while keeping padding 7', () => {
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} />);
+    tabs.forEach((t) => {
+      const tab = press(tree, `underline-tab-${t.id}`);
+      expect(touch(tab).h).toBeGreaterThanOrEqual(44);
+      expect(flat(tab.props.style).paddingVertical).toBe(7);
+    });
+  });
+
+  it('calls onChange with the tab id', () => {
+    const onChange = jest.fn();
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={onChange} />);
+    act(() => { press(tree, 'underline-tab-c').props.onPress(); });
+    expect(onChange).toHaveBeenCalledWith('c');
+  });
+
+  it('draws a count badge (10px bold white on strong, radius 9, padding 0 5) only when count > 0', () => {
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} />);
+    const badge = byId(tree, 'underline-tab-badge-a')[0];
+    expect(flat(badge.props.style)).toMatchObject({
+      backgroundColor: c().strong, borderRadius: 9, paddingHorizontal: 5,
+    });
+    const text = flat(byId(tree, 'underline-tab-badge-text-a')[0].props.style);
+    expect(text).toMatchObject({ fontSize: 10, fontWeight: '700', color: screenStyleColours(look, mockCover).te.onFilledPill });
+    ['b', 'c', 'd'].forEach((id) => expect(byId(tree, `underline-tab-badge-${id}`)).toHaveLength(0));
+  });
+
+  it('shows an optional trailing button with its label as the accessible name and a 44 touch area', () => {
+    const onPress = jest.fn();
+    const renderIcon = jest.fn(() => <Text style={{ color: '#000' }}>i</Text>);
+    const tree = mount(
+      <UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} trailing={{ label: 'Add friend', renderIcon, onPress }} />,
+    );
+    const btn = byLabel(tree, 'Add friend');
+    expect(btn.props.accessibilityRole).toBe('button');
+    const t = touch(btn);
+    expect(t.w).toBeGreaterThanOrEqual(44);
+    expect(t.h).toBeGreaterThanOrEqual(44);
+    act(() => { btn.props.onPress(); });
+    expect(onPress).toHaveBeenCalled();
+    expect(renderIcon).toHaveBeenCalledWith(expect.objectContaining({ strokeWidth: 1.8 }));
+  });
+
+  it('shows no trailing button by default', () => {
+    const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} />);
+    expect(byId(tree, 'underline-tabs-trailing')).toHaveLength(0);
+  });
+});
+
+describe.each(['white', 'dark'])('RoundIconButton (%s)', (look) => {
+  beforeEach(() => { mockLook = look; });
+  const all = () => screenStyleColours(look, mockCover);
+
+  it('is a 32px circle with a 1px line border and the card colour', () => {
+    const tree = mount(<RoundIconButton label="Requests, 2 waiting" renderIcon={() => null} onPress={() => {}} />);
+    const style = flat(byId(tree, 'round-icon-button')[0].props.style);
+    expect(style).toMatchObject({
+      width: 32, height: 32, borderRadius: 16, borderWidth: 1,
+      borderColor: all().panel.line, backgroundColor: all().panel.card[0],
+    });
+  });
+
+  it('hands its icon the strong colour (Dark: the text colour), size and stroke 1.8', () => {
+    const renderIcon = jest.fn(() => null);
+    mount(<RoundIconButton label="Add" renderIcon={renderIcon} onPress={() => {}} />);
+    const arg = renderIcon.mock.calls[0][0];
+    expect(arg.color).toBe(look === 'dark' ? all().panel.text : all().panel.strong);
+    expect(arg.strokeWidth).toBe(1.8);
+    expect(arg.size).toBeGreaterThan(0);
+  });
+
+  it('uses the label as its accessible name, with a touch area of at least 44', () => {
+    const onPress = jest.fn();
+    const tree = mount(<RoundIconButton label="Requests, 2 waiting" renderIcon={() => null} onPress={onPress} />);
+    const node = byLabel(tree, 'Requests, 2 waiting');
+    expect(node.props.accessibilityRole).toBe('button');
+    const t = touch(node);
+    expect(t.w).toBeGreaterThanOrEqual(44);
+    expect(t.h).toBeGreaterThanOrEqual(44);
+    act(() => { node.props.onPress(); });
+    expect(onPress).toHaveBeenCalled();
+  });
+
+  it('draws a badge at the top right when given, and none otherwise', () => {
+    const tree = mount(<RoundIconButton label="Requests" renderIcon={() => null} onPress={() => {}} badge={2} />);
+    const badge = flat(byId(tree, 'round-icon-button-badge')[0].props.style);
+    expect(badge).toMatchObject({ position: 'absolute', backgroundColor: all().panel.strong, borderRadius: 9 });
+    expect(badge.top).toBeLessThanOrEqual(0);
+    expect(badge.right).toBeLessThanOrEqual(0);
+    expect(textOf(tree.root)).toContain('2');
+    const none = mount(<RoundIconButton label="Requests" renderIcon={() => null} onPress={() => {}} />);
+    expect(byId(none, 'round-icon-button-badge')).toHaveLength(0);
+  });
+});
+
+describe.each(['white', 'dark'])('HeadingRow (%s)', (look) => {
+  beforeEach(() => { mockLook = look; });
+  const panel = () => screenStyleColours(look, mockCover).panel;
+
+  it('draws the heading in 10.5px bold capitals with .16em letter spacing', () => {
+    const tree = mount(<HeadingRow title="Family members" />);
+    const style = flat(byId(tree, 'heading-row-title')[0].props.style);
+    expect(style).toMatchObject({ fontSize: 10.5, fontWeight: '700', textTransform: 'uppercase', color: panel().text });
+    expect(style.letterSpacing).toBeCloseTo(10.5 * 0.16, 5);
+  });
+
+  it('keeps its height with no actions: room for a 32px button plus its own padding, and no invented side padding', () => {
+    const bare = flat(byId(mount(<HeadingRow title="X" />), 'heading-row')[0].props.style);
+    const withActions = flat(byId(
+      mount(<HeadingRow title="X" actions={[{ label: 'Add', renderIcon: () => null, onPress: () => {} }]} />),
+      'heading-row',
+    )[0].props.style);
+    const need = 32 + 2 * (bare.paddingVertical || 0);
+    expect(bare.minHeight).toBeGreaterThanOrEqual(need);
+    expect(bare.minHeight).toBe(withActions.minHeight);
+    expect(bare.paddingHorizontal).toBeUndefined();
+  });
+
+  it('draws a round button per action, a note and children', () => {
+    const actions = [
+      { label: 'Add', renderIcon: () => null, onPress: () => {} },
+      { label: 'Requests, 2 waiting', renderIcon: () => null, onPress: () => {}, badge: 2 },
+    ];
+    const tree = mount(
+      <HeadingRow title="X" note="3 people" actions={actions}><Text style={{ color: '#000' }}>extra</Text></HeadingRow>,
+    );
+    expect(byId(tree, 'round-icon-button')).toHaveLength(2);
+    expect(byLabel(tree, 'Requests, 2 waiting')).toBeTruthy();
+    const text = textOf(tree.root);
+    expect(text).toContain('3 people');
+    expect(text).toContain('extra');
+    expect(flat(byId(tree, 'heading-row-note')[0].props.style).color).toBeTruthy();
+  });
+
+  it('draws no round buttons by default', () => {
+    expect(byId(mount(<HeadingRow title="X" />), 'round-icon-button')).toHaveLength(0);
+  });
+});

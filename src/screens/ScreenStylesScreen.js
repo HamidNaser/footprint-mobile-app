@@ -19,6 +19,14 @@
  * preview composes today's `PlaceGroupHeader`, `PlaceTray` and `PlaceCard` as PlacesScreen does.
  * Previews are not interactive (pointerEvents="none", no-op handlers): the whole row is the tap
  * target that picks the style.
+ *
+ * 084 (T018, T019): once any New screen is registered (`hasAnyNewScreen()`), the page is a
+ * `NewPage` with the frame header ("Screen styles", back, no icons), the description "Choose how
+ * each screen is shown. ...", and one `ScreenSection` per registered screen around a Places
+ * section, in the order Home, Journal, Family, Friends, Places, Timeline, Events. Places' button
+ * then sits in its own section and is off while the pick is in use or while saving; rows,
+ * previews and buttons take the restyled look (brief "Screen styles picker"). With nothing
+ * registered, everything above is exactly as before (SC-001, research R9).
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -36,6 +44,13 @@ import '../components/places/styles/tree';
 import '../components/places/styles/cards';
 import { PlaceGroupHeader, PlaceCard, PlaceTray } from '../components/places';
 import { usePlacesColours } from '../components/places/placesTheme';
+import OptionRow from '../screenStyles/picker/OptionRow';
+import UseButton from '../screenStyles/picker/UseButton';
+import ScreenSection, { pickerBox, pickerText } from '../screenStyles/picker/ScreenSection';
+import { usePickerLook } from '../screenStyles/picker/usePickerLook';
+import { NewHeader } from '../screenStyles/frame/NewHeader';
+import { NewPage } from '../screenStyles/frame/NewPage';
+import { getNewScreen, hasAnyNewScreen } from '../screenStyles/registry';
 import { buildPlacesTree, visibleRows, groupPlaceRuns } from '../utils/placesTree';
 
 // ---- The invented places every preview draws ------------------------------------------------
@@ -78,6 +93,21 @@ const PREVIEW_HEIGHT = 536;
 const PREVIEW_SCALE = 0.28;
 const FRAME_WIDTH = Math.round(PREVIEW_WIDTH * PREVIEW_SCALE);
 const FRAME_HEIGHT = Math.round(PREVIEW_HEIGHT * PREVIEW_SCALE);
+// 084 T019: once restyled, the same live preview is scaled into the picker's 74 x 104 box.
+const BOX_WIDTH = pickerBox.width;
+const BOX_HEIGHT = pickerBox.height;
+const BOX_SCALE = BOX_WIDTH / PREVIEW_WIDTH;
+const BOX_INNER_HEIGHT = Math.round(BOX_HEIGHT / BOX_SCALE);
+const boxInner = {
+  position: 'absolute',
+  width: PREVIEW_WIDTH,
+  height: BOX_INNER_HEIGHT,
+  left: (BOX_WIDTH - PREVIEW_WIDTH) / 2,
+  top: (BOX_HEIGHT - BOX_INNER_HEIGHT) / 2,
+  overflow: 'hidden',
+  padding: 8,
+  transform: [{ scale: BOX_SCALE }],
+};
 
 /** Classic, as PlacesScreen draws it (it has no list component of its own). */
 function ClassicPreview({ data }) {
@@ -118,14 +148,17 @@ function ClassicPreview({ data }) {
   });
 }
 
-function StylePreview({ styleId, data, viewer, look }) {
+function StylePreview({ styleId, data, viewer, look, framed }) {
   const styles = useStyles();
   const { BACKGROUND_COLOR } = usePlacesColours();
   const List = getPlacesStyle(styleId).List;
   const openPlaceIds = useMemo(() => new Set([FIRST_PLACE_ID]), []);
+  const frameStyle = framed
+    ? [pickerBox, { borderColor: framed.previewLine, backgroundColor: framed.previewFill }]
+    : styles.previewFrame;
   return (
-    <View testID={`screen-styles-preview-${styleId}`} pointerEvents="none" style={styles.previewFrame}>
-      <View style={[styles.previewInner, { backgroundColor: BACKGROUND_COLOR }]}>
+    <View testID={`screen-styles-preview-${styleId}`} pointerEvents="none" style={frameStyle}>
+      <View style={[framed ? boxInner : styles.previewInner, { backgroundColor: BACKGROUND_COLOR }]}>
         {List ? (
           <List
             tree={data.tree}
@@ -154,6 +187,12 @@ function StylePreview({ styleId, data, viewer, look }) {
   );
 }
 
+// 084 T018: once any New screen is registered, the page explains every screen and lists the
+// registered ones around Places in this order (FR-002). With nothing registered it is today's.
+const NEW_DESCRIPTION = 'Choose how each screen is shown. It changes the look only, and follows you to your other devices.';
+const BEFORE_PLACES = ['home', 'journal', 'family', 'friends'];
+const AFTER_PLACES = ['timeline', 'events'];
+
 // ---- The screen ------------------------------------------------------------------------------
 
 export default function ScreenStylesScreen({ navigation }) {
@@ -162,6 +201,10 @@ export default function ScreenStylesScreen({ navigation }) {
   const { user } = useAuth();
   const ownerUserId = user?.id;
 
+  const anyNew = hasAnyNewScreen();
+  // Restyled only once a New screen is registered (research R9); until then today's look.
+  const pickerLook = usePickerLook();
+  const framed = anyNew ? pickerLook : undefined;
   const options = useMemo(() => listPlacesStyles(), []);
   const data = useMemo(buildPreviewData, []);
   const viewer = useMemo(() => ({ id: YOU.userId }), []);
@@ -186,6 +229,7 @@ export default function ScreenStylesScreen({ navigation }) {
     useCallback(() => {
       if (!ownerUserId) return;
       ScreenStylesService.fetchPlacesStyle(ownerUserId).catch(() => {});
+      // Once a New exists the page is a NewPage, which refreshes the cover colour on focus.
     }, [ownerUserId]),
   );
 
@@ -213,6 +257,60 @@ export default function ScreenStylesScreen({ navigation }) {
     }
   }, [saving, ownerUserId, inUse, selected]);
 
+  const placesRows = options.map((option) => {
+    const isSelected = option.id === selected;
+    const isInUse = option.id === inUse;
+    return (
+      <OptionRow
+        key={option.id}
+        rowTestID={`screen-styles-option-${option.id}`}
+        inUseTestID={`screen-styles-in-use-${option.id}`}
+        label={option.label}
+        selected={isSelected}
+        inUse={isInUse}
+        onPress={() => onPick(option.id)}
+        preview={<StylePreview styleId={option.id} data={data} viewer={viewer} look={look} framed={framed} />}
+        framed={framed}
+      />
+    );
+  });
+
+  const placesMessage = message ? (
+    <View testID="screen-styles-message" style={anyNew ? styles.sectionMessage : styles.message}>
+      <Ionicons name="alert-circle-outline" size={18} color={palette.danger} />
+      <Text style={styles.messageText}>{message}</Text>
+    </View>
+  ) : null;
+
+  const sections = (ids) => ids
+    .filter((id) => getNewScreen(id) != null)
+    .map((id) => <ScreenSection key={id} screen={id} />);
+
+  if (anyNew) {
+    return (
+      <NewPage>
+        <NewHeader title="Screen styles" onBack={() => navigation.goBack()} showIcons={false} showCalendar={false} />
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.framedContent}>
+          <Text style={[pickerText.description, { color: framed.text }]}>{NEW_DESCRIPTION}</Text>
+          {sections(BEFORE_PLACES)}
+          <View style={styles.section}>
+            <Text style={[pickerText.heading, { color: framed.text }]}>PLACES SCREEN</Text>
+            {placesRows}
+            {placesMessage}
+            <UseButton
+              buttonTestID="screen-styles-use"
+              onPress={onUse}
+              saving={saving}
+              disabled={selected === inUse || !ownerUserId}
+              framed={framed}
+            />
+          </View>
+          {sections(AFTER_PLACES)}
+        </ScrollView>
+      </NewPage>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
@@ -235,52 +333,13 @@ export default function ScreenStylesScreen({ navigation }) {
           Choose how your places are shown. It changes the look only, and follows you to your other devices.
         </Text>
 
-        {options.map((option) => {
-          const isSelected = option.id === selected;
-          const isInUse = option.id === inUse;
-          return (
-            <TouchableOpacity
-              key={option.id}
-              testID={`screen-styles-option-${option.id}`}
-              style={[styles.option, isSelected && styles.optionSelected]}
-              onPress={() => onPick(option.id)}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: isSelected }}
-              accessibilityLabel={isInUse ? `${option.label}, in use` : option.label}
-              activeOpacity={0.7}
-            >
-              <StylePreview styleId={option.id} data={data} viewer={viewer} look={look} />
-              <Text style={styles.optionName}>{option.label}</Text>
-              {isInUse ? (
-                <View testID={`screen-styles-in-use-${option.id}`} style={styles.inUse}>
-                  <Ionicons name="checkmark-circle" size={18} color={palette.primaryText} />
-                  <Text style={styles.inUseText}>In use</Text>
-                </View>
-              ) : null}
-            </TouchableOpacity>
-          );
-        })}
+        {placesRows}
       </ScrollView>
 
-      {!!message && (
-        <View testID="screen-styles-message" style={styles.message}>
-          <Ionicons name="alert-circle-outline" size={18} color={palette.danger} />
-          <Text style={styles.messageText}>{message}</Text>
-        </View>
-      )}
+      {placesMessage}
 
       <View style={styles.footer}>
-        <TouchableOpacity
-          testID="screen-styles-use"
-          style={[styles.useButton, saving && styles.useButtonBusy]}
-          onPress={onUse}
-          disabled={saving}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: saving, busy: saving }}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.useLabel}>{saving ? 'Saving…' : 'Use this style'}</Text>
-        </TouchableOpacity>
+        <UseButton buttonTestID="screen-styles-use" onPress={onUse} saving={saving} />
       </View>
     </SafeAreaView>
   );
@@ -332,21 +391,6 @@ const useStyles = makeStyles((p) => ({
     marginTop: 4,
     marginBottom: 12,
   },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 44,
-    padding: 10,
-    marginBottom: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: p.line,
-    backgroundColor: p.surface,
-  },
-  optionSelected: {
-    borderColor: p.primary,
-    borderWidth: 2,
-  },
   previewFrame: {
     width: FRAME_WIDTH,
     height: FRAME_HEIGHT,
@@ -366,22 +410,22 @@ const useStyles = makeStyles((p) => ({
     padding: 8,
     transform: [{ scale: PREVIEW_SCALE }],
   },
-  optionName: {
-    flex: 1,
-    marginLeft: 16,
-    fontSize: 16,
-    fontWeight: '600',
-    color: p.textStrong,
+  // 084: the restyled page once a New screen is registered (as ScreenSection's).
+  framedContent: {
+    paddingHorizontal: 10,
+    paddingBottom: 24,
   },
-  inUse: {
+  section: {
+    marginBottom: 20,
+  },
+  sectionMessage: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  inUseText: {
-    marginLeft: 4,
-    fontSize: 15,
-    fontWeight: '600',
-    color: p.primaryText,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    marginBottom: 8,
+    borderRadius: 12,
+    backgroundColor: p.dangerTint,
   },
   message: {
     flexDirection: 'row',
@@ -401,21 +445,5 @@ const useStyles = makeStyles((p) => ({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: p.line,
     backgroundColor: p.surface,
-  },
-  useButton: {
-    minHeight: 48,
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: p.primary,
-  },
-  useButtonBusy: {
-    opacity: 0.6,
-  },
-  useLabel: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: p.onPrimary,
   },
 }));
