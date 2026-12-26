@@ -296,6 +296,7 @@ describe.each(['classic', 'tree'])('PlacesScreen one-line top, style %s (082 FR-
 
   it('searching narrows the list, and the close control clears the text and shows the full list again', async () => {
     const tree = await render();
+    styleProps = null; // only what the style receives once the search is typed counts
     await search(tree, 'zzzz-no-such-place');
     // Search reaches the style: it is told it is searching, or (no rows) is not drawn at all.
     if (styleId === 'tree') expect(styleProps === null || styleProps.searching === true).toBe(true);
