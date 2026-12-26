@@ -159,7 +159,8 @@ describe('088 T020: Invite from Family, real navigators', () => {
   const focusedTab = () => { const { state } = tabBar().props; return state.routes[state.index].name; };
   const familyRoutes = () => {
     const family = tabBar().props.state.routes.find((r) => r.name === 'Family');
-    return family.state ? family.state.routes : [{ name: 'FamilyHome' }];
+    if (!family.state) throw new Error('the Family tab has no nested stack state yet');
+    return family.state.routes;
   };
   const familyStack = () => familyRoutes().map((r) => r.name);
   const topParams = () => familyRoutes()[familyRoutes().length - 1].params;
@@ -226,7 +227,11 @@ describe('088 T020: Invite from Family, real navigators', () => {
     expect(topParams()).toEqual({ kind: 'family' });
     expect(focusedTab()).toBe('Family');
     expect(familyStack()).toEqual(['FamilyHome', 'NewInvite']);
-    expect(textOf(invitePage())).toContain('Send invitation');
+    const step1 = textOf(invitePage());
+    ['Send invitation', 'or', 'Already on Aqrava?', ' Add them by email or ID.', 'This person is my:', 'Cancel', 'Send request']
+      .forEach((w) => expect(step1).toContain(w));
+    expect(step1.split('|')).toContain('or');
+    expect(tree.root.findAll((n) => n.props.placeholder === 'Email or ID').length).toBeGreaterThan(0);
   });
 
   it('Everyone\'s empty "Add a family member" button also opens NewInvite', async () => {
@@ -267,7 +272,9 @@ describe('088 T020: Invite from Family, real navigators', () => {
     await press(byTestId(invitePage(), 'new-invite-send-invitation'));
     expect(familyStack()).toEqual(['FamilyHome', 'NewInvite', 'NewInvite']);
     expect(topParams()).toEqual({ kind: 'family', step: 'link' });
-    expect(textOf(invitePage())).toContain('It works once and lasts 7 days.');
+    const step2 = textOf(invitePage()).split('|');
+    ['It works once and lasts 7 days. You confirm who opened it before you are connected.',
+      'This person is my (optional):', 'Skip', 'Send invitation'].forEach((w) => expect(step2).toContain(w));
 
     await press(byTestId(invitePage(), 'new-invite-link-skip'));
 
@@ -281,23 +288,55 @@ describe('088 T020: Invite from Family, real navigators', () => {
     expect(invitePages()).toHaveLength(0);
   });
 
-  it('a chosen word travels with the link, and a dismissed share sheet still returns to Family', async () => {
-    const { Share } = require('react-native');
-    Share.share.mockRejectedValue(new Error('dismissed'));
+  it('the word picked on step 2 travels with the link, as the one that was pressed', async () => {
     await mount();
     await openInvite();
     await press(byTestId(invitePage(), 'new-invite-send-invitation'));
 
     await press(byTestId(invitePage(), 'new-invite-link-choice'));
-    await press(pressables(invitePage(), (n) => /^new-invite-link-word-(?!else)/.test(n.props.testID || ''))[0]);
+    const option = byTestId(invitePage(), 'new-invite-link-word-Sibling');
+    const { Text } = require('react-native');
+    const label = [].concat(option.findByType(Text).props.children).join('');
+    expect(label).toBe('Sibling');
+    await press(option);
     await press(byTestId(invitePage(), 'new-invite-link-send'));
 
     const links = writesTo(/\/invitations\/link$/);
     expect(links).toHaveLength(1);
-    expect(links[0].body.kind).toBe('family');
-    expect(typeof links[0].body.relationship).toBe('string');
+    expect(links[0].body).toEqual({ kind: 'family', relationship: 'Sibling' });
     expect(shareSpy).toHaveBeenCalledTimes(1);
     expect(familyStack()).toEqual(['FamilyHome']);
+  });
+
+  it('"Something else…" with an own word sends the typed word', async () => {
+    await mount();
+    await openInvite();
+    await press(byTestId(invitePage(), 'new-invite-send-invitation'));
+
+    await press(byTestId(invitePage(), 'new-invite-link-choice'));
+    await press(byTestId(invitePage(), 'new-invite-link-word-else'));
+    await type('new-invite-link-own-word', '  Godmother ');
+    await press(byTestId(invitePage(), 'new-invite-link-send'));
+
+    const links = writesTo(/\/invitations\/link$/);
+    expect(links).toHaveLength(1);
+    expect(links[0].body).toEqual({ kind: 'family', relationship: 'Other', customLabel: 'Godmother' });
+    expect(familyStack()).toEqual(['FamilyHome']);
+  });
+
+  it('a dismissed share sheet shows no error and still ends on Family', async () => {
+    const { Share } = require('react-native');
+    Share.share.mockRejectedValue(new Error('dismissed'));
+    await mount();
+    await openInvite();
+    await press(byTestId(invitePage(), 'new-invite-send-invitation'));
+    await press(byTestId(invitePage(), 'new-invite-link-skip'));
+
+    expect(shareSpy).toHaveBeenCalledTimes(1);
+    expect(tree.root.findAll((n) => /^new-invite-(link-)?failed$/.test(n.props.testID || ''))).toHaveLength(0);
+    expect(invitePages()).toHaveLength(0);
+    expect(familyStack()).toEqual(['FamilyHome']);
+    expect(focusedTab()).toBe('Family');
   });
 
   it('a link failure stays on step 2 with the error, and shares nothing', async () => {
