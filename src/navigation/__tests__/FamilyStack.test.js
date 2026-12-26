@@ -26,13 +26,6 @@
  */
 jest.setTimeout(30000);
 
-/**
- * The safe-area stand-in keeps the real module's other exports (`...actual`), unlike the
- * screen-level tests' mock. `@react-navigation/elements` reads `SafeAreaInsetsContext` directly,
- * and a mock that returns only the three names a screen uses hands it `undefined` -- which fails
- * inside `useContext` as "Cannot read properties of undefined (reading '$$typeof')", a long way
- * from anything this file is about.
- */
 // 088 T024: the six screen stubs stay empty here, so a screen feature filling one never edits this test.
 jest.mock('../../screenStyles/screens/home', () => ({ __esModule: true, default: null }));
 jest.mock('../../screenStyles/screens/journal', () => ({ __esModule: true, default: null }));
@@ -41,6 +34,13 @@ jest.mock('../../screenStyles/screens/friends', () => ({ __esModule: true, defau
 jest.mock('../../screenStyles/screens/timeline', () => ({ __esModule: true, default: null }));
 jest.mock('../../screenStyles/screens/events', () => ({ __esModule: true, default: null }));
 
+/**
+ * The safe-area stand-in keeps the real module's other exports (`...actual`), unlike the
+ * screen-level tests' mock. `@react-navigation/elements` reads `SafeAreaInsetsContext` directly,
+ * and a mock that returns only the three names a screen uses hands it `undefined` -- which fails
+ * inside `useContext` as "Cannot read properties of undefined (reading '$$typeof')", a long way
+ * from anything this file is about.
+ */
 jest.mock('react-native-safe-area-context', () => {
   const actual = jest.requireActual('react-native-safe-area-context');
   const ReactLib = require('react');
