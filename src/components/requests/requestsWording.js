@@ -232,6 +232,10 @@ export const BLOCK_INVITATION_REMINDER = 'Did you send them an invitation? Withd
 export const BLOCK_FAILED_TEXT = "Couldn't block \u2014 try again";
 
 /** The accessibility label of the ⋯ on a card, and of the ⋮ beside a person. */
+export function blockFirstLabel(name) {
+  return `Block ${firstName(name)}`;
+}
+
 export function moreOptionsLabel(name) {
   return `More options for ${name}`;
 }

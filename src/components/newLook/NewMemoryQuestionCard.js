@@ -23,6 +23,8 @@ export function NewMemoryQuestionCard({ item, onAnswer, onNotNow, busy = false, 
         <NewPersonRow
           name={from.name || ''}
           uri={from.avatar}
+          hideName
+          lineTestID={`memory-question-line-${id}`}
           lines={[memoryQuestionLine(from.name, item?.placeName)]}
           extra={!!item?.message && (
             <Text testID={`memory-question-message-${id}`} style={{ fontSize: 11.5, color: panel.text, marginTop: 2 }}>{item.message}</Text>

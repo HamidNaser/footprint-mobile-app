@@ -22,7 +22,7 @@ const layout = {
 };
 
 export function NewPersonRow({
-  name, uri, you, lines, extra, star, onDots, selected, onPress, chevron, small, children,
+  name, uri, you, lines, extra, star, onDots, selected, onPress, chevron, small, children, hideName, lineTestID,
 }) {
   const { panel } = useFrameColours();
   const second = (lines || [])
@@ -36,11 +36,13 @@ export function NewPersonRow({
     <>
       <NewInitialsCircle name={name} uri={uri} size={small ? 26 : 32} />
       <View style={layout.body}>
-        <Text testID="new-person-name" numberOfLines={1} style={[layout.name, { color: panel.text }]}>
-          {you ? `${name} (you)` : name}
-        </Text>
+        {hideName ? null : (
+          <Text testID="new-person-name" numberOfLines={1} style={[layout.name, { color: panel.text }]}>
+            {you ? `${name} (you)` : name}
+          </Text>
+        )}
         {second ? (
-          <Text testID="new-person-lines" numberOfLines={2} style={[layout.second, { color: panel.text }]}>{second}</Text>
+          <Text testID={lineTestID || 'new-person-lines'} numberOfLines={2} style={[layout.second, { color: panel.text }]}>{second}</Text>
         ) : null}
         {extra}
       </View>

@@ -52,7 +52,7 @@ export function NewSentRow({ item, kind = 'request', busy = false, failed = fals
   const rowId = kind === 'memory' ? `sent-memory-row-${id}` : kind === 'suggestion' ? `sent-suggestion-row-${id}` : `sent-row-${id}`;
   return (
     <Card style={{ marginBottom: 5, paddingVertical: 6, paddingHorizontal: 8 }}>
-      <View testID={rowId} style={{ gap: 2, padding: 8 }}>{body}</View>
+      <View testID={rowId} style={{ gap: 2 }}>{body}</View>
     </Card>
   );
 }

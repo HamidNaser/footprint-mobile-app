@@ -15,7 +15,7 @@ export function NewSuggestionCard({ item, onAccept, onDecline, busy = false, mes
   const id = item?.id;
   return (
     <Card style={{ marginBottom: 5, paddingVertical: 6, paddingHorizontal: 8 }}>
-      <View testID={`box-suggestion-card-${id}`} style={{ gap: 2, padding: 8 }}>
+      <View testID={`box-suggestion-card-${id}`} style={{ gap: 2 }}>
         <Text testID={`box-suggestion-line-${id}`} style={{ fontSize: 13, fontWeight: '600', color: panel.text }}>{suggestionLine(item)}</Text>
         {suggestionChangeLines(item).map((l) => (
           <Text key={l} style={{ fontSize: 11, color: panel.text }}>{l}</Text>

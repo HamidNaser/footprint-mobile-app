@@ -16,22 +16,21 @@ import {
   CLAIM_NOT_THEM_BUTTON, CLAIM_YES_BUTTON, CONFIRM_BUTTON, DECLINE_BUTTON, FAMILY_WORD_CHOICES, OWN_WORD_LABEL,
   REQUEST_ANSWER_FAILED_TEXT, SOMETHING_ELSE_TEXT, WITHDRAW_REQUEST_BUTTON,
   blockConfirmBody, blockConfirmTitle, changeMyWordButton, claimLine, counterQuestionLine, requestLine,
-  wordChangeLine, yourWordLabel,
+  wordChangeLine, yourWordLabel, blockFirstLabel,
 } from '../requests/requestsWording';
 import { ELSE, useRequestCard } from '../requests/useRequestCard';
 import { useBlockPerson } from '../requests/useBlockPerson';
 import { InlineArea, InlineButton, InlineChoice, InlineFailed, InlineText, InlineTitle, inlineLayout } from './inlineKit';
 import { NewPersonRow } from './NewPersonRow';
 
-const first = (name) => (typeof name === 'string' && name.trim() ? name.trim().split(/\s+/)[0] : 'this person');
 
 function InlineBlockConfirm({ name, checkInvitation, busy, failed, onConfirm, onClose }) {
   const { step, setStep, reminder, canConfirm } = useBlockPerson({ startAt: 'menu', checkInvitation, busy });
   return (
     <InlineArea testID="request-block-area">
       {step === 'menu' ? (
-        <InlineChoice testID="request-block-row" label={`Block ${first(name)}`} onPress={() => setStep('confirm')}>
-          <InlineTitle>{`Block ${first(name)}`}</InlineTitle>
+        <InlineChoice testID="request-block-row" label={blockFirstLabel(name)} onPress={() => setStep('confirm')}>
+          <InlineTitle>{blockFirstLabel(name)}</InlineTitle>
         </InlineChoice>
       ) : (
         <>
@@ -83,6 +82,8 @@ export function NewRequestCard({
           name={from.name || ''}
           uri={from.avatarUrl}
           lines={[line]}
+          hideName={unset}
+          lineTestID={`request-line-${id}`}
           onDots={onBlock ? () => setBlockOpen((o) => !o) : undefined}
         >
           {showPicker && (

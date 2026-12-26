@@ -111,7 +111,21 @@ describe.each(['white', 'dark'])('request cards (%s)', (look) => {
       expect(texts(root)).toContain('Withdraw request');
       press(root, 'request-withdraw-r6');
       expect(onWithdraw).toHaveBeenCalledTimes(1);
+      // The dots follow onBlock, and the parent omits onBlock for a counter question; none is passed here.
       expect(has(root, 'new-person-dots')).toBe(false);
+      expect(has(root, 'request-line-r6')).toBe(true);
+    });
+
+    it('a family request with no word shows the name only in its line', () => {
+      const root = mount(<NewRequestCard item={UNSET} />);
+      expect(has(root, 'new-person-name')).toBe(false);
+      expect(texts(root).some((t) => t.startsWith('Lina Haddad added you as family'))).toBe(true);
+    });
+
+    it('a card with a word shows the name and tags its line', () => {
+      const root = mount(<NewRequestCard item={FAMILY} />);
+      expect(has(root, 'new-person-name')).toBe(true);
+      expect(has(root, 'request-line-r1')).toBe(true);
     });
 
     it('a declined card shows its line with Accept and Remove', () => {
@@ -216,6 +230,9 @@ describe.each(['white', 'dark'])('request cards (%s)', (look) => {
       const root = mount(<NewMemoryQuestionCard item={MEMORY} onAnswer={onAnswer} onNotNow={onNotNow} />);
       const t = texts(root);
       expect(t).toContain('Sarah asks about Lenexa');
+      expect(has(root, 'memory-question-line-m1')).toBe(true);
+      expect(has(root, 'new-person-name')).toBe(false);
+      expect(t).not.toContain('Sarah Nasser');
       expect(t).toContain('Do you remember?');
       expect(has(root, 'new-person-dots')).toBe(false);
       press(root, 'memory-question-answer-m1');
