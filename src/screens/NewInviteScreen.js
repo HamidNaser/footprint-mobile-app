@@ -6,7 +6,7 @@
  * phone's share sheet, then `popToTop()`). Lists open inside the page; no Modal, no sheet, no FamilyViewProvider.
  */
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { useAuth } from '../context/AuthContext';
 import { InlineButton, InlineFailed } from '../components/newLook/inlineKit';
