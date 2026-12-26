@@ -3,6 +3,8 @@
  * The file is copied unchanged from the planning repo, with its licence; loading never rejects;
  * until it has loaded the family is undefined (the system font); no fontWeight is ever set.
  */
+jest.unmock('../scriptFont');
+
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');

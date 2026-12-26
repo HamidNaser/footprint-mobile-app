@@ -25,6 +25,10 @@ jest.mock('react-native-safe-area-context', () => {
 jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('../../../theme/LookProvider', () => ({ useLook: () => ({ look: mockLook }) }));
 jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
+jest.mock('@expo/vector-icons', () => {
+  const { Text } = require('react-native');
+  return { Ionicons: ({ name }) => <Text style={{ color: '#000' }}>{name}</Text> };
+});
 jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => mockFamily }));
 
 const { NewHeader } = require('../NewHeader');

@@ -133,6 +133,19 @@ jest.mock('./src/services/CoverColourService', () => {
 });
 
 /**
+ * `scriptFont` (084 T010), stubbed so importing `App.js` (which calls `loadScriptFont()` at load)
+ * never reaches the native `expo-font` module, absent under jest. The family reads as not loaded.
+ * `src/theme/__tests__/scriptFont.test.js` opts out with `jest.unmock('../scriptFont')`.
+ */
+jest.mock('./src/theme/scriptFont', () => ({
+  __esModule: true,
+  SCRIPT_FONT_FAMILY: 'DancingScript',
+  loadScriptFont: jest.fn(() => Promise.resolve()),
+  useScriptFont: () => undefined,
+  default: () => undefined,
+}));
+
+/**
  * `react-native-maps`, for the same reason and in the same spirit.
  *
  * It is native-only: importing it under jest reaches `TurboModuleRegistry.getEnforcing` and
