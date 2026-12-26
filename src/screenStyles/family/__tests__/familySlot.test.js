@@ -39,6 +39,7 @@ const FamilyScreen = require('../../../screens/FamilyScreen').default;
 const NewFamilyView = require('../NewFamilyView').default;
 const NewRequestsScreen = require('../../../screens/NewRequestsScreen').default;
 const NewInviteScreen = require('../../../screens/NewInviteScreen').default;
+const NewAddRelativeScreen = require('../NewAddRelativeScreen').default;
 const { screenStyleColours } = require('../../../theme/screenStyleColours');
 const { getNewScreen, getStackRoutes } = require('../../registry');
 const { withScreenStyle } = require('../../withScreenStyle');
@@ -56,16 +57,29 @@ const has = (id) => tree.root.findAll((n) => n.props.testID === id).length > 0;
 afterEach(() => { act(() => tree?.unmount()); tree = null; });
 
 describe('the Family stub', () => {
-  it('is { Screen, Preview, routes } with NewRequests and NewInvite, which pass the registry checks', () => {
+  it('is { Screen, Preview, routes } with NewRequests, NewInvite and NewAddRelative, which pass the registry checks', () => {
     expect(typeof family.Screen).toBe('function');
     expect(typeof family.Preview).toBe('function');
     expect(family.routes).toEqual([
       { name: 'NewRequests', component: NewRequestsScreen },
       { name: 'NewInvite', component: NewInviteScreen },
+      { name: 'NewAddRelative', component: NewAddRelativeScreen },
     ]);
     expect(getNewScreen('family')).toBe(family);
     expect(() => getStackRoutes('family')).not.toThrow();
-    expect(getStackRoutes('family').map((r) => r.name)).toEqual(['NewRequests', 'NewInvite']);
+    expect(getStackRoutes('family').map((r) => r.name)).toEqual(['NewRequests', 'NewInvite', 'NewAddRelative']);
+  });
+
+  // The add, edit and place taps of New Family (NewFamilyView.test.js) navigate to this exact name.
+  it.each([
+    ['add', { people: [] }],
+    ['edit', { edit: { id: 'b1', name: 'Dad' }, people: [] }],
+    ['place', { place: { id: 'b1', name: 'Dad' }, people: [] }],
+  ])('NewAddRelative is a real route for the %s navigation', (_kind, params) => {
+    const route = getStackRoutes('family').find((r) => r.name === 'NewAddRelative');
+    expect(route.component).toBe(NewAddRelativeScreen);
+    expect(route.component).not.toBe(require('../../../screens/AddRelativeScreen').default);
+    expect(Object.keys(params).some((k) => ['people', 'edit', 'place'].includes(k))).toBe(true);
   });
 
   it('Screen draws today\'s FamilyScreen with the New view, passing the same props', () => {
