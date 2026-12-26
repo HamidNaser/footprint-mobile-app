@@ -36,8 +36,8 @@ const YearRow = memo(({ place, view, first, look, onYearPress, onYearLayout }) =
       </View>
       <View style={[s.yearBody, !first && s.yearDivider]}>
         <View style={s.yearText}>
-          <Text style={s.year}>{view.year}</Text>
-          <Text style={s.count}>{memoriesLabel(view.count)}</Text>
+          <Text style={[s.year, { color: c.text }]}>{view.year}</Text>
+          <Text style={[s.count, { color: c.textSecondary }]}>{memoriesLabel(view.count)}</Text>
         </View>
         <TreeCircles
           testID={`tree-year-circles-${place.id}-${view.year}`}

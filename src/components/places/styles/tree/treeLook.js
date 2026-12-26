@@ -8,6 +8,7 @@
  */
 import { StyleSheet } from 'react-native';
 import { placesStyleColours } from '../../../../theme/placesStyleColours';
+import { DEFAULT_LOOK } from '../../../../theme/LookProvider';
 
 /** Left indents of the row wrappers (design-record section 7, phone). */
 export const INDENT = Object.freeze({ country: 0, state: 28, city: 42, address: 38, tail: 0 });
@@ -31,8 +32,8 @@ export const YEARS_PAD_X = 8; // inner years box side padding
 export const CIRCLE = 24; // a person's circle
 export const RING = 1.5;
 
-/** Text in a row; `look` is 'white' or 'dark'. */
-export const lookOf = (themeName) => (themeName === 'dark' ? 'dark' : 'white');
+/** The look to draw: Dark, or else the default (White). */
+export const lookOf = (themeName) => (themeName === 'dark' ? 'dark' : DEFAULT_LOOK);
 
 const cache = {};
 
@@ -117,7 +118,7 @@ const build = (c) => ({
   line: { position: 'absolute', width: LINE, backgroundColor: c.line, zIndex: 1 },
   corner: {
     position: 'absolute', borderLeftWidth: LINE, borderBottomWidth: LINE, borderColor: c.line,
-    borderBottomLeftRadius: CORNER, backgroundColor: 'transparent', zIndex: 1,
+    borderBottomLeftRadius: CORNER, zIndex: 1,
   },
   dot: {
     position: 'absolute', width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: c.dotTree, zIndex: 2,

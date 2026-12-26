@@ -48,10 +48,10 @@ function TreeGroupRow({ node, level, expanded, look, onToggle, onRowLayout }) {
       >
         {left.length ? <PlacePicture items={left} style={s.flag} flagSize={31} /> : null}
         <View style={s.groupText}>
-          <Text testID={`tree-name-${key}`} style={[s.groupName, level === 'country' && s.countryName]}>
+          <Text testID={`tree-name-${key}`} style={[s.groupName, level === 'country' && s.countryName, { color: c.text }]}>
             {node.name}
           </Text>
-          <Text style={s.count}>{countLine}</Text>
+          <Text style={[s.count, { color: c.textSecondary }]}>{countLine}</Text>
         </View>
         <View style={s.chevron}>
           <Ionicons name={expanded ? 'chevron-down-outline' : 'chevron-forward-outline'} size={18} color={c.text} />

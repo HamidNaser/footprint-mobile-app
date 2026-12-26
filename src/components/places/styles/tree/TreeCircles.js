@@ -29,7 +29,7 @@ const Circle = memo(({ person, first, look, ring }) => {
  * @param {string} ring the colour behind the circles (keeps overlapping circles apart)
  */
 function TreeCircles({ people, look, ring, testID, style }) {
-  const { s } = treeLook(look);
+  const { c, s } = treeLook(look);
   const { shown, extra } = visibleCircles(people);
   return (
     <View
@@ -45,7 +45,7 @@ function TreeCircles({ people, look, ring, testID, style }) {
       {extra > 0 ? (
         <View testID="tree-circle-more" style={[s.circle, { backgroundColor: ring }, shown.length > 0 && s.circleOverlap]}>
           <View style={s.more}>
-            <Text style={s.moreText}>+{extra}</Text>
+            <Text style={[s.moreText, { color: c.text }]}>+{extra}</Text>
           </View>
         </View>
       ) : null}

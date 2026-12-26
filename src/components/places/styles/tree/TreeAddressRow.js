@@ -51,10 +51,10 @@ function TreeAddressRow({ node, open, look, onPlacePress, onTogglePlaceOpen, onY
       <View style={s.addressText}>
         <View style={s.nameLine}>
           <Ionicons name="location-outline" size={13} color={c.dotTree} style={s.pin} />
-          <Text testID={`tree-name-${id}`} style={s.addressName}>{place.name}</Text>
+          <Text testID={`tree-name-${id}`} style={[s.addressName, { color: c.text }]}>{place.name}</Text>
         </View>
         {/* "• N people" is written only on the open card (design 5.1); a closed row says it aloud. */}
-        <Text style={s.count}>{open ? `${memories} • ${people}` : memories}</Text>
+        <Text style={[s.count, { color: c.textSecondary }]}>{open ? `${memories} • ${people}` : memories}</Text>
       </View>
       <TreeCircles
         testID={`tree-circles-${id}`}
