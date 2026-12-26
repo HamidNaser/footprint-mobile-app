@@ -4,8 +4,8 @@
  * Everyone `members`), then the heading row "YOUR FAMILY" with three round icons on the viewer's
  * own family, or today's `ViewingBar` on someone else's. The body is chosen by tab.
  *
- * The Branch and Everyone bodies here are minimal stand-ins for `NewBranch` and `NewEveryone`
- * (T014, T015), which replace them at the `BODIES` seam below.
+ * Branch draws `NewBranch` (T014) at the `BODIES` seam below. The Everyone body here is a minimal
+ * stand-in for `NewEveryone` (T015), which replaces it there.
  */
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -18,6 +18,7 @@ import { useFrameColours } from '../frame/useFrameColours';
 import ViewingBar from '../../components/family/ViewingBar';
 import { useEveryoneRows } from '../../hooks/useEveryoneRows';
 import { AddRelativeIcon, InviteIcon, RequestsIcon } from './icons';
+import NewBranch from './NewBranch';
 
 const TABS = [{ id: 'me', label: 'Branch' }, { id: 'members', label: 'Everyone' }];
 
@@ -54,17 +55,12 @@ export function NewFamilyState({ text, onRetry, testID }) {
   );
 }
 
-/** Stand-in for `NewBranch` (T014): today's loading and failed states, then the household heads. */
+/** Branch: today's loading and failed states, then `NewBranch` (T014). */
 function BranchBody({ model }) {
-  const { panel } = useFrameColours();
-  const { branchData, isLoading, error, refresh, standInOwner } = model.tree;
+  const { branchData, isLoading, error, refresh } = model.tree;
   if (!branchData && isLoading) return <NewFamilyState text="Loading your family…" />;
   if (!branchData && error) return <NewFamilyState text="Couldn't load your family" onRetry={refresh} />;
-  const fromTree = branchData?.branches || [];
-  const heads = fromTree.length > 0 ? fromTree : standInOwner ? [standInOwner] : [];
-  return heads.map((head) => (
-    <Text key={head.id ?? head.name} style={[layout.row, { color: panel.text }]}>{head.name}</Text>
-  ));
+  return <NewBranch model={model} />;
 }
 
 /** Stand-in for `NewEveryone` (T015): rows read only while Everyone shows, as Classic's. */
