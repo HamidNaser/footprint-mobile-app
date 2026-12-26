@@ -98,7 +98,7 @@ export default function ScreenSection({ screen }) {
           importantForAccessibility="no-hide-descendants"
           style={styles.box}
         >
-          {NewPreview ? <NewPreview /> : null}
+          {NewPreview ? <NewPreview width={BOX_WIDTH} height={BOX_HEIGHT} /> : null}
         </View>
       ))}
       {!!message && (
@@ -111,7 +111,7 @@ export default function ScreenSection({ screen }) {
         buttonTestID={`screen-styles-${screen}-use`}
         onPress={onUse}
         saving={saving}
-        disabled={selected === inUse}
+        disabled={selected === inUse || !ownerUserId}
       />
     </View>
   );

@@ -11,8 +11,9 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
+let mockUser = { id: 'u-owner' };
 jest.mock('../../../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'u-owner' } }),
+  useAuth: () => ({ user: mockUser }),
 }));
 
 import React from 'react';
@@ -36,7 +37,8 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0))
 const press = async (node) => { await act(async () => { node.props.onPress(); }); await flush(); };
 const flat = (node) => StyleSheet.flatten(node.props.style) || {};
 
-const FakePreview = () => <Text testID="fake-preview" style={{ color: 'red' }}>new</Text>;
+const previewProps = [];
+const FakePreview = (props) => { previewProps.push(props); return <Text testID="fake-preview" style={{ color: 'red' }}>new</Text>; };
 
 let undo;
 let listener;
@@ -53,6 +55,7 @@ const render = async (screen = 'home') => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUser = { id: 'u-owner' };
   undo = registerNewScreenForTests('home', { Screen: () => null, Preview: FakePreview });
   ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'classic');
   ScreenStylesService.addListener.mockImplementation((fn) => { listener = fn; return () => {}; });
@@ -83,6 +86,20 @@ describe('ScreenSection', () => {
     expect(flat(box)).toMatchObject({ width: 74, height: 104 });
     expect(box.findAll((n) => n.props.testID === 'fake-preview').length).toBeGreaterThan(0);
     expect(flat(host(tree, 'screen-styles-home-preview-classic'))).toMatchObject({ width: 74, height: 104 });
+  });
+
+  it('gives the Preview its width and height (contract 2)', async () => {
+    previewProps.length = 0;
+    await render('home');
+    expect(previewProps.length).toBeGreaterThan(0);
+    expect(previewProps[0]).toEqual({ width: 74, height: 104 });
+  });
+
+  it('turns the button off when nobody is signed in', async () => {
+    mockUser = null;
+    const tree = await render('home');
+    await press(any(tree, 'screen-styles-home-option-new'));
+    expect(host(tree, 'screen-styles-home-use').props.accessibilityState.disabled).toBe(true);
   });
 
   it('picking saves nothing, and the button is off until the pick differs from what is in use', async () => {
