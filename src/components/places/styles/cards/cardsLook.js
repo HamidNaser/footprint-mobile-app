@@ -11,6 +11,7 @@
  */
 import { StyleSheet } from 'react-native';
 import { placesStyleColours } from '../../../../theme/placesStyleColours';
+import { LOOKS } from '../../../../theme/LookProvider';
 
 export const CIRCLE = 24;
 const RING = 2;
@@ -166,12 +167,12 @@ const build = (c) => {
 
 const cache = {};
 
-/** `{ colours, styles }` for a look; anything not 'dark' reads as White. */
+/** `{ colours, styles }` for a look; an unknown look reads as the first (White). */
 export function cardsLook(themeName) {
-  const name = themeName === 'dark' ? 'dark' : 'white';
-  if (!cache[name]) {
-    const colours = placesStyleColours(name, 'cards');
-    cache[name] = { colours, styles: build(colours) };
+  const look = LOOKS.includes(themeName) ? themeName : LOOKS[0];
+  if (!cache[look]) {
+    const colours = placesStyleColours(look, 'cards');
+    cache[look] = { colours, styles: build(colours) };
   }
-  return cache[name];
+  return cache[look];
 }

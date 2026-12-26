@@ -59,17 +59,17 @@ function CardsPlaceCard({ node, open, onTogglePlaceOpen, onPlacePress, onYearPre
             ) : null}
           </View>
           <View style={styles.textColumn}>
-            <Text style={[styles.placeName, open && styles.placeNameOpen]}>{place.name}</Text>
-            <Text style={styles.placeCount}>{memoriesLabel(count)}</Text>
+            <Text style={[styles.placeName, open && styles.placeNameOpen, { color: colours.text }]}>{place.name}</Text>
+            <Text style={[styles.placeCount, { color: colours.textSecondary }]}>{memoriesLabel(count)}</Text>
             {open ? (
               <View testID={`cards-meta-${id}`} style={styles.meta}>
-                <CardsCircles testID={`cards-faces-${id}`} people={people} styles={styles} />
+                <CardsCircles testID={`cards-faces-${id}`} people={people} themeName={themeName} />
                 {city ? (
                   <>
                     <View style={styles.bar} />
                     <View testID={`cards-city-${id}`} style={styles.city}>
                       <Ionicons name="location-outline" size={14} color={colours.textSecondary} />
-                      <Text style={styles.cityText} numberOfLines={1} ellipsizeMode="tail">{city}</Text>
+                      <Text style={[styles.cityText, { color: colours.text }]} numberOfLines={1} ellipsizeMode="tail">{city}</Text>
                     </View>
                   </>
                 ) : null}
@@ -114,7 +114,7 @@ function CardsPlaceCard({ node, open, onTogglePlaceOpen, onPlacePress, onYearPre
           accessibilityRole="button"
         >
           <Ionicons name="image-outline" size={16} color={colours.onViewAll} />
-          <Text style={styles.viewAllText}>View all memories from this place</Text>
+          <Text style={[styles.viewAllText, { color: colours.onViewAll }]}>View all memories from this place</Text>
         </TouchableOpacity>
       ) : null}
     </View>

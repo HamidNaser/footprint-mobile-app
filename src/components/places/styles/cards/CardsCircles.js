@@ -10,7 +10,7 @@ import React, { memo, useMemo, useState } from 'react';
 import { Image, Text, View } from 'react-native';
 import Avatar from '../../../Avatar';
 import { visibleCircles } from '../../../../utils/placesTree';
-import { CIRCLE } from './cardsLook';
+import { CIRCLE, cardsLook } from './cardsLook';
 
 const firstWord = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 
@@ -22,7 +22,8 @@ const Face = memo(({ person, styles }) => {
   return <Avatar src={null} name={firstWord(person.name)} size={CIRCLE} />;
 });
 
-function CardsCircles({ people, styles, testID }) {
+function CardsCircles({ people, themeName, testID }) {
+  const { colours, styles } = cardsLook(themeName);
   const { shown, extra } = useMemo(() => visibleCircles(people), [people]);
   return (
     <View
@@ -43,7 +44,7 @@ function CardsCircles({ people, styles, testID }) {
       {extra > 0 ? (
         <View style={[styles.ring, shown.length > 0 && styles.ringOverlap]}>
           <View style={styles.more}>
-            <Text style={styles.moreText}>{`+${extra}`}</Text>
+            <Text style={[styles.moreText, { color: colours.text }]}>{`+${extra}`}</Text>
           </View>
         </View>
       ) : null}

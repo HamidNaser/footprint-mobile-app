@@ -30,13 +30,13 @@ function CardsYearRow({ place, view, first, last, onYearPress, themeName }) {
         <View style={styles.railDot} />
       </View>
       <View testID={`cards-year-chip-${id}-${view.year}`} style={styles.yearChip}>
-        <Text style={styles.yearChipText}>{String(view.year)}</Text>
+        <Text style={[styles.yearChipText, { color: colours.text }]}>{String(view.year)}</Text>
       </View>
-      <CardsCircles testID={`cards-year-faces-${id}-${view.year}`} people={view.people} styles={styles} />
+      <CardsCircles testID={`cards-year-faces-${id}-${view.year}`} people={view.people} themeName={themeName} />
       <View style={styles.yearSpacer} />
       <View testID={`cards-year-count-${id}-${view.year}`} style={styles.memoriesChip}>
         <Ionicons name="image-outline" size={14} color={colours.onMemoriesChip} />
-        <Text style={styles.memoriesChipText}>{String(view.count)}</Text>
+        <Text style={[styles.memoriesChipText, { color: colours.onMemoriesChip }]}>{String(view.count)}</Text>
       </View>
       <View style={styles.yearChevron}>
         <Ionicons name="chevron-forward" size={16} color={colours.textSecondary} />

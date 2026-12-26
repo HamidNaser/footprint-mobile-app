@@ -39,8 +39,8 @@ function CardsGroupRow({ node, open, searching, onToggleGroup, themeName }) {
         />
       </View>
       <View style={styles.textColumn}>
-        <Text style={styles.groupName}>{name}</Text>
-        <Text style={styles.countLine}>{countLine}</Text>
+        <Text style={[styles.groupName, { color: colours.text }]}>{name}</Text>
+        <Text style={[styles.countLine, { color: colours.textSecondary }]}>{countLine}</Text>
       </View>
       <View style={styles.chevronZone}>
         <View style={styles.chevronCircle}>
