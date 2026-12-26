@@ -829,6 +829,14 @@ export default function SettingsScreen({ navigation }) {
             subtitle="Journal type, background, font, size and colour"
             onPress={() => navigation.navigate('JournalLook')}
           />
+          {/* 082 T012 (FR-001, SC-001): how the Places screen looks -- Classic, Tree or Cards. */}
+          <SettingsRow
+            icon="albums-outline"
+            iconColor={palette.warning}
+            title="Screen styles"
+            subtitle="How your Places screen looks"
+            onPress={() => navigation.navigate('ScreenStyles')}
+          />
         </View>
 
         {/* Notifications */}

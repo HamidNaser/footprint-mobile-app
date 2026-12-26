@@ -47,6 +47,8 @@ import GroupPictureScreen from '../screens/GroupPictureScreen';
 // (JournalLookScreen.js), which only exists so this file compiles and the row has somewhere
 // real to land -- T013 replaces the file's contents, not this import or the route below.
 import JournalLookScreen from '../screens/JournalLookScreen';
+// 082 T012: Settings' "Screen styles" row opens this (the Places screen style).
+import ScreenStylesScreen from '../screens/ScreenStylesScreen';
 // 068 T036: the closed journal's Share-photos flow -- one route, three internal steps.
 import SharePhotosScreen from '../screens/SharePhotosScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
@@ -443,6 +445,14 @@ function AppNavigatorBody() {
             <Stack.Screen
               name="JournalLook"
               component={JournalLookScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 082 (T012): Settings, Appearance group, "Screen styles". */}
+            <Stack.Screen
+              name="ScreenStyles"
+              component={ScreenStylesScreen}
               options={{
                 presentation: 'card',
               }}
