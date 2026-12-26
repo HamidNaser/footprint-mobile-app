@@ -108,11 +108,12 @@ const luminance = (hex) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 // A "light" card or field is one a person reads as white or pale. White is 1.0 and the White look's card (white
-// mixed with 10 to 21% of the accent) is above 0.6, while every Dark card, page, line, selected, pill and strong
-// fill the frame draws stays below 0.25 for any cover colour. 0.35 sits between the two with room on both sides.
+// mixed with 10 to 21% of the accent) is above 0.6, while every Dark card, page, line, selected and pill fill
+// stays low and the strong fill, the brightest, reaches about 0.33 for a yellow cover. 0.35 sits just above that
+// and well below a light card.
 const LIGHT = 0.35;
 
-const COVERS = ['#0066ad', '#c0392b'];
+const COVERS = ['#0066ad', '#c0392b', '#ffff00'];
 
 let trees = [];
 const mount = (element) => {
@@ -146,8 +147,7 @@ describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
       const s = screens();
       expect(hostStyles(s.relative, 'new-relative-screen')[0].backgroundColor).toBe(colours.page);
       expect(hostStyles(s.invite, 'new-invite-screen')[0].backgroundColor).toBe(colours.page);
-      const requestsPage = s.requests.findAll((n) => typeof n.type === 'string' && flat(n).backgroundColor === colours.page);
-      expect(requestsPage.length).toBeGreaterThan(0);
+      expect(hostStyles(s.requests, 'new-requests-screen')[0].backgroundColor).toBe(colours.page);
     });
 
     it('household cards, rules, connecting lines, edges and pills (Branch) are the frame values', () => {
@@ -174,6 +174,15 @@ describe.each(['white', 'dark'])('New Family colours (%s)', (look) => {
       const pills = hostStyles(root, 'frame-pill');
       expect(pills.length).toBeGreaterThan(0);
       pills.forEach((p) => expect(p.backgroundColor).toBe(colours.panel.mutedPill));
+    });
+
+    it('a selected person row (Branch) is the frame selected fill with the strong edge', () => {
+      const model = { ...BRANCH_MODEL, people: { ...BRANCH_MODEL.people, selectedId: 'c1' } };
+      const root = mount(<NewBranch model={model} />);
+      const rows = hosts(root, 'new-person-row').filter((r) => flat(r).backgroundColor === colours.panel.selected);
+      expect(rows).toHaveLength(1);
+      expect(flat(rows[0]).borderColor).toBe(colours.panel.strongEdge);
+      expect(hosts(rows[0], 'new-person-name')[0].props.children).toBe('Zain Naser');
     });
 
     it('form fields on Add a relative and Invite are the theme input surface with the frame line', () => {
