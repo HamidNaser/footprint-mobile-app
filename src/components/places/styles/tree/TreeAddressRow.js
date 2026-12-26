@@ -1,7 +1,7 @@
 /**
  * 082 T008 -- one address of the Tree style, indented 38.
  *
- * Closed: a compact row with a 1pt edge -- photo, pin + name, "N memories", circles, and its own
+ * Closed: a compact row with a 1pt edge -- photo, name (no pin, as drawn), "N memories", circles, and its own
  * chevron (the arrow) that opens it. Open: a two-shade card -- the outer card (border, soft
  * shadow) holds the same row with "N memories • N people" and an up chevron, then the inner,
  * lighter years box (TreeYears). The arrow only opens and closes; the rest of the row opens the
@@ -48,10 +48,7 @@ function TreeAddressRow({ node, open, look, onPlacePress, onTogglePlaceOpen, onY
         ) : null}
       </View>
       <View style={s.addressText}>
-        <View style={s.nameLine}>
-          <Ionicons name="location-outline" size={13} color={c.dotTree} style={s.pin} />
-          <Text testID={`tree-name-${id}`} style={[s.addressName, { color: c.text }]}>{place.name}</Text>
-        </View>
+        <Text testID={`tree-name-${id}`} style={[s.addressName, { color: c.text }]}>{place.name}</Text>
         {/* "• N people" is written only on the open card (design 5.1); a closed row says it aloud. */}
         <Text style={[s.count, { color: c.textSecondary }]}>{open ? `${memories} • ${people}` : memories}</Text>
       </View>

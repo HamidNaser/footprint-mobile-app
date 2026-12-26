@@ -85,7 +85,7 @@ const build = (c) => {
     arrowOpen: { marginTop: 4 },
 
     // The open card's ONE row: circles | pin "City, State". Never wrapped.
-    meta: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', paddingHorizontal: 10, paddingBottom: 8 },
+    meta: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', minHeight: 44, paddingHorizontal: 10, paddingBottom: 8 },
     bar: { width: 1, height: 18, backgroundColor: c.strongEdge, marginHorizontal: 8 },
     city: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0 },
     cityText: { fontSize: 12, color: c.text, marginLeft: 3, flexShrink: 1 },

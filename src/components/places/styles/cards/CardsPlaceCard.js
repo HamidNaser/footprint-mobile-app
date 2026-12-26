@@ -16,6 +16,7 @@
 import React, { memo, useCallback, useMemo } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { ViewportTile } from '../../../media/ViewportLists';
 import PlacePicture from '../../PlacePicture';
 import IWasHereIndicator from '../../IWasHereIndicator';
 import { memoriesLabel } from '../../PlaceCard';
@@ -40,9 +41,12 @@ function CardsPlaceCard({ node, open, onTogglePlaceOpen, onPlacePress, onYearPre
   const years = useMemo(() => (open ? newestFirst(node.years) : []), [open, node.years]);
   const city = open ? cityLine(place) : '';
   const people = contributors ? contributors.people || contributors.shown : [];
+  const peopleTotal = (contributors && contributors.total) || 0;
+  const peopleLabel = `${peopleTotal} ${peopleTotal === 1 ? 'person' : 'people'}`;
   const hasCircles = open && visibleCircles(people).shown.length > 0;
 
   return (
+    <ViewportTile>
     <View testID={`cards-card-${id}`} style={[styles.card, open ? styles.cardOpen : styles.cardClosed]}>
       <View style={[styles.cardHead, open && styles.cardHeadOpen]}>
         <TouchableOpacity
@@ -51,7 +55,7 @@ function CardsPlaceCard({ node, open, onTogglePlaceOpen, onPlacePress, onYearPre
           onPress={pressCard}
           activeOpacity={0.7}
           accessibilityRole="button"
-          accessibilityLabel={`${place.name}, ${memoriesLabel(count)}`}
+          accessibilityLabel={`${place.name}, ${memoriesLabel(count)}${open ? `, ${peopleLabel}` : ''}`}
         >
           <View style={styles.photoWrap}>
             <PlacePicture testID={`cards-photo-${id}`} items={photos} style={open ? styles.photoOpen : styles.photo} />
@@ -128,6 +132,7 @@ function CardsPlaceCard({ node, open, onTogglePlaceOpen, onPlacePress, onYearPre
         </TouchableOpacity>
       ) : null}
     </View>
+    </ViewportTile>
   );
 }
 

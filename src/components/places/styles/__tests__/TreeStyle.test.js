@@ -377,7 +377,7 @@ describe('TreeStyleList: indents and sizes', () => {
 });
 
 describe('TreeStyleList: icons', () => {
-  it('uses Ionicons for chevrons, calendar and pin, and no text glyph arrows', () => {
+  it('uses Ionicons for chevrons and calendar (no pin), and no text glyph arrows', () => {
     const r = render(propsFor({ openPlaceIds: new Set(['p1']) }));
     const icons = r.root.findAll((n) => typeof n.type === 'string' && /^icon-/.test(n.props.testID || ''))
       .map((n) => n.props.testID);
@@ -385,7 +385,8 @@ describe('TreeStyleList: icons', () => {
     expect(icons.some((id) => /chevron-up/.test(id))).toBe(true); // open address arrow
     expect(icons.some((id) => /chevron-forward|chevron-right/.test(id))).toBe(true); // year rows
     expect(icons.some((id) => /calendar/.test(id))).toBe(true);
-    expect(icons.some((id) => /location|pin/.test(id))).toBe(true);
+    // 082 final fix 1: the approved drawing has no pin before a Tree address name.
+    expect(icons.some((id) => /location|pin/.test(id))).toBe(false);
     expect(allText(r)).not.toMatch(/[⌄⌃›‹▾▴▸⌵∨∧>]/);
   });
 });

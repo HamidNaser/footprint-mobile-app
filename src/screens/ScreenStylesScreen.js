@@ -73,9 +73,9 @@ function buildPreviewData() {
 }
 
 // The preview is laid out at a phone's width, then scaled down into its frame.
-const PREVIEW_WIDTH = 320;
-const PREVIEW_HEIGHT = 440;
-const PREVIEW_SCALE = 0.34;
+const PREVIEW_WIDTH = 390; // a common phone's width: Tree indents addresses 38, so it needs the room
+const PREVIEW_HEIGHT = 536;
+const PREVIEW_SCALE = 0.28;
 const FRAME_WIDTH = Math.round(PREVIEW_WIDTH * PREVIEW_SCALE);
 const FRAME_HEIGHT = Math.round(PREVIEW_HEIGHT * PREVIEW_SCALE);
 

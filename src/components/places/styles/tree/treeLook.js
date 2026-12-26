@@ -31,6 +31,12 @@ export const YEAR_DOT = 5;
 export const YEARS_PAD_X = 8; // inner years box side padding
 export const CIRCLE = 24; // a person's circle
 export const RING = 1.5;
+/** How far each circle after the first overlaps its neighbour. */
+export const CIRCLE_OVERLAP = 8;
+/** Width of `n` overlapping circles (each CIRCLE across plus its ring). */
+export const circlesWidth = (n) => n * (CIRCLE + RING * 2) - (n - 1) * CIRCLE_OVERLAP;
+/** Room for three circles and the "+N" circle: the widest a people row gets. */
+export const YEAR_CIRCLES_WIDTH = circlesWidth(4);
 
 /** The look to draw: Dark, or else the default (White). */
 export const lookOf = (themeName) => (themeName === 'dark' ? 'dark' : DEFAULT_LOOK);
@@ -72,13 +78,11 @@ const build = (c) => ({
     flexDirection: 'row', alignItems: 'center', minHeight: 50, borderRadius: 10, borderWidth: 1,
     borderColor: c.yearsEdge, backgroundColor: c.addressRow, paddingLeft: 6, paddingRight: 2,
   },
-  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingVertical: 4 },
+  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingVertical: 4 },
   photoWrap: { flexShrink: 0 },
   photo: { width: 50, height: 40, borderRadius: 7, backgroundColor: c.yearsBox },
   iWasHere: { position: 'absolute', bottom: -4, right: -6 },
   addressText: { flex: 1 },
-  nameLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 3 },
-  pin: { marginTop: 3 },
   addressName: { flexShrink: 1, fontSize: 15, fontWeight: '600', color: c.text },
   // The arrow: 44 wide and 44 high by itself, no hitSlop (FR-019).
   arrow: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
@@ -106,7 +110,7 @@ const build = (c) => ({
   yearDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.yearsEdge },
   yearText: { flex: 1 },
   year: { fontSize: 15, fontWeight: '700', color: c.text },
-  yearCircles: { width: 78, flexDirection: 'row', alignItems: 'center' },
+  yearCircles: { width: YEAR_CIRCLES_WIDTH, flexDirection: 'row', alignItems: 'center' },
   yearChevron: { width: 28, alignItems: 'center', justifyContent: 'center' },
   yearLine: { position: 'absolute', left: YEARS_PAD_X + CAL / 2 - LINE / 2, width: LINE, backgroundColor: c.line },
   yearDot: {
@@ -130,7 +134,7 @@ const build = (c) => ({
     width: CIRCLE + RING * 2, height: CIRCLE + RING * 2, borderRadius: CIRCLE / 2 + RING, padding: RING,
     alignItems: 'center', justifyContent: 'center',
   },
-  circleOverlap: { marginLeft: -6 },
+  circleOverlap: { marginLeft: -CIRCLE_OVERLAP },
   face: { width: CIRCLE, height: CIRCLE, borderRadius: CIRCLE / 2 },
   more: {
     width: CIRCLE, height: CIRCLE, borderRadius: CIRCLE / 2, backgroundColor: c.yearsBox,

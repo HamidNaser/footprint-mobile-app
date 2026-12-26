@@ -5,9 +5,11 @@
  * null, meaning "PlacesScreen draws today's list exactly as it always has". An id the app does
  * not know (an older app, a style later removed) or one not registered yet reads as Classic.
  *
- * Adding or removing a style is one `registerPlacesStyle(...)` call in that style's own folder
- * plus one import line in the "style registrations" block of `PlacesScreen.js` -- nothing else
- * about the other styles changes (FR-004).
+ * Adding a style today takes: its folder's `registerPlacesStyle(...)` call (in the folder's
+ * index.js), the import line for that folder in the "style registrations" block of
+ * `PlacesScreen.js` and again in `ScreenStylesScreen.js`, an id in `PLACES_STYLES`
+ * (services/ScreenStylesService.js), and -- only if the style draws its own pictures -- its own
+ * credits, as Cards has (`cards/cardsCredits.js`). Nothing about the other styles changes (FR-004).
  *
  * ---------------------------------------------------------------------------------------------
  * The props contract: what PlacesScreen passes to a style's `List`

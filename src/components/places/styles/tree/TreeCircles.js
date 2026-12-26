@@ -10,6 +10,8 @@ import Avatar from '../../../Avatar';
 import { visibleCircles } from '../../../../utils/placesTree';
 import { CIRCLE, treeLook } from './treeLook';
 
+const firstWord = (name) => String(name || '').trim().split(/\s+/)[0] || '';
+
 const Circle = memo(({ person, first, look, ring }) => {
   const { s } = treeLook(look);
   const [failed, setFailed] = useState(false);
@@ -18,7 +20,7 @@ const Circle = memo(({ person, first, look, ring }) => {
       {person.avatar && !failed ? (
         <Image source={{ uri: person.avatar }} style={s.face} onError={() => setFailed(true)} />
       ) : (
-        <Avatar src={null} name={person.name || ''} size={CIRCLE} />
+        <Avatar src={null} name={firstWord(person.name)} size={CIRCLE} />
       )}
     </View>
   );
