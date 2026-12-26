@@ -74,10 +74,24 @@ export function getNewScreen(id) {
   return stubFor(id) ?? null;
 }
 
-/** The extra pages a New screen opens inside its tab (home, family, friends); [] when none. */
-export function getStackRoutes(id) {
+/** The routes an entry declares, unchecked; [] when none. */
+function rawRoutes(id) {
   const routes = getNewScreen(id)?.routes;
   return Array.isArray(routes) ? routes : [];
+}
+
+/**
+ * The extra pages a New screen opens inside its tab (home, family, friends); [] when none.
+ *
+ * A test registration was checked when it was made. A real stub's routes are checked here, on
+ * every read, and a bad one THROWS (reserved, repeated, or clashing with another screen): a stub
+ * is static code, so the throw fails that feature's own tests and every navigator test before it
+ * can ship, where a silent drop would only surface as a page that never opens.
+ */
+export function getStackRoutes(id) {
+  const routes = rawRoutes(id);
+  if (routes.length > 0 && !overrides.has(id)) checkRoutes(id, routes);
+  return routes;
 }
 
 /** Whether any screen has a New version. */
@@ -95,7 +109,7 @@ function checkRoutes(id, routes) {
     seen.add(name);
     SCREEN_IDS.forEach((other) => {
       if (other === id) return;
-      const clash = getStackRoutes(other).find((r) => r.name === name);
+      const clash = rawRoutes(other).find((r) => r.name === name);
       if (!clash) return;
       // Family and Friends may share one name, but only for the same component.
       const mayShare = ['family', 'friends'].includes(id) && ['family', 'friends'].includes(other)
@@ -118,4 +132,14 @@ export function registerNewScreenForTests(id, entry) {
     if (had) overrides.set(id, before);
     else overrides.delete(id);
   };
+}
+
+/**
+ * Register "no New version" for every screen, whatever the stubs hold, for a test that proves
+ * the nothing-registered behaviour. Returns an undo function. Without it such a test would rely
+ * on the stubs being null, and each screen feature filling its stub would have to edit it (SC-003).
+ */
+export function resetNewScreensForTests() {
+  const undos = SCREEN_IDS.map((id) => registerNewScreenForTests(id, null));
+  return () => { undos.reverse().forEach((undo) => undo()); };
 }
