@@ -1,0 +1,387 @@
+// 088 T015: the New Everyone tab, through the real FamilyScreen. "N people", the two groups, one
+// card per person with every part of FR-021, the offer link, star, three dots (only with a box),
+// chevron; loading, failed, "No family yet" with its button to NewInvite; someone else's family
+// ("Born Y · location"); the same book params as Classic (FR-022); the same requests as Classic.
+// White and Dark.
+jest.setTimeout(30000);
+
+let mockLook = 'white';
+const mockCover = '#0066ad';
+let mockNav;
+const mockStar = { fn: null };
+
+jest.mock('react-native-safe-area-context', () => {
+  const ReactLib = require('react');
+  const { View } = require('react-native');
+  return {
+    SafeAreaView: ({ children, ...rest }) => ReactLib.createElement(View, rest, children),
+    SafeAreaProvider: ({ children }) => children,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  };
+});
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null, MaterialIcons: () => null, FontAwesome: () => null }));
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: { getItem: jest.fn(async () => null), setItem: jest.fn(async () => undefined), removeItem: jest.fn(async () => undefined) },
+}));
+jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNav, useFocusEffect: () => {} }));
+jest.mock('../../../theme/LookProvider', () => ({
+  useLook: () => ({ look: mockLook, palette: require('../../../theme/palettes').palettes[mockLook] }),
+}));
+jest.mock('../../../hooks/useCoverColour', () => ({ useCoverColour: () => mockCover }));
+jest.mock('../../../theme/scriptFont', () => ({ useScriptFont: () => 'DancingScript' }));
+jest.mock('../../../components/Avatar', () => () => null);
+jest.mock('../../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn(), clearFamilyTreeCache: jest.fn(() => Promise.resolve()) }));
+jest.mock('../../../context/AuthContext', () => ({ useAuth: jest.fn() }));
+jest.mock('../../../hooks/useConnectionStars', () => ({ useConnectionStars: () => mockStar.fn }));
+jest.mock('../../../hooks/useWaitingCount', () => ({ useWaitingCount: () => null }));
+jest.mock('../../../services/FamilyOfferService', () => ({ getFamilyOffers: jest.fn(), refreshLocalMemories: jest.fn() }));
+jest.mock('../../../services/FamilyService', () => ({
+  getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(),
+  getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(),
+}));
+jest.mock('../../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn() }));
+
+import React from 'react';
+import { StyleSheet, Text } from 'react-native';
+import renderer, { act } from 'react-test-renderer';
+
+import FamilyScreen from '../../../screens/FamilyScreen';
+import NewFamilyView from '../NewFamilyView';
+import StarButton from '../../../components/StarButton';
+import { screenStyleColours } from '../../../theme/screenStyleColours';
+import { useFamilyTree } from '../../../hooks/useFamilyTree';
+import { useAuth } from '../../../context/AuthContext';
+import { getFamilyOffers } from '../../../services/FamilyOfferService';
+import { getFamilyAccess, getFamilyOf, getEveryone, getMemoryCounts } from '../../../services/FamilyService';
+import { findFamilyLink } from '../../../services/RequestsService';
+import { FamilyViewProvider } from '../../../context/FamilyViewContext';
+
+global.IS_REACT_ACT_ENVIRONMENT = true;
+
+const ROWS = [
+  { key: 'a', name: 'Sarah K. Naser', userId: 'u-sarah', boxId: 'b-sarah', group: 'close', relationship: 'wife', avatar: null },
+  { key: 'b', name: 'Mahmoud Ali Awad', userId: 'u-dad', boxId: 'b-dad', group: 'close', relationship: 'father', note: 'Lives in Amman', avatar: null },
+  { key: 'c', name: 'Hamid Naser', userId: 'u-me', boxId: 'b-me', group: 'close', relationship: null, avatar: null },
+  { key: 'd', name: 'Akram Awad', userId: null, boxId: 'b-akram', group: 'close', relationship: 'brother', avatar: null },
+  { key: 'e', name: 'Khalil Murar', userId: 'u-khalil', boxId: null, group: 'other', notSet: true, linkId: 'l-1', canSetRelationship: true, proposedWord: 'uncle', avatar: null },
+  { key: 'f', name: 'Lone Link', userId: null, boxId: null, group: 'other', avatar: null },
+];
+const TREE = { people: [{ id: 'b-sarah', name: 'Sarah K. Naser' }] };
+
+const flush = () => act(async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); });
+const textOf = (node) => [].concat(node.props.children).flat(3).filter((c) => typeof c === 'string').join('');
+const texts = (root) => root.findAllByType(Text).map(textOf);
+const hosts = (root, id) => root.findAll((n) => typeof n.type === 'string' && n.props.testID === id);
+const styleOf = (node) => StyleSheet.flatten(node.props.style);
+const rowsOf = (root) => hosts(root, 'new-person-row');
+const rowNamed = (root, name) => rowsOf(root).find((r) => hosts(r, 'new-person-name').some((t) => textOf(t).startsWith(name)));
+const comp = (row, id) => row.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function' && typeof n.type !== 'string')[0];
+const linesOf = (row) => hosts(row, 'new-person-lines').map(textOf)[0];
+const byLabel = (root, label) => root.findAll((n) => n.props.accessibilityLabel === label && typeof n.props.onPress === 'function'
+  && typeof n.type !== 'string')[0];
+const press = (node) => act(async () => { node.props.onPress(); });
+
+describe.each(['white', 'dark'])('New Everyone (%s)', (look) => {
+  let tree;
+  let starred;
+  const colours = () => screenStyleColours(look, mockCover);
+
+  const treeState = (over = {}) => ({
+    branchData: { branches: [] }, listData: { families: [] }, peopleData: TREE, unplacedData: [], truncated: false,
+    isLoading: false, isLive: true, error: null, refresh: jest.fn(), clearTree: jest.fn(), ...over,
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLook = look;
+    starred = new Set(['u-sarah']);
+    mockStar.fn = (userId, name, style, glyphStyle) => (userId && userId !== 'u-me'
+      ? <StarButton starred={starred.has(userId)} name={name} style={style} glyphStyle={glyphStyle} onPress={() => {}} /> : null);
+    mockNav = {
+      navigate: jest.fn(), push: jest.fn(), goBack: jest.fn(), popToTop: jest.fn(),
+      addListener: jest.fn(() => () => {}), getState: () => ({ routes: [{ key: 'k-home', name: 'FamilyHome' }] }),
+    };
+    useAuth.mockReturnValue({ user: { id: 'u-me', firstName: 'Hamid', lastName: 'Naser', name: 'Hamid Naser', avatarUrl: null }, accessToken: 'tok' });
+    useFamilyTree.mockReturnValue(treeState());
+    getFamilyAccess.mockResolvedValue({ status: 'ok', canViewProfile: true, canOpenFamily: true, familyReason: null });
+    findFamilyLink.mockResolvedValue(null);
+    getEveryone.mockResolvedValue(ROWS);
+    getMemoryCounts.mockResolvedValue({ 'u-sarah': 6, 'u-dad': 3, 'u-khalil': 0 });
+    getFamilyOffers.mockResolvedValue([{ personId: 'u-dad', count: 2, otherCount: 0 }, { personId: 'u-khalil', count: 0, otherCount: 4 }]);
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+  });
+  afterEach(() => { act(() => tree?.unmount()); tree = null; jest.restoreAllMocks(); });
+
+  const mount = async ({ newLook = NewFamilyView, route = { name: 'FamilyHome', key: 'k-home' } } = {}) => {
+    await act(async () => {
+      tree = renderer.create(
+        <FamilyViewProvider initialView="members">
+          <FamilyScreen navigation={mockNav} route={route} newLook={newLook} />
+        </FamilyViewProvider>,
+      );
+    });
+    await flush();
+    return tree.root;
+  };
+
+  describe('your own family', () => {
+    it('says "N people", then the two groups with their counts, headings in capitals', async () => {
+      const root = await mount();
+      expect(textOf(hosts(root, 'new-everyone-total')[0])).toBe('6 people');
+      const t = texts(root);
+      expect(t).toContain('Close family · 4');
+      expect(t).toContain('Other family · 2');
+      const heading = root.findAllByType(Text).find((n) => textOf(n) === 'Close family · 4');
+      expect(styleOf(heading)).toMatchObject({ textTransform: 'uppercase', fontWeight: '700', color: colours().panel.text });
+      expect(styleOf(hosts(root, 'new-everyone-total')[0])).toMatchObject({ fontSize: 11 });
+      expect(rowsOf(root)).toHaveLength(6);
+    });
+
+    it('one person reads "1 person"', async () => {
+      getEveryone.mockResolvedValue([ROWS[0]]);
+      const root = await mount();
+      expect(textOf(hosts(root, 'new-everyone-total')[0])).toBe('1 person');
+      expect(texts(root)).not.toContain('Other family · 0');
+    });
+
+    it('each card: name, you, "Relationship · N shared with you" (present parts only), note', async () => {
+      const root = await mount();
+      expect(linesOf(rowNamed(root, 'Sarah K.'))).toBe('Wife · 6 shared with you');
+      const dad = rowNamed(root, 'Mahmoud A.');
+      expect(linesOf(dad)).toBe('Father · 3 shared with you');
+      expect(texts(dad)).toContain('Lives in Amman');
+      expect(texts(rowNamed(root, 'Hamid Naser'))).toContain('Hamid Naser (you)');
+      // no count, no relationship: no second line; only the count, no relationship; "not set"
+      expect(linesOf(rowNamed(root, 'Akram'))).toBe('Brother');
+      expect(linesOf(rowNamed(root, 'Hamid Naser'))).toBeUndefined();
+      expect(linesOf(rowNamed(root, 'Khalil'))).toBe('Relationship not set · 0 shared with you');
+      const all = texts(root).join('|');
+      expect(all).not.toMatch(/^·|\| ·|· \||·\s*$/);
+    });
+
+    it('a failed count request shows no number', async () => {
+      getMemoryCounts.mockRejectedValue(new Error('x'));
+      const root = await mount();
+      expect(linesOf(rowNamed(root, 'Sarah K.'))).toBe('Wife');
+      expect(texts(root).join('|')).not.toContain('shared with you');
+    });
+
+    it('the offer link is where today has it and opens FamilyOffer with today\'s params', async () => {
+      const root = await mount();
+      const dad = hosts(root, 'family-offer-row-u-dad');
+      expect(dad).toHaveLength(1);
+      expect(textOf(dad[0].findAllByType(Text)[0])).toBe('2 to share ›');
+      expect(textOf(hosts(root, 'family-offer-row-u-khalil')[0].findAllByType(Text)[0])).toBe('Choose ›');
+      expect(hosts(root, 'family-offer-row-u-sarah')).toHaveLength(0);
+      await press(comp(root, 'family-offer-row-u-dad'));
+      expect(mockNav.navigate).toHaveBeenLastCalledWith('FamilyOffer', { personId: 'u-dad', count: 2, name: 'Mahmoud' });
+      expect(styleOf(hosts(root, 'family-offer-row-u-dad')[0]).minHeight).toBeGreaterThanOrEqual(44);
+    });
+
+    it('a star where today shows one (a box with an account, never yourself), filled when on', async () => {
+      const root = await mount();
+      const stars = (name) => hosts(rowNamed(root, name), 'star-button');
+      expect(stars('Sarah K.')).toHaveLength(1);
+      expect(stars('Sarah K.')[0].props.accessibilityLabel).toBe('Remove Sarah K. Naser from Favorites');
+      expect(stars('Mahmoud')[0].props.accessibilityLabel).toBe('Add Mahmoud Ali Awad to Favorites');
+      expect(stars('Hamid')).toHaveLength(0);
+      expect(stars('Akram')).toHaveLength(0);
+      expect(stars('Khalil')).toHaveLength(0);
+      expect(stars('Lone')).toHaveLength(0);
+      const glyph = hosts(rowNamed(root, 'Sarah K.'), 'star-button')[0].findAllByType(Text)[0];
+      expect(styleOf(glyph)).toMatchObject({ fontSize: 17, color: colours().panel.text });
+    });
+
+    it('three dots only with a box, chevron with a box or an account', async () => {
+      const root = await mount();
+      const dots = (name) => hosts(rowNamed(root, name), 'new-person-dots').length;
+      expect(dots('Sarah K.')).toBe(1);
+      expect(dots('Akram')).toBe(1);
+      expect(dots('Khalil')).toBe(0);
+      expect(dots('Lone')).toBe(0);
+      const chevrons = (name) => hosts(rowNamed(root, name), 'new-person-chevron').length;
+      expect(chevrons('Sarah K.')).toBe(1);
+      expect(chevrons('Khalil')).toBe(1);
+      expect(chevrons('Lone')).toBe(0);
+      // a row with neither cannot be opened
+      expect(comp(rowNamed(root, 'Lone'), 'new-person-press')).toBeUndefined();
+      await act(async () => { comp(rowNamed(root, 'Sarah K.'), 'new-person-dots').props.onPress(); });
+      await flush();
+      expect(getFamilyAccess).toHaveBeenCalledWith('tok', 'u-sarah');
+    });
+
+    it('draws every colour from the frame, text in the text colour', async () => {
+      const root = await mount();
+      const colour = (n) => styleOf(n)?.color;
+      for (const t of root.findAllByType(Text).filter((n) => rowsOf(root).some((r) => r.findAll((x) => x === n).length))) {
+        expect(colour(t)).toBe(colours().panel.text);
+      }
+    });
+
+    it('selecting a row marks it selected', async () => {
+      const root = await mount();
+      await press(comp(rowNamed(root, 'Sarah K.'), 'new-person-press'));
+      expect(comp(rowNamed(root, 'Sarah K.'), 'new-person-press').props.accessibilityState).toEqual({ selected: true });
+      expect(comp(rowNamed(root, 'Mahmoud'), 'new-person-press').props.accessibilityState).toEqual({ selected: false });
+    });
+
+    it('rows are read once, with the same requests as Classic', async () => {
+      await mount({ newLook: null });
+      const classic = [getEveryone.mock.calls.length, getMemoryCounts.mock.calls.length, getFamilyOffers.mock.calls.length];
+      act(() => tree.unmount());
+      jest.clearAllMocks();
+      await mount();
+      // Classic's second `getEveryone` is its offer cards above the tabs (`useOfferCards`), which
+      // New does not draw here; the Everyone body's own requests are the same as Classic's.
+      expect(classic[0]).toBe(2);
+      expect([getEveryone.mock.calls.length, getMemoryCounts.mock.calls.length, getFamilyOffers.mock.calls.length]).toEqual([1, classic[1], classic[2]]);
+      expect(getEveryone).toHaveBeenCalledWith('tok');
+    });
+
+    it('rows are not read while Branch shows', async () => {
+      await act(async () => {
+        tree = renderer.create(
+          <FamilyViewProvider initialView="me">
+            <FamilyScreen navigation={mockNav} route={{ name: 'FamilyHome', key: 'k-home' }} newLook={NewFamilyView} />
+          </FamilyViewProvider>,
+        );
+      });
+      await flush();
+      expect(getEveryone).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('states', () => {
+    it('loading', async () => {
+      getEveryone.mockReturnValue(new Promise(() => {}));
+      const root = await mount();
+      expect(texts(root)).toContain('Loading your family…');
+      expect(rowsOf(root)).toHaveLength(0);
+    });
+
+    it('failed, with today\'s text and a retry that reads again', async () => {
+      getEveryone.mockRejectedValueOnce(new Error('x'));
+      const root = await mount();
+      expect(texts(root)).toContain("Couldn't load your family");
+      await press(byLabel(root, 'Try again'));
+      await flush();
+      expect(getEveryone).toHaveBeenCalledTimes(2);
+      expect(rowsOf(root)).toHaveLength(6);
+    });
+
+    it('empty: "No family yet", its hint, and "Add a family member" to NewInvite', async () => {
+      getEveryone.mockResolvedValue([]);
+      const root = await mount();
+      const t = texts(root);
+      expect(t).toContain('No family yet');
+      expect(t).toContain('When you and a relative confirm a link, they appear here.');
+      await press(byLabel(root, 'Add a family member'));
+      expect(mockNav.navigate).toHaveBeenLastCalledWith('NewInvite', { kind: 'family' });
+      expect(hosts(root, 'new-everyone-total')).toHaveLength(0);
+    });
+  });
+
+  describe("someone else's family", () => {
+    const route = { name: 'FamilyOf', key: 'k-of', params: { userId: 'u-omar', firstName: 'Omar' } };
+    const PEOPLE = {
+      people: [
+        { id: 'o', name: 'Omar Awad', birthYear: 1970, location: 'Amman', avatar: null, linkedUserId: 'u-omar', isMe: false },
+        { id: 'me', name: 'Hamid Naser', birthYear: 1994, avatar: null, linkedUserId: 'u-me', isMe: true },
+        { id: 'z', name: 'Zed Awad', avatar: null, linkedUserId: null },
+        { id: 'y', name: 'Yara Awad', location: 'Doha', avatar: null, linkedUserId: 'u-yara' },
+      ],
+    };
+    beforeEach(() => {
+      getFamilyOf.mockResolvedValue({
+        status: 'ok', ownerUserId: 'u-omar', ownerName: 'Omar Awad', sharedAs: null, members: [],
+        branch: { branches: [] }, list: { families: [] }, people: PEOPLE, truncated: false,
+      });
+    });
+
+    it('the same cards with "Born Y · location", today\'s star, dots and chevron, none on yourself', async () => {
+      const root = await mount({ route });
+      expect(getEveryone).not.toHaveBeenCalled();
+      expect(hosts(root, 'new-everyone-total')).toHaveLength(0);
+      expect(linesOf(rowNamed(root, 'Omar'))).toBe('Born 1970 · Amman');
+      expect(linesOf(rowNamed(root, 'Hamid'))).toBe('Born 1994');
+      expect(linesOf(rowNamed(root, 'Zed'))).toBeUndefined();
+      expect(linesOf(rowNamed(root, 'Yara'))).toBe('Doha');
+      expect(texts(rowNamed(root, 'Hamid'))).toContain('Hamid Naser (you)');
+      const me = rowNamed(root, 'Hamid');
+      expect(hosts(me, 'star-button')).toHaveLength(0);
+      expect(hosts(me, 'new-person-dots')).toHaveLength(0);
+      expect(hosts(me, 'new-person-chevron')).toHaveLength(1);
+      const omar = rowNamed(root, 'Omar');
+      expect(hosts(omar, 'star-button')).toHaveLength(1);
+      expect(hosts(omar, 'new-person-dots')).toHaveLength(1);
+      expect(hosts(omar, 'new-person-chevron')).toHaveLength(1);
+    });
+
+    it('opens a person from the tree with the same params as Classic, through their family', async () => {
+      const taps = async (newLook) => {
+        const root = await mount({ newLook, route });
+        for (const [name, full] of [['Omar', 'Omar Awad'], ['Hamid', 'Hamid Naser'], ['Zed', 'Zed Awad']]) {
+          const target = newLook
+            ? comp(rowNamed(root, name), 'new-person-press')
+            : root.findAll((n) => typeof n.props.onPress === 'function' && n.props.activeOpacity === 0.7 && n.findAllByType(Text).some((t) => textOf(t).startsWith(full)))
+              .slice(-1)[0];
+          await act(async () => { target.props.onPress(); });
+        }
+        const calls = mockNav.navigate.mock.calls.slice();
+        act(() => tree.unmount());
+        tree = null;
+        mockNav.navigate.mockClear();
+        return calls;
+      };
+      const classic = await taps(null);
+      const fresh = await taps(NewFamilyView);
+      expect(classic).toHaveLength(3);
+      expect(classic[0][1]).toHaveProperty('treeOwnerId', 'u-omar');
+      expect(fresh).toEqual(classic);
+    });
+
+    it('loading and the notice are today\'s', async () => {
+      getFamilyOf.mockReturnValue(new Promise(() => {}));
+      const root = await mount({ route });
+      expect(texts(root)).toContain("Loading Omar's family…");
+    });
+
+    it('a tree with nobody says "No family recorded yet"', async () => {
+      getFamilyOf.mockResolvedValue({
+        status: 'ok', ownerUserId: 'u-omar', ownerName: 'Omar Awad', sharedAs: null, members: [],
+        branch: { branches: [] }, list: { families: [] }, people: { people: [] }, truncated: false,
+      });
+      const root = await mount({ route });
+      expect(texts(root)).toContain('No family recorded yet');
+    });
+  });
+
+  describe('the same books as Classic (FR-022)', () => {
+    const tapAll = async (newLook) => {
+      const root = await mount({ newLook });
+      for (const row of ROWS) {
+        const label = row.name;
+        const target = newLook
+          ? comp(rowNamed(root, label.split(' ')[0]), 'new-person-press')
+          : comp(root, `everyone-row-${row.key}`);
+        if (!target) continue; // not openable
+        await act(async () => { target.props.onPress(); });
+      }
+      const calls = mockNav.navigate.mock.calls.slice();
+      act(() => tree.unmount());
+      tree = null;
+      mockNav.navigate.mockClear();
+      return calls;
+    };
+
+    it('every row opens the same book with the same params, set-relationship and not-in-tree included', async () => {
+      const classic = await tapAll(null);
+      const fresh = await tapAll(NewFamilyView);
+      // Lone Link has neither a box nor an account: no tap in either.
+      expect(classic).toHaveLength(5);
+      expect(classic.find(([, p]) => p.relationshipNotSet)[1]).toMatchObject({ notInTree: true, linkId: 'l-1', canSetRelationship: true, proposedWord: 'uncle' });
+      expect(fresh).toEqual(classic);
+    });
+  });
+});

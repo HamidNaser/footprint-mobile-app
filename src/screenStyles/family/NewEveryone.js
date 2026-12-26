@@ -1,0 +1,188 @@
+/**
+ * 088 T015: the New Everyone tab (FR-021, FR-022), drawn from `FamilyScreen`'s `model`.
+ *
+ * Your own family: rows are read here by `useEveryoneRows` with Classic's inputs, so they are read
+ * only while Everyone shows and New makes the same requests as Classic. "N people", then "Close
+ * family" and "Other family" (capitals headings), one `Card` per person: circle, name ("you"),
+ * "Relationship · N shared with you" (present parts only), today's note, the offer link to
+ * `FamilyOffer`, today's star and three dots (only with a tree box), and the chevron. Someone
+ * else's family: the same cards with "Born Y · location", no star or dots on yourself.
+ * Taps are the screen's own handlers, so the books open with Classic's params.
+ */
+import React, { useCallback, useMemo } from 'react';
+import { Pressable, Text, View } from 'react-native';
+
+import { Card } from '../frame/Card';
+import { useFrameColours } from '../frame/useFrameColours';
+import { NewPersonRow } from '../../components/newLook/NewPersonRow';
+import { displayName, peopleCount } from '../../components/family/households';
+import { useEveryoneRows } from '../../hooks/useEveryoneRows';
+import { wordText } from '../../components/requests/requestsWording';
+import { NewFamilyState } from './NewFamilyState';
+
+const HEADING_SIZE = 10.5;
+
+const layout = {
+  total: { fontSize: 11, opacity: 0.75, paddingBottom: 4 },
+  heading: { fontSize: HEADING_SIZE, fontWeight: '700', textTransform: 'uppercase', letterSpacing: HEADING_SIZE * 0.16, paddingTop: 10, paddingBottom: 6 },
+  card: { paddingVertical: 6, paddingHorizontal: 8, marginBottom: 5 },
+  note: { fontSize: 11, opacity: 0.75 },
+  offer: { minHeight: 44, justifyContent: 'center', paddingLeft: 49 },
+  offerText: { fontSize: 11, fontWeight: '600' },
+};
+
+// The star's own touch area, at least 44.
+const STAR_TARGET = { minWidth: 44, minHeight: 44 };
+
+const capitalise = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+
+/** The viewer's own word for a row's relationship, or "Relationship not set", or nothing. */
+const relationOf = (item) => (item.notSet
+  ? 'Relationship not set'
+  : item.relationship ? capitalise(wordText(item.relationship)) : null);
+
+/** The stable star and dots a row takes, as `NewBranch` does. */
+function useRowParts(model) {
+  const { panel } = useFrameColours();
+  const { starFor, selectedId } = model.people;
+  const glyphStyle = useMemo(() => ({ fontSize: 17, color: panel.text }), [panel.text]);
+  // The one place a row's three dots act. T022 replaces this with the inline actions.
+  const openActions = model.menu.open;
+  const starOf = (person) => (person.isMe || !starFor
+    ? null : starFor(person.linkedUserId, person.name, STAR_TARGET, glyphStyle));
+  const dotsOf = (person) => (person.isMe ? undefined : () => openActions(person));
+  return { starOf, dotsOf, selectedId };
+}
+
+function OfferLink({ offer, item, onChoose }) {
+  const { panel } = useFrameColours();
+  const label = offer.count > 0 ? `${offer.count} to share ›` : 'Choose ›';
+  return (
+    <Pressable
+      testID={`family-offer-row-${item.userId}`}
+      onPress={() => onChoose?.(offer, item)}
+      accessibilityRole="button"
+      accessibilityLabel={offer.count > 0 ? `${offer.count} to share, choose` : 'Choose memories to share'}
+      style={layout.offer}
+    >
+      <Text style={[layout.offerText, { color: panel.text }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function OwnRow({ item, count, offer, model, parts }) {
+  const { panel } = useFrameColours();
+  const name = item.name?.trim() || 'Unknown';
+  // The tree-shaped person Classic hands on; only a tree box has one.
+  const person = item.boxId
+    ? { id: item.boxId, name, avatar: item.avatar, linkedUserId: item.userId, isMe: false }
+    : null;
+  const { user } = model.who;
+  const isViewer = user?.id != null && item.userId === user.id;
+  const open = model.people.onEveryonePress;
+  const selected = parts.selectedId != null && (item.boxId ?? item.userId) === parts.selectedId;
+  const openable = !!person || !!item.userId;
+  return (
+    <Card style={layout.card}>
+      <NewPersonRow
+        name={name}
+        displayName={displayName(name)}
+        uri={item.avatar ?? null}
+        you={isViewer}
+        lines={[relationOf(item), typeof count === 'number' ? `${count} shared with you` : null]}
+        extra={item.note ? <Text testID="new-everyone-note" style={[layout.note, { color: panel.text }]}>{item.note}</Text> : null}
+        star={person ? parts.starOf(person) : null}
+        onDots={person ? parts.dotsOf(person) : undefined}
+        selected={selected}
+        chevron={openable}
+        onPress={openable ? () => open(item) : undefined}
+      >
+        {offer ? <OfferLink offer={offer} item={item} onChoose={model.extras.onChooseOffer} /> : null}
+      </NewPersonRow>
+    </Card>
+  );
+}
+
+function OwnEveryone({ model }) {
+  const { panel } = useFrameColours();
+  const { accessToken, treeVersion, everyoneReload } = model.everyone;
+  const state = useEveryoneRows(accessToken, treeVersion, everyoneReload);
+  const parts = useRowParts(model);
+  const { offers = [] } = model.extras;
+  const offerFor = useCallback((userId) => offers.find(
+    (o) => o.personId === userId && (o.count > 0 || o.otherCount > 0),
+  ), [offers]);
+
+  if (state.status === 'loading') return <NewFamilyState text="Loading your family…" />;
+  if (state.status === 'error') return <NewFamilyState text="Couldn't load your family" onRetry={state.retry} testID="everyone-retry" />;
+  if (state.rows.length === 0) {
+    return (
+      <NewFamilyState
+        text="No family yet"
+        hint="When you and a relative confirm a link, they appear here."
+        action={{ label: 'Add a family member', onPress: () => model.who.navigation.navigate('NewInvite', { kind: 'family' }), testID: 'everyone-add-family' }}
+      />
+    );
+  }
+
+  const groups = [
+    ['Close family', state.rows.filter((r) => r.group === 'close')],
+    ['Other family', state.rows.filter((r) => r.group !== 'close')],
+  ].filter(([, rows]) => rows.length > 0);
+
+  return (
+    <View testID="new-everyone">
+      <Text testID="new-everyone-total" style={[layout.total, { color: panel.text }]}>{peopleCount(state.rows.length)}</Text>
+      {groups.map(([heading, rows]) => (
+        <View key={heading}>
+          <Text accessibilityRole="header" style={[layout.heading, { color: panel.text }]}>{`${heading} · ${rows.length}`}</Text>
+          {rows.map((item) => (
+            <OwnRow
+              key={item.key}
+              item={item}
+              count={item.userId ? state.counts[item.userId] : undefined}
+              offer={item.userId ? offerFor(item.userId) : undefined}
+              model={model}
+              parts={parts}
+            />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Someone else's family: that tree's people only, none of the viewer's own links merged in. */
+function TheirEveryone({ model }) {
+  const parts = useRowParts(model);
+  const people = model.tree.peopleData?.people || [];
+  if (people.length === 0) return <NewFamilyState text="No family recorded yet" />;
+  return (
+    <View testID="new-everyone">
+      {people.map((person) => {
+        const meta = [person.birthYear ? `Born ${person.birthYear}` : null, person.location];
+        return (
+          <Card key={person.id} style={layout.card}>
+            <NewPersonRow
+              name={person.name || ''}
+              displayName={displayName(person.name || '')}
+              uri={person.avatar ?? null}
+              you={!!person.isMe}
+              lines={meta}
+              star={parts.starOf(person)}
+              onDots={parts.dotsOf(person)}
+              chevron
+              onPress={() => model.people.onMemberPress(person)}
+            />
+          </Card>
+        );
+      })}
+    </View>
+  );
+}
+
+export default function NewEveryone({ model }) {
+  return model.who.isFamilyOf ? <TheirEveryone model={model} /> : <OwnEveryone model={model} />;
+}
+
+export { NewEveryone };

@@ -4,11 +4,10 @@
  * Everyone `members`), then the heading row "YOUR FAMILY" with three round icons on the viewer's
  * own family, or today's `ViewingBar` on someone else's. The body is chosen by tab.
  *
- * Branch draws `NewBranch` (T014) at the `BODIES` seam below. The Everyone body here is a minimal
- * stand-in for `NewEveryone` (T015), which replaces it there.
+ * Branch draws `NewBranch` (T014) and Everyone `NewEveryone` (T015) at the `BODIES` seam below.
  */
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { NewPage } from '../frame/NewPage';
 import { NewHeader } from '../frame/NewHeader';
@@ -16,9 +15,12 @@ import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { HeadingRow } from '../frame/HeadingRow';
 import { useFrameColours } from '../frame/useFrameColours';
 import ViewingBar from '../../components/family/ViewingBar';
-import { useEveryoneRows } from '../../hooks/useEveryoneRows';
 import { AddRelativeIcon, InviteIcon, RequestsIcon } from './icons';
 import NewBranch from './NewBranch';
+import NewEveryone from './NewEveryone';
+import { NewFamilyState } from './NewFamilyState';
+
+export { NewFamilyState };
 
 const TABS = [{ id: 'me', label: 'Branch' }, { id: 'members', label: 'Everyone' }];
 
@@ -28,32 +30,8 @@ const layout = {
   headingGap: { marginBottom: 8 },
   body: { flex: 1 },
   bodyContent: { paddingHorizontal: 10, paddingBottom: 16 },
-  state: { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 16, gap: 10 },
-  stateText: { fontSize: 13, fontWeight: '600', textAlign: 'center' },
-  retry: { minHeight: 44, minWidth: 44, paddingHorizontal: 18, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  retryText: { fontSize: 12.5, fontWeight: '600' },
   row: { paddingVertical: 6, fontSize: 13 },
 };
-
-/** A centred message, with "Try again" when `onRetry` is given. */
-export function NewFamilyState({ text, onRetry, testID }) {
-  const { panel } = useFrameColours();
-  return (
-    <View style={layout.state} testID={testID}>
-      <Text style={[layout.stateText, { color: panel.text }]}>{text}</Text>
-      {onRetry ? (
-        <Pressable
-          onPress={onRetry}
-          accessibilityRole="button"
-          accessibilityLabel="Try again"
-          style={[layout.retry, { borderColor: panel.line, backgroundColor: panel.card[0] }]}
-        >
-          <Text style={[layout.retryText, { color: panel.text }]}>Try again</Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-}
 
 /** Branch: today's loading and failed states, then `NewBranch` (T014). */
 function BranchBody({ model }) {
@@ -63,29 +41,8 @@ function BranchBody({ model }) {
   return <NewBranch model={model} />;
 }
 
-/** Stand-in for `NewEveryone` (T015): rows read only while Everyone shows, as Classic's. */
-function OwnEveryoneBody({ model }) {
-  const { panel } = useFrameColours();
-  const { accessToken, treeVersion, everyoneReload } = model.everyone;
-  const state = useEveryoneRows(accessToken, treeVersion, everyoneReload);
-  if (state.status === 'loading') return <NewFamilyState text="Loading your family…" />;
-  if (state.status === 'error') return <NewFamilyState text="Couldn't load your family" onRetry={state.retry} />;
-  if (state.rows.length === 0) return <NewFamilyState text="No family yet" />;
-  return state.rows.map((row) => (
-    <Text key={row.key} style={[layout.row, { color: panel.text }]}>{row.name}</Text>
-  ));
-}
-
-/** Someone else's family: that tree's people only, as Classic's `MembersView`. */
-function TheirEveryoneBody({ model }) {
-  const { panel } = useFrameColours();
-  return (model.tree.peopleData?.people || []).map((p) => (
-    <Text key={p.id} style={[layout.row, { color: panel.text }]}>{p.name}</Text>
-  ));
-}
-
 function EveryoneBody({ model }) {
-  return model.who.isFamilyOf ? <TheirEveryoneBody model={model} /> : <OwnEveryoneBody model={model} />;
+  return <NewEveryone model={model} />;
 }
 
 /** The seam: which body each tab draws. */
