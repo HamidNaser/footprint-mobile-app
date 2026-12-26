@@ -73,6 +73,7 @@ import renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
 
 import SettingsScreen from '../SettingsScreen';
+import { registerNewScreenForTests } from '../../screenStyles/registry';
 
 const textOf = (node) =>
   [].concat(node.children).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
@@ -107,5 +108,34 @@ describe('SettingsScreen: Screen styles row (082 T011)', () => {
     });
     await pressRow(tree, 'Screen styles');
     expect(navigate).toHaveBeenCalledWith('ScreenStyles');
+  });
+});
+
+describe('SettingsScreen: Screen styles subtitle (084 T020, FR-004, SC-001)', () => {
+  const renderTexts = async () => {
+    let tree;
+    await act(async () => {
+      tree = renderer.create(<SettingsScreen navigation={{ goBack: jest.fn(), navigate: jest.fn() }} />);
+    });
+    const texts = tree.root.findAllByType(Text).map(textOf);
+    act(() => tree.unmount());
+    return texts;
+  };
+
+  it("keeps today's subtitle while no New screen exists", async () => {
+    const texts = await renderTexts();
+    expect(texts).toContain('How your Places screen looks');
+    expect(texts).not.toContain('How your screens look');
+  });
+
+  it('reads "How your screens look" once any New screen exists', async () => {
+    const undo = registerNewScreenForTests('events', { Screen: () => null, Preview: () => null });
+    try {
+      const texts = await renderTexts();
+      expect(texts).toContain('How your screens look');
+      expect(texts).not.toContain('How your Places screen looks');
+    } finally {
+      undo();
+    }
   });
 });

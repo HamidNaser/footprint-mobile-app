@@ -35,6 +35,7 @@ import { useSync } from '../context';
 import { useLook } from '../theme/LookProvider';
 import { syncBadgeStatus, SyncBadgeStatus } from '../utils/syncStatus';
 import { makeStyles } from '../theme/makeStyles';
+import { hasAnyNewScreen } from '../screenStyles/registry';
 
 /** Human label for a precision radius (meters). `null` => Private. */
 const precisionLabel = (meters) => {
@@ -829,12 +830,13 @@ export default function SettingsScreen({ navigation }) {
             subtitle="Journal type, background, font, size and colour"
             onPress={() => navigation.navigate('JournalLook')}
           />
-          {/* 082 T012 (FR-001, SC-001): how the Places screen looks -- Classic, Tree or Cards. */}
+          {/* 082 T012 (FR-001, SC-001): how the Places screen looks -- Classic, Tree or Cards.
+              084 T020 (FR-004): once any screen has a New version, it is about every screen. */}
           <SettingsRow
             icon="albums-outline"
             iconColor={palette.warning}
             title="Screen styles"
-            subtitle="How your Places screen looks"
+            subtitle={hasAnyNewScreen() ? 'How your screens look' : 'How your Places screen looks'}
             onPress={() => navigation.navigate('ScreenStyles')}
           />
         </View>
