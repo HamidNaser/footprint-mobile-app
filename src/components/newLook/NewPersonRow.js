@@ -3,7 +3,9 @@
  * optional extra, star, three dots and chevron; `children` is the inline area under the row.
  * It draws no card surface (the host wraps it in `Card`). `displayName` (default `name`) is the
  * name shown; `name` stays the full name in the row's and the dots' accessible names. The row, the star and the dots each do
- * only their own action. A selected row has the selected fill and the strong edge.
+ * only their own action. A selected row has the selected fill and the strong edge, unless
+ * `selectedSurface={false}` (092: the host's selected `Card` is the highlight, so the row only
+ * reports the selected state and draws no second surface inside it).
  */
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -24,6 +26,7 @@ const layout = {
 
 export function NewPersonRow({
   name, displayName, uri, you, lines, extra, star, onDots, selected, onPress, chevron, small, children, hideName, lineTestID,
+  selectedSurface = true,
 }) {
   const { panel } = useFrameColours();
   const shown = displayName || name;
@@ -32,7 +35,7 @@ export function NewPersonRow({
     .filter(Boolean)
     .join(' \u00b7 ');
   const label = [you ? `${name} (you)` : name, second].filter(Boolean).join(', ');
-  const surface = selected ? [layout.selected, { backgroundColor: panel.selected, borderColor: panel.strongEdge }] : null;
+  const surface = selected && selectedSurface ? [layout.selected, { backgroundColor: panel.selected, borderColor: panel.strongEdge }] : null;
 
   const body = (
     <>

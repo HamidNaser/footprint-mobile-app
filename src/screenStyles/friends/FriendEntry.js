@@ -10,6 +10,8 @@
  * - Dots: only for a friend with an account (`friend.id`, Classic's `FriendMenuButton` rule), and
  *   they only call `onDots(friend)`; the inline actions are the host's, passed as `children`.
  * - The row calls `onPress(friend)`; the row, the star and the dots each do only their own action.
+ * - `selectedSurface={false}` (T005): a host whose selected `Card` is the highlight keeps the
+ *   row's selected state without a second fill inside the card.
  */
 import React, { useMemo } from 'react';
 
@@ -19,7 +21,7 @@ import { useFrameColours } from '../frame/useFrameColours';
 const STAR_TARGET = { minWidth: 44, minHeight: 44 };
 
 export function FriendEntry({
-  friend, small, selected, onPress, onDots, starFor, star, children,
+  friend, small, selected, selectedSurface, onPress, onDots, starFor, star, children,
 }) {
   const { panel } = useFrameColours();
   const glyphStyle = useMemo(() => ({ fontSize: 17, color: panel.text }), [panel.text]);
@@ -36,6 +38,7 @@ export function FriendEntry({
       small={small}
       star={shownStar}
       selected={selected}
+      selectedSurface={selectedSurface}
       onPress={onPress ? () => onPress(friend) : undefined}
       onDots={friend.id && onDots ? () => onDots(friend) : undefined}
     >
