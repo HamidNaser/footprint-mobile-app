@@ -11,6 +11,7 @@
 
 import { API_CONFIG } from '../config/api.config';
 import { getFamilyLinks } from './ProfileService';
+import { notifyFamilyChanged } from './familyChanged';
 import { proposedWordOf, familyRelationshipName } from '../components/requests/requestsWording';
 
 const FAMILY_ENDPOINT = `${API_CONFIG.HUB_BASE_URL}${API_CONFIG.API_VERSION}/family`;
@@ -26,6 +27,8 @@ export function adaptMember(m) {
     // Omitted by the Hub when stored as 0 (living or unknown) -- absent reads as null,
     // same as every other field here (hub-family-of.md).
     deathYear: m.deathYear ?? null,
+    // 072 T015: who typed the box (the viewer's own boxes may be edited; nobody else's).
+    ownerId: m.ownerId ?? null,
     avatar: m.avatarUrl ?? null,
     gender: m.gender ?? null,
     spouseId: m.spouseId ?? null,
@@ -34,10 +37,41 @@ export function adaptMember(m) {
     // The user account this tree node is linked to (null if unclaimed). Used to
     // open that person's live journal from the Family screen.
     linkedUserId: m.linkedUserId ?? null,
+    // 072: the one family. All additive; an older answer reads as the safe values.
+    hasAccount: m.hasAccount === true,
+    addedByHand: m.addedByHand === true,
+    addedByName: m.addedByName ?? null,
+    hasDied: m.hasDied === true || (m.deathYear ?? 0) > 0,
+    // `false` only when the server says so: no placeable connection (never drawn).
+    connectionKnown: m.connectionKnown !== false,
+    probable: m.probable ?? null,
+    joinedFrom: Array.isArray(m.joinedFrom) ? m.joinedFrom : null,
+    // A person reached by a word and no line: the row (relative to the root) and the word.
+    generation: typeof m.generation === 'number' ? m.generation : null,
+    relationWord: m.relationWord ?? null,
     location: m.location?.name ?? null,
     lat: m.location?.lat ?? null,
     lng: m.location?.lng ?? null,
   };
+}
+
+/**
+ * 072: the members that belong in a drawing, each once. Someone with no placeable connection
+ * (`connectionKnown === false`) is left out; they are listed apart (`unplacedOf`).
+ */
+function placedOf(members, { withProbable = false } = {}) {
+  const seen = new Set();
+  return (members || []).filter((m) => {
+    // 072 FR-006: a "probably" is a question, never a family member: only the branch's question box shows it.
+    if (m.connectionKnown === false || seen.has(m.id) || (m.probable && !withProbable)) return false;
+    seen.add(m.id);
+    return true;
+  });
+}
+
+/** 072: the people the answer could not place ("Family, connection not known yet"). */
+export function unplacedOf(members) {
+  return (members || []).filter((m) => m.connectionKnown === false);
 }
 
 function childrenOf(members, parentIds) {
@@ -45,6 +79,34 @@ function childrenOf(members, parentIds) {
   return members
     .filter((m) => (m.parentIds || []).some((p) => idSet.has(p)))
     .map((c) => ({ id: c.id, name: c.name, avatar: c.avatar, linkedUserId: c.linkedUserId ?? null }));
+}
+
+/** 072 T009: what a box says about itself beyond the name: years, "Added by hand, no account". Only set when true. */
+function boxFacts(m) {
+  return {
+    ...joinFact(m),
+    ...(m.deathYear ? { deathYear: m.deathYear } : {}),
+    ...(m.hasDied ? { hasDied: true } : {}),
+    ...(m.addedByHand ? { addedByHand: true, hasAccount: false, birthYear: m.birthYear ?? null, ownerId: m.ownerId ?? null, addedByName: m.addedByName ?? null } : {}),
+  };
+}
+
+/** 072 T024: the boxes this one was joined from, so the person's menu can find its join. Only set when there are some. */
+function joinFact(m) {
+  return Array.isArray(m?.joinedFrom) && m.joinedFrom.length > 0 ? { joinedFrom: m.joinedFrom } : {};
+}
+
+/** The facts a list or members row carries: the hand-added ones only when true, and the join, if any. */
+function rowFacts(m) {
+  return { ...(m?.addedByHand ? boxFacts(m) : {}), ...joinFact(m) };
+}
+
+/** 072 T009: "Omar, Sami, Lina" -- a sibling's own spouse and children, for the caption on someone else's branch. */
+function withNamesOf(list, p) {
+  const spouse = (p.spouseId && list.find((m) => m.id === p.spouseId)) || list.find((m) => m.spouseId === p.id) || null;
+  const kids = childrenOf(list, [p.id, spouse?.id]);
+  return [spouse?.name, ...kids.map((k) => k.name)]
+    .filter(Boolean).map((n) => String(n).trim().split(/\s+/)[0]).join(', ');
 }
 
 /**
@@ -111,7 +173,8 @@ function isMeFor(m, { signedInUserId, ownTree }) {
  *   own-tree behaviour, byte-for-byte.
  */
 export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
-  const list = members || [];
+  const list = placedOf(members);
+  const questions = placedOf(members, { withProbable: true }); // the questions, and the word-placed people, in answer order
   const owner = list.find((m) => m.isMe);
   if (!owner) return { branches: [] };
 
@@ -159,6 +222,7 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
       birthYear: p.birthYear,
       avatar: p.avatar,
       linkedUserId: p.linkedUserId ?? null,
+      ...boxFacts(p),
       ...(isMe(p) ? { isMe: true } : {}),
       spouse: spouse
         ? {
@@ -167,14 +231,42 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
             avatar: spouse.avatar,
             linkedUserId: spouse.linkedUserId ?? null,
             gender: spouse.gender ?? null,
+            ...boxFacts(spouse),
             ...(isMe(spouse) ? { isMe: true } : {}),
           }
         : null,
-      children: children.map((c) => (isMe(c) ? { ...c, isMe: true } : c)),
+      children: children.map((c) => {
+        const full = byId.get(c.id);
+        const withNames = ownTree ? '' : withNamesOf(list, full);
+        return {
+          ...c,
+          ...boxFacts(full),
+          ...(withNames ? { with: withNames } : {}),
+          ...(isMe(c) ? { isMe: true } : {}),
+        };
+      }),
       linksDown: !!next && (p.parentIds || []).includes(next.id),
     };
   });
-  return { branches };
+  // 072 T021: people placed by a word and a row, with no line to anyone (a "probably" question, or a
+  // word already ticked). Never a fact before a tick: `probable` stays on them until answered.
+  // Everybody placed and not drawn above is here, with a word or without (a hand-added sibling with no shared
+  // parents), so nobody the web draws is missing from the tab.
+  const byWord = questions.filter((m) => m.probable || (!listed.has(m.id) && !m.isMe))
+    .sort((a, b) => (a.generation ?? 0) - (b.generation ?? 0))
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      birthYear: m.birthYear,
+      avatar: m.avatar,
+      linkedUserId: m.linkedUserId ?? null,
+      generation: m.generation ?? null,
+      relationWord: m.relationWord ?? null,
+      probable: m.probable ?? null,
+      ...boxFacts(m),
+      ...(isMe(m) ? { isMe: true } : {}),
+    }));
+  return byWord.length > 0 ? { branches, byWord } : { branches };
 }
 
 /**
@@ -188,7 +280,7 @@ export function toBranchData(members, { signedInUserId, ownTree = true } = {}) {
  *   own-tree behaviour, byte-for-byte.
  */
 export function toListData(members, { signedInUserId, ownTree = true } = {}) {
-  const list = members || [];
+  const list = placedOf(members);
   const isMe = (m) => isMeFor(m, { signedInUserId, ownTree });
   const units = orderUnits(buildUnits(list));
   const families = units.map((u) => ({
@@ -197,6 +289,7 @@ export function toListData(members, { signedInUserId, ownTree = true } = {}) {
     role: u.spouse ? 'Husband' : '',
     avatar: u.head.avatar,
     linkedUserId: u.head.linkedUserId ?? null,
+    ...rowFacts(u.head),
     ...(isMe(u.head) ? { isMe: true } : {}),
     spouse: u.spouse
       ? {
@@ -205,10 +298,15 @@ export function toListData(members, { signedInUserId, ownTree = true } = {}) {
           role: 'wife',
           avatar: u.spouse.avatar,
           linkedUserId: u.spouse.linkedUserId ?? null,
+          ...rowFacts(u.spouse),
           ...(isMe(u.spouse) ? { isMe: true } : {}),
         }
       : null,
-    children: childrenOf(list, [u.head.id, u.spouse?.id]).map((c) => (isMe(c) ? { ...c, isMe: true } : c)),
+    children: childrenOf(list, [u.head.id, u.spouse?.id]).map((c) => {
+      const full = list.find((m) => m.id === c.id);
+      const withFacts = { ...c, ...rowFacts(full) };
+      return isMe(c) ? { ...withFacts, isMe: true } : withFacts;
+    }),
   }));
 
   return { families };
@@ -240,7 +338,7 @@ export function toListData(members, { signedInUserId, ownTree = true } = {}) {
  */
 export function toMembersData(members, { signedInUserId, ownTree = true } = {}) {
   const isMe = (m) => isMeFor(m, { signedInUserId, ownTree });
-  const people = [...(members || [])]
+  const people = [...placedOf(members)]
     .sort((a, b) => (a.birthYear ?? Infinity) - (b.birthYear ?? Infinity))
     .map((m) => ({
       id: m.id,
@@ -251,6 +349,9 @@ export function toMembersData(members, { signedInUserId, ownTree = true } = {}) 
       lat: m.lat ?? null,
       lng: m.lng ?? null,
       linkedUserId: m.linkedUserId ?? null,
+      ...rowFacts(m),
+      // 072: a word and a row, no line (only when true, so older shapes are unchanged).
+      ...(m.relationWord ? { generation: m.generation ?? null, relationWord: m.relationWord } : {}),
       ...(isMe(m) ? { isMe: true } : {}),
     }));
 
@@ -276,6 +377,8 @@ export async function getFamilyTree(accessToken) {
 
   return {
     members,
+    unplaced: unplacedOf(members),
+    truncated: data.truncated === true,
     branch: toBranchData(members),
     list: toListData(members),
     people: toMembersData(members),
@@ -363,6 +466,8 @@ export async function getFamilyOf(accessToken, userId, signedInUserId) {
       ownerName: data.ownerName ?? null,
       sharedAs: data.sharedAs ?? null,
       members,
+      unplaced: unplacedOf(members),
+      truncated: data.truncated === true,
       branch: toBranchData(members, opts),
       list: toListData(members, opts),
       people: toMembersData(members, opts),
@@ -432,7 +537,7 @@ export function mergeEveryone(members, links) {
   };
 
   for (const box of members || []) {
-    if (box.isMe) continue;
+    if (box.isMe || box.probable) continue; // a question is not a person in the family (FR-006)
     const userId = box.linkedUserId ?? null;
     const key = userId || box.id;
     if (seen.has(key)) continue;
@@ -500,4 +605,123 @@ export async function getMemoryCounts(accessToken, userIds) {
     Object.assign(counts, data.counts);
   }
   return counts;
+}
+
+/**
+ * 072 T015: add a relative by hand (`POST family`, saved at once; nobody confirms). `fields` is
+ * `{ name, birthYear?, hasDied?, deathYear?, relatedToId?, relationship? }`: both of the last two or neither
+ * ("connection not known yet"). Resolves with the new member and tells the family tree to read again.
+ * Rejects with `status` and, for a 400, `reason` (the server's own words); no `status` and `offline: true`
+ * means the request never reached the server.
+ */
+export async function addRelative(accessToken, fields) {
+  const body = { hasAccount: false };
+  Object.entries(fields || {}).forEach(([k, v]) => { if (v !== undefined && v !== null) body[k] = v; });
+  const data = await sendBox(accessToken, FAMILY_ENDPOINT, 'POST', body);
+  notifyFamilyChanged();
+  return data;
+}
+
+/** 072 T015: edit one's own hand-added box (`PATCH family/{id}`; the adder only). `fields`: name, birthYear, hasDied, deathYear. */
+export async function updateRelative(accessToken, id, fields) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/${encodeURIComponent(id)}`, 'PATCH', fields);
+  notifyFamilyChanged();
+  return data;
+}
+
+async function sendBox(accessToken, url, method, body) {
+  let response;
+  try {
+    response = await fetch(url, { method, headers: authHeaders(accessToken), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  } catch (cause) {
+    const error = new Error('No connection');
+    error.offline = true;
+    error.cause = cause;
+    throw error;
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data?.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    error.reason = typeof data?.error === 'string' ? data.error : null;
+    error.joinId = typeof data?.joinId === 'string' ? data.joinId : null; // 072 T024: 409 "joined"
+    error.detail = typeof data?.message === 'string' ? data.message : null; // 072 T027: a 400 / 409 sentence
+    throw error;
+  }
+  return data;
+}
+
+/**
+ * 072 T021: tick or cross a "probably" (`POST family/answers`). `answer` is `confirmed` or `dismissed`;
+ * `word` only for a tick on a neutral question ("aunt or uncle": which one). Tells the family tree to read
+ * again once the server has taken it. Rejects with `status`, or `offline: true` when the request never arrived.
+ */
+export async function answerProbable(accessToken, personKey, answer, word) {
+  const body = { personKey, answer };
+  if (answer === 'confirmed' && word) body.word = word;
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/answers`, 'POST', body);
+  notifyFamilyChanged();
+  return data;
+}
+
+/**
+ * 072 T024: the joins in the viewer's own family (`GET family/joins`, newest first). Each is
+ * `{ id, keep, absorbed, result, joinedAt, kept }`; the notice shows those with `kept: false`, the person's
+ * page offers the screen for any. Rejects with `status`, or `offline: true` when nothing arrived.
+ */
+export async function getJoins(accessToken) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/joins`, 'GET');
+  return Array.isArray(data?.joins) ? data.joins : [];
+}
+
+const settledJoins = new Map(); // joinId -> 'undone' | 'kept'
+/** 072 T024: the joins this session has undone or kept (their notice is gone, even if the next read fails). */
+export function settledJoinIds() { return settledJoins; }
+
+/** 072 T024: "Undo the join": both boxes show again. Tells the family tree to read again once done. */
+export async function undoJoin(accessToken, joinId) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/joins/${encodeURIComponent(joinId)}/undo`, 'POST');
+  settledJoins.set(joinId, 'undone');
+  notifyFamilyChanged();
+  return data;
+}
+
+/** 072 T024: "Keep it": the notice goes, the join stays. A 409 means the join was already undone. */
+export async function keepJoin(accessToken, joinId) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/joins/${encodeURIComponent(joinId)}/keep`, 'POST');
+  settledJoins.set(joinId, 'kept');
+  notifyFamilyChanged();
+  return data;
+}
+
+/**
+ * 072 T027 (US7): suggest a correction to a box someone else added (`POST family/{id}/suggestions`).
+ * `{ changes: { name?, birthYear?, deathYear?, hasDied? }, reason? }`. The box is unchanged until the adder accepts, so
+ * nothing tells the family tree. Rejects with `status` (400 `detail`; 409 `reason: 'pending'`), or `offline: true`.
+ */
+export async function suggestCorrection(accessToken, boxId, { changes, reason } = {}) {
+  const body = { changes };
+  if (typeof reason === 'string' && reason.trim()) body.reason = reason.trim();
+  return sendBox(accessToken, `${FAMILY_ENDPOINT}/${encodeURIComponent(boxId)}/suggestions`, 'POST', body);
+}
+
+/** 072 T027: the suggestions to answer (as the adder) and the ones sent (with their answer): `{ toAnswer, sent }`. */
+export async function getSuggestions(accessToken) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/suggestions`, 'GET');
+  return {
+    toAnswer: Array.isArray(data?.toAnswer) ? data.toAnswer : [],
+    sent: Array.isArray(data?.sent) ? data.sent : [],
+  };
+}
+
+/** 072 T027: the adder accepts: the suggested fields are applied, so the family tree reads again. 409 `reason`: answered, no_longer_fits, box_gone. */
+export async function acceptSuggestion(accessToken, suggestionId) {
+  const data = await sendBox(accessToken, `${FAMILY_ENDPOINT}/suggestions/${encodeURIComponent(suggestionId)}/accept`, 'POST');
+  notifyFamilyChanged();
+  return data;
+}
+
+/** 072 T027: the adder declines: the box is unchanged. */
+export async function declineSuggestion(accessToken, suggestionId) {
+  return sendBox(accessToken, `${FAMILY_ENDPOINT}/suggestions/${encodeURIComponent(suggestionId)}/decline`, 'POST');
 }

@@ -126,6 +126,12 @@ jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me', name: 'Nadia', avatarUrl: null }, accessToken: 'token-1' }),
 }));
 
+// 068 T038: HomeFilterBar's Suggestions badge now mounts a real NotificationBadge, which reads
+// useRealtime unconditionally (even when given an explicit count), so Home's render tree needs it.
+jest.mock('../../context', () => ({
+  useRealtime: () => ({ isConnected: true, unreadNotificationCount: 0, notifications: [] }),
+}));
+
 jest.mock('../../services/HomeService', () => {
   class ConnectionsUnavailableError extends Error {}
   return {
@@ -239,6 +245,7 @@ import { getStoryBacklog } from '../../api/StoryBacklogApi';
 import { getSuggestions } from '../../services/SuggestionsService';
 import { getAnsweredMemoryQuestions, markMemoryQuestionSeen } from '../../services/MemoryQuestionsService';
 import SuggestionsView from '../../components/suggestions/SuggestionsView';
+import { NotificationBadge } from '../../components/common/NotificationBadge';
 import { buildRows } from '../../utils/calendarModel';
 import {
   HOME_CALENDAR_ERROR_TEXT,
@@ -2021,14 +2028,19 @@ describe('the Suggestions count (039 SC-006)', () => {
   });
   afterEach(() => { global.fetch = savedFetch; });
 
-  const chip = (tree) => textOf(byTestId(tree, 'home-view-suggestions')[0].findAllByType(Text)[0]);
+  // 068 T038: the waiting count moved off the chip's inline label and onto a NotificationBadge
+  // (`chip` used to read "Suggestions 2" off the one Text node; now it reads the badge's count).
+  const chip = (tree) => {
+    const badges = byTestId(tree, 'home-view-suggestions')[0].findAllByType(NotificationBadge);
+    return badges.length ? badges[0].props.count : undefined;
+  };
 
   it('drops by one when a request is answered in Waiting for you on Home', async () => {
     const tree = await mount({ navigate: jest.fn(), addListener: jest.fn(() => () => {}) });
-    expect(chip(tree)).toBe('Suggestions 2');
+    expect(chip(tree)).toBe(2);
     await press(byTestId(tree, 'home-view-suggestions')[0]);
     await press(byTestId(tree, 'request-confirm-r1')[0]);
-    expect(chip(tree)).toBe('Suggestions 1');
+    expect(chip(tree)).toBe(1);
   });
 
   it('drops when the sender is blocked from the card', async () => {
@@ -2038,7 +2050,7 @@ describe('the Suggestions count (039 SC-006)', () => {
     await press(byTestId(tree, 'block-sheet-block')[0]);
     await press(byTestId(tree, 'block-sheet-confirm')[0]);
     expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/blocks\/u-rami$/), expect.objectContaining({ method: 'POST' }));
-    expect(chip(tree)).toBe('Suggestions 1');
+    expect(chip(tree)).toBe(1);
   });
 });
 

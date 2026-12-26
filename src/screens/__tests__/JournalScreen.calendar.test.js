@@ -1223,6 +1223,7 @@ describe('a day shows every memory the phone holds for it (FR-004, FR-010)', () 
       'hasUnfinishedEdit',
       'isVisible',
       'onAddResponse',
+      'onChangeAudience',
       'onContinueEdit',
       'onEdit',
       'onGalleryPress',

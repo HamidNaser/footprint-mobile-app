@@ -26,8 +26,25 @@ jest.mock('../../sync/NetworkMonitor', () => ({
   NetworkMonitor: { isOffline: () => false, initialize: jest.fn(async () => {}) },
 }));
 
+// Self-contained, per the ordering note in ApiClient.secureStore.test.js: ApiClient.js itself
+// imports SecureTokenStore statically, and a static `import` below is hoisted above any
+// `const mockXxx = {...}` declared textually above it, so the mock object is built *inside* the
+// factory rather than closed over an out-of-scope variable.
+jest.mock('../../storage/SecureTokenStore', () => {
+  const store = {
+    migrate: jest.fn(async () => {}),
+    getAccessToken: jest.fn(async () => null),
+    getRefreshToken: jest.fn(async () => null),
+    setTokens: jest.fn(async () => {}),
+    clearTokens: jest.fn(async () => {}),
+    isMemoryOnly: jest.fn(() => false),
+  };
+  return { __esModule: true, SecureTokenStore: store, default: store };
+});
+
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClient } from '../ApiClient';
+const { SecureTokenStore } = require('../../storage/SecureTokenStore');
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -94,21 +111,34 @@ describe('setTokens', () => {
     expect(ApiClient._refreshToken).toBe('refresh-existing');
   });
 
-  it('does not write undefined to storage, which would reject the whole batch', async () => {
-    await ApiClient.setTokens({ accessToken: 'access-new', expiresIn: 3600 });
+  it('forwards exactly the refresh token it has (null), rather than a crash-inducing substitute, when it has none to give', async () => {
+    // Was: "does not write undefined to storage" (checked AsyncStorage.setItem's calls), which
+    // went vacuous once ApiClient stopped calling AsyncStorage for tokens at all (feature 074
+    // US5, FR-012) -- the array it checked was always empty, so the assertion could never fail.
+    // Guarding a non-string refresh token so it never reaches `SecureStore.setItemAsync` is
+    // SecureTokenStore's job now, pinned directly at that layer in SecureTokenStore.test.js
+    // ("writes the access token and expiry even when there is no ... refresh token to give").
+    // This instead pins the real thing at this layer: ApiClient must not throw, and must not
+    // substitute something else (an empty string, say) for the refresh token it genuinely does
+    // not have -- it passes along exactly what `this._refreshToken` is (null, from the
+    // `beforeEach` reset below), leaving SecureTokenStore to decide what to do with it.
+    await expect(
+      ApiClient.setTokens({ accessToken: 'access-new', expiresIn: 3600 }),
+    ).resolves.toBeUndefined();
 
-    const wroteUndefined = AsyncStorage.setItem.mock.calls.some(
-      ([, value]) => typeof value !== 'string'
+    expect(SecureTokenStore.setTokens).toHaveBeenCalledWith(
+      expect.objectContaining({ accessToken: 'access-new', expiresIn: 3600, refreshToken: null }),
     );
-    expect(wroteUndefined).toBe(false);
   });
 
   it('still persists the access token and expiry when there is no refresh token', async () => {
+    // Feature 074 US5 (FR-012): persistence moved from AsyncStorage to SecureTokenStore, so this
+    // now pins the call into that store rather than the AsyncStorage keys it used to write.
     await ApiClient.setTokens({ accessToken: 'access-new', expiresIn: 3600 });
 
-    const keys = AsyncStorage.setItem.mock.calls.map(([key]) => key);
-    expect(keys).toContain('@footprint/access_token');
-    expect(keys).toContain('@footprint/token_expiry');
+    expect(SecureTokenStore.setTokens).toHaveBeenCalledWith(
+      expect.objectContaining({ accessToken: 'access-new', expiresIn: 3600 }),
+    );
   });
 
   it('replaces the refresh token when a new one is supplied', async () => {

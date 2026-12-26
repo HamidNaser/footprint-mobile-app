@@ -61,6 +61,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getFamilyAccess, getFamilyOf, getEveryone } from '../../services/FamilyService';
 import { putFamilyOfData, takeFamilyOfData } from '../familyOfHandoff';
 import { FamilyViewProvider } from '../../context/FamilyViewContext';
+import { openHouseholds } from './fixtures/openHouseholds';
 
 const {
   adaptMember, toBranchData, toListData, toMembersData,
@@ -162,6 +163,7 @@ async function mountOf({ view = 'me', params, handoff = salmaResult() } = {}) {
     );
   });
   await flush();
+  if (view === 'me') await openHouseholds(root);
   return root;
 }
 
@@ -196,10 +198,12 @@ function parentTouchable(node) {
 
 const textNode = (root, what) => root.root.findAll((n) => n.type === Text && textOf(n) === what)[0];
 
-/** The head cards' first names, top to bottom (the Me tab draws one Text each). */
-const headFirstNames = (root) => allTexts(root).filter(
-  (t) => ['Salma', 'Yusuf', 'Ibrahim', 'Hamid', 'Karim'].includes(t),
-);
+/**
+ * The households' heads' first names, top to bottom. 078: each household is a card whose row
+ * reads "<head's first name>'s Family", the phone's family name.
+ */
+const headFirstNames = (root) => root.root.findAll((n) => n.type === TouchableOpacity && n.props.testID === 'household-toggle')
+  .map((n) => n.props.accessibilityLabel.split("'s Family")[0]);
 
 // ---------------------------------------------------------------------------
 
@@ -214,7 +218,7 @@ describe('FamilyOf: the handed-over tree is drawn, re-centred on its owner (FR-0
     // Her card's box: husband, then the children.
     expect(says(root, 'Karim Nasser')).toBe(true);
     expect(says(root, '(husband)')).toBe(true);
-    expect(says(root, 'Children')).toBe(true);
+    expect(says(root, 'Children · 2')).toBe(true);
     expect(says(root, 'Hamid Nasser')).toBe(true);
     expect(says(root, 'Rana Nasser')).toBe(true);
 
@@ -272,7 +276,18 @@ describe('FamilyOf: the viewing bar (FR-009)', () => {
     const texts = allTexts(root);
 
     expect(texts.indexOf('Everyone')).toBeLessThan(texts.indexOf('My family'));
-    expect(texts.indexOf('My family')).toBeLessThan(texts.indexOf('Salma'));
+    expect(texts.indexOf('My family')).toBeLessThan(texts.indexOf("Salma's Family"));
+  });
+
+  it('078 (FR-012, FR-017): no "Your Family" title on Salma\'s family -- the bar already names whose family it is', async () => {
+    for (const view of ['me', 'list', 'members']) {
+      const root = await mountOf({ view });
+      expect(says(root, 'Your Family')).toBe(false);
+      expect(says(root, 'Everyone you share your story with.')).toBe(false);
+      expect(textOf(root.root.findAll((n) => n.props?.testID === 'viewing-bar-text')[0]))
+        .toBe('Viewing Salma\'s family · as Salma recorded it · shared as Close family');
+      act(() => root.unmount());
+    }
   });
 
   it('falls back to the pushed first name when the server sent no owner name', async () => {
@@ -537,7 +552,7 @@ describe('FamilyOf: the centre person offers no "Show … family" row at all, wi
 
 describe('FamilyOf: the tab the viewer was on is the tab it opens (FR-012)', () => {
   it.each([
-    ['me', 'Salma'],
+    ['me', 'Salma Nasser'],
     ['list', 'Salma Nasser (wife)'],
     ['members', 'Omar Nasser'],
   ])('opens on %s', async (view, marker) => {
@@ -560,7 +575,7 @@ describe('FamilyOf: the tab the viewer was on is the tab it opens (FR-012)', () 
 describe('FamilyOf: taps still open the same screens (FR-006)', () => {
   it('a head card opens that household\'s summary', async () => {
     const root = await mountOf();
-    const card = parentTouchable(textNode(root, 'Salma'));
+    const card = parentTouchable(textNode(root, 'Salma Nasser'));
 
     act(() => { card.props.onPress(); });
 
@@ -588,7 +603,7 @@ describe('FamilyOf: taps still open the same screens (FR-006)', () => {
 describe('FamilyOf: taps also carry treeOwnerId, the tree owner\'s account id (FR-014)', () => {
   it('a head card\'s FamilySummary carries treeOwnerId', async () => {
     const root = await mountOf();
-    const card = parentTouchable(textNode(root, 'Salma'));
+    const card = parentTouchable(textNode(root, 'Salma Nasser'));
 
     act(() => { card.props.onPress(); });
 
@@ -671,7 +686,8 @@ describe('FamilyHome: the very same taps carry no treeOwnerId at all (FR-027)', 
     // tab's head-card tap above -- both carry the same rule, so both are worth pinning. The Me
     // tab splits a head card's name across two `Text`s ("Hamid" / "Haddad"), unlike the List
     // tab's one-line row, so the first name alone is the node to find here.
-    const row = parentTouchable(textNode(root, 'Hamid'));
+    // 078: a head is a row now, its whole short name on one line.
+    const row = parentTouchable(textNode(root, 'Hamid Haddad'));
     act(() => { row.props.onPress(); });
 
     const params = paramsOf(navigation.navigate, 'PersonJournal');

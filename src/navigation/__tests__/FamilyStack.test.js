@@ -26,6 +26,14 @@
  */
 jest.setTimeout(30000);
 
+// 088 T024: the six screen stubs stay empty here, so a screen feature filling one never edits this test.
+jest.mock('../../screenStyles/screens/home', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/journal', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/family', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/friends', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/timeline', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/events', () => ({ __esModule: true, default: null }));
+
 /**
  * The safe-area stand-in keeps the real module's other exports (`...actual`), unlike the
  * screen-level tests' mock. `@react-navigation/elements` reads `SafeAreaInsetsContext` directly,
@@ -61,7 +69,7 @@ jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => u
  * `FamilyOf` is a real screen since 038 T013, so it reaches for a family: the one T012 handed
  * over, else the server. Both requests are stood in -- a real one would leave the machine.
  */
-jest.mock('../../services/FamilyService', () => ({
+jest.mock('../../services/FamilyService', () => ({ getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(),
   getFamilyAccess: jest.fn(),
   getFamilyOf: jest.fn(),
   getEveryone: jest.fn(),
@@ -78,15 +86,17 @@ import { useFamilyTree } from '../../hooks/useFamilyTree';
 import { useAuth } from '../../context/AuthContext';
 import { getFamilyOf, getFamilyAccess, getEveryone } from '../../services/FamilyService';
 import { putFamilyOfData } from '../../screens/familyOfHandoff';
+import { openHouseholds } from '../../screens/__tests__/fixtures/openHouseholds';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
 // ---------------------------------------------------------------------------
 // The family. Each view gets a name that appears in no other view, so "which tab is showing"
-// is one unambiguous question: the Me tab draws head cards with the first name on its own line
-// ("Sami"), the List tab draws a card per household with the full name, and the Members tab
-// draws one row per person -- so only the Me tab says "Sami", only the List tab says
-// "Karim Haddad", and only the Members tab says "Dana Haddad".
+// is one unambiguous question: the Me tab (worded "Branch" since 078 T039) draws a household card
+// per head labelled "<First>'s Family" (078 FR-003), the List tab draws a card per household with
+// the full name, and the Members tab draws one row per person -- so only the Branch tab says
+// "Sami's Family", only the List tab says "Karim Haddad", and only the Members tab says
+// "Dana Haddad".
 // ---------------------------------------------------------------------------
 
 const owner = {
@@ -132,8 +142,8 @@ const ofTree = () => ({
 });
 
 /** The markers for each tab, per family: `viewShown`'s question is always "which tab". */
-const HADDAD_MARKS = { me: 'Sami', list: 'Karim Haddad', members: 'Dana Haddad' };
-const NASSER_MARKS = { me: 'Salma', list: 'Karim Nasser', members: 'Rana Nasser' };
+const HADDAD_MARKS = { me: "Sami's Family", list: 'Karim Haddad', members: 'Dana Haddad' };
+const NASSER_MARKS = { me: "Salma's Family", list: 'Karim Nasser', members: 'Rana Nasser' };
 
 /**
  * A third family, pushed on top of the Nassers (038 T015), for the two-hop backLabel tests --
@@ -152,7 +162,7 @@ const ofTree2 = () => ({
   list: { families: [{ id: 'y-omar', name: 'Omar Rahman', avatar: null, linkedUserId: 'u-omar', spouse: null, children: [] }] },
   people: { people: [{ id: 'y-lina', name: 'Lina Rahman', avatar: null, linkedUserId: null, birthYear: 2010 }] },
 });
-const YUSUF_MARKS = { me: 'Yusuf', list: 'Omar Rahman', members: 'Lina Rahman' };
+const YUSUF_MARKS = { me: "Yusuf's Family", list: 'Omar Rahman', members: 'Lina Rahman' };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -309,25 +319,31 @@ describe('FamilyHome is today\'s Family screen, unchanged (FR-027)', () => {
     expect(textsIn(screenAt(tree, 'FamilyHome'))).toEqual(textsIn(bare.root));
   });
 
-  it('shows the three tabs, with Me chosen, and the Me tab\'s cards', async () => {
+  it('shows the three tabs, with Me (worded "Branch", 078 T039) chosen, and the Me tab\'s cards', async () => {
     const tree = await mountStack();
     const home = screenAt(tree, 'FamilyHome');
 
     const texts = textsIn(home);
     expect(texts).toContain('List');
-    expect(texts).toContain('Me');
+    expect(texts).toContain('Branch');
+    expect(texts).not.toContain('Me');
     expect(texts).toContain('Everyone');
     // Default `me`, as today (R2).
     expect(viewShown(home)).toBe('me');
-    expect(texts).toContain('Karim');
-    expect(texts).toContain('Born 1968');
+    // 078 FR-004: households after the first start closed, so open Karim's before reading it;
+    // his row carries his short name on one line (078 T035).
+    expect(texts).toContain("Karim's Family");
+    await openHouseholds(tree);
+    const opened = textsIn(screenAt(tree, 'FamilyHome'));
+    expect(opened).toContain('Karim Haddad');
+    expect(opened).toContain('Born 1968');
   });
 
   it('starts at FamilyHome with nothing to go back to', async () => {
     const tree = await mountStack();
     const state = navOf(tree, 'FamilyHome').getState();
 
-    expect(state.routeNames).toEqual(['FamilyHome', 'FamilyOf']);
+    expect(state.routeNames).toEqual(['FamilyHome', 'FamilyOf', 'AddRelative', 'JoinedIntoOne', 'SuggestCorrection']);
     expect(state.routes.map((r) => r.name)).toEqual(['FamilyHome']);
     expect(state.index).toBe(0);
     // Nothing to pop, so the phone's Back does here exactly what it did before this task.
@@ -615,7 +631,7 @@ describe('the ⋮ on the person heading the family on screen: View profile, neve
     });
 
     const ofScreen = screenAt(tree, 'FamilyOf');
-    // Default tab (Me): the head card is Salma herself -- the Nassers' tree owner.
+    // Default tab (Me, worded "Branch"): the head card is Salma herself -- the Nassers' tree owner.
     expect(viewShown(ofScreen, NASSER_MARKS)).toBe('me');
 
     const menuButton = ofScreen.findAll(
@@ -694,8 +710,8 @@ describe('sign-out resets the Family stack; leaving and returning to the Family 
   const NON_FAMILY_SCREENS = [
     'HomeScreen', 'JournalScreen', 'PersonJournalScreen', 'FamilySummaryScreen',
     'FriendsScreen', 'PlacesScreen', 'TimelineScreen', 'ProfileScreen', 'SettingsScreen', 'DeleteAccountScreen',
-    'ImportScreen', 'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'InterviewModeScreen',
-    'EventsScreen', 'EventDetailScreen', 'EventFormScreen', 'capture/CaptureScreen',
+    'ImportScreen', 'ChoosePhotosScreen', 'UndatedPhotosScreen', 'StoryBacklogScreen', 'LoginScreen', 'InterviewModeScreen',
+    'EventsScreen', 'EventDetailScreen', 'EventFormScreen', 'EventMemoriesScreen', 'AddEventMemoryScreen', 'capture/CaptureScreen',
     'PersonProfileScreen', 'MyPrivacyScreen', 'PlaceMemoryScreen',
   ];
 

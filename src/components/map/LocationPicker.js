@@ -28,6 +28,7 @@ import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
 
 import LocationService, { PermissionStatus } from '../../services/LocationService';
+import { locationProblemMessage, showLocationProblem } from '../../utils/locationProblem';
 import { nameSpot } from '../../services/PlaceSearchService';
 import { geographyFromAddress } from '../../utils/locationGeography';
 import { useLook } from '../../theme/LookProvider';
@@ -244,6 +245,7 @@ export const LocationPicker = ({
       );
     } catch (error) {
       console.error('[LocationPicker] Error getting location:', error);
+      showLocationProblem(locationProblemMessage(error));
       // Fall back to default region
       setRegion(DEFAULT_REGION);
     }

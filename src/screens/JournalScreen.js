@@ -34,6 +34,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 // written out a second time here: it decides both whether Edit is offered on a card and
 // whether `openEdit` will open one, and those two must agree (round-1 Minor 3).
 import { JournalEntryCard, isOwnMemory } from '../components/journal/JournalEntryCard';
+import ChangeAudienceFlow from '../components/journal/ChangeAudienceFlow';
 import { ViewportFlatList } from '../components/media/ViewportLists';
 import Avatar from '../components/Avatar';
 // The same viewability helper the media tiles use (007 FR-027), for the same reason: a card
@@ -67,14 +68,27 @@ import {
 // two platform entry points (`CalendarSheet.js`, `CalendarSheet.web.js`) are what metro resolves
 // between, exactly as it does for `CalendarPickerModal`.
 import { CalendarSheet } from '../components/journal/CalendarSheet';
+// 068 T030 (FR-010, US2.2): the Journal header's own cloud-upload icon opens this sheet, the
+// same `visible`/`onClose` wiring `CalendarSheet` above uses.
+import PhotosSheet from '../components/journal/PhotosSheet';
 // 016 FR-005: a month (and, with T007, a year) is this screen's own feed with headings threaded
 // through it. `CalendarListHeading` draws the heading rows; `memoriesLabel` is the one home of
 // the words a count is said in, which the date bar below says about the same period (FR-007).
 import { CalendarListHeading, memoriesLabel } from '../components/journal/CalendarListHeading';
+// 073 T010 (FR-008, US2): the account's background picture behind the entry cards below, with
+// the small "Type · Background" label -- falls back to plain, silently, on anything it cannot
+// resolve or download. Never touches `JournalEntryCard` itself.
+import JournalBackground from '../components/journal/JournalBackground';
 
 // Hooks
 import { useJournalRealtime } from '../hooks/useJournalRealtime';
 import { useJournal } from '../hooks/useJournal';
+// 068 T026/T030 (FR-010, US2.1): how many imported memories still wait for a story, for the
+// header icon's own badge -- `null` for "no number", never `0` (see the hook's own header).
+import { useStoryBacklogCount } from '../hooks/useStoryBacklogCount';
+// 073 T010 fix round 1 (C2): the account's journal look, reactive to a fetch that resolves after
+// this screen's first render.
+import { useAccountLook } from '../hooks/useAccountLook';
 
 // Context
 import { useRealtime, useSync } from '../context';
@@ -107,6 +121,7 @@ import {
 import { formatPeriodDate } from '../utils/periodDate';
 import CaptureDraftStore, { DraftSlot } from '../services/CaptureDraftStore';
 import CaptureLocation from '../services/CaptureLocation';
+import { showLocationProblem } from '../utils/locationProblem';
 
 // API
 // `JournalApi.getEntry` is 033 T015's fallback read when a memory the Timeline asks the Journal
@@ -120,6 +135,9 @@ import { entriesNeedingStory } from '../utils/entryNarrative';
 import { adaptEntry } from '../services/SocialService';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+// Not the phone's own White/Dark `useLook()` above -- the ACCOUNT's journal look, read from the
+// server (073 T007). See `LookService.js`'s own header for the distinction.
+import { LookService } from '../services/LookService';
 
 // Mock data (dev only)
 
@@ -506,7 +524,21 @@ export default function JournalScreen({ navigation, route }) {
   const { palette } = useLook();
   // Auth context for user info
   const { user: authUser, isAuthenticated } = useAuth();
-  
+
+  // 073 T010 (FR-008, US2; fix round 1 C1/C2): the account's saved journal look
+  // (journalType/backgroundId), for the background picture behind the entry cards below.
+  // `useAccountLook()` seeds from `LookService`'s already-resolved cache (never blocks this
+  // render) and re-renders this screen if that cache later changes -- a fetch resolving, or a
+  // future save (T013). This screen is the one place in the app that triggers the actual fetch:
+  // `useAccountLook()` itself deliberately does not, so the many `JournalEntryCard`s it also
+  // feeds (via the same hook) never turn into one Hub round trip per card.
+  const accountLook = useAccountLook();
+  useEffect(() => {
+    // `getLook()` never rejects by its own contract (it catches every failure and resolves the
+    // cached answer instead) -- `.catch` is belt-and-braces only.
+    LookService.getLook().catch(() => {});
+  }, []);
+
   // State
   const [selectedDate, setSelectedDate] = useState(new Date());
   // The old composer. Nothing opens it any more -- T060 pointed its last opener, the detail
@@ -618,6 +650,27 @@ export default function JournalScreen({ navigation, route }) {
 
   // Whether a typed note is still being kept. See `handleSendMessage` and `KEEPING_NOTE`.
   const [keepingNote, setKeepingNote] = useState(false);
+
+  // ---------------------------------------------------------------------------------------
+  // The photos sheet (068 T030, FR-010, US2.2) -- the header's own cloud-upload icon.
+  // ---------------------------------------------------------------------------------------
+
+  const [showPhotosSheet, setShowPhotosSheet] = useState(false);
+  const openPhotosSheet = useCallback(() => setShowPhotosSheet(true), []);
+  const closePhotosSheet = useCallback(() => setShowPhotosSheet(false), []);
+  // T026's own hook: `null` for "no number", never `0` -- coalesced below, right at the one
+  // place `NotificationBadge`'s unrelated `unreadNotificationCount` default could otherwise
+  // leak through.
+  const storyBacklogCount = useStoryBacklogCount(navigation);
+  const handleImportPhotos = useCallback(() => {
+    closePhotosSheet();
+    navigation.navigate('Import');
+  }, [closePhotosSheet, navigation]);
+  // 'SharePhotos' is not registered until Task 36 -- this call is made regardless (US2.3).
+  const handleSharePhotos = useCallback(() => {
+    closePhotosSheet();
+    navigation.navigate('SharePhotos');
+  }, [closePhotosSheet, navigation]);
 
   // Real-time context
   const { isConnected, unreadNotificationCount } = useRealtime();
@@ -1882,6 +1935,10 @@ export default function JournalScreen({ navigation, route }) {
     if (!note) return;
 
     setKeepingNote(true);
+    // Phone browser (076, FR-009): if no place could be had, say why. Listening only for this
+    // stamping, so the capture screen (which listens itself) is not told twice.
+    let locationMessage = null;
+    const offProblem = CaptureLocation.onLocationProblem?.((m) => { locationMessage = m; });
     try {
       const stamped = await CaptureLocation.withLocation({
         localId: uuidv4(),
@@ -1901,9 +1958,11 @@ export default function JournalScreen({ navigation, route }) {
       );
       return;
     } finally {
+      offProblem?.();
       setKeepingNote(false);
     }
 
+    if (locationMessage) showLocationProblem(locationMessage);
     openCapture(visibility);
   }, [openCapture]);
 
@@ -2288,6 +2347,52 @@ export default function JournalScreen({ navigation, route }) {
   }, [refresh, reloadListsAndIndex]);
 
   /**
+   * 071: the icon on a saved memory's card opens `ChangeAudienceFlow` (the 058 sheet, current
+   * choice ticked). It is mounted once, below; this holds the memory it is about.
+   *
+   * A change is applied only when the server confirms it (FR-005): `onDone` is the only place it
+   * is reported as changed, and `onError` always says nothing changed. The service announces
+   * `entryUpdated`, which already reloads the lists; the explicit reload here is for the feed,
+   * which that event does not reach.
+   */
+  const [audienceEntry, setAudienceEntry] = useState(null);
+  const [showAudienceFlow, setShowAudienceFlow] = useState(false);
+
+  const handleChangeAudience = useCallback((entry) => {
+    setAudienceEntry(entry);
+    setShowAudienceFlow(true);
+  }, []);
+
+  const closeAudienceFlow = useCallback(() => setShowAudienceFlow(false), []);
+
+  const handleAudienceDone = useCallback(async ({ countUnknown } = {}) => {
+    setShowAudienceFlow(false);
+    Alert.alert(
+      'Who can see it is changed',
+      countUnknown
+        ? 'It was changed. Who can see it will show once it is confirmed.'
+        : 'Who can see this memory is changed.',
+    );
+    try {
+      await refresh();
+      await reloadListsAndIndex();
+    } catch (error) {
+      console.warn('[JournalScreen] the list could not be read after an audience change', error);
+    }
+  }, [refresh, reloadListsAndIndex]);
+
+  const handleAudienceError = useCallback((code) => {
+    setShowAudienceFlow(false);
+    const body =
+      code === 'offline'
+        ? 'Changing who can see a memory needs a connection. Nothing was changed.'
+        : code === 'sending'
+          ? 'This memory is still being sent. Please try again in a moment. Nothing was changed.'
+          : 'Could not change who can see this memory. Nothing was changed.';
+    Alert.alert("Couldn't change who can see it", body);
+  }, []);
+
+  /**
    * Key extractor -- for a day's entry, and for a month or year list's rows (research R8).
    *
    * **An entry row keeps keying by its own `localId`**, which is what a day has always keyed by,
@@ -2440,6 +2545,7 @@ export default function JournalScreen({ navigation, route }) {
         onReact={handleReact}
         onAddResponse={handleAddResponse}
         onReshare={handleReshare}
+        onChangeAudience={handleChangeAudience}
         // 067 T035: the pencil replaces the "⋯" → "Memory options" menu outright -- a direct
         // tap now does what the menu's one entry (Edit) used to, with no Alert in between.
         // `openEdit` is reused as-is: it already carries the same `isOwnMemory` refusal and the
@@ -2454,7 +2560,7 @@ export default function JournalScreen({ navigation, route }) {
         primaryColor={palette.primary}
       />
     );
-  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette]);
+  }, [authUser?.id, getUserForEntry, handleEntryGalleryPress, handleGalleryPhotoPress, handleGalleryVideoPress, handleReact, handleAddResponse, handleReshare, handleChangeAudience, unfinishedEditOf, openEdit, isViewable, scrollPieceIntoView, palette]);
 
   /**
    * One row of the one list: a heading, or a memory drawn by the card above (research R8).
@@ -2575,6 +2681,19 @@ export default function JournalScreen({ navigation, route }) {
               <NotificationBadge size="small" />
             )}
           </TouchableOpacity>
+          {/* 068 T030 (FR-010, US2.1/US2.2): cloud-upload style, per spec.md's Assumptions --
+              not the prototype's photo-stack icon -- opening `PhotosSheet` below. The badge is
+              always rendered; `NotificationBadge` itself hides at count <= 0, so `?? 0` here is
+              what stops the hook's `null` ("no number") falling through to its own unrelated
+              `unreadNotificationCount` default. */}
+          <TouchableOpacity
+            testID="journal-header-photos"
+            style={styles.headerIcon}
+            onPress={openPhotosSheet}
+          >
+            <Ionicons name="cloud-upload-outline" size={24} color={palette.text} />
+            <NotificationBadge size="small" count={storyBacklogCount ?? 0} />
+          </TouchableOpacity>
           <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
             {/* The signed-in person's own avatar: initials when there is no photo, never a
                 stranger's face (055 User Story 3 item 5). */}
@@ -2636,58 +2755,63 @@ export default function JournalScreen({ navigation, route }) {
         hasNext={hasNextDate}
         hasPrevious={hasPreviousDate}
       >
-        {isInitializing || loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={palette.primaryText} />
-            <Text style={styles.loadingText}>Loading journal...</Text>
-          </View>
-        ) : (
-          <ViewportFlatList
-            ref={listRef}
-            /*
-              The day's memories, or a month's rows -- **the same list either way** (research
-              R8). One `ViewportFlatList`, with the props it has always had: a card's map pin
-              scrolls by row index and only a `FlatList` has `scrollToIndex` at all, so a month
-              drawn as a `SectionList` would call a function that does not exist the moment
-              somebody pressed a pin.
-            */
-            data={displayRows ? displayRows.rows : displayEntries}
-            renderItem={renderRow}
-            keyExtractor={keyExtractor}
-            /*
-              FR-006: an open month heading **stays pinned while its month scrolls**.
-              `buildRows` fills `stickyIndices` with the month heading rows and nothing else, so a
-              grey day heading never sticks (research R8) -- two labels piling up on each other
-              would cover the memory being read. A month list's is empty and a day's is nothing at
-              all, which is how neither grows a pinned anything.
-            */
-            stickyHeaderIndices={displayRows ? displayRows.stickyIndices : undefined}
-            onViewableItemsChanged={onViewableItemsChanged}
-            onScrollToIndexFailed={handleScrollToIndexFailed}
-            contentContainerStyle={styles.feedContent}
-            showsVerticalScrollIndicator={false}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={handleRefresh}
-                tintColor={palette.primaryText}
-              />
-            }
-            onEndReached={loadMore}
-            onEndReachedThreshold={0.5}
-            /*
-              "No entries yet" is withheld until the day has actually been read. The day's
-              memories now come from the database rather than from a filter over the loaded
-              feed, so there is a moment between a day being chosen and its memories arriving --
-              and telling somebody their day is empty during it would be saying the one thing
-              this task exists to stop the screen saying. `dayEntries === null` is "not read
-              yet"; `[]` is "read, and there are none", which does get the empty state. A picked
-              month answers the same question through `periodEntries`, and for the same reason:
-              a month that could not be read must not be drawn as a month with nothing in it.
-            */
-            ListEmptyComponent={listAnswered ? <EmptyFeed /> : null}
-          />
-        )}
+        {/* 073 T010 (FR-008, US2): the account's background picture around the cards below, with
+            the "Type · Background" label -- falls back to plain on its own, silently, so it never
+            changes what shows here while the journal is still loading or once it has. */}
+        <JournalBackground journalType={accountLook.journalType} backgroundId={accountLook.backgroundId}>
+          {isInitializing || loading ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color={palette.primaryText} />
+              <Text style={styles.loadingText}>Loading journal...</Text>
+            </View>
+          ) : (
+            <ViewportFlatList
+              ref={listRef}
+              /*
+                The day's memories, or a month's rows -- **the same list either way** (research
+                R8). One `ViewportFlatList`, with the props it has always had: a card's map pin
+                scrolls by row index and only a `FlatList` has `scrollToIndex` at all, so a month
+                drawn as a `SectionList` would call a function that does not exist the moment
+                somebody pressed a pin.
+              */
+              data={displayRows ? displayRows.rows : displayEntries}
+              renderItem={renderRow}
+              keyExtractor={keyExtractor}
+              /*
+                FR-006: an open month heading **stays pinned while its month scrolls**.
+                `buildRows` fills `stickyIndices` with the month heading rows and nothing else, so a
+                grey day heading never sticks (research R8) -- two labels piling up on each other
+                would cover the memory being read. A month list's is empty and a day's is nothing at
+                all, which is how neither grows a pinned anything.
+              */
+              stickyHeaderIndices={displayRows ? displayRows.stickyIndices : undefined}
+              onViewableItemsChanged={onViewableItemsChanged}
+              onScrollToIndexFailed={handleScrollToIndexFailed}
+              contentContainerStyle={styles.feedContent}
+              showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={handleRefresh}
+                  tintColor={palette.primaryText}
+                />
+              }
+              onEndReached={loadMore}
+              onEndReachedThreshold={0.5}
+              /*
+                "No entries yet" is withheld until the day has actually been read. The day's
+                memories now come from the database rather than from a filter over the loaded
+                feed, so there is a moment between a day being chosen and its memories arriving --
+                and telling somebody their day is empty during it would be saying the one thing
+                this task exists to stop the screen saying. `dayEntries === null` is "not read
+                yet"; `[]` is "read, and there are none", which does get the empty state. A picked
+                month answers the same question through `periodEntries`, and for the same reason:
+                a month that could not be read must not be drawn as a month with nothing in it.
+              */
+              ListEmptyComponent={listAnswered ? <EmptyFeed /> : null}
+            />
+          )}
+        </JournalBackground>
       </DateSwipeContainer>
 
       {/*
@@ -2737,6 +2861,15 @@ export default function JournalScreen({ navigation, route }) {
         primaryColor={palette.primary}
       />
 
+      {/* 071: change who can see a saved memory */}
+      <ChangeAudienceFlow
+        visible={showAudienceFlow}
+        entry={audienceEntry}
+        onClose={closeAudienceFlow}
+        onDone={handleAudienceDone}
+        onError={handleAudienceError}
+      />
+
       {/* Full Screen Media Viewer */}
       <FullScreenMediaViewer
         visible={showMediaViewer}
@@ -2780,6 +2913,15 @@ export default function JournalScreen({ navigation, route }) {
         index={calendarIndex}
         onPick={handleCalendarPick}
         onClose={closeCalendar}
+      />
+
+      {/* 068 T030 (FR-010, US2.2): the header's own cloud-upload icon opens this, `visible`/
+          `onClose` wired exactly as `CalendarSheet` above. */}
+      <PhotosSheet
+        visible={showPhotosSheet}
+        onClose={closePhotosSheet}
+        onImportPhotos={handleImportPhotos}
+        onSharePhotos={handleSharePhotos}
       />
     </SafeAreaView>
   );

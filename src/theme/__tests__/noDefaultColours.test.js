@@ -26,14 +26,21 @@ const REVIEWED = [
   ['src/components/journal/ReactionPicker.js', 'text-no-colour', '[styles.reactionCountEmoji, { fontSize }]', EMOJI],
   ['src/components/journal/ReactionPicker.js', 'text-no-colour', 'styles.quickReactEmoji', EMOJI],
   ['src/screens/LoginScreen.js', 'text-no-colour', 'styles.logoEmoji', EMOJI],
-  ['src/components/places/PlaceGroupHeader.js', 'text-no-colour', 'placesStyles.memoryBadgeText', `${RESOLVED}: placesTheme memoryBadgeText -> p.primaryText`],
-  ['src/screens/PlacesScreen.js', 'text-no-colour', 'placesStyles.memoryBadgeText', `${RESOLVED}: placesTheme memoryBadgeText -> p.primaryText`],
   ['src/components/timeline/sameAge/SameAge.js', 'text-no-colour', 'travelHeadingStyle', `${RESOLVED}: timelineStyles travelHeading -> p.timelineMuted`],
   ['src/components/timeline/sameYear/SameYear.js', 'text-no-colour', 'travelHeadingStyle', `${RESOLVED}: timelineStyles travelHeading -> p.timelineMuted`],
   ['src/screens/TimelineScreen.js', 'text-no-colour', 'travelHeadingStyle', `${RESOLVED}: timelineStyles travelHeading -> p.timelineMuted`],
   ['src/components/timeline/sameAge/SameAgeAges.js', 'text-no-colour', 'styles.cardYearText', `${RESOLVED}: YearCard yearCardBadgeTextStyle -> palette.onMedia`],
   ['src/components/timeline/sameYear/SameYearYears.js', 'text-no-colour', 'styles.cardYearText', `${RESOLVED}: YearCard yearCardBadgeTextStyle -> palette.onMedia`],
   ['src/components/timeline/ShowAllList.js', 'text-no-colour', 'styles.monthHeading', `${RESOLVED}: styles handed to renderRow; monthHeading -> p.timelineMuted`],
+  // 074 T062's welcome step 1. Its three points are rendered by `WelcomeStepOnePoints`, a tiny
+  // local component taking the style as a prop (for the testID/host-layer reason its own comment
+  // gives), so the scanner sees three `<Text>` with a style it cannot follow. The one call site
+  // passes `styles.point`, which sets `color: p.textLabelSecondary`. Found by the whole-branch
+  // review's fix round, which ran the full suite: these three predate that round and are not
+  // introduced by it.
+  ['src/screens/WelcomeScreen.js', 'text-no-colour', 'pointStyle', `${RESOLVED}: the one call site passes styles.point -> p.textLabelSecondary`],
+  ['src/screens/WelcomeScreen.js', 'text-no-colour', 'pointStyle', `${RESOLVED}: the one call site passes styles.point -> p.textLabelSecondary`],
+  ['src/screens/WelcomeScreen.js', 'text-no-colour', 'pointStyle', `${RESOLVED}: the one call site passes styles.point -> p.textLabelSecondary`],
   ['src/screens/PrivacyQuestions/ChoiceQuestionScreen.js', 'text-no-colour', 'choiceStyles.buttonText', `${RESOLVED}: PrivacyQuestionFrame buttonText -> p.brand`],
   ['src/screens/PrivacyQuestions/LivesInScreen.js', 'text-no-colour', 'choiceStyles.buttonText', `${RESOLVED}: PrivacyQuestionFrame buttonText -> p.brand`],
   ['src/components/journal/JournalComposeModal.js', 'modal-opaque', '<CameraCapture>', 'CameraCapture fills the window with the black camera backdrop (FR-011)'],

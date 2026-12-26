@@ -10,12 +10,10 @@
  * Every line comes from `requestsWording.js`. Modelled on `SendRequestSheet`.
  */
 
-import React, { useEffect, useState } from 'react';
-import { useBusyWhile } from '../../services/busyRegistry';
+import React from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { sendFamily, sendFriend } from '../../services/RequestsService';
-import { shareInvitation } from './invitationShare';
+import { useAddSomeone, ELSE } from './useAddSomeone';
 import {
   ADD_BY_EMAIL_OR_ID_HEADING,
   CANCEL_BUTTON,
@@ -41,10 +39,8 @@ import { useLook } from '../../theme/LookProvider';
 import { placeholderColour } from '../../theme/placeholderColour';
 import { makeStyles } from '../../theme/makeStyles';
 
-const ELSE = 'else';
-
-/** The solid primary entry-point button on Family, Friends and Suggestions (FR-026c). */
-export function InviteButton({ kind, onPress, style }) {
+/** The solid primary entry-point button on Family, Friends and Suggestions (FR-026c). `labelStyle` (optional, 078 T039): Family's one-line row sizes the label. */
+export function InviteButton({ kind, onPress, style, labelStyle }) {
   const styles = useStyles();
   const family = kind !== 'friend';
   return (
@@ -54,75 +50,20 @@ export function InviteButton({ kind, onPress, style }) {
       style={[styles.inviteButton, style]}
       onPress={onPress}
     >
-      <Text style={styles.inviteButtonLabel}>{family ? INVITE_FAMILY_BUTTON : INVITE_FRIEND_BUTTON}</Text>
+      <Text style={[styles.inviteButtonLabel, labelStyle]}>{family ? INVITE_FAMILY_BUTTON : INVITE_FRIEND_BUTTON}</Text>
     </TouchableOpacity>
   );
 }
 
-const isEmail = (identifier) => identifier.includes('@');
-
 export default function AddSomeoneSheet({ visible, kind = 'family', accessToken, senderName, onClose, onSendInvitation }) {
   const styles = useStyles();
   const { look, palette } = useLook();
-  const family = kind !== 'friend';
-  const [identifier, setIdentifier] = useState('');
-  const [word, setWord] = useState(null); // a relationship name, ELSE, or null
-  const [ownWord, setOwnWord] = useState('');
-  const [listOpen, setListOpen] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [errorCode, setErrorCode] = useState(null);
-  const [failed, setFailed] = useState(false);
-  const [sent, setSent] = useState(null); // { email }
-  // 049 T015 (FR-007): held while it holds typed words not yet sent, so the 20-hour link refresh never remounts the screens over it.
-  useBusyWhile(!!visible && (identifier.trim().length > 0 || ownWord.trim().length > 0), 'typing');
-
-  useEffect(() => {
-    setIdentifier(''); setWord(null); setOwnWord(''); setListOpen(false);
-    setSending(false); setErrorCode(null); setFailed(false); setSent(null);
-  }, [visible, kind]);
+  const {
+    family, identifier, setIdentifier, word, ownWord, setOwnWord, listOpen, toggleList, choose,
+    sending, errorCode, failed, sent, disabled, send, invite, inviteSent,
+  } = useAddSomeone({ visible, kind, accessToken, senderName, onSendInvitation });
 
   if (!visible) return null;
-
-  const trimmed = identifier.trim();
-  const email = isEmail(trimmed);
-  const ownTrimmed = ownWord.trim();
-  const wordReady = word === ELSE ? ownTrimmed.length > 0 : word !== null;
-  // The word is optional for an email (FR-012a) and needed for an ID send; a friend has none.
-  const ready = trimmed.length > 0 && (!family || email || wordReady);
-  const disabled = sending || !ready;
-
-  const choose = (value) => { setWord(value); setListOpen(false); };
-
-  const send = async () => {
-    if (disabled) return;
-    setSending(true);
-    setFailed(false);
-    setErrorCode(null);
-    try {
-      let answer;
-      if (family) {
-        const body = { relatedUserIdentifier: trimmed };
-        if (word === ELSE && ownTrimmed) { body.relationship = 'Other'; body.customLabel = ownTrimmed; }
-        else if (word) body.relationship = word;
-        answer = await sendFamily(body, accessToken);
-      } else {
-        answer = await sendFriend({ friendIdentifier: trimmed }, accessToken);
-      }
-      setSent({ email, url: answer?.invitation?.url ?? null });
-    } catch (err) {
-      setErrorCode(err?.code ?? null);
-      setFailed(true);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const invite = () => onSendInvitation?.(kind);
-  // After an email send the answer already carries a link: share that one rather than make a second (T053).
-  const inviteSent = () => {
-    if (!sent?.url) { invite(); return; }
-    Promise.resolve(shareInvitation(senderName, sent.url)).catch(() => {});
-  };
 
   return (
     <Modal testID="add-someone-modal" visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -169,7 +110,7 @@ export default function AddSomeoneSheet({ visible, kind = 'family', accessToken,
                   {family && (
                     <View>
                       <Text style={styles.label}>{THIS_PERSON_IS_MY_LABEL}</Text>
-                      <TouchableOpacity testID="add-someone-word" accessibilityRole="button" style={styles.select} onPress={() => setListOpen((o) => !o)}>
+                      <TouchableOpacity testID="add-someone-word" accessibilityRole="button" style={styles.select} onPress={() => toggleList()}>
                         <Text style={styles.selectLabel}>
                           {word === ELSE ? SOMETHING_ELSE_TEXT : (FAMILY_WORD_CHOICES.find((c) => c.relationship === word)?.label ?? CHOOSE_WORD_PLACEHOLDER)}
                         </Text>

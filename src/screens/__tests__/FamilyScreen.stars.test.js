@@ -59,6 +59,7 @@ import * as HomeService from '../../services/HomeService';
 import { getEveryone } from '../../services/FamilyService';
 import FamilyScreen from '../FamilyScreen';
 import { personRouteParams, householdRouteParams } from '../familyTapRouting';
+import { openHouseholds } from './fixtures/openHouseholds';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -136,6 +137,9 @@ async function mount(view) {
       (n) => n.type === Text && n.props.children === view,
     )[0];
     await act(async () => { parentTouchable(toggle).props.onPress(); });
+  } else {
+    // 078: open every household on Branch, so every person's row -- and star -- is drawn.
+    await openHouseholds(root);
   }
   return root;
 }
@@ -191,7 +195,7 @@ describe('FamilyScreen stars -- Me view', () => {
 
   it("the head card's star stars the head person, and the card's tap still opens the household", async () => {
     const root = await mount();
-    const card = rowOf(root, 'Huda');
+    const card = rowOf(root, 'Huda Karam');
     const star = starFor(root, 'Huda Karam');
     // The star sits on the head card itself.
     expect(card.findAll((n) => n === star)).toHaveLength(1);
@@ -225,10 +229,11 @@ describe('FamilyScreen stars -- Me view', () => {
   it('nothing else changes: no decorative person-add (039 T048), Children, Born lines', async () => {
     const root = await mount();
     expect(icons(root, 'person-add')).toHaveLength(0);
-    expect(hasText(root, 'Children')).toBe(true);
+    expect(hasText(root, 'Children · 2')).toBe(true);
     expect(hasText(root, 'Born 1990')).toBe(true);
     expect(hasText(root, 'Born 1962')).toBe(true);
-    expect(hasText(root, 'Karam')).toBe(true);
+    // 078: a head is a row now, its name on one line (was "Huda" over "Karam" on a card).
+    expect(hasText(root, 'Huda Karam')).toBe(true);
   });
 });
 
@@ -372,7 +377,7 @@ describe('FamilyScreen stars -- who decides', () => {
     const noId = { ...hudaHead, id: '' };
     mockTree.branchData = { branches: [noId] };
     const root = await mount();
-    act(() => { rowOf(root, 'Huda').props.onPress(); });
+    act(() => { rowOf(root, 'Huda Karam').props.onPress(); });
     expect(navigation.navigate).toHaveBeenCalledWith(
       'PersonJournal',
       householdRouteParams(noId, [fadi, omar, sami]),

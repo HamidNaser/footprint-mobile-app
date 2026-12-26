@@ -1,7 +1,9 @@
 /**
  * AudioRecorder Component - Web Version
  * 
- * Web-compatible stub. Audio recording requires native APIs.
+ * Phone-browser version (feature 076 T029). Recording itself goes through the Voice button
+ * (VoiceRecorderBar, which records in the browser where it can); this panel only tells the person,
+ * in the shared plain words, what to do when the browser cannot record.
  */
 
 import React from 'react';
@@ -9,6 +11,8 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
+import { checkAbility, recorderPanelMessage } from '../../web/abilities';
+
 
 export const RecordingQuality = {
   LOW: 'low',
@@ -39,7 +43,7 @@ export const AudioRecorder = ({
       </View>
       <Text style={styles.title}>Audio Recording Not Available</Text>
       <Text style={styles.subtitle}>
-        Audio recording is only available on iOS and Android devices.
+        {checkAbility('microphone').message || recorderPanelMessage()}
       </Text>
       {onCancel && (
         <TouchableOpacity style={styles.cancelButton} onPress={onCancel}>

@@ -1,4 +1,6 @@
-import React, { useMemo } from 'react';
+import React, {
+  useMemo, useState, useEffect, useRef,
+} from 'react';
 import { DefaultTheme, NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -8,24 +10,45 @@ import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { linkingConfig, useSavedEventLink } from './eventLink';
 
 // Screen imports
-import HomeScreen from '../screens/HomeScreen';
 import JournalScreen from '../screens/JournalScreen';
 import PersonJournalScreen from '../screens/PersonJournalScreen';
 import FamilySummaryScreen from '../screens/FamilySummaryScreen';
 import FamilyOfferScreen from '../screens/FamilyOfferScreen';
-import FriendsScreen from '../screens/FriendsScreen';
 import PlacesScreen from '../screens/PlacesScreen';
 import TimelineScreen from '../screens/TimelineScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import ChangePasswordScreen from '../screens/ChangePasswordScreen';
+// 074 T056/T058: Settings, Account group, "Two-step sign-in" -- turn on, manage (turn off / new
+// spare codes), and the shared spare-codes display both flows hand off to.
+import SecondStepSetupScreen from '../screens/SecondStepSetupScreen';
+import SecondStepManageScreen from '../screens/SecondStepManageScreen';
+import SpareCodesScreen from '../screens/SpareCodesScreen';
+// 074 T059/T060: Settings, Account group, "Download my memories" (US3).
+import DownloadMemoriesScreen from '../screens/DownloadMemoriesScreen';
 import HelpScreen from '../screens/HelpScreen';
 import RequestsScreen from '../screens/RequestsScreen';
 import BlockedPeopleScreen from '../screens/BlockedPeopleScreen';
 import DeleteAccountScreen from '../screens/DeleteAccountScreen';
 import ImportScreen from '../screens/ImportScreen';
+// 080 (T029): the full-page chooser that "Choose photos" on the Import screen opens.
+import ChoosePhotosScreen from '../screens/ChoosePhotosScreen';
 import PeopleScreen from '../screens/PeopleScreen';
 import FacePersonScreen from '../screens/FacePersonScreen';
+// 071 (T011): Settings, Sharing section, "Groups" -- the list and the one edit screen.
+import GroupsScreen from '../screens/GroupsScreen';
+import GroupEditScreen from '../screens/GroupEditScreen';
+// 075: the full-screen picture chooser, opened by Change picture on the Edit group screen.
+import GroupPictureScreen from '../screens/GroupPictureScreen';
+// 073 T012: Settings' new "Journal look" row opens this. The real screen is T013's
+// (specs/073-journal-looks); until it lands this import resolves to T012's placeholder
+// (JournalLookScreen.js), which only exists so this file compiles and the row has somewhere
+// real to land -- T013 replaces the file's contents, not this import or the route below.
+import JournalLookScreen from '../screens/JournalLookScreen';
+// 082 T012: Settings' "Screen styles" row opens this (the Places screen style).
+import ScreenStylesScreen from '../screens/ScreenStylesScreen';
+// 068 T036: the closed journal's Share-photos flow -- one route, three internal steps.
+import SharePhotosScreen from '../screens/SharePhotosScreen';
 import UndatedPhotosScreen from '../screens/UndatedPhotosScreen';
 import StoryBacklogScreen from '../screens/StoryBacklogScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -35,6 +58,8 @@ import EventsScreen from '../screens/EventsScreen';
 import EventDetailScreen from '../screens/EventDetailScreen';
 import EventFormScreen from '../screens/EventFormScreen';
 import EventGuestsScreen from '../screens/EventGuestsScreen';
+import EventMemoriesScreen from '../screens/EventMemoriesScreen';
+import AddEventMemoryScreen from '../screens/AddEventMemoryScreen';
 import CaptureScreen from '../screens/capture/CaptureScreen';
 import PersonProfileScreen from '../screens/PersonProfileScreen';
 import MyPrivacyScreen from '../screens/MyPrivacyScreen';
@@ -45,6 +70,13 @@ import CaptureFab from '../components/capture/CaptureFab';
 
 // The Family tab is a stack of its own (038 R1), not a single screen.
 import FamilyStack from './FamilyStack';
+// 084 T014: Home and Friends hold small stacks too, so a New screen's own pages open inside the tab.
+import HomeStack from './HomeStack';
+import FriendsStack from './FriendsStack';
+import { withScreenStyle } from '../screenStyles/withScreenStyle';
+import { useScreenStyle } from '../screenStyles/useScreenStyle';
+import { getNewScreen } from '../screenStyles/registry';
+import { useFrameColours } from '../screenStyles/frame/useFrameColours';
 
 // Auth context
 import { useAuth } from '../context/AuthContext';
@@ -53,6 +85,13 @@ import { useStaleLinkRefresh } from '../hooks/useStaleLinkRefresh';
 import { PrivacyStatusProvider } from '../context/PrivacyStatusContext';
 import { usePlaceRuleCheck } from '../hooks/usePlaceRuleCheck';
 import PrivacyQuestionsGate from '../screens/PrivacyQuestions/PrivacyQuestionsGate';
+// 074 (T061/T062, US4): the three-step welcome, held over the app once after a new account's
+// first sign-in. Sits beside PrivacyQuestionsGate, gated behind it (plan.md: "welcome gate beside
+// PrivacyQuestionsGate").
+import WelcomeScreen from '../screens/WelcomeScreen';
+// 074 T069 (US6, FR-018, SC-008): the "Show the welcome" replay Help asks for -- see
+// welcomeReplayBridge.js's own doc comment, and WelcomeReplayGate below.
+import { onWelcomeReplayRequested } from '../services/welcomeReplayBridge';
 // 059: the look (White or Dark) and its palette.
 import { useLook } from '../theme/LookProvider';
 import { makeStyles } from '../theme/makeStyles';
@@ -61,18 +100,46 @@ const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
 /**
+ * 084 T015: the add button on a tab whose screen has a New style (FR-008, US2 acceptance 2).
+ * Classic: today's button. New: none -- except Journal, which keeps it in the frame's `strong`
+ * colour. While the choice is still being read the screen draws nothing, and so does this, so
+ * neither flashes. Mounted only when a New is registered for the screen, so a phone with nothing
+ * to choose runs no extra hook.
+ */
+function StyledCaptureFab({ screen }) {
+  // The screen beside it already fetches the choice on focus; this only reads and follows it.
+  const style = useScreenStyle(screen, { fetch: false });
+  if (style === null) return null;
+  if (style === 'new') return screen === 'journal' ? <NewJournalCaptureFab /> : null;
+  return <CaptureFab />;
+}
+
+function NewJournalCaptureFab() {
+  const colours = useFrameColours();
+  return <CaptureFab color={colours.panel.strong} />;
+}
+
+/**
  * Wraps a tab's screen with the capture FAB (FR-001). Defined once per screen, outside
  * `MainTabs`, so `Tab.Screen`'s `component` prop keeps the same identity across renders --
  * an inline wrapper recreated on every render of `MainTabs` would be a new component type
  * each time, and React would remount the tab (and lose its state) whenever `MainTabs`
  * re-rendered.
+ *
+ * 084 T015: `screen` names the screen-style id the tab shows; the button then follows that
+ * screen's chosen style (see `StyledCaptureFab`). On Home, Family and Friends it covers the whole
+ * tab, so it is hidden on every page of a New screen's stack too.
  */
-function withCaptureFab(ScreenComponent) {
+function withCaptureFab(ScreenComponent, { fab = true, screen = null } = {}) {
   function TabScreenWithCaptureFab(props) {
+    let button = null;
+    if (fab) {
+      button = screen && getNewScreen(screen) != null ? <StyledCaptureFab screen={screen} /> : <CaptureFab />;
+    }
     return (
       <View style={styles.tabScreenContainer}>
         <ScreenComponent {...props} />
-        <CaptureFab />
+        {button}
       </View>
     );
   }
@@ -80,15 +147,70 @@ function withCaptureFab(ScreenComponent) {
   return TabScreenWithCaptureFab;
 }
 
-const HomeTab = withCaptureFab(HomeScreen);
-const JournalTab = withCaptureFab(JournalScreen);
+/**
+ * 074 T069 (US6, FR-018, SC-008): the actual mount point for Help's "Show the welcome" replay --
+ * the exact mirror of web's `WelcomeReplayHost.jsx` (074 T068). Renders nothing until
+ * `HelpScreen.js` asks for it via `requestWelcomeReplay()` (`welcomeReplayBridge.js`); once asked,
+ * mounts a second `WelcomeScreen` instance with `replay` set, beside the real one this file
+ * already renders unconditionally while signed in. `replay` makes that instance skip `getStatus()`
+ * and never call `welcome/done` (R17, built into `WelcomeScreen.js` itself since T062) -- this
+ * gate only decides *when* a replay instance exists at all, never what it does once shown.
+ * `onFinish` simply closes this gate again (Skip, or reaching the end of Start), the same contract
+ * the real instance's own internal `status` state uses to hide itself.
+ *
+ * 074 T069 fix round 1 (review finding, Important 1): the real instance's own `status` starts at
+ * `'checking'` and renders nothing until its `getStatus()` call resolves -- a window this gate
+ * used to ignore entirely, since it only listened to the bridge. A replay requested in that
+ * window (plausible: Settings -> Help is reachable before a brand-new account's first
+ * `getStatus()` settles) used to mount a second overlay that, once the real one resolved
+ * `pending: true`, ended up mounted *at the same time* as the real one -- two full-screen
+ * overlays stacked, the replay painting on top, and dismissing it revealing the real one
+ * underneath as an unprompted "second" welcome. Fixed by having `AppNavigatorBody` track the real
+ * instance's own resolved `status` (via the new `onStatusChange` prop on `WelcomeScreen.js`) and
+ * pass down whether it is still unresolved or currently shown (`realWelcomeActive`); this gate
+ * simply no-ops the request while that is true, rather than opening and risking a collision. This
+ * is the simple, defensible reading the review called out as acceptable: if the real welcome is
+ * already showing (or about to), "Show the welcome" from Help is moot anyway -- the person is
+ * either already looking at it or about to be. A due privacy question already no-ops this same
+ * tap for a different, pre-existing reason: `WelcomeScreen.js`'s own `if (due.length > 0) return
+ * null;` makes even a successfully-opened replay instance render nothing while a privacy question
+ * is due, inherited here unchanged.
+ */
+function WelcomeReplayGate({ navigationRef, realWelcomeActive }) {
+  const [open, setOpen] = useState(false);
+
+  // The bridge listener below is registered once (empty deps) and must never close over a stale
+  // `realWelcomeActive` value, so its current value is read through a ref kept in sync every
+  // render rather than captured at subscribe time.
+  const realWelcomeActiveRef = useRef(realWelcomeActive);
+  useEffect(() => { realWelcomeActiveRef.current = realWelcomeActive; }, [realWelcomeActive]);
+
+  useEffect(() => onWelcomeReplayRequested(() => {
+    // No-op while the real instance is still resolving its own status, or is currently shown --
+    // see this component's own doc comment above for why.
+    if (!realWelcomeActiveRef.current) setOpen(true);
+  }), []);
+
+  if (!open) return null;
+
+  return <WelcomeScreen navigationRef={navigationRef} replay onFinish={() => setOpen(false)} />;
+}
+
+// 084 T014: each screen that has a New style is drawn through `withScreenStyle` (Classic until a
+// New is registered and chosen). Home and Friends hold `HomeStack` / `FriendsStack`; tab names are
+// unchanged. Made once, at module level, so the components keep their identity.
+const HomeTab = withCaptureFab(HomeStack, { screen: 'home' });
+const JournalTab = withCaptureFab(withScreenStyle('journal', JournalScreen), { screen: 'journal' });
 // The Family tab holds `FamilyStack` (`FamilyHome` + `FamilyOf`), so re-centring on somebody
 // else's family pushes *inside* the tab: the phone's Back steps one family and the bottom tab bar
 // stays visible (038 FR-010, FR-015, research R1).
-const FamilyTab = withCaptureFab(FamilyStack);
-const FriendsTab = withCaptureFab(FriendsScreen);
-const PlacesTab = withCaptureFab(PlacesScreen);
-const TimelineTab = withCaptureFab(TimelineScreen);
+const FamilyTab = withCaptureFab(FamilyStack, { screen: 'family' });
+const FriendsTab = withCaptureFab(FriendsStack, { screen: 'friends' });
+// 082 (FR-015): no add button on the Places tab (its top is one line); every other tab keeps it.
+const PlacesTab = withCaptureFab(PlacesScreen, { fab: false });
+const TimelineTab = withCaptureFab(withScreenStyle('timeline', TimelineScreen), { screen: 'timeline' });
+// The root Events page (opened from every calendar button), Classic or New.
+const EventsRoot = withScreenStyle('events', EventsScreen);
 
 function MainTabs() {
   const { palette } = useLook();
@@ -183,6 +305,15 @@ function AppNavigatorBody() {
     enabled: isAuthenticated,
   });
 
+  // 074 T069 fix round 1: the real, permanently-mounted `WelcomeScreen` instance's own resolved
+  // status ('checking' | 'shown' | 'hidden', `WelcomeScreen.js`), reported through the new
+  // `onStatusChange` prop so `WelcomeReplayGate` can tell whether it is safe to open a second,
+  // replay instance without ever having both visibly mounted at once. Starts at 'checking' --
+  // the same value the real instance's own `status` state starts at -- so a replay requested
+  // before the very first render settles is blocked by default, not let through by a guess.
+  const [realWelcomeStatus, setRealWelcomeStatus] = useState('checking');
+  const realWelcomeActive = realWelcomeStatus === 'checking' || realWelcomeStatus === 'shown';
+
   // 069 T061: an event link opened while signed out is kept and opened after sign-in.
   useSavedEventLink({ navigationRef, isAuthenticated, isLoading });
 
@@ -263,6 +394,39 @@ function AppNavigatorBody() {
                 presentation: 'card',
               }}
             />
+            {/* 074 (T056/T058): Settings, Account group, "Two-step sign-in" -- "Turn on" opens
+                SecondStepSetup; "Make new spare codes"/"Turn off" both open SecondStepManage with
+                {action}; both successful flows hand off to the shared SpareCodes. */}
+            <Stack.Screen
+              name="SecondStepSetup"
+              component={SecondStepSetupScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="SecondStepManage"
+              component={SecondStepManageScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="SpareCodes"
+              component={SpareCodesScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 074 (T059/T060): Settings, Account group, "Download my memories" (US3) -- a real
+                registered screen reached from a plain SettingsRow, like every sibling above. */}
+            <Stack.Screen
+              name="DownloadMemories"
+              component={DownloadMemoriesScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
             {/* 052 (T014): Settings, "Faces in your photos", and one person opened from it. */}
             <Stack.Screen
               name="People"
@@ -278,9 +442,63 @@ function AppNavigatorBody() {
                 presentation: 'card',
               }}
             />
+            {/* 071 (T011): Settings, Sharing section, "Groups" -- list, then new / edit on one screen. */}
+            <Stack.Screen
+              name="Groups"
+              component={GroupsScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="GroupEdit"
+              component={GroupEditScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="GroupPicture"
+              component={GroupPictureScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
             <Stack.Screen
               name="Import"
               component={ImportScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            <Stack.Screen
+              name="ChoosePhotos"
+              component={ChoosePhotosScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 073 (T012): Settings, Appearance group, "Journal look" -- see the import comment
+                above for why this currently points at a placeholder. */}
+            <Stack.Screen
+              name="JournalLook"
+              component={JournalLookScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 082 (T012): Settings, Appearance group, "Screen styles". */}
+            <Stack.Screen
+              name="ScreenStyles"
+              component={ScreenStylesScreen}
+              options={{
+                presentation: 'card',
+              }}
+            />
+            {/* 068 (T036, US1/US2.3): Journal -> Photos -> Share photos, opened by `PhotosSheet`. */}
+            <Stack.Screen
+              name="SharePhotos"
+              component={SharePhotosScreen}
               options={{
                 presentation: 'card',
               }}
@@ -348,7 +566,7 @@ function AppNavigatorBody() {
             />
             <Stack.Screen
               name="Events"
-              component={EventsScreen}
+              component={EventsRoot}
               options={{
                 presentation: 'card',
               }}
@@ -369,6 +587,9 @@ function AppNavigatorBody() {
             />
             {/* 069 T065: the full Invite guests page; the details screen opens it with `{ eventId, guests }`. */}
             <Stack.Screen name="EventGuests" component={EventGuestsScreen} options={{ presentation: 'card' }} />
+            {/* 070 T050: the event's memories page and the full Add a memory page. */}
+            <Stack.Screen name="EventMemories" component={EventMemoriesScreen} options={{ presentation: 'card' }} />
+            <Stack.Screen name="AddEventMemory" component={AddEventMemoryScreen} options={{ presentation: 'card' }} />
             {/* 046: Memories still to write. Registered beside Capture so Capture's "Back to the
                 list" finds it in its own navigator's route names. */}
             <Stack.Screen name="StoryBacklog" component={StoryBacklogScreen} />
@@ -398,9 +619,12 @@ function AppNavigatorBody() {
             options={{ gestureEnabled: false }}
           />
         ) : (
-          // Not authenticated: Show login
-          <Stack.Screen 
-            name="Login" 
+          // Not authenticated: Show login. 074 (T055, US2, fix round 1): the code step of a
+          // two-step sign-in is rendered by `LoginScreen` itself, in its own place -- the same
+          // pattern this screen already uses for `ForgotPasswordModal` -- rather than through a
+          // separate route here, so there is nothing to register for it.
+          <Stack.Screen
+            name="Login"
             component={LoginScreen}
             options={{
               animationTypeForReplace: 'pop',
@@ -412,6 +636,19 @@ function AppNavigatorBody() {
     {/* Over the app, not instead of it: navigation state underneath is kept, so after the last
         answer the person lands where they were going. Only when signed in and something is due. */}
     {isAuthenticated ? <PrivacyQuestionsGate /> : null}
+    {/* 074 (T061/T062, US4): same "over the app" pattern, one line below -- WelcomeScreen itself
+        reads usePrivacyStatus() and renders nothing while PrivacyQuestionsGate has something due,
+        so the two never compete for the same frame. */}
+    {isAuthenticated ? (
+      <WelcomeScreen navigationRef={navigationRef} onStatusChange={setRealWelcomeStatus} />
+    ) : null}
+    {/* 074 T069 (US6, FR-018, SC-008): Help's "Show the welcome" replay -- a second instance,
+        gated on the bridge rather than on authentication alone, so it only ever exists once
+        actually asked for. See WelcomeReplayGate's own doc comment above -- `realWelcomeActive`
+        (fix round 1) is what stops it ever being mounted at the same time as the real one. */}
+    {isAuthenticated ? (
+      <WelcomeReplayGate navigationRef={navigationRef} realWelcomeActive={realWelcomeActive} />
+    ) : null}
     </View>
   );
 }

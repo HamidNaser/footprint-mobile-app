@@ -144,3 +144,57 @@ describe('CaptureLocation', () => {
     });
   });
 });
+
+describe('CaptureLocation: a browser location problem is passed on in plain words (076 T030)', () => {
+  const { onLocationProblem } = require('../CaptureLocation');
+  beforeEach(() => {
+    jest.clearAllMocks();
+    clearCachedLocation();
+    setCaptureEnabled(true);
+    LocationService.getLastKnownLocation.mockResolvedValue(null);
+  });
+
+  it('tells a listener the message, and the capture still carries on with no place', async () => {
+    const listener = jest.fn();
+    const off = onLocationProblem(listener);
+    const error = Object.assign(new Error('denied'), { userMessage: 'Location is blocked.' });
+    LocationService.getCurrentLocation.mockRejectedValue(error);
+
+    expect(await withLocation({ id: 'p1' })).toEqual({ id: 'p1' });
+    expect(listener).toHaveBeenCalledWith('Location is blocked.');
+    off();
+  });
+
+  it('says nothing for an ordinary failure (the installed apps keep their silence)', async () => {
+    const listener = jest.fn();
+    const off = onLocationProblem(listener);
+    LocationService.getCurrentLocation.mockRejectedValue(new Error('timed out'));
+    expect(await stampLocation()).toBeNull();
+    expect(listener).not.toHaveBeenCalled();
+    off();
+  });
+
+  it('stops telling a listener once it has left', async () => {
+    const listener = jest.fn();
+    onLocationProblem(listener)();
+    LocationService.getCurrentLocation.mockRejectedValue(Object.assign(new Error('x'), { userMessage: 'm' }));
+    await stampLocation();
+    expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('CaptureLocation: a problem is reported only when no place is had at all (076 T030 fix)', () => {
+  const { onLocationProblem } = require('../CaptureLocation');
+  it('stays quiet when the fresh fix failed but a last known place stands in', async () => {
+    jest.clearAllMocks();
+    clearCachedLocation();
+    setCaptureEnabled(true);
+    const listener = jest.fn();
+    const off = onLocationProblem(listener);
+    LocationService.getCurrentLocation.mockRejectedValue(Object.assign(new Error('x'), { userMessage: 'm' }));
+    LocationService.getLastKnownLocation.mockResolvedValue({ latitude: 1, longitude: 2, accuracy: 3 });
+    expect(await stampLocation()).toEqual({ lat: 1, lng: 2, accuracy: 3 });
+    expect(listener).not.toHaveBeenCalled();
+    off();
+  });
+});

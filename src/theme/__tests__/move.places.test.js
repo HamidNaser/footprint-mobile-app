@@ -56,8 +56,9 @@ jest.mock('@react-navigation/native', () => {
 jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'me', name: 'Nadia', avatarUrl: null }, accessToken: 't' }),
 }));
-jest.mock('../../api/PlacesApi', () => ({
-  getPlaces: jest.fn(async () => [{
+// 077: the screen reads places and pictures in one call (getPlacesWithPictures).
+jest.mock('../../api/PlacesApi', () => {
+  const getPlaces = jest.fn(async () => [{
     id: 'niagara',
     name: 'Niagara Falls',
     subtitle: 'Canada',
@@ -74,10 +75,14 @@ jest.mock('../../api/PlacesApi', () => ({
       memoryCount: 1,
       hasUntoldStory: true,
     }],
-  }]),
-  getPlace: jest.fn(async () => null),
-  createMemoryRequest: jest.fn(),
-}));
+  }]);
+  return {
+    getPlaces,
+    getPlacesWithPictures: jest.fn(async () => ({ places: await getPlaces(), pictures: [] })),
+    getPlace: jest.fn(async () => null),
+    createMemoryRequest: jest.fn(),
+  };
+});
 jest.mock('../../services/MemoryQuestionsService', () => ({
   getReceivedMemoryQuestions: jest.fn().mockResolvedValue([]),
   updateMemoryQuestion: jest.fn(),
@@ -290,6 +295,9 @@ describe('what the tests above cannot see', () => {
     expect(placesColours(palettes.white)).toEqual({
       PRIMARY_COLOR: '#4361ee', PRIMARY_TEXT: '#4361ee', SURFACE_COLOR: '#ffffff', TEXT_COLOR: '#333333',
       TEXT_MUTED: '#666666', BORDER_COLOR: '#e0e0e0', BACKGROUND_COLOR: '#f0f4ff',
+      // 079 T035: the city tray's colour, the one role 079 adds (placesTray), on purpose; final-review
+      // fix: White #ffffff (was #f2f7ff, 1.02:1 on the panel), so the tray shows.
+      TRAY_COLOR: '#ffffff',
     });
     expect(placesColours(palettes.dark).SURFACE_COLOR).toBe(palettes.dark.surface);
     expect(placesColours(palettes.dark).PRIMARY_TEXT).toBe(palettes.dark.primaryText);

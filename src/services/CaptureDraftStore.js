@@ -1,5 +1,7 @@
+import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { getDatabase } from '../database';
+import { draftPiecesGoneMessage } from '../web/abilities';
 
 /**
  * The unsaved memory, kept on the phone and nowhere else.
@@ -69,6 +71,43 @@ export const DraftSlot = {
  * is one write rather than forty.
  */
 export const TEXT_DEBOUNCE_MS = 500;
+
+// 076: a browser has no document directory (it is null), so no copy is made and no file is deleted.
+// A piece keeps the blob address the browser gave it, which lasts for this visit.
+const isWeb = () => Platform.OS === 'web';
+
+/** A blob address is dead after a reload: reading it fails. Anything else is taken as readable. */
+async function blobIsReadable(uri) {
+  if (typeof fetch !== 'function') return true;
+  try {
+    await fetch(uri);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 076 (FR-009): on the phone browser, a draft restored from storage may hold photos or recordings
+ * whose blob address died with the old page. Those pieces are dropped from what is handed back and
+ * reported once (`droppedPieces`, `droppedMessage`, handed back beside the draft and never kept on
+ * the cached draft), so a restored draft never shows broken pieces silently. The stored row is
+ * rewritten without the dead pieces, so the next visit has nothing left to report.
+ * @returns {Promise<{draft: object, dropped: number}>}
+ */
+async function withoutDeadBlobs(draft) {
+  const checks = await Promise.all(
+    draft.pieces.map((piece) =>
+      !piece?.remote && typeof piece?.uri === 'string' && piece.uri.startsWith('blob:')
+        ? blobIsReadable(piece.uri)
+        : true
+    )
+  );
+  const pieces = draft.pieces.filter((_, i) => checks[i]);
+  const dropped = draft.pieces.length - pieces.length;
+  if (dropped === 0) return { draft, dropped: 0 };
+  return { draft: { ...draft, pieces }, dropped };
+}
 
 const DRAFTS_ROOT = `${FileSystem.documentDirectory}capture-drafts/`;
 
@@ -169,6 +208,7 @@ async function ensureSlotDirectory(slot) {
 
 /** True when this store copied the piece's file, and so is the one to delete it. */
 function ownsMedia(slot, piece) {
+  if (isWeb()) return false;
   return !!piece?.uri && !piece.remote && piece.uri.startsWith(slotDirectory(slot));
 }
 
@@ -182,7 +222,7 @@ function ownsMedia(slot, piece) {
  * @throws whatever the copy threw (a full disk, a vanished source). The caller records nothing.
  */
 async function adoptMedia(slot, piece) {
-  if (!piece?.uri || piece.remote) {
+  if (!piece?.uri || piece.remote || isWeb()) {
     return piece;
   }
 
@@ -291,8 +331,20 @@ async function editIsLive(db, entryLocalId) {
  *   updatedAt: string, pieces: object[], baseUpdatedAt: string|null}|null>}
  */
 export function load(slot) {
-  return withSlotLock(slot, () => loadHeld(slot));
+  return withSlotLock(slot, async () => {
+    // Not cleared on the way in: a first read inside addPiece or removePiece leaves its count here.
+    const draft = await loadHeld(slot);
+    const dropped = justDropped.get(slot) ?? 0;
+    justDropped.delete(slot);
+    // The notice rides beside the draft for this one answer; the cached draft never carries it.
+    return draft && dropped > 0
+      ? { ...draft, droppedPieces: dropped, droppedMessage: draftPiecesGoneMessage(dropped) }
+      : draft;
+  });
 }
+
+/** How many dead pieces the load in progress let go of, per slot (reported once, never stored). */
+const justDropped = new Map();
 
 /** `load`, with the slot's lock already held. */
 async function loadHeld(slot) {
@@ -301,7 +353,20 @@ async function loadHeld(slot) {
 
   // The draft in hand wins while it is unwritten: the row is then behind it, or not there yet.
   const inHand = unwritten.has(slot) ? cache.get(slot) ?? null : null;
-  const draft = inHand ?? (row ? fromRow(row) : null);
+  let draft = inHand ?? (row ? fromRow(row) : null);
+  let dropped = 0;
+  // A draft read from the row (a fresh visit) may point at blob addresses the old page took with it.
+  if (draft && !inHand && isWeb()) {
+    ({ draft, dropped } = await withoutDeadBlobs(draft));
+    if (dropped > 0) {
+      // Let the dead pieces go from the stored row too, so they are reported once, not every visit.
+      try {
+        await persist(draft);
+      } catch {
+        // The row keeps them; the next visit drops them again. Nothing is lost by that.
+      }
+    }
+  }
 
   if (!draft) {
     cache.delete(slot);
@@ -315,6 +380,7 @@ async function loadHeld(slot) {
   }
 
   cache.set(slot, draft);
+  if (dropped > 0) justDropped.set(slot, dropped);
   return draft;
 }
 
@@ -551,7 +617,7 @@ async function removeHeld(slot) {
   await db.runAsync('DELETE FROM capture_drafts WHERE id = ?', [slot]);
 
   try {
-    await FileSystem.deleteAsync(slotDirectory(slot), { idempotent: true });
+    if (!isWeb()) await FileSystem.deleteAsync(slotDirectory(slot), { idempotent: true });
   } catch (error) {
     // The row is the record, and it has gone. Files nobody lists are unreachable rather than
     // harmful, whereas rejecting here would report an error for a save that succeeded — and the
@@ -702,7 +768,7 @@ export function clearAllDrafts() {
       }
 
       try {
-        await FileSystem.deleteAsync(DRAFTS_ROOT, { idempotent: true });
+        if (!isWeb()) await FileSystem.deleteAsync(DRAFTS_ROOT, { idempotent: true });
       } catch (error) {
         if (!failure) failure = error;
       }

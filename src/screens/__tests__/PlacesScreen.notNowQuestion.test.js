@@ -28,10 +28,15 @@ jest.mock('@expo/vector-icons', () => {
   return { Ionicons: Icon, MaterialIcons: Icon, FontAwesome: Icon };
 });
 
-jest.mock('../../api/PlacesApi', () => ({
-  getPlaces: jest.fn(),
-  getPlace: jest.fn(),
-}));
+// 077: the screen reads places and pictures in one call; here it answers with whatever getPlaces does.
+jest.mock('../../api/PlacesApi', () => {
+  const getPlaces = jest.fn();
+  return {
+    getPlaces,
+    getPlace: jest.fn(),
+    getPlacesWithPictures: jest.fn(async () => ({ places: await getPlaces(), pictures: [] })),
+  };
+});
 
 jest.mock('../../services/MemoryQuestionsService', () => ({
   getReceivedMemoryQuestions: jest.fn(),
@@ -166,7 +171,7 @@ it('a put-off ("Not now") place-level question still shows on the place, with An
   getReceivedMemoryQuestions.mockResolvedValue([Q_PLACE_NOT_NOW]);
   const tree = await render();
 
-  act(() => { pressable(tree, 'places-group-c:CA').props.onPress(); });
+  /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
   act(() => { pressable(tree, 'place-card-niagara').props.onPress(); });
   await flush();
 
@@ -183,7 +188,11 @@ it('a put-off ("Not now") memory-level question still shows at the place, not va
   getReceivedMemoryQuestions.mockResolvedValue([Q_MEMORY_NOT_NOW]);
   const tree = await render();
 
-  act(() => { pressable(tree, 'places-group-c:CA').props.onPress(); });
+  /* 077 final-review fix: Canada, the path to the first place, opens on first load (US1 sc.1), so it is not tapped open. */
+  /* 079 (FR-006): only the selected place shows its years -- select Niagara first, then close its sheet. */
+  act(() => { pressable(tree, 'place-card-niagara').props.onPress(); });
+  await flush();
+  act(() => { tree.root.findAll((n) => n.props?.presentationStyle === 'pageSheet' && n.props?.visible && typeof n.props?.onRequestClose === 'function')[0]?.props.onRequestClose(); });
   act(() => { pressable(tree, 'place-year-niagara-2019').props.onPress(); });
   await flush();
 

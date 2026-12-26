@@ -77,6 +77,75 @@ jest.mock('./src/api/MediaApi', () => {
 });
 
 /**
+ * `ScreenStylesService` (082), stubbed to "no saved style, nothing to fetch".
+ *
+ * The Places screen asks it for the account's style every time it gains focus. Unstubbed, that
+ * reaches ApiClient -> NetInfo, whose native module is absent under jest, and it fails an
+ * unrelated test after it has finished. Every PlacesScreen suite written before 082 would need
+ * the same stub, so it lives here once. A suite that tests the service, or the screen's use of
+ * it, opts out with `jest.unmock('<path>/services/ScreenStylesService')`.
+ */
+jest.mock('./src/services/ScreenStylesService', () => {
+  const service = {
+    getCachedPlacesStyle: jest.fn(() => 'classic'),
+    getCachedScreenStyle: jest.fn(() => 'classic'),
+    isLoaded: jest.fn(() => true),
+    saveScreenStyle: jest.fn(async (_owner, _screen, value) => value),
+    loadCached: jest.fn(async () => {}),
+    fetchPlacesStyle: jest.fn(async () => 'classic'),
+    savePlacesStyle: jest.fn(async (_owner, style) => style),
+    addListener: jest.fn(() => () => {}),
+    clear: jest.fn(async () => {}),
+  };
+  return {
+    __esModule: true,
+    STYLE_CACHE_KEY: '@footprint/screen_styles',
+    PLACES_STYLES: { CLASSIC: 'classic', TREE: 'tree', CARDS: 'cards' },
+    DEFAULT_PLACES_STYLE: 'classic',
+    SCREEN_IDS: ['home', 'journal', 'family', 'friends', 'timeline', 'events'],
+    normalizePlacesStyle: (v) => (['classic', 'tree', 'cards'].includes(v) ? v : 'classic'),
+    ScreenStylesService: service,
+    default: service,
+  };
+});
+
+/**
+ * `CoverColourService` (084), stubbed to "no cached colour, nothing to fetch", for the same reason
+ * as `ScreenStylesService` above: a screen with a New style asks it for the cover colour, and
+ * unstubbed that reaches LookService -> ApiClient -> NetInfo, absent under jest. A suite that tests
+ * the service, or a screen's use of it, opts out with `jest.unmock('<path>/services/CoverColourService')`.
+ */
+jest.mock('./src/services/CoverColourService', () => {
+  const service = {
+    isLoaded: jest.fn(() => true),
+    getCachedColour: jest.fn(() => null),
+    loadCached: jest.fn(async () => {}),
+    refresh: jest.fn(async () => null),
+    addListener: jest.fn(() => () => {}),
+    clear: jest.fn(async () => {}),
+  };
+  return {
+    __esModule: true,
+    COVER_COLOUR_CACHE_KEY: '@footprint/cover_colour',
+    CoverColourService: service,
+    default: service,
+  };
+});
+
+/**
+ * `scriptFont` (084 T010), stubbed so importing `App.js` (which calls `loadScriptFont()` at load)
+ * never reaches the native `expo-font` module, absent under jest. The family reads as not loaded.
+ * `src/theme/__tests__/scriptFont.test.js` opts out with `jest.unmock('../scriptFont')`.
+ */
+jest.mock('./src/theme/scriptFont', () => ({
+  __esModule: true,
+  SCRIPT_FONT_FAMILY: 'DancingScript',
+  loadScriptFont: jest.fn(() => Promise.resolve()),
+  useScriptFont: () => undefined,
+  default: () => undefined,
+}));
+
+/**
  * `react-native-maps`, for the same reason and in the same spirit.
  *
  * It is native-only: importing it under jest reaches `TurboModuleRegistry.getEnforcing` and
@@ -225,3 +294,36 @@ jest.mock('expo-audio', () => {
 // mocks AsyncStorage itself overrides this.
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
+
+/**
+ * `expo-secure-store`, virtual.
+ *
+ * Feature 074 US5 (T048/T049): FR-012 moves the phone's sign-in into the phone's protected
+ * storage (Keychain on iOS, Keystore-backed on Android) through this package, via a new
+ * `SecureTokenStore`. T049 -- a later task -- is what actually adds `expo-secure-store` to
+ * `package.json`; T048 (this mock) exists first, RED-phase, because `SecureTokenStore.test.js`
+ * has to import it before it is a real dependency at all. A plain `jest.mock('expo-secure-store',
+ * factory)` still resolves the real module path and fails the same way; `{ virtual: true }` is
+ * what tells jest the module need not exist on disk.
+ *
+ * Placed in the shared setup, not only in `SecureTokenStore.test.js`, for the same reason
+ * `react-native-maps` and `expo-video` are above: any other suite that imports a file which
+ * reaches `SecureTokenStore` -- directly or transitively -- would otherwise fail at *import*
+ * time, before a single test runs, the moment such a file exists.
+ *
+ * An in-memory Map stands in for the Keychain/Keystore: `getItemAsync`/`setItemAsync`/
+ * `deleteItemAsync` behave like a real key-value store, and `isAvailableAsync` reports
+ * available. A suite driving the harder cases -- a write that fails, storage reported
+ * unavailable, a read that throws -- declares its own `jest.mock('expo-secure-store', ...)`
+ * (as `SecureTokenStore.test.js` does), and that wins over this one.
+ */
+jest.mock('expo-secure-store', () => {
+  const store = new Map();
+  return {
+    __esModule: true,
+    getItemAsync: jest.fn(async (key) => (store.has(key) ? store.get(key) : null)),
+    setItemAsync: jest.fn(async (key, value) => { store.set(key, value); }),
+    deleteItemAsync: jest.fn(async (key) => { store.delete(key); }),
+    isAvailableAsync: jest.fn(async () => true),
+  };
+}, { virtual: true });

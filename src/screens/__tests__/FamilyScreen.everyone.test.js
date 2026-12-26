@@ -23,7 +23,7 @@ jest.mock('@expo/vector-icons', () => {
 jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
-jest.mock('../../services/FamilyService', () => ({
+jest.mock('../../services/FamilyService', () => ({ getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(),
   getFamilyAccess: jest.fn(), getFamilyOf: jest.fn(), getEveryone: jest.fn(), getMemoryCounts: jest.fn(),
 }));
 jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), findFamilyLink: jest.fn() }));
@@ -110,10 +110,10 @@ describe('your own family: the merged list', () => {
     expect(says(await mountEveryone(), '1 person')).toBe(true);
   });
 
-  it('puts close family under "Close family" and the rest under "Other family", once each', async () => {
+  it('puts close family under "Close family · N" and the rest under "Other family · N", once each (078 FR-006)', async () => {
     const texts = allTexts(await mountEveryone());
-    const close = texts.indexOf('Close family');
-    const other = texts.indexOf('Other family');
+    const close = texts.indexOf('Close family · 1');
+    const other = texts.indexOf('Other family · 3');
     expect(close).toBeGreaterThan(-1);
     expect(other).toBeGreaterThan(close);
     for (const name of ['Omar']) expect(texts.indexOf(name)).toBeGreaterThan(close);
@@ -125,8 +125,8 @@ describe('your own family: the merged list', () => {
   it('leaves out a heading with nobody under it', async () => {
     getEveryone.mockResolvedValue([DANA]);
     const root = await mountEveryone();
-    expect(says(root, 'Close family')).toBe(false);
-    expect(says(root, 'Other family')).toBe(true);
+    expect(allTexts(root).some((t) => t.startsWith('Close family'))).toBe(false);
+    expect(says(root, 'Other family · 1')).toBe(true);
   });
 
   it('shows the relationship in the app\'s wording, and a custom word as typed', async () => {
@@ -294,8 +294,8 @@ describe("somebody else's family", () => {
     });
     await flush();
     expect(says(root, 'Yusuf')).toBe(true);
-    expect(says(root, 'Close family')).toBe(false);
-    expect(says(root, 'Other family')).toBe(false);
+    expect(allTexts(root).some((t) => t.startsWith('Close family'))).toBe(false);
+    expect(allTexts(root).some((t) => t.startsWith('Other family'))).toBe(false);
     expect(allTexts(root).some((t) => /\d+ (people|person)/.test(t))).toBe(false);
     expect(getEveryone).not.toHaveBeenCalled();
     expect(getMemoryCounts).not.toHaveBeenCalled();

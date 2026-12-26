@@ -35,7 +35,8 @@
     },
     "web": {
       "favicon": "./assets/favicon.png",
-      "bundler": "metro"
+      "bundler": "metro",
+      "output": "single"
     },
     "extra": {
       "eas": {
@@ -53,6 +54,7 @@
       "expo-sqlite",
       "expo-web-browser",
       "expo-font",
+      "expo-secure-store",
       "@react-native-community/datetimepicker",
       "expo-status-bar",
       [
@@ -72,7 +74,16 @@
         }
       ],
       "expo-video",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-media-library",
+        {
+          "granularPermissions": ["photo"],
+          "isAccessMediaLocationEnabled": true,
+          "photosPermission": "FootPrint needs photo library access to save and share your memories.",
+          "savePhotosPermission": "FootPrint needs photo library access to save and share your memories."
+        }
+      ]
     ]
   }
 }

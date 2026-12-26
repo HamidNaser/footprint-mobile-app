@@ -236,6 +236,11 @@ export function moreOptionsLabel(name) {
   return `More options for ${name}`;
 }
 
+/** 088: the first row of a request card's inline block area, "Block X" with the first name. */
+export function blockFirstLabel(name) {
+  return `Block ${firstName(name)}`;
+}
+
 // Blocked people (T035, FR-024): Settings -> Privacy. Unblocking brings old memories back and reconnects nothing (048).
 export const BLOCKED_PEOPLE_TITLE = 'Blocked people';
 export const BLOCKED_PEOPLE_ROW_SUBTITLE = 'People you blocked, and Unblock';
@@ -296,9 +301,24 @@ export function requestsBannerLabel(count) {
   return Number.isFinite(count) && count > 0 ? `${REQUESTS_TITLE} ${count} \u203A` : `${REQUESTS_TITLE} \u203A`;
 }
 
-/** "Suggestions 3" on the Home chip; with none waiting, just "Suggestions" (FR-026). */
-export function suggestionsChipLabel(base, count) {
-  return Number.isFinite(count) && count > 0 ? `${base} ${count}` : base;
+/**
+ * The Home chip's visible label for Suggestions -- always just the base word now (068 T038,
+ * FR-013): the waiting count moved off this label and onto a red `NotificationBadge` instead
+ * (`suggestionsAccessibilityLabel` carries it for a screen reader). Kept as a function, not
+ * collapsed to the plain constant, so a caller passing a count is not silently wrong.
+ */
+export function suggestionsChipLabel(base) {
+  return base;
+}
+
+/**
+ * What a screen reader hears for the Suggestions chip, carrying the waiting count the visible
+ * label no longer shows (068 T038, FR-013): "Suggestions, 3 waiting", or just "Suggestions" at
+ * 0, null, undefined, or an unreadable (negative/non-finite) count -- "cannot be read" reads the
+ * same as "none waiting".
+ */
+export function suggestionsAccessibilityLabel(base, count) {
+  return Number.isFinite(count) && count > 0 ? `${base}, ${count} waiting` : base;
 }
 
 // Counter-question (T044, FR-013): the two words do not fit; the sender changes their own or withdraws.
@@ -483,4 +503,52 @@ export function blockConfirmTitle(name) {
 export function blockConfirmBody(name) {
   const x = firstName(name);
   return `You won't see each other's memories or comments, and ${x} can't find you or send you requests. ${x} isn't told.`;
+}
+
+// 072 T027 (US7, R10): suggested corrections to a box someone added by hand, in the same Requests lists.
+export const SUGGESTION_BUSY_TEXT = 'One moment\u2026';
+export const SUGGESTION_FAILED_TEXT = "Couldn't answer \u2014 try again";
+export const SUGGESTION_ANSWERED_TEXT = 'This was already answered.';
+export const SUGGESTION_NO_LONGER_FITS_TEXT = 'These years no longer fit the box as it is now. You can decline it.';
+export const SUGGESTION_BOX_GONE_TEXT = 'That box was deleted, so there is nothing to change.';
+export const SUGGESTION_OFFLINE_TEXT = 'A connection is needed to answer.';
+
+/** Plain words for a failed accept or decline (`err.status`, `err.reason`), or `null` when it was just a failure. */
+export function suggestionErrorText(err) {
+  if (err?.offline) return SUGGESTION_OFFLINE_TEXT;
+  if (err?.status === 409) {
+    if (err.reason === 'no_longer_fits') return SUGGESTION_NO_LONGER_FITS_TEXT;
+    if (err.reason === 'box_gone') return SUGGESTION_BOX_GONE_TEXT;
+    if (err.reason === 'answered') return SUGGESTION_ANSWERED_TEXT;
+  }
+  return SUGGESTION_FAILED_TEXT;
+}
+
+const first = (name) => String(name || '').trim() || 'Someone';
+
+/** "Mira suggests a correction to Hamza". */
+export function suggestionLine(item) {
+  return `${first(item?.fromName)} suggests a correction to ${item?.boxName || 'a box'}`;
+}
+
+/** The lines "Born: now 1921, suggested 1923" for each suggested field. `current` (the box now) beats `before` (what the sender saw). */
+export function suggestionChangeLines(item) {
+  const changes = item?.changes || {};
+  const now = item?.current || item?.before || {};
+  const shown = (v) => (v === undefined || v === null || v === 0 || v === '' ? 'not set' : String(v));
+  const lines = [];
+  if (changes.name !== undefined) lines.push(`Name: now ${shown(now.name)}, suggested ${shown(changes.name)}`);
+  if (changes.birthYear !== undefined) lines.push(`Born: now ${shown(now.birthYear)}, suggested ${shown(changes.birthYear)}`);
+  if (changes.deathYear !== undefined) lines.push(`Died: now ${shown(now.deathYear)}, suggested ${shown(changes.deathYear)}`);
+  else if (changes.hasDied !== undefined) lines.push(`Has died: now ${now.hasDied ? 'yes' : 'no'}, suggested ${changes.hasDied ? 'yes' : 'no'}`);
+  return lines;
+}
+
+/** The sender's view: waiting, or the adder's answer. */
+export function sentSuggestionLine(item) {
+  const to = first(item?.toName);
+  const box = item?.boxName || 'a box';
+  if (item?.status === 'accepted') return `${to} accepted your correction to ${box}. The box now shows it.`;
+  if (item?.status === 'declined') return `${to} declined your correction to ${box}. The box is unchanged.`;
+  return `Waiting for ${to} to answer your correction to ${box}`;
 }

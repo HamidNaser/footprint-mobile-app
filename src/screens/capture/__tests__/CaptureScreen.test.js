@@ -292,6 +292,11 @@ jest.mock('../../../services/CaptureLocation', () => {
     setCaptureEnabled: jest.fn(),
     isCaptureEnabled: jest.fn(() => true),
     clearCachedLocation: jest.fn(),
+    // The phone browser's location problems arrive here (076 T030); the test calls the listener.
+    onLocationProblem: jest.fn((listener) => {
+      api.__problemListener = listener;
+      return () => { api.__problemListener = null; };
+    }),
   };
 
   return {
@@ -2157,6 +2162,44 @@ describe('CaptureScreen: a capture that could not be kept is reported, earlier p
 // A refused permission
 // ============================================================
 
+describe('CaptureScreen: a place the browser could not give is said in plain words (076 T030)', () => {
+  it('shows the message, and the other buttons keep working', async () => {
+    const { Platform } = require('react-native');
+    const original = Platform.OS;
+    Platform.OS = 'web';
+    try {
+      const tree = await render();
+      expect(CaptureLocation.onLocationProblem).toHaveBeenCalled();
+      await act(async () => {
+        CaptureLocation.__problemListener('Your browser cannot find where you are here.');
+      });
+      expect(textAt(tree, 'capture-permission-notice')).toBe('Your browser cannot find where you are here.');
+      expect(pressable(tree, 'capture-type-button').props.disabled).toBeFalsy();
+    } finally {
+      Platform.OS = original;
+    }
+  });
+});
+
+describe('CaptureScreen: the phone browser sends its own microphone message (076 T029)', () => {
+  it('shows that message, without an Open Settings button, and Type keeps working', async () => {
+    const { Platform } = require('react-native');
+    const original = Platform.OS;
+    Platform.OS = 'web';
+    try {
+      const tree = await render();
+      await act(async () => {
+        voiceBar.__props().onPermissionDenied('The microphone is blocked for this page.');
+      });
+      expect(textAt(tree, 'capture-permission-notice')).toBe('The microphone is blocked for this page.');
+      expect(tree.root.findAll((n) => n.props?.testID === 'capture-open-settings-button')).toHaveLength(0);
+      expect(pressable(tree, 'capture-type-button').props.disabled).toBeFalsy();
+    } finally {
+      Platform.OS = original;
+    }
+  });
+});
+
 describe('CaptureScreen: a refused permission leaves the other buttons working', () => {
   it('says the microphone was refused, and Type and Camera keep working', async () => {
     const tree = await render();
@@ -2434,6 +2477,32 @@ describe('CaptureScreen: the unsaved memory is written whenever it may be taken 
 });
 
 describe('CaptureScreen: tapping + reopens the unsaved memory with every piece (FR-013)', () => {
+  // 076 T031: on the phone browser the store drops photos the old page took with it and says so.
+  it('shows the stores plain message when it dropped pieces from a restored draft', async () => {
+    CaptureDraftStore.load.mockImplementation(async () => ({
+      ...storedDraft(FOUR_RESTORED_PIECES.slice(0, 1)),
+      droppedPieces: 1,
+      droppedMessage: 'A photo or recording from your draft is gone.',
+    }));
+
+    const tree = await render();
+
+    expect(textAt(tree, 'capture-permission-notice')).toBe('A photo or recording from your draft is gone.');
+    expect(rows(tree)).toHaveLength(1);
+  });
+
+  it('shows the message even when nothing at all is left of the draft', async () => {
+    CaptureDraftStore.load.mockImplementation(async () => ({
+      ...storedDraft([]),
+      droppedPieces: 2,
+      droppedMessage: 'Two photos from your draft are gone.',
+    }));
+
+    const tree = await render();
+
+    expect(textAt(tree, 'capture-permission-notice')).toBe('Two photos from your draft are gone.');
+  });
+
   // US2-3, and the independent test for this story: a note, a clip and the rest are all
   // back. One of each kind, because a restore that handled only the kinds with media -- or
   // only text -- would be the same loss with a narrower blast radius.
@@ -2871,6 +2940,26 @@ describe('CaptureScreen: a draft left behind by a save that worked does not come
    * second time -- the person's afternoon in their Journal twice, which is exactly the defect
    * the save path refuses to report a successful save as a failure in order to avoid.
    */
+  // 076 review polish: the "pieces are gone" notice belongs to a draft that is actually restored,
+  // not to one that is being let go because it was already saved.
+  it('says nothing about dropped pieces when the draft is let go as already saved', async () => {
+    const first = await render();
+    const localId = await saveLeavingTheDraftBehind(first);
+    await tap(first, 'capture-close-button');
+
+    CaptureDraftStore.load.mockImplementation(async () => ({
+      ...storedDraft(leftoverNote(localId)),
+      droppedPieces: 1,
+      droppedMessage: 'A photo or recording from your draft is gone.',
+    }));
+    CaptureDraftStore.clearAfterSave.mockClear();
+
+    const second = await render();
+
+    expect(CaptureDraftStore.clearAfterSave).toHaveBeenCalled();
+    expect(has(second, 'capture-permission-notice')).toBe(false);
+  });
+
   it('lets it go the next time + is tapped, and offers no phantom unsaved memory', async () => {
     const first = await render();
     const localId = await saveLeavingTheDraftBehind(first);

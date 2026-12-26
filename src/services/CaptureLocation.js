@@ -49,6 +49,30 @@ let cachedAt = 0;
 /** Turned off by a user setting; when false nothing is captured and nothing is asked. */
 let enabled = true;
 
+/**
+ * Who wants to hear that a location could not be had, in plain words (feature 076 T030).
+ * Only the phone browser's location service attaches a `userMessage` to its errors, so on the
+ * installed apps nobody is ever told anything and nothing changes.
+ */
+const problemListeners = new Set();
+
+export function onLocationProblem(listener) {
+  problemListeners.add(listener);
+  return () => problemListeners.delete(listener);
+}
+
+function reportProblem(error) {
+  const message = error?.userMessage;
+  if (typeof message !== 'string' || !message) return;
+  problemListeners.forEach((listener) => {
+    try {
+      listener(message);
+    } catch {
+      // A listener's trouble must never cost the memory its save.
+    }
+  });
+}
+
 /** The shape the backend stores, or null. Never a partial. */
 function toCoordinate(location) {
   if (!location || !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) {
@@ -78,6 +102,7 @@ export async function stampLocation() {
     return cached;
   }
 
+  let freshError = null;
   try {
     const fresh = await LocationService.getCurrentLocation({
       // Balanced rather than best: a memory needs to know which city, not which doorway,
@@ -92,19 +117,24 @@ export async function stampLocation() {
       cachedAt = Date.now();
       return coordinate;
     }
-  } catch {
+  } catch (error) {
     // Expected often enough to be unremarkable: permission refused, indoors, aeroplane
     // mode, a cold start that outran the timeout.
+    freshError = error;
   }
 
+  let lastKnown = null;
   try {
     // A stale fix beats no fix. Somewhere approximately right is far more useful to a
     // timeline than a memory that happened nowhere.
     const last = await LocationService.getLastKnownLocation();
-    return toCoordinate(last);
+    lastKnown = toCoordinate(last);
   } catch {
-    return null;
+    lastKnown = null;
   }
+  // Said only when there is no place at all; a stand-in place is not a problem for the person.
+  if (!lastKnown) reportProblem(freshError);
+  return lastKnown;
 }
 
 /**
@@ -145,4 +175,4 @@ export function clearCachedLocation() {
   cachedAt = 0;
 }
 
-export default { stampLocation, withLocation, setCaptureEnabled, isCaptureEnabled, clearCachedLocation };
+export default { onLocationProblem, stampLocation, withLocation, setCaptureEnabled, isCaptureEnabled, clearCachedLocation };

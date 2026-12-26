@@ -12,7 +12,7 @@ jest.mock('@expo/vector-icons', () => {
 jest.mock('../../hooks/useFamilyTree', () => ({ useFamilyTree: jest.fn() }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 jest.mock('../../hooks/useConnectionStars', () => ({ useConnectionStars: () => undefined }));
-jest.mock('../../services/FamilyService', () => ({ getFamilyAccess: jest.fn(), getFamilyOf: jest.fn() }));
+jest.mock('../../services/FamilyService', () => ({ getJoins: jest.fn(async () => []), settledJoinIds: () => new Map(), getFamilyAccess: jest.fn(), getFamilyOf: jest.fn() }));
 jest.mock('../../services/RequestsService', () => ({ block: jest.fn(), getSent: jest.fn(), getSummary: jest.fn() }));
 // 053 T010: useWaitingCount also folds in the Hub's own pending-question count -- not this
 // test's concern, kept empty and settled so the banner's count is the Users one alone.

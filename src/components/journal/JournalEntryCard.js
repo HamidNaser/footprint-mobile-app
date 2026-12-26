@@ -30,7 +30,7 @@ import { NetworkMonitor } from '../../sync/NetworkMonitor';
 import { ShareState } from '../../database/schema';
 // One copy of the words, shared with `JournalEntryDetail` -- the screen a tap on this card
 // opens, which must not say "Family" over a memory this card has just called not shared.
-import { SHARE_LINES, NOT_SHARED_YET, peopleCountLabel } from './shareLabels';
+import { SHARE_LINES, NOT_SHARED_YET, PUBLIC_AUDIENCE, peopleCountLabel } from './shareLabels';
 import MemoryRouteMap, {
   MEMORY_ROUTE_MAP_GAP,
   memoryRouteMapSlotHeight,
@@ -49,6 +49,25 @@ import { pieceIsAddedLater } from '../../utils/addedLater';
 import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { inkFor } from '../../theme/palettes';
+// 073 T009 (FR-006, US2): the account's journal look -- font, size, colour -- applied to the
+// entry's text content only. `useAccountLook()` (T010 fix round 1, C2) seeds from `LookService`'s
+// already-resolved cache -- no network or storage touched here, and never `null`/`undefined`
+// before the first load (it reads as `DEFAULT_LOOK`, which renders exactly today's appearance) --
+// and re-renders this card if that cache later changes (a fetch `JournalScreen` triggers once per
+// mount resolving after this card already drew, or a future save). It does not itself trigger a
+// fetch: many cards mount this hook at once, one per entry on screen, and must not turn into one
+// Hub round trip each. `getJournalTextStyle` (T008) turns that look, the phone's own White/Dark
+// theme and its palette into the actual style; `isFontAvailable` (T011) is handed through as
+// `fontAvailable` so Handwriting/Elegant never draw literally-named-but-unregistered fonts before
+// `loadJournalFonts` (`App.js`) has finished loading them -- the style falls back to Default until
+// then, exactly as `getJournalTextStyle`'s own `fontAvailable` contract promises.
+import { useAccountLook } from '../../hooks/useAccountLook';
+import { getJournalTextStyle } from '../../theme/journalLook';
+// `useFontsReady` (final review, I2): Caveat and Playfair Display load at app start, fire and
+// forget, and `isFontAvailable` answers "not yet" until they land. Without a subscription this
+// card asked once, drew Default, and never asked again -- so a font that finished *after* this
+// card first drew stayed invisible for the rest of the session.
+import { isFontAvailable, useFontsReady } from '../../theme/fonts';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_PADDING = 16;
@@ -322,7 +341,7 @@ const SyncStatusBadge = ({ status }) => {
 /**
  * Text block component
  */
-const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater }) => {
+const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, addedLater, textStyle }) => {
   const styles = useStyles();
   const [isExpanded, setIsExpanded] = useState(false);
   const MAX_LENGTH = 300;
@@ -338,7 +357,11 @@ const TextBlock = memo(({ content, isFirst, badge, highlighted, onMeasure, added
       badgeAbove
       badgeStyle={styles.pieceBadgeInline}
     >
-      <Text style={styles.textContent}>
+      {/* The account's look (FR-006), on the entry's words only -- `styles.textContent` stays the
+          base (today's size 15/22 and `p.textLabel`), and `textStyle` overrides exactly the three
+          fields `getJournalTextStyle` decides. Nothing else about this block -- its spacing, the
+          badge, "Read more" -- is touched (FR-012). */}
+      <Text style={[styles.textContent, textStyle]}>
         {displayText}
         {shouldTruncate && !isExpanded && '...'}
       </Text>
@@ -634,12 +657,28 @@ const formatRelativeTime = (timestamp) => {
 /**
  * Visibility config for display
  */
+// 071 T007 (FR-001): the audience button's own icons -- only lock, people or globe -- kept apart
+// from the audience line's icons above, which stay as they are.
+const AUDIENCE_BUTTON_ICON = {
+  private: 'lock-closed',
+  custom: 'people-outline',
+  immediate_family: 'people-outline',
+  family: 'people-outline',
+  friends: 'people-outline',
+  family_friends: 'globe-outline',
+  public: 'globe',
+};
+// Shown when the audience cannot be determined: the button stays, claiming nothing.
+const AUDIENCE_BUTTON_UNKNOWN_ICON = 'ellipsis-horizontal-circle-outline';
+
 const VISIBILITY_DISPLAY = {
   private: { icon: 'lock-closed', label: 'Only Me' },
   immediate_family: { icon: 'heart', label: 'Close family' },
   family: { icon: 'people', label: 'All family' },
   friends: { icon: 'person-add', label: 'Friends' },
   family_friends: { icon: 'globe-outline', label: 'Family & Friends' },
+  // Shown only (071 FR-020): never offered, so `reshareSelected` below ignores it.
+  public: PUBLIC_AUDIENCE,
 };
 
 /**
@@ -656,7 +695,13 @@ export const JournalEntryCard = memo(({
   // Alert it used to drive -- (entry) => void, called directly on a tap with no menu in
   // between (FR-001, FR-018, research R10).
   onEdit,
-  onReact,           // Callback when user reacts: (entryId, reactionKey) => void
+  // 071 T007: the audience icon's callback, (entry) => void; no icon without it.
+  onChangeAudience,
+  // 070 T054: an optional extra small icon button beside the author's own actions,
+  // { label, onPress, icon? }. Given only by a screen that wants it ("Take off this event" on an
+  // event's memories page); without it the card is drawn exactly as before.
+  extraAction,
+  onReact,          // Callback when user reacts: (entryId, reactionKey) => void
   onAddResponse,     // Callback when user adds response: (entryId, text) => void
   onViewResponses,   // Callback to view all responses
   onReshare,         // The audience chosen again for a refused share: (entry, choice) => void -- a word or { visibility: 'custom', sharedWith }
@@ -688,9 +733,24 @@ export const JournalEntryCard = memo(({
   style,
 }) => {
   const styles = useStyles();
-  const { palette } = useLook();
+  const { look: theme, palette } = useLook();
   const primaryColor = primaryColorProp === undefined ? palette.accent : primaryColorProp;
   const primaryInk = inkFor(palette, primaryColor);
+  // 073 T009 (FR-006, FR-012); T010 fix round 1 (C2): the account's look, reactive via
+  // `useAccountLook()` -- a card render never waits on the network or AsyncStorage, and this
+  // card updates itself once a fetch resolves after it has already drawn. `useMemo` so a
+  // re-render that changes neither the look, the theme nor the palette reuses the same style
+  // object, which keeps `TextBlock`'s own `memo` from re-rendering every text block in the card
+  // for an unrelated prop change elsewhere on it.
+  const accountLook = useAccountLook();
+  // Changes when a journal font finishes loading, and never otherwise. Not read -- it is in the
+  // dependency list so the style below is recomputed once `isFontAvailable`'s answer changes
+  // (final review, I2).
+  const fontsReady = useFontsReady();
+  const journalTextStyle = useMemo(
+    () => getJournalTextStyle(accountLook, theme, palette, { fontAvailable: isFontAvailable }),
+    [accountLook, theme, palette, fontsReady],
+  );
   // Determine if this is the current user's entry — the same rule `JournalScreen` applies to
   // decide whether Edit is offered and whether it is allowed (`isOwnMemory`, above).
   const isOwnEntry = isOwnMemory(entry, currentUserId);
@@ -745,7 +805,7 @@ export const JournalEntryCard = memo(({
   // 065: a memory waiting to be sent to Close family ticks Close family.
   const reshareSelected = entry.pendingAudienceKind === 'immediate_family'
     ? 'immediate_family'
-    : VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
+    : entry.visibility !== 'public' && VISIBILITY_DISPLAY[entry.visibility] ? entry.visibility : null;
 
   // ---------------------------------------------------------------------------------------
   // The numbers on the pieces, and the map under them (FR-022 to FR-025)
@@ -886,6 +946,7 @@ export const JournalEntryCard = memo(({
             highlighted={isLit(blockBadge)}
             onMeasure={onPieceLayout}
             addedLater={pieceIsAddedLater(block, entry)}
+            textStyle={journalTextStyle}
           />
         );
 
@@ -953,6 +1014,14 @@ export const JournalEntryCard = memo(({
       ? VISIBILITY_DISPLAY.immediate_family
       : VISIBILITY_DISPLAY[entry.visibility];
 
+  // Unknown audience (the line shows nothing) gets a neutral icon, never a guess.
+  const audienceButtonIcon = !audience
+    ? AUDIENCE_BUTTON_UNKNOWN_ICON
+    : peopleLabel
+      ? AUDIENCE_BUTTON_ICON.custom
+      : AUDIENCE_BUTTON_ICON[entry.pendingAudienceKind === 'immediate_family' ? 'immediate_family' : entry.visibility]
+        || AUDIENCE_BUTTON_UNKNOWN_ICON;
+
   return (
     <View style={[styles.card, style]}>
       {/* Header */}
@@ -1002,6 +1071,31 @@ export const JournalEntryCard = memo(({
             `HomeScreen`, `PersonJournalScreen`, `FamilySummaryScreen` all render this card over
             the reader's own memories but never passed a handler, so the pencil appeared and
             `onEdit?.(entry)` quietly did nothing on tap. */}
+        {/* 071 T007 (FR-001): the audience icon, beside the pencil, on the same gate. It reuses
+            the audience line's own icon (`audience.icon`) so the two always agree; the line's
+            text is untouched (FR-006). */}
+        {isOwnEntry && entry.readOnly !== true && typeof onChangeAudience === 'function' && (
+          <TouchableOpacity
+            testID={`memory-audience-${entry.localId || entry.id}`}
+            style={styles.menuButton}
+            accessibilityRole="button"
+            accessibilityLabel="Change who can see this memory"
+            onPress={() => onChangeAudience(entry)}
+          >
+            <Ionicons name={audienceButtonIcon} size={20} color={palette.textMuted} />
+          </TouchableOpacity>
+        )}
+        {isOwnEntry && entry.readOnly !== true && extraAction && typeof extraAction.onPress === 'function' && (
+          <TouchableOpacity
+            testID={`memory-extra-action-${entry.localId || entry.id}`}
+            style={styles.menuButton}
+            accessibilityRole="button"
+            accessibilityLabel={extraAction.label}
+            onPress={() => extraAction.onPress(entry)}
+          >
+            <Ionicons name={extraAction.icon || 'remove-circle-outline'} size={20} color={palette.textMuted} />
+          </TouchableOpacity>
+        )}
         {isOwnEntry && entry.readOnly !== true && typeof onEdit === 'function' && (
           <TouchableOpacity
             testID={`memory-edit-${entry.localId || entry.id}`}

@@ -39,18 +39,74 @@ async function request(url, accessToken, options = {}) {
 
 const malformed = () => fail('Unexpected answer from the server', 'malformed_response');
 
-/** The person's groups: `[{ id, name, memberCount }]`. An empty list means "no groups". */
+/** One group of a Users answer as `{ id, name, memberIds, memberCount, picture, members }`; a bad shape throws. */
+function adaptGroup(g) {
+  if (!g || typeof g.id !== 'string' || !g.id || typeof g.name !== 'string') throw malformed();
+  if (!Array.isArray(g.members)) throw malformed();
+  const members = g.members.map((m) => {
+    if (!m || typeof m.id !== 'string' || !m.id) throw malformed();
+    return { id: m.id, avatarUrl: typeof m.avatarUrl === 'string' && m.avatarUrl ? m.avatarUrl : null };
+  });
+  const memberIds = members.map((m) => m.id);
+  const memberCount = Number.isInteger(g.memberCount) ? g.memberCount : memberIds.length;
+  // (075) `picture` is a key (text) or null; `members` keep each person's photo (null = initials).
+  const picture = typeof g.picture === 'string' && g.picture ? g.picture : null;
+  return { id: g.id, name: g.name, memberIds, memberCount, picture, members };
+}
+
+/** The person's groups: `[{ id, name, memberIds, memberCount, picture, members: [{ id, avatarUrl }] }]`. An empty list means "no groups". */
 export async function listGroups(accessToken) {
   const data = await request(`${BASE}/users/me/groups`, accessToken);
   if (!data || !Array.isArray(data.groups)) throw malformed();
-  return data.groups.map((g) => {
-    if (!g || typeof g.id !== 'string' || !g.id || typeof g.name !== 'string') throw malformed();
-    const memberCount = Number.isInteger(g.memberCount)
-      ? g.memberCount
-      : Array.isArray(g.members) ? g.members.length : null;
-    if (memberCount === null) throw malformed();
-    return { id: g.id, name: g.name, memberCount };
+  return data.groups.map(adaptGroup);
+}
+
+const GROUPS = `${BASE}/users/me/groups`;
+
+/** (071) Makes a group. Throws with the server's message (e.g. a refused name). Returns the group. */
+export async function createGroup(name, memberIds, accessToken, picture) {
+  const data = await request(GROUPS, accessToken, {
+    method: 'POST',
+    // (075) `picture` is sent only when one is chosen; a new group otherwise starts on initials.
+    body: JSON.stringify({ name, memberUserIds: memberIds, ...(picture ? { picture } : {}) }),
   });
+  return adaptGroup(data);
+}
+
+/**
+ * (071) Renames a group; returns the group. (075) `picture` rides in the same PATCH, so name and
+ * picture are written together: missing = unchanged, '' = back to initials, a key = that picture.
+ */
+export async function renameGroup(groupId, name, accessToken, picture) {
+  const data = await request(`${GROUPS}/${encodeURIComponent(groupId)}`, accessToken, {
+    method: 'PATCH',
+    body: JSON.stringify(picture === undefined ? { name } : { name, picture }),
+  });
+  return adaptGroup(data);
+}
+
+/** (071) Adds people to a group; returns the group. */
+export async function addGroupMembers(groupId, userIds, accessToken) {
+  const data = await request(`${GROUPS}/${encodeURIComponent(groupId)}/members`, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ memberUserIds: userIds }),
+  });
+  return adaptGroup(data);
+}
+
+/** (071) Removes one person from a group; returns the group. */
+export async function removeGroupMember(groupId, userId, accessToken) {
+  const data = await request(
+    `${GROUPS}/${encodeURIComponent(groupId)}/members/${encodeURIComponent(userId)}`,
+    accessToken,
+    { method: 'DELETE' },
+  );
+  return adaptGroup(data);
+}
+
+/** (071) Deletes a group. The server answers with nothing; a failure throws. */
+export async function deleteGroup(groupId, accessToken) {
+  await request(`${GROUPS}/${encodeURIComponent(groupId)}`, accessToken, { method: 'DELETE' });
 }
 
 /** The user ids a group means right now. Never empty: nobody throws `nobody_in_group`. */
@@ -160,4 +216,31 @@ export async function previewFamily(accessToken) {
     notSet.push({ userId: person.id, name: personName(person) });
   }
   return { close, all, notSet };
+}
+
+/** The preview selections each of the sheet's words means (Only me means nobody: no selections). */
+const WORD_SELECTIONS = {
+  private: [],
+  immediate_family: [{ kind: 'immediate_family' }],
+  family: [{ kind: 'family' }],
+  friends: [{ kind: 'friends' }],
+  family_friends: [{ kind: 'family' }, { kind: 'friends' }],
+};
+
+/**
+ * (071) The user ids a word means right now, one `audience/preview` call: Close family is
+ * `immediate_family`, All family `family`, Family & Friends the family and friends selections
+ * together. Each person once. Only me means nobody and needs no call. An empty list is a real
+ * answer. Used to estimate who would lose a memory saved with a word (research R2); any failure
+ * or malformed answer throws, never a partial list (sharing fails closed).
+ */
+export async function wordPeople(choice, accessToken) {
+  const selections = WORD_SELECTIONS[choice];
+  if (!selections) throw fail(`Unknown audience choice: ${choice}`, 'unknown_choice');
+  if (selections.length === 0) return [];
+  const data = await request(`${BASE}/journals/audience/preview`, accessToken, {
+    method: 'POST',
+    body: JSON.stringify({ selections }),
+  });
+  return [...new Set(previewPeople(data).map((p) => p.userId))];
 }
