@@ -1,0 +1,141 @@
+/**
+ * 084 T009: every colour of the New screen frame, for one look and one cover colour (the brief's
+ * "Exact look" tables and common.md sections 6 and 13).
+ *
+ *   screenStyleColours(look, c) -> { page, script, shadow, transparent, panel, te, header }
+ *
+ * - `look` is the app's 'white' | 'dark' (anything else reads White); `c` the cover colour hex
+ *   (`useCoverColour()`; an unusable value reads the website's default blue).
+ * - `a` = the hue of `c` at 65% saturation, 55% lightness. "X N%" = N% of X mixed with the base,
+ *   in sRGB, rounded once at the end. The web's `color-mix` / `hsl(from ...)`, computed here
+ *   because React Native has neither (research R8).
+ * - `panel` (Home, Journal, Family, Friends) has the approved drawing's k = 0.7 already applied
+ *   (the amounts below are the table's: 22 x k = 15.4, 44 x k = 30.8, ...). `te` (Timeline,
+ *   Events) is full strength; its Dark base is #141a26.
+ * - Dark panel card is drawn solid, so `card` is [x, x]; `openCard` is not drawn on Dark and is
+ *   the card (brief: assumption). Dark strong edge is `c` 70% on #1b2230 (brief: assumption).
+ *   Dark filled pill and its text use the White values (the brief gives no Dark value).
+ * - Connecting lines are `c` 55% with WHITE on both looks (common.md 13).
+ * - Shadows are React Native shadow style objects (colour, opacity, offset, radius) to spread
+ *   into a style; no `elevation`, so Android draws none (the drawing's shadow is 5% black).
+ *
+ * Pure; no React. The only place the frame's colour values and 'transparent' live.
+ */
+import { DEFAULT_LOOK_COLOUR } from './lookColours';
+
+const WHITE = '#ffffff';
+const HEX6 = /^#[0-9a-f]{6}$/i;
+
+const toRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const toHex = (rgb) => `#${rgb.map((n) => Math.round(n).toString(16).padStart(2, '0')).join('')}`;
+
+/** `n` (0..1) of `colour` mixed into `base`; both hex or [r, g, b]. Unrounded. */
+function mixRaw(base, colour, n) {
+  const b = typeof base === 'string' ? toRgb(base) : base;
+  const c = typeof colour === 'string' ? toRgb(colour) : colour;
+  return b.map((v, i) => v + (c[i] - v) * n);
+}
+const mix = (base, colour, n) => toHex(mixRaw(base, colour, n));
+
+/** The hue of `hex` at 65% saturation and 55% lightness, as unrounded [r, g, b] (0..255). */
+function accentOf(hex) {
+  const [r, g, b] = toRgb(hex).map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const s = 0.65;
+  const l = 0.55;
+  const chroma = (1 - Math.abs(2 * l - 1)) * s;
+  const x = chroma * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - chroma / 2;
+  const sector = Math.floor(h / 60) % 6;
+  const [r1, g1, b1] = [
+    [chroma, x, 0], [x, chroma, 0], [0, chroma, x], [0, x, chroma], [x, 0, chroma], [chroma, 0, x],
+  ][sector];
+  return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255];
+}
+
+const shadow = (colour, opacity) => ({
+  shadowColor: colour,
+  shadowOpacity: opacity,
+  shadowOffset: { width: 0, height: 1 },
+  shadowRadius: 3,
+});
+
+const HEADER = {
+  white: { title: '#4361ee' },
+  dark: { title: '#8da2f7' },
+};
+const CALENDAR = { body: WHITE, edge: '#d9d9de', top: '#ff4d5e', rings: '#5b3b8c', star: '#ffb300' };
+const BELL = { body: '#ffb300', clapper: '#e8890c' };
+
+export function screenStyleColours(look, c) {
+  const dark = look === 'dark';
+  const cover = typeof c === 'string' && HEX6.test(c.trim()) ? c.trim() : DEFAULT_LOOK_COLOUR;
+  const a = accentOf(cover);
+
+  // te set: full strength; base white, Dark #141a26.
+  const teBase = dark ? '#141a26' : WHITE;
+  const te = {
+    card: [mix(teBase, a, 0.14), mix(teBase, a, 0.3)],
+    selected: mix(teBase, a, 0.45),
+    border: mix(teBase, a, 0.36),
+    chosenEdge: mix(teBase, cover, 0.75),
+    pill: mix(teBase, a, 0.45),
+    filledPill: mix('#1a0a04', cover, 0.85),
+    onFilledPill: WHITE,
+    emptySlot: mix(teBase, a, 0.13),
+    text: dark ? '#e8eef7' : mix('#1a0a04', cover, 0.35),
+    quiet: dark ? '#9fb0c8' : mix('#4d4038', cover, 0.55),
+    shadow: shadow(cover, 0.18),
+  };
+
+  let panel;
+  if (dark) {
+    const card = mix('#141a26', a, 0.154);
+    panel = {
+      card: [card, card],
+      openCard: [card, card],
+      selected: mix('#1b2230', a, 0.385),
+      line: mix('#1b2230', a, 0.315),
+      mutedPill: mix('#1b2230', a, 0.28),
+      strong: mix('#000000', a, 0.75),
+      strongEdge: mix('#1b2230', cover, 0.7),
+      connector: mix(WHITE, cover, 0.55),
+      text: '#e8eef7',
+    };
+  } else {
+    panel = {
+      card: [mix(WHITE, a, 0.098), mix(WHITE, a, 0.21)],
+      openCard: [mix(WHITE, a, 0.07), mix(WHITE, a, 0.14)],
+      selected: mix(WHITE, a, 0.315),
+      line: mix(WHITE, a, 0.308),
+      mutedPill: mix(WHITE, a, 0.315),
+      strong: mix('#1a0a04', cover, 0.88),
+      strongEdge: mix(WHITE, cover, 0.7),
+      connector: mix(WHITE, cover, 0.55),
+      text: '#333333',
+    };
+  }
+
+  const title = HEADER[dark ? 'dark' : 'white'].title;
+  return {
+    page: dark ? mix('#0a1424', a, 0.07) : mix(WHITE, a, 0.154),
+    script: title,
+    shadow: shadow('#000000', 13 / 255),
+    transparent: 'transparent',
+    panel,
+    te,
+    header: { title, calendar: { ...CALENDAR }, bell: { ...BELL } },
+  };
+}
+
+export default screenStyleColours;
