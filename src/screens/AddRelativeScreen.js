@@ -13,38 +13,14 @@
  * A failed save keeps everything typed and says it was not saved (FR-017); a 400 shows the server's reason;
  * no connection says one is needed.
  */
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React from 'react';
 import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
-import { useAuth } from '../context/AuthContext';
-import { readCachedFamilyPeople } from '../services/familyTreeCache';
-import { addRelative, updateRelative, getJoins } from '../services/FamilyService';
-import { FAMILY_WORD_CHOICES } from '../components/requests/requestsWording';
-import { useBusyWhile } from '../services/busyRegistry';
+import { UNKNOWN, useAddRelativeForm } from '../hooks/useAddRelativeForm';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
-
-const NOT_SAVED = 'This was not saved.';
-const OFFLINE_MESSAGE = `${NOT_SAVED} A connection is needed to save. Nothing you typed is lost.`;
-const FAILED_MESSAGE = `${NOT_SAVED} Try again; nothing you typed is lost.`;
-const CHOOSE_MESSAGE = 'Choose how they are related, or Not known yet.';
-const JOINED_MESSAGE = 'This box is joined; undo the join to edit it.';
-const YEAR_MESSAGE = 'Years are four digits, like 1952.';
-const UNKNOWN = 'unknown';
-
-const yearOf = (text) => {
-  const t = String(text ?? '').trim();
-  if (!t) return { empty: true };
-  return /^\d{1,4}$/.test(t) ? { value: Number(t) } : { bad: true };
-};
-
-function saveFailureText(err) {
-  if (err?.offline) return OFFLINE_MESSAGE;
-  if (err?.status === 400 && err.reason) return `${NOT_SAVED} ${err.reason}`;
-  return FAILED_MESSAGE;
-}
 
 function Chip({ testID, label, selected, onPress, disabled }) {
   const styles = useStyles();
@@ -83,108 +59,11 @@ function Tick({ testID, label, checked, onPress, disabled }) {
 export default function AddRelativeScreen({ navigation, route }) {
   const styles = useStyles();
   const { palette } = useLook();
-  const { accessToken } = useAuth();
-  const edit = route?.params?.edit ?? null;
-  // 072 T018: "Place in the tree" -- only the connection is asked for, for a box already kept (US5.2).
-  const place = route?.params?.place ?? null;
-  // 072: the people to relate to come from the Family screen (route params) or the saved copy -- this page makes
-  // no read of the family itself and never listens for its changes (each read is seconds of server time).
-  const [cachedPeople, setCachedPeople] = useState([]);
-  const givenPeople = route?.params?.people ?? null;
-  useEffect(() => {
-    if (givenPeople) return undefined;
-    let alive = true;
-    readCachedFamilyPeople().then((list) => { if (alive) setCachedPeople(list); });
-    return () => { alive = false; };
-  }, [givenPeople]);
-  const allPeople = givenPeople ?? cachedPeople;
-  const people = useMemo(() => allPeople.filter((p) => p.id !== place?.id), [allPeople, place?.id]);
-  const me = people.find((p) => p.isMe);
-
-  const [name, setName] = useState(edit?.name ?? '');
-  const [word, setWord] = useState(null); // a relationship name, UNKNOWN, or null (not chosen yet)
-  const [relatedToId, setRelatedToId] = useState(null);
-  const [birthYear, setBirthYear] = useState(edit?.birthYear ? String(edit.birthYear) : '');
-  const [hasDied, setHasDied] = useState(edit?.hasDied === true);
-  const [deathYear, setDeathYear] = useState(edit?.deathYear ? String(edit.deathYear) : '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [joinId, setJoinId] = useState(null); // 072 T024: set when the Hub refused an edit of a joined box
-  useBusyWhile(!!(name || birthYear || deathYear), 'typing');
-
-  const personId = relatedToId ?? me?.id ?? null;
-  const canSave = !busy && (place ? word != null && word !== UNKNOWN && !!personId : name.trim().length > 0);
-
-  const typeDeathYear = (text) => {
-    setDeathYear(text);
-    if (text.trim()) setHasDied(true);
-  };
-  const toggleDied = () => {
-    const next = !hasDied;
-    setHasDied(next);
-    if (!next) setDeathYear('');
-  };
-
-  const handleSave = useCallback(async () => {
-    setError('');
-    setJoinId(null);
-    const born = yearOf(birthYear);
-    const died = hasDied ? yearOf(deathYear) : { empty: true };
-    if (place) {
-      if (word == null || !personId) { setError(CHOOSE_MESSAGE); return; }
-      setBusy(true);
-      try {
-        await updateRelative(accessToken, place.id, { relatedToId: personId, relationship: word });
-        navigation.goBack();
-      } catch (err) {
-        setError(saveFailureText(err));
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    if (born.bad || died.bad) { setError(YEAR_MESSAGE); return; }
-    if (!edit && word == null) { setError(CHOOSE_MESSAGE); return; }
-    if (!edit && word !== UNKNOWN && !personId) { setError(CHOOSE_MESSAGE); return; }
-
-    setBusy(true);
-    try {
-      if (edit) {
-        const fields = { name: name.trim(), birthYear: born.empty ? 0 : born.value, hasDied };
-        // A cleared year with the tick kept: 0 tells the Hub to drop the year and keep "has died".
-        if (hasDied) fields.deathYear = died.empty ? 0 : died.value;
-        await updateRelative(accessToken, edit.id, fields);
-      } else {
-        const fields = { name: name.trim() };
-        if (!born.empty) fields.birthYear = born.value;
-        if (hasDied) fields.hasDied = true;
-        if (hasDied && !died.empty) fields.deathYear = died.value;
-        if (word !== UNKNOWN) { fields.relatedToId = personId; fields.relationship = word; }
-        await addRelative(accessToken, fields);
-      }
-      navigation.goBack();
-    } catch (err) {
-      if (edit && err?.status === 409 && err.reason === 'joined') {
-        setJoinId(err.joinId ?? null);
-        setError(JOINED_MESSAGE);
-      } else setError(saveFailureText(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [accessToken, edit, place, name, word, personId, birthYear, hasDied, deathYear, navigation]);
-
-  // 072 T024: the way to the joined screen, where "Undo the join" lives.
-  const openJoined = useCallback(async () => {
-    try {
-      const joins = await getJoins(accessToken);
-      const join = joins.find((j) => j.id === joinId)
-        ?? joins.find((j) => [j.keep?.id, j.absorbed?.id, j.result?.id].includes(edit?.id));
-      if (!join) { setError('That join could not be found. Go back and look at the Family screen.'); return; }
-      navigation.navigate('JoinedIntoOne', { join });
-    } catch (err) {
-      setError(err?.offline ? 'A connection is needed to open the joined screen.' : 'The joined screen could not be opened. Try again.');
-    }
-  }, [accessToken, joinId, edit?.id, navigation]);
+  const {
+    edit, place, title, wordChoices, people, personId, name, setName, word, setWord, setRelatedToId,
+    birthYear, setBirthYear, hasDied, deathYear, typeDeathYear, toggleDied, busy, error, joinId, canSave,
+    handleSave, openJoined,
+  } = useAddRelativeForm({ navigation, route });
 
   return (
     <SafeAreaView style={styles.container}>
@@ -192,7 +71,7 @@ export default function AddRelativeScreen({ navigation, route }) {
         <TouchableOpacity testID="relative-back" accessibilityRole="button" accessibilityLabel="Back" onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color={palette.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>{place ? 'Place in the tree' : edit ? 'Edit details' : 'Add a relative'}</Text>
+        <Text style={styles.headerTitle}>{title}</Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -219,7 +98,7 @@ export default function AddRelativeScreen({ navigation, route }) {
           <>
             <Text style={styles.label}>How are they related?</Text>
             <View style={styles.chips}>
-              {FAMILY_WORD_CHOICES.map((c) => (
+              {wordChoices.map((c) => (
                 <Chip key={c.relationship} testID={`relative-word-${c.relationship}`} label={c.label}
                   selected={word === c.relationship} disabled={busy} onPress={() => setWord(c.relationship)} />
               ))}

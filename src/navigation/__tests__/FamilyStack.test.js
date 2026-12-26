@@ -26,6 +26,14 @@
  */
 jest.setTimeout(30000);
 
+// 088 T024: the six screen stubs stay empty here, so a screen feature filling one never edits this test.
+jest.mock('../../screenStyles/screens/home', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/journal', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/family', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/friends', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/timeline', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/events', () => ({ __esModule: true, default: null }));
+
 /**
  * The safe-area stand-in keeps the real module's other exports (`...actual`), unlike the
  * screen-level tests' mock. `@react-navigation/elements` reads `SafeAreaInsetsContext` directly,

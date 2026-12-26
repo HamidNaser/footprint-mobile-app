@@ -25,6 +25,10 @@ const SCREEN_NAMES = [
 ];
 
 function mockLeafScreens() {
+  // 088 T024: the six screen stubs stay empty here, so a screen feature filling one never edits this test.
+  ['home', 'journal', 'family', 'friends', 'timeline', 'events'].forEach((id) => {
+    jest.doMock(`../../screenStyles/screens/${id}`, () => ({ __esModule: true, default: null }));
+  });
   SCREEN_NAMES.forEach((name) => {
     jest.doMock(`../../screens/${name}`, () => {
       const ReactLib = require('react');

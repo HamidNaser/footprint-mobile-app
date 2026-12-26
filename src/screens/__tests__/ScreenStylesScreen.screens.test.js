@@ -18,6 +18,14 @@
  */
 jest.unmock('../../services/ScreenStylesService');
 
+// 088 T024: the six screen stubs stay empty here, so a screen feature filling one never edits this test.
+jest.mock('../../screenStyles/screens/home', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/journal', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/family', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/friends', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/timeline', () => ({ __esModule: true, default: null }));
+jest.mock('../../screenStyles/screens/events', () => ({ __esModule: true, default: null }));
+
 jest.mock('react-native-safe-area-context', () => {
   const ReactLib = require('react');
   const { View } = require('react-native');

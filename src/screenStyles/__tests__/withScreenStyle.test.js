@@ -9,6 +9,14 @@ import { useScreenStyle } from '../useScreenStyle';
 import { withScreenStyle } from '../withScreenStyle';
 
 let mockUser = { id: 'u-1' };
+// 088 T024: the six screen stubs stay empty here, so a screen feature filling one never edits this test.
+jest.mock('../screens/home', () => ({ __esModule: true, default: null }));
+jest.mock('../screens/journal', () => ({ __esModule: true, default: null }));
+jest.mock('../screens/family', () => ({ __esModule: true, default: null }));
+jest.mock('../screens/friends', () => ({ __esModule: true, default: null }));
+jest.mock('../screens/timeline', () => ({ __esModule: true, default: null }));
+jest.mock('../screens/events', () => ({ __esModule: true, default: null }));
+
 jest.mock('../../context/AuthContext', () => ({
   useAuth: () => ({ user: mockUser }),
 }));

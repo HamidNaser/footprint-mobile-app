@@ -7,7 +7,7 @@ import React, { memo, useCallback } from 'react';
 import { Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { makeStyles } from '../theme/makeStyles';
 
-const StarButton = memo(({ starred = false, onPress, name, style }) => {
+const StarButton = memo(({ starred = false, onPress, name, style, glyphStyle }) => {
   const styles = useStyles();
   const handlePress = useCallback((event) => {
     event?.stopPropagation?.();
@@ -25,7 +25,7 @@ const StarButton = memo(({ starred = false, onPress, name, style }) => {
       accessibilityState={{ selected: starred }}
       testID="star-button"
     >
-      <Text style={[styles.glyph, starred && styles.glyphStarred]}>{starred ? '★' : '☆'}</Text>
+      <Text style={[styles.glyph, starred && styles.glyphStarred, glyphStyle]}>{starred ? '★' : '☆'}</Text>
     </TouchableOpacity>
   );
 });
