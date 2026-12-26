@@ -4,7 +4,7 @@
  * and an error line. Colours come from the frame and the theme only.
  */
 import React from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { useFrameColours } from '../../screenStyles/frame/useFrameColours';
 import { useLook } from '../../theme/LookProvider';
@@ -21,13 +21,13 @@ const layout = {
 };
 export const inlineLayout = layout;
 
+/**
+ * The inline area. It nests no KeyboardAvoidingView: every host (the Family and Requests scroll
+ * views) sets `automaticallyAdjustKeyboardInsets`, which keeps a focused field above the keyboard.
+ */
 export function InlineArea({ testID, children }) {
   const { panel } = useFrameColours();
-  return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View testID={testID} style={[layout.area, { borderTopColor: panel.line }]}>{children}</View>
-    </KeyboardAvoidingView>
-  );
+  return <View testID={testID} style={[layout.area, { borderTopColor: panel.line }]}>{children}</View>;
 }
 
 export function InlineTitle({ children, testID }) {

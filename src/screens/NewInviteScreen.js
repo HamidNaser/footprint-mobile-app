@@ -57,7 +57,7 @@ function Frame({ title, onBack, children }) {
     <NewPage testID="new-invite-screen">
       <NewBackHeader title={title} onBack={onBack} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={layout.body}>{children}</ScrollView>
+        <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={layout.body}>{children}</ScrollView>
       </KeyboardAvoidingView>
     </NewPage>
   );

@@ -69,7 +69,7 @@ export default function NewAddRelativeScreen({ navigation, route }) {
     <NewPage testID="new-relative-screen">
       <NewBackHeader title={F.title} onBack={() => navigation.goBack()} />
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={layout.body}>
+        <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={layout.body}>
           <Text testID={place ? 'new-relative-place-intro' : 'new-relative-intro'} style={[layout.intro, { color: panel.text }]}>{intro}</Text>
 
           {!place && (

@@ -217,9 +217,10 @@ describe.each(['white', 'dark'])('inline actions (%s)', (look) => {
       expect(texts(root)).toContain("Couldn't send that \u2014 try again");
     });
 
-    it('sits in a keyboard-avoiding view, with the New field style', async () => {
+    // 088 final review: no nested keyboard-avoiding view; the host scroll view adjusts for the keyboard.
+    it('nests no keyboard-avoiding view, with the New field style', async () => {
       const root = await mount(<NewInlineChangeWord target={TARGET} onProposed={jest.fn()} onClose={jest.fn()} />);
-      expect(root.findAllByType(require('react-native').KeyboardAvoidingView)).toHaveLength(1);
+      expect(root.findAllByType(require('react-native').KeyboardAvoidingView)).toHaveLength(0);
       press(root, 'inline-word-option-else');
       expect(flat(host(root, 'inline-word-own').props.style)).toMatchObject({ borderRadius: 9, borderColor: panel().line, color: panel().text });
     });

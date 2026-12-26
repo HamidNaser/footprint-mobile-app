@@ -39,7 +39,7 @@ export function NewPersonRow({
       <NewInitialsCircle name={name} uri={uri} size={small ? 26 : 32} />
       <View style={layout.body}>
         {hideName ? null : (
-          <Text testID="new-person-name" numberOfLines={1} style={[layout.name, { color: panel.text }]}>
+          <Text testID="new-person-name" style={[layout.name, { color: panel.text }]}>
             {you ? `${shown} (you)` : shown}
           </Text>
         )}

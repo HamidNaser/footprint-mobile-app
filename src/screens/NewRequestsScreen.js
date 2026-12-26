@@ -226,7 +226,7 @@ export default function NewRequestsScreen({ navigation, route }) {
         activeId={tab}
         onChange={(id) => { setSentNotice(null); setTab(id); }}
       />
-      <ScrollView contentContainerStyle={{ padding: 10 }}>
+      <ScrollView contentContainerStyle={{ padding: 10 }} automaticallyAdjustKeyboardInsets>
         {note(INTRO[tab], { testID: 'requests-intro' })}
         {tab === TAB_WAITING && renderWaiting()}
         {tab === TAB_SENT && sentNotice && (
