@@ -318,3 +318,41 @@ describe('clear wipes screens too', () => {
     expect(mockStore[STYLE_CACHE_KEY]).toBeUndefined();
   });
 });
+
+describe('084 T002 fix: saveScreenStyle guards', () => {
+  it('rejects an unknown screen or value without a request', async () => {
+    const { ScreenStylesService: S } = load();
+    await expect(S.saveScreenStyle('u1', 'places', 'new')).rejects.toThrow();
+    await expect(S.saveScreenStyle('u1', 'home', 'tree')).rejects.toThrow();
+    await expect(S.saveScreenStyle('u1', 'home', null)).rejects.toThrow();
+    expect(mockUpdateScreen).not.toHaveBeenCalled();
+  });
+  it('reads the stored entry first, so a save before loadCached keeps other screens and Places', async () => {
+    const { ScreenStylesService: S, STYLE_CACHE_KEY } = load();
+    mockStore[STYLE_CACHE_KEY] = JSON.stringify({
+      ownerUserId: 'u1', style: 'tree', screens: { home: 'new', events: 'new' },
+    });
+    mockUpdateScreen.mockResolvedValue({ journalStyle: 'new' });
+    await S.saveScreenStyle('u1', 'journal', 'new');
+    const persisted = JSON.parse(mockStore[STYLE_CACHE_KEY]);
+    expect(persisted.style).toBe('tree');
+    expect(persisted.screens).toMatchObject({ home: 'new', events: 'new', journal: 'new' });
+  });
+  it('a save by u2 never merges u1 screens', async () => {
+    const { ScreenStylesService: S } = load();
+    mockGetAppearance.mockResolvedValue(ALL);
+    await S.fetchPlacesStyle('u1');
+    mockUserId = 'u2';
+    mockUpdateScreen.mockResolvedValue({ journalStyle: 'new' });
+    await S.saveScreenStyle('u2', 'journal', 'new');
+    expect(S.getCachedScreenStyle('u2', 'journal')).toBe('new');
+    expect(S.getCachedScreenStyle('u2', 'home')).toBe('classic');
+    expect(S.getCachedScreenStyle('u2', 'events')).toBe('classic');
+    expect(S.getCachedScreenStyle('u1', 'home')).toBe('classic');
+  });
+  it('isLoaded() is true after clear()', async () => {
+    const { ScreenStylesService: S } = load();
+    await S.clear();
+    expect(S.isLoaded()).toBe(true);
+  });
+});

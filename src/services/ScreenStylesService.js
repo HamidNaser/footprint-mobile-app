@@ -151,7 +151,11 @@ class ScreenStylesServiceClass {
    * this screen's key, so saves of other screens, in flight or finished, are never undone.
    */
   async saveScreenStyle(ownerUserId, screen, value) {
+    if (!SCREEN_IDS.includes(screen) || !SCREEN_VALUES.has(value)) {
+      throw new Error(`Unknown screen style: ${screen}=${value}`);
+    }
     const generation = this._generation;
+    await this.loadCached();
     const answer = await SettingsApi.updateScreenStyle({ [screen]: value });
     if (answer?.[`${screen}Style`] !== value) {
       throw new Error('The server did not confirm the screen style.');
