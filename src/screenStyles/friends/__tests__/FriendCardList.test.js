@@ -117,6 +117,24 @@ describe.each(['white', 'dark'])('FriendCardList (%s)', (look) => {
     expect(styleOf(row) || {}).not.toHaveProperty('backgroundColor');
   });
 
+  it('a tap on the detail lines opens the journal too, one button per friend for screen readers', () => {
+    const onFriendPress = jest.fn();
+    const t = mount(<FriendCardList friends={FRIENDS} onFriendPress={onFriendPress} />);
+    const details = pressers(t, 'friend-detail-lines');
+    expect(details).toHaveLength(3);
+    act(() => { details[2].props.onPress(); });
+    expect(onFriendPress).toHaveBeenCalledWith(LINA);
+    hosts(t, 'friend-detail-lines').forEach((box) => {
+      expect(box.props.importantForAccessibility).toBe('no');
+      expect(box.props.accessible).toBe(false);
+    });
+  });
+
+  it('each detail line keeps to one line, as Classic', () => {
+    const t = mount(<FriendCardList friends={[PRIYA]} />);
+    hosts(t, 'friend-detail-line').forEach((line) => expect(line.props.numberOfLines).toBe(1));
+  });
+
   it('star and dots do only their own action', () => {
     const onFriendPress = jest.fn();
     const onDots = jest.fn();

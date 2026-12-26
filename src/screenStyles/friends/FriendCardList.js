@@ -6,14 +6,14 @@
  * "Went to X", "Works at X" (values shown as stored, no icons), 11px muted in the frame text
  * colour. 5 between cards.
  *
- * - Tapping a card calls `onFriendPress(friend)`, the screen's own handler, which opens the
+ * - Tapping a card (the top row or its detail lines) calls `onFriendPress(friend)`, the screen's own handler, which opens the
  *   journal with Classic's params and sets `selectedFriend` (the highlight). The card is the only
  *   highlight: the row reports the selected state but draws no second fill inside it.
  * - Star and dots are the entry's own (`starFor`, `onDots`) and do only their own action.
  * - `renderUnder(friend)` puts something under that entry, after its details (T013's actions).
  */
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { Card } from '../frame/Card';
 import { useFrameColours } from '../frame/useFrameColours';
@@ -39,20 +39,28 @@ const DETAILS = [
 
 const presentValue = (value) => (typeof value === 'string' ? value.trim() : value);
 
-function FriendDetails({ friend }) {
+function FriendDetails({ friend, onPress }) {
   const { panel } = useFrameColours();
   const lines = DETAILS
     .map(([key, label]) => [label, presentValue(friend[key])])
     .filter(([, value]) => value);
   if (lines.length === 0) return null;
   return (
-    <View testID="friend-detail-lines" style={layout.details}>
+    // The whole card opens the journal, as Classic's did: the lines call the same handler as the
+    // row, hidden from screen readers so each friend stays one button (the row's).
+    <Pressable
+      testID="friend-detail-lines"
+      onPress={onPress ? () => onPress(friend) : undefined}
+      accessible={false}
+      importantForAccessibility="no"
+      style={layout.details}
+    >
       {lines.map(([label, value]) => (
-        <Text key={label} testID="friend-detail-line" style={[layout.line, { color: panel.text }]}>
+        <Text key={label} testID="friend-detail-line" numberOfLines={1} style={[layout.line, { color: panel.text }]}>
           {`${label} ${value}`}
         </Text>
       ))}
-    </View>
+    </Pressable>
   );
 }
 
@@ -73,7 +81,7 @@ export function FriendCardList({
               onDots={onDots}
               starFor={starFor}
             >
-              <FriendDetails friend={friend} />
+              <FriendDetails friend={friend} onPress={onFriendPress} />
               {renderUnder ? renderUnder(friend) : null}
             </FriendEntry>
           </Card>
