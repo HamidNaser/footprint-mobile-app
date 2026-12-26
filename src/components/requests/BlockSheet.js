@@ -11,7 +11,7 @@
  * Presentational: `onConfirm()` does the blocking; `busy`/`failed` are the parent's.
  */
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../Avatar';
@@ -24,34 +24,16 @@ import {
   blockConfirmBody,
   blockConfirmTitle,
 } from './requestsWording';
+import { useBlockPerson } from './useBlockPerson';
 import { makeStyles } from '../../theme/makeStyles';
 
 export default function BlockSheet({
   visible, name, avatar, startAt = 'menu', checkInvitation, busy = false, failed = false, onConfirm, onClose,
 }) {
   const styles = useStyles();
-  const [step, setStep] = useState(startAt);
-  const [checked, setChecked] = useState(false);
-  const [reminder, setReminder] = useState(false);
-
-  useEffect(() => {
-    if (visible) { setStep(startAt); setChecked(false); setReminder(false); }
-  }, [visible, startAt]);
-
-  const confirming = visible && step === 'confirm';
-  useEffect(() => {
-    if (!confirming) return undefined;
-    let live = true;
-    setChecked(false);
-    Promise.resolve(checkInvitation ? checkInvitation() : false)
-      .catch(() => false)
-      .then((yes) => { if (live) { setReminder(yes === true); setChecked(true); } });
-    return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [confirming]);
+  const { step, setStep, reminder, canConfirm } = useBlockPerson({ visible, startAt, checkInvitation, busy });
 
   if (!visible) return null;
-  const canConfirm = checked && !busy;
 
   return (
     <Modal testID="block-sheet-modal" visible transparent animationType="slide" onRequestClose={onClose}>

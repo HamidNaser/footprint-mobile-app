@@ -47,7 +47,7 @@ function firstName(name) {
 }
 
 /** The label for a row's `kind` -- contract wording in `contracts/phone-screens.md`. */
-function labelFor(kind, person) {
+export function labelFor(kind, person) {
   switch (kind) {
     case 'viewProfile':
       return 'View profile';
