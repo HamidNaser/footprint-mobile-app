@@ -532,7 +532,7 @@ describe('PlacesScreen search inside the tree (025 US4)', () => {
     expect(allText(tree)).toContain('Try a different search');
   });
 
-  it('switching button while searching keeps the search and applies the new counts', async () => {
+  it('picking the audience and then searching applies the search and the audience counts together', async () => {
     const tree = await render();
     // 082 T006: the switch gives way to the search field while it is open, so pick the audience
     // first, then search; the search and the audience's counts still apply together.

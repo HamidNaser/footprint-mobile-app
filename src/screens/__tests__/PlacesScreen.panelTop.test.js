@@ -74,7 +74,7 @@ jest.mock('@react-navigation/native', () => {
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { ActivityIndicator, Image, Linking, Modal, Text, TextInput } from 'react-native';
+import { ActivityIndicator, Image, Linking, Modal, StyleSheet, Text, TextInput } from 'react-native';
 
 import PlacesScreen from '../PlacesScreen';
 import { placeDrawing } from '../../assets/places';
@@ -324,6 +324,26 @@ describe.each(['classic', 'tree'])('PlacesScreen one-line top, style %s (082 FR-
     expect(iconNames(byTestID(tree, 'places-sort-option-memories'))).toContain('checkmark');
     expect(iconNames(byTestID(tree, 'places-sort-option-recent'))).not.toContain('checkmark');
     expect(iconNames(byTestID(tree, 'places-sort-option-name'))).not.toContain('checkmark');
+  });
+
+  it('each audience option in the one-line top is itself at least 44 high', async () => {
+    const tree = await render();
+    for (const id of ['everyone', 'family', 'friends']) {
+      const style = StyleSheet.flatten(byTestID(tree, `places-filter-${id}`).props.style);
+      expect(style.minHeight).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it('the sort menu is an overlay outside the top line: tapping the backdrop closes it and changes nothing', async () => {
+    const tree = await render();
+    const before = listKeys(tree);
+    await openSortMenu(tree);
+    expect(tree.root.findAllByType(Modal).some((m) => m.props.visible && m.props.transparent)).toBe(true);
+    await tap(tree, 'places-sort-backdrop');
+    expect(nodeById(tree, 'places-sort-menu')).toBeFalsy();
+    expect(listKeys(tree)).toEqual(before);
+    await openSortMenu(tree);
+    expect(iconNames(byTestID(tree, 'places-sort-option-memories'))).toContain('checkmark');
   });
 
   it('picking an order changes the list, moves the tick and closes the menu', async () => {

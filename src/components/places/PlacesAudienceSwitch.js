@@ -27,8 +27,8 @@ function PlacesAudienceSwitch({ value, onChange, compact = false }) {
   const { palette } = useLook();
   const styles = useStyles();
   return (
-    <View style={compact ? styles.containerCompact : styles.container}>
-      <View testID="places-audience-switch" style={styles.track} accessibilityRole="tablist">
+    <View style={compact ? undefined : styles.container}>
+      <View testID="places-audience-switch" style={[styles.track, compact && styles.trackCompact]} accessibilityRole="tablist">
         {PLACE_FILTERS.map((filter) => {
           const selected = value === filter.id;
           return (
@@ -57,7 +57,6 @@ export default memo(PlacesAudienceSwitch);
 
 const useStyles = makeStyles((p) => ({
   container: { backgroundColor: p.surface, paddingHorizontal: 16, paddingVertical: 8 },
-  containerCompact: {},
   track: {
     flexDirection: 'row',
     padding: 3,
@@ -65,6 +64,7 @@ const useStyles = makeStyles((p) => ({
     borderRadius: 999,
     backgroundColor: p.placesTint,
   },
+  trackCompact: { padding: 0 },
   option: {
     flex: 1,
     flexDirection: 'row',
@@ -74,7 +74,7 @@ const useStyles = makeStyles((p) => ({
     paddingVertical: 7,
     borderRadius: 999,
   },
-  optionCompact: { minHeight: 38, paddingVertical: 0 },
+  optionCompact: { minHeight: 44, paddingVertical: 0 },
   optionSelected: {
     backgroundColor: p.surface,
     shadowColor: p.shadow,

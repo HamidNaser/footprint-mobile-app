@@ -28,6 +28,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Linking,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -116,6 +117,18 @@ const PlacesTop = memo(({ user, button, onButtonChange, searchQuery, onSearchCha
   const styles = useStyles();
   const [searchOpen, setSearchOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
+  // Where the menu sits: just below the top line. It is drawn in a Modal (outside the top's
+  // bounds, so Android delivers its touches); the anchor is measured when it opens.
+  const topRef = useRef(null);
+  const [menuTop, setMenuTop] = useState(110);
+  const toggleSort = useCallback(() => {
+    if (!sortOpen && topRef.current && typeof topRef.current.measureInWindow === 'function') {
+      topRef.current.measureInWindow((x, y, w, h) => {
+        if (Number.isFinite(y) && Number.isFinite(h) && h > 0) setMenuTop(y + h);
+      });
+    }
+    setSortOpen((open) => !open);
+  }, [sortOpen]);
 
   const closeSearch = useCallback(() => {
     onSearchChange('');
@@ -131,7 +144,7 @@ const PlacesTop = memo(({ user, button, onButtonChange, searchQuery, onSearchCha
   }, [onSortChange]);
 
   return (
-    <View testID="places-top" style={styles.top}>
+    <View testID="places-top" style={styles.top} ref={topRef} collapsable={false}>
       <View style={styles.topLine}>
         {searchOpen ? (
           <>
@@ -174,7 +187,7 @@ const PlacesTop = memo(({ user, button, onButtonChange, searchQuery, onSearchCha
             <TouchableOpacity
               testID="places-sort-toggle"
               style={styles.topButton}
-              onPress={() => setSortOpen((open) => !open)}
+              onPress={toggleSort}
               accessibilityRole="button"
               accessibilityLabel={`Sort places, now ${SORT_LABELS[sort]}`}
               accessibilityState={{ expanded: sortOpen }}
@@ -196,21 +209,30 @@ const PlacesTop = memo(({ user, button, onButtonChange, searchQuery, onSearchCha
         )}
       </View>
       {sortOpen && !searchOpen ? (
-        <View testID="places-sort-menu" style={styles.sortMenu} accessibilityRole="menu">
-          {SORTS.map((key) => (
-            <TouchableOpacity
-              key={key}
-              testID={`places-sort-option-${key}`}
-              style={styles.sortOption}
-              onPress={() => pickSort(key)}
-              accessibilityRole="menuitem"
-              accessibilityState={{ selected: sort === key }}
-            >
-              <Text style={[styles.sortOptionText, sort === key && styles.sortOptionTextCurrent]}>{SORT_LABELS[key]}</Text>
-              {sort === key ? <Ionicons name="checkmark" size={18} color={palette.text} /> : null}
-            </TouchableOpacity>
-          ))}
-        </View>
+        <Modal transparent visible animationType="none" onRequestClose={() => setSortOpen(false)} statusBarTranslucent>
+          <Pressable
+            testID="places-sort-backdrop"
+            style={styles.sortBackdrop}
+            onPress={() => setSortOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close sort menu"
+          />
+          <View testID="places-sort-menu" style={[styles.sortMenu, { top: menuTop }]} accessibilityRole="menu">
+            {SORTS.map((key) => (
+              <TouchableOpacity
+                key={key}
+                testID={`places-sort-option-${key}`}
+                style={styles.sortOption}
+                onPress={() => pickSort(key)}
+                accessibilityRole="menuitem"
+                accessibilityState={{ selected: sort === key }}
+              >
+                <Text style={[styles.sortOptionText, sort === key && styles.sortOptionTextCurrent]}>{SORT_LABELS[key]}</Text>
+                {sort === key ? <Ionicons name="checkmark" size={18} color={palette.text} /> : null}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </Modal>
       ) : null}
     </View>
   );
@@ -1156,9 +1178,15 @@ const useStyles = makeStyles((p) => {
     fontSize: 14,
     color: TEXT_COLOR,
   },
+  sortBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   sortMenu: {
     position: 'absolute',
-    top: 52,
     right: 16,
     minWidth: 190,
     backgroundColor: SURFACE_COLOR,
