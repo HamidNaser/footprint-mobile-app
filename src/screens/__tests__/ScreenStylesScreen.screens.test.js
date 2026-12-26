@@ -96,6 +96,7 @@ import { CoverColourService } from '../../services/CoverColourService';
 import { registerNewScreenForTests, SCREEN_IDS } from '../../screenStyles/registry';
 import { LookProvider } from '../../theme/LookProvider';
 import { palettes } from '../../theme/palettes';
+import { screenStyleColours } from '../../theme/screenStyleColours';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -134,12 +135,12 @@ let undos = [];
 const register = (...ids) => { ids.forEach((id) => undos.push(registerNewScreenForTests(id, entry))); };
 
 const mounted = [];
-const render = async ({ look = 'white' } = {}) => {
+const render = async ({ look = 'white', navigation = { goBack: jest.fn(), navigate: jest.fn() } } = {}) => {
   let tree;
   await act(async () => {
     tree = renderer.create(
       <LookProvider initialLook={look}>
-        <ScreenStylesScreen navigation={{ goBack: jest.fn(), navigate: jest.fn() }} />
+        <ScreenStylesScreen navigation={navigation} />
       </LookProvider>,
     );
   });
@@ -351,5 +352,130 @@ describe('both looks', () => {
     const tree = await render({ look });
     const page = tree.root.findAll((n) => typeof n.type === 'string' && styleOf(n).backgroundColor === palettes[look].background);
     expect(page.length).toBeGreaterThan(0);
+  });
+});
+
+// ---- 084 T019: the look, once a New screen is registered (FR-010, SC-004; brief "Screen styles picker")
+
+const COVER = '#5a3a26';
+const textNode = (tree, words) => tree.root.findAll((n) => n.type === Text && textOf(n) === words)[0];
+const hosts = (tree, predicate) => tree.root.findAll((n) => typeof n.type === 'string' && predicate(n));
+
+describe('T019: the restyled picker, only once a New is registered', () => {
+  beforeEach(() => { CoverColourService.getCachedColour.mockReturnValue(COVER); });
+  afterEach(() => { CoverColourService.getCachedColour.mockReturnValue(null); });
+
+  it('draws the frame header: back and "Screen styles", no calendar, bell or picture', async () => {
+    register('home');
+    const navigation = { goBack: jest.fn(), navigate: jest.fn() };
+    const tree = await render({ navigation });
+    expect(host(tree, 'new-header')).toBeDefined();
+    expect(textOf(host(tree, 'new-header-title'))).toBe('Screen styles');
+    expect(host(tree, 'new-header-events')).toBeUndefined();
+    expect(host(tree, 'new-header-bell')).toBeUndefined();
+    expect(host(tree, 'new-header-profile')).toBeUndefined();
+    expect(host(tree, 'screen-styles-back')).toBeUndefined();
+    await press(any(tree, 'new-header-back'));
+    expect(navigation.goBack).toHaveBeenCalled();
+  });
+
+  it.each(['white', 'dark'])('sits on the tinted %s page', async (look) => {
+    register('home');
+    const tree = await render({ look });
+    const page = screenStyleColours(look, COVER).page;
+    expect(hosts(tree, (n) => styleOf(n).backgroundColor === page).length).toBeGreaterThan(0);
+  });
+
+  it.each(['white', 'dark'])('draws the %s rows: picked 2px in the cover colour, others 1px line', async (look) => {
+    register('home');
+    const tree = await render({ look });
+    const k = screenStyleColours(look, COVER);
+    ['screen-styles-home-option-classic', 'screen-styles-option-classic'].forEach((id) => {
+      expect(styleOf(host(tree, id))).toMatchObject({
+        backgroundColor: k.picker.row, borderRadius: 12, padding: 9, gap: 14, marginBottom: 8,
+        marginHorizontal: 10, borderWidth: 2, borderColor: COVER,
+      });
+      expect(styleOf(host(tree, id)).minHeight).toBeGreaterThanOrEqual(44);
+    });
+    ['screen-styles-home-option-new', 'screen-styles-option-tree', 'screen-styles-option-cards'].forEach((id) => {
+      expect(styleOf(host(tree, id))).toMatchObject({ backgroundColor: k.picker.row, borderWidth: 1, borderColor: k.picker.rowLine });
+    });
+    // White rows are white; Dark rows are the card colour, with the Dark line.
+    if (look === 'white') expect(k.picker.row).toBe(palettes.white.surface);
+    else expect(k.picker).toMatchObject({ row: k.panel.card[0], rowLine: k.panel.line });
+  });
+
+  it('draws 74 x 104 preview boxes with 8px corners, Places included', async () => {
+    register('home');
+    const tree = await render();
+    const k = screenStyleColours('white', COVER);
+    ['screen-styles-home-preview-classic', 'screen-styles-home-preview-new'].forEach((id) => {
+      expect(styleOf(host(tree, id))).toMatchObject({
+        width: 74, height: 104, borderRadius: 8, borderWidth: 1,
+        borderColor: k.picker.previewLine, backgroundColor: k.picker.previewFill,
+      });
+    });
+    ['classic', 'tree', 'cards'].forEach((id) => {
+      expect(styleOf(host(tree, `screen-styles-preview-${id}`))).toMatchObject({
+        width: 74, height: 104, borderRadius: 8, borderWidth: 1, borderColor: k.picker.previewLine,
+      });
+    });
+    expect(styleOf(textNode(tree, "Today's screen"))).toMatchObject({ fontSize: 10, color: k.panel.text });
+  });
+
+  it('writes the names, "In use", heading and description at the drawn sizes', async () => {
+    register('home');
+    const tree = await render();
+    const k = screenStyleColours('white', COVER);
+    const name = styleOf(tree.root.findAll((n) => n.type === Text && textOf(n) === 'Classic')[0]);
+    expect(name).toMatchObject({ fontSize: 13.5, fontWeight: '700', color: k.panel.text });
+    const inUse = tree.root.findAll((n) => n.type === Text && textOf(n) === '\u2713 In use');
+    expect(inUse.length).toBe(2); // Home and Places
+    expect(styleOf(inUse[0])).toMatchObject({ fontSize: 12.5, fontWeight: '600', color: k.panel.text });
+    ['HOME SCREEN', 'PLACES SCREEN'].forEach((words) => {
+      const h = styleOf(textNode(tree, words));
+      expect(h).toMatchObject({ fontSize: 10.5, fontWeight: '700', opacity: 0.8, color: k.panel.text });
+      expect(h.letterSpacing).toBeCloseTo(10.5 * 0.14, 5);
+    });
+    const d = styleOf(textNode(tree, NEW_DESCRIPTION));
+    expect(d.fontSize).toBeGreaterThanOrEqual(11);
+    expect(d.fontSize).toBeLessThanOrEqual(13);
+    expect(d).toMatchObject({ opacity: 0.72, color: k.panel.text });
+  });
+
+  it('fills "Use this style" with the cover colour, 40% when the pick is not different', async () => {
+    register('home');
+    const tree = await render();
+    const k = screenStyleColours('white', COVER);
+    ['screen-styles-home-use', 'screen-styles-use'].forEach((id) => {
+      expect(styleOf(host(tree, id))).toMatchObject({
+        backgroundColor: COVER, borderRadius: 12, padding: 10, opacity: 0.4, alignSelf: 'stretch',
+      });
+      expect(styleOf(host(tree, id)).minHeight).toBeGreaterThanOrEqual(44);
+      const label = host(tree, id).findAll((n) => n.type === Text)[0];
+      expect(styleOf(label)).toMatchObject({ fontSize: 13, fontWeight: '600', color: k.picker.onButton });
+    });
+    expect(k.picker.onButton).toBe(palettes.white.surface);
+    await press(any(tree, 'screen-styles-home-option-new'));
+    expect(styleOf(host(tree, 'screen-styles-home-use')).opacity).toBe(1);
+    await press(any(tree, 'screen-styles-option-tree'));
+    expect(styleOf(host(tree, 'screen-styles-use')).opacity).toBe(1);
+  });
+});
+
+describe('T019: nothing registered keeps today\'s look (SC-001, R9)', () => {
+  it('draws no frame header, keeps today\'s back button, rows and footer', async () => {
+    CoverColourService.getCachedColour.mockReturnValue(COVER);
+    const tree = await render();
+    CoverColourService.getCachedColour.mockReturnValue(null);
+    expect(host(tree, 'new-header')).toBeUndefined();
+    expect(host(tree, 'screen-styles-back')).toBeDefined();
+    const k = screenStyleColours('white', COVER);
+    expect(hosts(tree, (n) => styleOf(n).backgroundColor === k.page)).toEqual([]);
+    expect(styleOf(host(tree, 'screen-styles-option-classic'))).toMatchObject({
+      padding: 10, marginBottom: 12, borderWidth: 2, borderColor: palettes.white.primary,
+    });
+    expect(styleOf(host(tree, 'screen-styles-use'))).toMatchObject({ backgroundColor: palettes.white.primary, minHeight: 48 });
+    expect(tree.root.findAll((n) => n.type === Text && textOf(n) === '\u2713 In use')).toEqual([]);
   });
 });

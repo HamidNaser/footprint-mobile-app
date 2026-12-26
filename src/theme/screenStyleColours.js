@@ -2,7 +2,7 @@
  * 084 T009: every colour of the New screen frame, for one look and one cover colour (the brief's
  * "Exact look" tables and common.md sections 6 and 13).
  *
- *   screenStyleColours(look, c) -> { page, script, shadow, transparent, panel, te, header }
+ *   screenStyleColours(look, c) -> { page, script, shadow, transparent, panel, te, picker, header }
  *
  * - `look` is the app's 'white' | 'dark' (anything else reads White); `c` the cover colour hex
  *   (`useCoverColour()`; an unusable value reads the website's default blue).
@@ -18,6 +18,11 @@
  * - Connecting lines are `c` 55% with WHITE on both looks (common.md 13).
  * - Shadows are React Native shadow style objects (colour, opacity, offset, radius) to spread
  *   into a style; no `elevation`, so Android draws none (the drawing's shadow is 5% black).
+ *
+ * - `picker` (Settings > Screen styles, brief "Screen styles picker"): option rows are white
+ *   (Dark: the panel card), unpicked rows have a 1px #0000001a line (Dark: the panel line); the
+ *   preview box is #f3f1ee (Dark: the card) with a 1px #0001 edge; the button's words are white.
+ *   The picked row's border and the button fill are `c` itself.
  *
  * Pure; no React. The only place the frame's colour values and 'transparent' live.
  */
@@ -75,6 +80,10 @@ const HEADER = {
   dark: { title: '#8da2f7' },
 };
 const CALENDAR = { body: WHITE, edge: '#d9d9de', top: '#ff4d5e', rings: '#5b3b8c', star: '#ffb300' };
+// Screen styles picker (brief): #0000001a and #0001 (= #00000011) written out in full.
+const ROW_LINE = '#0000001a';
+const PREVIEW_LINE = '#00000011';
+const PREVIEW_FILL = '#f3f1ee';
 const BELL = { body: '#ffb300', clapper: '#e8890c' };
 
 export function screenStyleColours(look, c) {
@@ -126,6 +135,10 @@ export function screenStyleColours(look, c) {
     };
   }
 
+  const picker = dark
+    ? { row: panel.card[0], rowLine: panel.line, previewFill: panel.card[0], previewLine: PREVIEW_LINE, onButton: WHITE }
+    : { row: WHITE, rowLine: ROW_LINE, previewFill: PREVIEW_FILL, previewLine: PREVIEW_LINE, onButton: WHITE };
+
   const title = HEADER[dark ? 'dark' : 'white'].title;
   return {
     page: dark ? mix('#0a1424', a, 0.07) : mix(WHITE, a, 0.154),
@@ -134,6 +147,7 @@ export function screenStyleColours(look, c) {
     transparent: 'transparent',
     panel,
     te,
+    picker,
     header: { title, calendar: { ...CALENDAR }, bell: { ...BELL } },
   };
 }
