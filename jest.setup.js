@@ -88,6 +88,9 @@ jest.mock('./src/api/MediaApi', () => {
 jest.mock('./src/services/ScreenStylesService', () => {
   const service = {
     getCachedPlacesStyle: jest.fn(() => 'classic'),
+    getCachedScreenStyle: jest.fn(() => 'classic'),
+    isLoaded: jest.fn(() => true),
+    saveScreenStyle: jest.fn(async (_owner, _screen, value) => value),
     loadCached: jest.fn(async () => {}),
     fetchPlacesStyle: jest.fn(async () => 'classic'),
     savePlacesStyle: jest.fn(async (_owner, style) => style),
@@ -99,6 +102,7 @@ jest.mock('./src/services/ScreenStylesService', () => {
     STYLE_CACHE_KEY: '@footprint/screen_styles',
     PLACES_STYLES: { CLASSIC: 'classic', TREE: 'tree', CARDS: 'cards' },
     DEFAULT_PLACES_STYLE: 'classic',
+    SCREEN_IDS: ['home', 'journal', 'family', 'friends', 'timeline', 'events'],
     normalizePlacesStyle: (v) => (['classic', 'tree', 'cards'].includes(v) ? v : 'classic'),
     ScreenStylesService: service,
     default: service,
