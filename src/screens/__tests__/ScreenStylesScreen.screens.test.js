@@ -93,7 +93,7 @@ import { StyleSheet, Text } from 'react-native';
 import ScreenStylesScreen from '../ScreenStylesScreen';
 import { ScreenStylesService } from '../../services/ScreenStylesService';
 import { CoverColourService } from '../../services/CoverColourService';
-import { registerNewScreenForTests, SCREEN_IDS } from '../../screenStyles/registry';
+import { registerNewScreenForTests, resetNewScreensForTests, SCREEN_IDS } from '../../screenStyles/registry';
 import { LookProvider } from '../../theme/LookProvider';
 import { palettes } from '../../theme/palettes';
 import { screenStyleColours } from '../../theme/screenStyleColours';
@@ -154,7 +154,10 @@ const appearance = (screens = {}, placesStyle = null) => ({
   ...Object.fromEntries(Object.entries(screens).map(([k, v]) => [`${k}Style`, v])),
 });
 
+// Every screen starts with no New version, whatever the real stubs hold (SC-003).
+let undoReset;
 beforeEach(async () => {
+  undoReset = resetNewScreensForTests();
   Object.keys(mockStore).forEach((k) => delete mockStore[k]);
   mockGetAppearance.mockReset();
   mockUpdateScreenStyles.mockReset();
@@ -169,6 +172,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => { mounted.splice(0).forEach((t) => t.unmount()); });
   undos.splice(0).reverse().forEach((u) => u());
+  undoReset();
 });
 
 describe('nothing registered: the screen as today (SC-001, US1 acceptance 1)', () => {

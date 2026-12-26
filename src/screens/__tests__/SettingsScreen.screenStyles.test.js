@@ -73,7 +73,7 @@ import renderer, { act } from 'react-test-renderer';
 import { Text } from 'react-native';
 
 import SettingsScreen from '../SettingsScreen';
-import { registerNewScreenForTests } from '../../screenStyles/registry';
+import { registerNewScreenForTests, resetNewScreensForTests } from '../../screenStyles/registry';
 
 const textOf = (node) =>
   [].concat(node.children).map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
@@ -82,6 +82,11 @@ const pressRow = async (tree, title) => {
   const row = tree.root.findAll((n) => n.props.onPress && n.findAllByType(Text).some((t) => textOf(t) === title))[0];
   await act(async () => { row.props.onPress(); });
 };
+
+// Every screen starts with no New version, whatever the real stubs hold (SC-003).
+let undoReset;
+beforeEach(() => { undoReset = resetNewScreensForTests(); });
+afterEach(() => { undoReset(); });
 
 describe('SettingsScreen: Screen styles row (082 T011)', () => {
   it('shows "Screen styles" in APPEARANCE, after Journal look and before NOTIFICATIONS', async () => {

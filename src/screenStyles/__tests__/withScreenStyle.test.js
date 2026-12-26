@@ -4,7 +4,7 @@ import { Text } from 'react-native';
 
 import { ScreenStylesService } from '../../services/ScreenStylesService';
 import { CoverColourService } from '../../services/CoverColourService';
-import { registerNewScreenForTests } from '../registry';
+import { registerNewScreenForTests, resetNewScreensForTests } from '../registry';
 import { useScreenStyle } from '../useScreenStyle';
 import { withScreenStyle } from '../withScreenStyle';
 
@@ -53,7 +53,10 @@ const Probe = ({ id, sink }) => {
 };
 
 let undo;
+// Every screen starts with no New version, whatever the real stubs hold (SC-003).
+let undoReset;
 beforeEach(() => {
+  undoReset = resetNewScreensForTests();
   mockUser = { id: 'u-1' };
   store = { owner: 'u-1', screens: { home: 'new' } };
   loaded = true;
@@ -74,6 +77,7 @@ afterEach(() => {
   act(() => { mounted.splice(0).forEach((t) => t.unmount()); });
   if (undo) undo();
   undo = null;
+  undoReset();
 });
 
 describe('useScreenStyle (084 T004)', () => {

@@ -96,6 +96,7 @@ import { StyleSheet, Text } from 'react-native';
 
 import ScreenStylesScreen from '../ScreenStylesScreen';
 import { ScreenStylesService } from '../../services/ScreenStylesService';
+import { resetNewScreensForTests } from '../../screenStyles/registry';
 import { LookProvider } from '../../theme/LookProvider';
 import { palettes } from '../../theme/palettes';
 
@@ -146,6 +147,12 @@ beforeEach(async () => {
   mockUpdateScreenStyles.mockImplementation(async (style) => ({ placesStyle: style }));
   await ScreenStylesService.clear();
 });
+
+// 084 review fix: this suite assumes no screen has a New version (Places only); pin that state
+// whatever the real stubs hold, so a screen feature filling its stub never edits this file (SC-003).
+let undoResetNewScreens;
+beforeEach(() => { undoResetNewScreens = resetNewScreensForTests(); });
+afterEach(() => { undoResetNewScreens(); });
 
 describe('ScreenStylesScreen: what is on it (FR-001)', () => {
   it('shows "Screen styles", "Places screen" and Classic, Tree, Cards in that order', async () => {

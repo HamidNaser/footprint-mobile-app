@@ -61,6 +61,7 @@ describe('084: navigators hold New screens and their pages', () => {
   let registry;
   let ScreenStylesService;
   let undos;
+  let undoReset;
   let tree;
 
   beforeEach(() => {
@@ -72,6 +73,8 @@ describe('084: navigators hold New screens and their pages', () => {
     registry = require('../../screenStyles/registry');
     ({ ScreenStylesService } = require('../../services/ScreenStylesService'));
     ScreenStylesService.getCachedScreenStyle.mockImplementation(() => 'classic');
+    // Every screen starts with no New version, whatever the real stubs hold (SC-003).
+    undoReset = registry.resetNewScreensForTests();
     undos = [];
     tree = null;
   });
@@ -79,6 +82,7 @@ describe('084: navigators hold New screens and their pages', () => {
   afterEach(async () => {
     if (tree) await act(async () => { tree.unmount(); });
     undos.forEach((undo) => undo());
+    undoReset();
   });
 
   const register = (id, entry) => { undos.push(registry.registerNewScreenForTests(id, entry)); };
