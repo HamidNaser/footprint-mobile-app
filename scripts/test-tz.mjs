@@ -59,6 +59,7 @@ const TEST_TARGETS = [
   'src/screenStyles/events/__tests__/newEventsModel.test.js',         // 096 T003: the card's saved day
   'src/api/__tests__/EventsApi.test.js',                              // 100 T002: the event's civil day sent to server
   'src/data/__tests__/eventsData.test.js',                            // 100 T003: the event's civil day
+  'src/components/events/__tests__/DateTimeField.test.js',            // 100 T005: no time field; the local day picked
   // --- 016: the Journal tab's calendar ---
   'src/utils/__tests__/calendarModel.test.js',                        // T002
   'src/services/__tests__/DatabaseService.calendar.test.js',          // T003

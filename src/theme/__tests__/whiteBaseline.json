@@ -124,12 +124,8 @@
     "src/components/events/DateTimeField.js": [
       "#1e293b",
       "#4361ee",
-      "#475569",
-      "#8a94a6",
       "#e2e8f0",
-      "#f1f5f9",
-      "#ffffff",
-      "rgba(0,0,0,0.4)"
+      "#ffffff"
     ],
     "src/components/events/EventCard.js": [
       "#000000",
