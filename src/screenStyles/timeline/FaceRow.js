@@ -18,15 +18,32 @@
  * Layouts: `faceRowModel` (shared) works out the window, the columns and who is chosen; the parts
  * (`Face`, `ParentSwitch`, `WindowArrow`, `Caption`) draw one thing each. `GenerationsFaces` arranges them
  * for Generations: three equal columns, the line through the faces' centres, the switch laid over
- * each link, the arrows laid over the ends (absolute, so they take no column width). T016 adds the
- * Same year / Same age "choose" arrangement as a second layout picked in `FaceRow` (today the
- * caller tells the two apart by `showLifeYears`), reusing the same model and parts.
+ * each link, the arrows laid over the ends (absolute, so they take no column width).
+ *
+ * 094 T016 (FR-008, FR-009, FR-024; research R6): `ChooseFaces` is the Same year / Same age
+ * arrangement, picked when the caller does not ask for `showLifeYears` (Generations is the only
+ * caller that does). Same model, same parts, same testIDs and labels; the differences:
+ * <ul>
+ *   <li>the three columns stand exactly over the card columns of the rows below
+ *   ({@link CHOOSE_COLUMNS}: the list's side padding, `RailRow`'s 12 | 46 with gap 4, the card's
+ *   1.5 border and 4 padding, then three cells with gap 4), so each face's centre is its column's
+ *   centre;</li>
+ *   <li>the father/mother switch for the link before a face sits in that face's column, under its
+ *   name (columns 2 and 3: "each switch under the name of the farther person"), in the smaller
+ *   size (19px circles, 12px glyphs; hit slop 40 high, split outward across the pair);</li>
+ *   <li>the line runs from the first face's centre to the last, worked as a percentage of the
+ *   cells' span plus the gap's share ({@link chooseLineInset}), so it needs no measuring;</li>
+ *   <li>no caption (the approved year / age states carry none).</li>
+ * </ul>
+ * A tap calls the same `onTapFace` / `onSelectPerson` as everywhere else -- in this mode the
+ * caller's own choose-or-leave-out. Left-out and `alwaysDimmed` faces are at 0.35 by the model.
  */
 import React, { useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import Avatar from '../../components/Avatar';
+import { YEAR_LIST_SIDE_PADDING } from '../../components/timeline/YearCard';
 import {
   FATHER, MOTHER, realName, shortName,
 } from '../../components/timeline/PeopleRail';
@@ -60,6 +77,47 @@ const SWITCH_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 const ARROW = 26;
 const ARROW_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
 const HEADING_SIZE = 10.5;
+/** The smaller switch, inside a column (research R6). */
+const SMALL_CIRCLE = 19;
+const SMALL_GLYPH = 12;
+const SMALL_VERTICAL_SLOP = Math.ceil((40 - SMALL_CIRCLE) / 2);
+/** Side by side, each half's sideways slop goes outward, so the pair is at least 40 wide. */
+const SMALL_SLOP = {
+  father: { top: SMALL_VERTICAL_SLOP, bottom: SMALL_VERTICAL_SLOP, left: SMALL_VERTICAL_SLOP, right: 0 },
+  mother: { top: SMALL_VERTICAL_SLOP, bottom: SMALL_VERTICAL_SLOP, left: 0, right: SMALL_VERTICAL_SLOP },
+};
+
+/** The card rows' geometry the choose layout lines up with (research R6): `RailRow`'s rail and
+ * period columns (12 | 46, gap 4), the frame's `Card tone="te"` (1.5 border) with `RailRow`'s
+ * padding 4, and `CompareRow`'s gap of 4 between its three cells; inside the year list's padding. */
+const RAIL_COLUMN = 12;
+const PERIOD_COLUMN = 46;
+const ROW_GAP = 4;
+const CARD_EDGE = 1.5 + 4;
+const CELL_GAP = 4;
+/** Where the choose layout's columns start and end on the screen, and their gap. */
+export const CHOOSE_COLUMNS = Object.freeze({
+  left: YEAR_LIST_SIDE_PADDING + RAIL_COLUMN + ROW_GAP + PERIOD_COLUMN + ROW_GAP + CARD_EDGE,
+  right: YEAR_LIST_SIDE_PADDING + CARD_EDGE,
+  gap: CELL_GAP,
+});
+
+/** Column `index` of `count` with a gap between: its centre is `(index + 0.5) / count` of the
+ * span plus `offset` points -- the form a percentage `left` plus a margin can draw unmeasured. */
+export function chooseLineInset(index, count, gap = CHOOSE_COLUMNS.gap) {
+  return { fraction: (index + 0.5) / count, offset: (gap * (2 * index - count + 1)) / (2 * count) };
+}
+
+/** The choose columns on a screen `width` wide, in points: `{left, width, centre}` each. */
+export function chooseColumnsAt(width, count = VISIBLE) {
+  const { left, right, gap } = CHOOSE_COLUMNS;
+  const span = width - left - right;
+  const column = (span - (count - 1) * gap) / count;
+  return Array.from({ length: count }, (_, i) => {
+    const start = left + i * (column + gap);
+    return { left: start, width: column, centre: start + column / 2 };
+  });
+}
 
 const percent = (fraction) => `${fraction * 100}%`;
 
@@ -97,6 +155,19 @@ const layout = {
   },
   arrow: {
     position: 'absolute', top: CENTRE - ARROW / 2, width: ARROW, height: ARROW,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  chooseRow: { position: 'relative' },
+  chooseColumns: {
+    flexDirection: 'row', position: 'relative', gap: CHOOSE_COLUMNS.gap,
+    marginLeft: CHOOSE_COLUMNS.left, marginRight: CHOOSE_COLUMNS.right,
+  },
+  switchInColumn: {
+    marginTop: 6, flexDirection: 'row', alignItems: 'center',
+    borderWidth: SWITCH_BORDER, borderRadius: 14, padding: SWITCH_PAD,
+  },
+  smallCircle: {
+    width: SMALL_CIRCLE, height: SMALL_CIRCLE, borderRadius: SMALL_CIRCLE / 2,
     alignItems: 'center', justifyContent: 'center',
   },
   caption: { alignItems: 'center', marginTop: 6, marginBottom: 14 },
@@ -148,7 +219,7 @@ function Face({ entry, faceHint, onPress }) {
 
 /** One half of the switch: a 24px circle, filled when it is the followed side, dimmed and not
  * pressable for a missing parent; touch area 40 by hit slop. Labels are today's. */
-function SwitchHalf({ side, depth, available, selected, name, onChoose }) {
+function SwitchHalf({ side, depth, available, selected, name, onChoose, small = false }) {
   const { te, transparent } = useFrameColours();
   const isFather = side === FATHER;
   const filled = available && selected;
@@ -160,37 +231,39 @@ function SwitchHalf({ side, depth, available, selected, name, onChoose }) {
       testID={`people-rail-${side}-${depth}`}
       disabled={!available}
       onPress={() => available && onChoose?.(depth, side)}
-      hitSlop={SWITCH_SLOP}
+      hitSlop={small ? SMALL_SLOP[side] : SWITCH_SLOP}
       accessibilityRole="button"
       accessibilityState={{ disabled: !available, selected: filled }}
       accessibilityLabel={label}
     >
       <View
         testID={`face-row-switch-${side}-${depth}`}
-        style={[layout.switchCircle, { backgroundColor: filled ? te.filledPill : transparent, opacity: available ? 1 : DIMMED }]}
+        style={[small ? layout.smallCircle : layout.switchCircle, { backgroundColor: filled ? te.filledPill : transparent, opacity: available ? 1 : DIMMED }]}
       >
-        <Ionicons name={isFather ? 'male' : 'female'} size={SWITCH_GLYPH} color={filled ? te.onFilledPill : te.quiet} />
+        <Ionicons name={isFather ? 'male' : 'female'} size={small ? SMALL_GLYPH : SWITCH_GLYPH} color={filled ? te.onFilledPill : te.quiet} />
       </View>
     </TouchableOpacity>
   );
 }
 
-/** The horizontal father/mother switch for the link after the person at `depth`. */
-function ParentSwitch({ depth, step, followed, canSwitch, onChoose, style }) {
+/** The horizontal father/mother switch for the link after the person at `depth`. `size="small"`
+ * is the choose layout's: in the flow of a column (not laid over the row), 19px circles. */
+function ParentSwitch({ depth, step, followed, canSwitch, onChoose, style, size = 'regular' }) {
   const { te } = useFrameColours();
   const isMother = followed === MOTHER;
+  const small = size === 'small';
   return (
     <View
       testID={`people-rail-switch-${depth}`}
-      style={[layout.switch, { borderColor: te.border, backgroundColor: te.emptySlot }, style]}
+      style={[small ? layout.switchInColumn : layout.switch, { borderColor: te.border, backgroundColor: te.emptySlot }, style]}
     >
       <SwitchHalf
         side={FATHER} depth={depth} available={Boolean(step.father) && canSwitch}
-        selected={!isMother} name={step.father?.name} onChoose={onChoose}
+        selected={!isMother} name={step.father?.name} onChoose={onChoose} small={small}
       />
       <SwitchHalf
         side={MOTHER} depth={depth} available={Boolean(step.mother) && canSwitch}
-        selected={isMother} name={step.mother?.name} onChoose={onChoose}
+        selected={isMother} name={step.mother?.name} onChoose={onChoose} small={small}
       />
     </View>
   );
@@ -271,6 +344,59 @@ function GenerationsFaces({ model, path, canSwitch, onChoose, faceHint, onFace }
   );
 }
 
+/** Same year / Same age: the columns over the card columns, the switch under the farther face. */
+function ChooseFaces({ model, path, canSwitch, onChoose, faceHint, onFace }) {
+  const { te } = useFrameColours();
+  const { columns } = model;
+  const count = columns.length;
+  const faces = columns.filter((c) => c.person).map((c) => c.column);
+  const first = chooseLineInset(faces.length ? faces[0] : 0, count);
+  const last = chooseLineInset(count - 1 - (faces.length ? faces[faces.length - 1] : count - 1), count);
+
+  return (
+    <View testID="face-row-choose-columns" style={layout.chooseColumns}>
+      <View
+        testID="people-rail-line"
+        pointerEvents="none"
+        style={[layout.line, {
+          left: percent(first.fraction),
+          marginLeft: first.offset,
+          right: percent(last.fraction),
+          marginRight: last.offset,
+          backgroundColor: te.border,
+        }]}
+      />
+      {columns.map((entry) => {
+        const before = columns[entry.column - 1];
+        const linked = Boolean(entry.person && before?.person);
+        return (
+          <View
+            key={entry.person?.personId ?? `column-${entry.depth}`}
+            testID={`people-rail-column-${entry.column}`}
+            style={layout.column}
+          >
+            {entry.person ? (
+              <Face entry={entry} faceHint={faceHint} onPress={() => onFace(entry)} />
+            ) : (
+              <View testID={`people-rail-empty-${entry.column}`} style={layout.empty} />
+            )}
+            {linked ? (
+              <ParentSwitch
+                size="small"
+                depth={before.depth}
+                step={before.step}
+                followed={path[before.depth] === MOTHER ? MOTHER : FATHER}
+                canSwitch={canSwitch}
+                onChoose={onChoose}
+              />
+            ) : null}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 /** See the file header. Props are exactly `PeopleRail`'s. */
 export function FaceRow({
   steps = [],
@@ -303,6 +429,8 @@ export function FaceRow({
     if (!isControlled) setOwnStart(next);
     onWindowChange?.(next);
   };
+  // Generations asks for its caption; Same year and Same age do not, and choose instead.
+  const Faces = showLifeYears ? GenerationsFaces : ChooseFaces;
   const onFace = (entry) => {
     onTapFace?.(entry.column, entry.person, entry.depth);
     onSelectPerson?.(entry.person);
@@ -316,8 +444,8 @@ export function FaceRow({
         </Text>
       </View>
 
-      <View style={layout.row}>
-        <GenerationsFaces
+      <View style={showLifeYears ? layout.row : layout.chooseRow}>
+        <Faces
           model={model}
           path={path}
           canSwitch={canSwitch}

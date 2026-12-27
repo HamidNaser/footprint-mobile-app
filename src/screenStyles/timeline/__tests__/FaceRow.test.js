@@ -310,3 +310,212 @@ describe('FaceRow: Generations', () => {
       .forEach((n) => expect(styleOf(n).color).toBeTruthy());
   });
 });
+
+// 094 T016 (FR-008, FR-009, FR-024, US2; research R6; prototype timeyear / timeage): the choose
+// layout, drawn when the caller does not ask for `showLifeYears` -- Same year and Same age, which
+// pass `chosen`, `alwaysDimmed` (Same age), `onTapFace` (choose or leave out), `onChoose`, the
+// "· Tap to choose" heading, the "chooses" hint and the "At least one person stays selected." note.
+describe('FaceRow: choose (Same year / Same age)', () => {
+  const {
+    TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT,
+    TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT,
+    TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT,
+  } = require('../../../components/timeline/timelineWording');
+  const { YEAR_LIST_SIDE_PADDING } = require('../../../components/timeline/YearCard');
+  const { CHOOSE_COLUMNS, chooseColumnsAt } = require('../FaceRow');
+
+  const choose = (props = {}) => (
+    <FaceRow
+      steps={fiveSteps()}
+      path={[]}
+      canSwitch
+      chosen={[true, true, true]}
+      heading={TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT}
+      faceHint={TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT}
+      window={0}
+      {...props}
+    />
+  );
+  /** A ringed face's width (52 + 2 * (2 ring + 1 gap)). */
+  const RING = 58;
+
+  it.each(['white', 'dark'])('%s: heading "Whose story · Tap to choose" in the frame heading type; no caption', (look) => {
+    mockLook = look;
+    const t = mount(choose());
+    const heading = one(t, 'face-row-heading');
+    expect(heading.props.children).toBe(TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT);
+    expect(styleOf(heading)).toMatchObject({ fontSize: 10.5, fontWeight: '700', textTransform: 'uppercase', color: te().text });
+    none(t, 'people-rail-caption');
+  });
+
+  it('R6: the faces stand over the card columns -- list padding + 12 | 46 | gap 4 + card border and padding 5.5, three columns, gap 4', () => {
+    expect(CHOOSE_COLUMNS).toEqual({
+      left: YEAR_LIST_SIDE_PADDING + 12 + 4 + 46 + 4 + 1.5 + 4,
+      right: YEAR_LIST_SIDE_PADDING + 1.5 + 4,
+      gap: 4,
+    });
+    const t = mount(choose());
+    const columns = one(t, 'face-row-choose-columns');
+    expect(styleOf(columns)).toMatchObject({
+      flexDirection: 'row', gap: 4, marginLeft: CHOOSE_COLUMNS.left, marginRight: CHOOSE_COLUMNS.right,
+    });
+    [0, 1, 2].forEach((c) => expect(styleOf(one(t, `people-rail-column-${c}`))).toMatchObject({ flex: 1, alignItems: 'center' }));
+    none(t, 'people-rail-column-3');
+  });
+
+  it('at 320 wide: three columns of equal width, centred over the cells, no overlap, arrows clear of the faces', () => {
+    const cols = chooseColumnsAt(320);
+    expect(cols).toHaveLength(3);
+    // The cells' own span on a 320 phone: list padding 16, row 12 | 46 | rest with gap 4, card 5.5.
+    const cellsLeft = 16 + 66 + 5.5;
+    const cellsRight = 320 - 16 - 5.5;
+    const cell = (cellsRight - cellsLeft - 8) / 3;
+    cols.forEach((col, i) => {
+      expect(col.left).toBeCloseTo(cellsLeft + i * (cell + 4));
+      expect(col.width).toBeCloseTo(cell);
+      expect(col.centre).toBeCloseTo(cellsLeft + i * (cell + 4) + cell / 2);
+      // A ringed face fits inside its own column.
+      expect(col.width).toBeGreaterThanOrEqual(RING);
+    });
+    for (let i = 1; i < cols.length; i += 1) {
+      expect(cols[i].left).toBeGreaterThanOrEqual(cols[i - 1].left + cols[i - 1].width);
+    }
+    // The arrows are laid over the row's ends (26 wide) and do not reach a face.
+    expect(cols[0].centre - RING / 2).toBeGreaterThanOrEqual(26);
+    expect(cols[2].centre + RING / 2).toBeLessThanOrEqual(320 - 26);
+  });
+
+  it('FR-024: the line runs from the first face\'s centre to the last, through the column centres', () => {
+    const t = mount(choose());
+    const line = styleOf(one(t, 'people-rail-line'));
+    expect(line).toMatchObject({ position: 'absolute', height: 1.5, backgroundColor: te().border });
+    // Centre of column i in a span S with gap g: (i + 0.5) / 3 of S, plus g * (2i - 2) / 6.
+    expect(line.left).toBe(`${(0.5 / 3) * 100}%`);
+    expect(line.marginLeft).toBeCloseTo(-4 / 3);
+    expect(line.right).toBe(`${(0.5 / 3) * 100}%`);
+    expect(line.marginRight).toBeCloseTo(-4 / 3);
+    // Same rule, worked at 320: the line's ends are the first and last column centres.
+    const span = 320 - CHOOSE_COLUMNS.left - CHOOSE_COLUMNS.right;
+    const cols = chooseColumnsAt(320);
+    expect(CHOOSE_COLUMNS.left + span * (0.5 / 3) + line.marginLeft).toBeCloseTo(cols[0].centre);
+    expect(320 - CHOOSE_COLUMNS.right - span * (0.5 / 3) - line.marginRight).toBeCloseTo(cols[2].centre);
+  });
+
+  it('a short line keeps empty columns and the line stops at the last face', () => {
+    const t = mount(choose({ steps: fiveSteps().slice(0, 2) }));
+    one(t, 'people-rail-empty-2');
+    const line = styleOf(one(t, 'people-rail-line'));
+    expect(line.right).toBe(`${(1.5 / 3) * 100}%`);
+    expect(line.marginRight).toBeCloseTo((4 * 1 - 4) / 3);
+    one(t, 'people-rail-switch-0');
+    none(t, 'people-rail-switch-1');
+  });
+
+  it('names under the faces; every chosen face has the ring and the tick', () => {
+    const t = mount(choose());
+    expect(one(t, 'face-row-name-0').props.children).toBe('You');
+    expect(one(t, 'face-row-name-1').props.children).toBe('Karim');
+    expect(one(t, 'face-row-name-2').props.children).toBe('Yousef');
+    [0, 1, 2].forEach((c) => {
+      one(t, `people-rail-tick-${c}`);
+      expect(styleOf(one(t, `people-rail-ring-${c}`))).toMatchObject({ borderColor: te().chosenEdge, opacity: 1 });
+      expect(styleOf(one(t, `face-row-circle-${c}`))).toMatchObject({ width: 52, height: 52, borderColor: te().chosenEdge });
+    });
+  });
+
+  it('FR-008: a left-out face and an alwaysDimmed face are faded to 0.35, without a tick', () => {
+    const t = mount(choose({ chosen: [true, false, true], alwaysDimmed: [false, false, true] }));
+    expect(styleOf(one(t, 'people-rail-ring-0')).opacity).toBe(1);
+    expect(styleOf(one(t, 'people-rail-ring-1')).opacity).toBe(0.35);
+    expect(styleOf(one(t, 'face-row-name-1')).opacity).toBe(0.35);
+    none(t, 'people-rail-tick-1');
+    // alwaysDimmed wins even while its column reads chosen (Same age passes a dropped column so).
+    expect(styleOf(one(t, 'people-rail-ring-2')).opacity).toBe(0.35);
+  });
+
+  it('a tap chooses or leaves out: PeopleRail\'s callbacks, labels and hint, and the face stays put', () => {
+    const onTapFace = jest.fn();
+    const steps = fiveSteps();
+    const t = mount(choose({ steps, onTapFace, chosen: [true, false, false] }));
+    const face = pressable(t, 'people-rail-face-p2');
+    expect(face.props.accessibilityLabel).toBe('Karim');
+    expect(face.props.accessibilityHint).toBe(TIMELINE_FACE_CHOOSES_PERSON_HINT_TEXT);
+    expect(face.props.accessibilityState).toMatchObject({ selected: false });
+    expect(pressable(t, 'people-rail-face-p1').props.accessibilityLabel).toBe('You, chosen');
+    act(() => { face.props.onPress(); });
+    expect(onTapFace).toHaveBeenCalledWith(1, steps[1].person, 1);
+    one(t, 'people-rail-face-p2');
+  });
+
+  describe('switch', () => {
+    it('FR-008: below the name of columns 2 and 3 -- the link to the farther person -- and never under the first', () => {
+      const t = mount(choose());
+      const sw0 = one(t, 'people-rail-switch-0');
+      const sw1 = one(t, 'people-rail-switch-1');
+      none(t, 'people-rail-switch-2');
+      // Inside its own column, after the face (so under the name), not laid over the row.
+      const column1 = one(t, 'people-rail-column-1');
+      const column2 = one(t, 'people-rail-column-2');
+      expect(column1.findAll((n) => n === sw0)).toHaveLength(1);
+      expect(column2.findAll((n) => n === sw1)).toHaveLength(1);
+      expect(one(t, 'people-rail-column-0').findAll((n) => typeof n.type === 'string' && /^people-rail-switch-/.test(n.props.testID || ''))).toHaveLength(0);
+      const s = styleOf(sw0);
+      expect(s.position).not.toBe('absolute');
+      expect(s).toMatchObject({ flexDirection: 'row', borderWidth: 1, borderColor: te().border, backgroundColor: te().emptySlot });
+    });
+
+    it('the smaller switch: 19px circles, 12px glyphs; 40 high by hit slop and the pair at least 40 wide', () => {
+      const t = mount(choose());
+      const circle = styleOf(one(t, 'face-row-switch-father-0'));
+      expect(circle).toMatchObject({ width: 19, height: 19, borderRadius: 9.5 });
+      const father = pressable(t, 'people-rail-father-0');
+      const mother = pressable(t, 'people-rail-mother-0');
+      expect(19 + father.props.hitSlop.top + father.props.hitSlop.bottom).toBeGreaterThanOrEqual(40);
+      expect(19 + mother.props.hitSlop.top + mother.props.hitSlop.bottom).toBeGreaterThanOrEqual(40);
+      const pairWidth = 2 * 19 + father.props.hitSlop.left + mother.props.hitSlop.right;
+      expect(pairWidth).toBeGreaterThanOrEqual(40);
+      const glyphs = one(t, 'face-row-switch-father-0').findAll((n) => n.props.name === 'male' && n.props.size !== undefined);
+      expect(glyphs[0].props.size).toBe(12);
+      // It fits inside its column at 320 wide.
+      expect(2 * 19 + 2 * (2 + 1)).toBeLessThanOrEqual(chooseColumnsAt(320)[1].width);
+    });
+
+    it('today\'s labels and behaviour: a tap follows the other parent; a missing parent is dimmed and disabled', () => {
+      const onChoose = jest.fn();
+      const t = mount(choose({ onChoose, path: [MOTHER] }));
+      expect(pressable(t, 'people-rail-father-0').props.accessibilityLabel).toBe('Follow the father, Karim');
+      expect(pressable(t, 'people-rail-mother-0').props.accessibilityState).toMatchObject({ selected: true });
+      expect(styleOf(one(t, 'face-row-switch-mother-0')).backgroundColor).toBe(te().filledPill);
+      act(() => { pressable(t, 'people-rail-father-0').props.onPress(); });
+      expect(onChoose).toHaveBeenCalledWith(0, FATHER);
+      const missing = pressable(t, 'people-rail-mother-1');
+      expect(missing.props.disabled).toBe(true);
+      expect(missing.props.accessibilityLabel).toBe('No mother recorded');
+      expect(styleOf(one(t, 'face-row-switch-mother-1')).opacity).toBe(0.35);
+    });
+  });
+
+  it('FR-009: arrows laid over the row\'s ends (absolute, no column width), behaving as today', () => {
+    const onWindowChange = jest.fn();
+    const t = mount(choose({ window: 1, onWindowChange }));
+    expect(styleOf(one(t, 'people-rail-newer'))).toMatchObject({ position: 'absolute', left: 0 });
+    expect(styleOf(one(t, 'people-rail-older'))).toMatchObject({ position: 'absolute', right: 0 });
+    expect(styleOf(one(t, 'face-row-choose-columns')).marginLeft).toBe(CHOOSE_COLUMNS.left);
+    act(() => { pressable(t, 'people-rail-older').props.onPress(); });
+    expect(onWindowChange).toHaveBeenCalledWith(2);
+  });
+
+  it.each(['white', 'dark'])('%s: "At least one person stays selected." as today; every Text sets a colour', (look) => {
+    mockLook = look;
+    const t = mount(choose({ chosen: [true, false, false], note: TIMELINE_AT_LEAST_ONE_CHOSEN_TEXT }));
+    expect(one(t, 'people-rail-note').props.children).toBe('At least one person stays selected.');
+    expect(styleOf(one(t, 'people-rail-note')).color).toBe(te().quiet);
+    t.root.findAll((n) => n.type === Text)
+      .filter((n) => !(n.parent && n.parent.type && n.parent.type.displayName === 'Avatar'))
+      .forEach((n) => expect(styleOf(n).color).toBeTruthy());
+  });
+
+  it('Generations (showLifeYears) keeps its own layout: no choose columns', () => {
+    none(mount(generations()), 'face-row-choose-columns');
+  });
+});
