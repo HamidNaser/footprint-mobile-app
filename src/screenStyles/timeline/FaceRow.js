@@ -180,9 +180,6 @@ const layout = {
   note: { fontSize: 12, marginTop: 6, marginHorizontal: 4, textAlign: 'center' },
 };
 
-/** One face: the ring (chosen edge when chosen), the 52px circle with its white border (chosen
- * edge when chosen), the tick, and the name under it. Dimmed faces stay tappable. */
-
 /** 094-Q1 (FR-024, owner chose B): the picture through Avatar, else white initials on the brief's
  * brown gradient -- not Avatar's tinted initials. 48 across, inside the 2px white border. */
 function FacePicture({ person, column }) {
@@ -204,6 +201,8 @@ function FacePicture({ person, column }) {
   );
 }
 
+/** One face: the ring (chosen edge when chosen), the 52px circle with its white border (chosen
+ * edge when chosen), the tick, and the name under it. Dimmed faces stay tappable. */
 function Face({ entry, faceHint, onPress }) {
   const { te, transparent } = useFrameColours();
   const { palette } = useLook();

@@ -90,7 +90,7 @@ import { relativeLuminance } from '../../../theme/journalLook';
 import { newTimelinePalette, NEW_TIMELINE_FACE_INITIALS, NEW_TIMELINE_UNCHANGED } from '../../../theme/newTimelinePalette';
 import { classicTimelineDarkBlue } from '../../../theme/testing/timelineDarkBlue';
 import { PaletteOverride } from '../../../theme/LookProvider';
-import { getLifeline, getLifelineYear } from '../../../api/LifelineApi';
+import { getLifeline, getLifelineChain, getLifelineYear } from '../../../api/LifelineApi';
 import { JournalApi } from '../../../api/JournalApi';
 import NewTimelineScreen, { PARTS } from '../NewTimelineScreen';
 import TimelineScreen from '../../../screens/TimelineScreen';
@@ -448,6 +448,40 @@ describe('the mark is the year opened from the list', () => {
     act(() => { tree.root.findAllByProps({ testID: 'year-list' })[0].props.onContentSizeChange?.(390, 1200); });
     expect(chosenYears(tree)).toEqual([2018]);
     expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false });
+  });
+
+  it.each(LOOKS)('%s: 094-Q1 (FR-015) a switch flip on the same person clears it', async (look) => {
+    // A real chain: Maria's father Karim and mother Lina are both recorded, so the switch at
+    // depth 0 has two sides. The line answered is resolved, as the backend answers it.
+    const LINA = { personId: 'p3', isSelf: false, name: 'Lina', avatar: null, birthYear: 1962 };
+    const parents = { p1: { father: KARIM, mother: LINA }, p2: { father: KHALED, mother: null }, p3: { father: null, mother: null }, p4: { father: null, mother: null } };
+    const everyone = { ...PEOPLE, p3: LINA };
+    getLifelineChain.mockImplementation((personId, path = []) => {
+      const steps = [];
+      const resolved = [];
+      let current = personId == null ? MARIA : everyone[personId];
+      while (current) {
+        const { father, mother } = parents[current.personId];
+        steps.push({ person: current, father, mother });
+        const wanted = path[steps.length - 1];
+        const next = (wanted === 'mother' ? mother : (wanted === 'father' ? father : null)) || father || mother || null;
+        if (next) resolved.push(mother && next.personId === mother.personId ? 'mother' : 'father');
+        current = next;
+      }
+      return Promise.resolve({ steps, path: resolved });
+    });
+    try {
+      const { tree } = await mountNew(look, COVERS[0]);
+      await press(tree, 'year-row-2018');
+      await press(tree, 'year-header-back');
+      expect(chosenYears(tree)).toEqual([2018]);
+      // Maria is still the one chosen; only the line above her changes.
+      await press(tree, 'people-rail-mother-0');
+      expect(getLifelineChain).toHaveBeenLastCalledWith(null, ['mother']);
+      expect(chosenYears(tree)).toEqual([]);
+    } finally {
+      getLifelineChain.mockImplementation(() => Promise.resolve(null));
+    }
   });
 
   const chosenPeriods = (tree, mode) => tree.root.findAllByType(CompareRow)

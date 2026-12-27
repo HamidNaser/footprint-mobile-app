@@ -26,7 +26,6 @@ function hueFor(name) {
   return hash;
 }
 
-
 const Avatar = memo(({ src, name = '', size = 32, style }) => {
   const dim = { width: size, height: size, borderRadius: size / 2 };
 
