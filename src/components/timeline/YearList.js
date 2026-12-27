@@ -182,8 +182,8 @@ const YearList = forwardRef(function YearList({
 
   // 094 T008: the New look draws each row through the variant; null (Classic) = today's tree.
   const variant = useTimelineVariant();
-  // The person whose years are shown; the own timeline has no id, so it keys as 'self'.
-  const lineKey = person?.personId ?? person?.id ?? (person?.isSelf ? 'self' : null);
+  // The person whose years are shown: every lifeline person, the reader included, has a personId.
+  const lineKey = person?.personId ?? null;
   const ready = status === TimelineLoadStatus.READY;
   const syncLine = variant?.syncLine;
   useEffect(() => {
