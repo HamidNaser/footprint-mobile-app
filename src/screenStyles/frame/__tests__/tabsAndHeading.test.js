@@ -55,7 +55,8 @@ describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
   it('draws equal-width tabs with 13px text, padding 7, no box, and a 1px line rule under the row', () => {
     const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} />);
     const row = flat(byId(tree, 'underline-tabs')[0].props.style);
-    expect(row).toMatchObject({ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c().line });
+    expect(row).toMatchObject({ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c().tabLine });
+    expect(c().tabLine).toBeTruthy();
     tabs.forEach((t) => {
       const tab = flat(byId(tree, `underline-tab-${t.id}`)[0].props.style);
       expect(tab).toMatchObject({ flex: 1, paddingVertical: 7 });

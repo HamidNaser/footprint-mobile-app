@@ -15,13 +15,13 @@
  * this screen keeps working unchanged.
  */
 
-import React, { useState, useCallback, useEffect, useRef, memo } from 'react';
+import React, { memo } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { EVENT_TABS } from '../data/eventsData';
-import { useEvents } from '../hooks/useEvents';
+import { useEventsScreen } from '../screenStyles/events/useEventsScreen';
 import { EventsList } from '../components/events';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
@@ -69,50 +69,18 @@ export default function EventsScreen({ route }) {
   const styles = useStyles();
   const { palette } = useLook();
   const navigation = useNavigation();
-  const requestedTab = route?.params?.initialTab;
-  const initialTab = EVENT_TABS.some((t) => t.id === requestedTab) ? requestedTab : 'my';
-  const [activeTab, setActiveTab] = useState(initialTab);
-  const [refreshing, setRefreshing] = useState(false);
-  const { events, isLoading, error, refresh } = useEvents(activeTab);
-
-  const handleSelect = useCallback(
-    (event) => {
-      navigation.navigate('EventDetail', { eventId: event.id, event });
-    },
-    [navigation]
-  );
-
-  // Coming back from an event reloads the list, so a cleared mark or a new answer shows. Only
-  // after the person has left once, so the first focus does not load twice.
-  const hasLeft = useRef(false);
-  useEffect(() => {
-    if (typeof navigation.addListener !== 'function') return undefined;
-    const offBlur = navigation.addListener('blur', () => {
-      hasLeft.current = true;
-    });
-    const offFocus = navigation.addListener('focus', () => {
-      if (hasLeft.current) {
-        hasLeft.current = false;
-        refresh();
-      }
-    });
-    return () => {
-      offBlur?.();
-      offFocus?.();
-    };
-  }, [navigation, refresh]);
-
-  const handleCreate = useCallback(
-    () => navigation.navigate('EventForm', { mode: 'create' }),
-    [navigation]
-  );
-
-  const handleRefresh = useCallback(() => {
-    setRefreshing(true);
-    refresh();
-    // useEvents flips isLoading; clear the spinner shortly after.
-    setTimeout(() => setRefreshing(false), 600);
-  }, [refresh]);
+  const {
+    activeTab,
+    setActiveTab,
+    events,
+    isLoading,
+    error,
+    refreshing,
+    onRefresh,
+    onRetry,
+    onSelect,
+    onCreate,
+  } = useEventsScreen(route);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -125,12 +93,12 @@ export default function EventsScreen({ route }) {
         isLoading={isLoading}
         error={error}
         refreshing={refreshing}
-        onRefresh={handleRefresh}
-        onRetry={refresh}
-        onSelect={handleSelect}
+        onRefresh={onRefresh}
+        onRetry={onRetry}
+        onSelect={onSelect}
       />
 
-      <TouchableOpacity style={styles.fab} onPress={handleCreate} activeOpacity={0.85}>
+      <TouchableOpacity style={styles.fab} onPress={onCreate} activeOpacity={0.85}>
         <Ionicons name="add" size={30} color={palette.onPrimary} />
       </TouchableOpacity>
     </SafeAreaView>
