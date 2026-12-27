@@ -17,6 +17,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 20, left: 0, right: 0 }),
 }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+const { Ionicons: MockIonicons } = require('@expo/vector-icons');
 jest.mock('../NewEventCard', () => {
   const NewEventCard = () => null;
   return { NewEventCard, default: NewEventCard };
@@ -114,5 +115,35 @@ describe('NewEventsList', () => {
     const t = mount({ events: [], error: { message: 'x' }, onRetry: () => {} });
     const btn = t.root.findByType(TouchableOpacity);
     expect(StyleSheet.flatten(btn.props.style).backgroundColor).toBe(strong());
+  });
+
+  it('draws the error icon in the danger colour, the empty icon in the quiet one', () => {
+    const err = mount({ events: [], error: { message: 'x' } });
+    expect(err.root.findAllByType(MockIonicons)[0].props.color).toBe(palettes.white.eventDangerFaint);
+    const empty = mount({ events: [], tab: 'my' });
+    expect(empty.root.findAllByType(MockIonicons)[0].props.color).not.toBe(palettes.white.eventDangerFaint);
+  });
+
+  it('hides Try again without onRetry', () => {
+    const t = mount({ events: [], error: { message: 'x' } });
+    expect(t.root.findAllByType(TouchableOpacity)).toHaveLength(0);
+    expect(texts(t)).not.toContain('Try again');
+  });
+
+  it('has no RefreshControl without onRefresh', () => {
+    expect(mount({ events }).root.findAllByType(RefreshControl)).toHaveLength(0);
+  });
+
+  it('sets a colour on every Text in the error state', () => {
+    const t = mount({ events: [], error: { message: 'x', status: 500, code: 'E' }, onRetry: () => {} });
+    const all = t.root.findAllByType(Text);
+    expect(all.length).toBeGreaterThan(3);
+    all.forEach((n) => expect(StyleSheet.flatten(n.props.style).color).toBeTruthy());
+  });
+
+  it('renders the cards when an error comes with rows (Classic behaviour carried over)', () => {
+    const t = mount({ events, error: { message: 'x' } });
+    expect(t.root.findAllByType(NewEventCard)).toHaveLength(3);
+    expect(texts(t)).not.toContain("Couldn't load events");
   });
 });

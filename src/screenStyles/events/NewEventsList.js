@@ -64,7 +64,7 @@ function ErrorState({ error, onRetry }) {
   const detail = [error?.status, error?.code].filter(Boolean).join(' · ');
   return (
     <View style={layout.empty}>
-      <Ionicons name="cloud-offline-outline" size={54} color={te.quiet} />
+      <Ionicons name="cloud-offline-outline" size={54} color={palette.eventDangerFaint} />
       <Text style={[layout.title, { color: te.text }]}>{NEW_EVENTS_ERROR_TITLE}</Text>
       <Text style={[layout.hint, { color: te.quiet }]}>{error?.message || NEW_EVENTS_ERROR_FALLBACK}</Text>
       {!!detail && <Text style={[layout.detail, { color: te.quiet }]}>{detail}</Text>}
