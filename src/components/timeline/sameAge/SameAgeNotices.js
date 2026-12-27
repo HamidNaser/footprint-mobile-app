@@ -104,6 +104,7 @@ import {
 } from '../timelineWording';
 import { SameAgeReaderState, droppedNotices, isDropped } from './sameAgeModel';
 import { makeStyles } from '../../../theme/makeStyles';
+import { useTimelineVariant } from '../TimelineVariant';
 
 
 const FACE_SIZE = 24;
@@ -162,6 +163,13 @@ export function droppedFaceMask(columns) {
   return cols.map((person) => isDropped(person || null));
 }
 
+/** 094 T017 (FR-016): a notice's own container -- today's row, and under a variant that carries
+ * `noticeStyle` (the New slot) that style on top. No variant, or none for notices, is today's. */
+function useNoticeRowStyle(styles) {
+  const noticeStyle = useTimelineVariant()?.noticeStyle;
+  return noticeStyle ? [styles.row, noticeStyle] : styles.row;
+}
+
 /** One dropped person's own line: a plain face (never faded itself -- the fading FR-013 asks for
  * is the face <i>row</i>'s, {@link chosenForRail}'s job, not this one; every other gap part in
  * this feature -- loading, failed, not-yet, died -- draws its own face at full strength too, so a
@@ -169,8 +177,9 @@ export function droppedFaceMask(columns) {
  * {@link droppedNotices} already worked out. */
 function NoticeRow({ notice }) {
   const styles = useStyles();
+  const rowStyle = useNoticeRowStyle(styles);
   return (
-    <View style={styles.row} testID={`same-age-notice-${notice.column}`}>
+    <View style={rowStyle} testID={`same-age-notice-${notice.column}`}>
       <Avatar src={notice.person?.avatar ?? null} name={notice.person?.name || ''} size={FACE_SIZE} />
       <Text style={styles.text} testID={`same-age-notice-text-${notice.column}`}>
         {notice.text}
@@ -210,11 +219,12 @@ function readerNoticeWording(state) {
  */
 export function ReaderNotice({ state, onAddBirthYear }) {
   const styles = useStyles();
+  const rowStyle = useNoticeRowStyle(styles);
   const notice = readerNoticeWording(state);
   if (!notice) return null;
 
   return (
-    <View style={styles.row} testID="same-age-reader-notice">
+    <View style={rowStyle} testID="same-age-reader-notice">
       <Text style={styles.text} testID="same-age-reader-notice-text">{notice.text}</Text>
       {!!notice.offer && (
         <TouchableOpacity

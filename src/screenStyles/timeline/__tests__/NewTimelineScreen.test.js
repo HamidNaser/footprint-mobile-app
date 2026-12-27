@@ -129,9 +129,14 @@ describe('the New Timeline screen', () => {
     // T013 added CompareRow on purpose (was asserted absent in T012).
     expect(parts.CompareRow).toBe(CompareRow);
     expect(parts.headingStyle).toBeTruthy();
-    // Left for T017 and T018: absent means Classic for those consumers.
+    // T017 added noticeStyle on purpose (was asserted absent in T012): the New slot.
+    expect(parts.noticeStyle).toMatchObject({
+      backgroundColor: newTimelinePalette('white', COVER_A).timelineSurface,
+      borderColor: newTimelinePalette('white', COVER_A).timelineLine,
+      borderRadius: 8,
+    });
+    // Left for T018: absent means Classic for that consumer.
     expect(parts).not.toHaveProperty('MediaTabs');
-    expect(parts).not.toHaveProperty('noticeStyle');
     // A re-render with the same look and cover keeps the same parts (the provider memoises on it).
     await act(async () => { tree.update(<timeline.Screen navigation={{}} route={{ name: 'Timeline' }} />); });
     expect(tree.root.findByType(TimelineVariantProvider).props.parts).toBe(parts);

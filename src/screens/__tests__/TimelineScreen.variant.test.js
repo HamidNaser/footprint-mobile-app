@@ -67,6 +67,7 @@ import { TimelineVariantProvider } from '../../components/timeline/TimelineVaria
 import { NewPage } from '../../screenStyles/frame/NewPage';
 import { TimelineHeader, TimelineTabs } from '../../screenStyles/timeline/NewHeaderAndTabs';
 import SameAgeAges from '../../components/timeline/sameAge/SameAgeAges';
+import SameAge from '../../components/timeline/sameAge/SameAge';
 
 const PARTS = Object.freeze({ Header: TimelineHeader, Tabs: TimelineTabs });
 
@@ -266,6 +267,28 @@ describe('Same age readerPending (094 T015)', () => {
     mockUser = { id: 'viewer-1', name: 'Viewer' };
     mockFetchProfile = () => Promise.reject(new Error('down'));
     expect((await sameAgeList()).props.readerPending).toBe(true);
+  });
+
+  it("the reader left out while their birth year is loading: not pending (no one is missed)", async () => {
+    getLifeline.mockResolvedValue({
+      ...NO_BIRTH,
+      lineage: [
+        { personId: 'p1', isSelf: true, name: 'Maria', avatar: null, birthYear: null },
+        { personId: 'p2', isSelf: false, name: 'Sami', avatar: null, birthYear: 1960 },
+      ],
+    });
+    mockUser = { id: 'viewer-1', name: 'Viewer' };
+    mockFetchProfile = () => new Promise(() => {});
+    const { tree } = await mount();
+    await chooseTab(tree, 'sameAge');
+    await flush();
+    await flush();
+    // Still pending while the reader is shown...
+    expect(tree.root.findByType(SameAgeAges).props.readerPending).toBe(true);
+    // ...and not once they are left out.
+    await act(async () => { tree.root.findByType(SameAge).findAllByProps({ testID: 'people-rail-face-p1' }).find((n) => n.props.onPress).props.onPress(); });
+    await flush();
+    expect(tree.root.findByType(SameAgeAges).props.readerPending).toBe(false);
   });
 
   it('the reader has no birth year saved (NEEDS_BIRTH_YEAR): not pending', async () => {

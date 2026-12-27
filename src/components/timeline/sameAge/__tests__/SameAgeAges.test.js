@@ -205,6 +205,16 @@ describe('SameAgeAges with a variant (094 T015)', () => {
     expect(row.total).toBe(13);
   });
 
+  it('a reader with no birth year beside ready relatives: each row totals the relatives (R2, US2-5)', async () => {
+    const READER_NO_BIRTH = { ...YOU, birthYear: 0 };
+    await mount({ columns: [READER_NO_BIRTH, SAMI, YUSUF], readerPending: false });
+    const rows = latest();
+    // Sami (born 1962) and Yusuf (1938): at 25 -> 1987 (4) and 1963 (1); the reader adds nothing.
+    expect(rows[25].cards[0]).toEqual({ column: 0, shown: false });
+    expect(rows[25].total).toBe(5);
+    expect(rows[25].total).toBe(rows[25].cards.reduce((n, c) => n + (c.shown ? c.count : 0), 0));
+  });
+
   it('no total while readerPending; totals once it clears', async () => {
     const tree = await mount({ readerPending: true });
     expect(latest()[25].total).toBe(null);
