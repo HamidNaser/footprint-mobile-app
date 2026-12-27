@@ -97,32 +97,32 @@ describe('the date sent to the server', () => {
     // A date at 23:00 (11 PM) on January 16 — late enough that UTC conversion could shift it.
     // The key assertion: the API receives the yyyy-MM-dd string of the *local* day,
     // not the UTC day (which would be the 17th in time zones west of Greenwich).
+    // Hardcoded literal asserts the actual calendar day is preserved, not just that toDateKey is called.
     const lateEveningDate = new Date(2026, 0, 16, 23, 0, 0, 0); // local time
     const form = { date: lateEveningDate, title: 'Evening Event' };
-    const expectedDate = toDateKey(lateEveningDate);
 
-    ApiClient.post.mockResolvedValue(apiEvent({ date: expectedDate }));
+    ApiClient.post.mockResolvedValue(apiEvent({ date: '2026-01-16' }));
 
     await EventsApi.createEvent(form);
 
     const callArgs = ApiClient.post.mock.calls[0];
-    expect(callArgs[1].date).toBe(expectedDate);
+    expect(callArgs[1].date).toBe('2026-01-16');
   });
 
   it("sends an early-morning local date as that day's yyyy-MM-dd, not shifted to the previous day", async () => {
     // A date at 01:00 (1 AM) on January 16 — early enough that UTC conversion could shift it.
     // The key assertion: the API receives the yyyy-MM-dd string of the *local* day,
     // not the UTC day (which would be the 15th in time zones east of Greenwich).
+    // Hardcoded literal asserts the actual calendar day is preserved, not just that toDateKey is called.
     const earlyMorningDate = new Date(2026, 0, 16, 1, 0, 0, 0); // local time
     const form = { date: earlyMorningDate, title: 'Morning Event' };
-    const expectedDate = toDateKey(earlyMorningDate);
 
-    ApiClient.post.mockResolvedValue(apiEvent({ date: expectedDate }));
+    ApiClient.post.mockResolvedValue(apiEvent({ date: '2026-01-16' }));
 
     await EventsApi.createEvent(form);
 
     const callArgs = ApiClient.post.mock.calls[0];
-    expect(callArgs[1].date).toBe(expectedDate);
+    expect(callArgs[1].date).toBe('2026-01-16');
   });
 
   it('sends today date as yyyy-MM-dd when form.date is falsy', async () => {
@@ -140,13 +140,12 @@ describe('the date sent to the server', () => {
   it('also applies to updateEvent', async () => {
     const lateEveningDate = new Date(2026, 0, 16, 23, 0, 0, 0);
     const form = { date: lateEveningDate, title: 'Updated Evening Event' };
-    const expectedDate = toDateKey(lateEveningDate);
 
-    ApiClient.put.mockResolvedValue(apiEvent({ date: expectedDate }));
+    ApiClient.put.mockResolvedValue(apiEvent({ date: '2026-01-16' }));
 
     await EventsApi.updateEvent('e1', form);
 
     const callArgs = ApiClient.put.mock.calls[0];
-    expect(callArgs[1].date).toBe(expectedDate);
+    expect(callArgs[1].date).toBe('2026-01-16');
   });
 });
