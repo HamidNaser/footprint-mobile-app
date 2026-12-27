@@ -322,7 +322,10 @@ describe('FaceRow: choose (Same year / Same age)', () => {
     TIMELINE_WHOSE_STORY_CHOOSE_HEADING_TEXT,
   } = require('../../../components/timeline/timelineWording');
   const { YEAR_LIST_SIDE_PADDING } = require('../../../components/timeline/YearCard');
-  const { CHOOSE_COLUMNS, chooseColumnsAt } = require('../FaceRow');
+  const { CHOOSE_COLUMNS, TE_CARD_BORDER, chooseColumnsAt } = require('../FaceRow');
+  const { RAIL_ROW } = require('../RailRow');
+  const { CELL_GAP } = require('../CompareRow');
+  const { Card } = require('../../frame/Card');
 
   const choose = (props = {}) => (
     <FaceRow
@@ -349,11 +352,16 @@ describe('FaceRow: choose (Same year / Same age)', () => {
   });
 
   it('R6: the faces stand over the card columns -- list padding + 12 | 46 | gap 4 + card border and padding 5.5, three columns, gap 4', () => {
+    // Read from the rows themselves, so a change to RailRow or CompareRow moves the faces too.
     expect(CHOOSE_COLUMNS).toEqual({
-      left: YEAR_LIST_SIDE_PADDING + 12 + 4 + 46 + 4 + 1.5 + 4,
-      right: YEAR_LIST_SIDE_PADDING + 1.5 + 4,
-      gap: 4,
+      left: YEAR_LIST_SIDE_PADDING + RAIL_ROW.rail + RAIL_ROW.gap + RAIL_ROW.period + RAIL_ROW.gap
+        + TE_CARD_BORDER + RAIL_ROW.cardPadding,
+      right: YEAR_LIST_SIDE_PADDING + TE_CARD_BORDER + RAIL_ROW.cardPadding,
+      gap: CELL_GAP,
     });
+    // Today's values (research R6): cards start at 66; card border and padding 5.5.
+    expect(RAIL_ROW.rail + RAIL_ROW.gap + RAIL_ROW.period + RAIL_ROW.gap).toBe(66);
+    expect(TE_CARD_BORDER + RAIL_ROW.cardPadding).toBe(5.5);
     const t = mount(choose());
     const columns = one(t, 'face-row-choose-columns');
     expect(styleOf(columns)).toMatchObject({
@@ -361,6 +369,13 @@ describe('FaceRow: choose (Same year / Same age)', () => {
     });
     [0, 1, 2].forEach((c) => expect(styleOf(one(t, `people-rail-column-${c}`))).toMatchObject({ flex: 1, alignItems: 'center' }));
     none(t, 'people-rail-column-3');
+  });
+
+  it('the restated te card border is the frame Card own border', () => {
+    const t = mount(<Card tone="te" />);
+    const bordered = t.root.findAll((n) => typeof n.type === 'string' && styleOf(n).borderWidth !== undefined);
+    expect(bordered.length).toBeGreaterThan(0);
+    expect(styleOf(bordered[0]).borderWidth).toBe(TE_CARD_BORDER);
   });
 
   it('at 320 wide: three columns of equal width, centred over the cells, no overlap, arrows clear of the faces', () => {

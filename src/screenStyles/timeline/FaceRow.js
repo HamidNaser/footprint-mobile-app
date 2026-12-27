@@ -54,6 +54,8 @@ import {
 } from '../../components/timeline/timelineWording';
 import { useLook } from '../../theme/LookProvider';
 import { useFrameColours } from '../frame/useFrameColours';
+import { CELL_GAP } from './CompareRow';
+import { RAIL_ROW } from './RailRow';
 
 /** The face: 52 across including its 2px white border. */
 export const FACE = 52;
@@ -87,17 +89,16 @@ const SMALL_SLOP = {
   mother: { top: SMALL_VERTICAL_SLOP, bottom: SMALL_VERTICAL_SLOP, left: 0, right: SMALL_VERTICAL_SLOP },
 };
 
-/** The card rows' geometry the choose layout lines up with (research R6): `RailRow`'s rail and
- * period columns (12 | 46, gap 4), the frame's `Card tone="te"` (1.5 border) with `RailRow`'s
- * padding 4, and `CompareRow`'s gap of 4 between its three cells; inside the year list's padding. */
-const RAIL_COLUMN = 12;
-const PERIOD_COLUMN = 46;
-const ROW_GAP = 4;
-const CARD_EDGE = 1.5 + 4;
-const CELL_GAP = 4;
+/** The frame's `Card tone="te"` border width. `frame/Card.js` is frozen and exports no shape,
+ * so it is restated here; a test renders the Card and checks the two agree. */
+export const TE_CARD_BORDER = 1.5;
+/** The card rows' geometry the choose layout lines up with (research R6), read from the rows
+ * themselves: `RailRow`'s rail and period columns, gap and card padding, the card's border, and
+ * `CompareRow`'s gap between its three cells; inside the year list's padding. */
+const CARD_EDGE = TE_CARD_BORDER + RAIL_ROW.cardPadding;
 /** Where the choose layout's columns start and end on the screen, and their gap. */
 export const CHOOSE_COLUMNS = Object.freeze({
-  left: YEAR_LIST_SIDE_PADDING + RAIL_COLUMN + ROW_GAP + PERIOD_COLUMN + ROW_GAP + CARD_EDGE,
+  left: YEAR_LIST_SIDE_PADDING + RAIL_ROW.rail + RAIL_ROW.gap + RAIL_ROW.period + RAIL_ROW.gap + CARD_EDGE,
   right: YEAR_LIST_SIDE_PADDING + CARD_EDGE,
   gap: CELL_GAP,
 });

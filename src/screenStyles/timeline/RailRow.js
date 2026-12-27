@@ -22,16 +22,20 @@ import { CountChip } from './CountChip';
 
 const DOT_CENTRE = 18;
 
+/** The row's column widths, gap and card padding -- exported so the choose face row
+ * (`FaceRow`, 094 T016) stands its faces over the card columns from these same numbers. */
+export const RAIL_ROW = Object.freeze({ rail: 12, period: 46, gap: 4, cardPadding: 4 });
+
 const layout = {
-  row: { flexDirection: 'row', alignItems: 'stretch', gap: 4 },
-  railColumn: { width: 12, alignSelf: 'stretch' },
+  row: { flexDirection: 'row', alignItems: 'stretch', gap: RAIL_ROW.gap },
+  railColumn: { width: RAIL_ROW.rail, alignSelf: 'stretch' },
   rail: { position: 'absolute', left: 5, width: 1.5, opacity: 0.45 },
   dot: { position: 'absolute', left: 2, top: 14, width: 8, height: 8, borderRadius: 4 },
-  periodColumn: { width: 46, alignItems: 'center', paddingTop: 7, gap: 4 },
+  periodColumn: { width: RAIL_ROW.period, alignItems: 'center', paddingTop: 7, gap: 4 },
   pill: { alignSelf: 'stretch', alignItems: 'center', borderRadius: 8, paddingVertical: 3, paddingHorizontal: 6 },
   pillLabel: { fontSize: 13, fontWeight: '700' },
   cardColumn: { flex: 1, minWidth: 0, paddingBottom: 8 },
-  card: { padding: 4 },
+  card: { padding: RAIL_ROW.cardPadding },
   chosenShadow: { shadowOpacity: 0.24, shadowRadius: 10, shadowOffset: { width: 0, height: 3 } },
 };
 

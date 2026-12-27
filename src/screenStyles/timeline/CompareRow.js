@@ -36,11 +36,13 @@ import { RailRow } from './RailRow';
 import { PictureIcon, QuillIcon } from './icons';
 
 const CELL_HEIGHT = 64;
+/** The gap between the three cells -- exported for the choose face row (`FaceRow`, 094 T016). */
+export const CELL_GAP = 4;
 const NOT_YET_KINDS = new Set(['notBorn', 'notYet']);
 const BLANK_KINDS = new Set(['dropped']);
 
 const layout = {
-  cells: { flexDirection: 'row', gap: 4 },
+  cells: { flexDirection: 'row', gap: CELL_GAP },
   slot: { flex: 1, minWidth: 0, height: CELL_HEIGHT },
   cell: { flex: 1, borderRadius: 8, overflow: 'hidden' },
   box: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, paddingHorizontal: 4, gap: 2 },
