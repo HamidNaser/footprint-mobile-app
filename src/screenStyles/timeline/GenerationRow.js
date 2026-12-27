@@ -22,6 +22,7 @@ import { Text, View } from 'react-native';
 
 import DerivativeImage, { PHOTO_UNAVAILABLE } from '../../components/media/DerivativeImage';
 import { FailedTile } from '../../components/media/FailedTile';
+import { makeStyles } from '../../theme/makeStyles';
 import { useFrameColours } from '../frame/useFrameColours';
 import { RailRow } from './RailRow';
 import { QuillIcon } from './icons';
@@ -44,16 +45,30 @@ const layout = {
     flexDirection: 'row', alignItems: 'center', gap: 8,
   },
   slotText: { flexShrink: 1, fontSize: 13 },
+  failedPlate: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', paddingHorizontal: 6 },
 };
+
+// The non-owner "Photo unavailable" plate wears the same palette roles as DerivativeImage's own
+// plate for `unavailable` / `loadFailed` (inside New they are mapped by the New palette), so the
+// two "Photo unavailable" slots look alike.
+const usePlateStyles = makeStyles((p) => ({
+  plate: { backgroundColor: p.fillPlateOnPanel },
+  plateText: { color: p.textSecondary, fontSize: 12, textAlign: 'center' },
+}));
 
 /** Today's label (`YearList`'s `YearRow`). */
 const labelOf = (row) => `${row.year}, ${row.momentCount} ${row.momentCount === 1 ? 'memory' : 'memories'}`;
 
 export function GenerationRow({ row, chosen = false, onSelectYear, isFirst = false, isLast = false }) {
   const { te } = useFrameColours();
+  const plateStyles = usePlateStyles();
   const previews = (row.previewMedia || []).slice(0, COLUMNS);
-  const [onlyStatus, setOnlyStatus] = useState(null);
-  const wide = previews.length === 1 && WIDE_STATES.has(onlyStatus);
+  // The status of the picture in column 0, whatever the count: that DerivativeImage stays mounted
+  // (keyed by column) and reports every change of its own status, so this always matches what it
+  // shows now -- also after a refresh from three pictures to one. Not reset when its media changes:
+  // a new media that settles into the same status sends no report, and the stored one is right.
+  const [firstStatus, setFirstStatus] = useState(null);
+  const wide = previews.length === 1 && WIDE_STATES.has(firstStatus);
 
   // Stable, so the memoised DerivativeImage is not re-rendered for nothing.
   const renderFailed = useCallback(
@@ -72,16 +87,16 @@ export function GenerationRow({ row, chosen = false, onSelectYear, isFirst = fal
         />
       ) : (
         <View
-          style={[style, { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }]}
+          style={[layout.failedPlate, plateStyles.plate, style]}
           testID="media-failed"
           accessible
           accessibilityLabel={PHOTO_UNAVAILABLE}
         >
-          <Text style={{ color: te.quiet, fontSize: 12, textAlign: 'center' }}>{PHOTO_UNAVAILABLE}</Text>
+          <Text style={plateStyles.plateText}>{PHOTO_UNAVAILABLE}</Text>
         </View>
       )
     ),
-    [te],
+    [plateStyles],
   );
 
   let content;
@@ -116,7 +131,7 @@ export function GenerationRow({ row, chosen = false, onSelectYear, isFirst = fal
                   style={wide ? layout.widePicture : layout.picture}
                   testID={`year-${row.year}-picture-${index}`}
                   renderFailed={renderFailed}
-                  onStateChange={previews.length === 1 ? setOnlyStatus : undefined}
+                  onStateChange={index === 0 ? setFirstStatus : undefined}
                 />
               ) : null}
             </View>

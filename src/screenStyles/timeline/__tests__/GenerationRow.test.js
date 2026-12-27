@@ -168,9 +168,31 @@ describe('exactly one preview: picture states (research R3)', () => {
     expect(mockMounts).toEqual(['a']);
   });
 
+  it('review fix 1: [A] fails, refresh to [B, A] (B loads), then [B]: cell 0 is narrow, not stale', () => {
+    const t = mount(<GenerationRow row={row({ previewMedia: [media('a')] })} />);
+    report(t, 'failed');
+    act(() => { t.update(<GenerationRow row={row({ previewMedia: [media('b'), media('a')] })} />); });
+    report(t, 'loaded', 0);
+    act(() => { t.update(<GenerationRow row={row({ previewMedia: [media('b')] })} />); });
+    expect(styleOf(one(t, 'year-2018-cell-0'))).toMatchObject({ flex: 1, height: 64 });
+    expect(hosts(t, 'year-2018-cell-1')).toHaveLength(1);
+  });
+
+  it('review fix 1, reverse: [A] loads, refresh to [B, A] (B fails), then [B]: cell 0 widens', () => {
+    const t = mount(<GenerationRow row={row({ previewMedia: [media('a')] })} />);
+    report(t, 'loaded');
+    act(() => { t.update(<GenerationRow row={row({ previewMedia: [media('b'), media('a')] })} />); });
+    report(t, 'failed', 0);
+    expect(styleOf(one(t, 'year-2018-cell-0')).height).toBe(64);
+    act(() => { t.update(<GenerationRow row={row({ previewMedia: [media('b')] })} />); });
+    expect(styleOf(one(t, 'year-2018-cell-0')).minHeight).toBe(64);
+    expect(hosts(t, 'year-2018-cell-1')).toHaveLength(0);
+  });
+
   it('with two or three previews a failed one keeps its column (only a lone picture can widen)', () => {
     const t = mount(<GenerationRow row={row()} />);
-    images(t).forEach((i) => expect(i.props.onStateChange).toBeUndefined());
+    report(t, 'failed', 0);
+    expect(images(t)[1].props.onStateChange).toBeUndefined();
     images(t).forEach((i) => expect(typeof i.props.renderFailed).toBe('function'));
     [0, 1, 2].forEach((i) => expect(styleOf(one(t, `year-2018-cell-${i}`))).toMatchObject({ flex: 1, height: 64 }));
   });
@@ -192,6 +214,10 @@ describe('renderFailed: today\'s words and the owner\'s actions', () => {
     const t = mount(<GenerationRow row={row({ previewMedia: [media('a')] })} />);
     const failed = mount(renderFailedOf(t)(failedArgs({ failureReason: undefined })));
     expect(texts(failed)).toEqual([PHOTO_UNAVAILABLE]);
+    // Review fix 2: the same fill and text roles as DerivativeImage's own "Photo unavailable" plate.
+    const palette = require('../../../theme/palettes').palettes[mockLook];
+    expect(styleOf(one(failed, 'media-failed')).backgroundColor).toBe(palette.fillPlateOnPanel);
+    expect(styleOf(failed.root.findAllByType(Text)[0])).toMatchObject({ color: palette.textSecondary, fontSize: 12 });
     expect(failed.root.findAll((n) => n.props.accessibilityRole === 'button')).toHaveLength(0);
     failed.root.findAllByType(Text).forEach((n) => expect(styleOf(n).color).toBeTruthy());
   });
