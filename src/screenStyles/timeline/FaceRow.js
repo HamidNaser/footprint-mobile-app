@@ -8,15 +8,15 @@
  * `people-rail-father-D` / `-mother-D`, `people-rail-newer` / `-older`, `people-rail-caption`,
  * `people-rail-note`.
  *
- * The rules are today's, restated rather than imported (PeopleRail keeps them private and this
- * task changes nothing there but `lifespan`'s export): the window is `visible` wide, clamped, held
+ * The rules are today's, shared with PeopleRail through `components/timeline/faceRowModel.js`
+ * (094 T010 moved them there from both files): the window is `visible` wide, clamped, held
  * by the caller when `window` is given; a line shorter than that is padded with empty columns;
  * chosen-ness is per column (`chosen`, else `selectedPersonId`); with anybody chosen the rest are
  * dimmed (0.35, spec FR-007 over the brief), and `alwaysDimmed` columns always are; a switch sits
  * only between two drawn faces; the caption names `captionPerson` when given (null = nobody).
  *
- * Layouts: `faceRowModel` works out the window, the columns and who is chosen; the parts (`Face`,
- * `ParentSwitch`, `WindowArrow`, `Caption`) draw one thing each. `GenerationsFaces` arranges them
+ * Layouts: `faceRowModel` (shared) works out the window, the columns and who is chosen; the parts
+ * (`Face`, `ParentSwitch`, `WindowArrow`, `Caption`) draw one thing each. `GenerationsFaces` arranges them
  * for Generations: three equal columns, the line through the faces' centres, the switch laid over
  * each link, the arrows laid over the ends (absolute, so they take no column width). T016 adds the
  * Same year / Same age "choose" arrangement as a second layout picked in `FaceRow` (today the
@@ -28,8 +28,9 @@ import { Ionicons } from '@expo/vector-icons';
 
 import Avatar from '../../components/Avatar';
 import {
-  FATHER, MOTHER, VISIBLE, lifespan, realName, shortName,
+  FATHER, MOTHER, realName, shortName,
 } from '../../components/timeline/PeopleRail';
+import { VISIBLE, faceRowModel, lifespan } from '../../components/timeline/faceRowModel';
 import {
   TIMELINE_FACE_OPENS_YEARS_HINT_TEXT,
   TIMELINE_WHOSE_STORY_HEADING_TEXT,
@@ -103,44 +104,6 @@ const layout = {
   captionYears: { fontSize: 12, marginTop: 1 },
   note: { fontSize: 12, marginTop: 6, marginHorizontal: 4, textAlign: 'center' },
 };
-
-/**
- * Today's rules for which columns are shown and who is chosen (PeopleRail's own, restated).
- * Pure: the caller supplies the window start it holds.
- */
-export function faceRowModel({
-  steps, visible, start: asked, chosen, alwaysDimmed, selectedPersonId, captionPerson,
-}) {
-  const width = Number.isInteger(visible) && visible > 0 ? visible : VISIBLE;
-  const maxStart = Math.max(0, steps.length - width);
-  const start = Math.min(Math.max(0, asked), maxStart);
-  const inWindow = steps.slice(start, start + width);
-  const shown = inWindow.length >= width
-    ? inWindow
-    : inWindow.concat(Array.from({ length: width - inWindow.length }, () => ({ person: null })));
-
-  const isChosen = (column, person) => {
-    if (Array.isArray(chosen)) return chosen[column] === true;
-    if (selectedPersonId === undefined || selectedPersonId === null) return false;
-    return Boolean(person) && person.personId === selectedPersonId;
-  };
-  const anyChosen = shown.some((step, column) => isChosen(column, step.person));
-
-  const columns = shown.map((step, column) => {
-    const person = step.person || null;
-    const chosenHere = isChosen(column, person);
-    const forcedDim = Array.isArray(alwaysDimmed) && alwaysDimmed[column] === true;
-    return {
-      column, depth: start + column, person, step, chosen: chosenHere, dimmed: forcedDim || (anyChosen && !chosenHere),
-    };
-  });
-
-  const captioned = captionPerson !== undefined
-    ? captionPerson
-    : (columns.find((c) => c.chosen)?.person || columns[0]?.person || null);
-
-  return { start, maxStart, columns, captionPerson: captioned };
-}
 
 /** One face: the ring (chosen edge when chosen), the 52px circle with its white border (chosen
  * edge when chosen), the tick, and the name under it. Dimmed faces stay tappable. */
@@ -265,11 +228,8 @@ function Caption({ person }) {
 /** Generations: three equal columns, the line through the faces, a switch on each link. */
 function GenerationsFaces({ model, path, canSwitch, onChoose, faceHint, onFace }) {
   const { te } = useFrameColours();
-  const { columns } = model;
+  const { columns, line } = model;
   const count = columns.length;
-  const faces = columns.filter((c) => c.person).map((c) => c.column);
-  const first = faces.length ? faces[0] : 0;
-  const last = faces.length ? faces[faces.length - 1] : count - 1;
 
   return (
     <View style={layout.columns}>
@@ -277,7 +237,7 @@ function GenerationsFaces({ model, path, canSwitch, onChoose, faceHint, onFace }
         testID="people-rail-line"
         pointerEvents="none"
         style={[layout.line, {
-          left: percent((first + 0.5) / count), right: percent((count - last - 0.5) / count), backgroundColor: te.border,
+          left: percent(line.left), right: percent(line.right), backgroundColor: te.border,
         }]}
       />
       {columns.map((entry) => (
