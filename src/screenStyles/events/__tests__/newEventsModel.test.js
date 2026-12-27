@@ -6,6 +6,10 @@ describe('card date and place', () => {
   it('reads the saved day as "Sat, Jan 16" under the suite zone', () => {
     expect(eventDayText('2027-01-16')).toBe('Sat, Jan 16');
   });
+  it('an ISO instant is read as the device-local day (the Hub always sends yyyy-MM-dd)', () => {
+    const instant = new Date(2027, 0, 16, 12, 0, 0);
+    expect(eventDayText(instant.toISOString())).toBe('Sat, Jan 16');
+  });
   it('joins date and place with " · "', () => {
     expect(eventDateAndPlace({ date: '2027-01-16', location: { name: 'Cedar Park' } })).toBe('Sat, Jan 16 · Cedar Park');
   });
