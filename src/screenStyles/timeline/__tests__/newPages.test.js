@@ -87,10 +87,10 @@ import {
 } from '../../../theme/testing/lookKit';
 import { palettes } from '../../../theme/palettes';
 import { relativeLuminance } from '../../../theme/journalLook';
-import { newTimelinePalette, NEW_TIMELINE_UNCHANGED } from '../../../theme/newTimelinePalette';
+import { newTimelinePalette, NEW_TIMELINE_FACE_INITIALS, NEW_TIMELINE_UNCHANGED } from '../../../theme/newTimelinePalette';
 import { classicTimelineDarkBlue } from '../../../theme/testing/timelineDarkBlue';
 import { PaletteOverride } from '../../../theme/LookProvider';
-import { getLifeline, getLifelineYear } from '../../../api/LifelineApi';
+import { getLifeline, getLifelineChain, getLifelineYear } from '../../../api/LifelineApi';
 import { JournalApi } from '../../../api/JournalApi';
 import NewTimelineScreen, { PARTS } from '../NewTimelineScreen';
 import TimelineScreen from '../../../screens/TimelineScreen';
@@ -228,7 +228,11 @@ const darkBlueLeft = (tree) => coloursDrawn(tree)
 function lightOnDark(found, cover) {
   const card = parseColour(newTimelinePalette('dark', cover).timelinePanel);
   const cardLum = relativeLuminance({ r: card[0], g: card[1], b: card[2] });
+  // 094-Q1 (FR-024): a face with no picture stands in for a photograph and is the same brown
+  // gradient on both looks, so its fill is not a White surface left on Dark.
+  const faceFill = norm(NEW_TIMELINE_FACE_INITIALS.middle);
   const light = found.fills
+    .filter((f) => norm(f.colour) !== faceFill)
     .filter((f) => relativeLuminance({ r: f.rgb[0], g: f.rgb[1], b: f.rgb[2] }) > Math.max(0.15, cardLum * 2))
     .map((f) => `fill ${f.colour}`);
   return [...whiteLeft(found), ...light];
@@ -444,6 +448,40 @@ describe('the mark is the year opened from the list', () => {
     act(() => { tree.root.findAllByProps({ testID: 'year-list' })[0].props.onContentSizeChange?.(390, 1200); });
     expect(chosenYears(tree)).toEqual([2018]);
     expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false });
+  });
+
+  it.each(LOOKS)('%s: 094-Q1 (FR-015) a switch flip on the same person clears it', async (look) => {
+    // A real chain: Maria's father Karim and mother Lina are both recorded, so the switch at
+    // depth 0 has two sides. The line answered is resolved, as the backend answers it.
+    const LINA = { personId: 'p3', isSelf: false, name: 'Lina', avatar: null, birthYear: 1962 };
+    const parents = { p1: { father: KARIM, mother: LINA }, p2: { father: KHALED, mother: null }, p3: { father: null, mother: null }, p4: { father: null, mother: null } };
+    const everyone = { ...PEOPLE, p3: LINA };
+    getLifelineChain.mockImplementation((personId, path = []) => {
+      const steps = [];
+      const resolved = [];
+      let current = personId == null ? MARIA : everyone[personId];
+      while (current) {
+        const { father, mother } = parents[current.personId];
+        steps.push({ person: current, father, mother });
+        const wanted = path[steps.length - 1];
+        const next = (wanted === 'mother' ? mother : (wanted === 'father' ? father : null)) || father || mother || null;
+        if (next) resolved.push(mother && next.personId === mother.personId ? 'mother' : 'father');
+        current = next;
+      }
+      return Promise.resolve({ steps, path: resolved });
+    });
+    try {
+      const { tree } = await mountNew(look, COVERS[0]);
+      await press(tree, 'year-row-2018');
+      await press(tree, 'year-header-back');
+      expect(chosenYears(tree)).toEqual([2018]);
+      // Maria is still the one chosen; only the line above her changes.
+      await press(tree, 'people-rail-mother-0');
+      expect(getLifelineChain).toHaveBeenLastCalledWith(null, ['mother']);
+      expect(chosenYears(tree)).toEqual([]);
+    } finally {
+      getLifelineChain.mockImplementation(() => Promise.resolve(null));
+    }
   });
 
   const chosenPeriods = (tree, mode) => tree.root.findAllByType(CompareRow)

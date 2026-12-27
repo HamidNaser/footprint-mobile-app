@@ -164,6 +164,10 @@ const YearList = forwardRef(function YearList({
   status = TimelineLoadStatus.LOADING,
   years,
   person,
+  // 094-Q1 (FR-015): the generation line's switch choices (`chain.path`); optional. Any change
+  // to it, like a different person, clears the New look's Generations mark. `null` means the
+  // line is not loaded yet: nothing is synced, so its first arrival is not taken as a change.
+  line,
   error, // eslint-disable-line no-unused-vars -- accepted for callers that want the shape symmetric with the hook; not yet rendered (no per-error detail text drafted for this screen).
   onRetry,
   onSelectYear,
@@ -183,7 +187,9 @@ const YearList = forwardRef(function YearList({
   // 094 T008: the New look draws each row through the variant; null (Classic) = today's tree.
   const variant = useTimelineVariant();
   // The person whose years are shown: every lifeline person, the reader included, has a personId.
-  const lineKey = person?.personId ?? null;
+  const lineKey = person?.personId == null || line === null
+    ? null
+    : `${person.personId}|${Array.isArray(line) ? line.join(',') : ''}`;
   const ready = status === TimelineLoadStatus.READY;
   const syncLine = variant?.syncLine;
   useEffect(() => {

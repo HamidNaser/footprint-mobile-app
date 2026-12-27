@@ -496,6 +496,52 @@ describe('YearList with a variant (094 T008)', () => {
     expect(api.lastOpened('generations')).toBe(null);
   });
 
+  it('094-Q1 (FR-015): a switch change on the same person clears the mark', async () => {
+    const el = (props) => (
+      <TimelineVariantProvider parts={parts}>
+        <Spy>
+          <YearList {...props} />
+        </Spy>
+      </TimelineVariantProvider>
+    );
+    let tree;
+    await act(async () => {
+      tree = create(el({ status: TimelineLoadStatus.READY, years, person: { personId: 'p1' }, line: ['father'] }));
+    });
+    await act(async () => { api.markOpened('generations', 2019); });
+    await act(async () => {
+      tree.update(el({ status: TimelineLoadStatus.READY, years, person: { personId: 'p1' }, line: ['father'] }));
+    });
+    expect(api.lastOpened('generations')).toBe(2019);
+    await act(async () => {
+      tree.update(el({ status: TimelineLoadStatus.READY, years, person: { personId: 'p1' }, line: ['father', 'mother'] }));
+    });
+    expect(api.lastOpened('generations')).toBe(null);
+  });
+
+  it('094-Q1: line null (not loaded yet) leaves the line as it was', async () => {
+    const el = (props) => (
+      <TimelineVariantProvider parts={parts}>
+        <Spy>
+          <YearList {...props} />
+        </Spy>
+      </TimelineVariantProvider>
+    );
+    let tree;
+    await act(async () => {
+      tree = create(el({ status: TimelineLoadStatus.READY, years, person: { personId: 'p1' }, line: null }));
+    });
+    await act(async () => { api.markOpened('generations', 2019); });
+    await act(async () => {
+      tree.update(el({ status: TimelineLoadStatus.READY, years, person: { personId: 'p1' }, line: ['father'] }));
+    });
+    expect(api.lastOpened('generations')).toBe(2019);
+    await act(async () => {
+      tree.update(el({ status: TimelineLoadStatus.READY, years, person: { personId: 'p1' }, line: ['mother'] }));
+    });
+    expect(api.lastOpened('generations')).toBe(null);
+  });
+
   it('keeps the old message states under a variant', async () => {
     const failed = await mountV({ status: TimelineLoadStatus.FAILED, years: [], onRetry: jest.fn() });
     expect(texts(failed)).toContain(TIMELINE_YEARS_LOAD_ERROR_TEXT);
