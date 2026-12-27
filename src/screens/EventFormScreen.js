@@ -223,7 +223,7 @@ export default function EventFormScreen() {
             />
           </Field>
 
-          <Field label="Date & time">
+          <Field label="Date">
             <DateTimeField
               value={form.date}
               onChange={(date) => update({ date })}
