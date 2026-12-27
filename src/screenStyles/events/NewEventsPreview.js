@@ -85,7 +85,7 @@ export default function NewEventsPreview() {
             <Text numberOfLines={1} style={[layout.title, { color: colours.header.title, fontFamily: scriptFont }]}>Events</Text>
           </View>
           <View style={layout.tabs}>
-            <UnderlineTabs tabs={EVENT_TABS} activeId="my" onChange={noop} />
+            <UnderlineTabs tabs={EVENT_TABS} activeId="my" onChange={noop} paleLine />
           </View>
           {EVENTS.map((event) => (
             <NewEventCard key={event.id} event={event} tab="my" onPress={noop} preview />

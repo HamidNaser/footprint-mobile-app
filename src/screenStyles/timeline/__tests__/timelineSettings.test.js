@@ -137,5 +137,6 @@ it.each(['white', 'dark'])('%s: shows a Timeline section with Classic and New, t
   const preview = any(tree, 'screen-styles-timeline-preview-new')[0];
   expect(preview).toBeDefined();
   expect(preview.findAllByType(NewTimelinePreview)).toHaveLength(1);
+  expect(preview.findByType(require('../../frame/UnderlineTabs').UnderlineTabs).props.paleLine).toBe(true); // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
   expect(preview.findAllByType(Text).map(textOf)).toContain('Timeline');
 });

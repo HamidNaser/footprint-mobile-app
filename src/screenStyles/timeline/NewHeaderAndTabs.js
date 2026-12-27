@@ -34,7 +34,7 @@ export function TimelineHeader({ mode, onChange, navigation }) {
 }
 
 export function TimelineTabs({ mode, onChange }) {
-  return <UnderlineTabs tabs={TIMELINE_TABS} activeId={mode} onChange={onChange} />;
+  return <UnderlineTabs tabs={TIMELINE_TABS} activeId={mode} onChange={onChange} paleLine />;
 }
 
 export default { Header: TimelineHeader, Tabs: TimelineTabs };

@@ -144,6 +144,7 @@ describe('the Friends Preview', () => {
     await draw(<friends.Preview width={74} height={104} />);
     expect(texts()).toContain('Friends');
     expect(byId('underline-tab-list')).toHaveLength(1);
+    expect(tree.root.findByType(require('../../frame/UnderlineTabs').UnderlineTabs).props.paleLine).toBeFalsy(); // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
     expect(byId('underline-tab-tree')).toHaveLength(1);
     expect(texts()).toContain('YOUR FRIENDS');
     expect(tree.root.findAllByType(FriendCardList)).toHaveLength(1);

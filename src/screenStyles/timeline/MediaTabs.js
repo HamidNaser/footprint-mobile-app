@@ -18,7 +18,7 @@ const layout = { wrap: { minWidth: 150 } };
 export function MediaTabs({ tabs, activeId, onChange, testID }) {
   return (
     <View style={layout.wrap} testID={testID}>
-      <UnderlineTabs tabs={tabs} activeId={activeId} onChange={onChange} />
+      <UnderlineTabs tabs={tabs} activeId={activeId} onChange={onChange} paleLine />
     </View>
   );
 }

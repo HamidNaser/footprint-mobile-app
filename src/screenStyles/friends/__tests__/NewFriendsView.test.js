@@ -226,6 +226,7 @@ describe.each(['white', 'dark'])('New Friends view (%s)', (look) => {
     // Header, tabs and heading row only once; the old title row is gone.
     expect(hostsById(tree, 'new-header')).toHaveLength(1);
     expect(hostsById(tree, 'underline-tabs')).toHaveLength(1);
+    expect(tree.root.findByType(require('../../frame/UnderlineTabs').UnderlineTabs).props.paleLine).toBeFalsy(); // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
     expect(hostsById(tree, 'heading-row')).toHaveLength(1);
   });
 
