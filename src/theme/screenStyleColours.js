@@ -115,6 +115,7 @@ export function screenStyleColours(look, c) {
       openCard: [card, card],
       selected: mix('#1b2230', a, 0.385),
       line: mix('#1b2230', a, 0.315),
+      tabLine: mix('#1b2230', a, 0.315), // 096 T015
       mutedPill: mix('#1b2230', a, 0.28),
       strong: mix('#000000', a, 0.75),
       strongEdge: mix('#1b2230', cover, 0.7),
@@ -127,6 +128,7 @@ export function screenStyleColours(look, c) {
       openCard: [mix(WHITE, a, 0.07), mix(WHITE, a, 0.14)],
       selected: mix(WHITE, a, 0.315),
       line: mix(WHITE, a, 0.308),
+      tabLine: mix(WHITE, a, 0.252), // 096 T015
       mutedPill: mix(WHITE, a, 0.315),
       strong: mix('#1a0a04', cover, 0.88),
       strongEdge: mix(WHITE, cover, 0.7),

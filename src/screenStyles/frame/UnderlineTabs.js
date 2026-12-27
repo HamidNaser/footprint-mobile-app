@@ -28,7 +28,7 @@ const layout = {
 export function UnderlineTabs({ tabs, activeId, onChange, trailing }) {
   const { panel, te, transparent } = useFrameColours();
   return (
-    <View testID="underline-tabs" style={[layout.row, { borderBottomColor: panel.line }]}>
+    <View testID="underline-tabs" style={[layout.row, { borderBottomColor: panel.tabLine }]}>
       <View style={layout.tabs} accessibilityRole="tablist">
         {tabs.map((tab) => {
           const chosen = tab.id === activeId;

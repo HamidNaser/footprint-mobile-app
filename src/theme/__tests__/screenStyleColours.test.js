@@ -163,7 +163,9 @@ describe.each(Object.keys(EXPECTED))('cover %s', (cover) => {
 
     it('panel set (Home, Journal, Family, Friends) matches the brief', () => {
       const { page, ...panel } = want.panel; // `page` is shared and sits at the top level
-      expect(got.panel).toEqual(panel);
+      const { tabLine, ...gotPanel } = got.panel; // 096 T015: tabLine has its own test below
+      expect(typeof tabLine).toBe('string');
+      expect(gotPanel).toEqual(panel);
       expect(got.page).toBe(page);
     });
 
@@ -179,7 +181,7 @@ describe('the rest of the contract', () => {
   it('has exactly the contract keys for both sets', () => {
     const g = screenStyleColours('white', C);
     expect(Object.keys(g.panel).sort()).toEqual(
-      ['card', 'openCard', 'selected', 'line', 'mutedPill', 'strong', 'strongEdge', 'connector', 'text'].sort(),
+      ['card', 'openCard', 'selected', 'line', 'tabLine', 'mutedPill', 'strong', 'strongEdge', 'connector', 'text'].sort(),
     );
     expect(Object.keys(g.te).sort()).toEqual(
       ['card', 'selected', 'border', 'chosenEdge', 'pill', 'filledPill', 'onFilledPill', 'emptySlot', 'text', 'quiet', 'shadow'].sort(),
@@ -250,5 +252,45 @@ describe('the rest of the contract', () => {
     expect(screenStyleColours('sepia', C)).toEqual(screenStyleColours('white', C));
     expect(screenStyleColours('white', null)).toEqual(screenStyleColours('white', '#2B7DE9'));
     expect(screenStyleColours('white', 'nonsense')).toEqual(screenStyleColours('white', '#2B7DE9'));
+  });
+});
+
+// 096 T015: panel.tabLine = `a` 25.2% into white (White) / `a` 31.5% into #1b2230 (Dark), with `a`
+// computed here independently (hsl -> rgb), not by the module's own helper.
+function hslToHex(h, s, l) {
+  const k = (n) => (n + h / 30) % 12;
+  const f = (n) => l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [f(0), f(8), f(4)];
+}
+function hueOf(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  if (mx === mn) return 0;
+  const d = mx - mn;
+  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return h * 60;
+}
+function expectedTabLine(cover, baseHex, amount) {
+  const a = hslToHex(hueOf(cover), 0.65, 0.55).map((v) => v * 255);
+  const base = [1, 3, 5].map((i) => parseInt(baseHex.slice(i, i + 2), 16));
+  return `#${base.map((v, i) => Math.round(v + (a[i] - v) * amount).toString(16).padStart(2, '0')).join('')}`;
+}
+
+describe('panel.tabLine (096 T015)', () => {
+  it.each(['#0066ad', '#5a3a26', '#c0392b'])('is a 25.2% / 31.5% mix of the accent for cover %s', (cover) => {
+    expect(screenStyleColours('white', cover).panel.tabLine).toBe(expectedTabLine(cover, '#ffffff', 0.252));
+    expect(screenStyleColours('dark', cover).panel.tabLine).toBe(expectedTabLine(cover, '#1b2230', 0.315));
+  });
+
+  it('is a fixed value for a known cover and differs from the frame line on White', () => {
+    const w = screenStyleColours('white', '#0066ad').panel;
+    expect(w.tabLine).toMatch(/^#[0-9a-f]{6}$/);
+    expect(w.tabLine).not.toBe(w.line);
+  });
+
+  it('leaves the Dark line as it was (the same mix, so tabLine equals it)', () => {
+    const d = screenStyleColours('dark', '#0066ad').panel;
+    expect(d.tabLine).toBe(d.line);
   });
 });
