@@ -65,6 +65,7 @@ const { withScreenStyle } = require('../../withScreenStyle');
 const { FaceRow } = require('../FaceRow');
 const { GenerationRow } = require('../GenerationRow');
 const { CompareRow } = require('../CompareRow');
+const { MediaTabs } = require('../MediaTabs');
 const { RailRow } = require('../RailRow');
 const { TimelineHeader, TimelineTabs } = require('../NewHeaderAndTabs');
 
@@ -135,8 +136,8 @@ describe('the New Timeline screen', () => {
       borderColor: newTimelinePalette('white', COVER_A).timelineLine,
       borderRadius: 8,
     });
-    // Left for T018: absent means Classic for that consumer.
-    expect(parts).not.toHaveProperty('MediaTabs');
+    // T018 added MediaTabs on purpose (was asserted absent in T012).
+    expect(parts.MediaTabs).toBe(MediaTabs);
     // A re-render with the same look and cover keeps the same parts (the provider memoises on it).
     await act(async () => { tree.update(<timeline.Screen navigation={{}} route={{ name: 'Timeline' }} />); });
     expect(tree.root.findByType(TimelineVariantProvider).props.parts).toBe(parts);

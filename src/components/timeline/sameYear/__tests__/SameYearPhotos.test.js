@@ -1314,3 +1314,49 @@ describe('036 T029: the Photos | Map choice (FR-012)', () => {
     expect(byTestID(tree, 'same-year-photos-tabs')).toBeDefined();
   });
 });
+
+/**
+ * 094 T018 (FR-017, FR-019): with a variant `MediaTabs`, the Photos / Map switch is that part
+ * (same tabs, active id, handler), still only where there is a map; none means today's switch.
+ */
+let mockVariant = null;
+jest.mock('../../TimelineVariant', () => ({ useTimelineVariant: () => mockVariant }));
+
+describe('094 T018: variant MediaTabs', () => {
+  const Stub = jest.fn(() => null);
+  const last = () => Stub.mock.calls[Stub.mock.calls.length - 1][0];
+  beforeEach(() => { Stub.mockClear(); mockVariant = { MediaTabs: Stub }; });
+  afterEach(() => { mockVariant = null; });
+
+  it('draws the variant part instead of today\'s two buttons, Photos active', () => {
+    const tree = render(baseProps(withPlaces()));
+    expect(byTestID(tree, 'same-year-photos-tab-map')).toBeUndefined();
+    expect(byTestID(tree, 'same-year-photos-tab-photos')).toBeUndefined();
+    expect(last().tabs).toEqual([
+      { id: 'photos', label: TIMELINE_PHOTOS_TAB_TEXT },
+      { id: 'map', label: TIMELINE_MAP_TAB_TEXT },
+    ]);
+    expect(last().activeId).toBe('photos');
+  });
+
+  it('puts the map in the large photo\'s place through the handler, and back', () => {
+    const tree = render(baseProps(withPlaces()));
+    act(() => { last().onChange('map'); });
+    expect(byTestID(tree, 'same-year-map')).toBeDefined();
+    expect(byTestID(tree, 'same-year-photos-large')).toBeUndefined();
+    expect(last().activeId).toBe('map');
+    act(() => { last().onChange('photos'); });
+    expect(byTestID(tree, 'same-year-photos-large')).toBeDefined();
+  });
+
+  it('offers nothing when there is no place, even with the part', () => {
+    render(baseProps());
+    expect(Stub).not.toHaveBeenCalled();
+  });
+
+  it('keeps today\'s buttons when the variant has no MediaTabs', () => {
+    mockVariant = {};
+    const tree = render(baseProps(withPlaces()));
+    expect(byTestID(tree, 'same-year-photos-tab-map')).toBeDefined();
+  });
+});

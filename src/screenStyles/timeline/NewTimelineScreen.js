@@ -13,7 +13,7 @@
  * look or cover), and the provider is never remounted, so the last-opened marks survive it.
  *
  * `CompareRow` joined in T013 and `noticeStyle` (built like `headingStyle`) in T017. `MediaTabs`
- * follows in T018.
+ * joined in T018.
  */
 import React, { useMemo } from 'react';
 
@@ -25,6 +25,7 @@ import { newTimelinePalette } from '../../theme/newTimelinePalette';
 import { CompareRow } from './CompareRow';
 import { FaceRow } from './FaceRow';
 import { GenerationRow } from './GenerationRow';
+import { MediaTabs } from './MediaTabs';
 import { TimelineHeader, TimelineTabs } from './NewHeaderAndTabs';
 import { useNewTimelineHeadingStyle } from './headingStyle';
 import { useNewTimelineNoticeStyle } from './noticeStyle';
@@ -33,6 +34,7 @@ export const PARTS = Object.freeze({
   FaceRow,
   GenerationRow,
   CompareRow,
+  MediaTabs,
   Header: TimelineHeader,
   Tabs: TimelineTabs,
 });

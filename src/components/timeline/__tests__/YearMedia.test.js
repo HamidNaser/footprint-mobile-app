@@ -410,3 +410,49 @@ describe('tapping the large photo or video opens it full screen (FR-010)', () =>
     });
   });
 });
+
+/**
+ * 094 T018 (FR-017, FR-019): with a variant `MediaTabs`, the Photos / Map switch is that part,
+ * given the same tabs, the active id and a handler that switches the mode; with none, today's
+ * switch is unchanged. The media and full-screen viewer are untouched.
+ */
+let mockVariant = null;
+jest.mock('../TimelineVariant', () => ({ useTimelineVariant: () => mockVariant }));
+
+describe('094 T018: variant MediaTabs', () => {
+  const LISBON = { lat: 38.7223, lng: -9.1393, name: 'Lisbon' };
+  const ROME = { lat: 41.9028, lng: 12.4964, name: 'Rome' };
+  const props = () => ({ highlights: [momentHighlight('m1', [photo('p1', LISBON), photo('p2', ROME)])] });
+  const Stub = jest.fn(() => null);
+  beforeEach(() => { Stub.mockClear(); mockVariant = { MediaTabs: Stub }; });
+  afterEach(() => { mockVariant = null; });
+  const last = () => Stub.mock.calls[Stub.mock.calls.length - 1][0];
+
+  it('draws the variant part instead of today\'s switch, Photos active', () => {
+    const tree = render(props());
+    expect(hasNode(tree, 'year-media-mode-photos')).toBe(false);
+    expect(hasNode(tree, 'year-media-mode-map')).toBe(false);
+    expect(last().tabs).toEqual([{ id: 'photos', label: 'Photos' }, { id: 'map', label: 'Map' }]);
+    expect(last().activeId).toBe('photos');
+  });
+
+  it('switches to the map and back through its handler', () => {
+    const tree = render(props());
+    act(() => { last().onChange('map'); });
+    expect(hasNode(tree, 'year-map')).toBe(true);
+    expect(hasNode(tree, 'year-media-current')).toBe(false);
+    expect(last().activeId).toBe('map');
+    act(() => { last().onChange('photos'); });
+    expect(hasNode(tree, 'year-media-current')).toBe(true);
+  });
+
+  it('keeps today\'s switch when the variant has no MediaTabs, and the strip and viewer with one', () => {
+    mockVariant = {};
+    const tree = render(props());
+    expect(hasNode(tree, 'year-media-mode-map')).toBe(true);
+    mockVariant = { MediaTabs: Stub };
+    const t2 = render(props());
+    expect(hasNode(t2, 'year-media-strip')).toBe(true);
+    expect(viewerStub(t2)).toBeTruthy();
+  });
+});
