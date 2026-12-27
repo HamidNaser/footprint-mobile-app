@@ -619,6 +619,9 @@ export default function SameYearPhotos({
   const styles = useStyles();
   const { palette } = useLook();
   const variant = useTimelineVariant();
+  // 094 T019: the previous / next chevrons sit on the overlay over the photo. Under New they take
+  // the photo colour (`onMedia`): New White's Timeline text is dark ink. Classic: today's colour.
+  const arrowColour = variant ? palette.onMedia : palette.timelineText;
   const period = pickedMonth(month);
   /** The footer's own line: "June 2019", or "The whole of 2019" for a year shown whole. 041
    * T008: or a caller's own `periodText` outright -- see that prop's own doc. Same age has no
@@ -997,7 +1000,7 @@ export default function SameYearPhotos({
                 hitSlop={HIT_SLOP}
                 testID="same-year-photos-previous"
               >
-                <Ionicons name="chevron-back" size={20} color={palette.timelineText} />
+                <Ionicons name="chevron-back" size={20} color={arrowColour} />
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.arrow, styles.arrowRight]}
@@ -1007,7 +1010,7 @@ export default function SameYearPhotos({
                 hitSlop={HIT_SLOP}
                 testID="same-year-photos-next"
               >
-                <Ionicons name="chevron-forward" size={20} color={palette.timelineText} />
+                <Ionicons name="chevron-forward" size={20} color={arrowColour} />
               </TouchableOpacity>
             </>
           )}

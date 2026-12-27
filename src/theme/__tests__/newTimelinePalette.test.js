@@ -20,6 +20,7 @@ import { newTimelinePalette, NEW_TIMELINE_UNCHANGED } from '../newTimelinePalett
 import { palettes, roles } from '../palettes';
 import { screenStyleColours } from '../screenStyleColours';
 import { contrastRatio, relativeLuminance } from '../journalLook';
+import { classicTimelineDarkBlue } from '../testing/timelineDarkBlue';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const COVERS = ['#5a3a26', '#0066ad'];
@@ -196,11 +197,7 @@ function timelineFiles() {
 
 const ROLE_NAMES = new Set(roles);
 const SURFACE = /Page|Panel|Surface|Sheet|Gateway|Paper|Tile|Wash|Tint|^fill|^surface|^card|^background|PickedSoft|^primary$/;
-const isTimelineDarkBlue = (r) => r.startsWith('timeline') && relativeLuminance(palettes.white[r]) < 0.1;
-const DARK_BLUE_ON_WHITE = new Set([
-  ...roles.filter(isTimelineDarkBlue).map((r) => palettes.white[r]),
-  palettes.white.calendarPicked,
-]);
+const DARK_BLUE_ON_WHITE = classicTimelineDarkBlue();
 const WHITE_SURFACES = new Set(roles
   .filter((r) => SURFACE.test(r) && palettes.white[r].startsWith('#') && relativeLuminance(solid(palettes.white[r])) > 0.6)
   .map((r) => palettes.white[r]));
@@ -236,7 +233,7 @@ describe('Timeline role guard (SC-004, US3-1)', () => {
   it.each(COVERS)('New White with %s: no role the Timeline reads is a Classic dark blue', (c) => {
     const p = newTimelinePalette('white', c);
     const darkBlue = readRoles
-      .filter((r) => !NEW_TIMELINE_UNCHANGED.includes(r) && DARK_BLUE_ON_WHITE.has(p[r]))
+      .filter((r) => !NEW_TIMELINE_UNCHANGED.includes(r) && DARK_BLUE_ON_WHITE.has(String(p[r]).toLowerCase()))
       .map((r) => `${r} = ${p[r]} (${read.get(r).join(', ')})`);
     expect(darkBlue).toEqual([]);
   });

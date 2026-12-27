@@ -85,14 +85,17 @@ import { act } from 'react-test-renderer';
 import {
   renderLook, unmountAll, scan, unreadable, whiteLeft, parseColour, contrast, norm,
 } from '../../../theme/testing/lookKit';
-import { palettes, roles } from '../../../theme/palettes';
+import { palettes } from '../../../theme/palettes';
 import { relativeLuminance } from '../../../theme/journalLook';
 import { newTimelinePalette, NEW_TIMELINE_UNCHANGED } from '../../../theme/newTimelinePalette';
+import { classicTimelineDarkBlue } from '../../../theme/testing/timelineDarkBlue';
 import { PaletteOverride } from '../../../theme/LookProvider';
 import { getLifeline, getLifelineYear } from '../../../api/LifelineApi';
 import { JournalApi } from '../../../api/JournalApi';
 import NewTimelineScreen, { PARTS } from '../NewTimelineScreen';
+import TimelineScreen from '../../../screens/TimelineScreen';
 import { GenerationRow } from '../GenerationRow';
+import { CompareRow } from '../CompareRow';
 import { TimelineTabs } from '../NewHeaderAndTabs';
 import { TimelineVariantProvider } from '../../../components/timeline/TimelineVariant';
 import HighlightList from '../../../components/timeline/HighlightList';
@@ -200,14 +203,10 @@ const chooseTab = async (tree, id) => {
 
 // ---- What "in the New colours" means, per page ----
 
-const isTimelineDarkBlue = (r) => r.startsWith('timeline') && relativeLuminance(palettes.white[r]) < 0.1;
-/** Classic's dark-blue Timeline values on White (as the palette guard defines them). */
-// The media roles kept on purpose (FR-019: `timelineMedia`, the dark stage behind a photo) are not
-// counted, exactly as the guard leaves out NEW_TIMELINE_UNCHANGED.
-const DARK_BLUE = new Set([
-  ...roles.filter((r) => isTimelineDarkBlue(r) && !NEW_TIMELINE_UNCHANGED.includes(r)).map((r) => norm(palettes.white[r])),
-  norm(palettes.white.calendarPicked),
-]);
+/** Classic's dark-blue Timeline values on White, as the palette guard defines them (one shared
+ * definition), less the media roles kept on purpose (FR-019: `timelineMedia`, the dark stage behind
+ * a photo), as the guard leaves out NEW_TIMELINE_UNCHANGED. */
+const DARK_BLUE = classicTimelineDarkBlue({ except: NEW_TIMELINE_UNCHANGED });
 const COLOUR_KEYS = ['color', 'backgroundColor', 'borderColor', 'borderTopColor', 'borderBottomColor',
   'borderLeftColor', 'borderRightColor', 'tintColor', 'textDecorationColor'];
 
@@ -235,20 +234,6 @@ function lightOnDark(found, cover) {
   return [...whiteLeft(found), ...light];
 }
 
-/**
- * KNOWN DEFECT, not fixable in the mapping (reported, see the `it.failing` below): Same year's
- * previous / next photo arrows (`SameYearPhotos.js`) draw their chevrons in `timelineText` on the
- * dark overlay over the photo stage. On Classic, and on New Dark, that text colour is light; on
- * New White it is the dark ink, and the role cannot be light there without every other word of the
- * Timeline going light on a light page. The fix belongs in the page (the chevrons are on a photo:
- * `onMedia`), which this task may not touch. Only that exact pairing is let through here.
- */
-function isKnownPhotoArrow(message, cover) {
-  const ink = norm(newTimelinePalette('white', cover).timelineText);
-  const m = /^icon "chevron-(back|forward)": (#[0-9a-f]+) on (\d+),(\d+),(\d+) =/.exec(message);
-  return !!m && m[2] === ink && Number(m[3]) + Number(m[4]) + Number(m[5]) < 60;
-}
-
 /** The three checks every page gets. */
 function expectNewColours(tree, look, cover) {
   const found = scan(tree, look);
@@ -256,9 +241,7 @@ function expectNewColours(tree, look, cover) {
   // A disabled control (the year arrow with no further year) is deliberately dim: timelineDisabled,
   // the quiet colour at half strength, as Classic's own disabled arrow is (WCAG exempts it).
   const disabled = norm(newTimelinePalette(look, cover).timelineDisabled);
-  expect(unreadable(found, 3)
-    .filter((m) => !m.includes(`: ${disabled} on`))
-    .filter((m) => !(look === 'white' && isKnownPhotoArrow(m, cover)))).toEqual([]);
+  expect(unreadable(found, 3).filter((m) => !m.includes(`: ${disabled} on`))).toEqual([]);
   if (look === 'white') expect(darkBlueLeft(tree)).toEqual([]);
   else expect(lightOnDark(found, cover)).toEqual([]);
   // The New page and its cards, not Classic's dark blue, on both looks.
@@ -376,28 +359,37 @@ describe.each(CASES)('New %s, cover %s', (look, cover) => {
   });
 });
 
-// ---- The one defect the mapping cannot fix (see isKnownPhotoArrow) ----
+// ---- Same year's photo arrows: a photo colour in New (fix round 1) ----
 
-describe('KNOWN DEFECT: Same year photo arrows on New White', () => {
-  const arrowColours = (tree) => ['same-year-photos-previous', 'same-year-photos-next']
-    .map((id) => hosts(tree, id)[0].findAll((n) => n.type === 'Icon')[0].props.color);
-  // `it.failing`: passes while the defect is there, and fails -- so this block is removed -- the
-  // day SameYearPhotos draws its arrows in a photo colour.
-  it.failing.each(COVERS)('cover %s: the chevrons over the photo read at 3:1 on the overlay', async (cover) => {
-    const { tree } = await mountNew('white', cover);
-    await chooseTab(tree, 'sameYear');
-    await press(tree, 'same-year-row-2019');
-    const pal = newTimelinePalette('white', cover);
+const arrowColours = (tree) => ['same-year-photos-previous', 'same-year-photos-next']
+  .map((id) => hosts(tree, id)[0].findAll((n) => n.type === 'Icon')[0].props.color);
+async function openSameYearPage(look, cover) {
+  const { tree } = await mountNew(look, cover);
+  await chooseTab(tree, 'sameYear');
+  await press(tree, 'same-year-row-2019');
+  return tree;
+}
+
+describe('Same year photo arrows over the photo', () => {
+  // The chevrons sit on `overlay` over the photo stage (`timelineMedia`): under New they are drawn
+  // in `onMedia`, as everything else on a photo is, so they read on White as well as Dark.
+  it.each(CASES)('New %s %s: drawn in onMedia, at 3:1 or better on the overlay', async (look, cover) => {
+    const tree = await openSameYearPage(look, cover);
+    const pal = newTimelinePalette(look, cover);
+    expect(arrowColours(tree)).toEqual([pal.onMedia, pal.onMedia]);
     const stage = parseColour(pal.timelineMedia);
     const ov = parseColour(pal.overlay);
     const bg = [0, 1, 2].map((i) => Math.round(ov[i] * ov[3] + stage[i] * (1 - ov[3]))).concat([1]);
     arrowColours(tree).forEach((c) => expect(contrast(parseColour(c), bg)).toBeGreaterThanOrEqual(3));
   });
-  it.each(COVERS)('cover %s: today they are the Timeline text colour (the cause)', async (cover) => {
-    const { tree } = await mountNew('white', cover);
-    await chooseTab(tree, 'sameYear');
+
+  it.each(LOOKS)('Classic %s: still the Timeline text colour, exactly as today', async (look) => {
+    const navigation = { navigate: jest.fn(), addListener: jest.fn(() => () => {}) };
+    const tree = await renderLook(<TimelineScreen navigation={navigation} />, look);
+    await settle();
+    await press(tree, 'timeline-mode-same-year');
     await press(tree, 'same-year-row-2019');
-    expect(arrowColours(tree)).toEqual([0, 1].map(() => newTimelinePalette('white', cover).timelineText));
+    expect(arrowColours(tree)).toEqual([palettes[look].timelineText, palettes[look].timelineText]);
   });
 });
 
@@ -452,5 +444,27 @@ describe('the mark is the year opened from the list', () => {
     act(() => { tree.root.findAllByProps({ testID: 'year-list' })[0].props.onContentSizeChange?.(390, 1200); });
     expect(chosenYears(tree)).toEqual([2018]);
     expect(scrollToOffset).toHaveBeenCalledWith({ offset: 240, animated: false });
+  });
+
+  const chosenPeriods = (tree, mode) => tree.root.findAllByType(CompareRow)
+    .filter((r) => r.props.mode === mode && r.props.chosen).map((r) => r.props.period);
+
+  it.each(LOOKS)('%s, Same year: previous and next on the page leave it; back on the list it shows and the scroll is kept', async (look) => {
+    const { tree } = await mountNew(look, COVERS[1]);
+    await chooseTab(tree, 'sameYear');
+    expect(chosenPeriods(tree, 'sameYear')).toEqual([]);
+
+    act(() => { tree.root.findAllByProps({ testID: 'same-year-years' })[0].props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 180 } } }); });
+    await press(tree, 'same-year-row-2018');
+    await press(tree, 'same-year-header-previous');
+    await press(tree, 'same-year-header-next');
+    await press(tree, 'same-year-header-next');
+    expect(textOf(hosts(tree, 'same-year-header-year')[0].findAllByType(Text)[0])).toMatch(/2019/);
+
+    scrollToOffset.mockClear();
+    await press(tree, 'same-year-header-back');
+    act(() => { tree.root.findAllByProps({ testID: 'same-year-years' })[0].props.onContentSizeChange?.(390, 1200); });
+    expect(chosenPeriods(tree, 'sameYear')).toEqual([2018]);
+    expect(scrollToOffset).toHaveBeenCalledWith({ offset: 180, animated: false });
   });
 });
