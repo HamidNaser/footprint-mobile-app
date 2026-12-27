@@ -151,6 +151,7 @@ describe('NewEventsScreen: tabs', () => {
   it('draws UnderlineTabs from EVENT_TABS with My events chosen by default', async () => {
     await mount();
     const tabs = tree.root.findByType(UnderlineTabs);
+    expect(tabs.props.paleLine).toBe(true); // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
     expect(tabs.props.tabs.map((t) => [t.id, t.label])).toEqual(EVENT_TABS.map((t) => [t.id, t.label]));
     expect(tabs.props.activeId).toBe('my');
     const roles = tree.root.findAll((n) => typeof n.type === 'string' && n.props.accessibilityRole === 'tab');

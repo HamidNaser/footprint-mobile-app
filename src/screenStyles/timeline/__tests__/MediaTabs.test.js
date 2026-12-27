@@ -26,6 +26,7 @@ describe('MediaTabs', () => {
     expect(u.props.tabs).toBe(TABS);
     expect(u.props.activeId).toBe('map');
     expect(u.props.onChange).toBe(onChange);
+    expect(u.props.paleLine).toBe(true); // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
   });
 
   it('gives each tab the tab role, with the chosen one selected', () => {

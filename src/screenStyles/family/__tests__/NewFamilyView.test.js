@@ -205,6 +205,7 @@ describe.each(['white', 'dark'])('New Family view (%s)', (look) => {
       await mount();
       expect(has(tree, 'new-header')).toBe(true);
       expect(has(tree, 'underline-tabs')).toBe(true);
+      expect(tree.root.findByType(require('../../frame/UnderlineTabs').UnderlineTabs).props.paleLine).toBeFalsy(); // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
       expect(has(tree, 'heading-row')).toBe(true);
       expect(texts(tree)).toContain('Loading your family…');
     });

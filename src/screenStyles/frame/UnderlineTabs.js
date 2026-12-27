@@ -5,6 +5,10 @@
  * the chosen tab has a 2.5px underline in strong and bold text. A count badge (10px bold white on
  * strong, radius 9, padding 0 5) shows only when the count is above 0. Roles are `tab` with a
  * `selected` state. `trailing` is an optional round button `{label, renderIcon, onPress}`.
+ *
+ * The line rule is `panel.line`; `paleLine` draws it in the paler `panel.tabLine` instead. Only New
+ * Events and New Timeline pass it (096-Q1, the owner's answer B); Family, Friends and Requests keep
+ * `panel.line`.
  */
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -25,10 +29,10 @@ const layout = {
   trailing: { paddingHorizontal: 8 },
 };
 
-export function UnderlineTabs({ tabs, activeId, onChange, trailing }) {
+export function UnderlineTabs({ tabs, activeId, onChange, trailing, paleLine = false }) {
   const { panel, te, transparent } = useFrameColours();
   return (
-    <View testID="underline-tabs" style={[layout.row, { borderBottomColor: panel.tabLine }]}>
+    <View testID="underline-tabs" style={[layout.row, { borderBottomColor: paleLine ? panel.tabLine : panel.line }]}>
       <View style={layout.tabs} accessibilityRole="tablist">
         {tabs.map((tab) => {
           const chosen = tab.id === activeId;

@@ -77,6 +77,7 @@ describe('TimelineTabs', () => {
     ]);
     const t = mount(<TimelineTabs mode="sameYear" onChange={jest.fn()} navigation={mockNav} />);
     const tabs = t.root.findByType(UnderlineTabs);
+    expect(tabs.props.paleLine).toBe(true); // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
     expect(tabs.props.tabs.map((tab) => tab.label)).toEqual(['Generations', 'Same year', 'Same age']);
     expect(tabs.props.activeId).toBe('sameYear');
     expect(tabs.props.trailing).toBeUndefined();

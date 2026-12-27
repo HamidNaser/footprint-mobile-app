@@ -60,7 +60,7 @@ export default function NewEventsScreen({ navigation, route }) {
       <NewHeader title="Events" onBack={() => navigation.goBack()} showCalendar={false} />
       <View style={layout.content}>
         <View style={layout.tabsGap}>
-          <UnderlineTabs tabs={EVENT_TABS} activeId={activeTab} onChange={setActiveTab} />
+          <UnderlineTabs tabs={EVENT_TABS} activeId={activeTab} onChange={setActiveTab} paleLine />
         </View>
         <View style={layout.heading}>
           <HeadingRow title={tabLabel} actions={actions} />

@@ -82,6 +82,8 @@ describe.each(['white', 'dark'])('NewRequestsScreen (%s)', (look) => {
     act(() => { root.findByProps({ accessibilityLabel: 'Back' }).props.onPress(); });
     expect(navigation.goBack).toHaveBeenCalled();
     expect(root.findAllByType(Modal)).toHaveLength(0);
+    // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
+    expect(root.findByType(require('../../screenStyles/frame/UnderlineTabs').UnderlineTabs).props.paleLine).toBeFalsy();
   });
 
   it('an unloaded Sent or Declined count shows no number', () => {

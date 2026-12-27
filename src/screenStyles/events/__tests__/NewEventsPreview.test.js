@@ -45,6 +45,7 @@ describe('NewEventsPreview', () => {
     expect(texts()).toContain('Events');
     expect(byId('new-events-preview')).toHaveLength(1);
     expect(byId('underline-tabs')).toHaveLength(1);
+    expect(tree.root.findByType(require('../../frame/UnderlineTabs').UnderlineTabs).props.paleLine).toBe(true); // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
     ['my', 'invites', 'drafts'].forEach((id) => expect(byId(`underline-tab-${id}`)).toHaveLength(1));
     expect(texts()).toEqual(expect.arrayContaining(['My events', 'Invites', 'Drafts']));
     expect(byId('new-event-title')).toHaveLength(2);

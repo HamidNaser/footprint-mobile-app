@@ -151,6 +151,7 @@ describe('the Family Preview', () => {
     expect(texts).toContain('Family');
     expect(byId('underline-tabs')).toHaveLength(1);
     expect(byId('underline-tab-me')).toHaveLength(1);
+    expect(tree.root.findByType(require('../../frame/UnderlineTabs').UnderlineTabs).props.paleLine).toBeFalsy(); // 096-Q1 (answer B): only New Events and New Timeline draw the paler tab line.
     expect(byId('underline-tab-members')).toHaveLength(1);
     expect(byId('heading-row')).toHaveLength(1);
     expect(byId('new-household')).toHaveLength(2);

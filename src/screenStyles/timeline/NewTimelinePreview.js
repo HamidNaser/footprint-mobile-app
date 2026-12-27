@@ -87,7 +87,7 @@ function PreviewBody() {
   return (
     <NewPage preview testID="new-timeline-preview">
       <Text numberOfLines={1} style={[layout.title, { color: colours.header.title, fontFamily: scriptFont }]}>Timeline</Text>
-      <UnderlineTabs tabs={TIMELINE_TABS} activeId="generations" onChange={noop} />
+      <UnderlineTabs tabs={TIMELINE_TABS} activeId="generations" onChange={noop} paleLine />
       <View style={layout.faces}>
         <FaceRow steps={STEPS} path={[]} canSwitch chosen={CHOSEN} showLifeYears captionPerson={STEPS[0].person} />
       </View>

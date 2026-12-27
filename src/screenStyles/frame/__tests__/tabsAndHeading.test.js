@@ -52,11 +52,21 @@ describe.each(['white', 'dark'])('UnderlineTabs (%s)', (look) => {
   beforeEach(() => { mockLook = look; });
   const c = () => screenStyleColours(look, mockCover).panel;
 
+  // 096-Q1 (owner's answer B): the line rule is `panel.line` unless the screen asks for the paler
+  // `panel.tabLine` with `paleLine` -- only New Events and New Timeline do.
+  it('draws the line rule in panel.line by default and panel.tabLine with paleLine', () => {
+    const plain = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} />);
+    expect(flat(byId(plain, 'underline-tabs')[0].props.style).borderBottomColor).toBe(c().line);
+    const pale = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} paleLine />);
+    expect(flat(byId(pale, 'underline-tabs')[0].props.style).borderBottomColor).toBe(c().tabLine);
+    if (look === 'white') expect(c().tabLine).not.toBe(c().line);
+  });
+
   it('draws equal-width tabs with 13px text, padding 7, no box, and a 1px line rule under the row', () => {
     const tree = mount(<UnderlineTabs tabs={tabs} activeId="a" onChange={() => {}} />);
     const row = flat(byId(tree, 'underline-tabs')[0].props.style);
-    expect(row).toMatchObject({ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c().tabLine });
-    expect(c().tabLine).toBeTruthy();
+    expect(row).toMatchObject({ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: c().line });
+    expect(c().line).toBeTruthy();
     tabs.forEach((t) => {
       const tab = flat(byId(tree, `underline-tab-${t.id}`)[0].props.style);
       expect(tab).toMatchObject({ flex: 1, paddingVertical: 7 });
