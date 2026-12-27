@@ -14,13 +14,13 @@
  *   and video tiles, audio player); `__tests__/newTimelinePalette.test.js` fails if a role they read
  *   is neither replaced nor listed in NEW_TIMELINE_UNCHANGED.
  * - Unchanged on purpose (FR-019): danger, star, the media, map-pin, scrim and overlay roles,
- *   `accent`, `transparent`.
+ *   `accent`, `transparent`, `videoFallback` (the website's video stand-in).
  * - Links, map areas and today's mark use the chosen edge only where it reaches 3:1 on both stops
  *   of the card's gradient; otherwise the Timeline text colour.
  */
 import { palettes, roles } from './palettes';
 import { screenStyleColours } from './screenStyleColours';
-import { contrastRatio } from './journalLook';
+import { contrastRatio, lightenForContrast, relativeLuminance } from './journalLook';
 
 // Reduced opacity (about 50%), as the alpha byte of an #rrggbbaa colour.
 const HALF = '80';
@@ -31,6 +31,8 @@ export const NEW_TIMELINE_UNCHANGED = Object.freeze([
   'danger', 'timelineDanger', 'timelineStar', 'timelineMedia', 'timelineScrim', 'mediaBackdrop',
   'onMedia', 'onMediaControl', 'onMediaMuted', 'onMediaFaint', 'overlay', 'overlayFaint',
   'overlaySoft', 'scrim', 'scrimStrong', 'accent', 'transparent', 'pinUnknown',
+  // 094 T019: the grey box VideoThumbnail.web.js draws where a video has no picture -- media.
+  'videoFallback',
 ]);
 
 const FILL_ON_PANEL = roles.filter((r) => /^fill[A-Za-z]*OnPanel$/.test(r));
@@ -40,6 +42,15 @@ function build(look) {
     const { te, page } = screenStyleColours(look, c);
     const card = te.card[0];
     const edge = te.card.every((stop) => contrastRatio(te.chosenEdge, stop) >= 3) ? te.chosenEdge : te.text;
+    // 094 T019: the calendar draws `calendarPicked` both as the picked tile (white numbers on it)
+    // and as ink on the paper (the month arrows, "The whole of ..."). The filled pill reads on
+    // White's light card; on Dark it is as dark as the card (1.3:1), so there it is lightened in
+    // its own hue just until it reaches 3:1 on both stops of the card -- as Classic Dark lightens
+    // its own picked blue (#4a7fe0) -- which still leaves the white numbers above 3:1 on it.
+    const lighterStop = te.card.reduce((a, b) => (relativeLuminance(b) > relativeLuminance(a) ? b : a));
+    const picked = te.card.every((stop) => contrastRatio(te.filledPill, stop) >= 3)
+      ? te.filledPill
+      : lightenForContrast(te.filledPill, lighterStop, 3);
 
     const overrides = {
       timelinePage: page,
@@ -69,7 +80,8 @@ function build(look) {
       timelineMutedWash: te.emptySlot,
       primaryTint: te.emptySlot,
       // Calendar sheet: paper card, tiles the empty slot, rule the border, ink text / quiet,
-      // picked the filled pill, today the chosen edge (where readable).
+      // picked the filled pill (lightened where it does not read on the card), today the chosen edge
+      // (where readable).
       calendarPaper: card,
       calendarPage: card,
       calendarPaperShade: te.card[1],
@@ -82,7 +94,7 @@ function build(look) {
       calendarInk: te.text,
       calendarInkSoft: te.quiet,
       calendarFaded: faded(te.quiet),
-      calendarPicked: te.filledPill,
+      calendarPicked: picked,
       calendarPickedSoft: te.pill,
       calendarToday: edge,
       // Shared photo / video tiles and the audio player.

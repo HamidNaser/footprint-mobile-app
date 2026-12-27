@@ -63,7 +63,6 @@ const MAPPING = {
   calendarCoil: (s, te) => te.quiet,
   calendarInk: (s, te) => te.text,
   calendarInkSoft: (s, te) => te.quiet,
-  calendarPicked: (s, te) => te.filledPill,
   calendarPickedSoft: (s, te) => te.pill,
   // The shared photo / video tiles and the audio player.
   textFaint: (s, te) => te.quiet,
@@ -80,12 +79,16 @@ const FADED = {
 };
 // Links, map areas and today's mark: the chosen edge where it reads on the card, else the text.
 const EDGE_ROLES = ['primaryText', 'timelineLink', 'timelineArea', 'calendarToday'];
+// 094 T019: the calendar's picked colour is both a tile fill (white numbers on it) and ink on the
+// paper (month arrows, "The whole of ..."): the filled pill where it reaches 3:1 on both card
+// stops, else the filled pill lightened in its own hue just to 3:1 on both.
+const PICKED_ROLES = ['calendarPicked'];
 const FILL_ON_PANEL = roles.filter((r) => /^fill[A-Za-z]*OnPanel$/.test(r));
 
 const KEPT = [
   'danger', 'timelineDanger', 'timelineStar', 'timelineMedia', 'timelineScrim', 'mediaBackdrop',
   'onMedia', 'onMediaControl', 'onMediaMuted', 'onMediaFaint', 'overlay', 'overlayFaint',
-  'overlaySoft', 'scrim', 'scrimStrong', 'accent', 'transparent', 'pinUnknown',
+  'overlaySoft', 'scrim', 'scrimStrong', 'accent', 'transparent', 'pinUnknown', 'videoFallback',
 ];
 
 describe('newTimelinePalette', () => {
@@ -124,6 +127,24 @@ describe('newTimelinePalette', () => {
     for (const role of EDGE_ROLES) expect([role, p[role]]).toEqual([role, readable ? te.chosenEdge : te.text]);
   });
 
+  it.each(CASES)('%s %s draws the calendar picked colour readable on the card and under white numbers', (look, c) => {
+    const { te } = screenStyleColours(look, c);
+    const p = newTimelinePalette(look, c);
+    const fits = te.card.every((card) => contrastRatio(te.filledPill, card) >= 3);
+    if (fits) expect(p.calendarPicked).toBe(te.filledPill);
+    for (const card of te.card) expect(contrastRatio(p.calendarPicked, card)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(p.calendarPicked, p.onPrimary)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('the picked colour is the filled pill on White and a lightened one on Dark', () => {
+    for (const c of COVERS) {
+      expect(newTimelinePalette('white', c).calendarPicked).toBe(screenStyleColours('white', c).te.filledPill);
+      expect(newTimelinePalette('dark', c).calendarPicked).not.toBe(screenStyleColours('dark', c).te.filledPill);
+      expect(relativeLuminance(newTimelinePalette('dark', c).calendarPicked))
+        .toBeGreaterThan(relativeLuminance(screenStyleColours('dark', c).te.filledPill));
+    }
+  });
+
   it('the contrast rule picks the edge on brown White and falls back to the text elsewhere', () => {
     const edge = (look, c) => screenStyleColours(look, c).te.chosenEdge;
     const text = (look, c) => screenStyleColours(look, c).te.text;
@@ -160,12 +181,17 @@ const RENDERED_OUTSIDE = [
   'src/components/Avatar.js',
 ];
 // JournalEntryCard is imported by MemoryPanel and MomentRow for `isOwnMemory` only, never drawn.
+// 094 T019: each of these files' `.web.js` twin, where git has one, is read too (the website build
+// draws it in its place: CalendarSheet.web.js, VideoThumbnail.web.js).
+
+const gitFiles = (...paths) => execFileSync('git', ['ls-files', ...paths], { cwd: ROOT })
+  .toString().split('\n').filter(Boolean);
 
 function timelineFiles() {
-  const listed = execFileSync('git', ['ls-files', 'src/components/timeline', 'src/screens/TimelineScreen.js'], { cwd: ROOT })
-    .toString().split('\n')
+  const listed = gitFiles('src/components/timeline', 'src/screens/TimelineScreen.js')
     .filter((f) => f.endsWith('.js') && !/__tests__|__mocks__|\.test\.js$/.test(f));
-  return [...listed, ...RENDERED_OUTSIDE];
+  const twins = gitFiles(...RENDERED_OUTSIDE.map((f) => f.replace(/\.js$/, '.web.js')));
+  return [...listed, ...RENDERED_OUTSIDE, ...twins];
 }
 
 const ROLE_NAMES = new Set(roles);
@@ -192,6 +218,9 @@ describe('Timeline role guard (SC-004, US3-1)', () => {
   it('finds the Timeline files and their role reads', () => {
     expect(files).toContain('src/screens/TimelineScreen.js');
     expect(files).toContain('src/components/timeline/sameYear/SameYearCalendar.js');
+    expect(files).toContain('src/components/media/VideoThumbnail.web.js');
+    expect(files).toContain('src/components/journal/CalendarSheet.web.js');
+    expect(readRoles).toContain('videoFallback');
     expect(readRoles).toEqual(expect.arrayContaining(['timelinePage', 'primaryText', 'calendarPaper', 'fillOnPanel']));
   });
 
@@ -199,7 +228,7 @@ describe('Timeline role guard (SC-004, US3-1)', () => {
     const changed = (r) => palettes.white[r] !== newTimelinePalette('white', COVERS[1])[r]
       || palettes.dark[r] !== newTimelinePalette('dark', COVERS[1])[r]
       || palettes.white[r] !== newTimelinePalette('white', COVERS[0])[r];
-    const mapped = new Set([...Object.keys(MAPPING), ...Object.keys(FADED), ...EDGE_ROLES, ...FILL_ON_PANEL]);
+    const mapped = new Set([...Object.keys(MAPPING), ...Object.keys(FADED), ...EDGE_ROLES, ...PICKED_ROLES, ...FILL_ON_PANEL]);
     const unaccounted = readRoles.filter((r) => !changed(r) && !mapped.has(r) && !NEW_TIMELINE_UNCHANGED.includes(r));
     expect(unaccounted).toEqual([]);
   });
