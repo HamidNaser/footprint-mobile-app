@@ -14,12 +14,16 @@
  */
 const mockNav = { navigate: jest.fn() };
 
+// 094 T015: the reader's profile and its fetch can be changed per test (Same age's readerPending).
+const mockDefaultUser = { id: 'viewer-1', name: 'Viewer', birthDate: '1985-03-01', _etag: 'e1' };
+let mockUser = mockDefaultUser;
+let mockFetchProfile = () => Promise.resolve({});
 jest.mock('../../context/AuthContext', () => ({
   __esModule: true,
   useAuth: () => ({
-    user: { id: 'viewer-1', name: 'Viewer', birthDate: '1985-03-01', _etag: 'e1' },
+    user: mockUser,
     isAuthenticated: true,
-    fetchProfile: () => Promise.resolve({}),
+    fetchProfile: () => mockFetchProfile(),
   }),
 }));
 jest.mock('../../api/LifelineApi', () => ({
@@ -62,6 +66,7 @@ import TimelineScreen from '../TimelineScreen';
 import { TimelineVariantProvider } from '../../components/timeline/TimelineVariant';
 import { NewPage } from '../../screenStyles/frame/NewPage';
 import { TimelineHeader, TimelineTabs } from '../../screenStyles/timeline/NewHeaderAndTabs';
+import SameAgeAges from '../../components/timeline/sameAge/SameAgeAges';
 
 const PARTS = Object.freeze({ Header: TimelineHeader, Tabs: TimelineTabs });
 
@@ -106,6 +111,8 @@ const chooseTab = (tree, id) => act(async () => {
 });
 
 beforeEach(() => {
+  mockUser = mockDefaultUser;
+  mockFetchProfile = () => Promise.resolve({});
   getLifeline.mockReset();
   getLifeline.mockResolvedValue(OVERVIEW);
   getLifelineChain.mockResolvedValue(null);
@@ -219,5 +226,51 @@ describe('with a variant (New)', () => {
     await flush();
     expect(tree.root.findAllByType(NewPage)).toHaveLength(0);
     expect(has(tree, 'timeline-mode-switch')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 094 T015 (research R2): Same age's rows show no total while the reader is chosen and their own
+// birth year is loading or failed; a reader with none saved (NEEDS_BIRTH_YEAR) is neither.
+// ---------------------------------------------------------------------------------------------
+
+describe('Same age readerPending (094 T015)', () => {
+  // The reader's node carries no birth year, so only the profile can answer it.
+  const NO_BIRTH = {
+    ...OVERVIEW,
+    person: { ...OVERVIEW.person, birthYear: null },
+    lineage: [{ personId: 'p1', isSelf: true, name: 'Maria', avatar: null, birthYear: null }],
+  };
+
+  async function sameAgeList() {
+    const { tree } = await mount();
+    await chooseTab(tree, 'sameAge');
+    await flush();
+    await flush();
+    return tree.root.findByType(SameAgeAges);
+  }
+
+  it("the reader's birth year known: not pending", async () => {
+    expect((await sameAgeList()).props.readerPending).toBe(false);
+  });
+
+  it("the reader's profile still loading, no node year: pending", async () => {
+    getLifeline.mockResolvedValue(NO_BIRTH);
+    mockUser = { id: 'viewer-1', name: 'Viewer' };
+    mockFetchProfile = () => new Promise(() => {});
+    expect((await sameAgeList()).props.readerPending).toBe(true);
+  });
+
+  it("the reader's profile failed, no node year: pending", async () => {
+    getLifeline.mockResolvedValue(NO_BIRTH);
+    mockUser = { id: 'viewer-1', name: 'Viewer' };
+    mockFetchProfile = () => Promise.reject(new Error('down'));
+    expect((await sameAgeList()).props.readerPending).toBe(true);
+  });
+
+  it('the reader has no birth year saved (NEEDS_BIRTH_YEAR): not pending', async () => {
+    getLifeline.mockResolvedValue(NO_BIRTH);
+    mockUser = { id: 'viewer-1', name: 'Viewer', _etag: 'e1' };
+    expect((await sameAgeList()).props.readerPending).toBe(false);
   });
 });
