@@ -1477,6 +1477,8 @@ export default function TimelineScreen({ navigation } = {}) {
           // mark ... also when the year has no picture". `YearList` draws it from this, and without
           // it falls back to no mark at all -- deliberately, since it never invents one.
           person={person}
+          // 094-Q1 (FR-015): a switch change clears the New look's Generations mark.
+          line={path}
           error={overviewError}
           onRetry={reloadOverview}
           onSelectYear={openYear}

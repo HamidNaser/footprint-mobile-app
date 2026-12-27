@@ -45,6 +45,8 @@ const textOf = (node) => node.findAll((n) => n.type === Text)
   .map((n) => [].concat(n.props.children).flat(3).filter((c) => typeof c === 'string' || typeof c === 'number').join(''))
   .join('|');
 const avatars = (t) => t.root.findAll((n) => n.type && n.type.displayName === 'Avatar');
+// 094-Q1 (FR-024): a face with no picture is white initials on the brief's brown gradient.
+const initialsFaces = (t) => t.root.findAll((n) => typeof n.type === 'string' && /^face-row-initials-[0-9]+$/.test(n.props.testID || ''));
 
 const person = (personId, overrides = {}) => ({ personId, name: personId, avatar: null, ...overrides });
 function fiveSteps() {
@@ -98,8 +100,8 @@ describe('FaceRow: Generations', () => {
     expect(one(t, 'face-row-name-0').props.children).toBe('You');
     expect(one(t, 'face-row-name-1').props.children).toBe('Karim');
     expect(styleOf(one(t, 'face-row-name-1'))).toMatchObject({ fontSize: 11, fontWeight: '700', color: te().text });
-    // The reader's own avatar keeps their real initials.
-    expect(avatars(t)[0].props.name).toBe('Maria');
+    // The reader's own face keeps their real initials.
+    expect(one(t, 'face-row-initials-text-0').props.children).toBe('M');
   });
 
   it('FR-024: 52px faces with a white border, the chosen one in the chosen edge, with a ring and a tick', () => {
@@ -108,7 +110,7 @@ describe('FaceRow: Generations', () => {
     const otherFace = one(t, 'face-row-circle-0');
     expect(styleOf(chosenFace)).toMatchObject({ width: 52, height: 52, borderRadius: 26, borderWidth: 2, borderColor: te().chosenEdge });
     expect(styleOf(otherFace)).toMatchObject({ width: 52, height: 52, borderWidth: 2, borderColor: palettes.white.onMedia });
-    expect(avatars(t)[0].props.size).toBe(48);
+    expect(styleOf(one(t, 'face-row-initials-0'))).toMatchObject({ width: 48, height: 48, borderRadius: 24 });
     expect(styleOf(one(t, 'people-rail-ring-1')).borderColor).toBe(te().chosenEdge);
     expect(styleOf(one(t, 'people-rail-ring-0')).borderColor).toBe(screenStyleColours(mockLook, mockCover).transparent);
     one(t, 'people-rail-tick-1');
@@ -119,6 +121,32 @@ describe('FaceRow: Generations', () => {
     expect(pressable(t, 'people-rail-face-p2').props.accessibilityLabel).toBe('Karim, chosen');
     expect(pressable(t, 'people-rail-face-p1').props.accessibilityLabel).toBe('You');
     expect(pressable(t, 'people-rail-face-p1').props.accessibilityHint).toBe(TIMELINE_FACE_OPENS_YEARS_HINT_TEXT);
+  });
+
+  it.each(['white', 'dark'])('094-Q1 FR-024 %s: no picture = white 13px bold initials on the brown gradient, not the tinted Avatar', (look) => {
+    mockLook = look;
+    const t = mount(generations({ chosen: [false, true, false] }));
+    expect(avatars(t)).toHaveLength(0);
+    expect(initialsFaces(t)).toHaveLength(3);
+    const { NEW_TIMELINE_FACE_INITIALS } = require('../../../theme/newTimelinePalette');
+    expect(NEW_TIMELINE_FACE_INITIALS.gradient).toEqual(['#cbb7a6', '#6d5848']);
+    const face = one(t, 'face-row-initials-1');
+    const grad = face.findAll((n) => typeof n.type !== 'string' && n.props.colors);
+    expect(grad).toHaveLength(1);
+    expect(grad[0].props.colors).toEqual(NEW_TIMELINE_FACE_INITIALS.gradient);
+    const text = one(t, 'face-row-initials-text-1');
+    expect(text.props.children).toBe('K');
+    expect(styleOf(text)).toMatchObject({ fontSize: 13, fontWeight: '700', color: '#ffffff' });
+  });
+
+  it('FR-024: a face with a picture still shows it through Avatar, 48 inside the border', () => {
+    const steps = fiveSteps();
+    steps[1] = { ...steps[1], person: { ...steps[1].person, avatar: 'https://x/k.jpg' } };
+    const t = mount(generations({ steps }));
+    expect(avatars(t)).toHaveLength(1);
+    expect(avatars(t)[0].props).toMatchObject({ src: 'https://x/k.jpg', size: 48 });
+    none(t, 'face-row-initials-1');
+    expect(initialsFaces(t)).toHaveLength(2);
   });
 
   it('FR-007: unchosen faces stay dimmed at 0.35, as today (spec wins over the brief)', () => {
@@ -267,7 +295,7 @@ describe('FaceRow: Generations', () => {
     one(t, 'people-rail-empty-2');
     one(t, 'people-rail-switch-0');
     none(t, 'people-rail-switch-1');
-    expect(avatars(t)).toHaveLength(2);
+    expect(initialsFaces(t)).toHaveLength(2);
     expect(styleOf(one(t, 'people-rail-line')).right).toBe(`${(1.5 / 3) * 100}%`);
   });
 

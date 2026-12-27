@@ -87,7 +87,7 @@ import {
 } from '../../../theme/testing/lookKit';
 import { palettes } from '../../../theme/palettes';
 import { relativeLuminance } from '../../../theme/journalLook';
-import { newTimelinePalette, NEW_TIMELINE_UNCHANGED } from '../../../theme/newTimelinePalette';
+import { newTimelinePalette, NEW_TIMELINE_FACE_INITIALS, NEW_TIMELINE_UNCHANGED } from '../../../theme/newTimelinePalette';
 import { classicTimelineDarkBlue } from '../../../theme/testing/timelineDarkBlue';
 import { PaletteOverride } from '../../../theme/LookProvider';
 import { getLifeline, getLifelineYear } from '../../../api/LifelineApi';
@@ -228,7 +228,11 @@ const darkBlueLeft = (tree) => coloursDrawn(tree)
 function lightOnDark(found, cover) {
   const card = parseColour(newTimelinePalette('dark', cover).timelinePanel);
   const cardLum = relativeLuminance({ r: card[0], g: card[1], b: card[2] });
+  // 094-Q1 (FR-024): a face with no picture stands in for a photograph and is the same brown
+  // gradient on both looks, so its fill is not a White surface left on Dark.
+  const faceFill = norm(NEW_TIMELINE_FACE_INITIALS.middle);
   const light = found.fills
+    .filter((f) => norm(f.colour) !== faceFill)
     .filter((f) => relativeLuminance({ r: f.rgb[0], g: f.rgb[1], b: f.rgb[2] }) > Math.max(0.15, cardLum * 2))
     .map((f) => `fill ${f.colour}`);
   return [...whiteLeft(found), ...light];

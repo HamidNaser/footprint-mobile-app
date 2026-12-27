@@ -130,4 +130,14 @@ export function newTimelinePalette(look, c) {
  */
 export const NEW_TIMELINE_BADGE = Object.freeze({ fill: '#ffffffde', text: '#222222' });
 
+// 094-Q1 (FR-024, owner chose B 2026-12-27): a face with no picture is white initials on the
+// brief's brown gradient (top to bottom), the same in White and Dark.
+export const NEW_TIMELINE_FACE_INITIALS = Object.freeze({
+  gradient: Object.freeze(['#cbb7a6', '#6d5848']),
+  // The gradient's middle, where the initials sit: the circle's own fill under the gradient, so
+  // a contrast check (and any frame the SVG has not drawn yet) sees what the text is really on.
+  middle: '#9c8877',
+  text: '#ffffff',
+});
+
 export default newTimelinePalette;

@@ -53,6 +53,9 @@ import {
   TIMELINE_WHOSE_STORY_HEADING_TEXT,
 } from '../../components/timeline/timelineWording';
 import { useLook } from '../../theme/LookProvider';
+import { initialsFor } from '../../utils/initials';
+import { NEW_TIMELINE_FACE_INITIALS } from '../../theme/newTimelinePalette';
+import { Gradient } from '../frame/Gradient';
 import { useFrameColours } from '../frame/useFrameColours';
 import { CELL_GAP } from './CompareRow';
 import { RAIL_ROW } from './RailRow';
@@ -179,6 +182,28 @@ const layout = {
 
 /** One face: the ring (chosen edge when chosen), the 52px circle with its white border (chosen
  * edge when chosen), the tick, and the name under it. Dimmed faces stay tappable. */
+
+/** 094-Q1 (FR-024, owner chose B): the picture through Avatar, else white initials on the brief's
+ * brown gradient -- not Avatar's tinted initials. 48 across, inside the 2px white border. */
+function FacePicture({ person, column }) {
+  const size = FACE - 2 * FACE_BORDER;
+  if (person.avatar) return <Avatar src={person.avatar} name={realName(person)} size={size} />;
+  return (
+    <View
+      testID={`face-row-initials-${column}`}
+      style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: NEW_TIMELINE_FACE_INITIALS.middle }}
+    >
+      <Gradient colors={NEW_TIMELINE_FACE_INITIALS.gradient} radius={size / 2} />
+      <Text
+        testID={`face-row-initials-text-${column}`}
+        style={{ fontSize: 13, fontWeight: '700', color: NEW_TIMELINE_FACE_INITIALS.text }}
+      >
+        {initialsFor(realName(person))}
+      </Text>
+    </View>
+  );
+}
+
 function Face({ entry, faceHint, onPress }) {
   const { te, transparent } = useFrameColours();
   const { palette } = useLook();
@@ -202,7 +227,7 @@ function Face({ entry, faceHint, onPress }) {
           testID={`face-row-circle-${column}`}
           style={[layout.circle, te.shadow, { borderColor: chosen ? te.chosenEdge : palette.onMedia, backgroundColor: te.emptySlot }]}
         >
-          <Avatar src={person.avatar} name={realName(person)} size={FACE - 2 * FACE_BORDER} />
+          <FacePicture person={person} column={column} />
         </View>
         {chosen ? (
           <View
