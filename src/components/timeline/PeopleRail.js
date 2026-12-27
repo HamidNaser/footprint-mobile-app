@@ -154,7 +154,7 @@ export const shortName = timelineShortName;
 
 /** "1992 – present", or "1940 – 2019" once the server sends a death year (research R12). The
  * backend writes a literal `0` for an unknown year, which `!person?.birthYear` reads as unknown. */
-function lifespan(person) {
+export function lifespan(person) {
   if (!person?.birthYear) return '';
   return person.deathYear
     ? `${person.birthYear} – ${person.deathYear}`
