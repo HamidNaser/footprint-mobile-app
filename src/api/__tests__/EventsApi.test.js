@@ -1,10 +1,13 @@
 /**
  * EventsApi (feature 069 T058): the guest list, cancel and seen routes, and the new `mark` and
  * `cancelledBy` fields mapped. ApiClient is mocked, as in PeopleApi.test.js.
+ *
+ * (feature 100 T002): the date sent to the server as a civil-date string, not a UTC-shifted instant.
  */
 import { ApiClient } from '../ApiClient';
 import { API_CONFIG } from '../../config/api.config';
 import { EventsApi } from '../EventsApi';
+import { toDateKey, todayKey } from '../../utils/journalDate';
 
 jest.mock('../ApiClient', () => ({
   ApiClient: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() },
@@ -86,5 +89,64 @@ describe('mapping of mark and cancelledBy', () => {
   it('maps marks in the list too', async () => {
     ApiClient.get.mockResolvedValue({ events: [apiEvent({ mark: 'new' })] });
     expect((await EventsApi.getEvents('invites'))[0].mark).toBe('new');
+  });
+});
+
+describe('the date sent to the server', () => {
+  it("sends a late-evening local date as that day's yyyy-MM-dd, not shifted to the next day", async () => {
+    // A date at 23:00 (11 PM) on January 16 — late enough that UTC conversion could shift it.
+    // The key assertion: the API receives the yyyy-MM-dd string of the *local* day,
+    // not the UTC day (which would be the 17th in time zones west of Greenwich).
+    const lateEveningDate = new Date(2026, 0, 16, 23, 0, 0, 0); // local time
+    const form = { date: lateEveningDate, title: 'Evening Event' };
+    const expectedDate = toDateKey(lateEveningDate);
+
+    ApiClient.post.mockResolvedValue(apiEvent({ date: expectedDate }));
+
+    await EventsApi.createEvent(form);
+
+    const callArgs = ApiClient.post.mock.calls[0];
+    expect(callArgs[1].date).toBe(expectedDate);
+  });
+
+  it("sends an early-morning local date as that day's yyyy-MM-dd, not shifted to the previous day", async () => {
+    // A date at 01:00 (1 AM) on January 16 — early enough that UTC conversion could shift it.
+    // The key assertion: the API receives the yyyy-MM-dd string of the *local* day,
+    // not the UTC day (which would be the 15th in time zones east of Greenwich).
+    const earlyMorningDate = new Date(2026, 0, 16, 1, 0, 0, 0); // local time
+    const form = { date: earlyMorningDate, title: 'Morning Event' };
+    const expectedDate = toDateKey(earlyMorningDate);
+
+    ApiClient.post.mockResolvedValue(apiEvent({ date: expectedDate }));
+
+    await EventsApi.createEvent(form);
+
+    const callArgs = ApiClient.post.mock.calls[0];
+    expect(callArgs[1].date).toBe(expectedDate);
+  });
+
+  it('sends today date as yyyy-MM-dd when form.date is falsy', async () => {
+    const form = { title: 'Today Event' }; // no date provided
+    const expectedDate = todayKey();
+
+    ApiClient.post.mockResolvedValue(apiEvent({ date: expectedDate }));
+
+    await EventsApi.createEvent(form);
+
+    const callArgs = ApiClient.post.mock.calls[0];
+    expect(callArgs[1].date).toBe(expectedDate);
+  });
+
+  it('also applies to updateEvent', async () => {
+    const lateEveningDate = new Date(2026, 0, 16, 23, 0, 0, 0);
+    const form = { date: lateEveningDate, title: 'Updated Evening Event' };
+    const expectedDate = toDateKey(lateEveningDate);
+
+    ApiClient.put.mockResolvedValue(apiEvent({ date: expectedDate }));
+
+    await EventsApi.updateEvent('e1', form);
+
+    const callArgs = ApiClient.put.mock.calls[0];
+    expect(callArgs[1].date).toBe(expectedDate);
   });
 });

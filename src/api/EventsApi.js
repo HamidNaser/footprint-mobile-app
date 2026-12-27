@@ -9,6 +9,7 @@
 import { ApiClient } from './ApiClient';
 import { adaptEventMemory } from '../data/eventsData';
 import { API_CONFIG, buildUrl, buildUrlWithQuery } from '../config/api.config';
+import { toDateKey, todayKey } from '../utils/journalDate';
 
 const EVENTS_PATH = '/events';
 
@@ -58,7 +59,7 @@ const toRequestBody = (form) => ({
   subtitle: form.subtitle || null,
   description: form.description || null,
   templateId: form.templateId || null,
-  date: form.date ? new Date(form.date).toISOString() : new Date().toISOString(),
+  date: form.date ? toDateKey(form.date) : todayKey(),
   location: {
     name: form.location?.name || null,
     address: form.location?.address || null,
