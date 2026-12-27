@@ -78,7 +78,7 @@
  * </p>
  */
 
-import React, { forwardRef, useMemo } from 'react';
+import React, { forwardRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -94,6 +94,7 @@ import YearCard, {
   YEAR_LIST_SIDE_PADDING,
 } from './YearCard';
 import { TimelineLoadStatus } from './useTimelineData';
+import { useTimelineVariant } from './TimelineVariant';
 import {
   TIMELINE_YEARS_EMPTY_TEXT,
   TIMELINE_YEARS_LOAD_ERROR_TEXT,
@@ -179,6 +180,26 @@ const YearList = forwardRef(function YearList({
     [person],
   );
 
+  // 094 T008: the New look draws each row through the variant; null (Classic) = today's tree.
+  const variant = useTimelineVariant();
+  // The person whose years are shown; the own timeline has no id, so it keys as 'self'.
+  const lineKey = person?.personId ?? person?.id ?? (person?.isSelf ? 'self' : null);
+  const ready = status === TimelineLoadStatus.READY;
+  const syncLine = variant?.syncLine;
+  useEffect(() => {
+    if (ready && syncLine) syncLine('generations', lineKey);
+  }, [ready, syncLine, lineKey]);
+  const markOpened = variant?.markOpened;
+  const selectAndMark = useCallback(
+    (year) => {
+      markOpened?.('generations', year);
+      onSelectYear?.(year);
+    },
+    [markOpened, onSelectYear],
+  );
+  const chosenYear = variant ? variant.lastOpened('generations') : null;
+  const VariantRow = variant?.GenerationRow;
+
   if (status === TimelineLoadStatus.FAILED) {
     return (
       <View style={styles.message} testID="year-list-error">
@@ -218,11 +239,22 @@ const YearList = forwardRef(function YearList({
       ref={ref}
       data={rows}
       keyExtractor={(row) => String(row.year)}
-      renderItem={({ item, index }) => (
+      extraData={chosenYear}
+      renderItem={({ item, index }) =>
+        VariantRow ? (
+          <VariantRow
+            row={item}
+            chosen={chosenYear === item.year}
+            onSelectYear={selectAndMark}
+            isFirst={index === 0}
+            isLast={index === rows.length - 1}
+          />
+        ) : (
         // `index` is the row's place in the list, newest first -- which is what the year
         // circle takes its colour from (FR-034, "in several circle colours as pictured").
         <YearRow row={item} position={index} face={face} onSelectYear={onSelectYear} />
-      )}
+        )
+      }
       contentContainerStyle={styles.list}
       showsVerticalScrollIndicator={false}
       onScroll={onScroll}
