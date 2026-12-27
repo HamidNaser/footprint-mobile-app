@@ -605,6 +605,8 @@ import {
 } from '../components/timeline/timelineWording';
 import { makeStyles } from '../theme/makeStyles';
 import { useLook } from '../theme/LookProvider';
+import { useTimelineVariant } from '../components/timeline/TimelineVariant';
+import { NewPage } from '../screenStyles/frame/NewPage';
 
 
 
@@ -708,6 +710,10 @@ export default function TimelineScreen({ navigation } = {}) {
   const styles = useStyles();
   const travelHeadingStyle = useTravelHeadingStyle();
   const { palette } = useLook();
+  // 094 T011: New Timeline's header and tabs. `null` (Classic) or a variant without both parts
+  // draws exactly today's root, title and switch.
+  const variant = useTimelineVariant();
+  const newFrame = !!(variant && variant.Header && variant.Tabs);
   // --- data-model.md's own state table -----------------------------------------------------
   // depth (Generations): "the one chosen place in the line; 0, the reader, at start". 036 T010
   // (research R14) replaces 033's own `personId` state with it -- whose life is on screen is now
@@ -1622,16 +1628,30 @@ export default function TimelineScreen({ navigation } = {}) {
       </>
   );
 
+  // 094 T011 (FR-003, FR-004, FR-005): with a New variant the page is the frame's `NewPage`
+  // (tinted, top safe area, cover colour refreshed on focus) and the variant's Header and Tabs
+  // stand in for the title and the switch, under the same `showingModeSwitch` rule. No add
+  // button here in either look: the tab's button is the navigator's (`StyledCaptureFab`), which
+  // draws none for New Timeline (FR-006).
+  const Root = newFrame ? NewPage : SafeAreaView;
+  const rootProps = newFrame ? {} : { style: styles.root, edges: ['top'] };
+  const { Header: VariantHeader, Tabs: VariantTabs } = newFrame ? variant : {};
+
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      {showingModeSwitch && (
+    <Root {...rootProps}>
+      {showingModeSwitch && (newFrame ? (
+        <>
+          <VariantHeader mode={tabMode} onChange={chooseMode} navigation={navigation} />
+          <VariantTabs mode={tabMode} onChange={chooseMode} navigation={navigation} />
+        </>
+      ) : (
         <>
           <Text style={styles.brand}>Timeline</Text>
           {/* FR-001: "Generations · Same year", and nothing else. Drawn once, above both panes,
               so the two sides can never disagree about which one is showing. */}
           <ModeSwitch mode={tabMode} onChange={chooseMode} />
         </>
-      )}
+      ))}
 
       {/* 036 T012 (FR-029): two panes, both kept, one hidden. `display: 'none'` -- never a
           conditional render -- is what keeps each side's state, its lists and their scroll
@@ -1706,7 +1726,7 @@ export default function TimelineScreen({ navigation } = {}) {
           />
         </View>
       )}
-    </SafeAreaView>
+    </Root>
   );
 }
 
