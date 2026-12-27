@@ -540,6 +540,19 @@ export default function SameAge({
     nodeBirthYear: readerNodeBirthYear,
   }), [readerProfileStatus, readerBirthDate, readerNodeBirthYear]);
 
+  /** 094 T015 (research R2): the reader is shown (chosen) and their own birth year is still
+   * loading or failed -- `buildAgeRows` leaves them out until it is known, so a row total would
+   * silently miss them; the New look shows no totals meanwhile. A reader with none saved
+   * (`NEEDS_BIRTH_YEAR`) is neither: totals show for the others, beside the notice. Classic
+   * ignores the prop. */
+  const readerPending = useMemo(
+    () => (readerSameAgeState === SameAgeReaderState.LOADING
+      || readerSameAgeState === SameAgeReaderState.FAILED)
+      && shownColumns(data.columns, place.chosen, null)
+        .some((entry) => entry.person?.isSelf === true),
+    [readerSameAgeState, data.columns, place.chosen],
+  );
+
   /** `SameYearList.js`'s own `gapByColumn` override (T013): {@link wholeAgeColumns}' `kind`/
    * `words`/`diedNote`, reshaped to `{kind, text, diedNote}` -- so the list's top gap line says
    * `sameAgeModel.ageGapWording`'s own words ("Not {N} yet", "Died in {year}, at {age}",
@@ -1106,6 +1119,7 @@ export default function SameAge({
         onOpenCard={place.openCard}
         onScroll={handleAgesScroll}
         onContentSizeChange={handleAgesContentSizeChange}
+        readerPending={readerPending}
       />
     </>
   ) : (

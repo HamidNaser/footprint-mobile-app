@@ -30,6 +30,7 @@ import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { StyleSheet, Text, TouchableOpacity } from 'react-native';
 import YearList from '../YearList';
+import { TimelineVariantProvider } from '../TimelineVariant';
 import YearCard, {
   YEAR_CARD_WIDTH,
   YEAR_CARD_HEIGHT,
@@ -407,5 +408,99 @@ describe('YearCard', () => {
     expect(yearCircleColor(-1)).toBe(YEAR_CIRCLE_COLORS[YEAR_CIRCLE_COLORS.length - 1]);
     expect(yearCircleColor(undefined)).toBe(YEAR_CIRCLE_COLORS[0]);
     expect(yearCircleColor(1.5)).toBe(YEAR_CIRCLE_COLORS[1]);
+  });
+});
+
+describe('YearList with a variant (094 T008)', () => {
+  const seen = [];
+  const GenerationRow = (props) => {
+    seen.push(props);
+    return (
+      <TouchableOpacity testID={`fake-row-${props.row.year}`} onPress={() => props.onSelectYear(props.row.year)}>
+        <Text style={{ color: 'x' }}>{`fake ${props.row.year} ${props.chosen}`}</Text>
+      </TouchableOpacity>
+    );
+  };
+  const parts = { GenerationRow };
+  let api;
+  const Spy = ({ children }) => {
+    const { useTimelineVariant } = require('../TimelineVariant');
+    api = useTimelineVariant();
+    return children;
+  };
+  const mountV = async (props) => {
+    let tree;
+    await act(async () => {
+      tree = create(
+        <TimelineVariantProvider parts={parts}>
+          <Spy>
+            <YearList {...props} />
+          </Spy>
+        </TimelineVariantProvider>,
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return tree;
+  };
+  const years = [yearRow({ year: 2019 }), yearRow({ year: 2017 })];
+
+  beforeEach(() => {
+    seen.length = 0;
+  });
+
+  it('draws each row through the variant, newest first, with first/last flags', async () => {
+    await mountV({ status: TimelineLoadStatus.READY, years, person: { personId: 'p1' } });
+    const last = {};
+    seen.forEach((p) => { last[p.row.year] = p; });
+    expect(Object.keys(last)).toEqual(['2017', '2019']);
+    expect(last[2019]).toMatchObject({ chosen: false, isFirst: true, isLast: false });
+    expect(last[2017]).toMatchObject({ chosen: false, isFirst: false, isLast: true });
+  });
+
+  it('a tap marks the year opened, then calls the old handler; chosen follows', async () => {
+    const onSelectYear = jest.fn();
+    const tree = await mountV({ status: TimelineLoadStatus.READY, years, onSelectYear, person: { personId: 'p1' } });
+    const row = tree.root.findAll((n) => n.props.testID === 'fake-row-2017').find((n) => typeof n.props.onPress === 'function');
+    await act(async () => { row.props.onPress(); });
+    expect(onSelectYear).toHaveBeenCalledWith(2017);
+    expect(api.lastOpened('generations')).toBe(2017);
+    const latest = {};
+    seen.forEach((p) => { latest[p.row.year] = p; });
+    expect(latest[2017].chosen).toBe(true);
+    expect(latest[2019].chosen).toBe(false);
+  });
+
+  it('syncs the line with the person id once ready: a different person clears the mark', async () => {
+    const el = (props) => (
+      <TimelineVariantProvider parts={parts}>
+        <Spy>
+          <YearList {...props} />
+        </Spy>
+      </TimelineVariantProvider>
+    );
+    let tree;
+    await act(async () => {
+      tree = create(el({ status: TimelineLoadStatus.READY, years, person: { personId: 'p1' } }));
+    });
+    await act(async () => { api.markOpened('generations', 2019); });
+    expect(api.lastOpened('generations')).toBe(2019);
+    await act(async () => {
+      tree.update(el({ status: TimelineLoadStatus.READY, years, person: { personId: 'p1' } }));
+    });
+    expect(api.lastOpened('generations')).toBe(2019);
+    await act(async () => {
+      tree.update(el({ status: TimelineLoadStatus.READY, years, person: { personId: 'p2' } }));
+    });
+    expect(api.lastOpened('generations')).toBe(null);
+  });
+
+  it('keeps the old message states under a variant', async () => {
+    const failed = await mountV({ status: TimelineLoadStatus.FAILED, years: [], onRetry: jest.fn() });
+    expect(texts(failed)).toContain(TIMELINE_YEARS_LOAD_ERROR_TEXT);
+    expect(texts(failed)).toContain(TIMELINE_RETRY_BUTTON_TEXT);
+    const empty = await mountV({ status: TimelineLoadStatus.READY, years: [] });
+    expect(texts(empty)).toContain(TIMELINE_YEARS_EMPTY_TEXT);
   });
 });

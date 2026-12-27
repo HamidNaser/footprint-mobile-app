@@ -613,3 +613,188 @@ describe("SameYearYears -- each card's own year badge (cardYearText)", () => {
     expect(yearBadge(tree, 2019, 1)).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 094 T014 -- with a variant, every row is the variant's CompareRow, with the row's total and the
+// Same year mark; without one, today's tree (everything above).
+// ---------------------------------------------------------------------------------------------
+
+describe('SameYearYears with a variant (094 T014)', () => {
+  const { TimelineVariantProvider, useTimelineVariant } = require('../../TimelineVariant');
+  const { cardLabel } = require('../SameYearYears');
+
+  const seen = [];
+  const CompareRow = (props) => {
+    seen.push(props);
+    return (
+      <TouchableOpacity testID={`fake-row-${props.period}`} onPress={() => props.onOpen(props.period)}>
+        <Text style={{ color: 'x' }}>{`fake ${props.period}`}</Text>
+      </TouchableOpacity>
+    );
+  };
+  const parts = { CompareRow };
+  let api;
+  const Spy = ({ children }) => {
+    api = useTimelineVariant();
+    return children;
+  };
+
+  const el = (props) => (
+    <TimelineVariantProvider parts={parts}>
+      <Spy>
+        <SameYearYears
+          columns={COLUMNS}
+          chosen={[true, true, true]}
+          only={null}
+          overviewByColumn={threeReady()}
+          readerStatus={SameYearStatus.READY}
+          {...props}
+        />
+      </Spy>
+    </TimelineVariantProvider>
+  );
+
+  const settle = async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+
+  async function mountV(props) {
+    let tree;
+    await act(async () => {
+      tree = create(el(props));
+    });
+    await settle();
+    return tree;
+  }
+
+  async function updateV(tree, props) {
+    await act(async () => {
+      tree.update(el(props));
+    });
+    await settle();
+  }
+
+  /** The latest props each period's row was drawn with. */
+  function latest() {
+    const byPeriod = {};
+    seen.forEach((p) => { byPeriod[p.period] = p; });
+    return byPeriod;
+  }
+
+  /** 9, 4 and 1 in 2019 -- US2-1's own numbers. */
+  function nineFourOne() {
+    return {
+      0: ready(YOU, [yearRow(2019, 9, [media('n19')])]),
+      1: ready(SAMI, [yearRow(2019, 4, [media('s19')])]),
+      2: ready(YUSUF, [yearRow(2019, 1, [media('y19')])]),
+    };
+  }
+
+  beforeEach(() => {
+    seen.length = 0;
+    api = null;
+  });
+
+  it('draws every row through the variant, newest first, with today\'s cards and the flags', async () => {
+    const tree = await mountV({});
+    expect(byTestId(tree, (id) => id.startsWith('same-year-row-'))).toHaveLength(0);
+    const rows = latest();
+    expect(Object.keys(rows).map(Number).sort((a, b) => b - a)).toEqual([2022, 2019, 2015, 1960]);
+    expect(rows[2022]).toMatchObject({ mode: 'sameYear', isFirst: true, isLast: false, chosen: false });
+    expect(rows[1960]).toMatchObject({ isFirst: false, isLast: true });
+    expect(rows[2019].cards).toHaveLength(3);
+    expect(rows[2019].cards.map((c) => c.count)).toEqual([7, 6, 5]);
+    expect(rows[2019].cards[0]).toMatchObject({ column: 0, shown: true, label: 'You' });
+    expect(rows[2019].labelFor).toBe(cardLabel);
+  });
+
+  it('cardLabel is today\'s label, now exported', () => {
+    expect(cardLabel({ label: 'You', count: 7, words: '' }, 2019)).toBe('You, 2019, 7 memories');
+    expect(cardLabel({ label: 'Sami', count: 1, words: '' }, 2015)).toBe('Sami, 2015, 1 memory');
+  });
+
+  it('totals the row: 9, 4 and 1 make 14 (US2-1)', async () => {
+    await mountV({ overviewByColumn: nineFourOne() });
+    expect(latest()[2019].total).toBe(14);
+  });
+
+  it('leaving a person out blanks their column and the total is the other two (US2-1)', async () => {
+    await mountV({ overviewByColumn: nineFourOne(), chosen: [true, false, true] });
+    const row = latest()[2019];
+    expect(row.total).toBe(10);
+    expect(row.cards[1]).toEqual({ column: 1, shown: false });
+  });
+
+  it('no total while a chosen person is loading or failed; the total appears once they are ready (US2-2)', async () => {
+    const loading = { ...nineFourOne(), 1: loadingRead() };
+    const tree = await mountV({ overviewByColumn: loading });
+    expect(latest()[2019].total).toBe(null);
+
+    await updateV(tree, { overviewByColumn: { ...nineFourOne(), 1: failedRead() } });
+    expect(latest()[2019].total).toBe(null);
+
+    await updateV(tree, { overviewByColumn: nineFourOne() });
+    expect(latest()[2019].total).toBe(14);
+  });
+
+  it('a person left out who failed holds no total back', async () => {
+    await mountV({ overviewByColumn: { ...nineFourOne(), 1: failedRead() }, chosen: [true, false, true] });
+    expect(latest()[2019].total).toBe(10);
+  });
+
+  it('a tap marks the year, then calls today\'s handlers; the row is drawn chosen', async () => {
+    const onOpenYear = jest.fn();
+    const onOpenCard = jest.fn();
+    const tree = await mountV({ onOpenYear, onOpenCard });
+    await act(async () => { pressable(tree, 'fake-row-2015').props.onPress(); });
+    expect(onOpenYear).toHaveBeenCalledWith(2015);
+    expect(api.lastOpened('sameYear')).toBe(2015);
+    expect(latest()[2015].chosen).toBe(true);
+    expect(latest()[2019].chosen).toBe(false);
+
+    await act(async () => { latest()[2019].onOpenCard(2019, 1); });
+    expect(onOpenCard).toHaveBeenCalledWith(2019, 1);
+    expect(api.lastOpened('sameYear')).toBe(2019);
+    expect(latest()[2019].chosen).toBe(true);
+  });
+
+  it('passes the retry handler through', async () => {
+    const onRetryPerson = jest.fn();
+    await mountV({ onRetryPerson });
+    latest()[2019].onRetryPerson(2);
+    expect(onRetryPerson).toHaveBeenCalledWith(2);
+  });
+
+  it('keeps the mark when a person is left out, clears it when the people shown change', async () => {
+    const tree = await mountV({});
+    await act(async () => { api.markOpened('sameYear', 2019); });
+
+    await updateV(tree, { chosen: [true, false, true] });
+    expect(api.lastOpened('sameYear')).toBe(2019);
+    expect(latest()[2019].chosen).toBe(true);
+
+    const OMAR = person('p4', 'Omar', { birthYear: 1965 });
+    await updateV(tree, {
+      columns: [YOU, OMAR, YUSUF],
+      chosen: [true, false, true],
+      overviewByColumn: { ...threeReady(), 1: ready(OMAR, [yearRow(2019, 2)]) },
+    });
+    expect(api.lastOpened('sameYear')).toBe(null);
+  });
+
+  it('keeps today\'s message states under a variant', async () => {
+    const failed = await mountV({ readerStatus: SameYearStatus.FAILED, onRetry: jest.fn() });
+    expect(texts(failed)).toContain(TIMELINE_YEARS_LOAD_ERROR_TEXT);
+    const loading = await mountV({ overviewByColumn: { 0: loadingRead(), 1: loadingRead(), 2: loadingRead() } });
+    expect(one(loading, 'same-year-years-loading')).toBeTruthy();
+    expect(seen).toHaveLength(0);
+  });
+
+  it('without a variant, today\'s rows (no CompareRow)', async () => {
+    const tree = await mount({});
+    expect(seen).toHaveLength(0);
+    expect(one(tree, 'same-year-row-2019')).toBeTruthy();
+  });
+});

@@ -127,6 +127,13 @@ import { galleryItemsFromMoments, momentsFromHighlights } from './timelineModel'
 import { TIMELINE_MEDIA_EMPTY_TEXT } from './timelineWording';
 import YearMap from './YearMap';
 import { makeStyles } from '../../theme/makeStyles';
+import { useTimelineVariant } from './TimelineVariant';
+
+// 094 T018: the New switch's tabs (ids are the modes), same words as today's buttons.
+const MEDIA_TABS = [
+  { id: 'photos', label: 'Photos' },
+  { id: 'map', label: 'Map' },
+];
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const CURRENT_HEIGHT = 240;
@@ -166,6 +173,7 @@ function galleryKey(gallery) {
  */
 export default function YearMedia({ highlights, authorOf, focus, style }) {
   const styles = useStyles();
+  const variant = useTimelineVariant();
   const gallery = useMemo(
     () => galleryItemsFromMoments(momentsFor(highlights, focus), authorOf),
     [highlights, authorOf, focus],
@@ -311,30 +319,41 @@ export default function YearMedia({ highlights, authorOf, focus, style }) {
         </ScrollView>
 
         {/* FR-007's Photos|Map choice -- beside the strip, per the prototype's own arrangement. */}
-        <View style={styles.modeToggle} testID="year-media-mode-toggle">
-          <TouchableOpacity
-            onPress={() => setMode('photos')}
-            style={[styles.modeButton, mode === 'photos' && styles.modeButtonActive]}
-            accessibilityRole="button"
-            accessibilityLabel="Photos"
-            testID="year-media-mode-photos"
-          >
-            <Text style={[styles.modeButtonText, mode === 'photos' && styles.modeButtonTextActive]}>
-              Photos
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setMode('map')}
-            style={[styles.modeButton, mode === 'map' && styles.modeButtonActive]}
-            accessibilityRole="button"
-            accessibilityLabel="Map"
-            testID="year-media-mode-map"
-          >
-            <Text style={[styles.modeButtonText, mode === 'map' && styles.modeButtonTextActive]}>
-              Map
-            </Text>
-          </TouchableOpacity>
-        </View>
+        {variant && variant.MediaTabs ? (
+          <View style={styles.newTabs}>
+            <variant.MediaTabs
+              tabs={MEDIA_TABS}
+              activeId={mode}
+              onChange={setMode}
+              testID="year-media-mode-toggle"
+            />
+          </View>
+        ) : (
+          <View style={styles.modeToggle} testID="year-media-mode-toggle">
+            <TouchableOpacity
+              onPress={() => setMode('photos')}
+              style={[styles.modeButton, mode === 'photos' && styles.modeButtonActive]}
+              accessibilityRole="button"
+              accessibilityLabel="Photos"
+              testID="year-media-mode-photos"
+            >
+              <Text style={[styles.modeButtonText, mode === 'photos' && styles.modeButtonTextActive]}>
+                Photos
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setMode('map')}
+              style={[styles.modeButton, mode === 'map' && styles.modeButtonActive]}
+              accessibilityRole="button"
+              accessibilityLabel="Map"
+              testID="year-media-mode-map"
+            >
+              <Text style={[styles.modeButtonText, mode === 'map' && styles.modeButtonTextActive]}>
+                Map
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       <Text style={styles.position} testID="year-media-position">
@@ -396,6 +415,9 @@ const useStyles = makeStyles((p) => ({
   },
   strip: {
     flex: 1,
+  },
+  newTabs: {
+    marginLeft: 8,
   },
   modeToggle: {
     flexDirection: 'row',
