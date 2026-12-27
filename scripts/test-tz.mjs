@@ -58,6 +58,7 @@ const TEST_TARGETS = [
   'src/screens/__tests__/AddEventMemoryScreen.test.js',               // 070 C2: the event's civil day
   'src/screenStyles/events/__tests__/newEventsModel.test.js',         // 096 T003: the card's saved day
   'src/api/__tests__/EventsApi.test.js',                              // 100 T002: the event's civil day sent to server
+  'src/data/__tests__/eventsData.test.js',                            // 100 T003: the event's civil day
   // --- 016: the Journal tab's calendar ---
   'src/utils/__tests__/calendarModel.test.js',                        // T002
   'src/services/__tests__/DatabaseService.calendar.test.js',          // T003
