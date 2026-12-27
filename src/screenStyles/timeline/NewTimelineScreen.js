@@ -12,7 +12,7 @@
  * cache, memoised on that one style object: the parts change only when the palette does (a new
  * look or cover), and the provider is never remounted, so the last-opened marks survive it.
  *
- * Later tasks add their parts to `PARTS`: `CompareRow` (T013), `noticeStyle` (T017, built like
+ * `CompareRow` joined in T013. Later tasks add theirs: `noticeStyle` (T017, built like
  * `headingStyle` if it needs colours), `MediaTabs` (T018).
  */
 import React, { useMemo } from 'react';
@@ -22,6 +22,7 @@ import { TimelineVariantProvider } from '../../components/timeline/TimelineVaria
 import { useCoverColour } from '../../hooks/useCoverColour';
 import { PaletteOverride, useLook } from '../../theme/LookProvider';
 import { newTimelinePalette } from '../../theme/newTimelinePalette';
+import { CompareRow } from './CompareRow';
 import { FaceRow } from './FaceRow';
 import { GenerationRow } from './GenerationRow';
 import { TimelineHeader, TimelineTabs } from './NewHeaderAndTabs';
@@ -30,6 +31,7 @@ import { useNewTimelineHeadingStyle } from './headingStyle';
 export const PARTS = Object.freeze({
   FaceRow,
   GenerationRow,
+  CompareRow,
   Header: TimelineHeader,
   Tabs: TimelineTabs,
 });

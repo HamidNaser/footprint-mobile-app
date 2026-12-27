@@ -64,6 +64,7 @@ const { getNewScreen, getStackRoutes } = require('../../registry');
 const { withScreenStyle } = require('../../withScreenStyle');
 const { FaceRow } = require('../FaceRow');
 const { GenerationRow } = require('../GenerationRow');
+const { CompareRow } = require('../CompareRow');
 const { RailRow } = require('../RailRow');
 const { TimelineHeader, TimelineTabs } = require('../NewHeaderAndTabs');
 
@@ -125,9 +126,10 @@ describe('the New Timeline screen', () => {
     expect(parts.GenerationRow).toBe(GenerationRow);
     expect(parts.Header).toBe(TimelineHeader);
     expect(parts.Tabs).toBe(TimelineTabs);
+    // T013 added CompareRow on purpose (was asserted absent in T012).
+    expect(parts.CompareRow).toBe(CompareRow);
     expect(parts.headingStyle).toBeTruthy();
-    // Left for T013, T017 and T018: absent means Classic for those consumers.
-    expect(parts).not.toHaveProperty('CompareRow');
+    // Left for T017 and T018: absent means Classic for those consumers.
     expect(parts).not.toHaveProperty('MediaTabs');
     expect(parts).not.toHaveProperty('noticeStyle');
     // A re-render with the same look and cover keeps the same parts (the provider memoises on it).
