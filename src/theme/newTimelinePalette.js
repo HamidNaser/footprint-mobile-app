@@ -111,4 +111,11 @@ export function newTimelinePalette(look, c) {
   return palette;
 }
 
+/**
+ * 094 T013 (brief "Picture badges"): the count and year badges on New Timeline cells -- white at
+ * 87% with #222 text, one value for both looks (the brief gives no Dark value). A separate export,
+ * not a palette role: `timelineScrim` / `onMedia` stay media roles for photo overlays (FR-019).
+ */
+export const NEW_TIMELINE_BADGE = Object.freeze({ fill: '#ffffffde', text: '#222222' });
+
 export default newTimelinePalette;

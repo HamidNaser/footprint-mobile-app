@@ -30,8 +30,7 @@ import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 
 import DerivativeImage from '../../components/media/DerivativeImage';
-import { yearCardBadgeStyle, yearCardBadgeTextStyle } from '../../components/timeline/YearCard';
-import { makeStyles } from '../../theme/makeStyles';
+import { NEW_TIMELINE_BADGE } from '../../theme/newTimelinePalette';
 import { useFrameColours } from '../frame/useFrameColours';
 import { RailRow } from './RailRow';
 import { PictureIcon, QuillIcon } from './icons';
@@ -51,16 +50,17 @@ const layout = {
   words: { fontSize: 11, textAlign: 'center' },
 };
 
-// Today's badge look (`YearCard`'s shared badge: the scrim and on-media roles, left as media
-// roles by the New palette), at the brief's 4/4 corner and 10px type.
-const useBadgeStyles = makeStyles((p) => {
-  const { right, top, ...badge } = yearCardBadgeStyle(p);
-  return {
-    count: { ...badge, left: 4, bottom: 4, flexDirection: 'row', gap: 3, paddingHorizontal: 6 },
-    year: { ...badge, right: 4, top: 4 },
-    text: { ...yearCardBadgeTextStyle(p), fontSize: 10 },
-  };
-});
+// The brief's badge (white at 87%, #222 text, 10px 700, corners 7, padding 0 6 / year 0 5) from
+// the theme's `NEW_TIMELINE_BADGE`; today's media roles stay for photo overlays (FR-019).
+const badgeBase = {
+  position: 'absolute', minWidth: 18, alignItems: 'center', justifyContent: 'center',
+  paddingVertical: 0, borderRadius: 7, backgroundColor: NEW_TIMELINE_BADGE.fill,
+};
+const badge = {
+  count: { ...badgeBase, left: 4, bottom: 4, flexDirection: 'row', gap: 3, paddingHorizontal: 6 },
+  year: { ...badgeBase, right: 4, top: 4, paddingHorizontal: 5 },
+  text: { color: NEW_TIMELINE_BADGE.text, fontSize: 10, fontWeight: '700' },
+};
 
 /** Today's card label (`SameYearYears` / `SameAgeAges` `cardLabel`). */
 function defaultLabel(mode, card, period) {
@@ -75,7 +75,7 @@ function defaultLabel(mode, card, period) {
   return parts.filter(Boolean).join(', ');
 }
 
-function Cell({ card, prefix, te, badge }) {
+function Cell({ card, prefix, te }) {
   const { column } = card;
   const hasCount = Number.isInteger(card.count) && card.count > 0;
   const wordStyle = [layout.words, { color: te.quiet }];
@@ -86,8 +86,8 @@ function Cell({ card, prefix, te, badge }) {
         <DerivativeImage media={card.media} style={layout.picture} testID={`${prefix}-picture-${column}`} />
         {hasCount && (
           <View testID={`${prefix}-count-${column}`} style={badge.count} pointerEvents="none">
-            <PictureIcon color={badge.text.color} size={10} />
-            <Text style={[badge.text, { color: badge.text.color }]}>{card.count}</Text>
+            <PictureIcon color={NEW_TIMELINE_BADGE.text} size={10} />
+            <Text style={[badge.text, { color: NEW_TIMELINE_BADGE.text }]}>{card.count}</Text>
           </View>
         )}
       </View>
@@ -105,7 +105,7 @@ function Cell({ card, prefix, te, badge }) {
         <View style={layout.quillLine}>
           <QuillIcon color={te.quiet} size={16} />
           {hasCount && (
-            <Text testID={`${prefix}-count-${column}`} style={[layout.count, { color: te.quiet }]}>
+            <Text testID={`${prefix}-quill-count-${column}`} style={[layout.count, { color: te.quiet }]}>
               {card.count}
             </Text>
           )}
@@ -130,7 +130,6 @@ export function CompareRow({
   isLast = false,
 }) {
   const { te } = useFrameColours();
-  const badge = useBadgeStyles();
   const base = mode === 'sameAge' ? 'same-age' : 'same-year';
   const prefix = `${base}-${period}`;
 
@@ -160,7 +159,7 @@ export function CompareRow({
             return () => onOpenCard?.(period, card.column);
           })();
 
-          const cell = drawn ? <Cell card={card} prefix={prefix} te={te} badge={badge} /> : null;
+          const cell = drawn ? <Cell card={card} prefix={prefix} te={te} /> : null;
           const label = drawn
             ? (typeof labelFor === 'function' ? labelFor(card, period) : defaultLabel(mode, card, period))
             : undefined;
@@ -182,7 +181,7 @@ export function CompareRow({
               )}
               {drawn && !!card.yearText && (
                 <View testID={`${prefix}-year-${card.column}`} style={badge.year} pointerEvents="none">
-                  <Text style={[badge.text, { color: badge.text.color }]}>{card.yearText}</Text>
+                  <Text style={[badge.text, { color: NEW_TIMELINE_BADGE.text }]}>{card.yearText}</Text>
                 </View>
               )}
             </View>

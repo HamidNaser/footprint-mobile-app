@@ -35,6 +35,7 @@ jest.mock('../../../components/media/DerivativeImage', () => {
 });
 
 const { CompareRow } = require('../CompareRow');
+const { NEW_TIMELINE_BADGE } = require('../../../theme/newTimelinePalette');
 
 const media = (id) => ({ id, thumbnailUrl: `https://example.test/${id}.jpg` });
 const mount = (el) => { let t; act(() => { t = renderer.create(el); }); return t; };
@@ -139,6 +140,8 @@ describe.each(['white', 'dark'])('cells (FR-014), %s', (look) => {
     expect(styleOf(card).borderStyle).not.toBe('dashed');
     expect(card.findAll((n) => n.props.testID === 'icon-quill').length).toBeGreaterThan(0);
     expect(textsIn(card)).toContain('3');
+    expect([].concat(one(t, 'same-year-2019-quill-count-0').props.children).join('')).toBe('3');
+    expect(hosts(t, 'same-year-2019-count-0')).toHaveLength(0);
     expect(t.root.findAllByType('DerivativeImage')).toHaveLength(0);
     act(() => { tappable(t, 'same-year-2019-tap-0').props.onPress(); });
     expect(onOpenCard).toHaveBeenCalledWith(2019, 0);
@@ -263,6 +266,20 @@ describe('year top right and no face marks', () => {
     expect(y0.props.pointerEvents).toBe('none');
     expect(textsIn(one(t, 'same-age-25-year-1'))).toEqual(['1993']);
     expect(hosts(t, 'same-age-25-year-2')).toHaveLength(0);
+  });
+
+  it('badge look (brief): white at 87% with #222 text, 10px 700, corners 7, padding 0 6 (year 0 5)', () => {
+    expect(NEW_TIMELINE_BADGE).toEqual({ fill: '#ffffffde', text: '#222222' });
+    const t = mount(ageRow([content(0, { yearText: '2019', count: 9 })]));
+    const count = one(t, 'same-age-25-count-0');
+    const year = one(t, 'same-age-25-year-0');
+    expect(styleOf(count)).toMatchObject({ backgroundColor: NEW_TIMELINE_BADGE.fill, borderRadius: 7, paddingVertical: 0, paddingHorizontal: 6 });
+    expect(styleOf(year)).toMatchObject({ backgroundColor: NEW_TIMELINE_BADGE.fill, borderRadius: 7, paddingVertical: 0, paddingHorizontal: 5 });
+    [count, year].forEach((b) => b.findAll((n) => n.type === Text).forEach((n) => {
+      expect(styleOf(n)).toMatchObject({ color: NEW_TIMELINE_BADGE.text, fontSize: 10, fontWeight: '700' });
+    }));
+    const { PictureIcon } = require('../icons');
+    expect(count.findByType(PictureIcon).props.color).toBe(NEW_TIMELINE_BADGE.text);
   });
 
   it('Same year: no year badge unless the card carries one (as today)', () => {
