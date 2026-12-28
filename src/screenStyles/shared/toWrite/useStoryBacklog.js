@@ -25,6 +25,28 @@ import { storyBacklogSession } from '../../../services/storyBacklogSession';
 export const LOAD_FAILED = 'Couldn’t load your list.';
 export const REFRESH_FAILED = 'Couldn’t refresh the list. What you see may be out of date.';
 
+/**
+ * 090 R5: leave out memories written on this phone, which the server lists until the words sync.
+ * Only listed memories are left out, and the count drops by exactly that many, so once the server
+ * stops listing one nothing is taken off again.
+ */
+function withoutWritten(data) {
+  const isWritten = storyBacklogSession.isWritten;
+  if (!data || typeof isWritten !== 'function') return { data, count: data?.count };
+  const hidden = (m) => isWritten(m?.entryId);
+  let left = 0;
+  const places = [];
+  for (const place of data.places ?? []) {
+    const kept = (place?.memories ?? []).filter((m) => !hidden(m));
+    left += (place?.memories ?? []).length - kept.length;
+    if (kept.length > 0 || (place?.memories ?? []).length === 0) places.push(kept.length === (place?.memories ?? []).length ? place : { ...place, memories: kept });
+  }
+  const skipped = (data.skipped ?? []).filter((m) => !hidden(m));
+  if (left === 0 && skipped.length === (data.skipped ?? []).length) return { data, count: data.count };
+  const n = data.count;
+  return { data: { ...data, places, skipped }, count: Number.isFinite(n) ? n - left : n };
+}
+
 export function useStoryBacklog(navigation) {
   const [state, setState] = useState({ status: 'loading', data: null, notice: null });
   const mountedRef = useRef(true);
@@ -69,10 +91,13 @@ export function useStoryBacklog(navigation) {
     };
   }, [navigation, read]);
 
-  const n = state.data?.count;
+  // Recomputed on every render (every read and focus re-read renders), so a memory written since
+  // the last read is left out as soon as the list is next shown.
+  const shown = withoutWritten(state.data);
+  const n = shown.count;
   return {
     status: state.status,
-    data: state.data,
+    data: shown.data,
     count: Number.isFinite(n) && n > 0 ? n : null,
     notice: state.notice,
     retry,
