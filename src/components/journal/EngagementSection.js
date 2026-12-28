@@ -277,11 +277,16 @@ export const EngagementSection = memo(({
   // 086 final review (Important 1). Optional `(commentId) => void`, called once a comment is
   // deleted, so the parent that owns the count (`commentsCount`) can lower it.
   onCommentDeleted,
+  // 086 final review (FR-039). Optional `{ text }`: the New Home card's panel colours, for the
+  // New row drawn with `likeSummary`. Without it that row uses today's palette greys.
+  panelColours,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const primaryColor = primaryColorProp === undefined ? palette.primary : primaryColorProp;
   const primaryInk = inkFor(palette, primaryColor);
+  // 086 final review (FR-039): the New row's text and icon colour.
+  const rowText = panelColours?.text || palette.textSecondary;
   // Internal expansion state if not controlled
   const [internalExpanded, setInternalExpanded] = useState(false);
   const isExpanded = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
@@ -410,7 +415,61 @@ export const EngagementSection = memo(({
   
   return (
     <View style={styles.container}>
-      {/* Collapsed view - counts + quick actions */}
+      {/* 086 final review (FR-039, FR-044): with `likeSummary`, the New Home row -- heart and
+          comment icons first, then "N reactions" at 11. */}
+      {likeSummary ? (
+        <View style={styles.collapsedView}>
+          {!readOnly && (
+            <>
+              <TouchableOpacity
+                style={styles.newActionButton}
+                onPress={handleQuickReact}
+                onLongPress={handleShowPicker}
+                delayLongPress={300}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name={likeSummary.likedByMe ? 'heart' : 'heart-outline'}
+                  size={20}
+                  color={likeSummary.likedByMe ? primaryColor : rowText}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.newActionButton}
+                onPress={handleToggle}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="chatbubble-outline" size={20} color={rowText} />
+              </TouchableOpacity>
+            </>
+          )}
+          <TouchableOpacity
+            style={styles.newCountsRow}
+            onPress={handleToggle}
+            activeOpacity={0.7}
+          >
+            {totalReactions > 0 && (
+              <Text style={[styles.newCountText, { color: rowText }]}>
+                {`${totalReactions} ${totalReactions === 1 ? 'reaction' : 'reactions'}`}
+              </Text>
+            )}
+            {totalResponses > 0 && (
+              <View style={styles.newCountItem}>
+                <Ionicons name="chatbubble-outline" size={12} color={rowText} />
+                <Text style={[styles.newCountText, styles.newCountNumber, { color: rowText }]}>{totalResponses}</Text>
+              </View>
+            )}
+            {hasEngagement && (
+              <Ionicons
+                name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color={rowText}
+                style={styles.expandIcon}
+              />
+            )}
+          </TouchableOpacity>
+        </View>
+      ) : (
       <View style={styles.collapsedView}>
         {/* Left side - reaction/comment counts */}
         <TouchableOpacity 
@@ -422,7 +481,7 @@ export const EngagementSection = memo(({
             <View style={styles.countItem}>
               {/* Show first 3 reaction types */}
               <View style={styles.reactionStack}>
-                {!likeSummary && Object.entries(reactions || {})
+                {Object.entries(reactions || {})
                   .filter(([_, users]) => Array.isArray(users) && users.length > 0)
                   .slice(0, 3)
                   .map(([key], index) => {
@@ -438,7 +497,7 @@ export const EngagementSection = memo(({
                   })}
               </View>
               <Text style={styles.countText}>
-                {likeSummary ? `${totalReactions} ${totalReactions === 1 ? 'reaction' : 'reactions'}` : totalReactions}
+                {totalReactions}
               </Text>
             </View>
           )}
@@ -471,13 +530,7 @@ export const EngagementSection = memo(({
             delayLongPress={300}
             activeOpacity={0.7}
           >
-            {likeSummary ? (
-              <Ionicons
-                name={likeSummary.likedByMe ? 'heart' : 'heart-outline'}
-                size={20}
-                color={likeSummary.likedByMe ? primaryColor : palette.textSecondary}
-              />
-            ) : userReaction ? (
+            {userReaction ? (
               <Text style={styles.actionEmoji}>
                 {getReactionByKey(userReaction)?.emoji || '❤️'}
               </Text>
@@ -497,6 +550,7 @@ export const EngagementSection = memo(({
         </View>
         )}
       </View>
+      )}
 
       {/* Expanded view */}
       {isExpanded && (
@@ -650,6 +704,34 @@ const useStyles = makeStyles((p) => ({
   actionButton: {
     padding: 8,
     marginLeft: 8,
+  },
+
+  // 086 final review (FR-039): the New Home row.
+  newActionButton: {
+    padding: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  newCountsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginLeft: 4,
+  },
+
+  newCountItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 10,
+  },
+
+  newCountText: {
+    fontSize: 11,
+  },
+
+  newCountNumber: {
+    marginLeft: 3,
   },
 
   actionEmoji: {

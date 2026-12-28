@@ -1389,6 +1389,7 @@ const JournalEntryCardBody = ({
             {...(likeSummary !== undefined ? { likeSummary } : null)}
             {...(submitComment ? { onSubmitComment: submitComment } : null)}
             {...(handleCommentDeleted ? { onCommentDeleted: handleCommentDeleted } : null)}
+            {...(panel ? { panelColours: panel } : null)}
           />
         </View>
       )}

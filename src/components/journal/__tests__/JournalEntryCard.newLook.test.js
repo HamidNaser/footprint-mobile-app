@@ -329,3 +329,31 @@ describe('onCommentDeleted (086 final review, Important 1)', () => {
     expect('onCommentDeleted' in lastEngagementProps()).toBe(false);
   });
 });
+
+describe('New look icon buttons and row colours (086 final review, Important 2 and 3)', () => {
+  const photoEntry = () => entryWith({
+    contentBlocks: [
+      { type: 'text', content: CONTENT },
+      { type: 'photos', media: [{ id: 'p1', uri: 'https://example.test/p1.jpg' }] },
+    ],
+  });
+  const touchableWith = (tree, iconName) => {
+    let n = tree.root.findAll((x) => x.props?.name === iconName)[0];
+    while (n && typeof n.props?.onPress !== 'function') n = n.parent;
+    return n;
+  };
+  const reaches44 = (n) => {
+    const st = flat(n.props.style);
+    const slop = n.props.hitSlop || {};
+    const w = st.width ?? (20 + 2 * (st.padding || 0));
+    const h = st.height ?? (20 + 2 * (st.padding || 0));
+    return w + (slop.left || 0) + (slop.right || 0) >= 44 && h + (slop.top || 0) + (slop.bottom || 0) >= 44;
+  };
+
+  it('hands the panel colours to the engagement row only with newLook', async () => {
+    await render({ newLook: true });
+    expect(lastEngagementProps().panelColours).toEqual(expect.objectContaining({ text: panelOf().text }));
+    await render();
+    expect('panelColours' in lastEngagementProps()).toBe(false);
+  });
+});

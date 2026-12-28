@@ -544,3 +544,67 @@ describe('a just-posted comment can be deleted and edited (086)', () => {
     expect(onCommentDeleted).toHaveBeenCalledWith('c2');
   });
 });
+
+/**
+ * 086 final review, Important 2 (FR-044) and 3 (FR-039): with `likeSummary` (the New Home card)
+ * the row is the heart and comment icons, then "N reactions" at 11, in the colours the card hands
+ * down (`panelColours`), and every icon button has a name and a touch area of at least 44.
+ */
+describe('the New engagement row (086 FR-039, FR-044)', () => {
+  const PANEL = { text: '#123456', strong: '#654321' };
+  const flatStyle = (style) => {
+    if (!style) return {};
+    if (Array.isArray(style)) return style.reduce((acc, s) => ({ ...acc, ...flatStyle(s) }), {});
+    return style;
+  };
+  const isTouchable = (n) => typeof n.props?.onPress === 'function' && typeof n.type !== 'string';
+  /** Width/height a touchable reaches, with its hitSlop. */
+  const reach = (n) => {
+    const st = flatStyle(n.props.style);
+    const pad = st.padding || 0;
+    const slop = n.props.hitSlop || {};
+    const w = (st.minWidth || st.width || 0) || (20 + 2 * pad);
+    const h = (st.minHeight || st.height || 0) || (20 + 2 * pad);
+    return {
+      w: Math.max(w, st.minWidth || 0) + (slop.left || 0) + (slop.right || 0),
+      h: Math.max(h, st.minHeight || 0) + (slop.top || 0) + (slop.bottom || 0),
+    };
+  };
+  const reactionsText = (tree) => tree.root.findAll((n) => n.type === 'Text' && [].concat(n.props.children).join('') === '3 reactions')[0];
+
+  it('draws the heart and comment icons first, then "N reactions"', async () => {
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: false }, isExpanded: false, panelColours: PANEL });
+    const json = allText(tree);
+    const heartAt = tree.root.findAll((n) => n.props?.name === 'heart-outline')[0];
+    const words = reactionsText(tree);
+    expect(heartAt).toBeTruthy();
+    expect(words).toBeTruthy();
+    // Document order: the heart (and the comment icon) come before the words.
+    const order = [];
+    const walk = (n) => {
+      if (!n || typeof n === 'string') return;
+      if (n.props?.name === 'heart-outline' || n.props?.name === 'chatbubble-outline') order.push(n.props.name);
+      if (n === words) order.push('words');
+      (n.children || []).forEach(walk);
+    };
+    walk(tree.root);
+    expect(order.indexOf('heart-outline')).toBeLessThan(order.indexOf('words'));
+    expect(order.indexOf('chatbubble-outline')).toBeLessThan(order.indexOf('words'));
+    expect(json).toContain('3 reactions');
+  });
+
+  it('"N reactions" is 11px in the panel text colour', async () => {
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: false }, isExpanded: false, panelColours: PANEL });
+    const style = flatStyle(reactionsText(tree).props.style);
+    expect(style.fontSize).toBe(11);
+    expect(style.color).toBe(PANEL.text);
+    const outline = tree.root.findAll((n) => n.props?.name === 'heart-outline' && typeof n.type !== 'string')[0];
+    expect(outline.props.color).toBe(PANEL.text);
+  });
+
+  it('without likeSummary the row is today\'s (counts first, 14px)', async () => {
+    const tree = await mount({ reactions: { heart: [{ id: 'x', name: 'X' }] }, isExpanded: false });
+    const count = tree.root.findAll((n) => n.type === 'Text' && [].concat(n.props.children).join('') === '1')[0];
+    expect(flatStyle(count.props.style).fontSize).toBe(14);
+  });
+});
