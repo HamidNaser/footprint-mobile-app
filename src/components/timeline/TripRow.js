@@ -391,7 +391,7 @@ export default function TripRow({
       </View>
 
       <View style={styles.body}>
-        <Text style={styles.text} numberOfLines={2}>{title}</Text>
+        <Text style={styles.text} numberOfLines={2} testID="trip-row-title">{title}</Text>
         <View style={styles.meta}>
           <View style={styles.chip}>
             <Text style={styles.chipText}>{TIMELINE_REASON_CHIP_LABELS.trip}</Text>

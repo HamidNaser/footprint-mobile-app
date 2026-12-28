@@ -53,6 +53,17 @@ function textsByTestID(tree, testID) {
   return tree.root.findAllByType(Text).filter((n) => n.props.testID === testID);
 }
 
+// The title's own rendered text, specifically -- never the reason chip's, which also renders
+// the literal word "Trip" (`TIMELINE_REASON_CHIP_LABELS.trip`) on every trip row regardless of
+// what the title resolved to. `texts(tree)`/array-membership checks against the title's own
+// expected text cannot tell a correctly-resolved title apart from a chip-only coincidence when
+// the two happen to render the same word -- see `trip-row-title`'s own testID, added for this.
+function titleTextOf(tree) {
+  const nodes = textsByTestID(tree, 'trip-row-title');
+  expect(nodes).toHaveLength(1);
+  return textOf(nodes[0]);
+}
+
 function mount(props) {
   let tree;
   act(() => {
@@ -179,9 +190,12 @@ describe('TripRow legs (098 T029/T030, FR-011)', () => {
 
     // Every upstream tier is empty: `trip.title`, `event.title`, and `trip.start`/`trip.end` --
     // the fallback chain's own last resort, `TIMELINE_REASON_CHIP_LABELS.trip`, must still leave
-    // a non-blank title.
-    expect(texts(tree)).toContain('Trip');
-    expect(texts(tree)).not.toContain('');
+    // a non-blank title. Asserted against the title's own node specifically (`titleTextOf`,
+    // `trip-row-title`) -- the reason chip beside it also renders the literal word "Trip" on
+    // every trip row regardless of the title, so `texts(tree)).toContain('Trip')` alone would
+    // pass even if this fallback tier produced something else entirely; disambiguating the two
+    // nodes is the only way this test can actually fail when the tier itself is broken.
+    expect(titleTextOf(tree)).toBe('Trip');
   });
 
   it('reaches the trip\'s own date-range fallback directly when titleIsDates is true and trip.title is empty (SC-007, defensive)', () => {
