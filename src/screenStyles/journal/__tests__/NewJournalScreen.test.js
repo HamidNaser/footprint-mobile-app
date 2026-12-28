@@ -152,6 +152,19 @@ jest.mock('../../../hooks/useStoryBacklogCount', () => {
   return { __esModule: true, useStoryBacklogCount, default: useStoryBacklogCount };
 });
 
+// 090 T009: the To write list's server read (086's tests mock it the same way), so each case
+// sets what the Untold moments list and its badge read.
+jest.mock('../../../api/StoryBacklogApi', () => ({
+  __esModule: true,
+  getStoryBacklog: jest.fn(),
+  skipStory: jest.fn(async () => ({})),
+  unskipStory: jest.fn(async () => ({})),
+}));
+jest.mock('../../../components/media/DerivativeImage', () => () => null);
+jest.mock('../../../services/openMemoryToWrite', () => ({
+  openMemoryToWrite: jest.fn(async (entryId) => ({ localId: `local-${entryId}`, serverId: entryId })),
+}));
+
 // Runs on mount as before; 090 T005 adds `__blur()` / `__focus()` (JournalScreen.calendar.test.js's
 // helper) so a case can leave the Journal, save a memory, and come back.
 jest.mock('@react-navigation/native', () => {
@@ -294,6 +307,11 @@ import { ConnectionStatusIndicator } from '../../../components/common/Connection
 import { SyncStatusBadge } from '../../../components/common/SyncStatusBadge';
 import { useRealtime } from '../../../context';
 import { useStoryBacklogCount } from '../../../hooks/useStoryBacklogCount';
+import { getStoryBacklog } from '../../../api/StoryBacklogApi';
+import { storyBacklogSession } from '../../../services/storyBacklogSession';
+import { ToWriteList, LOAD_ERROR, NOTHING_IMPORTED, NOTHING_LEFT, INTRO } from '../../shared/toWrite/ToWriteList';
+import { REFRESH_FAILED } from '../../shared/toWrite/useStoryBacklog';
+import JournalBackground from '../../../components/journal/JournalBackground';
 
 // ---------------------------------------------------------------------------
 // Fakes for the New parts
@@ -408,6 +426,9 @@ beforeEach(() => {
   headerProps.length = 0;
   tabsProps.length = 0;
   useStoryBacklogCount.mockReturnValue(null);
+  // 090 T009: a list with nothing in it by default (no badge), and no memory written on this phone.
+  getStoryBacklog.mockImplementation(async () => backlogData({ count: 0, latestImportId: null }));
+  storyBacklogSession.reset();
   useRealtime.mockReturnValue({ isConnected: true, unreadNotificationCount: 0, notifications: [] });
 });
 
@@ -927,5 +948,278 @@ describe('NewJournalScreen', () => {
 
   it('White and Dark draw different tab colours', async () => {
     expect(screenStyleColours('white', '#0066ad').panel.text).not.toBe(screenStyleColours('dark', '#0066ad').panel.text);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 090 T009: Untold moments -- the shared To write list on the Journal (FR-003, FR-007 to FR-013)
+// ---------------------------------------------------------------------------
+
+// The server's story backlog, in 085 S2's shape (086's tests use the same fields).
+const memory = (entryId, date, extra = {}) => ({
+  entryId, date, datePrecision: 'day', photoCount: 2, placeName: 'Lenexa',
+  thumbnailUrls: [`https://cdn.test/${entryId}-1.jpg`, `https://cdn.test/${entryId}-2.jpg`],
+  countryCode: 'US', country: 'United States', region: 'Kansas', city: 'Lenexa', ...extra,
+});
+function backlogData(overrides = {}) {
+  return {
+    count: 0, skippedCount: 0, latestImportId: 'imp-1', places: [], skipped: [], pictures: [], ...overrides,
+  };
+}
+// US2 scenario 1: two in Lenexa (Kansas) and one in Chicago (Illinois).
+const threeMemories = () => backlogData({
+  count: 3,
+  places: [
+    { placeId: 'p1', placeName: 'Lenexa', memories: [memory('e1', '2026-11-28'), memory('e2', '2026-11-20')] },
+    { placeId: 'p2', placeName: 'Chicago', memories: [memory('e3', '2026-10-02', { placeName: 'Chicago', region: 'Illinois', city: 'Chicago' })] },
+  ],
+});
+
+describe('NewJournalScreen: Untold moments (T009)', () => {
+  // A navigation that can raise 'focus' as the tab navigator does.
+  function makeNavigation() {
+    const listeners = new Map();
+    return {
+      navigate: jest.fn(),
+      goBack: jest.fn(),
+      setParams: jest.fn(),
+      addListener: jest.fn((name, fn) => {
+        if (!listeners.has(name)) listeners.set(name, new Set());
+        listeners.get(name).add(fn);
+        return () => listeners.get(name).delete(fn);
+      }),
+      emit: (name) => (listeners.get(name) || new Set()).forEach((fn) => fn()),
+    };
+  }
+
+  async function renderNew(navigation = makeNavigation()) {
+    let tree;
+    await act(async () => {
+      tree = create(
+        <LookProvider initialLook="white">
+          <NewJournalScreen navigation={navigation} route={undefined} />
+        </LookProvider>,
+      );
+    });
+    await flush();
+    mounted.push(tree);
+    return { tree, navigation };
+  }
+
+  const untoldArea = (tree) => hostByTestId(tree, 'journal-untold-area');
+  const todayArea = (tree) => hostByTestId(tree, 'journal-today-area');
+  const badgeText = (tree) => hostByTestId(tree, 'underline-tab-badge-text-untold');
+  const inUntold = (tree, testID) => untoldArea(tree).findAll((n) => n.props.testID === testID && typeof n.type === 'string');
+  const showUntold = (tree) => tap(tree, 'underline-tab-untold');
+  // Today's quick bar (a memo component, so found by the props JournalScreen gives it).
+  const quickBars = (node) => node.findAll((n) => typeof n.props.onSend === 'function' && n.props.placeholder === 'Message...');
+
+  it('reads the list once, and mounts the To write list in the Untold area from the first show, hidden on Today', async () => {
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    const { tree, navigation } = await renderNew();
+    expect(getStoryBacklog).toHaveBeenCalledTimes(1);
+    const lists = untoldArea(tree).findAllByType(ToWriteList);
+    expect(lists).toHaveLength(1);
+    expect(tree.root.findAllByType(ToWriteList)).toHaveLength(1);
+    expect(lists[0].props.returnTo).toBe('Journal');
+    expect(lists[0].props.navigation).toBe(navigation);
+    expect(lists[0].props.backlog.status).toBe('ready');
+    expect(hidden(untoldArea(tree))).toBe(true);
+    lists[0].props.onImport();
+    expect(navigation.navigate).toHaveBeenCalledWith('Import');
+  });
+
+  it('badge: the list\'s own count, not the cloud button\'s', async () => {
+    useStoryBacklogCount.mockReturnValue(9);
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    const { tree } = await renderNew();
+    expect(badgeText(tree).props.children).toBe('3');
+    // The cloud icon keeps its own server count, as today.
+    expect(hostByTestId(tree, 'journal-header-photos').props.accessibilityLabel).toBe('Photos, 9');
+  });
+
+  it('badge: none at 0, none while loading, none when the list could not be read', async () => {
+    getStoryBacklog.mockImplementation(async () => backlogData({ count: 0 }));
+    let { tree } = await renderNew();
+    expect(hostByTestId(tree, 'underline-tab-badge-untold')).toBeUndefined();
+
+    getStoryBacklog.mockImplementation(() => new Promise(() => {}));
+    ({ tree } = await renderNew());
+    expect(hostByTestId(tree, 'underline-tab-badge-untold')).toBeUndefined();
+
+    getStoryBacklog.mockImplementation(async () => { throw new Error('offline'); });
+    ({ tree } = await renderNew());
+    expect(hostByTestId(tree, 'underline-tab-badge-untold')).toBeUndefined();
+  });
+
+  it('badge and list leave out a memory written on this phone', async () => {
+    storyBacklogSession.markWritten('e1');
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    const { tree } = await renderNew();
+    expect(badgeText(tree).props.children).toBe('2');
+    expect(inUntold(tree, 'to-write-memory-e1')).toHaveLength(0);
+  });
+
+  it('shows the tree (US2 scenario 1): United States "3 memories • 2 states", then Kansas and Illinois', async () => {
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    const { tree } = await renderNew();
+    await showUntold(tree);
+    const said = textsAnywhere(untoldArea(tree));
+    expect(said[0]).toBe(INTRO);
+    expect(said).toEqual(expect.arrayContaining(['United States', '3 memories • 2 states', 'Kansas']));
+    // Illinois sits in the (open) country, after Kansas.
+    expect(said.indexOf('Illinois')).toBeGreaterThan(said.indexOf('Kansas'));
+  });
+
+  it('keeps open cards across tab switches (the list is not remounted)', async () => {
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    const { tree } = await renderNew();
+    await showUntold(tree);
+    const list = tree.root.findByType(ToWriteList);
+    const kansas = untoldArea(tree).findAll((n) => typeof n.props.testID === 'string'
+      && /^to-write-group-country:.*\/region:Kansas$/.test(n.props.testID) && typeof n.props.onPress === 'function')[0];
+    expect(kansas.props.accessibilityState).toEqual({ expanded: true });
+    await act(async () => { kansas.props.onPress(); });
+    await tap(tree, 'underline-tab-today');
+    await showUntold(tree);
+    expect(tree.root.findByType(ToWriteList)).toBe(list);
+    const again = untoldArea(tree).findAll((n) => n.props.testID === kansas.props.testID && typeof n.props.onPress === 'function')[0];
+    expect(again.props.accessibilityState).toEqual({ expanded: false });
+  });
+
+  it('re-reads the list and the badge on every return to the Journal (focus), not on arrival', async () => {
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    const { tree, navigation } = await renderNew();
+    expect(navigation.addListener).toHaveBeenCalledWith('focus', expect.any(Function));
+    // The arrival's own focus: already read on mount.
+    await act(async () => { navigation.emit('focus'); });
+    await flush();
+    expect(getStoryBacklog).toHaveBeenCalledTimes(1);
+
+    getStoryBacklog.mockImplementation(async () => backlogData({
+      count: 1, places: [{ placeId: 'p2', placeName: 'Chicago', memories: [memory('e3', '2026-10-02', { region: 'Illinois', city: 'Chicago' })] }],
+    }));
+    await act(async () => { navigation.emit('focus'); });
+    await flush();
+    expect(getStoryBacklog).toHaveBeenCalledTimes(2);
+    expect(badgeText(tree).props.children).toBe('1');
+  });
+
+  it('loading: a spinner in the Untold area, under the tabs', async () => {
+    getStoryBacklog.mockImplementation(() => new Promise(() => {}));
+    const { tree } = await renderNew();
+    await showUntold(tree);
+    expect(inUntold(tree, 'to-write-loading')).toHaveLength(1);
+    // The tabs come before the Untold area.
+    const order = tree.root.findAll((n) => typeof n.type === 'string'
+      && ['underline-tab-untold', 'journal-untold-area'].includes(n.props.testID)).map((n) => n.props.testID);
+    expect(order).toEqual(['underline-tab-untold', 'journal-untold-area']);
+  });
+
+  it('error (US2 scenario 6): "Couldn\'t load your list." with Try again, never "Nothing left to write."', async () => {
+    getStoryBacklog.mockImplementation(async () => { throw new Error('offline'); });
+    const { tree } = await renderNew();
+    await showUntold(tree);
+    const said = textsAnywhere(untoldArea(tree));
+    expect(said).toContain(LOAD_ERROR);
+    expect(said).toContain('Try again');
+    expect(said).not.toContain(NOTHING_LEFT);
+
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    await tap(tree, 'to-write-retry');
+    expect(getStoryBacklog).toHaveBeenCalledTimes(2);
+    expect(textsAnywhere(untoldArea(tree))).toContain(INTRO);
+    expect(badgeText(tree).props.children).toBe('3');
+  });
+
+  it('a failed re-read keeps the list with the refresh message', async () => {
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    const { tree, navigation } = await renderNew();
+    await showUntold(tree);
+    getStoryBacklog.mockImplementation(async () => { throw new Error('offline'); });
+    await act(async () => { navigation.emit('focus'); navigation.emit('focus'); });
+    await flush();
+    const said = textsAnywhere(untoldArea(tree));
+    expect(said).toContain(REFRESH_FAILED);
+    expect(said).toContain(INTRO);
+  });
+
+  it('never imported: "You haven\'t imported any photos yet." with Import photos, which opens Import', async () => {
+    getStoryBacklog.mockImplementation(async () => backlogData({ count: 0, latestImportId: null }));
+    const { tree, navigation } = await renderNew();
+    await showUntold(tree);
+    expect(textsAnywhere(untoldArea(tree))).toContain(NOTHING_IMPORTED);
+    const pill = untoldArea(tree).findAll((n) => n.props.testID === 'to-write-import')[0]
+      .findAll((n) => typeof n.props.onPress === 'function')[0];
+    await act(async () => { pill.props.onPress(); });
+    expect(navigation.navigate).toHaveBeenCalledWith('Import');
+  });
+
+  it('nothing left: "Nothing left to write."', async () => {
+    getStoryBacklog.mockImplementation(async () => backlogData({ count: 0 }));
+    const { tree } = await renderNew();
+    await showUntold(tree);
+    const said = textsAnywhere(untoldArea(tree));
+    expect(said).toContain(NOTHING_LEFT);
+    expect(said).not.toContain(NOTHING_IMPORTED);
+    expect(said).not.toContain('Skipped');
+  });
+
+  it('skipped only: "Nothing left to write." and Skipped, whose memory has Put back', async () => {
+    getStoryBacklog.mockImplementation(async () => backlogData({ count: 0, skippedCount: 1, skipped: [memory('s1', '2026-09-01')] }));
+    const { tree } = await renderNew();
+    await showUntold(tree);
+    const said = textsAnywhere(untoldArea(tree));
+    expect(said).toContain(NOTHING_LEFT);
+    expect(said).toContain('Skipped');
+    const skipped = untoldArea(tree).findAll((n) => n.props.testID === 'to-write-group-skipped' && typeof n.props.onPress === 'function')[0];
+    if (skipped.props.accessibilityState.expanded !== true) await act(async () => { skipped.props.onPress(); });
+    expect(inUntold(tree, 'to-write-put-back-s1')).toHaveLength(1);
+    expect(hostByTestId(tree, 'underline-tab-badge-untold')).toBeUndefined();
+  });
+
+  it('an older server: every memory under Unknown location, with one thumbnail', async () => {
+    const old = (entryId, date) => ({
+      entryId, journalId: 'j1', placeName: 'Lenexa', date, datePrecision: 'day', photoCount: 3, thumbnailUrl: `https://cdn.test/${entryId}.jpg`,
+    });
+    getStoryBacklog.mockImplementation(async () => backlogData({
+      count: 2, places: [{ placeId: 'p1', placeName: 'Lenexa', memories: [old('o1', '2026-11-28'), old('o2', '2026-11-01')] }],
+    }));
+    const { tree } = await renderNew();
+    await showUntold(tree);
+    const groups = untoldArea(tree).findAll((n) => typeof n.type === 'string' && /^to-write-group-/.test(n.props.testID || ''))
+      .map((n) => n.props.testID);
+    expect(groups).toEqual(['to-write-group-unknown']);
+    expect(textsAnywhere(untoldArea(tree))).toContain('Unknown location');
+    const arrow = untoldArea(tree).findAll((n) => n.props.testID === 'to-write-arrow-o1' && typeof n.props.onPress === 'function')[0];
+    if (!inUntold(tree, 'to-write-strip-o1').length) await act(async () => { arrow.props.onPress(); });
+    expect(inUntold(tree, 'to-write-photo-o1-0')).toHaveLength(1);
+    expect(inUntold(tree, 'to-write-photo-o1-1')).toHaveLength(0);
+  });
+
+  it('has no quick bar, no date bar and no background picture on Untold moments: they stay in Today\'s hidden area', async () => {
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    const { tree } = await renderNew();
+    await showUntold(tree);
+    expect(hidden(todayArea(tree))).toBe(true);
+    expect(hidden(untoldArea(tree))).toBe(false);
+    expect(quickBars(untoldArea(tree))).toHaveLength(0);
+    expect(untoldArea(tree).findAll((n) => n.props.testID === 'date-bar')).toHaveLength(0);
+    expect(untoldArea(tree).findAllByType(JournalBackground)).toHaveLength(0);
+    expect(quickBars(todayArea(tree)).length).toBeGreaterThan(0);
+    expect(todayArea(tree).findAll((n) => n.props.testID === 'date-bar').length).toBeGreaterThan(0);
+    expect(todayArea(tree).findAllByType(JournalBackground)).toHaveLength(1);
+    // The plain tinted page around both: the frame's NewPage.
+    expect(tree.root.findByType(NewPage).findAll((n) => n.props.testID === 'journal-untold-area').length).toBeGreaterThan(0);
+  });
+
+  it('a tap on a memory opens today\'s writing page with Back returning to the Journal', async () => {
+    getStoryBacklog.mockImplementation(async () => threeMemories());
+    const { tree, navigation } = await renderNew();
+    await showUntold(tree);
+    const row = untoldArea(tree).findAll((n) => n.props.testID === 'to-write-memory-e1' && typeof n.props.onPress === 'function')[0];
+    await act(async () => { await row.props.onPress(); });
+    await flush();
+    expect(navigation.navigate).toHaveBeenCalledWith('Capture', expect.objectContaining({ writeReturnTo: 'Journal' }));
   });
 });

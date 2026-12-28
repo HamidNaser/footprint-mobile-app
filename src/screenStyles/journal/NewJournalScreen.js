@@ -13,23 +13,42 @@
  * flipping `newLook` on a live one. The round add button is the navigator's (084's
  * `StyledCaptureFab`), drawn around this screen whatever the tab.
  *
- * Untold moments' count badge: `UntoldCountContext` (null until T009 supplies the server count;
- * unknown or 0 shows no badge, as `UnderlineTabs` does). T009 also passes its list as
- * `newLook.Untold` (rendered with `{ navigation, active }`).
+ * 090 T009 (FR-003, FR-007 to FR-013): Untold moments is 086's shared To write list, read by one
+ * `useStoryBacklog(navigation)` here, so the list and its badge share one read. The hook reads on
+ * mount and on every later 'focus' of the Journal tab (coming back from writing, or from another
+ * tab); the list adds pull to refresh. The badge is the hook's `count` (memories written on this
+ * phone left out; null when unknown or 0, so no badge). The cloud button keeps its own count.
+ * The list is `newLook.Untold` (`UntoldList`, a module-level component, so it is never remounted
+ * and keeps its open cards across tab switches); the backlog reaches it through
+ * `UntoldBacklogContext`, not through `newLook`, so `newLook` stays the same object on a re-read.
+ * JournalScreen mounts it from the first show and hides it on Today, outside Today's area, so it
+ * has no date bar, no quick bar and no background picture: the plain tinted page.
  */
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 import JournalScreen from '../../screens/JournalScreen';
 import { NewPage } from '../frame/NewPage';
 import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { useFrameColours } from '../frame/useFrameColours';
+import { ToWriteList } from '../shared/toWrite/ToWriteList';
+import { useStoryBacklog } from '../shared/toWrite/useStoryBacklog';
 import NewJournalHeader from './NewJournalHeader';
 
 export const TAB_TODAY = 'today';
 export const TAB_UNTOLD = 'untold';
 
-/** The server's count of memories still to write, for the Untold moments badge (T009). */
+/** The count of memories still to write, for the Untold moments badge (T009: the list's count). */
 export const UntoldCountContext = createContext(null);
+
+/** The one backlog read (`useStoryBacklog`), for the Untold moments list (T009). */
+export const UntoldBacklogContext = createContext(null);
+
+/** Untold moments: the shared To write list, coming back to the Journal from writing. */
+export function UntoldList({ navigation }) {
+  const backlog = useContext(UntoldBacklogContext);
+  const openImport = useCallback(() => navigation.navigate('Import'), [navigation]);
+  return <ToWriteList backlog={backlog} navigation={navigation} returnTo="Journal" onImport={openImport} />;
+}
 
 /** The tab row JournalScreen draws under the header: `{ tab, onTabChange }`. */
 export function JournalTabs({ tab, onTabChange }) {
@@ -43,8 +62,9 @@ export function JournalTabs({ tab, onTabChange }) {
 
 export default function NewJournalScreen({ navigation, route }) {
   const [tab, setTab] = useState(TAB_TODAY);
-  // T009: the Untold moments list goes in `Untold` and its count in `untoldCount`.
-  const untoldCount = null;
+  // T009: one read for the list and its badge.
+  const backlog = useStoryBacklog(navigation);
+  const untoldCount = backlog.count;
 
   const newLook = useMemo(() => ({
     tab,
@@ -52,13 +72,15 @@ export default function NewJournalScreen({ navigation, route }) {
     Page: NewPage,
     Header: NewJournalHeader,
     Tabs: JournalTabs,
-    Untold: null,
+    Untold: UntoldList,
     useColours: useFrameColours,
   }), [tab]);
 
   return (
-    <UntoldCountContext.Provider value={untoldCount}>
-      <JournalScreen navigation={navigation} route={route} newLook={newLook} />
-    </UntoldCountContext.Provider>
+    <UntoldBacklogContext.Provider value={backlog}>
+      <UntoldCountContext.Provider value={untoldCount}>
+        <JournalScreen navigation={navigation} route={route} newLook={newLook} />
+      </UntoldCountContext.Provider>
+    </UntoldBacklogContext.Provider>
   );
 }

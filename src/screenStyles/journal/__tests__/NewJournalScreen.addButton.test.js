@@ -27,6 +27,13 @@ describe('New Journal: the add button on both tabs', () => {
     jest.doMock('../../../context/AuthContext', () => ({
       useAuth: () => ({ isAuthenticated: true, isLoading: false, user: { id: 'u-1' } }),
     }));
+    // 090 T009: the New Journal now reads the To write list (useStoryBacklog); never the network here.
+    jest.doMock('../../../api/StoryBacklogApi', () => ({
+      __esModule: true,
+      getStoryBacklog: jest.fn(async () => ({ count: 2, skippedCount: 0, latestImportId: 'imp-1', places: [], skipped: [], pictures: [] })),
+      skipStory: jest.fn(async () => ({})),
+      unskipStory: jest.fn(async () => ({})),
+    }));
     ['home', 'journal', 'family', 'friends', 'timeline', 'events'].forEach((id) => {
       jest.doMock(`../../../screenStyles/screens/${id}`, () => ({ __esModule: true, default: null }));
     });
@@ -86,5 +93,40 @@ describe('New Journal: the add button on both tabs', () => {
     await act(async () => { tabs().props.onChange('today'); });
     expect(tabs().props.activeId).toBe('today');
     expect(fabsIn(wrapper()).length).toBe(1);
+  });
+
+  // 090 T009: the real tab navigator's 'focus' events and useStoryBacklog's "first focus skipped".
+  it('reads the To write list once on arriving at the Journal, and again on each return to its tab', async () => {
+    const AppNavigator = require('../../../navigation/AppNavigator').default;
+    const { getStoryBacklog } = require('../../../api/StoryBacklogApi');
+    await act(async () => { tree = create(React.createElement(AppNavigator)); });
+    const { BottomTabBar } = require('@react-navigation/bottom-tabs');
+    const go = async (name) => {
+      await act(async () => { tree.root.findByType(BottomTabBar).props.navigation.navigate(name); });
+      await act(async () => { await Promise.resolve(); });
+    };
+    const before = getStoryBacklog.mock.calls.length; // other New screens may read it too (none are New here)
+    await go('Journal');
+    expect(getStoryBacklog.mock.calls.length - before).toBe(1);
+
+    // Switching Journal's own tabs is not a navigation focus: no read.
+    const tabs = () => tree.root.findAll((n) => typeof n.props.onChange === 'function' && Array.isArray(n.props.tabs))[0];
+    await act(async () => { tabs().props.onChange('untold'); });
+    expect(getStoryBacklog.mock.calls.length - before).toBe(1);
+
+    await go('Home');
+    await go('Journal');
+    expect(getStoryBacklog.mock.calls.length - before).toBe(2);
+    await go('Places');
+    await go('Journal');
+    expect(getStoryBacklog.mock.calls.length - before).toBe(3);
+
+    // Coming back from the writing page (a screen over the tabs) is a return too.
+    const tabNav = () => tree.root.findByType(BottomTabBar).props.navigation;
+    await act(async () => { tabNav().navigate('Capture', { writeReturnTo: 'Journal' }); });
+    const capture = tree.root.findAll((n) => n.type && n.type.displayName === 'capture/CaptureScreen')[0];
+    await act(async () => { capture.props.navigation.goBack(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(getStoryBacklog.mock.calls.length - before).toBe(4);
   });
 });
