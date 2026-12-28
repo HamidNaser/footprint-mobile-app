@@ -274,6 +274,9 @@ export const EngagementSection = memo(({
   // returned comment is appended to what is shown, and the box is cleared only once it resolves;
   // if it rejects the typed words stay.
   onSubmitComment,
+  // 086 final review (Important 1). Optional `(commentId) => void`, called once a comment is
+  // deleted, so the parent that owns the count (`commentsCount`) can lower it.
+  onCommentDeleted,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
@@ -297,6 +300,8 @@ export const EngagementSection = memo(({
   const [replyAutoFocus, setReplyAutoFocus] = useState(false);
 
   const usingEntryComments = !!entryId && !isOffline;
+  // 086 T005: comments saved through `onSubmitComment`, shown after the others.
+  const [postedComments, setPostedComments] = useState([]);
 
   useEffect(() => {
     if (!entryId || isOffline || !isExpanded) return undefined;
@@ -309,20 +314,28 @@ export const EngagementSection = memo(({
     };
   }, [entryId, isOffline, isExpanded]);
 
+  // 086 final review (Important 1): a comment saved through `onSubmitComment` lives in
+  // `postedComments` until a fetch brings it, and is drawn as the reader's own row, so an edit
+  // or a delete changes both lists. `null` (not fetched yet) stays `null`.
   const handleCommentEdited = useCallback((commentId, text) => {
-    setFetchedComments((prev) => (prev || []).map((c) => (c.id === commentId ? { ...c, text } : c)));
+    const edit = (list) => list.map((c) => (c?.id === commentId ? { ...c, text } : c));
+    setFetchedComments((prev) => (prev === null ? prev : edit(prev)));
+    setPostedComments((prev) => edit(prev));
   }, []);
 
+  const onCommentDeletedRef = useRef(onCommentDeleted);
+  onCommentDeletedRef.current = onCommentDeleted;
   const handleCommentDeleted = useCallback((commentId) => {
-    setFetchedComments((prev) => (prev || []).filter((c) => c.id !== commentId));
+    const remove = (list) => list.filter((c) => c?.id !== commentId);
+    setFetchedComments((prev) => (prev === null ? prev : remove(prev)));
+    setPostedComments((prev) => remove(prev));
+    onCommentDeletedRef.current?.(commentId);
   }, []);
 
   const handleReplyRequested = useCallback(() => {
     setReplyAutoFocus(true);
   }, []);
 
-  // 086 T005: comments saved through `onSubmitComment`, shown after the others.
-  const [postedComments, setPostedComments] = useState([]);
   const baseComments = usingEntryComments ? (fetchedComments || []) : (responses || []);
   const newPosted = postedComments.filter((c) => !c?.id || !baseComments.some((b) => b.id === c.id));
   const displayedComments = newPosted.length ? [...baseComments, ...newPosted] : baseComments;

@@ -648,6 +648,30 @@ describe('ForYouList: the whole chain (real timeline, real card, useMemoryEngage
     expect(shown).toContain('Lovely day');
   });
 
+  it('a comment posted then deleted through the card is gone and the count is back to N (final review I1)', async () => {
+    CommentsApi.deleteComment.mockResolvedValue(undefined);
+    await mountChain();
+    await pressIcon(realCard('s2'), 'chatbubble-outline');
+    const input = realCard('s2').findAll((n) => n.type === TextInput && n.props.testID === 'response-input')[0];
+    await act(async () => { input.props.onChangeText('Lovely day'); });
+    await pressIcon(realCard('s2'), 'send');
+    expect(realCard('s2').props.entry.responsesCount).toBe(N + 1);
+
+    const trash = realCard('s2').findAll((n) => n.type === TouchableOpacity && n.props.testID === 'comment-delete-c-new')[0];
+    await act(async () => { trash.props.onPress(); });
+    await flush();
+    const yes = realCard('s2').findAll((n) => n.type === TouchableOpacity
+      && n.findAllByType(Text).some((t) => textOf(t) === 'Yes'))[0];
+    await act(async () => { yes.props.onPress(); });
+    await flush();
+
+    expect(CommentsApi.deleteComment).toHaveBeenCalledWith('s2', 'c-new');
+    expect(realCard('s2').props.entry.responsesCount).toBe(N);
+    const shown = realCard('s2').findAllByType(Text).map(textOf);
+    expect(shown).not.toContain('Lovely day');
+    expect(shown).toContain(`View all ${N} responses`);
+  });
+
   it('a heart on the third card changes only that memory', async () => {
     await mountChain();
     await pressIcon(realCard('s3'), 'heart-outline');

@@ -141,7 +141,7 @@ export function ForYouList({
   const day = today || todayKey();
 
   const openEdit = useOpenMemoryEdit(navigation, user?.id);
-  const { heart, comment } = useMemoryEngagement({ update: timeline?.update });
+  const { heart, comment, commentDeleted } = useMemoryEngagement({ update: timeline?.update });
 
   // -------------------------------------------------------------------------
   // The unfinished edit (R5)
@@ -250,6 +250,7 @@ export function ForYouList({
           onGalleryPress={openGallery}
           onHeart={heart}
           onComment={comment}
+          onCommentDeleted={commentDeleted}
           likeSummary={entry?.likeSummary}
           timeText={memoryTimeText(cardDate(entry), entry?.createdAt, day)}
           newLook
@@ -258,7 +259,7 @@ export function ForYouList({
     );
   }, [
     day, userForEntry, user?.id, relationOf, isViewable, scrollPieceIntoView, openEdit,
-    hasUnfinishedEdit, openPhotos, openVideos, openGallery, heart, comment,
+    hasUnfinishedEdit, openPhotos, openVideos, openGallery, heart, comment, commentDeleted,
   ]);
 
   // -------------------------------------------------------------------------

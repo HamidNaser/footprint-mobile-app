@@ -347,6 +347,30 @@ describe('comment', () => {
   });
 });
 
+describe('commentDeleted (086 final review, Important 1)', () => {
+  it('lowers the memory count by one, by serverId', async () => {
+    const store = makeStore([memory('a'), memory('b')]);
+    await mount(store);
+    act(() => { latest.commentDeleted(store.get('b')); });
+    expect(store.get('b').responsesCount).toBe(2);
+    expect(store.get('a').responsesCount).toBe(3);
+  });
+
+  it('never goes below zero', async () => {
+    const store = makeStore([memory('a', { responsesCount: 0 })]);
+    await mount(store);
+    act(() => { latest.commentDeleted(store.get('a')); });
+    expect(store.get('a').responsesCount).toBe(0);
+  });
+
+  it('leaves a memory with no server id alone', async () => {
+    const store = makeStore([memory('a')]);
+    await mount(store);
+    act(() => { latest.commentDeleted({ localId: 'x' }); });
+    expect(store.update).not.toHaveBeenCalled();
+  });
+});
+
 it('returns the same functions across renders while `update` is the same', async () => {
   const store = makeStore([memory('a')]);
   let root;
@@ -359,4 +383,5 @@ it('returns the same functions across renders while `update` is the same', async
   });
   expect(latest.heart).toBe(first.heart);
   expect(latest.comment).toBe(first.comment);
+  expect(latest.commentDeleted).toBe(first.commentDeleted);
 });

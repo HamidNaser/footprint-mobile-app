@@ -747,6 +747,9 @@ const JournalEntryCardBody = ({
   // they replace `onReact` / `onAddResponse` for this card; absent, those paths are as before.
   onHeart,
   onComment,
+  // 086 final review (I1): (entry, commentId) => void, once a comment on this memory is deleted,
+  // so the screen can lower the count it owns. Absent, the engagement row is given nothing.
+  onCommentDeleted,
   // 086 T006: `{ likes, likedByMe }` for the engagement row ("N reactions"); absent, as before.
   likeSummary,
   // 086 T006 (FR-009): the words shown where the card shows the time since saving; absent, the
@@ -839,6 +842,13 @@ const JournalEntryCardBody = ({
   const submitComment = useMemo(
     () => (typeof onComment === 'function' ? (text) => onComment(entry, text) : undefined),
     [entry, onComment],
+  );
+
+  const handleCommentDeleted = useMemo(
+    () => (typeof onCommentDeleted === 'function'
+      ? (commentId) => onCommentDeleted(entryRef.current, commentId)
+      : undefined),
+    [onCommentDeleted],
   );
 
   const handleViewResponses = useCallback(() => {
@@ -1378,6 +1388,7 @@ const JournalEntryCardBody = ({
             // 086 T006: given only when the screen gives them, so the Journal's row is unchanged.
             {...(likeSummary !== undefined ? { likeSummary } : null)}
             {...(submitComment ? { onSubmitComment: submitComment } : null)}
+            {...(handleCommentDeleted ? { onCommentDeleted: handleCommentDeleted } : null)}
           />
         </View>
       )}

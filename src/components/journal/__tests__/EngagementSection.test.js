@@ -467,3 +467,80 @@ describe('onSubmitComment (086)', () => {
     expect(viewAllCount(tree)).toBe(6);
   });
 });
+
+/**
+ * 086 final review, Important 1: a comment just saved through `onSubmitComment` is drawn as the
+ * reader's own row with trash and pencil, so both must act on it: a delete takes it off and lowers
+ * the count (and tells the parent through `onCommentDeleted`), an edit shows the new words.
+ */
+describe('a just-posted comment can be deleted and edited (086)', () => {
+  const viewAllCount = (tree) => {
+    const m = /"View all ","(\d+)"," responses"/.exec(allText(tree));
+    return m ? Number(m[1]) : null;
+  };
+  const type = async (tree, text) => {
+    const input = tree.root.findByProps({ testID: 'response-input' });
+    await act(async () => { input.props.onChangeText(text); });
+  };
+  const send = (tree) => tap(tree.root.findByProps({ name: 'send' }));
+  const fetched = () => [1, 2, 3, 4, 5].map((i) => ({ id: `f${i}`, author: { id: OTHER, name: 'Sami Sample' }, text: `Fetched ${i}`, createdAt: Date.now() - i * 1000 }));
+  const saved = { id: 'p1', author: { id: ME, name: 'Mira Sample' }, text: 'Posted words', createdAt: Date.now() };
+
+  const post = async (props) => {
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, entryId: 'entry-1', currentUserId: ME, ...props });
+    await type(tree, 'Posted words');
+    await send(tree);
+    return tree;
+  };
+  const deleteRow = async (tree, id) => {
+    await tap(tree.root.findByProps({ testID: `comment-delete-${id}` }));
+    await tap(findPressableByTextIn(row(tree, id), 'Yes'));
+  };
+
+  it('post, then delete: the comment is gone, the count drops and the parent is told', async () => {
+    CommentsApi.getComments.mockResolvedValue(fetched());
+    CommentsApi.deleteComment.mockResolvedValue(undefined);
+    const onCommentDeleted = jest.fn();
+    const tree = await post({ onCommentDeleted });
+    expect(viewAllCount(tree)).toBe(6);
+    await deleteRow(tree, 'p1');
+    expect(CommentsApi.deleteComment).toHaveBeenCalledWith('entry-1', 'p1');
+    expect(allText(tree)).not.toContain('Posted words');
+    expect(tree.root.findAllByProps({ testID: 'comment-row-p1' })).toHaveLength(0);
+    expect(viewAllCount(tree)).toBe(5);
+    expect(onCommentDeleted).toHaveBeenCalledTimes(1);
+    expect(onCommentDeleted).toHaveBeenCalledWith('p1');
+  });
+
+  it('post, then edit: the new words are shown', async () => {
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    CommentsApi.editComment.mockResolvedValue({ ...saved, text: 'Better words' });
+    const tree = await post();
+    await tap(tree.root.findByProps({ testID: 'comment-edit-p1' }));
+    const input = textInputsWithTestId(tree, 'comment-edit-input-p1')[0];
+    await act(async () => { input.props.onChangeText('Better words'); });
+    await tap(findPressableByTextIn(row(tree, 'p1'), 'Save'));
+    expect(allText(tree)).toContain('Better words');
+    expect(allText(tree)).not.toContain('Posted words');
+  });
+
+  it('while the list is still loading, a posted comment can still be deleted', async () => {
+    CommentsApi.getComments.mockReturnValue(new Promise(() => {}));
+    CommentsApi.deleteComment.mockResolvedValue(undefined);
+    const tree = await post();
+    expect(allText(tree)).toContain('Posted words');
+    await deleteRow(tree, 'p1');
+    expect(allText(tree)).not.toContain('Posted words');
+    expect(tree.root.findAllByProps({ testID: 'comment-row-p1' })).toHaveLength(0);
+  });
+
+  it('deleting a fetched comment tells the parent too', async () => {
+    CommentsApi.getComments.mockResolvedValue([otherComment]);
+    CommentsApi.deleteComment.mockResolvedValue(undefined);
+    const onCommentDeleted = jest.fn();
+    const tree = await mount({ entryId: 'entry-1', currentUserId: ME, isOwnMemory: true, onCommentDeleted });
+    await deleteRow(tree, 'c2');
+    expect(onCommentDeleted).toHaveBeenCalledWith('c2');
+  });
+});

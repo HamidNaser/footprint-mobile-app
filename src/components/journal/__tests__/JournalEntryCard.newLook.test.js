@@ -314,3 +314,18 @@ describe('callback identity (T006 fix)', () => {
     expect(lastEngagementProps().onReact).toBe(first);
   });
 });
+
+describe('onCommentDeleted (086 final review, Important 1)', () => {
+  it('tells the screen which memory lost a comment, with the whole entry', async () => {
+    const onCommentDeleted = jest.fn();
+    const entry = entryWith();
+    await render({ entry, onCommentDeleted, newLook: true });
+    act(() => lastEngagementProps().onCommentDeleted('c9'));
+    expect(onCommentDeleted).toHaveBeenCalledWith(entry, 'c9');
+  });
+
+  it('gives the engagement row nothing without it (the Journal)', async () => {
+    await render();
+    expect('onCommentDeleted' in lastEngagementProps()).toBe(false);
+  });
+});
