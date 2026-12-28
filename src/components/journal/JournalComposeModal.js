@@ -32,11 +32,10 @@ import { CameraCapture } from '../media/CameraCapture';
 import { MediaPicker, pickMedia, MediaPickerType } from '../media/MediaPicker';
 import { VideoThumbnail } from '../media/VideoThumbnail';
 import { LocationPicker, LocationDisplay } from '../map/LocationPicker';
-import { geographyFromAddress } from '../../utils/locationGeography';
 import LocationService from '../../services/LocationService';
 import LocationAskState from '../../services/LocationAskState';
 import { buildContentBlocks } from '../../utils/journalBlocks';
-import { withLocation } from '../../services/CaptureLocation';
+import { withLocation, stampLocation } from '../../services/CaptureLocation';
 import {
   useSignedInToken,
   useOnline,
@@ -375,10 +374,17 @@ export const JournalComposeModal = ({
     }
   }, [visible, entry]);
 
-  // Silently seed a NEW entry with the device's current location as the default,
-  // but only when location permission is ALREADY granted (never prompts on open).
-  // This gives text/audio blocks and non-geotagged media a real coordinate; each
+  // Silently seed a NEW entry with the device's current (or last-known) position as the
+  // default. This gives text/audio blocks and non-geotagged media a real coordinate; each
   // photo/video still overrides with its own EXIF coordinate at save time.
+  //
+  // 098 T021 (FR-002, FR-004, FR-005, FR-016): `CaptureLocation.stampLocation()` replaces the
+  // old `getCurrentLocation` + `reverseGeocode` pair. It never throws, never blocks longer than
+  // its own short fix timeout, and never looks up a place name -- the server works that out
+  // (FR-016) -- so `selectedLocation` is seeded from `{lat, lng, accuracy, capturedAt}` alone,
+  // with no `name`/city/region. A name-less location is already handled everywhere else this
+  // state is read (`blockLocation` in `handleSave` below simply carries `name: undefined`
+  // through, exactly as it does today when a manual pick has no name either).
   useEffect(() => {
     if (!visible || entry) return;
 
@@ -394,26 +400,21 @@ export const JournalComposeModal = ({
 
     (async () => {
       try {
-        const { foreground } = await LocationService.checkPermissions();
-        if (cancelled || foreground !== 'granted') return;
-
-        const fix = await LocationService.getCurrentLocation();
+        const fix = await stampLocation();
         if (cancelled || !fix) return;
 
-        let name;
-        let geography = {};
-        try {
-          const addr = await LocationService.reverseGeocode(fix.latitude, fix.longitude);
-          name = addr?.formattedAddress;
-          geography = geographyFromAddress(addr);
-        } catch {
-          // Name is best-effort; a coordinate alone still drops a pin.
-        }
-        if (cancelled) return;
-
-        // Never override a location the user has already picked manually.
-        setSelectedLocation(prev => prev || { lat: fix.latitude, lng: fix.longitude, name, ...geography });
+        // Never override a location the user has already picked manually (Acceptance
+        // Scenario 4), and never override a location a prior resolution of this same effect
+        // already set (Strict Mode / re-run safety).
+        setSelectedLocation(prev => prev || {
+          lat: fix.lat,
+          lng: fix.lng,
+          accuracy: fix.accuracy,
+          capturedAt: fix.capturedAt,
+        });
       } catch (error) {
+        // `stampLocation` itself never throws (it fails closed to null), but a caller must
+        // not depend on that forever -- a coordinate is always best-effort here.
         console.log('[JournalCompose] Auto location capture skipped:', error?.message);
       }
     })();
@@ -452,6 +453,13 @@ export const JournalComposeModal = ({
             lat: selectedLocation.lat,
             lng: selectedLocation.lng,
             name: selectedLocation.name,
+            // 098 (plan.md Design 3, contracts/phone-contract.md): the stamp's own accuracy
+            // and capture instant, carried through to each block's place exactly as the
+            // entry's own `location` already carries them (`handleSave`'s payload below) --
+            // undefined and dropped on the wire for a manually-picked or edited place that
+            // never had either.
+            accuracy: selectedLocation.accuracy,
+            capturedAt: selectedLocation.capturedAt,
             // The device's own place names, exactly as it gave them (030): the Hub keeps
             // them as `reported` on each block location too.
             city: selectedLocation.city,
