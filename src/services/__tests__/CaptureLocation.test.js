@@ -251,13 +251,19 @@ describe('CaptureLocation', () => {
       expect(await stampLocation()).not.toBeNull();
     });
 
-    it('fails open -- still captures -- when the switch cannot be read at all', async () => {
+    it('fails closed -- captures nothing -- when the switch read itself rejects (code review fix)', async () => {
+      // Code review (098 T004/T008): the switch might actually be off, and a read that rejects
+      // (lock contention, a corrupted store, a concurrent AccountWipe sweep) must not be treated
+      // as "on" -- that would let capture resume right after someone turned it off, violating
+      // FR-006. This costs nothing against FR-005 (never block saving): the catch returns
+      // synchronously, exactly as fast as returning true was.
       LocationAskState.isEnabled.mockRejectedValue(new Error('storage unavailable'));
       LocationService.getCurrentLocation.mockResolvedValue({
         latitude: 1, longitude: 2, accuracy: 5,
       });
 
-      expect(await stampLocation()).not.toBeNull();
+      expect(await stampLocation()).toBeNull();
+      expect(LocationService.getCurrentLocation).not.toHaveBeenCalled();
     });
   });
 });

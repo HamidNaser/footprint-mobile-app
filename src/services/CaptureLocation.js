@@ -79,10 +79,18 @@ function reportProblem(error) {
  * every call, never cached here, so a person turning it off takes effect on the very next
  * capture with no app restart (FR-006's row is meant to work immediately).
  *
- * Defensive by design: `LocationAskState` is built by a different, parallel task, so a shape
- * this did not anticipate -- or a storage read failing outright -- must fail open (capture
- * proceeds) rather than silently stop every capture in the app. The switch itself defaults
- * on, so failing open matches what the switch would say anyway if it could be read.
+ * Defensive by design, but asymmetrically so. `LocationAskState` is built by a different,
+ * parallel task, so a module shape this did not anticipate -- missing, or no `isEnabled`
+ * function -- fails open (capture proceeds): there is no switch to disagree with, and the
+ * switch itself defaults on, so that matches what it would say anyway.
+ *
+ * `isEnabled()` actually REJECTING is a different case, fixed by code review (098 T004/T008):
+ * the switch exists and might genuinely be off, so a read that fails -- lock contention, a
+ * corrupted store, a concurrent AccountWipe sweep -- fails CLOSED instead, same as reading
+ * "off". Fail-open there would let capture resume right after someone turned the switch off,
+ * which is exactly what FR-006 ("off MUST stop capture") forbids. This costs nothing against
+ * FR-005 (capture never blocks saving): the catch returns synchronously, after the promise has
+ * already rejected, exactly as fast as returning `true` was.
  */
 async function isLocationAskEnabled() {
   try {
@@ -90,7 +98,7 @@ async function isLocationAskEnabled() {
       return !!(await LocationAskState.isEnabled());
     }
   } catch {
-    // See function comment: a read failure must never cost a capture.
+    return false;
   }
   return true;
 }
