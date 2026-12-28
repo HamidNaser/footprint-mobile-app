@@ -21,8 +21,12 @@
  *   mounted, hidden (`display: 'none'`) while another tab shows, so its open cards are kept, also
  *   while a memory opened from it is being written. The hook re-reads on every focus, so coming
  *   back from writing reloads the list and the badge together.
- * - **Suggestions** (T022) has no body yet: nothing is drawn under the note on that tab until its
- *   task fills it.
+ * - **Suggestions** (T022, FR-023, US4-1): today's `SuggestionsView` with exactly the props
+ *   today's Home (`HomeScreen.js`) passes -- the token, the sender's name, the coming-soon line as
+ *   the off content, add a detail → Profile, see all → Requests, answer a question → PlaceMemory
+ *   (`memoryAnswerParams`) -- plus `colours` (the New panel set). Like today's Home it is drawn
+ *   only while Suggestions is chosen, so leaving the tab unmounts it and coming back reads it
+ *   afresh.
  * - **Coming back to Home** (FR-013): every focus after the first re-reads people and events;
  *   `useHomeTimeline` re-reads the newest memories on focus itself. While people are re-read the
  *   last ready people for the same chip stay shown, so the list keeps its place and is not
@@ -82,7 +86,12 @@ import { useHomeEvents } from '../../hooks/useHomeEvents';
 import { useWaitingCount } from '../../hooks/useWaitingCount';
 import { useAnsweredMemoryNote } from '../../hooks/useAnsweredMemoryNote';
 import MemoryAnsweredNote from '../../components/requests/MemoryAnsweredNote';
-import { homeCappedNoteFor, homeEmptyLineFor } from '../../components/home/homeScreenWording';
+import SuggestionsView from '../../components/suggestions/SuggestionsView';
+import { senderNameOf } from '../../components/requests/invitationShare';
+import { memoryAnswerParams } from '../../utils/memoryAnswerParams';
+import {
+  HOME_SUGGESTIONS_OFF_TEXT, homeCappedNoteFor, homeEmptyLineFor,
+} from '../../components/home/homeScreenWording';
 import { NewPage } from '../frame/NewPage';
 import { NewHeader } from '../frame/NewHeader';
 import { UnderlineTabs } from '../frame/UnderlineTabs';
@@ -123,7 +132,7 @@ const layout = {
 
 export default function NewHomeScreen({ navigation }) {
   const { panel: colours } = useFrameColours();
-  const { accessToken } = useAuth();
+  const { user, accessToken } = useAuth();
   const waitingCount = useWaitingCount(accessToken, navigation);
 
   const [tab, setTab] = useState('foryou');
@@ -305,6 +314,29 @@ export default function NewHomeScreen({ navigation }) {
     );
   };
 
+  const openProfile = useCallback(() => navigation.navigate('Profile'), [navigation]);
+  const openRequests = useCallback(() => navigation.navigate('Requests'), [navigation]);
+  // Answer (053 T011): a Hub question card opens PlaceMemory locked to the asker, as today.
+  const answerQuestion = useCallback(
+    (item) => navigation.navigate('PlaceMemory', memoryAnswerParams(item)),
+    [navigation],
+  );
+  const renderSuggestions = () => (
+    <SuggestionsView
+      accessToken={accessToken}
+      senderName={senderNameOf(user)}
+      offContent={(
+        <Text style={[layout.note, { color: colours.text }]} testID="new-home-suggestions-off">
+          {HOME_SUGGESTIONS_OFF_TEXT}
+        </Text>
+      )}
+      onAddDetail={openProfile}
+      onSeeAll={openRequests}
+      onAnswerQuestion={answerQuestion}
+      colours={colours}
+    />
+  );
+
   const trailing = tab === 'foryou'
     ? { label: HOME_FILTER, renderIcon: renderFilterIcon, onPress: openFilter, active: filterOn }
     : undefined;
@@ -329,6 +361,7 @@ export default function NewHomeScreen({ navigation }) {
               {renderForYou()}
             </>
           ) : null}
+          {tab === 'suggestions' ? renderSuggestions() : null}
         </View>
       ) : null}
       {toWriteOpened ? (

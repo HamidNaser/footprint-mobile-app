@@ -939,3 +939,65 @@ describe('the To write tab (T020: FR-002, FR-029, FR-032; US3-3)', () => {
     expect(byTestID('underline-tab-badge-towrite')).toHaveLength(0);
   });
 });
+
+describe('the Suggestions tab (T022: FR-023; US4-1)', () => {
+  const { HOME_SUGGESTIONS_OFF_TEXT } = require('../../../components/home/homeScreenWording');
+  const { memoryAnswerParams } = require('../../../utils/memoryAnswerParams');
+  const { senderNameOf } = require('../../../components/requests/invitationShare');
+  const view = () => tree.root.findAllByType(SuggestionsView);
+
+  it('draws today\'s SuggestionsView, in the New colours, on Suggestions only', async () => {
+    let panel;
+    const Probe = () => { panel = useFrameColours().panel; return null; };
+    let probe;
+    await act(async () => { probe = renderer.create(<Probe />); });
+    act(() => probe.unmount());
+    await mount();
+    expect(view()).toHaveLength(0);
+    await press('underline-tab-suggestions');
+    expect(view()).toHaveLength(1);
+    const props = view()[0].props;
+    expect(props.accessToken).toBe('tok');
+    expect(props.senderName).toBe(senderNameOf({ id: 'me', name: 'Nadia Sample', avatarUrl: 'https://pic/me.jpg' }));
+    expect(props.colours).toEqual(panel);
+    expect(list()).toHaveLength(0);
+    expect(tree.root.findAllByType(ToWriteList)).toHaveLength(0);
+  });
+
+  it('passes today\'s callbacks: add a detail → Profile, see all → Requests, answer → PlaceMemory', async () => {
+    await mount();
+    await press('underline-tab-suggestions');
+    const props = view()[0].props;
+    act(() => props.onAddDetail());
+    expect(navigation.navigate).toHaveBeenLastCalledWith('Profile');
+    act(() => props.onSeeAll());
+    expect(navigation.navigate).toHaveBeenLastCalledWith('Requests');
+    const item = { id: 'q-1', kind: 'question', placeId: 'pl-1', fromAccountId: 'u-2', fromName: 'Rana' };
+    act(() => props.onAnswerQuestion(item));
+    expect(navigation.navigate).toHaveBeenLastCalledWith('PlaceMemory', memoryAnswerParams(item));
+  });
+
+  it('the off content is today\'s coming-soon line, in the New colours', async () => {
+    await mount();
+    await press('underline-tab-suggestions');
+    let off;
+    act(() => { off = renderer.create(view()[0].props.offContent); });
+    const line = off.root.findByType(Text);
+    expect(line.props.children).toBe(HOME_SUGGESTIONS_OFF_TEXT);
+    expect(line.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ color: expect.any(String) })]));
+    act(() => off.unmount());
+  });
+
+  it('like today\'s Home, it is not kept while another tab shows: back on Suggestions it starts again', async () => {
+    await mount();
+    await press('underline-tab-suggestions');
+    expect(mockSuggestionsMounts).toHaveLength(1);
+    await press('underline-tab-foryou');
+    expect(view()).toHaveLength(0);
+    await press('underline-tab-towrite');
+    expect(view()).toHaveLength(0);
+    await press('underline-tab-suggestions');
+    expect(view()).toHaveLength(1);
+    expect(mockSuggestionsMounts).toHaveLength(2);
+  });
+});
