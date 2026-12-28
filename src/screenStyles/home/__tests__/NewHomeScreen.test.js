@@ -102,9 +102,45 @@ jest.mock('../../../components/requests/MemoryAnsweredNote', () => {
   return { __esModule: true, default: Note };
 });
 
+/**
+ * T020: the To write list reads through the real `useStoryBacklog` over a stood-in server call,
+ * so a focus re-read is the hook's own; the list itself is a probe (shared/toWrite tests it).
+ */
+const mockGetStoryBacklog = jest.fn();
+jest.mock('../../../api/StoryBacklogApi', () => ({
+  getStoryBacklog: (...a) => mockGetStoryBacklog(...a),
+  skipStory: jest.fn(),
+  unskipStory: jest.fn(),
+}));
+/** Every ToWriteList instance ever mounted (a new one = its open cards were lost). */
+const mockToWriteMounts = [];
+jest.mock('../../shared/toWrite/ToWriteList', () => {
+  const ReactLib = require('react');
+  const ToWriteList = (props) => {
+    ReactLib.useEffect(() => { mockToWriteMounts.push(props.backlog); }, []);
+    return null;
+  };
+  ToWriteList.displayName = 'ToWriteListProbe';
+  return { __esModule: true, ToWriteList, default: ToWriteList };
+});
+/** T022: today's Suggestions as a probe; its own tests cover what it draws. */
+const mockSuggestionsMounts = [];
+jest.mock('../../../components/suggestions/SuggestionsView', () => {
+  const ReactLib = require('react');
+  const SuggestionsView = () => {
+    ReactLib.useEffect(() => { mockSuggestionsMounts.push(1); }, []);
+    return null;
+  };
+  SuggestionsView.displayName = 'SuggestionsViewProbe';
+  return { __esModule: true, default: SuggestionsView };
+});
+
 const NewHomeScreen = require('../NewHomeScreen').default;
 const { ForYouList } = require('../ForYouList');
 const MemoryAnsweredNote = require('../../../components/requests/MemoryAnsweredNote').default;
+const { ToWriteList } = require('../../shared/toWrite/ToWriteList');
+const SuggestionsView = require('../../../components/suggestions/SuggestionsView').default;
+const { useFrameColours } = require('../../frame/useFrameColours');
 const { NewPage } = require('../../frame/NewPage');
 const { NewHeader } = require('../../frame/NewHeader');
 const { UnderlineTabs } = require('../../frame/UnderlineTabs');
@@ -150,6 +186,9 @@ beforeEach(() => {
   mockUseHomeTimeline.mockReset().mockReturnValue(timeline);
   mockGetConnections.mockReset().mockResolvedValue(CONNECTIONS);
   mockGetFavourites.mockReset().mockResolvedValue([]);
+  mockGetStoryBacklog.mockReset().mockResolvedValue({ places: [], skipped: [], count: 0 });
+  mockToWriteMounts.length = 0;
+  mockSuggestionsMounts.length = 0;
 });
 afterEach(() => { act(() => tree?.unmount()); tree = null; });
 
@@ -807,5 +846,96 @@ describe('people that fail are never shown again from before (T015 carried fix, 
     expect(list()).toHaveLength(0);
     expect(byTestID('new-home-loading')).toHaveLength(1);
     expect(mockUseHomeTimeline.mock.calls.at(-1)[0]).toEqual([]);
+  });
+});
+
+describe('the To write tab (T020: FR-002, FR-029, FR-032; US3-3)', () => {
+  /** Every 'focus' listener added on the navigation; calling them is "Home took focus again". */
+  let focusListeners;
+  beforeEach(() => {
+    focusListeners = new Set();
+    navigation.addListener.mockImplementation((event, fn) => {
+      if (event === 'focus') focusListeners.add(fn);
+      return () => focusListeners.delete(fn);
+    });
+  });
+  afterEach(() => { navigation.addListener.mockReset().mockImplementation(() => () => {}); });
+  const backlogOf = (count) => ({ places: [], skipped: [], count });
+  const toWriteBadge = () => byTestID('underline-tab-badge-text-towrite').map((n) => n.props.children);
+  const refocus = async () => { await act(async () => { [...focusListeners].forEach((fn) => fn()); }); };
+
+  it('the To write tab carries the backlog count as its badge, on every tab', async () => {
+    mockGetStoryBacklog.mockResolvedValue(backlogOf(7));
+    await mount();
+    expect(toWriteBadge()).toEqual(['7']);
+    await press('underline-tab-towrite');
+    expect(toWriteBadge()).toEqual(['7']);
+  });
+
+  it('no To write badge while the list is unknown, after a failed read, or for nothing waiting', async () => {
+    mockGetStoryBacklog.mockReturnValue(new Promise(() => {}));
+    await mount();
+    expect(byTestID('underline-tab-badge-towrite')).toHaveLength(0);
+    act(() => tree.unmount());
+
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockGetStoryBacklog.mockRejectedValue(new Error('offline'));
+    await mount();
+    expect(byTestID('underline-tab-badge-towrite')).toHaveLength(0);
+    warn.mockRestore();
+    act(() => tree.unmount());
+
+    mockGetStoryBacklog.mockResolvedValue(backlogOf(0));
+    await mount();
+    expect(byTestID('underline-tab-badge-towrite')).toHaveLength(0);
+  });
+
+  it('draws the shared list with returnTo "Home" and the same backlog the badge reads (one read)', async () => {
+    mockGetStoryBacklog.mockResolvedValue(backlogOf(3));
+    await mount();
+    await press('underline-tab-towrite');
+    const lists = tree.root.findAllByType(ToWriteList);
+    expect(lists).toHaveLength(1);
+    expect(lists[0].props.returnTo).toBe('Home');
+    expect(lists[0].props.navigation).toBe(navigation);
+    expect(lists[0].props.backlog).toEqual(expect.objectContaining({ status: 'ready', count: 3 }));
+    expect(lists[0].props.backlog.data).toEqual(backlogOf(3));
+    expect(mockGetStoryBacklog).toHaveBeenCalledTimes(1);
+    expect(list()).toHaveLength(0);
+  });
+
+  it('stays mounted (hidden) while another tab shows, so its open cards are kept (FR-032)', async () => {
+    await mount();
+    await press('underline-tab-towrite');
+    expect(mockToWriteMounts).toHaveLength(1);
+    await press('underline-tab-foryou');
+    const hidden = tree.root.findAllByType(ToWriteList);
+    expect(hidden).toHaveLength(1);
+    expect(byTestID('new-home-towrite')[0].props.style).toEqual(expect.objectContaining({ display: 'none' }));
+    expect(list()).toHaveLength(1);
+    await press('underline-tab-suggestions');
+    await press('underline-tab-towrite');
+    expect(byTestID('new-home-towrite')[0].props.style).not.toEqual(expect.objectContaining({ display: 'none' }));
+    // Still the first list: never unmounted and mounted again.
+    expect(mockToWriteMounts).toHaveLength(1);
+  });
+
+  it('coming back from writing re-reads: the list and the badge show the list as it is now (FR-029, US3-3)', async () => {
+    mockGetStoryBacklog.mockResolvedValue(backlogOf(5));
+    await mount();
+    await press('underline-tab-towrite');
+    expect(toWriteBadge()).toEqual(['5']);
+
+    mockGetStoryBacklog.mockResolvedValue(backlogOf(4));
+    await refocus();
+    expect(mockGetStoryBacklog).toHaveBeenCalledTimes(2);
+    expect(toWriteBadge()).toEqual(['4']);
+    expect(tree.root.findByType(ToWriteList).props.backlog.count).toBe(4);
+    expect(tree.root.findByType(UnderlineTabs).props.activeId).toBe('towrite');
+    expect(mockToWriteMounts).toHaveLength(1);
+
+    mockGetStoryBacklog.mockResolvedValue(backlogOf(0));
+    await refocus();
+    expect(byTestID('underline-tab-badge-towrite')).toHaveLength(0);
   });
 });

@@ -102,6 +102,12 @@ jest.mock('../../../services/HomeService', () => ({
   subscribeFavourites: jest.fn(() => () => {}),
 }));
 jest.mock('../../../api/AuthorSummaryApi', () => ({ getAuthorSummaries: jest.fn(() => new Promise(() => {})) }));
+// T020: the To write badge's list read (useStoryBacklog) is not this file's subject.
+jest.mock('../../../api/StoryBacklogApi', () => ({
+  getStoryBacklog: jest.fn(() => Promise.resolve({ places: [], skipped: [], count: 0 })),
+  skipStory: jest.fn(),
+  unskipStory: jest.fn(),
+}));
 
 // Hooks the heart does not pass through.
 jest.mock('../../../hooks/useHomeEvents', () => {

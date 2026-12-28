@@ -15,8 +15,14 @@
  *   for it, which is also the list's empty line. Otherwise `ForYouList` (T009) with the newest
  *   memories from `useHomeTimeline`, the events (and their failure with Try again), today's
  *   50-people note and each card's relation.
- * - **Suggestions** (T022) and **To write** (T020) have no body yet: nothing is drawn under the
- *   note on those tabs until their tasks fill them. To write carries no badge until T020.
+ * - **To write** (T020, FR-002, FR-029, FR-032, US3-3): one `useStoryBacklog(navigation)` read,
+ *   shared by the tab's badge (`count`; none for 0 or unknown) and the shared `ToWriteList`
+ *   (`returnTo="Home"`). The list is mounted the first time To write is opened and then stays
+ *   mounted, hidden (`display: 'none'`) while another tab shows, so its open cards are kept, also
+ *   while a memory opened from it is being written. The hook re-reads on every focus, so coming
+ *   back from writing reloads the list and the badge together.
+ * - **Suggestions** (T022) has no body yet: nothing is drawn under the note on that tab until its
+ *   task fills it.
  * - **Coming back to Home** (FR-013): every focus after the first re-reads people and events;
  *   `useHomeTimeline` re-reads the newest memories on focus itself. While people are re-read the
  *   last ready people for the same chip stay shown, so the list keeps its place and is not
@@ -85,6 +91,8 @@ import { ForYouList } from './ForYouList';
 import { useHomeTimeline } from './useHomeTimeline';
 import { useChosenSet } from './useChosenSet';
 import { FilterSheet } from './FilterSheet';
+import { useStoryBacklog } from '../shared/toWrite/useStoryBacklog';
+import { ToWriteList } from '../shared/toWrite/ToWriteList';
 import { Tags } from './Tags';
 import { filterTags, memoryAuthors } from './filterModel';
 import { FilterIcon } from './icons';
@@ -101,6 +109,7 @@ const renderFilterIcon = ({ color, size, strokeWidth }) => <FilterIcon color={co
 const layout = {
   tabs: { paddingHorizontal: 10, marginBottom: 4 },
   body: { flex: 1 },
+  hidden: { display: 'none' },
   centred: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60 },
   note: { fontSize: 12, opacity: 0.75, paddingHorizontal: 14, paddingVertical: 12 },
   failure: { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 16, gap: 10 },
@@ -118,6 +127,13 @@ export default function NewHomeScreen({ navigation }) {
   const waitingCount = useWaitingCount(accessToken, navigation);
 
   const [tab, setTab] = useState('foryou');
+  // To write (T020): one read for the badge and the list; the list, once opened, stays mounted.
+  const backlog = useStoryBacklog(navigation);
+  const [toWriteOpened, setToWriteOpened] = useState(false);
+  const selectTab = useCallback((id) => {
+    setTab(id);
+    if (id === 'towrite') setToWriteOpened(true);
+  }, []);
   const [option, setOption] = useState('everyone');
   const [chosen, setChosen] = useState(NOBODY);
   /** id -> the name Choose people's grid showed, for the people tag. */
@@ -292,23 +308,34 @@ export default function NewHomeScreen({ navigation }) {
   const trailing = tab === 'foryou'
     ? { label: HOME_FILTER, renderIcon: renderFilterIcon, onPress: openFilter, active: filterOn }
     : undefined;
-  const tabs = HOME_TABS.map((t) => (t.id === 'suggestions' ? { ...t, count: waitingCount } : t));
+  const tabs = HOME_TABS.map((t) => {
+    if (t.id === 'suggestions') return { ...t, count: waitingCount };
+    if (t.id === 'towrite') return { ...t, count: backlog.count };
+    return t;
+  });
 
   return (
     <NewPage testID="new-home">
       <NewHeader title="Aqrava" />
       <View style={layout.tabs}>
-        <UnderlineTabs tabs={tabs} activeId={tab} onChange={setTab} trailing={trailing} />
+        <UnderlineTabs tabs={tabs} activeId={tab} onChange={selectTab} trailing={trailing} />
       </View>
       <MemoryAnsweredNote item={answeredNote.item} onOpen={openAnsweredMemory} onClose={answeredNote.close} />
-      <View style={layout.body}>
-        {tab === 'foryou' ? (
-          <>
-            <Tags tags={tags} onRemove={removeTag} />
-            {renderForYou()}
-          </>
-        ) : null}
-      </View>
+      {tab !== 'towrite' ? (
+        <View style={layout.body}>
+          {tab === 'foryou' ? (
+            <>
+              <Tags tags={tags} onRemove={removeTag} />
+              {renderForYou()}
+            </>
+          ) : null}
+        </View>
+      ) : null}
+      {toWriteOpened ? (
+        <View testID="new-home-towrite" style={tab === 'towrite' ? layout.body : layout.hidden}>
+          <ToWriteList backlog={backlog} navigation={navigation} returnTo="Home" />
+        </View>
+      ) : null}
       <FilterSheet
         visible={panel !== 'closed'}
         choosing={panel === 'choose'}
