@@ -169,3 +169,38 @@ describe('memoryLine', () => {
     expect(memoryLine(null)).toBeNull();
   });
 });
+
+describe('storyBacklogSession: the written set (090 T006)', () => {
+  it('isWritten is false for anything not written', () => {
+    expect(storyBacklogSession.isWritten('a5')).toBe(false);
+    expect(storyBacklogSession.isWritten(undefined)).toBe(false);
+  });
+
+  it('markWritten fills it, and start() keeps it', () => {
+    storyBacklogSession.start(backlog());
+    storyBacklogSession.markWritten('a5');
+    expect(storyBacklogSession.isWritten('a5')).toBe(true);
+    storyBacklogSession.start(backlog());
+    expect(storyBacklogSession.isWritten('a5')).toBe(true);
+    // The existing marks are still cleared on each read.
+    expect(storyBacklogSession.isDone('a5')).toBe(false);
+  });
+
+  it('reset() clears it', () => {
+    storyBacklogSession.markWritten('a5');
+    storyBacklogSession.reset();
+    expect(storyBacklogSession.isWritten('a5')).toBe(false);
+  });
+
+  it('markSkipped and markGone do not fill it', () => {
+    storyBacklogSession.markSkipped('b2');
+    storyBacklogSession.markGone('c3');
+    expect(storyBacklogSession.isWritten('b2')).toBe(false);
+    expect(storyBacklogSession.isWritten('c3')).toBe(false);
+  });
+
+  it('ignores an empty id', () => {
+    storyBacklogSession.markWritten(null);
+    expect(storyBacklogSession.isWritten(null)).toBe(false);
+  });
+});
