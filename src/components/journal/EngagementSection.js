@@ -28,6 +28,18 @@ import { makeStyles } from '../../theme/makeStyles';
 import { useLook } from '../../theme/LookProvider';
 import { inkFor } from '../../theme/palettes';
 
+// 086 final review (FR-044): names for the icon buttons of the New Home card's row. Given only
+// with `likeSummary` / `onSubmitComment`, so the Journal's row is drawn exactly as before.
+const HEART_LABEL = 'Heart';
+const REMOVE_HEART_LABEL = 'Remove heart';
+const COMMENTS_LABEL = 'Comments';
+const SEND_LABEL = 'Send';
+const EDIT_COMMENT_LABEL = 'Edit comment';
+const DELETE_COMMENT_LABEL = 'Delete comment';
+// A 14px comment icon reaches 44 with 15 on each side; the 28px send button with 8.
+const COMMENT_ICON_SLOP = { top: 15, bottom: 15, left: 15, right: 15 };
+const SEND_SLOP = { top: 8, bottom: 8, left: 8, right: 8 };
+
 /**
  * Format relative time for comments
  */
@@ -88,7 +100,7 @@ const ResponseItem = memo(({ response, onReply }) => {
  * response box: a shared, read-only memory shows comments and their counts (unchanged), but
  * never a control that would write to a memory the viewer has no write access to.
  */
-const CommentRow = memo(({ comment, entryId, currentUserId, isOwnMemory, readOnly, onEdited, onDeleted, onReply }) => {
+const CommentRow = memo(({ comment, entryId, currentUserId, isOwnMemory, readOnly, onEdited, onDeleted, onReply, roomy = false }) => {
   const styles = useStyles();
   const { palette } = useLook();
   const [mode, setMode] = useState('view'); // 'view' | 'editing' | 'confirmingDelete'
@@ -184,6 +196,7 @@ const CommentRow = memo(({ comment, entryId, currentUserId, isOwnMemory, readOnl
                 testID={`comment-edit-${comment.id}`}
                 style={styles.commentIconButton}
                 onPress={startEdit}
+                {...(roomy ? { accessibilityRole: 'button', accessibilityLabel: EDIT_COMMENT_LABEL, hitSlop: COMMENT_ICON_SLOP } : null)}
               >
                 <Ionicons name="create-outline" size={14} color={palette.textSecondary} />
               </TouchableOpacity>
@@ -193,6 +206,7 @@ const CommentRow = memo(({ comment, entryId, currentUserId, isOwnMemory, readOnl
                 testID={`comment-delete-${comment.id}`}
                 style={styles.commentIconButton}
                 onPress={askDelete}
+                {...(roomy ? { accessibilityRole: 'button', accessibilityLabel: DELETE_COMMENT_LABEL, hitSlop: COMMENT_ICON_SLOP } : null)}
               >
                 <Ionicons name="trash-outline" size={14} color={palette.textSecondary} />
               </TouchableOpacity>
@@ -416,7 +430,7 @@ export const EngagementSection = memo(({
   return (
     <View style={styles.container}>
       {/* 086 final review (FR-039, FR-044): with `likeSummary`, the New Home row -- heart and
-          comment icons first, then "N reactions" at 11. */}
+          comment icons first, then "N reactions" at 11, named buttons that reach 44. */}
       {likeSummary ? (
         <View style={styles.collapsedView}>
           {!readOnly && (
@@ -427,6 +441,8 @@ export const EngagementSection = memo(({
                 onLongPress={handleShowPicker}
                 delayLongPress={300}
                 activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={likeSummary.likedByMe ? REMOVE_HEART_LABEL : HEART_LABEL}
               >
                 <Ionicons
                   name={likeSummary.likedByMe ? 'heart' : 'heart-outline'}
@@ -438,6 +454,8 @@ export const EngagementSection = memo(({
                 style={styles.newActionButton}
                 onPress={handleToggle}
                 activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={COMMENTS_LABEL}
               >
                 <Ionicons name="chatbubble-outline" size={20} color={rowText} />
               </TouchableOpacity>
@@ -587,6 +605,7 @@ export const EngagementSection = memo(({
                         onEdited={handleCommentEdited}
                         onDeleted={handleCommentDeleted}
                         onReply={handleReplyRequested}
+                        {...(onSubmitComment ? { roomy: true } : null)}
                       />
                     ) : (
                       <ResponseItem
@@ -627,6 +646,7 @@ export const EngagementSection = memo(({
                   <TouchableOpacity
                     style={[styles.sendButton, { backgroundColor: primaryColor }]}
                     onPress={handleSubmitResponse}
+                    {...(onSubmitComment ? { accessibilityRole: 'button', accessibilityLabel: SEND_LABEL, hitSlop: SEND_SLOP } : null)}
                   >
                     <Ionicons name="send" size={16} color={palette.onPrimary} />
                   </TouchableOpacity>
@@ -706,9 +726,10 @@ const useStyles = makeStyles((p) => ({
     marginLeft: 8,
   },
 
-  // 086 final review (FR-039): the New Home row.
+  // 086 final review (FR-039, FR-044): the New Home row.
   newActionButton: {
-    padding: 8,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -717,6 +738,7 @@ const useStyles = makeStyles((p) => ({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    minHeight: 44,
     marginLeft: 4,
   },
 

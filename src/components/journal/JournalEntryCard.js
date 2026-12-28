@@ -1143,6 +1143,7 @@ const JournalEntryCardBody = ({
           testID={`memory-edit-${entry.localId || entry.id}`}
           style={styles.menuButton}
           onPress={() => onEdit?.(entry)}
+          {...(newLook ? NEW_LOOK_EDIT_A11Y : null)}
         >
           <Ionicons name="create-outline" size={20} color={iconColour} />
         </TouchableOpacity>
@@ -1404,6 +1405,7 @@ const JournalEntryCardBody = ({
             style={[styles.galleryButton, { backgroundColor: primaryColor }]}
             onPress={() => onGalleryPress?.(entry)}
             activeOpacity={0.8}
+            {...(newLook ? NEW_LOOK_GALLERY_A11Y : null)}
           >
             <Ionicons name="images-outline" size={18} color={palette.onMedia} />
           </TouchableOpacity>
@@ -1430,6 +1432,11 @@ const GRID_GAP = 4;
 const NEW_LOOK_PICTURE = 26;
 const NEW_LOOK_TEXT_SIZE = 12;
 const NEW_LOOK_PHOTO_HEIGHT = 110;
+// 086 final review (FR-044): the New look's 36px pencil and gallery button get a name and reach
+// 44 with 4 on each side. Today's card is drawn without them.
+const NEW_LOOK_SLOP = { top: 4, bottom: 4, left: 4, right: 4 };
+const NEW_LOOK_EDIT_A11Y = { accessibilityRole: 'button', accessibilityLabel: 'Edit memory', hitSlop: NEW_LOOK_SLOP };
+const NEW_LOOK_GALLERY_A11Y = { accessibilityRole: 'button', accessibilityLabel: 'Photos and videos', hitSlop: NEW_LOOK_SLOP };
 const NEW_LOOK_RADIUS = 8;
 const NEW_LOOK_PADDING = 10;
 

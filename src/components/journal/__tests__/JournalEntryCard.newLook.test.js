@@ -350,6 +350,25 @@ describe('New look icon buttons and row colours (086 final review, Important 2 a
     return w + (slop.left || 0) + (slop.right || 0) >= 44 && h + (slop.top || 0) + (slop.bottom || 0) >= 44;
   };
 
+  it('the edit pencil and the gallery button have names and reach 44', async () => {
+    const tree = await render({ entry: photoEntry(), onEdit: jest.fn(), onGalleryPress: jest.fn(), newLook: true });
+    const pencil = touchableWith(tree, 'create-outline');
+    const gallery = touchableWith(tree, 'images-outline');
+    expect(pencil.props.accessibilityLabel).toBe('Edit memory');
+    expect(gallery.props.accessibilityLabel).toBe('Photos and videos');
+    expect(pencil.props.accessibilityRole).toBe('button');
+    expect(gallery.props.accessibilityRole).toBe('button');
+    expect(reaches44(pencil)).toBe(true);
+    expect(reaches44(gallery)).toBe(true);
+  });
+
+  it('without newLook the pencil and gallery button are today\'s', async () => {
+    const tree = await render({ entry: photoEntry(), onEdit: jest.fn(), onGalleryPress: jest.fn() });
+    expect(touchableWith(tree, 'create-outline').props.accessibilityLabel).toBeUndefined();
+    expect(touchableWith(tree, 'images-outline').props.accessibilityLabel).toBeUndefined();
+    expect(touchableWith(tree, 'images-outline').props.hitSlop).toBeUndefined();
+  });
+
   it('hands the panel colours to the engagement row only with newLook', async () => {
     await render({ newLook: true });
     expect(lastEngagementProps().panelColours).toEqual(expect.objectContaining({ text: panelOf().text }));

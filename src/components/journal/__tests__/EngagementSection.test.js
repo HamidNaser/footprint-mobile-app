@@ -602,9 +602,52 @@ describe('the New engagement row (086 FR-039, FR-044)', () => {
     expect(outline.props.color).toBe(PANEL.text);
   });
 
+  it('the heart and comment buttons have names and reach 44', async () => {
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: false }, isExpanded: false, panelColours: PANEL });
+    const heart = pressableAncestor(icons(tree, 'heart-outline')[0]);
+    const comment = pressableAncestor(icons(tree, 'chatbubble-outline')[0]);
+    expect(heart.props.accessibilityLabel).toBe('Heart');
+    expect(comment.props.accessibilityLabel).toBe('Comments');
+    for (const b of [heart, comment]) {
+      expect(b.props.accessibilityRole).toBe('button');
+      expect(reach(b).w).toBeGreaterThanOrEqual(44);
+      expect(reach(b).h).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it('a filled heart is named for removing it', async () => {
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: true }, isExpanded: false, panelColours: PANEL });
+    expect(pressableAncestor(icons(tree, 'heart')[0]).props.accessibilityLabel).toBe('Remove heart');
+  });
+
+  it('with onSubmitComment, the send, pencil and trash buttons have names and reach 44', async () => {
+    CommentsApi.getComments.mockResolvedValue([myComment]);
+    const onSubmitComment = jest.fn();
+    const tree = await mount({ likeSummary: { likes: 0, likedByMe: false }, onSubmitComment, entryId: 'entry-1', currentUserId: ME });
+    const input = tree.root.findByProps({ testID: 'response-input' });
+    await act(async () => { input.props.onChangeText('words'); });
+    const send = pressableAncestor(tree.root.findByProps({ name: 'send' }));
+    const pencil = tree.root.findAll((n) => n.props.testID === 'comment-edit-c1' && isTouchable(n))[0];
+    const trash = tree.root.findAll((n) => n.props.testID === 'comment-delete-c1' && isTouchable(n))[0];
+    expect(send.props.accessibilityLabel).toBe('Send');
+    expect(pencil.props.accessibilityLabel).toBe('Edit comment');
+    expect(trash.props.accessibilityLabel).toBe('Delete comment');
+    expect(reach(send).w).toBeGreaterThanOrEqual(44);
+    expect(reach(send).h).toBeGreaterThanOrEqual(44);
+    for (const b of [pencil, trash]) {
+      const st = flatStyle(b.props.style);
+      const slop = b.props.hitSlop || {};
+      expect(14 + (slop.left || 0) + (slop.right || 0)).toBeGreaterThanOrEqual(44);
+      expect(14 + (slop.top || 0) + (slop.bottom || 0)).toBeGreaterThanOrEqual(44);
+      expect(st).toBeTruthy();
+    }
+  });
+
   it('without likeSummary the row is today\'s (counts first, 14px)', async () => {
     const tree = await mount({ reactions: { heart: [{ id: 'x', name: 'X' }] }, isExpanded: false });
     const count = tree.root.findAll((n) => n.type === 'Text' && [].concat(n.props.children).join('') === '1')[0];
     expect(flatStyle(count.props.style).fontSize).toBe(14);
+    const heart = pressableAncestor(icons(tree, 'heart-outline')[0]);
+    expect(heart.props.accessibilityLabel).toBeUndefined();
   });
 });
