@@ -13,6 +13,11 @@ export const HOME_OLDER_ERROR = "Couldn't load older memories";
 export const HOME_EVENTS_ERROR = "Couldn't load events";
 export const HOME_PEOPLE_ERROR = "Couldn't load your family and friends";
 export const HOME_TRY_AGAIN = 'Try again';
+/**
+ * FR-033 item 10 ("the list's own load errors"): the first load of the list failing. Not worded
+ * in spec.md; Classic's "Couldn't load the calendar" in the same shape (T009 assumption).
+ */
+export const HOME_MEMORIES_ERROR = "Couldn't load memories";
 
 /** FR-035 */
 export const HOME_NOTHING_FROM_CHOSEN = 'Nothing from the people you chose';
