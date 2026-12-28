@@ -329,3 +329,70 @@ describe('No connection: a note says so (Edge Cases: "showing or changing commen
     expect(findPressableByText(tree, 'Reply')).toBeUndefined();
   });
 });
+
+/**
+ * 086 T005: optional `likeSummary {likes, likedByMe}` and `onSubmitComment(text)`.
+ * The heart still calls `onReact('heart')` to add and `onReact(null)` to remove (unchanged).
+ */
+describe('likeSummary (086)', () => {
+  it('shows "1 reaction" for one like and an empty heart when not liked by me', async () => {
+    const tree = await mount({ likeSummary: { likes: 1, likedByMe: false } });
+    expect(allText(tree)).toContain('1 reaction');
+    expect(allText(tree)).not.toContain('1 reactions');
+    expect(icons(tree, 'heart-outline').length).toBeGreaterThan(0);
+  });
+
+  it('shows "N reactions" and a filled heart when liked by me; tapping asks for removal', async () => {
+    const onReact = jest.fn();
+    const tree = await mount({ likeSummary: { likes: 3, likedByMe: true }, onReact });
+    expect(allText(tree)).toContain('3 reactions');
+    expect(icons(tree, 'heart').length).toBeGreaterThan(0);
+    expect(icons(tree, 'heart-outline')).toHaveLength(0);
+    await tap(icons(tree, 'heart')[0]);
+    expect(onReact).toHaveBeenCalledWith(null);
+  });
+
+  it('an empty heart tap adds a heart', async () => {
+    const onReact = jest.fn();
+    const tree = await mount({ likeSummary: { likes: 0, likedByMe: false }, onReact });
+    await tap(icons(tree, 'heart-outline')[0]);
+    expect(onReact).toHaveBeenCalledWith('heart');
+  });
+});
+
+describe('onSubmitComment (086)', () => {
+  const type = async (tree, text) => {
+    const input = tree.root.findByProps({ testID: 'response-input' });
+    await act(async () => { input.props.onChangeText(text); });
+  };
+  const send = (tree) => tap(tree.root.findByProps({ name: 'send' }));
+
+  it('appends the returned comment and clears the box on success', async () => {
+    const saved = { id: 'n1', author: { id: ME, name: 'Mira Sample' }, text: 'Lovely day', createdAt: Date.now() };
+    const onSubmitComment = jest.fn().mockResolvedValue(saved);
+    const tree = await mount({ onSubmitComment, responses: [otherComment] });
+    await type(tree, 'Lovely day');
+    await send(tree);
+    expect(onSubmitComment).toHaveBeenCalledWith('Lovely day');
+    expect(allText(tree)).toContain('Thank you both!');
+    expect(allText(tree)).toContain('Lovely day');
+    expect(tree.root.findByProps({ testID: 'response-input' }).props.value).toBe('');
+  });
+
+  it('keeps the typed words on failure', async () => {
+    const onSubmitComment = jest.fn().mockRejectedValue(new Error('offline'));
+    const tree = await mount({ onSubmitComment });
+    await type(tree, 'Do not lose me');
+    await send(tree);
+    expect(tree.root.findByProps({ testID: 'response-input' }).props.value).toBe('Do not lose me');
+  });
+
+  it('without onSubmitComment still uses onAddResponse and clears at once (as before)', async () => {
+    const onAddResponse = jest.fn();
+    const tree = await mount({ onAddResponse });
+    await type(tree, 'hi');
+    await send(tree);
+    expect(onAddResponse).toHaveBeenCalledWith('hi');
+    expect(tree.root.findByProps({ testID: 'response-input' }).props.value).toBe('');
+  });
+});

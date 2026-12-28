@@ -265,6 +265,15 @@ export const EngagementSection = memo(({
   // suppresses the fetch, hides the comments, the response box and every per-comment control,
   // and shows a note instead.
   isOffline = false,
+  // 086 T005. Optional `{ likes: number, likedByMe: boolean }`. When present the collapsed row shows
+  // "1 reaction" / "N reactions" and the heart is filled while `likedByMe`, overriding `reactions` /
+  // `userReaction` for those two things. The heart still calls `onReact('heart')` to add and
+  // `onReact(null)` to remove (so a tap on a filled heart asks for removal).
+  likeSummary,
+  // 086 T005. Optional `(text) => Promise<comment>`. When present it replaces `onAddResponse`: the
+  // returned comment is appended to what is shown, and the box is cleared only once it resolves;
+  // if it rejects the typed words stay.
+  onSubmitComment,
 }) => {
   const styles = useStyles();
   const { palette } = useLook();
@@ -312,15 +321,21 @@ export const EngagementSection = memo(({
     setReplyAutoFocus(true);
   }, []);
 
-  const displayedComments = usingEntryComments ? (fetchedComments || []) : (responses || []);
+  // 086 T005: comments saved through `onSubmitComment`, shown after the others.
+  const [postedComments, setPostedComments] = useState([]);
+  const baseComments = usingEntryComments ? (fetchedComments || []) : (responses || []);
+  const newPosted = postedComments.filter((c) => !c?.id || !baseComments.some((b) => b.id === c.id));
+  const displayedComments = newPosted.length ? [...baseComments, ...newPosted] : baseComments;
 
   // Calculate totals - only count arrays (new format reactions)
-  const totalReactions = reactions
+  const totalReactions = likeSummary
+    ? (likeSummary.likes || 0)
+    : reactions
     ? Object.values(reactions).reduce((sum, users) => sum + (Array.isArray(users) ? users.length : 0), 0)
     : 0;
   const totalResponses = usingEntryComments && fetchedComments !== null
     ? fetchedComments.length
-    : (commentsCount || (responses?.length || 0));
+    : (commentsCount || (responses?.length || 0)) + newPosted.length;
 
   const handleToggle = useCallback(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -336,14 +351,15 @@ export const EngagementSection = memo(({
     setShowReactionPicker(false);
   }, [onReact]);
 
+  const heartedByMe = likeSummary ? !!likeSummary.likedByMe : userReaction === 'heart';
   const handleQuickReact = useCallback(() => {
     // Quick tap toggles heart reaction
-    if (userReaction === 'heart') {
+    if (heartedByMe) {
       onReact?.(null); // Remove reaction
     } else {
       onReact?.('heart');
     }
-  }, [userReaction, onReact]);
+  }, [heartedByMe, onReact]);
 
   const handleShowPicker = useCallback((event) => {
     // Position picker near the touch point
@@ -351,12 +367,22 @@ export const EngagementSection = memo(({
     setShowReactionPicker(true);
   }, []);
 
-  const handleSubmitResponse = useCallback(() => {
-    if (responseText.trim()) {
-      onAddResponse?.(responseText.trim());
-      setResponseText('');
+  const handleSubmitResponse = useCallback(async () => {
+    const text = responseText.trim();
+    if (!text) return;
+    if (onSubmitComment) {
+      try {
+        const saved = await onSubmitComment(text);
+        if (saved) setPostedComments((prev) => [...prev, saved]);
+        setResponseText('');
+      } catch (e) {
+        // Keep the typed words; nothing is lost.
+      }
+      return;
     }
-  }, [responseText, onAddResponse]);
+    onAddResponse?.(text);
+    setResponseText('');
+  }, [responseText, onAddResponse, onSubmitComment]);
 
   // Nothing to show if no engagement
   const hasEngagement = totalReactions > 0 || totalResponses > 0;
@@ -375,7 +401,7 @@ export const EngagementSection = memo(({
             <View style={styles.countItem}>
               {/* Show first 3 reaction types */}
               <View style={styles.reactionStack}>
-                {Object.entries(reactions || {})
+                {!likeSummary && Object.entries(reactions || {})
                   .filter(([_, users]) => Array.isArray(users) && users.length > 0)
                   .slice(0, 3)
                   .map(([key], index) => {
@@ -390,7 +416,9 @@ export const EngagementSection = memo(({
                     ) : null;
                   })}
               </View>
-              <Text style={styles.countText}>{totalReactions}</Text>
+              <Text style={styles.countText}>
+                {likeSummary ? `${totalReactions} ${totalReactions === 1 ? 'reaction' : 'reactions'}` : totalReactions}
+              </Text>
             </View>
           )}
           
@@ -422,7 +450,13 @@ export const EngagementSection = memo(({
             delayLongPress={300}
             activeOpacity={0.7}
           >
-            {userReaction ? (
+            {likeSummary ? (
+              <Ionicons
+                name={likeSummary.likedByMe ? 'heart' : 'heart-outline'}
+                size={20}
+                color={likeSummary.likedByMe ? primaryColor : palette.textSecondary}
+              />
+            ) : userReaction ? (
               <Text style={styles.actionEmoji}>
                 {getReactionByKey(userReaction)?.emoji || '❤️'}
               </Text>
