@@ -100,6 +100,7 @@ jest.mock('../../../sync/SyncQueue', () => {
 
 jest.mock('../../../sync/NetworkMonitor', () => ({
   NetworkMonitor: {
+    initialize: jest.fn(async () => {}),
     isOffline: jest.fn(() => false),
     isOnline: jest.fn(() => true),
     addListener: jest.fn(() => () => {}),

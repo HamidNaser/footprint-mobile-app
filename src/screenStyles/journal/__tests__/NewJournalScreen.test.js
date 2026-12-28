@@ -99,6 +99,7 @@ jest.mock('../../../sync/SyncEngine', () => ({
 // never the one thing blocking a case that is not about the offline edge case.
 jest.mock('../../../sync/NetworkMonitor', () => ({
   NetworkMonitor: {
+    initialize: jest.fn(async () => {}),
     isOffline: jest.fn(() => false),
     isOnline: jest.fn(() => true),
     addListener: jest.fn(() => () => {}),
