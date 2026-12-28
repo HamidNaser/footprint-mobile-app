@@ -89,8 +89,10 @@ jest.mock('../../../services/HomeService', () => ({
 jest.mock('../../../api/AuthorSummaryApi', () => ({ getAuthorSummaries: () => new Promise(() => {}) }));
 
 /** The list and the answered note as probes: their props are what this file reads. */
+/** Every timeline the list probe was handed, render by render. */
+const mockListRenders = [];
 jest.mock('../ForYouList', () => {
-  const ForYouList = () => null;
+  const ForYouList = (props) => { mockListRenders.push(props.timeline); return null; };
   ForYouList.displayName = 'ForYouListProbe';
   return { __esModule: true, ForYouList, default: ForYouList };
 });
@@ -653,6 +655,80 @@ describe('applying the filter (T015: FR-016, FR-020 to FR-022, FR-035, FR-038; U
     expect(mockGetConnections).toHaveBeenCalledTimes(reads + 1);
     expect(list()).toHaveLength(1);
     expect(timelineIds()).toEqual(['p-1']);
+  });
+
+  it('switching away from Favorites with people chosen reads nothing again (the favourites are kept)', async () => {
+    mockGetFavourites.mockResolvedValue(['p-1', 'p-3']);
+    await mount();
+    await pick('favorites');
+    await choose(['p-1', 'p-3']);
+    expect(timelineIds()).toEqual(['p-1', 'p-3']);
+    const connections = mockGetConnections.mock.calls.length;
+    const favourites = mockGetFavourites.mock.calls.length;
+    await pick('family');
+    await flush();
+    expect(mockGetConnections).toHaveBeenCalledTimes(connections);
+    expect(mockGetFavourites).toHaveBeenCalledTimes(favourites);
+    expect(timelineIds()).toEqual(['p-1']);
+  });
+
+  describe("the timeline's state from before the people changed is never drawn (fails closed)", () => {
+    /**
+     * Stands in for the real hook's timing: its state belongs to the ids it last settled for, and a
+     * new list of ids only turns it to loading in its effect, after the render that brought them.
+     * `forKey` marks whose state it is. The list probe records every timeline it is handed, so a
+     * single stale frame (the one the phone would paint) is caught, not only the settled one. The
+     * "Nothing from the people you chose" line is only ever drawn beside the list, in the same frame.
+     */
+    const statefulTimeline = (answer) => (ids) => {
+      const ReactLib = require('react');
+      const key = ids.join(',');
+      const [state, setState] = ReactLib.useState(() => answer(key));
+      ReactLib.useEffect(() => { setState(answer(key)); }, [key]);
+      return { ...timeline, ...state };
+    };
+    const ready = (key, entries = []) => ({ forKey: key, status: 'ready', entries, hasOlder: false });
+    const loading = (key) => ({ forKey: key, status: 'loading', entries: [], hasOlder: false });
+    const listKeysSince = (from) => mockListRenders.slice(from).map((t) => t.forKey);
+
+    it('first apply: no "Nothing from the people you chose", no old list, while their memories load', async () => {
+      // While the set is read the screen asks for nobody, which settles ready-empty, as the real hook does.
+      let resolveSet;
+      mockGetConnections.mockReturnValue(new Promise((r) => { resolveSet = r; }));
+      mockUseHomeTimeline.mockImplementation(statefulTimeline((key) => {
+        if (key === 'me,p-1') return ready(key, [{ serverId: 's-1' }]);
+        if (key === '') return ready(key);
+        return loading(key);
+      }));
+      await mount();
+      await choose(['p-1']);
+      expect(timelineIds()).toEqual([]);
+      const from = mockListRenders.length;
+      await act(async () => { resolveSet(CONNECTIONS); });
+      await flush();
+      expect(timelineIds()).toEqual(['p-1']);
+      expect(listKeysSince(from).filter((k) => k !== 'p-1')).toEqual([]);
+      expect(texts()).not.toContain('Nothing from the people you chose');
+      // Settled on the chosen people: their timeline, still loading (the list draws its spinner).
+      expect(list()[0].props.timeline.forKey).toBe('p-1');
+      expect(list()[0].props.timeline.status).toBe('loading');
+    });
+
+    it("changing the choice while ready never draws the previous people's list", async () => {
+      mockUseHomeTimeline.mockImplementation(statefulTimeline((key) => (
+        key === 'p-1,p-3' ? ready(key, [{ serverId: 's-1' }, { serverId: 's-3' }]) : loading(key))));
+      await mount();
+      await choose(['p-1', 'p-3']);
+      expect(list()[0].props.timeline.forKey).toBe('p-1,p-3');
+      await act(async () => { tabsProps().trailing.onPress(); });
+      await act(async () => { sheet().onChoosePeople(); });
+      const from = mockListRenders.length;
+      await act(async () => { sheet().onApplyChosen(['p-1'], {}); });
+      await flush();
+      expect(timelineIds()).toEqual(['p-1']);
+      expect(listKeysSince(from).filter((k) => k !== 'p-1')).toEqual([]);
+      expect(list()[0].props.timeline.forKey).toBe('p-1');
+    });
   });
 
   it('tapping the option tag goes back to Everyone; tapping the people tag clears the choice', async () => {

@@ -43,10 +43,14 @@
  *   reads the connections (and, for Favorites, the favourites) itself through the calls
  *   `useHomeBook` uses, and the memories are `memoryAuthors`: the chosen people inside the
  *   option's **uncapped** set, the reader left out, so a person past the first 50 still shows.
- *   While that set is read: the spinner, and no memories are asked for. It cannot be read:
+ *   (`useChosenSet`, its own file.) While that set is read: the spinner, and no memories are
+ *   asked for. It cannot be read:
  *   "Couldn't load your family and friends" with Try again (fails closed, never a guess). It is
  *   re-read on every return to Home, the list kept meanwhile.
  * - Events always follow the OPTION's people and chip, never the chosen people (FR-012, R3).
+ * - When the memories' people change, the timeline still holds the previous people's state for
+ *   one render: that render counts as loading (the spinner), so "Nothing from the people you
+ *   chose" never shows before their memories are known and the old list is never drawn.
  * - Chosen people with nothing under the filter (nobody of them in the option, which reads no
  *   calendar at all, or no memories from them): "Nothing from the people you chose" above the
  *   list; the events stay.
@@ -67,7 +71,6 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 
 import { useAuth } from '../../context/AuthContext';
-import { getConnections, getFavourites } from '../../services/HomeService';
 import { useHomeBook } from '../../hooks/useHomeBook';
 import { useHomeEvents } from '../../hooks/useHomeEvents';
 import { useWaitingCount } from '../../hooks/useWaitingCount';
@@ -80,6 +83,7 @@ import { UnderlineTabs } from '../frame/UnderlineTabs';
 import { useFrameColours } from '../frame/useFrameColours';
 import { ForYouList } from './ForYouList';
 import { useHomeTimeline } from './useHomeTimeline';
+import { useChosenSet } from './useChosenSet';
 import { FilterSheet } from './FilterSheet';
 import { Tags } from './Tags';
 import { filterTags, memoryAuthors } from './filterModel';
@@ -92,38 +96,6 @@ import {
 const OPTION_CHIP = Object.freeze({ everyone: 'all', family: 'family', friends: 'friends', favorites: 'favorites' });
 const NOBODY = Object.freeze([]);
 const NO_NAMES = Object.freeze({});
-const SET_IDLE = Object.freeze({ status: 'idle', lists: null, favourites: null });
-const SET_LOADING = Object.freeze({ status: 'loading', lists: null, favourites: null });
-
-/**
- * The connections (and the favourites, for Favorites) while anyone is chosen: what
- * `memoryAuthors` needs for the option's uncapped set. A re-read keeps what is known (no spinner);
- * a failure is `failed` with nothing, never a part.
- */
-function useChosenSet(active, option) {
-  const { accessToken } = useAuth();
-  const tokenRef = useRef(accessToken);
-  tokenRef.current = accessToken;
-  const needsFavourites = option === 'favorites';
-  const [state, setState] = useState(SET_IDLE);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!active) {
-      setState(SET_IDLE);
-      return undefined;
-    }
-    let live = true;
-    setState((previous) => (previous.status === 'ready' && (!needsFavourites || previous.favourites) ? previous : SET_LOADING));
-    Promise.all([getConnections(tokenRef.current), needsFavourites ? getFavourites(tokenRef.current) : null])
-      .then(([lists, favourites]) => { if (live) setState({ status: 'ready', lists, favourites }); })
-      .catch(() => { if (live) setState({ status: 'failed', lists: null, favourites: null }); });
-    return () => { live = false; };
-  }, [active, needsFavourites, attempt]);
-
-  const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  return { ...state, reload };
-}
 const renderFilterIcon = ({ color, size, strokeWidth }) => <FilterIcon color={color} size={size} strokeWidth={strokeWidth} />;
 
 const layout = {
@@ -223,7 +195,18 @@ export default function NewHomeScreen({ navigation }) {
 
   // Events follow the option only, never the chosen people (FR-012, R3).
   const { events, status: eventsStatus, retry: retryEvents } = useHomeEvents({ people, chip });
-  const timeline = useHomeTimeline(authors ?? NOBODY);
+  const timelineIds = authors ?? NOBODY;
+  const timeline = useHomeTimeline(timelineIds);
+  // Whose people the timeline's state belongs to. A new list of ids only turns the timeline to
+  // loading in its own effect, after the render that brought them, so on that render it still
+  // holds the previous people's answer (ready-empty for nobody, or their list). The key is marked
+  // settled in an effect that runs after the timeline's (same commit, same re-render), and until
+  // then the timeline counts as loading: never "Nothing from the people you chose" or the old list
+  // drawn as the answer for these people (fails closed).
+  const timelineKey = timelineIds.join(',');
+  const [settledKey, setSettledKey] = useState(timelineKey);
+  useEffect(() => { setSettledKey(timelineKey); }, [timelineKey]);
+  const timelineStale = settledKey !== timelineKey;
 
   // -------------------------------------------------------------------------
   // Coming back to Home (FR-013)
@@ -273,7 +256,7 @@ export default function NewHomeScreen({ navigation }) {
         </View>
       );
     }
-    if (shown.status !== 'ready' || authors === null) {
+    if (shown.status !== 'ready' || authors === null || timelineStale) {
       return (
         <View style={layout.centred} testID="new-home-loading">
           <ActivityIndicator size="large" color={colours.strong} />
