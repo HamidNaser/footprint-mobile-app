@@ -38,7 +38,7 @@ import { syncBadgeStatus, SyncBadgeStatus } from '../utils/syncStatus';
 import { makeStyles } from '../theme/makeStyles';
 import { hasAnyNewScreen } from '../screenStyles/registry';
 // 098 (T013/T016, FR-006): the Settings row "Save where you are with each entry" and its two
-// subtitles. Hoisted into `tripLocationWording.js` by Task 15/T032, per this task's own
+// subtitles. Hoisted into `tripLocationWording.js` by Task 16/T032, per this task's own
 // self-review note left when the module did not yet exist.
 import {
   LOCATION_CAPTURE_TITLE,
