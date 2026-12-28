@@ -1,0 +1,40 @@
+/**
+ * 086 T008: the New Home's fixed words, each as spec.md states it (facts only, constitution I).
+ * Words that belong to parts reused unchanged (`HomeEventLine`, Suggestions, To write's shared
+ * list) stay with those parts.
+ */
+
+/** FR-010 */
+export const HOME_COMING_UP = 'Coming up';
+export const HOME_ALL_EVENTS = 'All events';
+
+/** FR-006, FR-012, FR-036 */
+export const HOME_OLDER_ERROR = "Couldn't load older memories";
+export const HOME_EVENTS_ERROR = "Couldn't load events";
+export const HOME_PEOPLE_ERROR = "Couldn't load your family and friends";
+export const HOME_TRY_AGAIN = 'Try again';
+
+/** FR-035 */
+export const HOME_NOTHING_FROM_CHOSEN = 'Nothing from the people you chose';
+
+/** FR-015 */
+export const HOME_FILTER_TITLE = 'Show memories from';
+export const HOME_FILTER_OPTIONS = Object.freeze({
+  everyone: 'Everyone',
+  family: 'Family',
+  friends: 'Friends',
+  favorites: 'Favorites',
+});
+export const homeChosenCount = (count) => `${count} chosen`;
+
+/** FR-017 to FR-019 */
+export const HOME_CHOOSE_PEOPLE = 'Choose people';
+export const HOME_CLEAR = 'Clear';
+export const HOME_PEOPLE_LIMIT = 'Up to 50 people';
+export const homeShowButton = (count) => {
+  if (!count) return 'Show everyone';
+  return count === 1 ? 'Show 1 person' : `Show ${count} people`;
+};
+
+/** FR-024 */
+export const HOME_TO_WRITE_INTRO = 'Tap a memory to write its story.';
