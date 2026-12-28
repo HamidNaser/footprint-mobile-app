@@ -26,6 +26,7 @@
  */
 import { adaptEntry } from '../services/SocialService';
 import { ANSWER_GOING, ANSWER_MAYBE, ANSWER_CANT_GO } from '../components/events/eventWording';
+import { toDateKey, parseDateKey } from '../utils/journalDate';
 
 
 // ---- Tabs ------------------------------------------------------------------
@@ -80,10 +81,16 @@ export function getGuestCounts(event) {
   return counts;
 }
 
-/** e.g. "Sat, Aug 15, 2026". */
+/**
+ * e.g. "Sat, Aug 15, 2026".
+ * FR-002: reads the event's civil day through parseDateKey, never shifted by timezone.
+ */
 export function formatEventDate(date) {
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return '';
+  if (date == null) return '';
+  const dateKey = toDateKey(date);
+  if (dateKey == null) return '';
+  const d = parseDateKey(dateKey);
+  if (d == null || Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('en-US', {
     weekday: 'short',
     day: 'numeric',
@@ -94,28 +101,37 @@ export function formatEventDate(date) {
 
 /** e.g. "6:00 PM". */
 export function formatEventTime(date) {
+  if (date == null) return '';
   const d = new Date(date);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
-/** Short list-row date, e.g. "Aug 15 · 6:00 PM". */
+/**
+ * Short list-row date, e.g. "Aug 15".
+ * FR-004: returns the day only, no time.
+ */
 export function formatEventShort(date) {
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return '';
-  const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `${day} · ${formatEventTime(date)}`;
+  if (date == null) return '';
+  const dateKey = toDateKey(date);
+  if (dateKey == null) return '';
+  const d = parseDateKey(dateKey);
+  if (d == null || Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 /**
- * FR-014: true once the event's day (a civil day, read in the reader's own zone, the same way the
- * screen shows it) is before today. An event with no readable date is never past.
+ * FR-002, FR-014: true once the event's day (a civil day, read in the reader's own zone, the same way the
+ * screen shows it) is before today. An event with no readable date is never past. Comparison must be by
+ * civil day, not by instant, so both date and now are read through the civil-date path.
  */
 export function isEventDayPassed(date, now = new Date()) {
-  const d = new Date(date);
-  if (date == null || Number.isNaN(d.getTime())) return false;
-  const key = (x) => x.getFullYear() * 10000 + (x.getMonth() + 1) * 100 + x.getDate();
-  return key(d) < key(now);
+  if (date == null) return false;
+  const dateKey = toDateKey(date);
+  if (dateKey == null) return false;
+  const nowKey = toDateKey(now);
+  if (nowKey == null) return false;
+  return dateKey < nowKey;
 }
 
 // ---- Readable errors (069) -------------------------------------------------

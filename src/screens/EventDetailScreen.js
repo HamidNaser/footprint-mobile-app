@@ -32,7 +32,6 @@ import {
   statusMeta,
   getGuestCounts,
   formatEventDate,
-  formatEventTime,
   eventErrorMessage,
   isEventDayPassed,
 } from '../data/eventsData';
@@ -262,9 +261,7 @@ export default function EventDetailScreen() {
     try {
       const links = eventShareLinks(event.id);
       await Share.share({
-        message: `You're invited: ${event.title}\n${formatEventDate(event.date)} at ${formatEventTime(
-          event.date
-        )}${event.location?.name ? `\n${event.location.name}` : ''}\n${links.web}\n${links.app}`,
+        message: `You're invited: ${event.title}\n${formatEventDate(event.date)}${event.location?.name ? `\n${event.location.name}` : ''}\n${links.web}\n${links.app}`,
       });
     } catch {
       /* user dismissed */
@@ -418,7 +415,7 @@ export default function EventDetailScreen() {
             <View style={styles.heroMeta}>
               <Ionicons name="calendar" size={14} color={palette.onMedia} />
               <Text style={styles.heroMetaText}>
-                {formatEventDate(event.date)} · {formatEventTime(event.date)}
+                {formatEventDate(event.date)}
               </Text>
             </View>
           </View>
@@ -429,12 +426,12 @@ export default function EventDetailScreen() {
           <View style={styles.card}>
             <View style={styles.detailRow}>
               <View style={[styles.detailIcon, { backgroundColor: colours.accentSoft }]}>
-                <Ionicons name="time-outline" size={18} color={colours.accentInk} />
+                <Ionicons name="calendar-outline" size={18} color={colours.accentInk} />
               </View>
               <View style={styles.detailText}>
                 <Text style={styles.detailLabel}>When</Text>
                 <Text style={styles.detailValue}>
-                  {formatEventDate(event.date)} · {formatEventTime(event.date)}
+                  {formatEventDate(event.date)}
                 </Text>
               </View>
             </View>

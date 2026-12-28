@@ -97,6 +97,7 @@ import renderer, { act } from 'react-test-renderer';
 
 import EventDetailScreen from '../EventDetailScreen';
 import { resetPendingAnswers } from '../../data/pendingAnswers';
+import { formatEventDate } from '../../data/eventsData';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -773,6 +774,31 @@ describe('the delete rule (FR-017)', () => {
     await pressByText(tree, 'Delete');
     await act(async () => { await alertButton('Delete').onPress(); });
     expect(Alert.alert).toHaveBeenLastCalledWith('Could not delete', 'A connection is needed to delete an event. Nothing was changed.');
+  });
+});
+
+// ---- 100 T006: no event screen or invite message shows a time (FR-004, US2-AS2) ---------
+describe('no time shown anywhere on the event screen (FR-004, US2-AS2)', () => {
+  const TIME_PATTERN = /\d{1,2}:\d{2}\s*(AM|PM)/i;
+
+  it('shows the day in the hero and the "When" row, and no text anywhere matches a clock time', async () => {
+    const event = makeEvent();
+    const tree = await render(event);
+    const shown = texts(tree);
+    const dayText = formatEventDate(event.date);
+    expect(shown.filter((t) => t === dayText).length).toBeGreaterThanOrEqual(2);
+    expect(shown.some((t) => TIME_PATTERN.test(t))).toBe(false);
+  });
+
+  it('the invite message built by Share/Share invite has no time and no " at "', async () => {
+    const { Share } = require('react-native');
+    const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({});
+    const tree = await render(makeEvent({ tab: 'my', guests: FOUR }));
+    await pressByText(tree, 'Share');
+    const { message } = shareSpy.mock.calls[0][0];
+    expect(message).not.toContain(' at ');
+    expect(TIME_PATTERN.test(message)).toBe(false);
+    shareSpy.mockRestore();
   });
 });
 
