@@ -33,16 +33,15 @@ const DateTimeField = memo(({ value, onChange, accent: accentProp }) => {
 
   const handleSelectDate = useCallback(
     (picked) => {
-      // CalendarPickerModal passes a Date built from a 'YYYY-MM-DD' string
-      // (UTC midnight); read UTC parts to avoid a timezone off-by-one, and
-      // keep the existing time-of-day.
+      // CalendarPickerModal (native and web) always hands back a *local* Date for the chosen
+      // day -- the platform picker's value on native, `new Date(y, m, d)` on web, `new Date()`
+      // from Today. Read local parts, never UTC. There is no time field any more, so the
+      // result is a plain local-midnight Date for the chosen day.
       const p = picked instanceof Date ? picked : new Date(picked);
-      const next = new Date(date);
-      next.setFullYear(p.getUTCFullYear(), p.getUTCMonth(), p.getUTCDate());
-      onChange?.(next);
+      onChange?.(new Date(p.getFullYear(), p.getMonth(), p.getDate()));
       setShowCalendar(false);
     },
-    [date, onChange]
+    [onChange]
   );
 
   return (

@@ -170,8 +170,8 @@ import {
 import { monthName } from '../../utils/periodDate';
 import { toDateKey } from '../../utils/journalDate';
 // 067 T025, FR-008: the time stepper beneath the calendar reuses the same hour/minute arithmetic
-// `DateTimeField.js`'s own time stepper uses -- see that module's header for why it is plain
-// `{hour, minute}` numbers and never a `Date`.
+// that `DateTimeField.js` used for its own time stepper before 100 T005 removed it -- see
+// `timeOfDay.js`'s own header for why it is plain `{hour, minute}` numbers and never a `Date`.
 import { hour12Of, isPmHour, stepHour, stepMinute, toggleAmPmHour } from '../../utils/timeOfDay';
 // T009, FR-014: `memoriesLabel` is the one home of the words a count is said in -- the month
 // heading says them, the date bar says them, and a tile's spoken label is the third thing that
@@ -917,10 +917,11 @@ export const CalendarSheetBody = ({
 
   /**
    * 067 T025: the stepper itself -- two steppers (Hour, Min) and an AM/PM toggle, styled in this
-   * sheet's own palette (never `DateTimeField.js`'s, which this reuses for its arithmetic only,
-   * not its visuals -- the approved prototype places this control differently from that one's own
-   * modal). Every control reports through `onTimeChange` alone and never calls `onPick`: a time of
-   * day is not a day, month or year, and stepping it must not read as one being chosen.
+   * sheet's own palette (never the time field `DateTimeField.js` used to have before 100 T005
+   * removed it -- this sheet only ever reused that field's `{hour, minute}` arithmetic via
+   * `timeOfDay.js`, never its visuals). Every control reports through `onTimeChange` alone and
+   * never calls `onPick`: a time of day is not a day, month or year, and stepping it must not
+   * read as one being chosen.
    */
   const renderTimeStepper = () => {
     const { hour, minute } = time;

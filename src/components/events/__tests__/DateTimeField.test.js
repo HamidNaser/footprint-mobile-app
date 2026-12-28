@@ -7,8 +7,9 @@
  * `CalendarPickerModal` is stubbed here rather than rendered for real (its native picker widget
  * and iOS Done/Cancel flow are its own concern, covered by `move.thirdParty.test.js`) -- the stub
  * exposes `onSelectDate` directly so this file can focus on what `DateTimeField` itself does with
- * the day it is handed: read it via UTC parts and call `onChange` with the local day, no time step
- * in between.
+ * the day it is handed: read it via LOCAL parts (never UTC -- both the native and the web
+ * `CalendarPickerModal` always hand back a local Date) and call `onChange` with that local day, no
+ * time step in between.
  */
 jest.mock('@expo/vector-icons', () => {
   const React = require('react');
@@ -22,7 +23,12 @@ jest.mock('../../journal', () => {
       if (!visible) return null;
       return React.createElement(
         TouchableOpacity,
-        { testID: 'pick-day', onPress: () => onSelectDate(new Date(Date.UTC(2026, 11, 25))) },
+        // A local Date with a non-midnight time -- what the real CalendarPickerModal actually
+        // hands back (the native picker's value, or web's `new Date(y, m, d)` / Today's
+        // `new Date()`), never a UTC-constructed one. A non-midnight time makes this
+        // zone-discriminating: reading it via `getUTC*` instead of local parts shifts the day
+        // whenever the local offset crosses a boundary.
+        { testID: 'pick-day', onPress: () => onSelectDate(new Date(2026, 11, 25, 18, 30)) },
         React.createElement(Text, null, 'pick a day')
       );
     },
@@ -83,9 +89,9 @@ describe('DateTimeField (100 T005): picking a day returns that local day', () =>
     await press(tree.root.findByProps({ testID: 'pick-day' }));
 
     expect(received).toBeInstanceOf(Date);
-    // The stub hands DateTimeField a UTC-midnight 2026-12-25 (as CalendarPickerModal would, built
-    // from a 'YYYY-MM-DD' string); DateTimeField must read it by UTC parts and apply it as the
-    // LOCAL day, never shifted by the reader's own time zone.
+    // The stub hands DateTimeField a local 2026-12-25 18:30 (as the real CalendarPickerModal
+    // would); DateTimeField must read it by LOCAL parts, never UTC, so the day it reports back
+    // is never shifted by the reader's own time zone.
     expect(received.getFullYear()).toBe(2026);
     expect(received.getMonth()).toBe(11);
     expect(received.getDate()).toBe(25);
