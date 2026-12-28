@@ -637,7 +637,7 @@ const AudioBlock = memo(({ audio, waveform, primaryColor, badge, highlighted, on
 /**
  * Format relative time
  */
-const formatRelativeTime = (timestamp) => {
+export const formatRelativeTime = (timestamp) => {
   const now = Date.now();
   const diff = now - timestamp;
   
