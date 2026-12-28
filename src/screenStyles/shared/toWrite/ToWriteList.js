@@ -22,7 +22,7 @@
  *   itself and draws no header or tabs.
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { Gradient } from '../../frame/Gradient';
@@ -269,7 +269,7 @@ function GroupCard({ node, ctx }) {
   );
 }
 
-function Message({ text, onRetry, testID }) {
+function Message({ text, onRetry, onImport, testID }) {
   const { panel } = useFrameColours();
   return (
     <View style={layout.state} testID={testID}>
@@ -285,11 +285,16 @@ function Message({ text, onRetry, testID }) {
           <Text style={[layout.buttonText, { color: panel.text }]}>Try again</Text>
         </Pressable>
       ) : null}
+      {onImport ? (
+        <View testID="to-write-import">
+          <Pill label="Import photos" variant="filled" onPress={onImport} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
-export function ToWriteList({ backlog, navigation, returnTo }) {
+export function ToWriteList({ backlog, navigation, returnTo, onImport }) {
   const { panel } = useFrameColours();
   const status = backlog ? backlog.status : 'loading';
   const data = status === 'ready' ? backlog.data : null;
@@ -305,6 +310,19 @@ export function ToWriteList({ backlog, navigation, returnTo }) {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+
+  // 090 T008 (FR-013): pull to refresh re-reads the list; a failed read is the hook's notice.
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await backlog.reload();
+    } catch (error) {
+      console.warn('[ToWriteList] could not refresh', error);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [backlog]);
 
   const toggle = useCallback((key) => {
     setOpenKeys((current) => {
@@ -374,7 +392,7 @@ export function ToWriteList({ backlog, navigation, returnTo }) {
     const toWrite = tree.filter((node) => node.kind !== 'skipped');
     const ctx = { open, toggle, write, putBack, busy };
     body = nothingImported ? (
-      <Message testID="to-write-empty" text={NOTHING_IMPORTED} />
+      <Message testID="to-write-empty" text={NOTHING_IMPORTED} onImport={onImport} />
     ) : (
       <>
         {toWrite.length > 0 ? <Text testID="to-write-intro" style={[layout.intro, text]}>{INTRO}</Text> : null}
@@ -386,7 +404,12 @@ export function ToWriteList({ backlog, navigation, returnTo }) {
   }
 
   return (
-    <ScrollView testID="to-write-list" style={layout.scroll} contentContainerStyle={layout.content}>
+    <ScrollView
+      testID="to-write-list"
+      style={layout.scroll}
+      contentContainerStyle={layout.content}
+      refreshControl={backlog ? <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={panel.strong} /> : undefined}
+    >
       {shownNotice ? <Text testID="to-write-notice" style={[layout.notice, text]}>{shownNotice}</Text> : null}
       {body}
     </ScrollView>
